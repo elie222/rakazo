@@ -76,6 +76,20 @@ describe("home save exclusions", () => {
       false,
     );
   });
+
+  it.each([
+    ["Default/Local Storage/leveldb/000003.log", false],
+    ["Default/IndexedDB/https_example.com_0.indexeddb.leveldb/000012.log", false],
+    ["Default/Service Worker/Database/000003.log", false],
+    ["Default/Service Worker/CacheStorage/index/000003.log", true],
+    ["chrome_debug.log", true],
+  ])("treats a browser's %s as a skipped log: %s", (name, skipped) => {
+    expect(shouldSkipPortableWorkspaceFile(`.browser-profiles/chromium/${name}`)).toBe(skipped);
+  });
+
+  it("still excludes numbered logs outside browser profiles", () => {
+    expect(shouldSkipPortableWorkspaceFile("project/000003.log")).toBe(true);
+  });
 });
 
 const findVersion = spawnSync("find", ["--version"], { encoding: "utf8" });
@@ -102,6 +116,7 @@ describe.skipIf(findVersion.status !== 0 || !findVersion.stdout.includes("GNU"))
           "debug.log/notes.txt",
           ".yarn/patches/fix.patch",
           ".browser-profiles/chromium/Default/Cookies",
+          ".browser-profiles/chromium/Default/Local Storage/leveldb/000003.log",
           "project/Cache/data",
           "untagged/CACHEDIR.TAG",
           "untagged/data",
@@ -120,7 +135,9 @@ describe.skipIf(findVersion.status !== 0 || !findVersion.stdout.includes("GNU"))
         const excluded = [
           ...pruned.map((dir) => `${dir}/unvisited/data`),
           "nested/debug.log",
+          "nested/000003.log",
           "nested/core.123",
+          ".browser-profiles/chromium/chrome_debug.log",
           ".browser-profiles/chromium/SingletonLock",
         ];
         for (const name of [...kept, ...excluded]) {

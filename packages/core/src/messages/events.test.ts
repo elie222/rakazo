@@ -18,6 +18,7 @@ import {
   liveActivityLine,
   locationSecrets,
   MODEL_RETRY_ACTIVITY,
+  needsThreadSnapshotAfterEvent,
   normalizeResponseStreamingPreference,
   noteLastToolStep,
   projectMessages,
@@ -1573,5 +1574,161 @@ describe("runFailureError emoji limit", () => {
     });
     expect(error).toBe(`${"a".repeat(299)}…`);
     expect(() => encodeURIComponent(error ?? "")).not.toThrow();
+  });
+});
+
+describe("quota retry activity", () => {
+  const retryAt = Date.parse("2026-12-17T08:00:00Z");
+
+  it("preserves partial reply text beneath the quota status", () => {
+    const partial = reduceLiveMessageBlocks([], {
+      type: "progress",
+      payload: {
+        text: "The first section is complete. ",
+        streaming: true,
+        shown: true,
+      },
+    });
+
+    const waiting = reduceLiveMessageBlocks(partial, {
+      type: "progress",
+      payload: {
+        text: "Waiting for model usage limit",
+        activity: true,
+        quotaRetryAt: retryAt,
+      },
+    });
+
+    expect(waiting).toHaveLength(2);
+    expect(waiting[0]).toMatchObject({
+      kind: "progress",
+      text: "The first section is complete. ",
+      shown: true,
+    });
+    expect(waiting[1]).toMatchObject({
+      kind: "progress",
+      activity: true,
+      quotaRetryAt: retryAt,
+    });
+    expect(liveActivityLine([{ id: "progress:run", blocks: waiting }])).toMatchObject({
+      quotaRetryAt: retryAt,
+    });
+  });
+
+  it("removes the quota status when reply streaming resumes", () => {
+    const waiting = reduceLiveMessageBlocks(
+      [
+        {
+          kind: "progress",
+          text: "First section. ",
+          shown: true,
+        },
+      ],
+      {
+        type: "progress",
+        payload: {
+          text: "Waiting for model usage limit",
+          activity: true,
+          quotaRetryAt: retryAt,
+        },
+      },
+    );
+
+    const resumed = reduceLiveMessageBlocks(waiting, {
+      type: "progress",
+      payload: {
+        delta: "Second section.",
+        streaming: true,
+        shown: true,
+      },
+    });
+
+    expect(resumed).toEqual([
+      {
+        kind: "progress",
+        text: "First section. Second section.",
+        shown: true,
+      },
+    ]);
+    expect(liveActivityLine([{ id: "progress:run", blocks: resumed }])).toBeUndefined();
+  });
+
+  it("clears quota activity before the resumed model produces output", () => {
+    const partial = reduceLiveMessageBlocks([], {
+      type: "progress",
+      payload: {
+        text: "First section. ",
+        streaming: true,
+        shown: true,
+      },
+    });
+
+    const waiting = reduceLiveMessageBlocks(partial, {
+      type: "progress",
+      payload: {
+        text: "Waiting for model usage limit",
+        activity: true,
+        quotaRetryAt: retryAt,
+      },
+    });
+
+    const resumed = reduceLiveMessageBlocks(waiting, {
+      type: "progress",
+      payload: { activity: true, text: "" },
+    });
+
+    expect(resumed).toEqual(partial);
+    expect(liveActivityLine([{ id: "progress:run", blocks: resumed }])).toBeUndefined();
+  });
+
+  it("updates the retry time after repeated quota exhaustion", () => {
+    const first = reduceLiveMessageBlocks([], {
+      type: "progress",
+      payload: {
+        text: "Waiting for model usage limit",
+        activity: true,
+        quotaRetryAt: retryAt,
+      },
+    });
+
+    const nextRetryAt = retryAt + 60 * 60_000;
+    const second = reduceLiveMessageBlocks(first, {
+      type: "progress",
+      payload: {
+        text: "Waiting for model usage limit",
+        activity: true,
+        quotaRetryAt: nextRetryAt,
+      },
+    });
+
+    expect(second).toHaveLength(1);
+    expect(second[0]).toMatchObject({
+      quotaRetryAt: nextRetryAt,
+    });
+  });
+});
+
+describe("needsThreadSnapshotAfterEvent", () => {
+  it("refreshes the snapshot when a video attachment arrives so pending video skeletons clear", () => {
+    expect(
+      needsThreadSnapshotAfterEvent({
+        type: "thread.message.created",
+        payload: {
+          seq: 5,
+          blocks: [{ kind: "file", artifactId: "a1", mimeType: "video/mp4", name: "clip.mp4" }],
+        },
+      }),
+    ).toBe(true);
+    expect(
+      needsThreadSnapshotAfterEvent({
+        type: "thread.message.created",
+        payload: {
+          seq: 6,
+          blocks: [
+            { kind: "file", artifactId: "a2", mimeType: "application/pdf", name: "doc.pdf" },
+          ],
+        },
+      }),
+    ).toBe(false);
   });
 });

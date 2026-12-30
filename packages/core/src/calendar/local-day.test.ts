@@ -5,11 +5,21 @@ import {
   entryLastDay,
   localDateKey,
   monthGridDays,
+  startOfDayLocal,
 } from "./local-day.js";
 
 describe("local calendar days", () => {
   it("writes a local date as YYYY-MM-DD", () => {
     expect(localDateKey(new Date(2026, 0, 2, 23, 30))).toBe("2026-01-02");
+  });
+
+  it("keeps early years when a month grid crosses from year 99 to 100", () => {
+    const date = new Date("0099-12-31T12:00:00");
+    expect(localDateKey(startOfDayLocal(date))).toBe("0099-12-31");
+    const tomorrow = addDaysLocal(date, 1);
+    expect(localDateKey(tomorrow)).toBe("0100-01-01");
+    expect(monthGridDays(tomorrow).map(localDateKey)).toContain("0100-01-01");
+    expect(monthGridDays(date).map(localDateKey)).toContain("0099-12-31");
   });
 
   it("treats an end at local midnight as the previous day", () => {

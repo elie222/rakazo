@@ -43,6 +43,7 @@ import type { ServerSession, SignedInAccount } from "./server-sessions";
 import {
   currentSessionAccount,
   forgetServerSession,
+  invalidateAccountCache,
   loadParkedAccounts,
   loadServerSession,
   noteSessionAccount,
@@ -99,7 +100,16 @@ export async function checkAccountSession(signal: AbortSignal): Promise<void> {
     await rejectAccountSession(context);
 }
 
-export async function loadApiBase() {
+let loadingApiBase: Promise<string> | undefined;
+
+export function loadApiBase() {
+  loadingApiBase ??= loadApiBaseOnce().finally(() => {
+    loadingApiBase = undefined;
+  });
+  return loadingApiBase;
+}
+
+async function loadApiBaseOnce() {
   let apiBase = defaultApiBase();
   const [storedEndpoint, storedSpace] = await Promise.all([
     readSecureItem(ENDPOINT_KEY),
@@ -217,19 +227,38 @@ export async function adoptDeletedSpaceFallback(id: string): Promise<boolean> {
   setSelectedSpace(id);
   // Same ownership as selectSpace: a newer selection during the token read wins.
   const claimGeneration = currentSpaceSelectionGeneration();
+  const account = currentSessionAccountGeneration();
+  const ownsClaim = () =>
+    account === currentSessionAccountGeneration() &&
+    claimGeneration === currentSpaceSelectionGeneration();
+  // An outstanding storage operation can land after a newer choice is already durable.
+  async function saveFallbackRollback() {
+    const saved = await saveSpaceRollback(id);
+    if (saved && !ownsClaim() && account === currentSessionAccountGeneration()) {
+      await clearStoredValue(SPACE_ROLLBACK_KEY);
+    }
+    return saved;
+  }
   // Neutralize any same-endpoint rollback before writing SPACE_KEY. Writing the
   // selection first can leave it beside a stale record that recoverSpaceRollback
   // would prefer on restart if later cleanup fails.
   const rollbackNeutralized =
-    (await clearStoredValue(SPACE_ROLLBACK_KEY)) || (await saveSpaceRollback(id));
+    (await clearStoredValue(SPACE_ROLLBACK_KEY)) || (ownsClaim() && (await saveFallbackRollback()));
+  if (!ownsClaim()) return false;
+  const written = rollbackNeutralized && (await writeStoredValue(SPACE_KEY, id));
+  if (!ownsClaim()) {
+    if (written && account === currentSessionAccountGeneration()) await reconcileSpaceWrite(id);
+    return false;
+  }
   // Playback belongs to the conversation being left; the fallback too is a
   // confirmed switch once it durably adopts another Space. A failed attempt
   // already claimed the replacement in memory, so the Space remembered before
   // the first attempt, not the claim, decides whether one was left behind.
-  if (rollbackNeutralized && (await writeStoredValue(SPACE_KEY, id))) {
+  if (written) {
     // SPACE_KEY is authoritative; drop a rollback we may have written only to
     // overwrite a stale record (best-effort).
     await clearStoredValue(SPACE_ROLLBACK_KEY);
+    if (!ownsClaim()) return false;
     if ((pendingFallbackSwitchFrom ?? previousSpaceId) !== id) noteConfirmedSpaceSwitch();
     pendingFallbackSwitchFrom = null;
     await resumeSelectedSpaceNotifications(id, claimGeneration);
@@ -238,12 +267,20 @@ export async function adoptDeletedSpaceFallback(id: string): Promise<boolean> {
   // Clear before saving recovery: an empty selection lets startup resolve the
   // server default even when the recovery record cannot be written.
   const staleSelectionCleared = await clearStoredValue(SPACE_KEY);
-  const recoverySaved = await saveSpaceRollback(id);
+  if (!ownsClaim()) {
+    if (staleSelectionCleared && account === currentSessionAccountGeneration())
+      await reconcileSpaceWrite("");
+    return false;
+  }
+  const recoverySaved = await saveFallbackRollback();
+  if (!ownsClaim()) return false;
   await resumeSelectedSpaceNotifications(id, claimGeneration);
+  if (!ownsClaim()) return false;
   // Only treat a cleared selection as durable success when no same-endpoint
   // rollback remains to override it after restart.
   const durable =
     recoverySaved || (staleSelectionCleared && (await clearStoredValue(SPACE_ROLLBACK_KEY)));
+  if (!ownsClaim()) return false;
   if (durable && (pendingFallbackSwitchFrom ?? previousSpaceId) !== id) {
     noteConfirmedSpaceSwitch();
   }
@@ -319,7 +356,7 @@ async function snapshotSpace(): Promise<{ ok: true; value: string } | { ok: fals
 /**
  * Hangs up an active call while its session can still authorize the hang-up. Set by the call
  * module; a server switch runs it before it discards the old server's session, which would
- * otherwise leave the old server holding an answered call with no marker or wrap-up.
+ * otherwise leave the old server holding an answered call with no marker.
  */
 let hangUpBeforeCredentialsCleared: (() => Promise<void>) | undefined;
 /** Registers (or clears) the hang-up that runs before an endpoint change clears credentials. */
@@ -538,6 +575,7 @@ export async function revokeServerSession(
   const kept = await loadServerSession(apiBase, userId);
   if (!kept.ok) return false;
   if (kept.value && !(await revokeSession(apiBase, headers, kept.value.token))) return false;
+  if (userId) invalidateAccountCache(apiBase, userId);
   // An account listed without a session is still unlisted.
   return (!kept.value && !userId) || forgetServerSession(apiBase, userId);
 }
@@ -550,6 +588,7 @@ async function revokeServerSessions(
   for (const account of parkedAccounts().filter((entry) => entry.apiBase === apiBase)) {
     revoked = (await revokeServerSession(apiBase, account.headers, account.userId)) && revoked;
   }
+  if (revoked) invalidateAccountCache(apiBase);
   return revoked;
 }
 /**
@@ -582,14 +621,15 @@ async function resumeServerSession(apiBase: string, userId: string): Promise<voi
   const restoring = restoreCredentials(kept.value.token, kept.value.spaceId);
   // The restore starts a new session generation before it first waits; a later save starts another.
   const generation = currentSessionGeneration();
-  const restored = await restoring;
-  // Known from the moment it is back, so a switch away before the server reports it parks it as itself.
+  // Record the target identity before `restoreSessionToken` publishes readiness and remounts Home,
+  // so `useInbox` bootstraps from this account's cached snapshot on frame 1.
   if (listed) {
     noteSessionAccount(generation, apiBase, {
       userId: listed.userId,
       email: listed.email,
     });
   }
+  const restored = await restoring;
   const organizations = JSON.stringify(kept.value.organizationSpaces);
   if ((await writeStoredValue(ORGANIZATION_SPACES_KEY, organizations)) && restored) {
     await forgetServerSession(apiBase, userId);

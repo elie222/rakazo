@@ -148,7 +148,7 @@ export async function updateScratchpadItemFromTool(
   });
   if (!existing) return { error: "Scratchpad item not found." };
 
-  const data: { title?: string; status?: string; notes?: string } = {};
+  const data: { title?: string; status?: string; notes?: string; userCompletedAt?: null } = {};
   if (input.title !== undefined) {
     const title = input.title.trim();
     if (!title) return { error: "title cannot be empty." };
@@ -161,6 +161,7 @@ export async function updateScratchpadItemFromTool(
       return { error: "status must be open, parked, or done." };
     }
     data.status = input.status;
+    if (input.status !== "done") data.userCompletedAt = null;
   }
   if (input.notes !== undefined) {
     const notes = input.notes.trim();
@@ -179,23 +180,6 @@ export async function updateScratchpadItemFromTool(
   });
   if (!row) return { error: "Scratchpad item not found." };
   return { item: mapScratchpadItem(row) };
-}
-
-export async function completeScratchpadItemFromTool(
-  deps: ScratchpadToolDeps,
-  input: {
-    spaceId: string;
-    botId: string;
-    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
-    memberUserId?: string | null;
-    userId: string;
-    itemId: string;
-  },
-) {
-  return updateScratchpadItemFromTool(deps, {
-    ...input,
-    status: "done",
-  });
 }
 
 export async function removeScratchpadItemFromTool(

@@ -4,12 +4,14 @@ import type {
   JobPublisher,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
+import { SandboxDamagedError } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   clearInactiveUserComputerControl,
   expireComputerControl,
   hasActiveComputerControl,
+  revokeOnResume,
   revokeScreenControl,
 } from "./computer-control.js";
 
@@ -25,6 +27,41 @@ describe("computer control leases", () => {
     expect(hasActiveComputerControl({ ...active, controlHolder: "none" }, now)).toBe(false);
     expect(hasActiveComputerControl({ ...active, controlLeaseId: null }, now)).toBe(false);
     expect(hasActiveComputerControl({ ...active, controlLeaseExpiresAt: now }, now)).toBe(false);
+  });
+
+  it("only claims an abandoned suspending row whose control was parked", () => {
+    const parked = {
+      state: "suspending",
+      controlHolder: "none",
+      controlLeaseExpiresAt: new Date(0),
+      updatedAt: new Date("2024-01-01T00:00:00.000Z"),
+    };
+    expect(revokeOnResume(parked)).toBe(true);
+    expect(revokeOnResume({ ...parked, updatedAt: new Date() })).toBe(false);
+    expect(revokeOnResume({ ...parked, updatedAt: null })).toBe(false);
+    expect(revokeOnResume({ ...parked, updatedAt: undefined })).toBe(false);
+    expect(revokeOnResume({ ...parked, controlHolder: "user" })).toBe(false);
+    expect(
+      revokeOnResume({ ...parked, controlLeaseExpiresAt: new Date(Date.now() + 60_000) }),
+    ).toBe(false);
+  });
+
+  it("takes over a parked error lease left by a failed destroy, but not live or unparked control", () => {
+    const failedDestroy = {
+      state: "error",
+      controlHolder: "none",
+      controlLeaseExpiresAt: new Date(0),
+      updatedAt: new Date(),
+    };
+    expect(revokeOnResume(failedDestroy)).toBe(true);
+    expect(
+      revokeOnResume({ ...failedDestroy, updatedAt: new Date("2024-01-01T00:00:00.000Z") }),
+    ).toBe(true);
+    expect(
+      revokeOnResume({ ...failedDestroy, controlLeaseExpiresAt: new Date(Date.now() + 60_000) }),
+    ).toBe(false);
+    expect(revokeOnResume({ ...failedDestroy, controlLeaseExpiresAt: null })).toBe(false);
+    expect(revokeOnResume({ ...failedDestroy, controlHolder: "user" })).toBe(false);
   });
 
   it("leaves the spent lease to the Start that owns the boot stamp", async () => {
@@ -45,6 +82,18 @@ describe("computer control leases", () => {
     harness.computer.controlHolder = "user";
     await expireComputerControl(harness.deps, "computer-id", "lease-1");
     expect(harness.setScreenControl).toHaveBeenCalledOnce();
+  });
+
+  it("leaves an abandoned parked suspending lease for reclaim without moving its stamp", async () => {
+    const harness = controlHarness({ controlLeaseExpiresAt: new Date(0) });
+    Object.assign(harness.computer, {
+      state: "suspending",
+      controlHolder: "none",
+      updatedAt: new Date("2024-01-01T00:00:00.000Z"),
+    });
+    expect(await expireComputerControl(harness.deps, "computer-id", "lease-1")).toBe(false);
+    expect(harness.prisma.computer.updateMany).not.toHaveBeenCalled();
+    expect(harness.setScreenControl).not.toHaveBeenCalled();
   });
 
   it("reschedules an early delivery without revoking control", async () => {
@@ -154,7 +203,13 @@ describe("computer control leases", () => {
         state: { notIn: ["booting", "suspending"] },
         controlLeaseId: "lease-1",
       },
-      data: { state: "stopped", runningSince: null, providerRef: null },
+      data: {
+        state: "stopped",
+        awakeUntil: null,
+        lastForegroundAt: null,
+        runningSince: null,
+        providerRef: null,
+      },
     });
     expect(harness.events.releaseUserControl).toHaveBeenCalledWith(
       expect.objectContaining({ leaseId: "lease-1", reason: "expired" }),
@@ -199,7 +254,6 @@ describe("computer control leases", () => {
 
   it("revokes screen control, counting a gone sandbox as released", async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
-    const prisma = { computer: { updateMany } } as unknown as PrismaClient;
     const setScreenControl = vi
       .fn()
       .mockRejectedValue(
@@ -212,6 +266,11 @@ describe("computer control leases", () => {
       kind: "docker",
       providerRef: "provider-1",
     };
+    const prisma = {
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+      $queryRaw: vi.fn(async () => []),
+      computer: { updateMany, findUnique: vi.fn().mockResolvedValue(computer) },
+    } as unknown as PrismaClient;
     const context = {
       operationId: "op",
       traceId: "op",
@@ -235,7 +294,13 @@ describe("computer control leases", () => {
         state: { notIn: ["booting", "suspending"] },
         controlLeaseId: "lease-1",
       },
-      data: { state: "stopped", runningSince: null, providerRef: null },
+      data: {
+        state: "stopped",
+        awakeUntil: null,
+        lastForegroundAt: null,
+        runningSince: null,
+        providerRef: null,
+      },
     });
   });
 
@@ -277,6 +342,186 @@ describe("computer control leases", () => {
       clearGoneRef: false,
     });
 
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("stops a damaged sandbox, keeps its disk ref, and releases the control lease", async () => {
+    const harness = controlHarness({
+      revokeError: new SandboxDamagedError({
+        cause: new Error("Read-only file system"),
+      }),
+    });
+
+    await expect(expireComputerControl(harness.deps, "computer-id", "lease-1")).resolves.toBe(true);
+
+    // Claims suspending and parks the lease before calling stop so concurrent expiries
+    // return early without advancing updatedAt and cannot stop a resumed sandbox.
+    expect(harness.prisma.computer.updateMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        id: "computer-id",
+        providerRef: "computer",
+        state: "running",
+        controlLeaseId: "lease-1",
+      },
+      data: {
+        state: "suspending",
+        updatedAt: expect.any(Date),
+        controlHolder: "none",
+        controlLeaseExpiresAt: new Date(0),
+      },
+    });
+    expect(harness.stop).toHaveBeenCalledWith(
+      expect.objectContaining({ providerRef: "computer" }),
+      expect.objectContaining({ operationId: "computer.control-expire" }),
+      { discardUnsaved: true },
+    );
+    expect(harness.prisma.computer.updateMany).toHaveBeenNthCalledWith(3, {
+      where: {
+        id: "computer-id",
+        providerRef: "computer",
+        state: "suspending",
+        updatedAt: expect.any(Date),
+      },
+      data: {
+        state: "stopped",
+        awakeUntil: null,
+        lastForegroundAt: null,
+        runningSince: null,
+        controlHolder: "user",
+      },
+    });
+    expect(harness.events.releaseUserControl).toHaveBeenCalledWith(
+      expect.objectContaining({ leaseId: "lease-1", reason: "expired" }),
+    );
+  });
+
+  it("does not stop a sandbox that was already restarted under a newer lease", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const computer = {
+      id: "computer-1",
+      homeKey: "bot-1",
+      kind: "boat",
+      providerRef: "provider-1",
+      state: "running",
+      controlLeaseId: null,
+    };
+    const prisma = {
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+      $queryRaw: vi.fn(async () => []),
+      computer: { updateMany, findUnique: vi.fn().mockResolvedValue(computer) },
+    } as unknown as PrismaClient;
+    const setScreenControl = vi.fn().mockRejectedValue(new SandboxDamagedError());
+    const stop = vi.fn().mockResolvedValue(undefined);
+    const sandbox = { setScreenControl, stop } as unknown as SandboxProvider;
+
+    await revokeScreenControl({ prisma, sandbox }, computer, contextStub(), "lease-1");
+
+    expect(stop).not.toHaveBeenCalled();
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("rethrows without calling stop when another lifecycle transition owns the row", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const computer = {
+      id: "computer-1",
+      homeKey: "bot-1",
+      kind: "boat",
+      providerRef: "provider-1",
+      state: "suspending",
+      controlLeaseId: "lease-1",
+    };
+    const prisma = {
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+      $queryRaw: vi.fn(async () => []),
+      computer: { updateMany, findUnique: vi.fn().mockResolvedValue(computer) },
+    } as unknown as PrismaClient;
+    const setScreenControl = vi.fn().mockRejectedValue(new SandboxDamagedError());
+    const stop = vi.fn().mockResolvedValue(undefined);
+    const sandbox = { setScreenControl, stop } as unknown as SandboxProvider;
+
+    await expect(
+      revokeScreenControl({ prisma, sandbox }, computer, contextStub(), "lease-1"),
+    ).rejects.toBeInstanceOf(SandboxDamagedError);
+
+    expect(stop).not.toHaveBeenCalled();
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("rolls back the suspending claim if stopping a damaged sandbox fails transiently", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const computer = {
+      id: "computer-1",
+      homeKey: "bot-1",
+      kind: "boat",
+      providerRef: "provider-1",
+      state: "running",
+      controlHolder: "user",
+      controlLeaseId: "lease-1",
+      controlLeaseExpiresAt: new Date(0),
+    };
+    const prisma = {
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+      $queryRaw: vi.fn(async () => []),
+      computer: { updateMany, findUnique: vi.fn().mockResolvedValue(computer) },
+    } as unknown as PrismaClient;
+    const setScreenControl = vi.fn().mockRejectedValue(new SandboxDamagedError());
+    const stop = vi.fn().mockRejectedValue(new Error("provider timeout"));
+    const sandbox = { setScreenControl, stop } as unknown as SandboxProvider;
+
+    await expect(
+      revokeScreenControl({ prisma, sandbox }, computer, contextStub(), "lease-1"),
+    ).rejects.toThrow("provider timeout");
+
+    expect(updateMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        id: "computer-1",
+        providerRef: "provider-1",
+        state: "running",
+        controlLeaseId: "lease-1",
+      },
+      data: {
+        state: "suspending",
+        updatedAt: expect.any(Date),
+        controlHolder: "none",
+        controlLeaseExpiresAt: new Date(0),
+      },
+    });
+    expect(updateMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        id: "computer-1",
+        state: "suspending",
+        updatedAt: expect.any(Date),
+      },
+      data: {
+        state: "running",
+        controlHolder: "user",
+        controlLeaseExpiresAt: new Date(0),
+      },
+    });
+  });
+
+  it("stops a damaged sandbox without clearing the row during mid-replacement revoke", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const prisma = { computer: { updateMany } } as unknown as PrismaClient;
+    const setScreenControl = vi.fn().mockRejectedValue(new SandboxDamagedError());
+    const stop = vi.fn().mockResolvedValue(undefined);
+    const sandbox = { setScreenControl, stop } as unknown as SandboxProvider;
+    const computer = {
+      id: "computer-1",
+      homeKey: "bot-1",
+      kind: "boat",
+      providerRef: "provider-1",
+    };
+
+    await revokeScreenControl({ prisma, sandbox }, computer, contextStub(), "lease-1", {
+      clearGoneRef: false,
+    });
+
+    expect(stop).toHaveBeenCalledWith(
+      expect.objectContaining({ providerRef: "provider-1" }),
+      expect.objectContaining({ operationId: "op" }),
+      { discardUnsaved: true },
+    );
     expect(updateMany).not.toHaveBeenCalled();
   });
 
@@ -359,6 +604,8 @@ function controlHarness(
     userId: "user",
   };
   const prisma = {
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+    $queryRaw: vi.fn(async () => []),
     computer: {
       findUnique: vi.fn().mockResolvedValue(computer),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -374,7 +621,8 @@ function controlHarness(
   const setScreenControl = vi.fn(async () => {
     if (options.revokeError) throw options.revokeError;
   });
-  const sandbox = { setScreenControl };
+  const stop = vi.fn().mockResolvedValue(undefined);
+  const sandbox = { setScreenControl, stop };
   const enqueue = vi.fn(async (_job: BackgroundJob) => undefined);
   if (options.enqueueError) enqueue.mockRejectedValueOnce(options.enqueueError);
   const jobs = { enqueue, cancel: vi.fn().mockResolvedValue(undefined), close: vi.fn() };
@@ -390,6 +638,7 @@ function controlHarness(
     computer,
     prisma,
     setScreenControl,
+    stop,
     enqueue,
     events,
     deps: {

@@ -704,7 +704,7 @@ a.rk-linkcard:focus-visible{outline:2px solid var(--ring);outline-offset:-2px;bo
 .rk-footnote{margin:.5rem 0 0;font-size:.8125rem;line-height:1.125rem;color:var(--rk-secondary)}
 .rk-floating{position:sticky;z-index:2;display:flex;pointer-events:none}
 .rk-floating[data-edge="bottom"]{bottom:calc(16px + var(--rk-bottom-inset,0px))}
-.rk-floating[data-edge="top"]{top:16px}
+.rk-floating[data-edge="top"]{top:calc(16px + var(--rk-top-inset,0px))}
 .rk-floating[data-align="start"]{justify-content:flex-start}
 .rk-floating[data-align="center"]{justify-content:center}
 .rk-floating[data-align="end"]{justify-content:flex-end}

@@ -119,34 +119,46 @@ function MemoryDocumentList({
   const [memoryShown, setMemoryShown] = useState(false);
   const memoryVisible = memoryShown || docs.some((doc) => !isEmptyBotMemory(doc));
   if (memoryVisible && !memoryShown) setMemoryShown(true);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<MemoryDocument | null>(null);
   const [draft, setDraft] = useState("");
-  const [loadedRevision, setLoadedRevision] = useState<number | undefined>();
   const [conflicted, setConflicted] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const { change, busy, actionError } = useMemoryDocumentActions({
     list,
     extraStaleKeys: budgetOptions ? [budgetOptions.queryKey] : [],
     getDraft: () => draft,
-    getExpectedRevision: () => loadedRevision,
+    getExpectedRevision: () => loaded?.revision,
     onSaved: (_saved, { kind }) => {
       if (kind !== "download") closeDoc();
     },
-    onConflict: () => setConflicted(true),
+    onConflict: () => {
+      setConfirmingDelete(false);
+      setConflicted(true);
+    },
   });
   const error = actionError ?? (listQuery.isError ? t`Could not load` : null);
 
+  const latest = loaded && docs.find((doc) => doc.id === loaded.id);
+  if (loaded && latest && latest.revision !== loaded.revision && !conflicted) {
+    setConfirmingDelete(false);
+    if (draft === loaded.content) {
+      setLoaded(latest);
+      setDraft(latest.content);
+    } else {
+      setConflicted(true);
+    }
+  }
+
   function openDoc(doc: MemoryDocument) {
-    setLoadedRevision(doc.revision);
+    setLoaded(doc);
     setConflicted(false);
-    setOpenId(doc.id);
     setDraft(doc.content);
     change.reset();
     setConfirmingDelete(false);
   }
 
   function closeDoc() {
-    setOpenId(null);
+    setLoaded(null);
     setConflicted(false);
     setConfirmingDelete(false);
   }
@@ -191,7 +203,7 @@ function MemoryDocumentList({
         ) : null}
         <div>
           {(compact && !showAll ? docs.slice(0, 5) : docs).map((doc) => {
-            const isOpen = openId === doc.id;
+            const isOpen = loaded?.id === doc.id;
             const title = memoryDocumentLabel(
               doc.path,
               {
@@ -223,9 +235,8 @@ function MemoryDocumentList({
                   </button>
                   <Tooltip>
                     <TooltipTrigger
-                      render={<Button variant="ghost" size="icon" />}
+                      render={<Button variant="ghost" size="icon" disabled={busy} />}
                       aria-label={t`Download`}
-                      disabled={busy}
                       onClick={() => change.run({ kind: "download", doc })}
                     >
                       <Download className="size-4" />
@@ -255,7 +266,7 @@ function MemoryDocumentList({
                             <Button
                               variant="ghost"
                               type="button"
-                              disabled={busy}
+                              disabled={busy || conflicted}
                               onClick={() => remove(doc)}
                               size="sm"
                               className="text-destructive"

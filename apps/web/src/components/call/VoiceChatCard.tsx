@@ -4,17 +4,19 @@ import type { VoiceChatGroup } from "@rakazo/core";
 import { callRequestBlock, speechFromBlocks, voiceChatSummary } from "@rakazo/core";
 import { Button, buttonVariants, Collapsible, CollapsibleContent, cn } from "@rakazo/ui-web";
 import { ChevronDown, Phone, PhoneIncoming, PhoneMissed } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { callClock } from "../../lib/calls/call-session";
 import { BuiCard } from "../ai/primitives";
 
 export function VoiceChatCard({
   group,
   revealMessageId,
+  onReveal,
   onCallBack,
 }: {
   group: VoiceChatGroup;
   revealMessageId?: string;
+  onReveal?: () => void;
   onCallBack?: () => void;
 }) {
   const { t } = useLingui();
@@ -24,6 +26,10 @@ export function VoiceChatCard({
   // A jump looks the row up in the same commit. Expand during render so the row exists,
   // and leave the card open after the request clears.
   if (revealed && !open) setOpen(true);
+  // On a cold load the parent already tried to scroll while this card was suspended.
+  useLayoutEffect(() => {
+    if (revealed && open) onReveal?.();
+  }, [revealed, open, onReveal]);
   /** Present when the bot placed this call; the card then follows the call's outcome. */
   const request = callRequestBlock(group.messages[0]?.blocks);
   const seconds = useVoiceChatDuration(group, callClock);

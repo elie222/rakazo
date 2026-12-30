@@ -346,11 +346,13 @@ function onResult(session: Session, event: ResultEvent): void {
     session.heard = heard;
   }
   const text = transcript(session);
-  if (!text) return;
+  if (!text && !session.ownEndpoint) return;
   // With the caller's own pause limit, only new words count as being heard.
   if (session.ownEndpoint && text === session.reported) return;
   session.reported = text;
   session.onInterim?.(text);
+  // Clear withdrawn words from the composer without counting silence as new speech.
+  if (!text) return;
   // Any result means the caller was just heard, so the quiet gap restarts here — including
   // a phrase the recognizer finalises after repeating it, whose boundary is a breath.
   armSilence(session);

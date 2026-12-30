@@ -21,7 +21,6 @@ import {
   runAsSystem,
   SendClaimLostError,
   SpaceDeletionInProgressError,
-  storedMessageBlocks,
   teamChatRunClientNonce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -32,6 +31,7 @@ import {
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
 import { unavailableFileLine } from "../intake/settle-inbound.js";
+import { mentionEditFileKey, teamChatAttachmentNonce, transcriptFiles } from "./team-chat-files.js";
 import type { TeamChatEngagementJudge } from "./team-chat-judge.js";
 
 /** A received message's run starts at once; its backup job takes over after this. */
@@ -222,22 +222,18 @@ export async function updateUnderLease(
   prisma: PrismaClient,
   lease: HeldLease | undefined,
   externalMessageId: string,
-  data: Prisma.ExternalMessageUncheckedUpdateInput,
+  data: Prisma.ExternalMessageUncheckedUpdateManyInput,
+  kind?: string,
 ): Promise<void> {
   if (!lease) {
-    await prisma.externalMessage.update({ where: { id: externalMessageId }, data });
+    await prisma.externalMessage.updateMany({ where: { id: externalMessageId, kind }, data });
     return;
   }
   lease.signal.throwIfAborted();
   await prisma.$transaction(async (tx) => {
     await assertLeaseHeld(tx, lease);
-    await tx.externalMessage.update({ where: { id: externalMessageId }, data });
+    await tx.externalMessage.updateMany({ where: { id: externalMessageId, kind }, data });
   });
-}
-
-/** The transcript-file nonce for one of a team-chat message's attachments. */
-export function teamChatAttachmentNonce(externalMessageId: string, index: number): string {
-  return `teamchat-attachment:${externalMessageId}:${index}`;
 }
 
 /**
@@ -295,10 +291,16 @@ export class TeamChat {
     // so they are kept here for the run, the ambient decision and routines that read it later.
     const transcripts = voiceTranscriptsFor(stored);
     const record = options.recordVoiceTranscripts || transcripts.length > 0;
-    await updateUnderLease(this.deps.prisma, options.lease, message.id, {
-      threadMessageId: visible.messageId,
-      ...(record ? { voiceTranscripts: transcripts } : {}),
-    });
+    await updateUnderLease(
+      this.deps.prisma,
+      options.lease,
+      message.id,
+      {
+        threadMessageId: visible.messageId,
+        ...(record ? { voiceTranscripts: transcripts } : {}),
+      },
+      message.kind,
+    );
     message.threadMessageId = visible.messageId;
     if (record) message.voiceTranscripts = transcripts;
   }
@@ -309,13 +311,16 @@ export class TeamChat {
    */
   async storedFiles(
     message: WithVoiceTranscripts & {
+      kind: string;
+      engagementReason?: string | null;
       externalConversation: Pick<Conversation, "spaceId" | "userId" | "botId">;
     },
     attachments: ReadonlyArray<{ name: string }> = [],
   ): Promise<TranscriptFiles> {
     const conversation = message.externalConversation;
+    const fileId = mentionEditFileKey(message) ?? message.id;
     const nonces = Array.from({ length: ATTACHMENT_MAX_COUNT }, (_, index) =>
-      teamChatAttachmentNonce(message.id, index),
+      teamChatAttachmentNonce(fileId, index),
     );
     const rows = await this.deps.prisma.artifact.findMany({
       where: {
@@ -338,7 +343,7 @@ export class TeamChat {
         return { id, name, mimeType, size, ...(transcript ? { transcript } : {}) };
       }),
       unavailable: attachments.flatMap(({ name }, index) =>
-        kept.has(teamChatAttachmentNonce(message.id, index)) ? [] : [unavailableFileLine(name)],
+        kept.has(teamChatAttachmentNonce(fileId, index)) ? [] : [unavailableFileLine(name)],
       ),
     };
   }
@@ -370,23 +375,13 @@ export class TeamChat {
     await this.mirrorTranscript(message);
     const batch = readBatchContext(message.batchContext);
     const prompt = options?.prompt ?? (await this.promptFor(message, batch));
-    const transcripts = await this.deps.prisma.message.findMany({
-      where: {
-        threadId: thread.id,
-        externalTranscriptFor: {
-          id: { in: batch?.messageIds.length ? batch.messageIds : [message.id] },
-        },
-      },
-      select: { id: true, blocks: true },
-      orderBy: { seq: "asc" },
-    });
-    const fileBlocks = transcripts
-      .flatMap((transcript) =>
-        storedMessageBlocks(transcript).filter(
-          (block) => block.kind === "file" || block.kind === "image",
-        ),
-      )
-      .slice(-ATTACHMENT_MAX_COUNT);
+    const fileBlocks = mentionEditFileKey(message)
+      ? (await this.storedFiles(message)).artifacts.map(messageBlockForArtifact)
+      : await transcriptFiles(
+          this.deps.prisma,
+          batch?.messageIds.length ? batch.messageIds : [message.id],
+          thread.id,
+        );
     const link = (runId: string) => ({ status: "running", runId });
     let sent: Awaited<ReturnType<TeamChatDeps["events"]["sendUserMessage"]>>;
     try {
@@ -448,7 +443,8 @@ export class TeamChat {
     if (!message) return;
     await this.deps.prisma.$transaction(async (tx) => {
       const observed = await tx.externalMessage.updateMany({
-        where: { id: message.id, status: "deferred" },
+        // The kind read before an edit made the message a mention may be stale.
+        where: { id: message.id, status: "deferred", kind: "ambient" },
         data: { status: "observed" },
       });
       if (observed.count !== 1) return;

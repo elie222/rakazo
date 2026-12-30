@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
@@ -6,7 +6,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc } from "../../lib/api/api";
-import type { CallDeps } from "../../lib/calls/call-session";
+import type { CallDeps } from "../../lib/calls/call-deps";
 import { endCall, startCall, toggleTranscript, useCallActive } from "../../lib/calls/call-session";
 import { saveSpeechRate } from "../../lib/calls/speech-rate-preference";
 import { hapticImpact } from "../../lib/native/haptics";
@@ -296,6 +296,9 @@ describe("CallCard background lifetime", () => {
 
     expect(startBackground).toHaveBeenCalledWith("Ada");
     expect(activeTags.has("rakazo-call")).toBe(true);
+    expect(useKeepAwake).toHaveBeenCalledWith("rakazo-call", {
+      suppressDeactivateWarnings: true,
+    });
   });
 
   it("releases the screen awake hold once the native service starts", async () => {

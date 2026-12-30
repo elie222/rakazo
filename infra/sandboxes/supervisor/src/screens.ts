@@ -40,6 +40,17 @@ type IdleScreenTimer = {
 const idleScreenTimers = new Map<string, Map<string, IdleScreenTimer>>();
 const IDLE_SCREEN_CLOSE_TIMEOUT_MS = 15_000;
 
+// Removal ends stuck screen commands. Never wait for them under the lifecycle lock,
+// but clear again if an in-flight setup publishes its old boot marker on the way out.
+export function forgetRemovedComputerScreens(id: string) {
+  const clear = () => {
+    clearComputerScreenRegistry(computerScreens, computerScreenBoots, id);
+    armIdleScreenTimers(id);
+  };
+  clear();
+  void computerScreenLocks.get(id)?.then(clear);
+}
+
 // Serialize screen claim/release/cancel for one computer so a restart-orphan
 // cancel cannot race a replacement claim and kill the newer Chromium session.
 // A section that changed the registry ends by arming one timer per idle screen.

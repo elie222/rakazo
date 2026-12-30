@@ -1,13 +1,14 @@
 import { randomInt } from "node:crypto";
 import type { BillingProvider } from "@rakazo/adapter-kit";
 import type { BillingStatus } from "@rakazo/contracts";
-import { BYOK_TIERS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   billingAccountForOrganization,
+  byokTierPriceCents,
   extendByokFreePeriod,
   FREE_MONTH_DAYS,
   hasBillingAccess,
+  isForeignKeyViolation,
   isUniqueViolation,
   needsBillingPortal,
   reconcileCreditPurchase,
@@ -29,10 +30,10 @@ export function createReferrals(deps: {
   webOrigin: string;
 }) {
   const { prisma, provider } = deps;
-  const rewardCents = BYOK_TIERS.standard.monthlyPriceCents;
+  const rewardCents = byokTierPriceCents("standard", "month");
   const enabled = rewardCents !== null && Boolean(provider.grantBalanceCredit);
 
-  async function codeFor(organizationId: string): Promise<string> {
+  async function codeFor(organizationId: string): Promise<string | null> {
     for (;;) {
       const existing = await prisma.referralCode.findUnique({ where: { organizationId } });
       if (existing) return existing.code;
@@ -42,6 +43,7 @@ export function createReferrals(deps: {
         });
         return created.code;
       } catch (error) {
+        if (isForeignKeyViolation(error)) return null;
         // A concurrent create for this organization, or a code collision; the next pass settles it.
         if (!isUniqueViolation(error)) throw error;
       }
@@ -91,6 +93,7 @@ export function createReferrals(deps: {
           where: { referrerOrganizationId: organizationId, rewardedAt: { not: null } },
         }),
       ]);
+      if (!code) return null;
       return { url: `${deps.webOrigin}/sign-up?ref=${code}`, rewards };
     },
 

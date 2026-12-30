@@ -164,7 +164,7 @@ function readable(chain: readonly RawElement[], windowFrame: Rect, point?: Point
 
 export function acceptHit(
   raw: RawHit,
-  context: { ownPids: ReadonlySet<number>; newKey: () => string; point?: Point },
+  context: { ownPids: ReadonlySet<number>; newKey: () => string; point?: Point; appOnly?: boolean },
 ): HitOutcome {
   if (raw.status === "none") return { kind: "none" };
   if (raw.status !== "ok" && raw.status !== "error") return { kind: "refused", reason: raw.status };
@@ -185,25 +185,30 @@ export function acceptHit(
   const surroundings = elementText(found?.snapped.parent);
   const title = oneLine(window.title);
   const pane = found ? undefined : paneAt(chain, window.frame, context.point);
-  const source: PointSourceInput = found
-    ? {
-        app: appName,
-        role: sourceRole(found.snapped.element.role),
-        label: shortLabel(found.text, POINT_SOURCE_MAX.label),
-        text: found.text,
-        ...(surroundings && surroundings !== found.text ? { context: surroundings } : {}),
-        ...(title && title !== appName && !(raw.pageTitle && title.includes(raw.pageTitle))
-          ? { windowTitle: title }
-          : {}),
-        ...page,
-      }
-    : {
-        app: appName,
-        role: "region",
-        label: shortLabel(oneLine(pane?.element.name) || title || appName, POINT_SOURCE_MAX.label),
-        ...page,
-      };
-  const picked = found?.rect ?? pane?.rect ?? window.frame;
+  const source: PointSourceInput = context.appOnly
+    ? { app: appName, role: "control", label: appName, text: appName }
+    : found
+      ? {
+          app: appName,
+          role: sourceRole(found.snapped.element.role),
+          label: shortLabel(found.text, POINT_SOURCE_MAX.label),
+          text: found.text,
+          ...(surroundings && surroundings !== found.text ? { context: surroundings } : {}),
+          ...(title && title !== appName && !(raw.pageTitle && title.includes(raw.pageTitle))
+            ? { windowTitle: title }
+            : {}),
+          ...page,
+        }
+      : {
+          app: appName,
+          role: "region",
+          label: shortLabel(
+            oneLine(pane?.element.name) || title || appName,
+            POINT_SOURCE_MAX.label,
+          ),
+          ...page,
+        };
+  const picked = context.appOnly ? window.frame : (found?.rect ?? pane?.rect ?? window.frame);
   try {
     const [block] = pointSourceBlocks([source]);
     if (!block) return { kind: "refused", reason: "uncertain", rect: picked };

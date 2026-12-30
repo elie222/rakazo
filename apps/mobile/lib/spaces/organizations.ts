@@ -4,6 +4,7 @@ import type { OrganizationList } from "@rakazo/contracts";
 import {
   activeOrganizationForSpace,
   errorStatus,
+  hasMultipleOrganizations,
   organizationLandingSpaceId,
   organizationOfSpace,
   refreshQueriesAfterSignal,
@@ -105,13 +106,13 @@ export function refreshOrganizationUnread(): Promise<void> {
   return queryClient.invalidateQueries({
     predicate: ({ queryKey, state }) =>
       queryKey.includes("organizations/list") &&
-      ((state.data as OrganizationList | undefined)?.organizations.length ?? 0) > 1,
+      hasMultipleOrganizations(state.data as OrganizationList | undefined),
   });
 }
 
 /** Organization rows with a check on the active one; none until there is a second. */
 export function organizationSwitchActions(list: OrganizationList | undefined): MenuAction[] {
-  if (!list || list.organizations.length < 2) return [];
+  if (!hasMultipleOrganizations(list)) return [];
   return organizationActions(list);
 }
 

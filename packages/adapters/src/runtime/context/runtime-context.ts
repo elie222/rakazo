@@ -3,7 +3,6 @@ import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
 import type { AdapterContext, AgentRunRequest, AgentUsage } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
-import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
 import {
   effectiveContextWindow,
   effectiveOutputReserve,
@@ -30,18 +29,27 @@ import {
   ContextBudgetError,
   ContextCacheTracker,
   estimateContextTokens,
+  estimateMessageTokens,
+  oncePerMessage,
   providerContextPrefix,
   selectContext,
 } from "./context-selection.js";
 import { CONVERSATION_START } from "./history-replay.prompt.js";
+import {
+  UNSHORTENED_TOOL_RESULTS,
+  VERBATIM_TOOL_RESULTS,
+  verbatimToolResults,
+} from "./replayed-tool-results.js";
 import {
   HISTORY_NAVIGATION_LEAD,
   historySnapshotEntry,
   navigationSnapshotsPrompt,
   RECALLED_MEMORY_LEAD,
 } from "./runtime-context.prompt.js";
-import type { Size, TurnCache } from "./turn-cache.js";
+import type { LastCacheRequest, Size, TurnCache, TurnDiagnostic } from "./turn-cache.js";
 import {
+  COMPACTED_LEAD,
+  makeTurnCache,
   REBUILD_HEADROOM,
   REBUILD_MAX_STALE_IMAGES,
   REBUILD_MIN_SAVED_TOKENS,
@@ -80,7 +88,7 @@ const RECENT_TOOL_RESULTS_TO_KEEP = 3;
  * window so a large window does not mean re-sending every result on every call; a shortened one
  * keeps its recovery notice.
  */
-const WHOLE_TOOL_RESULTS_MAX_TOKENS = 16_384;
+const WHOLE_TOOL_RESULTS_MAX_TOKENS = 8_192;
 
 const accountSalt = randomBytes(32);
 const sharedCacheTracker = new ContextCacheTracker(() => Date.now());
@@ -89,14 +97,6 @@ interface ProjectionEntry {
   catalogIds?: string[];
 }
 const projections = new Map<string, ProjectionEntry[]>();
-/** Keep editable source and fleet instruction versions intact; these tools bound their own output. */
-export const VERBATIM_TOOL_RESULTS: ReadonlySet<string> = new Set(["skill_read", "list_fleet"]);
-// History reads are exact evidence and keep their own offset-aware shortening elsewhere.
-const UNSHORTENED_TOOL_RESULTS = new Set([
-  "read_history",
-  "search_history",
-  ...VERBATIM_TOOL_RESULTS,
-]);
 const messageHash = (message: Message) =>
   createHash("sha256")
     .update(JSON.stringify(providerContextPrefix("", [], [message])))
@@ -146,6 +146,8 @@ export interface Prepared {
 /** What the run last sent: the source messages it came from and the exact messages sent. */
 interface SentTranscript {
   head: string;
+  systemPrompt?: string;
+  tools?: Context["tools"];
   source: string[];
   messages: Message[];
   projection: ProjectionEntry[];
@@ -182,6 +184,7 @@ export interface RuntimeContextDecision {
   droppedMessages: number;
   truncatedToolResults: number;
   observedReuse: boolean | null;
+  turnReuse?: TurnDiagnostic;
 }
 /** Applies one shared free context policy immediately before every model call.
  * Original history is untrusted evidence. A cache hint can only retain authorized context.
@@ -190,6 +193,7 @@ export function createRuntimeContextPolicy(
   request: AgentRunRequest,
   context?: Partial<AdapterContext>,
   options: {
+    checkpointProof?: Pick<TurnCache, "count" | "digest" | "startedAt">;
     cacheTracker?: ContextCacheTracker;
     imageTokens?: ContextBudget["imageTokens"];
     credentialScope?: string;
@@ -257,19 +261,16 @@ export function createRuntimeContextPolicy(
     return reserve;
   }
   let sent: SentTranscript | undefined;
-  let lastRequest: { model: Model<Api>; startedAt: number } | undefined;
+  let sizes = new WeakMap<Message[], Size>();
+  let lastRequest: LastCacheRequest | undefined;
 
   // Only remember shortening actually sent, never speculative rebuild candidates.
   const shortenedResults = new Map<string, Message>();
-  const hashes = new WeakMap<Message, string>();
-  function hash(message: Message): string {
-    let value = hashes.get(message);
-    if (value === undefined) {
-      value = messageHash(message);
-      hashes.set(message, value);
-    }
-    return value;
-  }
+  const hash = oncePerMessage(messageHash);
+  // An estimate scans every character, so a long run must not repeat it for each model call.
+  const messageTokens = oncePerMessage((message: ContextMessage) =>
+    estimateMessageTokens(message, options.imageTokens),
+  );
   const historyById = new Map(
     request.history.filter((message) => message.id).map((message) => [message.id!, message]),
   );
@@ -472,6 +473,7 @@ export function createRuntimeContextPolicy(
       tools: ctx.tools ?? [],
       imageTokens: options.imageTokens,
       ...(reserveOpening ? { extraContext: openingUser } : {}),
+      fixedTokens: fixed,
     };
     const useSnapshots =
       !restoredNavigation &&
@@ -548,7 +550,7 @@ export function createRuntimeContextPolicy(
       (message) =>
         (message as Message & OriginalMetadata).rakazoHistory &&
         !(message as Message & OriginalMetadata).rakazoMessageId &&
-        (text(message).startsWith("Rakazo-owned compacted context through message sequence ") ||
+        (text(message).startsWith(COMPACTED_LEAD) ||
           text(message).startsWith(`${RECALLED_MEMORY_LEAD} `)),
     );
     for (const summary of summaries) {
@@ -587,10 +589,7 @@ export function createRuntimeContextPolicy(
       message.role === "toolResult" ? [index] : [],
     );
     for (const index of resultIndexes.reverse()) {
-      const tokens = estimateContextTokens(
-        providerContextPrefix("", [], [messages[index]!]).messages[0],
-        options.imageTokens,
-      );
+      const tokens = messageTokens(messages[index]!);
       if (
         recentToolResults.size >= RECENT_TOOL_RESULTS_TO_KEEP &&
         wholeResultTokens + tokens > wholeResultAllowance
@@ -599,16 +598,7 @@ export function createRuntimeContextPolicy(
       recentToolResults.add(index);
       wholeResultTokens += tokens;
     }
-    // Forward pass so a reused tool-call id resolves to the call just before its result.
-    const latestCalls = new Map<string, unknown>();
-    const keptWhole = messages.map((message) => {
-      if (message.role === "assistant")
-        for (const part of message.content)
-          if (part.type === "toolCall") latestCalls.set(part.id, part);
-      if (message.role !== "toolResult") return false;
-      const call = toolCallIdentity(latestCalls.get(message.toolCallId), message.toolName);
-      return isVerbatimMcpResult(call.name, call.arguments, request.verbatimMcpServers);
-    });
+    const keptWhole = verbatimToolResults(messages, request.verbatimMcpServers);
     const shortenOlderResults = (keepRecent: boolean) =>
       messages.map((message, index) => {
         if (
@@ -623,6 +613,7 @@ export function createRuntimeContextPolicy(
       });
     const selectionOptions = {
       budget,
+      messageTokens,
       strategy,
       protectedIndexes,
       leadingUserTokens: reserveOpening ? 0 : openingTokens,
@@ -738,7 +729,7 @@ export function createRuntimeContextPolicy(
     const prefixTokens =
       context === built.context
         ? built.decision.estimatedInputTokens
-        : estimateContextTokens(prefix, options.imageTokens) + openingCost(context.messages);
+        : measure(context, context.messages).tokens;
     pending = { ...built.cacheRequest, prefix, prefixTokens };
     lastRequest = undefined;
     pendingProjection = { scope: projectionScope(model), entries: projection, model };
@@ -752,7 +743,9 @@ export function createRuntimeContextPolicy(
     return context;
   }
   function measure(ctx: Context, messages: Message[]): Size {
-    return {
+    const known = sizes.get(messages);
+    if (known) return known;
+    const size = {
       tokens:
         estimateContextTokens(
           providerContextPrefix(ctx.systemPrompt ?? "", ctx.tools ?? [], messages),
@@ -760,6 +753,8 @@ export function createRuntimeContextPolicy(
         ) + openingCost(messages),
       images: messages.reduce((count, message) => count + imagePartCount(message), 0),
     };
+    sizes.set(messages, size);
+    return size;
   }
   /** A rebuild that leaves part of the window free, or none when the run needs all of it. */
   function rebuildWithHeadroom(
@@ -797,6 +792,8 @@ export function createRuntimeContextPolicy(
      * when rebuildPaysOff; thinking from the first rewritten message on is then dropped.
      */
     prepareContext(ctx: Context, model: Model<Api>, maxOutputTokens?: number): Context {
+      // Sizes hold for one call's instructions and tools; the caller may grow its array later.
+      sizes = new WeakMap();
       const reserve = maxOutputTokens ?? outputReserve(model);
       let built = rebuild(ctx, model, reserve);
       const head = createHash("sha256")
@@ -804,14 +801,9 @@ export function createRuntimeContextPolicy(
         .digest("hex");
       const source = ctx.messages.map(hash);
       const previous = sent;
-      if (
-        !previous &&
-        !request.turnCheckpoint &&
-        !request.recentRoutineHistory &&
-        (built.decision.strategy === "retrieval" || built.decision.strategy === "cache-aware")
-      ) {
-        const candidate = warmHistory(ctx, model, built, {
-          config: request.model,
+      if (!previous) {
+        const candidate = warmHistory(request, ctx, model, built, {
+          checkpointProof: options.checkpointProof,
           head,
           available: windowOf(model) - reserve,
           hash,
@@ -819,7 +811,8 @@ export function createRuntimeContextPolicy(
           recoveryNotice: options.toolResultRecoveryNotice,
           firstChange,
         });
-        if (candidate) built = candidate;
+        if ("reason" in candidate) built.decision.turnReuse = candidate;
+        else built = candidate;
       }
       const appended =
         previous?.head === head &&
@@ -841,6 +834,7 @@ export function createRuntimeContextPolicy(
         const overImages = (size: Size) => imageLimit !== undefined && size.images > imageLimit;
         const kept = measure(ctx, appended);
         const fresh = measure(ctx, built.context.messages);
+        const unchanged = firstChange(appended, built.context.messages);
         // Each limit is enforced on its own: a rebuild that fixes the image count is still
         // taken when the text stays too large for the window, and the other way round.
         if (overTokens(kept) && !overTokens(fresh)) {
@@ -859,11 +853,10 @@ export function createRuntimeContextPolicy(
             !rebuildPaysOff(
               kept,
               fresh,
-              fresh.tokens -
-                measure(
-                  ctx,
-                  built.context.messages.slice(0, firstChange(appended, built.context.messages)),
-                ).tokens,
+              // Weighed only against at least this much stale content.
+              kept.tokens - fresh.tokens < REBUILD_MIN_SAVED_TOKENS
+                ? 0
+                : fresh.tokens - measure(ctx, built.context.messages.slice(0, unchanged)).tokens,
               previous.rebuiltTokens,
               previous.appends,
               retention === 0 || expired,
@@ -919,6 +912,8 @@ export function createRuntimeContextPolicy(
       }
       sent = {
         head,
+        systemPrompt: ctx.systemPrompt,
+        tools: ctx.tools,
         source,
         // A copy, so a caller that later grows the array it passed in cannot change the record.
         messages: [...messages],
@@ -934,7 +929,7 @@ export function createRuntimeContextPolicy(
         model,
       );
     },
-    onUsage(usage: AgentUsage | null | undefined) {
+    onUsage(usage: AgentUsage | null | undefined, upstream?: LastCacheRequest["upstream"]) {
       if (!pending) return;
       const reported =
         usage &&
@@ -957,8 +952,18 @@ export function createRuntimeContextPolicy(
         pending.prefixTokens >= (request.model.cacheCapabilities?.minimumTokens ?? 0)
       ) {
         const retention = turnRetentionMs(pendingModel, request.model.cacheCapabilities);
-        if (retention === undefined ? (usage?.cacheReadTokens ?? 0) > 0 : retention > 0)
-          lastRequest = { model: pendingModel, startedAt: pending.startedAt };
+        const observedCache =
+          (usage?.cacheReadTokens ?? 0) > 0 || (usage?.cacheWriteTokens ?? 0) > 0;
+        if (retention === undefined ? observedCache : retention > 0)
+          lastRequest = {
+            model: pendingModel,
+            upstream,
+            startedAt: pending.startedAt,
+            inputTokens:
+              usage?.inputTokens != null && usage.cacheReadTokens != null
+                ? usage.inputTokens + usage.cacheReadTokens + (usage.cacheWriteTokens ?? 0)
+                : undefined,
+          };
       }
       const observation = cache.record(pending, usage?.cacheReadTokens);
       if (decision) decision.observedReuse = observation.observedReuse;
@@ -970,15 +975,22 @@ export function createRuntimeContextPolicy(
         pendingProjection = undefined;
       }
     },
+    checkpointProof() {
+      if (!lastRequest || !sent?.messages.length) return;
+      return {
+        count: sent.messages.length,
+        startedAt: lastRequest.startedAt,
+        digest: turnDigest(request.model, lastRequest.model, sent.head, sent.messages.map(hash)),
+      };
+    },
     turnCache(): TurnCache | undefined {
       if (!lastRequest || !sent?.messages.length) return;
-      const shortened = new Set(shortenedResults.values());
-      return {
-        startedAt: lastRequest.startedAt,
-        count: sent.messages.length,
-        digest: turnDigest(request.model, lastRequest.model, sent.head, sent.messages, hash),
-        shortened: sent.messages.flatMap((message, i) => (shortened.has(message) ? [i] : [])),
-      };
+      return makeTurnCache(request, lastRequest, sent, hash, shortenedResults.values());
+    },
+    remainingInputTokens(model: Model<Api>, outputTokens?: number) {
+      return decision
+        ? windowOf(model) - (outputTokens ?? outputReserve(model)) - decision.estimatedInputTokens
+        : 0;
     },
     getDecision(): RuntimeContextDecision | undefined {
       return decision ? { ...decision } : undefined;

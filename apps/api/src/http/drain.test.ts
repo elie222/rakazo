@@ -134,7 +134,7 @@ describe("trackConnections", () => {
     await drained;
   });
 
-  it.each(["deploy", "rollback", "natural end"])(
+  it.each(["deploy", "rollback", "natural end", "replica stop"])(
     "staggers reconnecting RPC feeds on reused sockets during %s",
     async (mode) => {
       const responses: ServerResponse[] = [];
@@ -162,7 +162,7 @@ describe("trackConnections", () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         const deploy = new AbortController();
-        const drained = drain(20_000, deploy.signal);
+        const drained = drain(20_000, mode === "replica stop" ? undefined : deploy.signal);
         expect(responses.filter((res) => res.socket?.destroyed)).toHaveLength(1);
         if (mode === "natural end") {
           for (const res of responses) if (!res.destroyed) res.end("data: done\n\n");
@@ -173,7 +173,7 @@ describe("trackConnections", () => {
         } else if (mode === "rollback") deploy.abort();
         else {
           for (let count = 2; count <= feeds.length; count++) {
-            vi.advanceTimersByTime(20_000 / feeds.length);
+            vi.advanceTimersByTime((mode === "replica stop" ? 5_000 : 20_000) / feeds.length);
             expect(responses.filter((res) => res.destroyed)).toHaveLength(count);
           }
         }

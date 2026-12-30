@@ -32,8 +32,10 @@ import { NL_MESSAGES } from "./locales/nl.js";
 import { PL_MESSAGES } from "./locales/pl.js";
 import { PT_BR_MESSAGES } from "./locales/pt-BR.js";
 import { RU_MESSAGES } from "./locales/ru.js";
+import { TH_MESSAGES } from "./locales/th.js";
 import { TR_MESSAGES } from "./locales/tr.js";
 import { UK_MESSAGES } from "./locales/uk.js";
+import { VI_MESSAGES } from "./locales/vi.js";
 import { ZH_CN_MESSAGES } from "./locales/zh-CN.js";
 import { ZH_TW_MESSAGES } from "./locales/zh-TW.js";
 
@@ -53,8 +55,10 @@ export const CATALOGS: Readonly<Record<string, Readonly<Record<string, string>>>
   pl: PL_MESSAGES,
   "pt-BR": PT_BR_MESSAGES,
   ru: RU_MESSAGES,
+  th: TH_MESSAGES,
   tr: TR_MESSAGES,
   uk: UK_MESSAGES,
+  vi: VI_MESSAGES,
   "zh-CN": ZH_CN_MESSAGES,
   "zh-TW": ZH_TW_MESSAGES,
 };
@@ -192,16 +196,15 @@ export async function message(
     subject,
     html,
     text: toPlainText(html),
-    ...(unsubscribeUrl
-      ? {
-          headers: {
-            "List-Unsubscribe": `<${unsubscribeUrl}>`,
-            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-          },
-        }
-      : {}),
+    ...(unsubscribeUrl ? { headers: unsubscribeHeaders(unsubscribeUrl) } : {}),
   };
 }
+
+/** Lets mail apps show their own unsubscribe button. */
+export const unsubscribeHeaders = (url: string) => ({
+  "List-Unsubscribe": `<${url}>`,
+  "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+});
 
 export const linkStyle = { color: lightTokens.primary, textDecoration: "underline" };
 

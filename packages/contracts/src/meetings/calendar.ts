@@ -24,7 +24,7 @@ export type MeetingCalendarAccount = z.infer<typeof MeetingCalendarAccountSchema
 
 const bot = z.object({ botId: z.string().min(1).max(128) });
 const event = bot.extend({ eventId: z.string().min(1).max(256) });
-const MeetingCalendarOccurrenceSchema = z.object({
+export const MeetingCalendarOccurrenceSchema = z.object({
   id: z.string(),
   title: z.string(),
   startsAt: z.number(),

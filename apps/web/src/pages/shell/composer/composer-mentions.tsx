@@ -2,9 +2,9 @@ import { t } from "@lingui/core/macro";
 import type { ComposerMention, ComposerMentionBinding, SlashActionId } from "@rakazo/core";
 import { composerMentionSegments, mentionChipKey } from "@rakazo/core";
 import { BotAvatar, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { Clock, Puzzle, X } from "lucide-react";
+import { Clock, Puzzle, User, X } from "lucide-react";
 import type { ComponentProps, ReactNode, Ref } from "react";
-import { Fragment, useState } from "react";
+import { useMemo, useState } from "react";
 import { FALLBACK_BOT_COLOR } from "../chat/chat-shared";
 
 export function slashActionLabel(id: SlashActionId) {
@@ -15,6 +15,10 @@ export function slashActionLabel(id: SlashActionId) {
       return t`Settings: General`;
     case "settings-usage":
       return t`Settings: Usage`;
+    case "diagnose":
+      return t`Diagnose reply`;
+    case "side-chat":
+      return t`Side chat`;
   }
 }
 
@@ -42,6 +46,8 @@ function ConnectorMentionIcon({
 }
 
 export function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
+  if (mention.kind === "person")
+    return <User size={16} className="shrink-0 text-muted-foreground" />;
   if (mention.kind === "routine") {
     return (
       <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">
@@ -87,6 +93,8 @@ export function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
 }
 
 function MentionCardIcon({ mention }: { mention: ComposerMention }) {
+  if (mention.kind === "person")
+    return <User size={16} className="shrink-0 text-muted-foreground" />;
   if (mention.kind === "routine") {
     return <Clock size={12} strokeWidth={1.7} className="text-muted-foreground/70" />;
   }
@@ -126,13 +134,17 @@ export function ComposerMentionHighlights({
   targets: readonly ComposerMention[];
   className: string;
 }) {
-  const current = new Map(targets.map((target) => [mentionChipKey(target), target]));
+  const current = useMemo(
+    () =>
+      bindings.length ? new Map(targets.map((target) => [mentionChipKey(target), target])) : null,
+    [bindings.length, targets],
+  );
   return (
-    <div ref={ref} inert aria-hidden className={className}>
+    <div ref={ref} inert aria-hidden translate="no" className={className}>
       {composerMentionSegments(text, bindings).map((segment, index) => {
         const binding = segment.binding;
-        if (!binding) return <Fragment key={index}>{segment.text}</Fragment>;
-        const mention = current.get(mentionChipKey(binding.mention)) ?? binding.mention;
+        if (!binding) return <span key={index}>{segment.text}</span>;
+        const mention = current?.get(mentionChipKey(binding.mention)) ?? binding.mention;
         return (
           <span
             key={index}
@@ -155,7 +167,7 @@ export function ComposerMentionHighlights({
           </span>
         );
       })}
-      {text.endsWith("\n") ? " " : null}
+      {text.endsWith("\n") ? <span> </span> : null}
     </div>
   );
 }

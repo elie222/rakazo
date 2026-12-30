@@ -224,7 +224,7 @@ function expand() {
 
 function CallView({ call }: { call: CallState }) {
   const top = threadHeaderClearance(useHeaderHeight()).padding;
-  useKeepAwake("rakazo-call");
+  useKeepAwake("rakazo-call", { suppressDeactivateWarnings: true });
   const { t } = useLingui();
   const colors = useMobileTokens();
   const insets = useSafeAreaInsets();

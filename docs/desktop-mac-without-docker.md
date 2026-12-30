@@ -27,8 +27,8 @@ unchanged.
 | Today (Docker Compose)                 | Mac without Docker                                                                                                                      |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `postgres:16` container, named volume  | The same image and digest as a VM through the computer runtime: `rakazo-postgres` VM, network and volume, 1 GB, `127.0.0.1:<port>` only |
-| `migrate` container (`pnpm db:deploy`) | Same migration code run by Electron-as-Node before the API starts                                                                       |
-| `api`, `worker` containers             | `dist/index.js` of each, run with `ELECTRON_RUN_AS_NODE=1` from the app binary (no separate Node)                                       |
+| `migrate` container (`pnpm db:deploy`) | Same migration code, in an Electron utility process, before the API starts                                                              |
+| `api`, `worker` containers             | `dist/index.js` of each, in an Electron utility process (no separate Node; the app binary cannot run as Node)                           |
 | `web` container (`vite preview`)       | The built web assets plus the existing screen/API proxy, served by a small Node process on loopback                                     |
 | `sandbox-supervisor` + Docker socket   | Gone. The API and worker call the `container` CLI (theirs or downloaded) through the `local-vm` provider                                |
 
@@ -60,7 +60,7 @@ A start, in order:
 4. Runs the bundle's migrate entrypoint (owner login `rakazo` with `POSTGRES_PASSWORD`, runtime
    login `rakazo_app` with `POSTGRES_APP_PASSWORD`). The owner's name is fixed rather than read
    from `POSTGRES_USER`, so it can never be the runtime login.
-5. Spawns API, worker and web with `ELECTRON_RUN_AS_NODE=1` on loopback ports. The API and worker get
+5. Starts API, worker and web in Electron utility processes on loopback ports. The API and worker get
    the `.env` minus Compose-only and owner-login lines (including `DATABASE_MIGRATION_URL`), plus
    `SANDBOX_PROVIDER=local-vm`, `LOCAL_VM_CLI`, `LOCAL_VM_COMPUTER_IMAGE` (the app's image tag), the stack token and the host
    computer bridge on `127.0.0.1`. The web gets only what Compose gives it. `RAKAZO_ENV_FILE=none`
@@ -80,9 +80,14 @@ Ports are saved in `.native-ports` (database, API, and which runtime holds the d
 relaunches; a taken port is replaced and saved. A process that crashes after the stack is ready,
 the database VM included, restarts with backoff (1 s doubling to 30 s, reset after a minute up); a
 crash during start fails the start with that process's last log lines. Output goes to
-`logs/<name>.log` (the previous launch's in `<name>.previous.log`). Quitting the app stops
-everything: SIGTERM, then the database VM with SIGINT, which the runtime passes to Postgres for a
-fast clean shutdown, SIGKILL after a grace.
+`logs/<name>.log` (the previous launch's in `<name>.previous.log`). Quitting the app saves and
+stops everything: the API and web get SIGTERM, then the worker gets SIGUSR2, on which it saves and
+stops every running bot computer before it exits. Bot turns in progress resume on the next launch.
+That usually takes seconds, and up to three minutes for very large workspaces. A computer that
+cannot be saved in that time stays running rather than lose files, and the next launch takes it
+over. The database VM stops last, with SIGINT, which the runtime passes to Postgres for a fast
+clean shutdown. Each is killed after a grace. Restarting the services, as after a settings change,
+leaves the computers running.
 
 ### Computer runtime resolution
 
@@ -128,16 +133,20 @@ shared `ExecComputer` and `LinuxDesktop`), selected with `SANDBOX_PROVIDER=local
 - **Provision**: a new name per start, a network of the same name, then `container run --detach`
   (no `--rm`, so a VM that exits stays listed and cleanup removes it with its network) with the bot id as a label, 2 CPUs and 2 GB by default, `--uid 1000 --gid 1000 --cap-drop
   ALL --cap-add CAP_NET_ADMIN`, and the image command under `setpriv --no-new-privs`, as the Incus
-  provider does. A stored running VM owned by the same bot is reused; anything else labelled for
-  that bot is removed.
+  provider does. A stored VM owned by the same bot is reused, and started again if it is stopped,
+  as after a Mac restart, since its disk may hold files that were not saved; anything else
+  labelled for that bot is removed.
 - **Egress lockdown**: before a VM is used (fresh or reused), the provider loads an nftables table
   as root inside it and checks it is there. Outbound, the VM may reach DNS on its gateway and the
   public internet, and nothing else: not the Mac (the gateway), private, link-local, CGNAT or
   multicast ranges, nor other computers. Inbound, only the gateway (the Mac, so the web proxy) may
   reach the screen ports. `CAP_NET_ADMIN` is kept only so root can load the rules; the bot's uid
   1000 has no effective or permitted capabilities and no-new-privs stops it gaining any, so it
-  cannot change them. If the rules cannot be loaded (an image without `nft`), the VM is removed and
-  the start fails.
+  cannot change them. The image command waits for a marker root creates in `/dev/shm` once the
+  rules are in place, so files a bot left on the disk cannot run before them when a stopped VM
+  starts again. A stopped VM from a release without that wait is replaced instead. If the rules
+  cannot be loaded (an image without `nft`), the start fails: a new VM is removed, and a reused one
+  is stopped with its files kept.
 - **Exec, files, workspace**: `container exec --interactive --uid 1000` streams for the shared
   `ExecComputer`, so commands, file tools and tar import/export behave exactly as on Incus.
 - **Screens and terminal**: the shared Linux desktop runtime; screen URLs point at the VM's address,
@@ -174,7 +183,8 @@ Nothing below is in the app download. All of it is fetched the first time **This
   check, then switch. Not built yet; until then the image stays pinned to 16 by digest, as in
   Compose.
 - Computer image updates: the existing **Update computer** flow rebuilds from the configured image;
-  the app pins the image tag of its own version.
+  the app pins the image tag of its own version. Each start first deletes the images of other
+  releases that no computer was created from.
 - Docker users: when a Docker stack exists (its compose file is in the stack folder), no native
   stack exists yet (`.native-ports`), the saved setup is **This computer** and Docker answers, the
   app asks once ("Run Rakazo without Docker?" with **Move** and **Keep Docker**) and remembers the

@@ -20,12 +20,13 @@ import {
   CollectionViewSchema,
   PageIconColorSchema,
 } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, matchesSearchQuery, parseRecordValues } from "@rakazo/core";
 import * as z from "zod";
 import { readJsonColumn } from "../database/json-column.js";
-import { isUniqueViolation } from "../database/prisma-errors.js";
+import { isRecordNotFound, isUniqueViolation } from "../database/prisma-errors.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import { removeArchivedCollectionPins } from "../pages/sidebar-pins.js";
 import type { ThreadEvents } from "../threads/events.js";
 
 const CollectionFieldsArraySchema = z.array(CollectionFieldSchema);
@@ -37,6 +38,8 @@ export interface CollectionActor {
   botId?: string | null;
   spaceOnly?: boolean;
   privateWritesOnly?: boolean;
+  /** Who made the change, when it is someone the list's owner shared a page with. */
+  authorUserId?: string;
 }
 
 export { CALENDAR_COLLECTION_KIND };
@@ -152,21 +155,6 @@ export function recordDisplayTitle(
   return "Untitled";
 }
 
-function stripDisallowedRecordValues(
-  fields: readonly CollectionField[],
-  values: Record<string, unknown>,
-): Record<string, unknown> {
-  const relationFieldIds = new Set(fields.filter((f) => f.type === "relation").map((f) => f.id));
-  const out: Record<string, unknown> = {};
-  for (const [key, val] of Object.entries(values)) {
-    // Calendar timestamps live only on CollectionRecord columns; relations live only in CollectionRecordRelation.
-    if (key === "startsAt" || key === "endsAt" || key === "allDay") continue;
-    if (relationFieldIds.has(key)) continue;
-    out[key] = val;
-  }
-  return out;
-}
-
 function toCollectionDto(
   row: {
     id: string;
@@ -243,7 +231,7 @@ function toCollectionRecordDto(row: {
   };
 }
 
-async function requireVisibleCollection(
+export async function requireVisibleCollection(
   prisma: PrismaClient,
   actor: CollectionActor,
   collectionId: string,
@@ -379,22 +367,32 @@ export async function updateCollection(
   input: UpdateCollectionInput,
   events?: ThreadEvents,
 ): Promise<Collection> {
-  await requireVisibleCollection(prisma, actor, input.collectionId, { forWrite: true });
-  const row = await prisma.collection.update({
-    where: { id: input.collectionId },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.icon !== undefined ? { icon: input.icon } : {}),
-      ...(input.iconColor !== undefined ? { iconColor: input.iconColor } : {}),
-      ...(input.fields !== undefined ? { fields: toJsonInput(input.fields) } : {}),
-      ...(input.views !== undefined ? { views: toJsonInput(input.views) } : {}),
-    },
-    include: {
-      _count: {
-        select: { records: { where: { archivedAt: null } } },
-      },
-    },
+  const current = await requireVisibleCollection(prisma, actor, input.collectionId, {
+    forWrite: true,
   });
+  const row = await prisma.collection
+    .update({
+      where: { id: input.collectionId, archivedAt: null, updatedAt: input.expectedUpdatedAt },
+      data: {
+        // A second write in this same millisecond must still see a different version.
+        updatedAt: new Date(Math.max(Date.now(), current.updatedAt.getTime() + 1)),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.icon !== undefined ? { icon: input.icon } : {}),
+        ...(input.iconColor !== undefined ? { iconColor: input.iconColor } : {}),
+        ...(input.fields !== undefined ? { fields: toJsonInput(input.fields) } : {}),
+        ...(input.views !== undefined ? { views: toJsonInput(input.views) } : {}),
+      },
+      include: {
+        _count: {
+          select: { records: { where: { archivedAt: null } } },
+        },
+      },
+    })
+    .catch((error: unknown) => {
+      if (isRecordNotFound(error))
+        throw new ClientError("CONFLICT", "This list changed. Reload it before saving.");
+      throw error;
+    });
   await events?.publishSpaceChange?.(actor.spaceId, "collections");
   return toCollectionDto(row);
 }
@@ -423,11 +421,7 @@ export async function archiveCollection(
         },
       },
     });
-    if (archived) {
-      await tx.sidebarPin.deleteMany({
-        where: { spaceId: actor.spaceId, collectionId },
-      });
-    }
+    if (archived) await removeArchivedCollectionPins(tx, actor.spaceId, collectionId);
     return updated;
   });
   await events?.publishSpaceChange?.(actor.spaceId, "collections");
@@ -494,17 +488,11 @@ export async function ensureSystemCollection(
   }
 }
 
-function recordMatchesQuery(record: CollectionRecord, queryLower: string): boolean {
-  for (const val of Object.values(record.values)) {
-    if (typeof val === "string" && val.toLowerCase().includes(queryLower)) return true;
-    if (
-      Array.isArray(val) &&
-      val.some((item) => typeof item === "string" && item.toLowerCase().includes(queryLower))
-    ) {
-      return true;
-    }
-  }
-  return record.keys.some((k) => k.value.toLowerCase().includes(queryLower));
+function recordMatchesQuery(record: CollectionRecord, query: string): boolean {
+  const values = Object.values(record.values)
+    .flat()
+    .filter((value) => typeof value === "string");
+  return matchesSearchQuery(query, ...values, ...record.keys.map((key) => key.value));
 }
 
 const MAX_RECORD_SEARCH_SCAN = 2000;
@@ -521,6 +509,7 @@ export async function listCollectionRecords(
   const baseWhere: Prisma.CollectionRecordWhereInput = {
     spaceId: actor.spaceId,
     collectionId: input.collectionId,
+    ...(input.recordId === undefined ? {} : { id: input.recordId }),
     ...(input.includeArchived ? {} : { archivedAt: null }),
   };
 
@@ -555,7 +544,6 @@ export async function listCollectionRecords(
         }
       : baseWhere;
 
-  const queryLower = rawQuery.toLowerCase();
   const matched: CollectionRecord[] = [];
   let cursorId: string | undefined;
   let scanned = 0;
@@ -580,7 +568,7 @@ export async function listCollectionRecords(
 
     for (const row of rows) {
       const record = toCollectionRecordDto(row);
-      if (recordMatchesQuery(record, queryLower)) {
+      if (recordMatchesQuery(record, rawQuery)) {
         matched.push(record);
         if (matched.length >= limit) break;
       }
@@ -591,17 +579,31 @@ export async function listCollectionRecords(
   return matched;
 }
 
+export type CollectionRecordChange = {
+  action: "created" | "updated";
+  collectionId: string;
+  collectionName: string;
+  memberUserId: string | null;
+  record: CollectionRecord;
+  previousValues: Record<string, unknown> | null;
+  fields: readonly CollectionField[];
+};
+
 export async function saveCollectionRecord(
   prisma: PrismaClient,
   actor: CollectionActor,
   input: SaveCollectionRecordInput,
   events?: ThreadEvents,
+  /** The id a new record gets, so a repeated create finds the first one. */
+  newRecordId?: string,
+  onChange?: (change: CollectionRecordChange) => Promise<void> | void,
 ): Promise<CollectionRecord> {
   const collection = await requireVisibleCollection(prisma, actor, input.collectionId, {
     forWrite: true,
   });
   const fields = readCollectionFields(collection.id, collection.fields);
-  const sanitizedValues = stripDisallowedRecordValues(fields, input.values);
+  const parsed = parseRecordValues(fields, input.values, { creating: false });
+  const relations = { ...parsed.relations, ...input.relations };
 
   const normalizedKeys = (input.keys ?? []).map((k) => {
     const value = normalizeCollectionRecordKey(k.kind, k.value);
@@ -648,6 +650,8 @@ export async function saveCollectionRecord(
       updatedAt: Date;
     };
 
+    let previousValues: Record<string, unknown> | null = null;
+
     if (targetRecordId) {
       await tx.$queryRaw`
         SELECT "id" FROM "collection_records"
@@ -662,6 +666,7 @@ export async function saveCollectionRecord(
         },
       });
       if (!existing) throw new ClientError("NOT_FOUND", "Record not found");
+      previousValues = readRecordValues(existing.id, existing.values);
       const nextStartsAt =
         input.startsAt !== undefined
           ? input.startsAt
@@ -678,8 +683,8 @@ export async function saveCollectionRecord(
         throw new ClientError("BAD_REQUEST", "End date must not precede start date");
       }
       const mergedValues = {
-        ...readRecordValues(existing.id, existing.values),
-        ...sanitizedValues,
+        ...previousValues,
+        ...parsed.values,
       };
       recordRow = await tx.collectionRecord.update({
         where: { id: existing.id },
@@ -692,6 +697,7 @@ export async function saveCollectionRecord(
         },
       });
     } else {
+      const created = parseRecordValues(fields, input.values, { creating: true });
       const nextStartsAt = input.startsAt ? new Date(input.startsAt) : null;
       const nextEndsAt = input.endsAt ? new Date(input.endsAt) : null;
       if (nextStartsAt && nextEndsAt && nextEndsAt.getTime() < nextStartsAt.getTime()) {
@@ -699,14 +705,15 @@ export async function saveCollectionRecord(
       }
       recordRow = await tx.collectionRecord.create({
         data: {
+          ...(newRecordId ? { id: newRecordId } : {}),
           spaceId: actor.spaceId,
           collectionId: collection.id,
-          values: sanitizedValues as Prisma.InputJsonValue,
+          values: created.values as Prisma.InputJsonValue,
           startsAt: nextStartsAt,
           endsAt: nextEndsAt,
           allDay: input.allDay ?? false,
           createdByBotId: actor.botId ?? null,
-          createdByUserId: actor.botId ? null : actor.userId,
+          createdByUserId: actor.botId ? null : (actor.authorUserId ?? actor.userId),
         },
       });
     }
@@ -745,11 +752,11 @@ export async function saveCollectionRecord(
       }
     }
 
-    if (input.relations !== undefined) {
+    if (Object.keys(relations).length > 0) {
       const relationFields = new Map(
         fields.filter((f) => f.type === "relation").map((f) => [f.id, f]),
       );
-      for (const [fieldId, targetIds] of Object.entries(input.relations)) {
+      for (const [fieldId, targetIds] of Object.entries(relations)) {
         const field = relationFields.get(fieldId);
         if (!field) {
           throw new ClientError("BAD_REQUEST", `Unknown relation field "${fieldId}"`);
@@ -801,11 +808,23 @@ export async function saveCollectionRecord(
       orderBy: [{ kind: "asc" }, { value: "asc" }],
     });
 
-    return toCollectionRecordDto({ ...recordRow, keys });
+    return {
+      record: toCollectionRecordDto({ ...recordRow, keys }),
+      previousValues,
+    };
   });
 
   await events?.publishSpaceChange?.(actor.spaceId, "collections");
-  return saved;
+  await onChange?.({
+    action: saved.previousValues ? "updated" : "created",
+    collectionId: collection.id,
+    collectionName: collection.name,
+    memberUserId: collection.memberUserId,
+    record: saved.record,
+    previousValues: saved.previousValues,
+    fields,
+  });
+  return saved.record;
 }
 
 export async function archiveCollectionRecord(
@@ -839,6 +858,7 @@ export async function listCollectionRecordRelations(
   actor: CollectionActor,
   collectionId: string,
   recordId: string,
+  page?: { limit: number; offset: number },
 ): Promise<CollectionRecordRelationLink[]> {
   await requireVisibleCollection(prisma, actor, collectionId);
   const record = await prisma.collectionRecord.findFirst({
@@ -847,85 +867,58 @@ export async function listCollectionRecordRelations(
   });
   if (!record) throw new ClientError("NOT_FOUND", "Record not found");
 
+  // Filter before pagination so hidden and archived records never occupy a slot.
+  const visible = {
+    spaceId: actor.spaceId,
+    archivedAt: null,
+    collection: { ...collectionVisibilityWhere(actor), archivedAt: null },
+  };
+  const select = {
+    id: true,
+    values: true,
+    collection: { select: { id: true, name: true, fields: true } },
+  } as const;
+  const from = { spaceId: actor.spaceId, fromRecordId: record.id, toRecord: visible };
+  // Pages cross from outgoing to incoming links in that order.
+  const outgoingCount = page?.offset
+    ? await prisma.collectionRecordRelation.count({ where: from })
+    : 0;
   const [outgoing, incoming] = await Promise.all([
     prisma.collectionRecordRelation.findMany({
-      where: { spaceId: actor.spaceId, fromRecordId: record.id },
-      include: {
-        toRecord: {
-          include: {
-            collection: {
-              select: {
-                id: true,
-                name: true,
-                fields: true,
-                archivedAt: true,
-                memberUserId: true,
-              },
-            },
-          },
-        },
-      },
+      where: from,
+      orderBy: [{ fieldId: "asc" }, { toRecordId: "asc" }],
+      skip: page?.offset,
+      take: page?.limit,
+      select: { fieldId: true, toRecord: { select } },
     }),
     prisma.collectionRecordRelation.findMany({
-      where: { spaceId: actor.spaceId, toRecordId: record.id },
-      include: {
-        fromRecord: {
-          include: {
-            collection: {
-              select: {
-                id: true,
-                name: true,
-                fields: true,
-                archivedAt: true,
-                memberUserId: true,
-              },
-            },
-          },
-        },
-      },
+      where: { spaceId: actor.spaceId, toRecordId: record.id, fromRecord: visible },
+      orderBy: [{ fromRecordId: "asc" }, { fieldId: "asc" }],
+      skip: page ? Math.max(0, page.offset - outgoingCount) : undefined,
+      take: page?.limit,
+      select: { fieldId: true, fromRecord: { select } },
     }),
   ]);
-
   const links: CollectionRecordRelationLink[] = [];
-  for (const rel of outgoing) {
-    const target = rel.toRecord;
-    if (
-      target.archivedAt ||
-      target.collection.archivedAt ||
-      (target.collection.memberUserId !== null &&
-        (actor.spaceOnly || target.collection.memberUserId !== actor.userId))
-    ) {
-      continue;
-    }
-    const targetFields = readCollectionFields(target.collection.id, target.collection.fields);
+  function append(
+    fieldId: string,
+    direction: "outgoing" | "incoming",
+    target: (typeof outgoing)[number]["toRecord"],
+  ) {
+    const fields = readCollectionFields(target.collection.id, target.collection.fields);
     links.push({
-      fieldId: rel.fieldId,
-      direction: "outgoing",
+      fieldId,
+      direction,
       recordId: target.id,
       collectionId: target.collection.id,
       collectionName: target.collection.name,
-      title: recordDisplayTitle(targetFields, readRecordValues(target.id, target.values)),
+      title: recordDisplayTitle(fields, readRecordValues(target.id, target.values)),
     });
   }
+  for (const rel of outgoing) append(rel.fieldId, "outgoing", rel.toRecord);
   for (const rel of incoming) {
-    const source = rel.fromRecord;
-    if (
-      source.archivedAt ||
-      source.collection.archivedAt ||
-      (source.collection.memberUserId !== null &&
-        (actor.spaceOnly || source.collection.memberUserId !== actor.userId))
-    ) {
-      continue;
-    }
-    const sourceFields = readCollectionFields(source.collection.id, source.collection.fields);
-    links.push({
-      fieldId: rel.fieldId,
-      direction: "incoming",
-      recordId: source.id,
-      collectionId: source.collection.id,
-      collectionName: source.collection.name,
-      title: recordDisplayTitle(sourceFields, readRecordValues(source.id, source.values)),
-    });
+    if (page && links.length >= page.limit) break;
+    append(rel.fieldId, "incoming", rel.fromRecord);
   }
   return links;
 }

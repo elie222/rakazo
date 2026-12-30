@@ -8,10 +8,9 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
-import { cancelResponseBody, MCP_SOURCE_PRESETS } from "@rakazo/core";
+import { cancelResponseBody } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { allowedCapabilityInstallWhere, availableInSpace, itemSecretIn } from "@rakazo/db";
-import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { readMcpApp } from "../mcp/mcp-app.js";
 import { mcpContinuationApproval } from "../mcp/mcp-tool-permissions.js";
@@ -30,16 +29,18 @@ import {
   CATALOG_EXECUTE,
   catalogEntries,
   catalogGroupLabel,
-  DIRECT_TOOL_LIMIT,
   disambiguateInstalledToolNames,
   executeLazyCatalogControl,
   isLazyCatalogControlRoute,
-  lazyCatalogTools,
   MAX_DESCRIPTION_LENGTH,
   resolveCatalogCall,
   resolveInstalledAlias,
   SELECTED_SCHEMA_MAX_BYTES,
 } from "../tools/lazy-tool-catalog.js";
+import { applyMcpSourcePreset, prepareApiSourcePreset } from "./api-source-presets.js";
+
+export { applyMcpSourcePreset };
+
 import {
   AuthSchema,
   applyCredential,
@@ -60,11 +61,13 @@ import {
 } from "./connector-safety.js";
 import { checkConnectorSource } from "./connector-source.js";
 import { executeGraphqlOperation, GraphqlConfigSchema } from "./graphql-connectors.js";
+import { authorizedInstalls, discoverInstalledTools } from "./installed-catalog.js";
 import {
   installDiscoveryFailed,
   isUnavailableInstallCall,
   unavailableInstallError,
 } from "./installed-connector-unavailable.js";
+import { parseOpenApiText } from "./openapi-text.js";
 
 const ModelHeaderName = HeaderName.refine(
   (name) => !isSensitiveHeader(name),
@@ -76,25 +79,6 @@ const McpAuthSchema = z
     name: HeaderName.optional(),
   })
   .default({ type: "none" });
-
-/** Applies a preset named in an MCP install: its fixed URL and bearer (or no) auth, so clients send
- * only the id. A sign-in preset is saved as an MCP server instead; older clients that still
- * send its id with a token install it here. Stored configs keep only fixed-URL preset ids; the rest store as custom. */
-export function applyMcpSourcePreset(
-  source: string,
-  config: Record<string, unknown>,
-): { source: string; config: Record<string, unknown> } {
-  const preset = MCP_SOURCE_PRESETS.find((entry) => entry.id === config.preset);
-  if (!preset) return { source, config: { ...config, preset: "custom" } };
-  return {
-    source: preset.url ?? source,
-    config: {
-      ...config,
-      preset: preset.url ? preset.id : "custom",
-      auth: { type: preset.noAuth ? "none" : "bearer" },
-    },
-  };
-}
 
 const McpConfigSchema = z.object({
   // Installs keep the preset id they were made with, even after it leaves MCP_SOURCE_PRESETS;
@@ -128,6 +112,7 @@ const ApiOperationSchema = z.object({
 });
 
 export const ApiConfigSchema = z.object({
+  preset: z.string().min(1).max(64).optional(),
   auth: AuthSchema,
   headers: PublicHeadersSchema,
   operations: z.array(ApiOperationSchema).min(1).max(100),
@@ -210,9 +195,9 @@ export class InstalledConnectorProvider implements ConnectorProvider {
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const tools = await this.authorizedTools(context);
-    if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
-    return lazyCatalogTools("installed", "installed", "API", catalogEntries(tools));
+    return discoverInstalledTools(this.prisma, context, (installs) =>
+      this.listTools(context, installs),
+    );
   }
 
   async resolveCall(
@@ -230,14 +215,11 @@ export class InstalledConnectorProvider implements ConnectorProvider {
   }
 
   private async authorizedTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const installs = await this.prisma.capabilityInstall.findMany({
-      where: {
-        ...availableInSpace(context),
-        kind: { in: ["mcp", "api", "graphql"] },
-        AND: [await allowedCapabilityInstallWhere(this.prisma, context.spaceId)],
-      },
-      orderBy: { createdAt: "asc" },
-    });
+    // Names can collide across installs. Keep the same disambiguation on search and execution.
+    return this.listTools(context, await authorizedInstalls(this.prisma, context));
+  }
+
+  private async listTools(context: AdapterContext, installs: InstalledRow[]) {
     // Only MCP installs reach the network during discovery.
     const remote = installs.some((install) => install.kind === "mcp")
       ? await this.remoteFor(context)
@@ -370,6 +352,8 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       const remote = await this.remoteFor(context);
       if (install.kind === "mcp") {
         const config = McpConfigSchema.parse(install.config);
+        const secrets = credential ? [credential] : [];
+        let sent: unknown;
         const session = {
           ...remote,
           endpoint: install.source,
@@ -382,6 +366,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
             source: install.name,
             ask: context.askPerson,
           },
+          onResult: (value: unknown) => (sent = value),
           ...this.mcpSessionOptions(context, install),
         };
         const result = await callRemoteMcpTool(
@@ -389,16 +374,13 @@ export class InstalledConnectorProvider implements ConnectorProvider {
           call.route?.toolName ?? call.tool,
           call.args,
         );
-        yield {
-          type: "result",
-          data: redactConnectorPayload(result, credential ? [credential] : []),
-        };
+        yield { type: "result", data: redactConnectorPayload(result, secrets) };
         const app = await readMcpApp(
           install.name,
           call.withApp ? call.route?.appResourceUri : undefined,
-          result,
+          sent,
           (uri) => readRemoteMcpResource(session, uri),
-          credential ? [credential] : [],
+          secrets,
         );
         if (app) yield { type: "app", app };
         return;
@@ -498,11 +480,21 @@ export async function prepareApiInstall(input: {
   /** Loopback / LAN endpoint escape: operator-configured instance flag. */
   allowPrivateEndpoint?: boolean;
 }): Promise<{ source: string; config: Record<string, unknown>; operationCount: number }> {
+  const remote = { ...input.remote, allowPrivateEndpoint: input.allowPrivateEndpoint };
+  if (input.config.preset !== undefined) {
+    const prepared = await prepareApiSourcePreset({
+      presetId: input.config.preset,
+      credential: input.credential,
+      signal: input.signal,
+      remote,
+    });
+    const config = parseConnectorSetting(ApiConfigSchema, prepared.config);
+    return { source: prepared.source, config, operationCount: config.operations.length };
+  }
   const auth = parseConnectorSetting(AuthSchema, input.config.auth);
   requireCredential(auth, input.credential);
   const headers = parseConnectorSetting(PublicHeadersSchema, input.config.headers);
   assertNoSensitiveQuery(input.source);
-  const remote = { ...input.remote, allowPrivateEndpoint: input.allowPrivateEndpoint };
   let source = input.source;
   let operationsValue = input.config.operations;
   if (input.config.openApi === true || input.config.openapi === true) {
@@ -511,11 +503,17 @@ export async function prepareApiInstall(input: {
       accept: "application/json, application/yaml;q=0.9",
       ...headers,
     };
-    applyCredential(documentUrl, documentHeaders, auth, input.credential);
+    const keyed = { url: new URL(documentUrl), headers: { ...documentHeaders } };
+    applyCredential(keyed.url, keyed.headers, auth, input.credential);
     const imported = await checkConnectorSource(
       async () =>
         importOpenApiDocument(
-          await loadOpenApiDocument(documentUrl, documentHeaders, input.signal, remote),
+          await loadOpenApiDocument(
+            { url: documentUrl, headers: documentHeaders },
+            auth.type === "none" ? undefined : keyed,
+            input.signal,
+            remote,
+          ),
           new URL(documentUrl.pathname, documentUrl.origin).href,
         ),
       input,
@@ -539,18 +537,24 @@ export async function prepareApiInstall(input: {
   };
 }
 
+type DocumentRequest = { url: URL; headers: Record<string, string> };
+
+/** The document's host need not be the API's, so it gets the credential only when it asks. */
 async function loadOpenApiDocument(
-  url: URL,
-  headers: Record<string, string>,
+  open: DocumentRequest,
+  keyed: DocumentRequest | undefined,
   signal?: AbortSignal,
   remote: RemoteRequestPolicy = {},
 ): Promise<Record<string, unknown>> {
   const safeFetch = createSafeRemoteFetch(remote.fetch, remote.resolveHostname, remote);
+  const deadline = combineSignals(signal, AbortSignal.timeout(15_000));
+  const send = ({ url, headers }: DocumentRequest) => safeFetch(url, { headers, signal: deadline });
   try {
-    const response = await safeFetch(url, {
-      headers,
-      signal: combineSignals(signal, AbortSignal.timeout(15_000)),
-    });
+    let response = await send(open);
+    if (keyed && (response.status === 401 || response.status === 403)) {
+      cancelResponseBody(response);
+      response = await send(keyed);
+    }
     if (!response.ok) {
       cancelResponseBody(response);
       throw new ConnectionSetupError(`OpenAPI document returned HTTP ${response.status}`);
@@ -566,55 +570,6 @@ async function loadOpenApiDocument(
   } finally {
     await safeFetch.close().catch(() => undefined);
   }
-}
-
-/** OpenAPI documents may be published as JSON or YAML; JSON is tried first. */
-function parseOpenApiText(text: string): Record<string, unknown> {
-  let document: unknown;
-  try {
-    document = JSON.parse(text);
-  } catch {
-    try {
-      // Without duplicate-key checks large mappings parse in linear time; the last key wins, as
-      // with JSON.parse. Warnings would print document excerpts outside the logger.
-      const parsed: unknown = parseYaml(text, { uniqueKeys: false, logLevel: "error" });
-      // An anchor that refers to its own ancestor parses into a circular object.
-      document = isCircular(parsed) ? undefined : parsed;
-    } catch {
-      document = undefined;
-    }
-  }
-  if (!document || typeof document !== "object" || Array.isArray(document)) {
-    throw new ConnectionSetupError("OpenAPI document is not valid JSON or YAML");
-  }
-  return document as Record<string, unknown>;
-}
-
-/** Iterative depth-first walk; shared (non-circular) nodes are visited once. */
-function isCircular(root: unknown): boolean {
-  const open = new Set<object>();
-  const finished = new Set<object>();
-  const stack: Array<[object, Iterator<unknown>]> = [];
-  const enter = (value: unknown): boolean => {
-    if (!value || typeof value !== "object" || finished.has(value)) return false;
-    if (open.has(value)) return true;
-    open.add(value);
-    stack.push([value, Object.values(value)[Symbol.iterator]()]);
-    return false;
-  };
-  if (enter(root)) return true;
-  while (stack.length > 0) {
-    const [node, children] = stack[stack.length - 1]!;
-    const next = children.next();
-    if (!next.done) {
-      if (enter(next.value)) return true;
-      continue;
-    }
-    stack.pop();
-    open.delete(node);
-    finished.add(node);
-  }
-  return false;
 }
 
 const OPENAPI_SERVER_VARIABLE = /\{([^{}]+)\}/g;

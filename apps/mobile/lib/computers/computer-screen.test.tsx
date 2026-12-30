@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
@@ -36,7 +36,7 @@ const picker = vi.hoisted(() => ({
 }));
 
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
-vi.mock("../billing/store-billing", () => ({ usePurchasesAllowed: () => true }));
+vi.mock("../billing/store-billing", () => ({ useWebCheckout: () => true }));
 vi.mock("react-native", () => {
   function MockView(props: {
     children?: ReactNode;
@@ -92,6 +92,7 @@ vi.mock("react-native", () => {
   }
 
   return {
+    Platform: { OS: "ios" },
     ActivityIndicator: (props: { size?: string }) =>
       createElement("progress", { "data-size": props.size }),
     AppState: {
@@ -943,6 +944,14 @@ describe("computer screen", () => {
     );
   });
   describe("when a connected screen drops", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     // A screen through the web server's proxy, which answers the status-only probe.
     async function openScreen(
       screenUrl = "https://api.example.test/novnc/session/control/1.t/vnc.html",
@@ -965,7 +974,7 @@ describe("computer screen", () => {
     }
     const wait = (ms: number) =>
       act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, ms));
+        await vi.advanceTimersByTimeAsync(ms);
       });
 
     it("loads the screen again by itself, a second after the drop", async () => {

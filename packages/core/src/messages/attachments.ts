@@ -176,7 +176,9 @@ export function promptTextForAttachments(
         ? `${note}\n[voice note transcript: ${artifact.transcript}]`
         : note;
     });
-  return [caption, ...notes].filter(Boolean).join("\n\n") || "See attached files.";
+  const prompt = [caption, ...notes].filter(Boolean).join("\n\n");
+  // A send that only quotes a message has neither words nor files of its own.
+  return prompt || (artifacts.length ? "See attached files." : "");
 }
 
 const TOOL_STEP_NOTE_MAX_CHARS = 300;
@@ -377,6 +379,7 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".md": "text/markdown",
   ".markdown": "text/markdown",
   ".csv": "text/csv",
+  ".tsv": "text/tab-separated-values",
   ".xls": "application/vnd.ms-excel",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -408,6 +411,7 @@ const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
   "text/plain": ".txt",
   "text/markdown": ".md",
   "text/csv": ".csv",
+  "text/tab-separated-values": ".tsv",
   "application/vnd.ms-excel": ".xls",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
@@ -471,8 +475,11 @@ export function matchesArtifactDateFilter(
 ): boolean {
   if (filter === "all") return true;
   if (filter === "today") return dayNumber(made) === dayNumber(today);
-  if (filter === "week")
-    return dayNumber(made) >= dayNumber(today) - ((today.weekday - weekStartsOn + 7) % 7);
+  if (filter === "week") {
+    const first = dayNumber(today) - ((today.weekday - weekStartsOn + 7) % 7);
+    const day = dayNumber(made);
+    return day >= first && day < first + 7;
+  }
   return made.year === today.year && made.month === today.month;
 }
 
@@ -525,6 +532,9 @@ export function inferAttachmentMimeType(
   const extensionType = dot < 0 ? undefined : EXTENSION_MIME_TYPES[name.slice(dot).toLowerCase()];
   // Some browsers and native document pickers report Markdown as text/plain.
   if (extensionType === "text/markdown" && (!reportedType || reportedType === "text/plain")) {
+    return extensionType;
+  }
+  if (extensionType && reportedType === "text/plain" && /\.[ct]sv$/i.test(name)) {
     return extensionType;
   }
   // Windows reports .csv as an Excel file when Excel is installed.

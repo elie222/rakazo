@@ -9,12 +9,12 @@ import {
   mcpAppDocument,
   mcpAppShellDocument,
 } from "@rakazo/core";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { currentApiBase } from "../../lib/api/api";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { textMobileArtifact } from "../../lib/artifacts/artifact-open";
-import { offerComposerText } from "../../lib/composer/composer-offer";
+import { ComposerOfferContext } from "../../lib/composer/composer-offer";
 import { useUiLocale } from "../../lib/i18n/i18n";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { pageActionAllowed, pageMessage, pageTapStart } from "../../lib/pages/pages";
@@ -54,7 +54,9 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
   const tapStart = useRef<ReturnType<typeof pageTapStart>>(null);
   const tappedAt = useRef<number | null>(null);
   const answer = useRef<((message: object) => void) | null>(null);
-  const threadKey = "botId" in target ? target.botId : target.groupId;
+  const offerText = useContext(ComposerOfferContext);
+  const offerRef = useRef(offerText);
+  offerRef.current = offerText;
 
   useEffect(() => {
     let active = true;
@@ -103,7 +105,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
           return true;
         },
         openLink,
-        offerMessage: (text) => offerComposerText(threadKey, text),
+        offerMessage: (text) => offerRef.current?.(text),
         // An app with nothing to show asks for no height: its card folds away but keeps running,
         // in case the app grows again.
         onHeight: (next) => {

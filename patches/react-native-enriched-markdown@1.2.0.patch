@@ -1,7 +1,8 @@
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/CodeBlockContainerView.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/CodeBlockContainerView.kt
+index 604eac25c8409902edb045e2233d14a0e7e88d82..d7d13519cebd50b4ded387c058bb1849300cbb82 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/segments/CodeBlockContainerView.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/CodeBlockContainerView.kt
-@@ -21,7 +21,6 @@
+@@ -21,7 +21,6 @@ import android.view.GestureDetector
  import android.view.MotionEvent
  import android.view.View
  import android.widget.FrameLayout
@@ -9,7 +10,7 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/Code
  import android.widget.ImageView
  import androidx.appcompat.widget.AppCompatImageButton
  import androidx.appcompat.widget.AppCompatTextView
-@@ -34,6 +33,7 @@
+@@ -34,6 +33,7 @@ import com.swmansion.enriched.markdown.utils.common.CodeBlockHighlighter
  import com.swmansion.enriched.markdown.utils.common.CodeBlockNode
  import com.swmansion.enriched.markdown.utils.text.extensions.applyCodeBlockTextStyle
  import com.swmansion.enriched.markdown.utils.text.span.SPAN_FLAGS_EXCLUSIVE_EXCLUSIVE
@@ -17,7 +18,7 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/Code
  import com.swmansion.enriched.markdown.views.ContextMenuPopup
  import com.swmansion.enriched.markdown.views.CopyGlyph
  import com.swmansion.enriched.markdown.views.WrapGlyph
-@@ -137,7 +137,7 @@
+@@ -137,7 +137,7 @@ class CodeBlockContainerView(
      }
  
    private val scrollView =
@@ -26,7 +27,7 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/Code
        isHorizontalScrollBarEnabled = true
        overScrollMode = View.OVER_SCROLL_NEVER
        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-@@ -175,6 +175,7 @@
+@@ -175,6 +175,7 @@ class CodeBlockContainerView(
          ),
        )
        setOnClickListener { copyCode() }
@@ -34,7 +35,7 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/Code
      }
  
    private val wrapIcon = WrapIconDrawable(codeBlockStyle.color, ceil(codeBlockStyle.fontSize * HEADER_ICON_SCALE).toInt())
-@@ -186,6 +187,7 @@
+@@ -186,6 +187,7 @@ class CodeBlockContainerView(
        visibility = View.GONE
        setImageDrawable(wrapIcon)
        setOnClickListener { toggleWrap() }
@@ -42,7 +43,7 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/Code
      }
  
    private val dividerPaint =
-@@ -368,6 +370,15 @@
+@@ -368,6 +370,15 @@ class CodeBlockContainerView(
      y: Float,
    ): Boolean = x >= view.left && x < view.right && y >= view.top && y < view.bottom
  
@@ -60,6 +61,7 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/Code
      copyToClipboard(CodeBlockNode.fencedMarkdown(code, language, fenceChar))
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownHorizontalScrollView.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownHorizontalScrollView.kt
 new file mode 100644
+index 0000000000000000000000000000000000000000..72d042fa715c2197afe27fc49634eb04049b3a8a
 --- /dev/null
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownHorizontalScrollView.kt
 @@ -0,0 +1,86 @@
@@ -149,10 +151,24 @@ new file mode 100644
 +      super.onTouchEvent(event)
 +    }
 +}
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentHeightMeasurer.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentHeightMeasurer.kt
+index 5397c9bad8d88c07d825fc74c57ad45384c6061c..09c40f5d2ac0b40724195640dbbf56a4b2251be8 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentHeightMeasurer.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentHeightMeasurer.kt
+@@ -133,7 +133,7 @@ object SegmentHeightMeasurer {
+ 
+         is RenderedSegment.Table -> {
+           totalHeightPx += style.tableStyle.marginTop.toInt()
+-          totalHeightPx += TableContainerView.measureTableNodeHeight(segment.node, style, context)
++          totalHeightPx += TableContainerView.measureTableNodeHeight(segment.node, style, context, widthPx)
+           maxContentWidthPx = contentWidthPx
+           if (includeBottomMargin) {
+             totalHeightPx += style.tableStyle.marginBottom.toInt()
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
+index 3139c3dda1c5c46fd24e91edca489e60d18b5e4b..32933e3a1efa011cf3674064f45dff67023f4d1e 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
-@@ -19,7 +19,6 @@
+@@ -19,7 +19,6 @@ import android.view.Gravity
  import android.view.MotionEvent
  import android.view.View
  import android.widget.FrameLayout
@@ -160,7 +176,7 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/Tabl
  import androidx.core.view.ViewCompat
  import com.swmansion.enriched.markdown.accessibility.AccessibilityLabels
  import com.swmansion.enriched.markdown.parser.MarkdownASTNode
-@@ -70,7 +69,7 @@
+@@ -70,7 +69,7 @@ class TableContainerView(
    var dynamicProps: DynamicBlockProps = DynamicBlockProps()
  
    private val scrollView =
@@ -169,7 +185,85 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/Tabl
        isHorizontalScrollBarEnabled = true
        overScrollMode = View.OVER_SCROLL_NEVER
        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-@@ -383,13 +382,6 @@
+@@ -109,6 +108,8 @@ class TableContainerView(
+   }
+ 
+   private var rows: List<List<TableCellData>> = emptyList()
++  private val overhang: Int get() = max(ceil(tableStyle.horizontalOverflow.toDouble()).toInt(), 0)
++  private var layoutWidth = 0
+   private var columnCount = 0
+   private var columnWidths = emptyList<Float>()
+   private var rowHeights = emptyList<Float>()
+@@ -142,14 +143,20 @@ class TableContainerView(
+ 
+     columnCount = rows.maxOfOrNull { it.size } ?: 0
+     tableMarkdown = buildMarkdownFromRows()
++    if (layoutWidth > 0) updateGrid()
++  }
+ 
+-    val (widths, heights) = computeTableDimensions(rows.map { row -> row.map { it.attributedText } }, styleConfig, context)
++  private fun updateGrid(onlyIfResized: Boolean = false): Boolean {
++    val (widths, heights) =
++      computeTableDimensions(rows.map { row -> row.map { it.attributedText } }, styleConfig, context, layoutWidth)
++    if (onlyIfResized && widths == columnWidths && heights == rowHeights) return false
+     columnWidths = widths
+     rowHeights = heights
+     totalTableWidth = columnWidths.sum() + tableStyle.borderWidth
+     totalTableHeight = rowHeights.sum() + tableStyle.borderWidth
+ 
+     renderGrid()
++    return true
+   }
+ 
+   private fun renderCellNode(
+@@ -211,7 +218,7 @@ class TableContainerView(
+ 
+         val cellBg =
+           CellBackgroundView(context).apply {
+-            configure(rowBg, tableStyle.borderColor, tableStyle.borderWidth)
++            configure(rowBg, tableStyle.borderColor, tableStyle.borderWidth, rowIndex == 0, columnWidth)
+             setOnLongClickListener { view -> showContextMenu(view) }
+             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+           }
+@@ -323,16 +330,7 @@ class TableContainerView(
+   }
+ 
+   private fun remeasureForImageLoad() {
+-    if (rows.isEmpty()) return
+-    val (widths, heights) =
+-      computeTableDimensions(rows.map { row -> row.map { it.attributedText } }, styleConfig, context)
+-    if (widths == columnWidths && heights == rowHeights) return
+-
+-    columnWidths = widths
+-    rowHeights = heights
+-    totalTableWidth = columnWidths.sum() + tableStyle.borderWidth
+-    totalTableHeight = rowHeights.sum() + tableStyle.borderWidth
+-    renderGrid()
++    if (rows.isEmpty() || !updateGrid(onlyIfResized = true)) return
+     requestLayout()
+ 
+     findEnrichedMarkdownAncestor()?.onImageLayoutChanged()
+@@ -343,6 +341,11 @@ class TableContainerView(
+     heightSpec: Int,
+   ) {
+     val measuredWidth = MeasureSpec.getSize(widthSpec)
++    val contentWidth = measuredWidth - overhang * 2
++    if (contentWidth != layoutWidth) {
++      layoutWidth = contentWidth
++      updateGrid()
++    }
+     val measuredHeight = ceil(totalTableHeight).toInt()
+     scrollView.measure(
+       MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY),
+@@ -359,7 +362,6 @@ class TableContainerView(
+     bottom: Int,
+   ) {
+     val viewWidth = right - left
+-    val overhang = max(ceil(tableStyle.horizontalOverflow.toDouble()).toInt(), 0)
+     val contentWidth = viewWidth - overhang * 2
+     val tableOverflows = totalTableWidth > contentWidth
+ 
+@@ -383,13 +385,6 @@ class TableContainerView(
        } else {
          0f
        }
@@ -183,7 +277,107 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/Tabl
    }
  
    private fun showContextMenu(anchor: View): Boolean {
+@@ -454,10 +449,13 @@ class TableContainerView(
+       texts: List<List<CharSequence>>,
+       config: StyleConfig,
+       context: Context,
++      availableWidth: Int,
+     ): Pair<List<Float>, List<Float>> {
+       val style = config.tableStyle
+       val density = context.resources.displayMetrics.density
+-      val (minColumnWidth, maxColumnWidth) = 60f * density to 300f * density
++      val (minColumnWidth, maxColumnWidth) = 40f * density to 300f * density
++      val minimumWrappedWidth = 76f * density
++      val scrollingColumnWidth = 144f * density
+       val (horizontalPadding, verticalPadding) = style.cellPaddingHorizontal * 2 to style.cellPaddingVertical * 2
+       val paint =
+         TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+@@ -483,6 +481,25 @@ class TableContainerView(
+         }
+       }
+ 
++      if (availableWidth > 0 && columnWidths.isNotEmpty()) {
++        var remaining = availableWidth - style.borderWidth
++        var count = columnWidths.size
++        for (width in columnWidths.sorted()) {
++          val share = kotlin.math.floor(remaining / count)
++          if (width > share) {
++            val cap = if (share < minimumWrappedWidth) scrollingColumnWidth else share
++            for (i in columnWidths.indices) columnWidths[i] = min(columnWidths[i], cap)
++            break
++          }
++          remaining -= width
++          count--
++        }
++        if (count == 0) {
++          val extra = remaining / columnWidths.size
++          for (i in columnWidths.indices) columnWidths[i] += extra
++        }
++      }
++
+       val rowHeights =
+         texts.map { row ->
+           row
+@@ -510,6 +527,7 @@ class TableContainerView(
+       node: MarkdownASTNode,
+       config: StyleConfig,
+       context: Context,
++      availableWidth: Int,
+     ): Float {
+       val tableStyle = config.tableStyle
+       val headerTypeface = config.tableHeaderTypeface ?: Typeface.DEFAULT_BOLD
+@@ -535,7 +553,7 @@ class TableContainerView(
+           }
+         }
+       if (texts.isEmpty()) return 0f
+-      val (_, heights) = computeTableDimensions(texts, config, context)
++      val (_, heights) = computeTableDimensions(texts, config, context, availableWidth)
+       return heights.sum() + tableStyle.borderWidth
+     }
+   }
+@@ -578,7 +596,6 @@ class TableContainerView(
+         canvas.drawRoundRect(rect, radius, radius, paint)
+       } else {
+         super.dispatchDraw(canvas)
+-        canvas.drawRect(rect, paint)
+       }
+     }
+   }
+@@ -588,22 +605,29 @@ class TableContainerView(
+   ) : FrameLayout(context) {
+     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
++    private var isFirstRow = false
++    private var lineEnd = 0f
+ 
+     fun configure(
+       backgroundColor: Int,
+       borderColor: Int,
+       borderWidth: Float,
++      firstRow: Boolean,
++      columnWidth: Float,
+     ) {
+       backgroundPaint.color = backgroundColor
+       borderPaint.color = borderColor
+       borderPaint.strokeWidth = borderWidth
++      isFirstRow = firstRow
++      lineEnd = columnWidth
+     }
+ 
+     override fun dispatchDraw(canvas: Canvas) {
+       canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
+-      if (borderPaint.strokeWidth > 0f) {
+-        val halfStroke = borderPaint.strokeWidth / 2
+-        canvas.drawRect(halfStroke, halfStroke, width.toFloat() - halfStroke, height.toFloat() - halfStroke, borderPaint)
++      // Rakazo: each row after the first has a line along its top, with no column lines or frame.
++      if (borderPaint.strokeWidth > 0f && !isFirstRow) {
++        val lineY = borderPaint.strokeWidth / 2
++        canvas.drawLine(0f, lineY, lineEnd, lineY, borderPaint)
+       }
+       super.dispatchDraw(canvas)
+     }
 diff --git a/ios/internals/ENRMViewFreeMeasurement.h b/ios/internals/ENRMViewFreeMeasurement.h
+index 17b02e477dcdadf4c3dcf19744b8fc3b3ffda001..66351fe6abce119609f4287af317bbb8eaf7ed28 100644
 --- a/ios/internals/ENRMViewFreeMeasurement.h
 +++ b/ios/internals/ENRMViewFreeMeasurement.h
 @@ -147,7 +147,12 @@ static inline CGSize ENRMMeasureAttributedTextViewFree(NSAttributedString *text,
@@ -200,3 +394,175 @@ diff --git a/ios/internals/ENRMViewFreeMeasurement.h b/ios/internals/ENRMViewFre
    textContainer.lineFragmentPadding = 0;
    if (numberOfLines > 0) {
      textContainer.maximumNumberOfLines = numberOfLines;
+@@ -367,6 +372,7 @@ static inline CGSize ENRMMeasureSegmentedMarkdownViewFree(const PropsT &typedPro
+       } else if (segment.kind == ENRMSegmentKindTable && segment.tableSegment) {
+         yOffset += config.tableMarginTop;
+         yOffset += [TableContainerView measureHeightForTableNode:segment.tableSegment.tableNode
++                                                        maxWidth:maxWidth
+                                                           config:config
+                                                 allowFontScaling:typedProps.allowFontScaling
+                                            maxFontSizeMultiplier:typedProps.maxFontSizeMultiplier
+diff --git a/ios/segments/ENRMSegmentHeightMeasurer.mm b/ios/segments/ENRMSegmentHeightMeasurer.mm
+index 2fecee700b7e2b87df22aac519316dd4000244dc..0bed4b9b7faec6bbcd8f79e6f54b34f9d3333cc7 100644
+--- a/ios/segments/ENRMSegmentHeightMeasurer.mm
++++ b/ios/segments/ENRMSegmentHeightMeasurer.mm
+@@ -43,6 +43,7 @@ CGFloat ENRMMeasureSegmentsHeightViewFree(NSArray<ENRMRenderedSegment *> *segmen
+     } else if (segment.kind == ENRMSegmentKindTable && segment.tableSegment) {
+       totalHeight += config.tableMarginTop;
+       totalHeight += [TableContainerView measureHeightForTableNode:segment.tableSegment.tableNode
++                                                          maxWidth:contentWidth
+                                                             config:config
+                                                   allowFontScaling:allowFontScaling
+                                              maxFontSizeMultiplier:config.maxFontSizeMultiplier
+diff --git a/ios/segments/ENRMTableIOSGridView.m b/ios/segments/ENRMTableIOSGridView.m
+index 7a49023fe493438ee84dd42c10535d1506f6ca4e..807cdf4eab444ca8ebf01ef60c6091b39f94ab53 100644
+--- a/ios/segments/ENRMTableIOSGridView.m
++++ b/ios/segments/ENRMTableIOSGridView.m
+@@ -98,10 +98,16 @@ - (void)drawRect:(CGRect)dirtyRect
+       [rowData.backgroundColor setFill];
+       UIRectFill(cellRect);
+ 
+-      [_borderColor setStroke];
+-      UIBezierPath *border = [UIBezierPath bezierPathWithRect:cellRect];
+-      border.lineWidth = _borderWidth;
+-      [border stroke];
++      // Rakazo: each row after the first has a line along its top, with no column lines or frame.
++      if (_borderWidth > 0 && r > 0) {
++        CGFloat lineY = yOffset + _borderWidth / 2;
++        [_borderColor setStroke];
++        UIBezierPath *divider = [UIBezierPath bezierPath];
++        [divider moveToPoint:CGPointMake(xOffset, lineY)];
++        [divider addLineToPoint:CGPointMake(xOffset + columnWidth, lineY)];
++        divider.lineWidth = _borderWidth;
++        [divider stroke];
++      }
+ 
+       NSAttributedString *text = rowData.cellTexts[c];
+       if (text.length > 0) {
+diff --git a/ios/segments/TableContainerView.h b/ios/segments/TableContainerView.h
+index 0da3e9b75dfca52a7855f263ee41d344e9f31406..3e14e516de77fce282cfe30b24a864f3c39fecbe 100644
+--- a/ios/segments/TableContainerView.h
++++ b/ios/segments/TableContainerView.h
+@@ -24,9 +24,9 @@ typedef void (^TableLinkPressBlock)(NSString *url);
+ /// runs in `applyTableNode:`/`computeLayout` — shared statics, so measured and
+ /// rendered heights cannot drift — without creating any view. Safe on any
+ /// thread; the iOS counterpart of Android's
+-/// `TableContainerView.measureTableNodeHeight`. Table height is intrinsic
+-/// (content-sized columns, horizontal scroll), so no maxWidth parameter.
++/// `TableContainerView.measureTableNodeHeight`.
+ + (CGFloat)measureHeightForTableNode:(MarkdownASTNode *)tableNode
++                            maxWidth:(CGFloat)maxWidth
+                               config:(StyleConfig *)config
+                     allowFontScaling:(BOOL)allowFontScaling
+                maxFontSizeMultiplier:(CGFloat)maxFontSizeMultiplier
+diff --git a/ios/segments/TableContainerView.m b/ios/segments/TableContainerView.m
+index 1499704f398705c842e7cc8397048857738d0a29..4fcae4ad24e3cd7b5cdca32063f5d932815c5401 100644
+--- a/ios/segments/TableContainerView.m
++++ b/ios/segments/TableContainerView.m
+@@ -183,13 +183,15 @@ static void ENRMTableWireImageRedraw(NSArray<NSArray<TableCellData *> *> *rows,
+ }
+ 
+ static void ENRMTableComputeLayout(NSArray<NSArray<TableCellData *> *> *rows, NSUInteger colCount, StyleConfig *config,
+-                                   CGFloat borderWidth, NSMutableArray<NSNumber *> *_Nullable *_Nullable outColWidths,
++                                   CGFloat maxWidth, NSMutableArray<NSNumber *> *_Nullable *_Nullable outColWidths,
+                                    NSMutableArray<NSNumber *> *_Nullable *_Nullable outRowHeights,
+                                    CGFloat *_Nullable outTotalWidth, CGFloat *_Nullable outTotalHeight)
+ {
+-  // TODO: Consider making minColumnWidth / maxColumnWidth configurable via style props
+-  const CGFloat minimumColumnWidth = 60.0;
++  const CGFloat borderWidth = config.tableBorderWidth;
++  const CGFloat minimumColumnWidth = 40.0;
+   const CGFloat maximumColumnWidth = 300.0;
++  const CGFloat minimumWrappedWidth = 76.0;
++  const CGFloat scrollingColumnWidth = 144.0;
+   const CGFloat horizontalPadding = config.tableCellPaddingHorizontal * 2;
+   const CGFloat verticalPadding = config.tableCellPaddingVertical * 2;
+ 
+@@ -210,6 +212,25 @@ static void ENRMTableComputeLayout(NSArray<NSArray<TableCellData *> *> *rows, NS
+     }
+   }
+ 
++  if (isfinite(maxWidth) && maxWidth > 0 && colCount > 0) {
++    CGFloat remaining = floor(maxWidth) - borderWidth;
++    NSUInteger count = colCount;
++    CGFloat cap = 0;
++    for (NSNumber *width in [colWidths sortedArrayUsingSelector:@selector(compare:)]) {
++      cap = floor(remaining / count);
++      if (width.doubleValue > cap) {
++        if (cap < minimumWrappedWidth)
++          cap = scrollingColumnWidth;
++        break;
++      }
++      remaining -= width.doubleValue;
++      count--;
++    }
++    CGFloat extra = count == 0 ? remaining / colCount : 0;
++    for (NSUInteger i = 0; i < colCount; i++)
++      colWidths[i] = @(MIN(colWidths[i].doubleValue, cap) + extra);
++  }
++
+   NSMutableArray<NSNumber *> *rowHeights = [NSMutableArray arrayWithCapacity:rows.count];
+   for (NSArray<TableCellData *> *row in rows) {
+     CGFloat maxHeight = 0;
+@@ -250,6 +271,7 @@ @implementation TableContainerView {
+ 
+   NSMutableArray<NSNumber *> *_colWidths;
+   NSMutableArray<NSNumber *> *_rowHeights;
++  CGFloat _layoutWidth;
+   CGFloat _totalTableWidth;
+   CGFloat _totalTableHeight;
+ 
+@@ -369,8 +391,10 @@ - (void)applyTableNode:(MarkdownASTNode *)tableNode
+   _colCount = colCount;
+   _cachedMarkdown = [self buildMarkdownFromRows];
+   _cachedAccessibilityElements = nil;
+-  [self computeLayout];
+-  [self renderGrid];
++  if (_layoutWidth > 0) {
++    [self computeLayout];
++    [self renderGrid];
++  }
+ }
+ 
+ - (void)computeLayout
+@@ -379,7 +403,7 @@ - (void)computeLayout
+   NSMutableArray<NSNumber *> *rowHeights = nil;
+   CGFloat totalWidth = 0;
+   CGFloat totalHeight = 0;
+-  ENRMTableComputeLayout(_rows, _colCount, self.config, self.config.tableBorderWidth, &colWidths, &rowHeights,
++  ENRMTableComputeLayout(_rows, _colCount, self.config, _layoutWidth, &colWidths, &rowHeights,
+                          &totalWidth, &totalHeight);
+   _colWidths = colWidths;
+   _rowHeights = rowHeights;
+@@ -388,6 +412,7 @@ - (void)computeLayout
+ }
+ 
+ + (CGFloat)measureHeightForTableNode:(MarkdownASTNode *)tableNode
++                            maxWidth:(CGFloat)maxWidth
+                               config:(StyleConfig *)config
+                     allowFontScaling:(BOOL)allowFontScaling
+                maxFontSizeMultiplier:(CGFloat)maxFontSizeMultiplier
+@@ -402,7 +427,7 @@ + (CGFloat)measureHeightForTableNode:(MarkdownASTNode *)tableNode
+     return 0;
+ 
+   CGFloat totalHeight = 0;
+-  ENRMTableComputeLayout(rows, colCount, config, config.tableBorderWidth, NULL, NULL, NULL, &totalHeight);
++  ENRMTableComputeLayout(rows, colCount, config, maxWidth, NULL, NULL, NULL, &totalHeight);
+   return totalHeight;
+ }
+ 
+@@ -770,8 +795,13 @@ - (CGFloat)measureHeight:(CGFloat)maxWidth
+ {
+   if (_rows.count == 0)
+     return 0;
+-  if (_rowHeights.count == 0)
++  CGFloat layoutWidth = floor(maxWidth);
++  if (_layoutWidth != layoutWidth) {
++    _layoutWidth = layoutWidth;
++    _cachedAccessibilityElements = nil;
+     [self computeLayout];
++    [self renderGrid];
++  }
+   return _totalTableHeight;
+ }
+ 

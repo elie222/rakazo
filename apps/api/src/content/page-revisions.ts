@@ -66,6 +66,8 @@ export async function askPageRevision(
       },
     });
     if (!comment || comment.version < (grant?.firstVersion ?? 1)) throw new IsolationError();
+    if (grant?.id === null)
+      throw new ClientError("FORBIDDEN", "Only people added to this page can ask its bot");
     const previous = comment.requests[0];
     if (previous && !retryOf) return null;
     if (retryOf && retryOf !== previous?.id) {

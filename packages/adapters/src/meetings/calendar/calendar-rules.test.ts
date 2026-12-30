@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { matchCalendarRule, meetingBookingKey } from "./calendar-rules.js";
+import { isInternalMeeting, matchCalendarRule, meetingBookingKey } from "./calendar-rules.js";
 
 it("uses an explicit skip or event selection before the recurring preference", () => {
   const rule = { targetId: "series-a", scope: "series", botId: "bot-a" };
@@ -37,4 +37,19 @@ it("limits a provider rejection to the rejected default bot", () => {
   const all = { scope: "calendar", targetId: "*", botId: "old" };
   expect(matchCalendarRule([all, rejected], event)?.botId).toBeNull();
   expect(matchCalendarRule([{ ...all, botId: "new" }, rejected], event)?.botId).toBe("new");
+});
+
+it("requires the organizer and every guest to be organization members", () => {
+  const members = new Set(["owner@example.test", "team@example.test"]);
+  expect(isInternalMeeting(["Owner@example.test", "team@example.test"], members)).toBe(true);
+  for (const emails of [
+    undefined,
+    [],
+    ["owner@example.test"],
+    ["owner@example.test", ""],
+    ["outside@example.test", "team@example.test"],
+    ["owner@example.test", "team@example.test", "guest@example.test"],
+  ]) {
+    expect(isInternalMeeting(emails, members)).toBe(false);
+  }
 });

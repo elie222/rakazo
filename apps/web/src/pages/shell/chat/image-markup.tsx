@@ -88,7 +88,7 @@ export function ImageMarkup({
   // Where a key press drops a pin, moved by the arrow keys, for those who cannot point.
   const [cursor, setCursor] = useState<ImageMarkPoint | null>(null);
   const press = (event: KeyboardEvent<SVGSVGElement>) => {
-    if (!decoded || markup.full || send.pending) return;
+    if (!decoded || markup.full || send.pending || drawer.current) return;
     const step = ARROW_STEPS[event.key];
     if (step) {
       event.preventDefault();

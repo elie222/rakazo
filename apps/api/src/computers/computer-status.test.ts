@@ -150,6 +150,49 @@ describe("toComputerStatus", () => {
     ).toBe(true);
   });
 
+  it("marks force restart unavailable only where it cannot be offered", () => {
+    const base = {
+      kind: "docker",
+      state: "running",
+      scope: "team",
+      controlHolder: "none",
+      homeRevision: "saved",
+      providerRef: "machine-1",
+    };
+    const status = (changes: object = {}) => toComputerStatus("bot-1", { ...base, ...changes });
+
+    expect(status()).not.toHaveProperty("forceRestartUnavailable");
+    expect(status({ state: "booting" })).not.toHaveProperty("forceRestartUnavailable");
+    expect(ComputerStatusSchema.parse(status())).not.toHaveProperty("forceRestartUnavailable");
+
+    expect(ComputerStatusSchema.parse(status({ kind: "e2b" })).forceRestartUnavailable).toBe(true);
+    // A provider that preserves RAM or discards the disk can only retry a first boot.
+    for (const kind of ["e2b", "local-vm"]) {
+      expect(status({ kind }).forceRestartUnavailable).toBe(true);
+      expect(status({ kind, state: "booting", providerRef: null })).not.toHaveProperty(
+        "forceRestartUnavailable",
+      );
+    }
+    // A missing reference is unknown, not the confirmed null of a first boot.
+    expect(status({ kind: "e2b", providerRef: undefined }).forceRestartUnavailable).toBe(true);
+
+    // Never offer on the person's own desktop, even before it has a machine reference.
+    expect(status({ kind: "desktop" }).forceRestartUnavailable).toBe(true);
+    expect(status({ kind: "desktop", providerRef: null }).forceRestartUnavailable).toBe(true);
+    expect(status({ kind: "none", providerRef: null }).forceRestartUnavailable).toBe(true);
+    expect(toComputerStatus("bot-1", null).forceRestartUnavailable).toBe(true);
+
+    // Quarantined and maintained computers are never force-restarted, even on capable kinds.
+    expect(status({ state: "quarantined" })).toMatchObject({
+      state: "error",
+      forceRestartUnavailable: true,
+    });
+    expect(status({ maintenanceId: "update-1" })).toMatchObject({
+      state: "booting",
+      forceRestartUnavailable: true,
+    });
+  });
+
   it("hides update on desktop computers", () => {
     expect(
       toComputerStatus("bot-1", {
@@ -254,4 +297,73 @@ describe("resolveComputerWork", () => {
   it("is free with no lease", async () => {
     expect((await work(null)).busyBotName).toBeNull();
   });
+});
+
+it("reports the rejected backup separately from disk use until the next save or replacement", () => {
+  const saved = new Date("2026-01-01T00:00:00Z");
+  const computer = {
+    id: "computer",
+    kind: "boat",
+    state: "suspended",
+    scope: "team",
+    controlHolder: "none",
+    homeRevision: "same",
+    homeRevisionAt: saved,
+    screenGeneration: 1,
+    homeSaveLimit: {
+      revision: "same",
+      savedAt: saved.getTime(),
+      generation: 1,
+      limit: "files",
+      maxBytes: 1024,
+      maxFiles: 100,
+      selected: { files: 120, bytes: 720, groups: [{ kind: "git", files: 120, bytes: 720 }] },
+      diskUsedBytes: null,
+      attemptedAt: 1,
+      retryAt: 2,
+    },
+  };
+  const status = (changes: object) =>
+    ComputerStatusSchema.parse(toComputerStatus("bot", { ...computer, ...changes }));
+  expect(status({}).backupLimit).toEqual({
+    unit: "files",
+    maximum: 100,
+    selected: 120,
+    groups: [{ kind: "git", files: 120, bytes: 720 }],
+    lastSavedAt: saved.toISOString(),
+  });
+  for (const selected of [undefined, { bytes: 720, files: 1 }]) {
+    expect(
+      status({ homeSaveLimit: { ...computer.homeSaveLimit, limit: "bytes", selected } }).backupLimit
+        ?.maximum,
+    ).toBeUndefined();
+  }
+  expect(status({ screenGeneration: 2 }).backupLimit).toBeUndefined();
+  expect(status({ homeRevisionAt: new Date(saved.getTime() + 1) }).backupLimit).toBeUndefined();
+  expect(status({ homeRevision: "new" }).backupLimit).toBeUndefined();
+});
+
+it("shows inventory only for the published backup, even while asleep", () => {
+  const backup = {
+    files: 3,
+    bytes: 5,
+    largestFileBytes: 3,
+    verifiedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const status = (revision: string | null) =>
+    ComputerStatusSchema.parse(
+      toComputerStatus("bot", {
+        id: "computer",
+        kind: "boat",
+        state: "suspended",
+        scope: "team",
+        controlHolder: "none",
+        homeRevision: "v1",
+        homeStorageRevision: revision,
+        homeInventory: { ...backup, revision: "v1", path: "private" },
+      }),
+    );
+  expect(status("v1").backup).toEqual(backup);
+  expect(status("restored").backup).toBeUndefined();
+  expect(status(null).backup).toBeUndefined();
 });

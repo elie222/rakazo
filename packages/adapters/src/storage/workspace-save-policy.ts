@@ -11,14 +11,14 @@ const MAX_SAVE_GIB = 100;
 
 /** The default most one save copies; a larger home keeps running unsaved. */
 export const WORKSPACE_SAVE_LIMITS: WorkspaceExportLimits = {
-  maxBytes: 5 * GIB,
+  maxBytes: 20 * GIB,
   maxFiles: 1_000_000,
 };
 
 /**
  * The save limits a deployment runs with: `WORKSPACE_SAVE_MAX_GB` (GiB; decimals such as 0.5
  * are allowed, up to 100) replaces the byte limit, and the file limit stays. Unset or empty
- * keeps 5 GiB.
+ * keeps 20 GiB.
  */
 export function workspaceSaveLimits(
   source: { WORKSPACE_SAVE_MAX_GB?: string } = {},
@@ -33,6 +33,12 @@ export function workspaceSaveLimits(
     );
   }
   return { ...WORKSPACE_SAVE_LIMITS, maxBytes };
+}
+
+/** Allow a minute per GiB each for packing and transferring, plus time to publish. */
+export function workspaceSaveTimeoutMs(bytes = 0) {
+  const gib = Math.min(MAX_SAVE_GIB, Math.ceil(bytes / GIB));
+  return Math.max(40, 2 * gib + 5) * 60_000;
 }
 
 const browserDirectories = [
@@ -84,18 +90,33 @@ const alternatives = (names: readonly string[]) =>
 
 // POSIX extended expressions also run in GNU find. Keep the policy here, including the
 // browser's historical name matching, rather than maintaining separate shell exclusions.
-const exclusions = [
+const exclusions: readonly {
+  pattern: string;
+  kind: "directory" | "file" | "any" | "entry";
+  /** Paths this rule keeps although they match `pattern`. */
+  except?: string;
+}[] = [
   {
     pattern:
       "(.*/)?(\\.cache|\\.npm|\\.pnpm-store|\\.local/share/pnpm/store|node_modules|\\.venv|__pycache__|\\.next|\\.turbo|\\.yarn/cache)",
     kind: "directory",
   },
   { pattern: "go/pkg/mod", kind: "directory" },
-  { pattern: "(.*/)?([^/]*\\.log|core|core\\.[0-9]+)", kind: "file" },
+  {
+    pattern: "(.*/)?([^/]*\\.log|core|core\\.[0-9]+)",
+    kind: "file",
+    // Not logs: LevelDB keeps a browser's newest IndexedDB, local storage and service worker
+    // records in journals such as 000003.log until it compacts them.
+    except: "\\.browser-profiles/(.*/)?[0-9]+\\.log",
+  },
   { pattern: `\\.browser-profiles/(.*/)?(${alternatives(browserDirectories)})`, kind: "any" },
   { pattern: `\\.browser-profiles/(.*/)?(${alternatives(browserFiles)})`, kind: "entry" },
-] as const;
-const rules = exclusions.map((rule) => ({ ...rule, regex: new RegExp(`^${rule.pattern}$`) }));
+];
+const rules = exclusions.map((rule) => ({
+  ...rule,
+  regex: new RegExp(`^${rule.pattern}$`),
+  keep: rule.except === undefined ? null : new RegExp(`^${rule.except}$`),
+}));
 
 /** Paths are relative to the home; file patterns never exclude directories. */
 export function shouldSkipPortableWorkspaceFile(relative: string, isDirectory = false): boolean {
@@ -106,7 +127,8 @@ export function shouldSkipPortableWorkspaceFile(relative: string, isDirectory = 
       if (rule.kind === "file" && (!last || isDirectory)) return false;
       if (rule.kind === "directory" && last && !isDirectory) return false;
       if (rule.kind === "entry" && !last) return false;
-      return rule.regex.test(segments.slice(0, index + 1).join("/"));
+      const candidate = segments.slice(0, index + 1).join("/");
+      return rule.regex.test(candidate) && !rule.keep?.test(candidate);
     }),
   );
 }
@@ -157,6 +179,15 @@ export async function isTaggedCacheDirectory(directory: string): Promise<boolean
   }
 }
 
+// Portable files keep paths, content and executability. Without these options GNU tar
+// adds a timestamp-only PAX record (1 KiB) to nearly every file.
+export const workspaceTarOptions = [
+  "--format=pax",
+  "--mtime=@0",
+  "--pax-option=delete=atime,delete=ctime",
+  "--hard-dereference",
+] as const;
+
 /**
  * A shell command run from the home that walks the files a save keeps; append find actions such
  * as `-printf '%P\\0'`. Excluded directories are never descended into. Tagged cache directories
@@ -165,9 +196,10 @@ export async function isTaggedCacheDirectory(directory: string): Promise<boolean
  */
 export function workspaceSaveFindCommand(): string {
   const excluded = exclusions
-    .map(({ pattern, kind }) => {
+    .map(({ pattern, kind, except }) => {
       const type = kind === "directory" ? "-type d " : kind === "file" ? "-type f " : "";
-      return `\\( ${type}-regex ${shellQuote(`./${pattern}`)} \\)`;
+      const keep = except === undefined ? "" : ` ! -regex ${shellQuote(`./${except}`)}`;
+      return `\\( ${type}-regex ${shellQuote(`./${pattern}`)}${keep} \\)`;
     })
     .join(" -o ");
   const find = "find . -regextype posix-extended";
@@ -180,7 +212,9 @@ export function workspaceSaveFindCommand(): string {
     // A name with a newline cannot be listed one per line, so its directory is kept. The home
     // itself is never pruned, and past the cap the remaining tagged directories are kept so the
     // final find's arguments stay bounded.
-    `tags=$(${find} \\( ${excluded} \\) -prune -o -name ${CACHE_DIRECTORY_TAG} -type f -size -${MAX_CACHE_DIRECTORY_TAG_BYTES}c ! -path ./${CACHE_DIRECTORY_TAG} ! -path '*\n*' -exec awk ${shellQuote(`FNR == 1 && index($0, "${CACHE_DIRECTORY_SIGNATURE}") == 1 { print FILENAME } { nextfile }`)} {} + 2>/dev/null | head -n ${MAX_PRUNED_CACHE_DIRECTORIES} | sed -e 's|/${CACHE_DIRECTORY_TAG.replace(".", "\\.")}$||' -e 's/[][*?\\\\]/\\\\&/g' -e 'i\\\n-o\\\n-path')`,
+    // Short-circuit ordinary files before testing path exclusions. Only directories
+    // can be pruned and only a tag needs inspecting on this first walk.
+    `tags=$(${find} ! -type d ! -name ${CACHE_DIRECTORY_TAG} -o \\( ${excluded} \\) -prune -o -name ${CACHE_DIRECTORY_TAG} -type f -size -${MAX_CACHE_DIRECTORY_TAG_BYTES}c ! -path ./${CACHE_DIRECTORY_TAG} ! -path '*\n*' -exec awk ${shellQuote(`FNR == 1 && index($0, "${CACHE_DIRECTORY_SIGNATURE}") == 1 { print FILENAME } { nextfile }`)} {} + 2>/dev/null | head -n ${MAX_PRUNED_CACHE_DIRECTORIES} | sed -e 's|/${CACHE_DIRECTORY_TAG.replace(".", "\\.")}$||' -e 's/[][*?\\\\]/\\\\&/g' -e 'i\\\n-o\\\n-path')`,
     "IFS='\n'",
     "set -f",
     // Place the pruned directories and filter before the caller's actions in one O(N) pass.

@@ -29,17 +29,21 @@ export function SpaceAvailabilityPicker({
   kind,
   id,
   availability,
+  options,
   stale,
 }: {
   kind: AvailabilityKind;
   id: string;
   availability?: SpaceAvailability;
+  /** Offer only these spaces, such as an organization's for its own item. */
+  options?: readonly { id: string; name: string }[];
   /** The reads that show this item's availability. */
   stale: readonly QueryKey[];
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
-  const spaces = useOwnSpaces();
+  const own = useOwnSpaces();
+  const spaces = options ?? own;
   const saveFailure = (failure: Error) =>
     errorText(failure, t`Could not change where this is available`);
   // A refused choice, such as a name already used in another space, says why; choosing again retries.
@@ -50,8 +54,13 @@ export function SpaceAvailabilityPicker({
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
   const error = change.error ? saveFailure(change.error) : null;
-  if (spaces.length < 2 || !availability) return null;
-  const several = !availability.allSpaces && availability.spaceIds.length > 1;
+  if (
+    !availability ||
+    !spaces.length ||
+    (spaces.length < 2 && (!options || availability.allSpaces))
+  )
+    return null;
+  const several = !availability.allSpaces && availability.spaceIds.length !== 1;
   const value = availability.allSpaces ? "all" : several ? "several" : availability.spaceIds[0]!;
   const severalLabel = t`${plural(availability.spaceIds.length, { one: "# space", other: "# spaces" })}`;
   const choices = [
@@ -62,14 +71,14 @@ export function SpaceAvailabilityPicker({
   return (
     <View>
       <MenuPicker
-        label={t`Available in`}
+        label={kind === "skill" ? t`Available in` : t`Spaces`}
         choices={choices}
         value={value}
         onChange={(key) => {
           if (key === value || key === "several") return;
           const next =
             key === "all"
-              ? { allSpaces: true, spaceIds: availability.spaceIds }
+              ? { allSpaces: true, spaceIds: options ? [spaces[0]!.id] : availability.spaceIds }
               : { allSpaces: false, spaceIds: [key] };
           change.run(next);
         }}

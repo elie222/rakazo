@@ -4,7 +4,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem, runAsTenant, withLease } from "@rakazo/db";
 import { expect, vi } from "vitest";
 import type { RecallCalendarEmulator } from "../../providers/meeting/recall/calendar-emulator.js";
-import { shouldCancelPastBooking } from "./calendar-bookings.js";
+import { reconcileStartedBooking } from "./calendar-bookings.js";
 import type { MeetingCalendarService } from "./calendar-service.js";
 
 export async function verifyAutoJoinRaces(
@@ -39,13 +39,16 @@ export async function verifyAutoJoinRaces(
   const event = await emulator.provider.getEvent(another.id, new AbortController().signal);
   const check = () =>
     runAsSystem("check the pending provider admission", () =>
-      shouldCancelPastBooking(
-        prisma,
-        emulator.provider,
-        { ...owner, id: connectionId },
-        event!.calendarId,
-        booking,
-        new AbortController().signal,
+      withLease(prisma, `meeting-calendar:${connectionId}`, { ttlMs: 30_000 }, (lease) =>
+        reconcileStartedBooking(
+          prisma,
+          emulator.provider,
+          { ...owner, id: connectionId },
+          event!.calendarId,
+          booking,
+          new Set(),
+          lease,
+        ),
       ),
     );
   expect(await check()).toBe(false);
@@ -216,13 +219,16 @@ export async function verifyWithdrawnBookings(
     });
     expect(processing.shareTranscript).toBe(false);
     expect(
-      await shouldCancelPastBooking(
-        prisma,
-        emulator.provider,
-        { ...owner, id: connectionId },
-        event!.calendarId,
-        booking,
-        new AbortController().signal,
+      await withLease(prisma, `meeting-calendar:${connectionId}`, { ttlMs: 30_000 }, (lease) =>
+        reconcileStartedBooking(
+          prisma,
+          emulator.provider,
+          { ...owner, id: connectionId },
+          event!.calendarId,
+          booking,
+          new Set(),
+          lease,
+        ),
       ),
     ).toBe(true);
   });

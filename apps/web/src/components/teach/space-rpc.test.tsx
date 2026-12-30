@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { TaughtSkill } from "@rakazo/contracts";
 import type { ReactNode } from "react";

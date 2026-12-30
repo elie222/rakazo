@@ -1,10 +1,8 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { promisify } from "node:util";
 import { asSystem, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runBotEmailPolicy } from "./bot-email-policy.js";
 
-const run = promisify(execFile);
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const dbTests = databaseUrl ? describe : describe.skip;
 
@@ -17,10 +15,17 @@ dbTests("operator bot email policy command", { timeout: 120_000 }, () => {
     await db.prisma.$disconnect();
     await db.pool.end();
   });
-  const command = (...args: string[]) =>
-    run(process.execPath, ["--import", "tsx", "apps/api/src/cli/bot-email-policy.ts", ...args], {
-      env: process.env,
-    });
+  async function command(...args: string[]) {
+    const result = await runBotEmailPolicy(args, process.env);
+    if (result.status !== 0) {
+      throw Object.assign(new Error(result.stderr || `Exited with ${result.status}`), {
+        code: result.status,
+        stdout: result.stdout,
+        stderr: result.stderr,
+      });
+    }
+    return result;
+  }
 
   it("changes limits and reply access, records the operator change, and does not reactivate an account", async () => {
     const prisma = asSystem(db.prisma);
@@ -35,6 +40,7 @@ dbTests("operator bot email policy command", { timeout: 120_000 }, () => {
       expect((await command("limit", email.toUpperCase(), "20")).stdout).toContain(
         "Daily recipient allowance: 20",
       );
+      expect((await command("approvals", email, "off")).stdout).toContain("Owner approvals: off");
       expect((await command("replies", email, "on")).stdout).toContain("External replies: on");
       expect((await command("replies", email, "off")).stdout).toContain("External replies: off");
       expect((await command("limit", email, "0")).stdout).toContain("Daily recipient allowance: 0");
@@ -57,7 +63,8 @@ dbTests("operator bot email policy command", { timeout: 120_000 }, () => {
       const events = await prisma.securityEvent.findMany({
         where: { userId, type: "bot_email.policy.changed" },
       });
-      expect(events).toHaveLength(7);
+      expect(user.botEmailOwnerApprovals).toBe(false);
+      expect(events).toHaveLength(8);
       const recipientEvents = events
         .map((event) => event.metadata as Record<string, unknown>)
         .filter((metadata) => metadata.recipient !== undefined);
@@ -141,7 +148,7 @@ dbTests("operator bot email policy command", { timeout: 120_000 }, () => {
   });
 
   it("rejects invalid policy arguments", async () => {
-    for (const args of [
+    const cases = [
       ["limit", "fixture@example.test", "-1"],
       ["limit", "fixture@example.test", "1001"],
       ["limit", "fixture@example.test", "NaN"],
@@ -149,10 +156,14 @@ dbTests("operator bot email policy command", { timeout: 120_000 }, () => {
       ["status", "fixture@example.test", "extra"],
       ["allow", "fixture@example.test", "invalid"],
       ["deny", "fixture@example.test", "invalid"],
-    ])
-      await expect(command(...args)).rejects.toMatchObject({
-        code: 2,
-        stderr: expect.stringContaining("Usage:"),
-      });
+    ];
+    await Promise.all(
+      cases.map((args) =>
+        expect(command(...args)).rejects.toMatchObject({
+          code: 2,
+          stderr: expect.stringContaining("Usage:"),
+        }),
+      ),
+    );
   });
 });

@@ -942,6 +942,19 @@ Omitted connection cache controls use the audited SDK short default, so a hidden
 SDK environment setting cannot silently enable long retention. This default does
 not guarantee a cache hit or an exact expiration time.
 
+For a follow-up, compare the opening `model.turn_cache` event with the saved
+request it references. `promptUsage.overlapLimit` is the smaller input size,
+an upper bound on shared input. `overlapReadPct` measures reads against this
+bound and caps them at 100%. A partial read can reflect a changed prefix,
+provider block rounding or eviction. A read without a comparable prior size
+is labeled `read`. Missing read usage is `unknown`. Compare total input and
+cost per completed turn as well as hit rates.
+
+For supported gateways, `upstreamChanged` is present only when both requests
+reported recognized upstream labels. An unchanged label can still route to a
+different cache. The prior request may be an earlier verified candidate when
+`earlierReply` is set. Neither raw routing strings nor prompt text are logged.
+
 History fixtures seed 100, 1,000, and 10,000 original messages directly without
 inference. They cover facts, paraphrases, dates, superseded decisions, open work,
 ambiguity, absence, durable constraints, injected historical instructions,

@@ -16,6 +16,7 @@ import type {
 import { deadlineSignal } from "@rakazo/core";
 import { parsePcmContentType, pcmToWav } from "../../../voice/pcm-wav.js";
 import {
+  MAX_VOICE_AUDIO_JSON_BYTES,
   readVoiceJson,
   VoiceProviderRefusedError,
   verifyVoiceHttpGet,
@@ -88,8 +89,8 @@ function transcriptionUsage(
   };
 }
 
-async function readGeneration(res: Response, operation: string) {
-  const body = await readVoiceJson(res, { requireValid: res.ok });
+async function readGeneration(res: Response, operation: string, maxBytes?: number) {
+  const body = await readVoiceJson(res, { requireValid: res.ok, maxBytes });
   if (res.ok) return body as GenerateContentResponse;
   // A quota rejection may link to billing even when the limit is temporary.
   if (res.status === 429) {
@@ -194,7 +195,7 @@ export class GoogleVoiceProvider implements VoiceProvider {
       }),
       signal,
     });
-    const body = await readGeneration(res, "speaking");
+    const body = await readGeneration(res, "speaking", MAX_VOICE_AUDIO_JSON_BYTES);
     const inline = body?.candidates?.[0]?.content?.parts?.find(
       (part) => part.inlineData?.data,
     )?.inlineData;
@@ -289,6 +290,8 @@ export const googleVoice: VoiceProviderDefinition = {
     realtime: true,
     realtimeModels: [
       { id: GOOGLE_REALTIME_MODEL.slice("models/".length), label: "Gemini 2.5 Flash Native Audio" },
+      { id: "gemini-4-live", label: "Gemini 4 Live" },
+      { id: "gemini-3.8-live", label: "Gemini 3.8 Live" },
       { id: "gemini-live-1", label: "Gemini Live 1" },
       { id: DUPLEX_MODEL, label: "Gemini Live Duplex 1" },
     ],

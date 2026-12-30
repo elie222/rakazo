@@ -1,3 +1,6 @@
+import type { AcpAgentDescriptor } from "./acp-agent.js";
+import { AcpRequestError } from "./acp-connection.js";
+
 /**
  * The CLI keeps each bot's conversation in a session of its own, which this worker continues on
  * the next turn so the CLI's context and prompt cache carry over. Rakazo's stored chat stays the
@@ -16,6 +19,10 @@ export interface AgentSession {
   context: Set<string>;
   /** Hashes of the replies this session wrote, told apart from replies written elsewhere. */
   replies: Set<string>;
+  /** The latest command list the CLI advertised for this session. */
+  canCompact?: boolean;
+  /** Commands sent without their preceding history, until the next ordinary prompt. */
+  compactCommands?: Set<string>;
   usedAt: number;
 }
 
@@ -76,4 +83,33 @@ export function keepSession(key: string, session: AgentSession): void {
 
 export function forgetSession(key: string): void {
   sessions.delete(key);
+}
+
+/** A new list replaces the previous list, including when a command is withdrawn. */
+export function trackCompactSupport(support: Map<string, boolean>, id: unknown, commands: unknown) {
+  if (typeof id === "string" && Array.isArray(commands)) {
+    support.set(
+      id,
+      commands.some((command) => command?.name === "compact"),
+    );
+  }
+}
+
+/** JSON-RPC's invalid-params code, which agents answer an unknown session id with. */
+const INVALID_PARAMS = -32602;
+
+/**
+ * Whether the CLI refused a resume because it has no such session: the protocol's invalid-params
+ * answer, or a message saying so. Any other error is not a reason to drop the session.
+ */
+export function isMissingSession(
+  error: unknown,
+  descriptor: AcpAgentDescriptor,
+): error is AcpRequestError {
+  return (
+    error instanceof AcpRequestError &&
+    (error.code === INVALID_PARAMS ||
+      /not\s*found|no such session|unknown session/i.test(error.message) ||
+      descriptor.isMissingSession?.(error) === true)
+  );
 }

@@ -1,3 +1,9 @@
+import type {
+  MessagingChannelMembership,
+  MessagingInstallationsStatus,
+  MessagingStatus,
+} from "@rakazo/contracts";
+
 const PROVIDER_NAMES: Record<string, string> = {
   sendblue: "iMessage",
   linq: "iMessage",
@@ -22,7 +28,16 @@ export function messagingProviderName(provider: string): string {
 }
 
 /** A chat app one of the person's bots answers: their own link, or a workspace's channels. */
-export type BotChatConnection = { botId: string; provider: string };
+export type BotChatConnection = { botId: string; provider: string; replyOnly?: boolean };
+
+/** Only a linked direct conversation can receive a personal routine's replies. */
+export function routineMessagingApp(
+  botId: string,
+  identities: readonly BotChatConnection[] | undefined,
+) {
+  const identity = identities?.find((link) => link.botId === botId && !link.replyOnly);
+  return identity && messagingProviderName(identity.provider);
+}
 
 /**
  * Every chat app the person's bots answer, from the messaging status and the Space's workspaces.
@@ -207,4 +222,46 @@ export function messagingChatApps<Identity extends { provider: string }>(input: 
       ({ provider }) => !installProviders.includes(provider) && !linkProviders.includes(provider),
     ),
   };
+}
+
+export function messagingSettingsApps(
+  status: MessagingStatus | null | undefined,
+  installations: MessagingInstallationsStatus,
+  providers: readonly string[],
+) {
+  const identities = status?.identities ?? [];
+  const slackInstallations = installations.installations.filter(
+    (installation) => installation.provider === "slack",
+  );
+  const { installable, installProviders, linkProviders, otherIdentities } = messagingChatApps({
+    providers,
+    installAvailable: installations.available,
+    installations: slackInstallations,
+    identities,
+  });
+  return {
+    identities,
+    slackInstallations,
+    linkProviders,
+    otherIdentities,
+    slackInstall: installable.includes("slack"),
+    showSlack: installProviders.includes("slack"),
+    // The server allows one chat app per bot.
+    linkedBots: new Map(identities.map((identity) => [identity.botId, identity.provider])),
+    identitiesOf: (provider: string) =>
+      identities.filter((identity) => identity.provider === provider),
+    memberLink: Boolean(installations.personalLinkAvailable && status?.providers.includes("slack")),
+  };
+}
+
+/** A joined group needs its agent name only when several identities could belong to it. */
+export function messagingChannelLabels(status: MessagingStatus | null | undefined) {
+  const agents = new Map(status?.identities.map((identity) => [identity.id, identity.botName]));
+  return (channel: MessagingChannelMembership) =>
+    [
+      messagingProviderName(channel.provider),
+      agents.size > 1 ? agents.get(channel.identityId) : undefined,
+    ]
+      .filter(Boolean)
+      .join(", ");
 }

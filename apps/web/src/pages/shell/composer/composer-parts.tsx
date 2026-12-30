@@ -3,11 +3,23 @@ import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
-import { ArrowUp, AudioLines, Box, Paperclip, Plus, Settings, Square, X } from "lucide-react";
+import {
+  Activity,
+  ArrowUp,
+  AudioLines,
+  Box,
+  MessagesSquare,
+  Paperclip,
+  Plus,
+  Settings,
+  Square,
+  X,
+} from "lucide-react";
 import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import type { PendingAttachment } from "../chat/chat-shared";
+import { hasOpenDismissOverlay } from "../shell-shortcuts";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
 import { HoldToTalkControls } from "./hold-to-talk";
@@ -163,6 +175,7 @@ export function MentionPicker({
     connector: t`Connector`,
   };
   const kindBadges: Partial<Record<ComposerMention["kind"], string>> = {
+    person: t`Person`,
     bot: t`Bot`,
     connector: t`Connector`,
     group: t`Group`,
@@ -191,7 +204,7 @@ export function MentionPicker({
               : mention.authStatus === "connected"
                 ? t`Connected`
                 : mention.subtitle
-            : mention.kind === "routine" || mention.kind === "everyone"
+            : mention.kind === "person" || mention.kind === "routine" || mention.kind === "everyone"
               ? mention.subtitle
               : undefined;
         const badge = kindBadges[mention.kind];
@@ -291,6 +304,12 @@ export function SlashPicker({
         </button>
       ))}
       {actions.map((action, actionIndex) => {
+        const Icon =
+          action.id === "diagnose"
+            ? Activity
+            : action.id === "side-chat"
+              ? MessagesSquare
+              : Settings;
         const label = slashActionLabel(action.id);
         const index = skills.length + actionIndex;
         return (
@@ -308,7 +327,7 @@ export function SlashPicker({
               index === activeIndex ? "bg-accent" : ""
             }`}
           >
-            <Settings size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
+            <Icon size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
             <span className="text-body text-foreground">{label}</span>
           </button>
         );
@@ -318,7 +337,7 @@ export function SlashPicker({
 }
 
 /** Escape on its own: not repeated, ending an IME composition, or with a modifier. */
-export function isBareEscape(event: KeyboardEvent) {
+function isBareEscape(event: KeyboardEvent) {
   return (
     event.key === "Escape" &&
     !event.repeat &&
@@ -329,6 +348,40 @@ export function isBareEscape(event: KeyboardEvent) {
     !event.metaKey &&
     !event.altKey
   );
+}
+
+/** Handles bare Escape in the composer: stop an active run before dismissing the side panel. */
+export function handleComposerEscape(
+  event: KeyboardEvent,
+  {
+    pickKeys,
+    running,
+    stopping,
+    recordingLocked,
+    onStop,
+    onDismissPanel,
+  }: {
+    pickKeys: string | undefined;
+    running: boolean;
+    stopping: boolean;
+    recordingLocked: boolean;
+    onStop: () => Promise<void>;
+    onDismissPanel?: () => boolean;
+  },
+) {
+  if (
+    !isBareEscape(event) ||
+    event.defaultPrevented ||
+    pickKeys !== undefined ||
+    hasOpenDismissOverlay()
+  )
+    return;
+  if (running && !stopping && !recordingLocked) {
+    event.preventDefault();
+    void onStop();
+    return;
+  }
+  if (!recordingLocked && onDismissPanel?.()) event.preventDefault();
 }
 
 export function ComposerAttach({
@@ -385,7 +438,7 @@ export function ComposerActions({
   secondRow: string;
   talk: ReturnType<typeof useHoldToTalk>;
   running: boolean;
-  voiceCall?: { open: () => void; ready: boolean; active: boolean };
+  voiceCall?: { open: () => void; ready: boolean; loading?: boolean; active: boolean };
   showTalk: boolean | "voice";
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
@@ -438,7 +491,13 @@ export function ComposerActions({
                 aria-label={callLabel}
                 data-testid="call-button"
                 data-voice-ready={voiceCall.ready ? "" : undefined}
-                disabled={sending || stopping || Boolean(talk.recording) || talk.transcribing}
+                disabled={
+                  voiceCall.loading ||
+                  sending ||
+                  stopping ||
+                  Boolean(talk.recording) ||
+                  talk.transcribing
+                }
                 onClick={voiceCall.open}
                 style={sendStyle}
                 className={sendClassName}

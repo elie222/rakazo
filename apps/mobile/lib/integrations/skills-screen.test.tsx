@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
@@ -37,6 +37,7 @@ vi.mock("../../components/bots/bot-template-icon", () => ({ BotTemplateIcon: () 
 vi.mock("../../components/integrations/plugin-icon", () => ({ PluginIcon: () => null }));
 vi.mock("../../components/ui/row-accessories", () => ({ Chevron: () => null }));
 vi.mock("../../components/integrations/skill-symbol", () => ({ SkillSymbol: () => null }));
+vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/ui/load-failure", () => ({
   LoadFailure: ({ message, onRetry }: { message: string; onRetry: () => void }) => (
     <div>

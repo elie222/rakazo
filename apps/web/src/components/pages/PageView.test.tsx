@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -135,6 +135,21 @@ it("closes on Escape unless the key landed in a popup", async () => {
   const item = menu.appendChild(document.createElement("button"));
   await press(item);
   expect(onOpenChange).not.toHaveBeenCalled();
+  await view.unmount();
+});
+
+it("closes on the first Escape after opening from the keyboard", async () => {
+  const onOpenChange = vi.fn();
+  const view = mount({ document: "<p>v1</p>", onOpenChange });
+  await view.render({ document: "<p>v1</p>", onOpenChange });
+  const close = document.querySelector<HTMLElement>('[aria-label="Close page"]')!;
+  await vi.waitFor(() => expect(document.activeElement).toBe(close));
+  await act(async () => {
+    close.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(onOpenChange).toHaveBeenCalledWith(false);
   await view.unmount();
 });
 

@@ -1,6 +1,7 @@
 import type {
   AnalyticsOnboardingChecklistAction,
   OnboardingChecklistStepId,
+  StarterCreditRecoveryInput,
 } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Platform } from "react-native";
@@ -21,6 +22,10 @@ export function analyticsClient(): {
   if (!surface) return {};
   const appVersion = analyticsAppVersion();
   return { surface, ...(appVersion ? { appVersion } : {}) };
+}
+
+export async function reportStarterCreditRecovery(input: StarterCreditRecoveryInput) {
+  return rpc("analytics/starterCreditRecovery", input, { skipSpaceAuthRecovery: true });
 }
 
 /** Report a getting-started checklist interaction without blocking the UI. */

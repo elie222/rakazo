@@ -932,7 +932,7 @@ it("keeps urgent pushes silent by default without changing their delivery priori
   expect(sent[0]).not.toHaveProperty("sound");
 });
 
-it("requests a sound only for urgent pushes when the recipient opted in", async () => {
+it("requests a sound for all pushes when notification sounds are enabled", async () => {
   const tokens = new MemoryPushTokenStore();
   await tokens.save("user-1", "ExponentPushToken[test]");
   const { sent } = fakeExpo([]);
@@ -944,7 +944,19 @@ it("requests a sound only for urgent pushes when the recipient opted in", async 
   await push.send({ ...pushMessage, kind: "completion" }, notifyContext);
 
   expect(sent[0]).toHaveProperty("sound", "default");
-  expect(sent[1]).not.toHaveProperty("sound");
+  expect(sent[1]).toHaveProperty("sound", "default");
+});
+
+it("keeps a help notice marked as ordinary news at normal priority", async () => {
+  const tokens = new MemoryPushTokenStore();
+  await tokens.save("user-1", "ExponentPushToken[test]");
+  const { sent } = fakeExpo([]);
+  const push = new ExpoPushProvider(tokens, { notificationSounds: async () => true });
+
+  await push.send({ ...pushMessage, kind: "help", attention: false }, notifyContext);
+
+  expect(sent[0]).not.toHaveProperty("priority");
+  expect(sent[0]).toHaveProperty("sound", "default");
 });
 
 it("carries the sound choice in a data-only Android push", async () => {
@@ -1087,6 +1099,69 @@ it("falls back to the small avatar when no larger one fit the payload", async ()
   expect(request.data.sender).toEqual({ botId: "bot", name: "Marketing", avatar: "small" });
 });
 
+describe("push without previews", () => {
+  it.each(["completion", "help", "takeover", "failure"] as const)(
+    "sends no text, name or picture for %s, and keeps the chat to open",
+    async (kind) => {
+      const tokens = new MemoryPushTokenStore();
+      await tokens.save("user-1", "ExponentPushToken[plain]");
+      await tokens.save("user-1", "ExponentPushToken[android]", undefined, "android_sender");
+      await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+      const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+        jsonResponse({ data: { status: "ok", id: "ticket" } }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const desktop = { send: vi.fn(async () => "sent" as const) };
+      const ids = { botId: "b", threadId: "t", messageId: "m", runId: "r", groupId: "g" };
+      await new ExpoPushProvider(tokens, { desktop, previews: false }).send(
+        {
+          ...ids,
+          kind,
+          title: "Private title",
+          body: "Private body",
+          badge: 2,
+          sender: {
+            botId: "b",
+            name: "Private name",
+            avatar: "Private-small",
+            avatarLarge: "Private-large",
+          },
+        },
+        notifyContext,
+      );
+      const payloads = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init.body)));
+      const data = { kind, ...ids, spaceId: "w", deliveryId: expect.any(String) };
+      const urgent = kind === "completion" ? {} : { priority: "high" };
+      const shared = { collapseId: "t", badge: 2, ...urgent };
+      expect(payloads).toHaveLength(2);
+      expect(payloads).toEqual(
+        expect.arrayContaining([
+          {
+            ...shared,
+            to: "ExponentPushToken[plain]",
+            tag: "t",
+            title: "New message",
+            body: "",
+            data,
+          },
+          {
+            ...shared,
+            to: "ExponentPushToken[android]",
+            data: {
+              ...data,
+              notificationTitle: "New message",
+              notificationBody: "",
+              notificationBadge: 2,
+            },
+          },
+        ]),
+      );
+      expect(desktop.send).toHaveBeenCalledOnce();
+      expect(JSON.stringify(desktop.send.mock.calls)).not.toContain("Private");
+    },
+  );
+});
+
 describe("desktop push", () => {
   const message = {
     kind: "completion" as const,
@@ -1097,6 +1172,23 @@ describe("desktop push", () => {
   };
   const desktopSender = (result: "sent" | "invalid" | "failed" = "sent") => ({
     send: vi.fn(async () => result),
+  });
+
+  it("a read reply skips the phone but still reaches a closed desktop", async () => {
+    const tokens = new MemoryPushTokenStore();
+    await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+    const desktop = desktopSender();
+    const push = new ExpoPushProvider(tokens, { desktop });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const skipPhonePush = vi.fn(async () => true);
+    await push.send({ ...message, skipPhonePush }, notifyContext);
+    expect(skipPhonePush).not.toHaveBeenCalled();
+    await tokens.save("user-1", "ExponentPushToken[test]");
+    await push.send({ ...message, skipPhonePush }, notifyContext);
+    expect(skipPhonePush).toHaveBeenCalledOnce();
+    expect(desktop.send).toHaveBeenCalledTimes(2);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("reaches a closed desktop app without a phone, and counts it as a recipient", async () => {
@@ -1229,7 +1321,7 @@ describe("oversized Expo push answers", () => {
     const tokens = new MemoryPushTokenStore();
     await tokens.save("user-1", "ExponentPushToken[test]");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
-    return new ExpoPushProvider(tokens).send(
+    return new ExpoPushProvider(tokens, { retryDelaysMs: [0, 0] }).send(
       { kind: "completion", title: "done", body: "ok", botId: "b", threadId: "t" },
       notifyContext,
     );

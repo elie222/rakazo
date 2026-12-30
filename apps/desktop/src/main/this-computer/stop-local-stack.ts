@@ -75,7 +75,7 @@ export interface LeftBehindStop {
   settled: Promise<void>;
 }
 
-export interface LeftBehindStopInput {
+interface LeftBehindStopInput {
   mode: DesktopInstanceMode | null | undefined;
   serverUrls: readonly string[];
   previousMode: DesktopInstanceMode | null | undefined;

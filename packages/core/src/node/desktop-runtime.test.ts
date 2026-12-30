@@ -603,7 +603,7 @@ describe("shared Linux desktop lifecycle", () => {
     expect(command).toContain("unset LD_PRELOAD");
     expect(command).toContain('[ "$(cat /tmp/rakazo/desktop-targets/view-1)" != "$desired" ]');
     expect(command).toContain(
-      "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
+      "command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
     );
     const lines = command.split("\n");
     const unsetAt = lines.findIndex((line) => line.includes("unset LD_PRELOAD"));
@@ -649,6 +649,7 @@ describe("shared Linux desktop lifecycle", () => {
       const script = ensureScreenCommand(0, "bot", "token", local)
         .replaceAll("/var/tmp/rakazo-browser-$UID", "optional-browser")
         .replaceAll("/tmp/rakazo", runtime)
+        .replaceAll("/opt/", `${root}/opt/`)
         .replaceAll("/usr/share/novnc", root);
       const launcherWritten = script.indexOf("\nchmod 700 ");
       expect(launcherWritten).toBeGreaterThan(-1);
@@ -688,6 +689,24 @@ describe("shared Linux desktop lifecycle", () => {
       expect(rawLines).toContain(`--remote-debugging-port=${debugPort}`);
       expect(rawLines).toContain(`--user-data-dir=${profile}`);
       expect(rawLines.at(-1)).toBe("https://example.test");
+
+      const chromeArgs = path.join(root, "chrome-args");
+      const chromeDir = path.join(root, "opt/google/chrome");
+      const scriptDir = path.join(root, "opt/desktop-wrappers");
+      mkdirSync(chromeDir, { recursive: true });
+      mkdirSync(scriptDir, { recursive: true });
+      writeRecorder(path.join(chromeDir, "google-chrome"), chromeArgs);
+      writeRecorder(path.join(scriptDir, "google-chrome"), rawArgs);
+      rmSync(rawArgs);
+      const viaScript = spawnSync(launcher, ["https://example.test"], {
+        encoding: "utf8",
+        timeout: 5_000,
+        env: { PATH: `${scriptDir}${path.delimiter}/usr/bin:/bin` },
+      });
+      expect(viaScript.status, viaScript.stderr).toBe(0);
+      expect(existsSync(rawArgs)).toBe(false);
+      expect(readFileSync(chromeArgs, "utf8")).toContain(`--user-data-dir=${profile}`);
+      rmSync(path.join(root, "opt"), { recursive: true });
 
       // Older images delegate to Chromium by name, without checking the selection.
       writeFileSync(path.join(wrapperBin, "rakazo-browser"), '#!/bin/sh\nexec chromium "$@"\n');
@@ -1256,6 +1275,9 @@ describe("shared Linux desktop lifecycle", () => {
         const close =
           mode === "replacement"
             ? [
+                // A process can disappear during discovery. A failed scan must still
+                // find the untracked replacement before removing any profile locks.
+                'grep() { if [ "$1" = -aFl ]; then return 2; fi; command grep "$@"; }',
                 "python3() {",
                 '  case "$1" in -I) shift ;; esac',
                 `  rm -f ${shellQuote(ready)}`,
@@ -2116,6 +2138,28 @@ describe("shared Linux desktop lifecycle", () => {
         expect(alive(recordedPid(restartedBus))).toBe(true);
         expect(alive(recordedPid(restartedPortal))).toBe(true);
         expect(alive(recordedPid(restartedGtk))).toBe(true);
+      } finally {
+        cleanup();
+      }
+    },
+    60_000,
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "leaves the screen's locks free once its session bus is running",
+    async () => {
+      const { runtime, screenEnv, run, relocate, alive, extraDisplay, cleanup } =
+        await portalScreenFixture();
+      try {
+        const locks = ["lifecycle-lock", "registry-lock"].map((name) => path.join(runtime, name));
+        const locked = `exec 8>"${locks[0]}" 9>"${locks[1]}"; flock -n 8; flock -n 9`;
+        const extra = relocate(ensureScreenCommand(1, "extra", "viewtok", screenEnv));
+        const started = run(`${locked}\n${extra}`, true);
+        expect(started.status, started.stderr).toBe(0);
+        const bus = readFileSync(path.join(runtime, `dbus-pid-${extraDisplay}`), "utf8");
+        expect(alive(recordedPid(bus))).toBe(true);
+        for (const lock of locks)
+          expect(spawnSync("flock", ["-n", lock, "true"]).status, lock).toBe(0);
       } finally {
         cleanup();
       }

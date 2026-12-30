@@ -1,15 +1,25 @@
 import type { OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { McpServerHealth } from "@rakazo/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED, MCP_OAUTH_METHOD_UNSUPPORTED } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 const HEALTH_MESSAGE_MAX = 2000;
 
+export const MCP_TOOL_AUTH_FAILURE = "The server rejected the connection credentials.";
+
 /** What the MCP SDK throws when an authorization server offers no dynamic client
  * registration; only a client registered with it out of band can sign in. */
 export const MCP_DYNAMIC_REGISTRATION_UNSUPPORTED =
   "Incompatible auth server: does not support dynamic client registration";
+
+/** Why OAuth sign-in needs help. Methods Rakazo cannot perform are named instead of asking for
+ * a client, since one entered by hand could use none of them either. */
+export function mcpOAuthRequirementMessage(unsupportedAuthMethods?: readonly string[]): string {
+  return unsupportedAuthMethods?.length
+    ? `${MCP_OAUTH_METHOD_UNSUPPORTED} (${unsupportedAuthMethods.join(", ")}).`
+    : MCP_DYNAMIC_REGISTRATION_UNSUPPORTED;
+}
 
 /** Whether connecting failed because the server needs a pre-registered OAuth client. */
 export function needsMcpOAuthClient(error: unknown, depth = 0): boolean {
@@ -49,6 +59,7 @@ export type McpServerHealthUpdate = {
   message?: string | null;
   toolCount?: number | null;
   observedAt?: Date;
+  toolSucceeded?: boolean;
 };
 
 /**
@@ -64,15 +75,17 @@ export async function writeMcpServerHealth(
   // updateMany so a server deleted mid-probe is a silent no-op. Only health columns are
   // written: `revision` stays put (a bump evicts live sessions). `updatedAt` is touched by
   // Prisma's @updatedAt, but nothing orders or version-checks on it (it is display-only).
+  const conditions: Prisma.McpServerWhereInput[] = [where];
+  if (observedAt)
+    conditions.push({ OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: observedAt } }] });
+  // A listing that started before a tool rejected credentials can finish later.
+  // Check the current row atomically, including when another worker wrote it.
+  if (update.status === "ok" && !update.toolSucceeded)
+    conditions.push({
+      OR: [{ healthMessage: null }, { healthMessage: { not: MCP_TOOL_AUTH_FAILURE } }],
+    });
   const result = await prisma.mcpServer.updateMany({
-    where: observedAt
-      ? {
-          AND: [
-            where,
-            { OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: observedAt } }] },
-          ],
-        }
-      : where,
+    where: conditions.length === 1 ? where : { AND: conditions },
     data: {
       healthStatus: update.status,
       healthMessage:
@@ -114,7 +127,7 @@ export function mcpServerHealthDto(
     healthToolCount: number | null;
     healthCheckedAt: Date | null;
   },
-  /** An operator default client can supply the client, so a recorded "needs a client" is out of date. */
+  /** An operator default client can sign in, so a recorded reason why none can is out of date. */
   defaultClient = false,
 ): McpServerHealth {
   const status = (["unknown", "installing", "ok", "error"] as const).find(
@@ -122,7 +135,9 @@ export function mcpServerHealthDto(
   );
   const needsClient =
     status === "error" && row.healthMessage?.includes(MCP_DYNAMIC_REGISTRATION_UNSUPPORTED);
-  if (needsClient && defaultClient)
+  const unsupported =
+    status === "error" && row.healthMessage?.startsWith(MCP_OAUTH_METHOD_UNSUPPORTED);
+  if ((needsClient || unsupported) && defaultClient)
     return { status: "unknown", message: null, code: null, toolCount: null, checkedAt: null };
   return {
     status: status ?? "unknown",

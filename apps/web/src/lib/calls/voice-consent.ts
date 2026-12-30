@@ -1,4 +1,4 @@
-import type { AiRecipient, SettingsScope } from "@rakazo/contracts";
+import type { AiConsentStatus, AiRecipient, LiveConsent, SettingsScope } from "@rakazo/contracts";
 import { ensureAiDataConsent } from "@rakazo/core";
 import { createSpaceRpc } from "../query/rpc";
 
@@ -95,4 +95,24 @@ export async function ensureVoiceConsent(
   });
   signal?.throwIfAborted();
   if (generation === consentGeneration) allowedUntil.set(key, Date.now() + CONSENT_CACHE_MS);
+}
+
+// Screen control uses the primary voice service only. The native confirmation covers
+// both audio and app access, and cancelling it must never grant audio sharing.
+export async function approveLiveControl(
+  status: AiConsentStatus,
+  share: (consent: LiveConsent) => Promise<string | undefined> | undefined,
+  allow: (input: { scope: string; version: string; keys: string[] }) => Promise<unknown>,
+) {
+  const { scope, version } = status;
+  const recipients = status.recipients.filter((r) => r.use === "voice" && !r.optional);
+  const grant = await share({
+    scope,
+    version,
+    recipients: recipients.map(({ key, name, allowed }) => ({ key, name, allowed })),
+  });
+  if (!grant) return;
+  const keys = recipients.filter((r) => !r.allowed).map((r) => r.key);
+  if (keys.length) await allow({ scope, version, keys });
+  return grant;
 }

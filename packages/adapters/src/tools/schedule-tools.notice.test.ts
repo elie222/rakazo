@@ -15,7 +15,11 @@ import {
 beforeEach(() => vi.clearAllMocks());
 
 function jobs() {
-  return { enqueue: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) };
+  return {
+    enqueue: vi.fn(async () => undefined),
+    cancel: vi.fn(async () => undefined),
+    cancelIn: vi.fn(async () => undefined),
+  };
 }
 
 describe("routine rows from the schedule tools", () => {
@@ -76,10 +80,13 @@ describe("routine rows from the schedule tools", () => {
       threadId: "thread",
       emailSenders: null,
       watch: null,
-      eventFilters: {},
+      subscriptions: [],
     };
     const deps = {
       prisma: {
+        $transaction(run: (tx: unknown) => Promise<unknown>) {
+          return run(this);
+        },
         routine: {
           findFirst: vi.fn(async () => existing),
           updateMany: vi.fn(async () => ({ count: 1 })),

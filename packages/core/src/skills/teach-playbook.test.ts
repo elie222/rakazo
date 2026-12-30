@@ -83,7 +83,7 @@ describe("buildPlaybookFromRecording", () => {
     expect(playbook.steps).toEqual(['Type "hi there".']);
   });
 
-  it.each(["    print(1)", "print(1)   ", "   "])(
+  it.each(["    print(1)", "print(1)   ", "   ", "𠮷野"])(
     "preserves ordinary typed input verbatim: %j",
     (text) => {
       const playbook = buildPlaybookFromRecording(

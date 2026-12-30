@@ -15,7 +15,7 @@ import {
 } from "@rakazo/contracts";
 import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
+import { mcpServerIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import type { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { isEgressRefused } from "../../network/network-address.js";
@@ -60,9 +60,7 @@ async function availableServers(
   return {
     transport: "streamable_http",
     AND: [
-      checkPolicy
-        ? await usableMcpServerIn(db, scope)
-        : { enabled: true, ...personalOrOrganizationItemIn(scope) },
+      checkPolicy ? await usableMcpServerIn(db, scope) : { enabled: true, ...mcpServerIn(scope) },
       { OR: [{ allBots: true }, { assignments: { some: assignment } }] },
     ],
   };
@@ -134,7 +132,7 @@ export async function validateMcpRoutineEvent(
   scope: Scope,
   watch: RoutineWatch,
 ): Promise<void> {
-  if (!watch.mcpEvent || !deps.mcpEvents) {
+  if (watch.kind !== "mcp" || !deps.mcpEvents) {
     throw new McpEventRequestError("MCP events are unavailable.");
   }
   return deps.mcpEvents.validate(scope, watch.mcpEvent);

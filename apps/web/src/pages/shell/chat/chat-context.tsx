@@ -2,14 +2,15 @@ import { useLingui } from "@lingui/react/macro";
 import type { ReplyPreview, ReplyQuote, ThreadMessage } from "@rakazo/contracts";
 import {
   formatTimeSeparator,
+  isOwnMessage,
   isPageOriginReply,
   isPeerReceiptBlocks,
   replyLabel,
   replyLineLabel,
 } from "@rakazo/core";
 import { cn, SectionHeading } from "@rakazo/ui-web";
-import { ArrowUpLeft, ChevronDown, Quote, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowUpLeft, ChevronDown, ChevronRight, Quote, Reply, X } from "lucide-react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { useNearViewport } from "../../../lib/use-near-viewport";
@@ -46,7 +47,13 @@ function ReplyThumbnail({
   );
 }
 
-export function TimeSeparator({ createdAt, locale }: { createdAt: string; locale: string }) {
+export const TimeSeparator = memo(function TimeSeparator({
+  createdAt,
+  locale,
+}: {
+  createdAt: string;
+  locale: string;
+}) {
   const { t } = useLingui();
   return (
     <SectionHeading
@@ -57,7 +64,7 @@ export function TimeSeparator({ createdAt, locale }: { createdAt: string; locale
       {formatTimeSeparator(createdAt, locale, { today: t`Today`, yesterday: t`Yesterday` })}
     </SectionHeading>
   );
-}
+});
 
 /** Marks where the messages the user hadn't seen yet begin. */
 export function UnreadDivider({ afterSeparator = false }: { afterSeparator?: boolean }) {
@@ -143,13 +150,15 @@ export function ReplyLine({
   fallbackText,
   target,
   author,
-  onJump,
+  meId,
+  onViewReplies,
 }: {
   message: ThreadMessage;
+  meId?: string;
   fallbackText?: string;
   target?: ArtifactTarget;
   author: string;
-  onJump?: (id: string) => void;
+  onViewReplies?: (id: string) => void;
 }) {
   const { t } = useLingui();
   // Peer receipts use internal reply links for routing; their bodies belong in the peer view.
@@ -157,15 +166,13 @@ export function ReplyLine({
   if (!message.replyToMessageId && message.replyQuote == null) return null;
   // Picked quotes show inside the bubble.
   if (message.replyQuotes?.length) return null;
+  const own = isOwnMessage(message, meId);
   const unavailable = message.replyPreview === null || !message.replyToMessageId;
   if (unavailable)
     return (
       <div
         data-testid="reply-parent-preview"
-        className={cn(
-          "mb-1 truncate text-label text-muted-foreground",
-          message.role === "user" && "text-end",
-        )}
+        className={cn("mb-1 truncate text-label text-muted-foreground", own && "text-end")}
       >{t`Original message unavailable`}</div>
     );
   const attachment = message.replyPreview?.attachment;
@@ -176,24 +183,25 @@ export function ReplyLine({
   const excerpt = text.replace(/\s+/gu, " ").slice(0, 120);
   // The wrapper aligns in the frame's direction; the quote keeps its own text direction.
   return (
-    <div className={cn("flex", message.role === "user" && "justify-end")}>
+    <div className={cn("flex", own && "justify-end")}>
       <button
         type="button"
         data-testid="reply-parent-preview"
-        aria-label={t`Jump to replied message: ${excerpt}`}
-        onClick={() => {
-          if (message.replyToMessageId) onJump?.(message.replyToMessageId);
-        }}
+        aria-label={t`View thread: ${excerpt}`}
+        onClick={() => onViewReplies?.(message.id)}
         className="mb-1 flex min-w-0 max-w-full items-center gap-1 text-start text-label text-muted-foreground hover:text-foreground"
         dir="auto"
       >
-        <span aria-hidden="true">↩ </span>
+        <Reply aria-hidden size={14} strokeWidth={1.7} className="shrink-0 rtl:-scale-x-100" />
         {attachment?.kind === "image" && target ? (
           <ReplyThumbnail attachment={attachment} target={target} lazy />
         ) : null}
         <span className="min-w-0 truncate">
           {author}: {text}
         </span>
+        {onViewReplies ? (
+          <ChevronRight aria-hidden size={14} className="shrink-0 rtl:-scale-x-100" />
+        ) : null}
       </button>
     </div>
   );

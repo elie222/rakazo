@@ -1,3 +1,5 @@
+import { MCP_SOURCE_PRESETS } from "./mcp-source-presets.js";
+
 /**
  * Setup hints for OAuth authorization servers that require a pre-registered client
  * instead of supporting Dynamic Client Registration (RFC 7591).
@@ -10,6 +12,8 @@ export type McpOAuthIssuerHint = {
   name: string;
   /** Console URL where a user can register a web OAuth client. */
   helpUrl: string;
+  /** Console URL for a one-step personal-use client (single account), when offered. */
+  personalHelpUrl?: string;
   /** Whether the authorization server requires a client secret for web clients. */
   requiresClientSecret: boolean;
   /** Registration is advertised but restricted to approved clients. */
@@ -42,6 +46,8 @@ const KNOWN_OAUTH_ISSUERS = new Map<string, McpOAuthIssuerHint>([
     {
       name: "Google",
       accountPicker: true,
+      personalHelpUrl:
+        "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true",
       helpUrl: "https://console.cloud.google.com/auth/clients/create",
       requiresClientSecret: true,
       defaultAuthorizationParams: "access_type=offline&prompt=consent",
@@ -133,4 +139,30 @@ export function canReuseMcpOAuthClient(
       parent.oauthClientId &&
       parent.oauthAuthorizationServer,
   );
+}
+
+// Only exact built-in endpoints can share a personal registration. Discovery must
+// still match the saved issuer before the provider can use the client.
+export const GOOGLE_MCP_ENDPOINTS = MCP_SOURCE_PRESETS.flatMap(({ url }) =>
+  url && mcpApprovalProvider(url) === "Google" ? [url] : [],
+);
+
+export function sharedGoogleClientSource<
+  T extends {
+    endpoint: string | null;
+    oauthClientId?: string | null;
+    oauthAuthorizationServer?: string | null;
+  },
+>(endpoint: string | null, candidates: T[]): T | undefined {
+  if (!endpoint || !GOOGLE_MCP_ENDPOINTS.includes(endpoint)) return;
+  const matches = candidates.filter(
+    (candidate) =>
+      candidate.endpoint &&
+      candidate.endpoint !== endpoint &&
+      GOOGLE_MCP_ENDPOINTS.includes(candidate.endpoint) &&
+      candidate.oauthClientId &&
+      candidate.oauthAuthorizationServer === "https://accounts.google.com/",
+  );
+  // Separate projects may be intentional. Never guess between them.
+  if (new Set(matches.map((candidate) => candidate.oauthClientId)).size === 1) return matches[0];
 }

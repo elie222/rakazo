@@ -10,6 +10,17 @@ export const TR_MESSAGES: Record<string, string> = {
   "Hide {name}": "{name} Uygulamasını Gizle",
   "Hide Others": "Diğerlerini Gizle",
   "Show All": "Tümünü Göster",
+  "Menu bar chat": "Menü çubuğunda sohbet",
+  "Show message previews in menu bar": "Menü çubuğunda mesaj önizlemelerini göster",
+  Expand: "Genişlet",
+  "No messages yet": "Henüz mesaj yok",
+  Reply: "Yanıtla",
+  "Loading…": "Yükleniyor…",
+  "Load more": "Daha fazla yükle",
+  Unread: "Okunmamış",
+  "Working…": "Çalışıyor…",
+  "Could not send the message": "Mesaj gönderilemedi",
+  "Couldn't load conversation": "Konuşma yüklenemedi",
   "Quick Ask": "Hızlı soru",
   "Open Rakazo": "Rakazo’yu aç",
   "Recent Bots": "Son Botlar",
@@ -48,6 +59,7 @@ export const TR_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Güncellemeler Denetleniyor…",
   "Downloading Update…": "Güncelleme İndiriliyor…",
   "Restart to Update…": "Güncellemek İçin Yeniden Başlat…",
+  "Installing Update…": "Güncelleme Yükleniyor…",
   "Downloading Rakazo {version}…": "Rakazo {version} indiriliyor…",
   "Rakazo {version} is ready to install.": "Rakazo {version} yüklenmeye hazır.",
   Restart: "Yeniden Başlat",
@@ -74,6 +86,24 @@ export const TR_MESSAGES: Record<string, string> = {
     "Siz konuşurken ses hizmeti sağlayıcınızın {app} uygulamasının içeriğini okumasına ve uygulamayı kontrol etmesine izin verilsin mi?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Sağlayıcı sesinizi ve penceredeki metni alır. Ayrıca uygulama penceresinin tamamının görüntülerini görebilir.",
+  "Allow hands-free Live on this device": "Bu cihazda eller serbest Live kullanımına izin ver",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Eller serbest modunda Live, onay istemeden uygulamalar arasında geçiş yapabilir, tıklayabilir ve boş alanları doldurabilir. Yakındaki sesler veya ekrandaki yanıltıcı içerikler işlemleri tetikleyebilir.",
+  "Allow and start Live": "İzin ver ve Live’ı başlat",
+  "Allow {provider} to control apps when you start Live?":
+    "Live’ı başlattığınızda {provider} uygulamaları kontrol edebilsin mi?",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Live, {app} ile başlar ve uygulamalar arasında geçiş yapabilir. {provider} sesinizi, pencerelerdeki metinleri ve uygulama pencerelerinin görüntülerini alır. Bu izin, bu cihazdaki sonraki Live oturumları için de geçerlidir. Bu izni Canlı kontrol ayarlarından kaldırabilirsiniz.",
+  "your voice provider": "ses sağlayıcınız",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} sesinizi alır, Live’dan açmasını istediğiniz uygulamaların içeriğini okuyabilir, bu uygulamaları kontrol edebilir ve pencerelerinin görüntülerini görebilir. Bu izni Canlı kontrol ayarlarından kaldırabilirsiniz.",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} komutlarınızı metin olarak alır, uygulamaların içeriğini okuyabilir, uygulamaları kontrol edebilir ve pencerelerinin görüntülerini görebilir. Yerel ses dökümünü kapatmadığınız sürece sesiniz bu Mac’te kalır. Bu izni Canlı kontrol ayarlarından kaldırabilirsiniz.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Ses sağlayıcınızın bu oturumda {app} ile başlayarak geçiş yaptığınız uygulamaları okumasına ve kontrol etmesine izin verilsin mi?",
+  "Live control": "Canlı kontrol",
+  "Click the app you want to control by voice.":
+    "Sesinizle kontrol etmek istediğiniz uygulamaya tıklayın.",
   "Start live control": "Canlı kontrolü başlat",
   "Allow local computer access?": "Yerel bilgisayara erişime izin verilsin mi?",
   "Allow bots to use this computer?": "Botların bu bilgisayarı kullanmasına izin verilsin mi?",
@@ -262,37 +292,6 @@ export const TR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} bildirim gösterebilsin mi?",
   "{name} was removed.": "{name} kaldırıldı.",
   "Move to Trash": "Çöp Sepetine Taşı",
-  "Share calendar names?": "Takvim adları paylaşılsın mı?",
-  "Share reminder list names?": "Anımsatıcı listelerinin adları paylaşılsın mı?",
-  "Read calendar events?": "Takvim etkinlikleri okunsun mu?",
-  "Add calendar event?": "Takvim etkinliği eklensin mi?",
-  Add: "Ekle",
-  "All day": "Tüm gün",
-  "Repeats every {interval} day(s)": "Her {interval} günde bir tekrarlanır",
-  "Repeats every {interval} week(s)": "Her {interval} haftada bir tekrarlanır",
-  "{count} occurrences": "{count} tekrar",
-  "Read reminders?": "Anımsatıcılar okunsun mu?",
-  "Add reminder?": "Anımsatıcı eklensin mi?",
-  "Complete reminder?": "Anımsatıcı tamamlansın mı?",
-  Complete: "Tamamla",
-  "Search notes?": "Notlarda aransın mı?",
-  "Read note?": "Not okunsun mu?",
-  "Add note?": "Not eklensin mi?",
-  "Read your messages?": "Mesajların okunsun mu?",
-  "All conversations": "Tüm sohbetler",
-  "Send this message?": "Bu mesaj gönderilsin mi?",
-  Send: "Gönder",
-  "Search contacts?": "Kişilerde aranılsın mı?",
-  "Search Mail?": "Mail’de aransın mı?",
-  Inbox: "Gelen Kutusu",
-  Sent: "Gönderilenler",
-  "Read email?": "E-posta okunsun mu?",
-  "To: {addresses}": "Kime: {addresses}",
-  "Cc: {addresses}": "Cc: {addresses}",
-  "Create email draft?": "E-posta taslağı oluşturulsun mu?",
-  Create: "Oluştur",
-  "Share your location?": "Konumunuz paylaşılsın mı?",
-  Share: "Paylaş",
   "Can't read this part of the screen.": "Ekranın bu kısmı okunamıyor.",
   "Click something to ask about it, or drag to select an area.":
     "Hakkında soru sormak istediğiniz öğeye tıklayın veya bir alan seçmek için sürükleyin.",
@@ -321,4 +320,35 @@ export const TR_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "{host} adresine ulaşılamıyor",
   "Reconnecting…": "Yeniden bağlanılıyor…",
   "Switch server": "Sunucuyu değiştir",
+  "Let bots on {host} use Calendar?":
+    "{host} üzerindeki botların Takvim’i kullanmasına izin verilsin mi?",
+  "They can read your events and add new ones.":
+    "Etkinliklerinizi okuyabilir ve yenilerini ekleyebilirler.",
+  "Let bots on {host} use Reminders?":
+    "{host} üzerindeki botların Anımsatıcılar’ı kullanmasına izin verilsin mi?",
+  "They can read your reminders, add new ones and mark them done.":
+    "Anımsatıcılarınızı okuyabilir, yenilerini ekleyebilir ve tamamlandı olarak işaretleyebilirler.",
+  "Let bots on {host} use Notes?":
+    "{host} üzerindeki botların Notlar’ı kullanmasına izin verilsin mi?",
+  "They can read your notes and create new ones.":
+    "Notlarınızı okuyabilir ve yenilerini oluşturabilirler.",
+  "Let bots on {host} use Messages?":
+    "{host} üzerindeki botların Mesajlar’ı kullanmasına izin verilsin mi?",
+  "They can read your texts. You approve each text before it is sent.":
+    "Mesajlarınızı okuyabilirler. Her mesajı gönderilmeden önce siz onaylarsınız.",
+  "Let bots on {host} use Contacts?":
+    "{host} üzerindeki botların Kişiler’i kullanmasına izin verilsin mi?",
+  "They can search your contacts.": "Kişilerinizde arama yapabilirler.",
+  "Let bots on {host} use Mail?":
+    "{host} üzerindeki botların Mail’i kullanmasına izin verilsin mi?",
+  "They can search and read your email and save drafts.":
+    "E-postalarınızda arama yapıp okuyabilir ve taslak kaydedebilirler.",
+  "Let bots on {host} see this Mac’s location?":
+    "{host} üzerindeki botların bu Mac’in konumunu görmesine izin verilsin mi?",
+  "They can see where this Mac is.": "Bu Mac’in nerede olduğunu görebilirler.",
+  "You can revoke access from the app menu.": "Erişimi uygulama menüsünden iptal edebilirsiniz.",
+  "Send this text to {recipient}?": "Bu mesaj {recipient} kişisine gönderilsin mi?",
+  "From a bot on {host}": "{host} üzerindeki bir bottan",
+  Send: "Gönder",
+  "Revoke Mac App Access": "Mac Uygulamalarına Erişimi İptal Et",
 };

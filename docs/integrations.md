@@ -90,11 +90,12 @@ The **+** in **Integrations** adds tools that aren't in the catalog:
   network setup.
 - **From GitHub**: install a plugin from its repository. See [Build a plugin](./build-a-plugin.md).
 
-Choose an authentication method (**No auth**, **Bearer token** or **API key header**) and then
-**Verify and add**. Credentials are encrypted and never sent to the model.
+For a custom MCP server, choose how to authenticate and which spaces and bots can use it.
+The current space is included when you add the server. Choose **Add server**, or **Save and sign in**
+for OAuth. Credentials are encrypted and never sent to the model.
 
-**Manage MCP servers** lists every server you've added, with **Test connection**, OAuth sign-in, and
-which bots can use each one.
+Open **Your apps** to change access. Choose **Manage MCP servers** there to test connections,
+sign in again, or change server settings.
 
 - **Multiple accounts**: open a personal remote MCP server's menu and choose **Add account** to
   connect more than one account (such as Personal and Work).
@@ -138,11 +139,11 @@ and a message an app suggests goes into the message box for you to send.
 
 ## Choose which bots use what
 
-Bots pick the apps they need. To add an MCP server to the bot you're chatting with, open it in
-**Integrations** and choose **Use in this bot**.
+Ask your bot to connect an app by name or give it a remote MCP server URL. The bot shows a
+connection card in chat. Review the server address before granting access.
 
-When a bot wants a server it hasn't used before, it asks first in the chat. Choose **Approve**, or
-**Authorize** if the server needs you to sign in.
+Choose **Connect** to give that bot access in the current space. Sign in if prompted. To share
+the server with other bots or spaces later, open **Your apps**.
 
 ## Available in
 

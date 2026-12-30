@@ -143,10 +143,10 @@ test("an owner invites someone by link and both see the space's members", async 
   await openBotInSpace(inviteePage, home.id, bot.id, "Family");
   await expect(familyRow(inviteePage)).not.toHaveAttribute("data-roster-unread", "true");
   await send(inviteePage, "Make it vegetarian please");
-  await expect(inviteePage.getByText("Ada Owner", { exact: true })).toBeVisible();
+  await expect(inviteePage.getByTestId("transcript").getByText("Ada Owner")).toBeVisible();
   await captureScreenshot(inviteePage, testInfo, "shared-thread-invitee");
   await ownerPage.reload();
-  await expect(ownerPage.getByText("Bob Invitee", { exact: true })).toBeVisible();
+  await expect(ownerPage.getByTestId("transcript").getByText("Bob Invitee")).toBeVisible();
   // The Space with someone from outside is marked in the sidebar, for screen readers too.
   const homeHeading = ownerPage
     .locator("aside")
@@ -155,6 +155,17 @@ test("an owner invites someone by link and both see the space's members", async 
   await expect(homeHeading.locator("svg.lucide-globe")).toBeVisible();
   await captureScreenshot(ownerPage, testInfo, "shared-thread-owner");
 
+  const familyComposer = ownerPage.getByRole("combobox", { name: "Message Family" });
+  await familyComposer.fill("@bo");
+  const teammate = ownerPage.getByRole("option", { name: "@Bob Invitee", exact: true });
+  await expect(teammate).toBeVisible();
+  await captureScreenshot(ownerPage, testInfo, "shared-bot-person-picker");
+  await teammate.click();
+  await familyComposer.pressSequentially("can you bring drinks?");
+  const familySent = ownerPage.waitForResponse("**/rpc/threads/send");
+  await familyComposer.press("Enter");
+  expect(await (await familySent).json()).toMatchObject({ json: { runIds: [] } });
+
   // A group in the shared space: each bot's reply is named and in its own color.
   const group = await post<{ id: string }>("groups/create", {
     name: "Household",
@@ -162,6 +173,20 @@ test("an owner invites someone by link and both see the space's members", async 
   });
   await inviteePage.evaluate((id) => localStorage.setItem("rakazo:space-id", id), home.id);
   await inviteePage.goto(`/app/g/${group.id}`);
+  const composer = inviteePage.getByRole("combobox", { name: "Message Household" });
+  await composer.fill("@");
+  const person = inviteePage.getByRole("option", { name: "@Ada Owner", exact: true });
+  await expect(person).toBeVisible();
+  await captureScreenshot(inviteePage, testInfo, "shared-group-person-picker");
+  await person.click();
+  await composer.pressSequentially("can you bring bread?");
+  const sent = inviteePage.waitForResponse("**/rpc/threads/send");
+  await composer.press("Enter");
+  expect(await (await sent).json()).toMatchObject({ json: { runIds: [] } });
+  await ownerPage.goto(`/app/g/${group.id}`);
+  await expect(
+    ownerPage.getByTestId("message-user-bubble").filter({ hasText: "can you bring bread?" }),
+  ).toBeVisible();
   await send(inviteePage, "@everyone what should we cook tonight?");
   await expect(inviteePage.getByTestId("message-bot-bubble")).toHaveCount(2, { timeout: 30_000 });
   await expect(inviteePage.getByText("Planner", { exact: true }).last()).toBeVisible();

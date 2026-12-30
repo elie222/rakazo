@@ -55,7 +55,8 @@ export function buildStartsAtIso(day: string, time: string, allDay: boolean): st
     if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
   }
 
-  const local = new Date(year, month - 1, date, hour, minute, 0, 0);
+  const local = localDateOfDay(day.trim());
+  if (!allDay) local.setHours(hour, minute, 0, 0);
   if (
     Number.isNaN(local.getTime()) ||
     local.getFullYear() !== year ||

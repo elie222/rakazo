@@ -3,6 +3,7 @@ import type { Auth } from "@rakazo/auth";
 import { mcpOAuthConfig } from "@rakazo/auth/mcp-oauth-config";
 import type { PublicTask } from "@rakazo/contracts";
 import {
+  BOT_AVATAR_FILE_PATH,
   BOT_MCP_PATH,
   CreateTaskInputSchema,
   TaskMessageInputSchema,
@@ -168,6 +169,14 @@ export function mountPublicApiRoutes(
     "/api/v1/models",
     withCaller(access, openAiError, async (c, caller) =>
       c.json(modelList(await access.listBots(caller))),
+    ),
+  );
+
+  app.get(
+    `${BOT_AVATAR_FILE_PATH}/:spaceId/:botId`,
+    noStore,
+    withCaller(access, openAiError, (c, caller) =>
+      access.avatar(caller, c.req.param("spaceId")!, c.req.param("botId")!),
     ),
   );
 

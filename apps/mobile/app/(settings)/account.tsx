@@ -1,4 +1,4 @@
-import { ph } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type {
   BillingStatus,
@@ -12,14 +12,22 @@ import {
   enabledWorkspaceApps,
   FEEDBACK_ISSUE_URL,
   modelCreditsUsd,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
   parseLabs,
   planWindowRemainingPercent,
   SELF_HOST_URL,
   SUPPORT_EMAIL,
+  usdToCredits,
 } from "@rakazo/contracts";
 import { accountDisplay, formatCompactCount } from "@rakazo/core";
-import { formatUsageCost } from "@rakazo/core/usage-model-labels";
-import { formatResetWait } from "@rakazo/i18n/billing";
+import {
+  customUsageNames,
+  formatUsageCost,
+  usageModelCatalog,
+  usageModelKey,
+  usageModelLabels,
+} from "@rakazo/core/usage-model-labels";
+import { customUsageNote, formatCredits, formatResetWait } from "@rakazo/i18n/billing";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
@@ -39,6 +47,7 @@ import {
 import {
   SettingsGroup,
   SettingsRow,
+  SettingsSwitch,
   useStackedSettings,
 } from "../../components/settings/settings-group";
 import { SpendingLimitRow, useSpendingStatus } from "../../components/settings/spending-limit-row";
@@ -75,7 +84,9 @@ import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-ver
 import { openExternalUrl, openMailto } from "../../lib/platform/open-url";
 import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
 import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/store-update";
-import { useSave } from "../../lib/query/query";
+import { allAccounts, useAllAccounts } from "../../lib/preferences/all-accounts";
+import { rpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { useApprovalSettings } from "../../lib/settings/approval-settings";
 import {
@@ -110,6 +121,7 @@ export default function Account() {
     currentSessionAccount(current),
   );
   const others = otherAccounts(current, signedIn, parked);
+  const showAll = useAllAccounts();
   const severalAccounts = others.length > 0;
   // A switch lands in the other account's inbox; this page showed the previous one.
   const accountSwitching = useAccountSwitching(current, signedIn, () => router.dismissTo("/"));
@@ -124,7 +136,6 @@ export default function Account() {
   const [creditsUsd, setCreditsUsd] = useState<number | null>(null);
   const [planUsage, setPlanUsage] = useState<BillingStatus["planUsage"]>();
   const [planEnding, setPlanEnding] = useState(false);
-  const [media, setMedia] = useState<BillingStatus["media"]>();
   // Messaging appears only on servers that have a chat app connected, as on web.
   const [messagingEnabled, setMessagingEnabled] = useState(false);
   const stacked = useStackedSettings();
@@ -187,7 +198,6 @@ export default function Account() {
         setPlanUsage(status.planUsage);
         setPlanEnding(status.cancelAtPeriodEnd);
         setCreditsUsd(status.planUsage ? null : modelCreditsUsd(status));
-        setMedia(status.media);
       })
       .catch(() => undefined);
   }, []);
@@ -230,7 +240,10 @@ export default function Account() {
       title={t`Usage`}
       detail={
         usage
-          ? t`${ph({ runs: count.format(usage.runs) })} runs, ${ph({ tokens: tokenCount(usage) })} tokens`
+          ? `${plural(usage.runs, {
+              one: `${count.format(usage.runs)} run`,
+              other: `${count.format(usage.runs)} runs`,
+            })}, ${t`${ph({ tokens: tokenCount(usage) })} tokens`}`
           : undefined
       }
       value={usage ? cost(usage) : undefined}
@@ -256,15 +269,7 @@ export default function Account() {
       key="credits"
       accessible
       title={t`Credits`}
-      value={t`${ph({ amount: usd.format(creditsUsd) })} left`}
-    />
-  ) : null;
-  const mediaRow = media ? (
-    <SettingsRow
-      key="media"
-      accessible
-      title={t`Images and video`}
-      value={t`${ph({ left: usd.format(media.leftCents / 100) })} of ${ph({ limit: usd.format(media.limitCents / 100) })} left`}
+      value={t`${ph({ amount: formatCredits(usdToCredits(creditsUsd), dateLocaleForUi(locale)) })} left`}
     />
   ) : null;
   const refreshPlan = useSave({
@@ -317,17 +322,44 @@ export default function Account() {
       </SettingsGroup>
     );
   });
+  const enabled = focus === "usage" && !!usage?.models?.length;
+  const credentials = useScreenQuery(rpcQuery("models/credentials"), {
+    enabled:
+      enabled && !!usage?.models?.some((row) => row.provider === OPENAI_COMPATIBLE_PROVIDER_ID),
+  });
+  const catalog = useScreenQuery(rpcQuery("models/list"), { enabled });
+  const mediaCatalog = useScreenQuery(rpcQuery("models/media", {}), { enabled });
+  const customNames = customUsageNames(credentials.data);
+  const labels = usageModelLabels(
+    usage?.models ?? [],
+    usageModelCatalog(catalog.data, mediaCatalog.data),
+    catalog.isError || mediaCatalog.isError
+      ? t`Model name unavailable`
+      : catalog.data && mediaCatalog.data
+        ? t`Unlisted model`
+        : t`Loading model name…`,
+    customNames,
+    t`All models`,
+  );
   const usageModels = usage?.models?.length ? (
-    <SettingsGroup>
-      {usage.models.map((row) => (
-        <SettingsRow
-          key={`${row.provider}:${row.model}`}
-          accessible
-          title={row.model}
-          detail={`${row.provider}, ${t`${ph({ calls: count.format(row.modelCalls) })} calls, ${ph({ tokens: tokenCount(row) })} tokens`}`}
-          value={cost(row)}
-        />
-      ))}
+    <SettingsGroup footer={customUsageNote(usage.models, customNames)}>
+      {usage.models.map((row) => {
+        const key = usageModelKey(row);
+        const { label, providerLabel } = labels.byKey.get(key)!;
+        const totals = `${plural(row.modelCalls, {
+          one: `${count.format(row.modelCalls)} call`,
+          other: `${count.format(row.modelCalls)} calls`,
+        })}, ${t`${ph({ tokens: tokenCount(row) })} tokens`}`;
+        return (
+          <SettingsRow
+            key={key}
+            accessible
+            title={label}
+            detail={providerLabel ? `${providerLabel}, ${totals}` : totals}
+            value={cost(row)}
+          />
+        );
+      })}
     </SettingsGroup>
   ) : null;
 
@@ -379,14 +411,16 @@ export default function Account() {
       href: "/shared-pages",
       icon: { ios: "doc.on.doc", android: "documents-outline" },
     },
-    ...enabledWorkspaceApps(me?.labs).map((app: WorkspaceAppDescriptor) => {
-      const meta = WORKSPACE_APP_META[app.id as WorkspaceAppId];
-      return {
-        title: meta.label(),
-        href: app.mobilePath as Href,
-        icon: { ios: meta.ios, android: meta.android },
-      };
-    }),
+    ...enabledWorkspaceApps(me?.labs, { showCollections: true }).map(
+      (app: WorkspaceAppDescriptor) => {
+        const meta = WORKSPACE_APP_META[app.id as WorkspaceAppId];
+        return {
+          title: meta.label(),
+          href: app.mobilePath as Href,
+          icon: { ios: meta.ios, android: meta.android },
+        };
+      },
+    ),
   ];
 
   return (
@@ -401,7 +435,6 @@ export default function Account() {
             <SettingsGroup footer={usageFooter}>
               {usageBlock}
               {creditsRow}
-              {mediaRow}
             </SettingsGroup>
             {planGroups}
             {usageModels}
@@ -450,6 +483,13 @@ export default function Account() {
               title={other.email}
             />
           ))}
+          {severalAccounts ? (
+            <SettingsSwitch
+              label={t`Show all accounts in inbox`}
+              value={showAll}
+              onChange={(value) => void allAccounts.set(value)}
+            />
+          ) : null}
         </SettingsGroup>
 
         <SettingsGroup>
@@ -470,6 +510,7 @@ export default function Account() {
             approvals={approvals}
             disabled={signingOut}
             leading={icon({ ios: "checkmark.shield", android: "shield-checkmark-outline" })}
+            awayLeading={icon({ ios: "moon", android: "moon-outline" })}
           />
           {approvals.ruleCount ? (
             <ApprovalRulesRow

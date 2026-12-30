@@ -1,12 +1,18 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { SignupSurvey as SignupSurveyAnswers, SignupWalkthroughStep } from "@rakazo/contracts";
-import {
-  resolveSignupWalkthroughStep,
-  SIGNUP_SURVEY_TEAM_SIZES,
-  signupSurveyAsksTeamSize,
-  signupSurveyTeamSizeLabel,
-  signupWalkthroughSteps,
+import type {
+  SignupSurvey as SignupSurveyAnswers,
+  SignupSurveySource,
+  SignupWalkthroughStep,
 } from "@rakazo/contracts";
+import {
+  SIGNUP_SURVEY_SOURCE_MAX,
+  SIGNUP_SURVEY_TEAM_SIZE_CHOICES,
+  signupSurveyAnswers,
+  signupSurveyAsksTeamSize,
+  signupSurveySourceValue,
+  signupWalkthrough,
+} from "@rakazo/contracts";
+import { signupSourceChoices, signupUseChoices } from "@rakazo/i18n/signup-survey";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
@@ -27,9 +33,9 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 type Use = NonNullable<SignupSurveyAnswers["use"]>;
 type TeamSize = NonNullable<SignupSurveyAnswers["teamSize"]>;
 
-const TEAM_SIZE_OPTIONS = SIGNUP_SURVEY_TEAM_SIZES.map((value) => ({
-  value,
-  label: signupSurveyTeamSizeLabel(value),
+const TEAM_SIZE_OPTIONS = SIGNUP_SURVEY_TEAM_SIZE_CHOICES.map(({ key, label }) => ({
+  value: key,
+  label,
 }));
 
 export function SignupSurvey({ onDone }: { onDone: () => void }) {
@@ -46,7 +52,8 @@ function ClassicSignupSurvey({ onDone }: { onDone: () => void }) {
   const [reason, setReason] = useState("");
   const [use, setUse] = useState<Use | null>(null);
   const [teamSize, setTeamSize] = useState<TeamSize | null>(null);
-  const [source, setSource] = useState("");
+  const [sourceChoice, setSourceChoice] = useState<SignupSurveySource | null>(null);
+  const [otherSource, setOtherSource] = useState("");
 
   const queries = useSpaceQueries();
   const survey = useSave<SignupSurveyAnswers>({
@@ -59,14 +66,14 @@ function ClassicSignupSurvey({ onDone }: { onDone: () => void }) {
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        survey.run({
-          reason: reason.trim() || undefined,
-          use: use ?? undefined,
-          teamSize: signupSurveyAsksTeamSize(use ?? undefined)
-            ? (teamSize ?? undefined)
-            : undefined,
-          source: source.trim() || undefined,
-        });
+        survey.run(
+          signupSurveyAnswers({
+            reason,
+            source: signupSurveySourceValue(sourceChoice ?? undefined, otherSource),
+            use: use ?? undefined,
+            teamSize: teamSize ?? undefined,
+          }),
+        );
       }}
     >
       <h1 className="text-display font-medium text-foreground">
@@ -83,15 +90,11 @@ function ClassicSignupSurvey({ onDone }: { onDone: () => void }) {
         variant="segmented"
         className="mt-2 grid w-full grid-cols-3"
       >
-        <ToggleGroupItem value="personal" className="text-body">
-          <Trans>Personal</Trans>
-        </ToggleGroupItem>
-        <ToggleGroupItem value="work" className="text-body">
-          <Trans>Work</Trans>
-        </ToggleGroupItem>
-        <ToggleGroupItem value="both" className="text-body">
-          <Trans>Both</Trans>
-        </ToggleGroupItem>
+        {signupUseChoices().map(({ key, label }) => (
+          <ToggleGroupItem key={key} value={key} className="text-body">
+            {label}
+          </ToggleGroupItem>
+        ))}
       </ToggleGroup>
       {signupSurveyAsksTeamSize(use ?? undefined) ? (
         <>
@@ -110,18 +113,16 @@ function ClassicSignupSurvey({ onDone }: { onDone: () => void }) {
           />
         </>
       ) : null}
-      <label
-        htmlFor={`${fieldId}-source`}
-        className="mt-6 block text-body font-medium text-foreground"
-      >
+      <p id={`${fieldId}-source`} className="mt-6 text-body font-medium text-foreground">
         <Trans>How did you hear about us?</Trans>
-      </label>
-      <Input
-        id={`${fieldId}-source`}
-        value={source}
-        onChange={(event) => setSource(event.target.value)}
-        maxLength={500}
-        className="mt-2"
+      </p>
+      <SourcePicker
+        labelId={`${fieldId}-source`}
+        choice={sourceChoice}
+        otherSource={otherSource}
+        onChoiceChange={setSourceChoice}
+        onOtherSourceChange={setOtherSource}
+        density="compact"
       />
       <label
         htmlFor={`${fieldId}-reason`}
@@ -151,7 +152,8 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [use, setUse] = useState<Use | null>(null);
   const [teamSize, setTeamSize] = useState<TeamSize | null>(null);
-  const [source, setSource] = useState("");
+  const [sourceChoice, setSourceChoice] = useState<SignupSurveySource | null>(null);
+  const [otherSource, setOtherSource] = useState("");
   const [reason, setReason] = useState("");
 
   const queries = useSpaceQueries();
@@ -161,15 +163,12 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
     onSaved: () => onDone(),
   });
 
-  const steps = signupWalkthroughSteps(use ?? undefined);
-  const currentStep = resolveSignupWalkthroughStep(searchParams.get("step"), use ?? undefined);
-  const currentIndex = Math.max(0, steps.indexOf(currentStep));
+  const { currentStep, isIntro, nextStep } = signupWalkthrough(
+    searchParams.get("step"),
+    use ?? undefined,
+  );
 
-  const uses: { key: Use; label: string }[] = [
-    { key: "personal", label: t`Personal` },
-    { key: "work", label: t`Work` },
-    { key: "both", label: t`Both` },
-  ];
+  const uses = signupUseChoices();
 
   function goTo(step: SignupWalkthroughStep) {
     const nextParams = new URLSearchParams(searchParams);
@@ -178,21 +177,19 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
   }
 
   function submit() {
-    survey.run({
-      reason: reason.trim() || undefined,
-      use: use ?? undefined,
-      teamSize: signupSurveyAsksTeamSize(use ?? undefined) ? (teamSize ?? undefined) : undefined,
-      source: source.trim() || undefined,
-    });
+    survey.run(
+      signupSurveyAnswers({
+        reason,
+        source: signupSurveySourceValue(sourceChoice ?? undefined, otherSource),
+        use: use ?? undefined,
+        teamSize: teamSize ?? undefined,
+      }),
+    );
   }
 
   function next() {
-    if (currentIndex >= steps.length - 1) {
-      submit();
-      return;
-    }
-    const nextStep = steps[currentIndex + 1];
     if (nextStep) goTo(nextStep);
+    else submit();
   }
 
   function skip() {
@@ -209,8 +206,6 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
     }
     next();
   }
-
-  const isIntro = currentStep === "team" || currentStep === "routines" || currentStep === "models";
 
   return (
     <div className="mx-auto flex min-h-[75vh] max-w-[440px] flex-col justify-center py-8">
@@ -349,21 +344,21 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
               next();
             }}
           >
-            <Field>
-              <FieldLabel htmlFor={`${fieldId}-source`} className="text-heading1 font-semibold">
-                <Trans>How did you hear about us?</Trans>
-              </FieldLabel>
-              <Input
-                id={`${fieldId}-source`}
-                autoFocus
-                size="xl"
-                value={source}
-                onChange={(event) => setSource(event.target.value)}
-                placeholder={t`Friend, X, search…`}
-                maxLength={500}
-                className="mt-5"
-              />
-            </Field>
+            <SectionHeading
+              id={`${fieldId}-source`}
+              as="h2"
+              className="text-heading1 font-semibold"
+            >
+              <Trans>How did you hear about us?</Trans>
+            </SectionHeading>
+            <SourcePicker
+              labelId={`${fieldId}-source`}
+              choice={sourceChoice}
+              otherSource={otherSource}
+              onChoiceChange={setSourceChoice}
+              onOtherSourceChange={setOtherSource}
+              density="spacious"
+            />
           </form>
         ) : null}
 
@@ -413,6 +408,64 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+function SourcePicker({
+  labelId,
+  choice,
+  otherSource,
+  onChoiceChange,
+  onOtherSourceChange,
+  density,
+}: {
+  labelId: string;
+  choice: SignupSurveySource | null;
+  otherSource: string;
+  onChoiceChange: (next: SignupSurveySource | null) => void;
+  onOtherSourceChange: (next: string) => void;
+  density: "compact" | "spacious";
+}) {
+  const { t } = useLingui();
+  const choices = signupSourceChoices();
+  const spacious = density === "spacious";
+  return (
+    <div className={spacious ? "mt-6" : "mt-2"}>
+      <fieldset aria-labelledby={labelId} className="flex flex-wrap gap-2">
+        {choices.map((option) => {
+          const active = choice === option.key;
+          return (
+            <button
+              key={option.key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChoiceChange(active ? null : option.key)}
+              className={`rounded-full border font-medium transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
+                spacious ? "px-4 py-2 text-body" : "px-3 py-1.5 text-body-sm"
+              } ${
+                active
+                  ? "border-foreground bg-foreground text-background"
+                  : "border-border bg-transparent text-foreground hover:bg-muted/60"
+              }`}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </fieldset>
+      {choice === "other" ? (
+        <Input
+          autoFocus
+          size={spacious ? "xl" : "default"}
+          value={otherSource}
+          onChange={(event) => onOtherSourceChange(event.target.value)}
+          placeholder={t`Where did you hear about us?`}
+          aria-label={t`Where did you hear about us?`}
+          maxLength={SIGNUP_SURVEY_SOURCE_MAX}
+          className="mt-3"
+        />
+      ) : null}
     </div>
   );
 }

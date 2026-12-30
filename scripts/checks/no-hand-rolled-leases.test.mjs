@@ -20,7 +20,7 @@ const EXISTING = new Set([
   "Attempt.fence",
   "ModelOAuthSession.leaseExpiresAt",
   "MessagingOutbound.claimedAt",
-  "ModelCreditEntry.reconciliationAttempts",
+  "BillingEntry.reconciliationAttempts",
   // The primitive's own table.
   "Lease.fence",
   // Not long work in one process, so not for `withLease`: a person's page holds computer control
@@ -33,6 +33,9 @@ const EXISTING = new Set([
   // process that took it (a takeover keeps it for hours and a later worker takes it back by run id),
   // it is taken inside other transactions, and those transactions end it by run id.
   "ComputerExecutionLease.fence",
+  // Parallel commands and template saves share a count across workers. An exclusive
+  // withLease would serialize them. The generation identifies which count to decrement.
+  "DevSandbox.claimGeneration",
   // OAuth claims describe identity information in tokens, independent of work ownership.
   "OauthResource.customClaims",
   "OauthRefreshToken.requestedUserInfoClaims",

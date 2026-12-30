@@ -1,15 +1,24 @@
 import { createHash } from "node:crypto";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
-import type { Actor, PageComment, PageImageSource, PageReview, PageState } from "@rakazo/contracts";
+import type {
+  Actor,
+  PageAccessLevel,
+  PageComment,
+  PageImageSource,
+  PageReview,
+  PageState,
+} from "@rakazo/contracts";
 import { PageRevisionStatus } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  activePageAccount,
   cancelPageGrantRequests,
   canPageRequestRevision,
   findPageVersionImage,
   IsolationError,
   lockPage,
+  pageOwnerIsActive,
   pageOwnerWhere,
   pageRevisionBotSelect,
   pageRevisionPendingCutoff,
@@ -21,9 +30,11 @@ import {
   signalPageUsers,
   verifiedPageAccount,
 } from "@rakazo/db";
+import { requireOutsideSharing, signalPageAccess } from "./page-collection-sharing.js";
 import { readPageImage } from "./pages.js";
 
 const LIST_SIZE = 40;
+const MAX_LIST_READS = 5;
 const MAX_GRANTS = 50;
 const MAX_REVIEWER_COMMENTS_PER_HOUR = 30;
 
@@ -39,7 +50,13 @@ const grantWhere = (userId: string): Prisma.PageGrantWhereInput => ({
 
 const reviewWhere = (userId: string): Prisma.PageWhereInput => ({
   visibility: "people",
-  grants: { some: grantWhere(userId) },
+  OR: [
+    { grants: { some: grantWhere(userId) } },
+    {
+      spaceAccess: { not: null },
+      space: { memberships: { some: { userId, member: { user: activePageAccount } } } },
+    },
+  ],
 });
 
 async function reviewAccess(db: Db, actor: Viewer, pageId: string, ownerOnly = false) {
@@ -53,21 +70,45 @@ async function reviewAccess(db: Db, actor: Viewer, pageId: string, ownerOnly = f
       spaceId: true,
       ...pageRevisionBotSelect,
       title: true,
+      memberUserId: true,
       visibility: true,
+      spaceAccess: true,
+      spaceFirstVersion: true,
+      space: { select: { memberships: { where: { userId }, select: { userId: true } } } },
       currentVersion: true,
       grants: {
         where: grantWhere(userId),
         orderBy: [{ firstVersion: "asc" }, { id: "asc" }],
         take: 1,
-        select: { id: true, firstVersion: true },
+        select: { id: true, firstVersion: true, access: true },
       },
     },
   });
   if (!page) throw new IsolationError();
   const isOwner = page.userId === userId && page.spaceId === spaceId;
-  const grant = page.grants[0];
-  if (!isOwner && (page.visibility !== "people" || !grant)) throw new IsolationError();
+  const grant = readerGrant(page);
+  if (!isOwner && (page.visibility !== "people" || !grant || !(await pageOwnerIsActive(db, page))))
+    throw new IsolationError();
   return { page, owner: isOwner, grant: isOwner ? undefined : grant };
+}
+
+/** What a reader who does not own the page was given: by name, with the whole Space, or both. */
+function readerGrant(page: {
+  spaceAccess: string | null;
+  spaceFirstVersion: number | null;
+  space: { memberships: unknown[] };
+  grants: { id: string; firstVersion: number; access: string }[];
+}): { id: string | null; firstVersion: number; canEdit: boolean } | undefined {
+  const named = page.grants[0];
+  const namedCanEdit = named?.access === "edit";
+  if (!page.spaceAccess || page.space.memberships.length === 0)
+    return named && { id: named.id, firstVersion: named.firstVersion, canEdit: namedCanEdit };
+  const firstVersion = page.spaceFirstVersion ?? 1;
+  return {
+    id: named?.id ?? null,
+    firstVersion: Math.min(firstVersion, named?.firstVersion ?? firstVersion),
+    canEdit: page.spaceAccess === "edit" || namedCanEdit,
+  };
 }
 type Access = Awaited<ReturnType<typeof reviewAccess>>;
 
@@ -103,16 +144,40 @@ export function writePageReview<T>(
 
 export function listPageReviews(prisma: PrismaClient, actor: Actor, cursor?: string) {
   return runAsSystem("list pages granted to this account", async () => {
-    const rows = await prisma.page.findMany({
-      where: { ...reviewWhere(actor.userId), ...(cursor ? { id: { lt: cursor } } : {}) },
-      select: { id: true, title: true },
-      orderBy: { id: "desc" },
-      take: LIST_SIZE + 1,
-    });
-    return {
-      items: rows.slice(0, LIST_SIZE),
-      nextCursor: rows.length > LIST_SIZE ? rows[LIST_SIZE - 1]!.id : null,
-    };
+    const items: { id: string; title: string }[] = [];
+    let after = cursor;
+    // Pages whose owner has left the Space or was deactivated are skipped, so read on until a
+    // full list or the end, a bounded number of reads per request.
+    for (let reads = 0; ; reads++) {
+      const rows = await prisma.page.findMany({
+        where: {
+          ...reviewWhere(actor.userId),
+          // Their own pages shared with their Space are not shared with them.
+          userId: { not: actor.userId },
+          ...(after ? { id: { lt: after } } : {}),
+        },
+        select: { id: true, title: true, userId: true, spaceId: true },
+        orderBy: { id: "desc" },
+        take: LIST_SIZE + 1,
+      });
+      if (rows.length === 0) return { items, nextCursor: null };
+      const activeOwners = await prisma.spaceMember.findMany({
+        where: {
+          OR: rows.map(({ userId, spaceId }) => ({ userId, spaceId })),
+          member: { user: activePageAccount },
+        },
+        select: { userId: true, spaceId: true },
+      });
+      const active = new Set(activeOwners.map(({ userId, spaceId }) => `${spaceId}:${userId}`));
+      for (const row of rows) {
+        if (!active.has(`${row.spaceId}:${row.userId}`)) continue;
+        if (items.length === LIST_SIZE) return { items, nextCursor: items.at(-1)!.id };
+        items.push({ id: row.id, title: row.title });
+      }
+      if (rows.length <= LIST_SIZE) return { items, nextCursor: null };
+      after = rows.at(-1)!.id;
+      if (reads === MAX_LIST_READS - 1) return { items, nextCursor: after };
+    }
   });
 }
 
@@ -139,7 +204,8 @@ export function getPageReview(
       currentVersion: page.currentVersion,
       version: reviewed,
       owner,
-      canRequestRevision: await canPageRequestRevision(tx, page),
+      // A revision request is held to a named grant, which someone reading with the Space lacks.
+      canRequestRevision: grant?.id !== null && (await canPageRequestRevision(tx, page)),
       ...(latest ? { readerState: await readPageState(tx, pageId, actor.userId) } : {}),
     };
   });
@@ -175,6 +241,8 @@ export async function getPageImage(
   return readPageImage(deps.artifacts, actor, image);
 }
 
+const grantAccess = (access: string): PageAccessLevel => (access === "edit" ? "edit" : "view");
+
 export function getPageGrants(prisma: PrismaClient, actor: Actor, pageId: string) {
   return readPageReview(
     prisma,
@@ -184,10 +252,14 @@ export function getPageGrants(prisma: PrismaClient, actor: Actor, pageId: string
       if (page.visibility !== "people") return [];
       const grants = await tx.pageGrant.findMany({
         where: { pageId },
-        select: { id: true, recipientEmail: true },
+        select: { id: true, recipientEmail: true, access: true },
         orderBy: { recipientEmail: "asc" },
       });
-      return grants.map(({ id, recipientEmail }) => ({ id, email: recipientEmail }));
+      return grants.map(({ id, recipientEmail, access }) => ({
+        id,
+        email: recipientEmail,
+        access: grantAccess(access),
+      }));
     },
     true,
   );
@@ -196,7 +268,7 @@ export function getPageGrants(prisma: PrismaClient, actor: Actor, pageId: string
 export async function grantPage(
   { prisma, events }: Dependencies,
   actor: Actor,
-  { pageId, email }: { pageId: string; email: string },
+  { pageId, email, access }: { pageId: string; email: string; access?: PageAccessLevel },
 ) {
   const { userId, ...grant } = await writePageReview(
     prisma,
@@ -218,6 +290,10 @@ export async function grantPage(
       });
 
       const recipient = users[0];
+      const insider =
+        recipient &&
+        (await tx.spaceMember.count({ where: { spaceId: page.spaceId, userId: recipient.id } }));
+      if (!insider) await requireOutsideSharing(tx, page);
       const bound = existing?.bound && existing.userId ? existing : undefined;
       const userId = bound
         ? bound.userId
@@ -228,6 +304,7 @@ export async function grantPage(
         userId,
         bound: Boolean(existing?.bound || userId),
         firstVersion: bound?.firstVersion ?? page.currentVersion,
+        ...(access ? { access } : {}),
       };
       // An explicit add can bind a replacement account, but the old account's drafts stay revoked.
       if (existing?.bound && !bound && userId) await cancelPageGrantRequests(tx, [existing.id]);
@@ -235,13 +312,19 @@ export async function grantPage(
         where,
         create: { pageId, recipientEmail, ...binding },
         update: binding,
-        select: { id: true },
+        select: { id: true, access: true },
       });
-      return { id: row.id, email: recipientEmail, userId };
+      return {
+        id: row.id,
+        email: recipientEmail,
+        access: grantAccess(row.access),
+        userId,
+      };
     },
     true,
   );
   await signalPageUsers(events, [actor.userId, userId]);
+  await signalPageAccess(events, actor.spaceId);
   return grant;
 }
 
@@ -265,6 +348,7 @@ export async function revokePage(
     true,
   );
   await signalPageUsers(events, [actor.userId, ...(removed ? [removed.userId] : [])]);
+  await signalPageAccess(events, actor.spaceId);
   return { ok: true as const };
 }
 

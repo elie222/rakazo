@@ -1,13 +1,15 @@
+import { MEDIA_JOB_KIND, recoverAbandonedBoot } from "@rakazo/adapters";
 import type { ThreadSnapshot } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
   groupRunHeadline,
+  isToolQuestionOpen,
   projectMessages,
   runFailureError,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   botRunStatuses,
   isPrivateBot,
@@ -30,6 +32,31 @@ const triggerLiterals = {
 } satisfies Record<(typeof hiddenTriggers)[number], Prisma.Sql>;
 const hiddenTriggerSql = Prisma.join(hiddenTriggers.map((trigger) => triggerLiterals[trigger]));
 
+const PENDING_VIDEO_STATUSES = ["media_submitting", "media_pending", "media_polling"] as const;
+
+async function loadPendingVideos(tx: Prisma.TransactionClient, threadId: string) {
+  if (!tx.externalEffect?.findMany) return [];
+  const rows = await tx.externalEffect.findMany({
+    where: {
+      kind: MEDIA_JOB_KIND,
+      status: { in: [...PENDING_VIDEO_STATUSES] },
+      request: { path: ["tool"], equals: "generate_video" },
+      run: { threadId, trigger: { notIn: [...hiddenTriggers] } },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      createdAt: true,
+      run: { select: { botId: true } },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    botId: row.run.botId,
+    createdAt: row.createdAt.toISOString(),
+  }));
+}
+
 function loadLiveEvents(tx: Prisma.TransactionClient, threadId: string, runs: { id: string }[]) {
   if (!runs.length) return [];
   return tx.event.findMany({
@@ -40,6 +67,7 @@ function loadLiveEvents(tx: Prisma.TransactionClient, threadId: string, runs: { 
         in: [
           "thread.progress",
           "thread.subagent",
+          "run.started",
           "run.waiting_input",
           "computer.takeover.requested",
           "agent.tool.called",
@@ -51,7 +79,7 @@ function loadLiveEvents(tx: Prisma.TransactionClient, threadId: string, runs: { 
 }
 
 export async function threadSnapshot(
-  deps: { prisma: PrismaClient },
+  deps: { prisma: PrismaClient; events?: ThreadEvents },
   target: ThreadTarget,
   viewerId?: string,
 ): Promise<ThreadSnapshot> {
@@ -68,69 +96,78 @@ export async function threadSnapshot(
     const core = await deps.prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
-        const [messagePage, last, activeRuns, newestTerminal, shared, computer, sharedWork] =
-          await Promise.all([
-            loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),
-            tx.event.findFirst({
-              where: { threadId: target.threadId },
-              orderBy: { seq: "desc" },
-              select: { seq: true },
-            }),
-            tx.run.findMany({
-              where: {
-                botId: target.botId,
-                status: { in: [...ACTIVE_RUN_STATUSES] },
-                OR: [
-                  { trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] } },
-                  { status: { in: ["waiting_input", "waiting_takeover"] } },
-                ],
-                AND: [
-                  {
-                    OR: [
-                      { threadId: target.threadId },
-                      {
-                        trigger: BACKGROUND_HELPER_TRIGGER,
-                        status: "waiting_input",
-                        sourceMessage: { threadId: target.threadId },
-                      },
-                    ],
-                  },
-                ],
-              },
-              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-              include: { routine: { select: { name: true } } },
-            }),
-            // A failure only surfaces while it is still the newest terminal run, or a stale
-            // failure would reappear on every load. Reading the single newest terminal run
-            // handles both failure lookup and supersession in one query.
-            tx.run.findFirst({
-              where: {
-                botId: target.botId,
-                threadId: target.threadId,
-                // Background ticket work stays silent; waiting is handled above.
-                trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] },
-                status: { in: ["failed", "completed", "cancelled"] },
-              },
-              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            }),
-            !privateBot && spaceIsShared(tx, target.bot.spaceId),
-            privateBot
-              ? viewerId
-                ? tx.computer.findUnique({
-                    where: { scopeKey: memberComputerScopeKey(target.botId, viewerId) },
-                  })
-                : null
-              : sharedComputerId
-                ? tx.computer.findUnique({ where: { id: sharedComputerId } })
-                : null,
-            !privateBot
-              ? resolveComputerWork(tx, {
-                  computer: sharedComputer,
-                  botId: target.botId,
-                  botName: target.bot.name,
+        const [
+          messagePage,
+          last,
+          activeRuns,
+          newestTerminal,
+          shared,
+          computer,
+          sharedWork,
+          pendingVideos,
+        ] = await Promise.all([
+          loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),
+          tx.event.findFirst({
+            where: { threadId: target.threadId },
+            orderBy: { seq: "desc" },
+            select: { seq: true },
+          }),
+          tx.run.findMany({
+            where: {
+              botId: target.botId,
+              status: { in: [...ACTIVE_RUN_STATUSES] },
+              OR: [
+                { trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] } },
+                { status: { in: ["waiting_input", "waiting_takeover"] } },
+              ],
+              AND: [
+                {
+                  OR: [
+                    { threadId: target.threadId },
+                    {
+                      trigger: BACKGROUND_HELPER_TRIGGER,
+                      status: "waiting_input",
+                      sourceMessage: { threadId: target.threadId },
+                    },
+                  ],
+                },
+              ],
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            include: { routine: { select: { name: true } } },
+          }),
+          // A failure only surfaces while it is still the newest terminal run, or a stale
+          // failure would reappear on every load. Reading the single newest terminal run
+          // handles both failure lookup and supersession in one query.
+          tx.run.findFirst({
+            where: {
+              botId: target.botId,
+              threadId: target.threadId,
+              // Background ticket work stays silent; waiting is handled above.
+              trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] },
+              status: { in: ["failed", "completed", "cancelled"] },
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          }),
+          !privateBot && spaceIsShared(tx, target.bot.spaceId),
+          privateBot
+            ? viewerId
+              ? tx.computer.findUnique({
+                  where: { scopeKey: memberComputerScopeKey(target.botId, viewerId) },
                 })
+              : null
+            : sharedComputerId
+              ? tx.computer.findUnique({ where: { id: sharedComputerId } })
               : null,
-          ]);
+          !privateBot
+            ? resolveComputerWork(tx, {
+                computer: sharedComputer,
+                botId: target.botId,
+                botName: target.bot.name,
+              })
+            : null,
+          loadPendingVideos(tx, target.threadId),
+        ]);
         const work =
           sharedWork ??
           (await resolveComputerWork(tx, {
@@ -138,9 +175,15 @@ export async function threadSnapshot(
             botId: target.botId,
             botName: target.bot.name,
           }));
-        const currentRun =
-          pickPrimaryPrivateActiveRun(activeRuns) ??
-          (newestTerminal?.status === "failed" ? newestTerminal : null);
+        const primary = pickPrimaryPrivateActiveRun(activeRuns);
+        const failure = newestTerminal?.status === "failed" ? newestTerminal : null;
+        // A question left unanswered can wait for days; it must not hide a later reply's failure.
+        // Its run may be older than the question, so compare with when it began to wait.
+        const failedSince =
+          primary?.status === "waiting_input" &&
+          failure &&
+          (failure.completedAt ?? failure.createdAt) > primary.updatedAt;
+        const currentRun = failedSince ? failure : (primary ?? failure);
         const liveRuns = activeRuns.filter((run) => run.trigger !== "bot_message");
         const [liveEvents, helperQuestionRuns] = await Promise.all([
           loadLiveEvents(tx, target.threadId, liveRuns),
@@ -155,10 +198,15 @@ export async function threadSnapshot(
           shared,
           computer,
           work,
+          pendingVideos,
         };
       },
       { timeout: 15_000, maxWait: 5_000 },
     );
+    let computer = core.computer;
+    if (await recoverAbandonedBoot({ prisma: deps.prisma, events: deps.events }, computer)) {
+      computer = await deps.prisma.computer.findUnique({ where: { id: computer!.id } });
+    }
     return {
       botId: target.botId,
       threadId: target.threadId,
@@ -167,48 +215,50 @@ export async function threadSnapshot(
       olderCursor: core.messagePage.olderCursor,
       run: core.run,
       activeRuns: core.activeRuns.map(mapRun),
-      computer: toComputerStatus(target.botId, core.computer, core.work, core.shared, viewerId),
+      computer: toComputerStatus(target.botId, computer, core.work, core.shared, viewerId),
+      ...(core.pendingVideos.length ? { pendingVideos: core.pendingVideos } : {}),
     };
   }
 
   const core = await deps.prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
-      const [messagePage, last, activeRuns, [terminalRun], memberStatuses] = await Promise.all([
-        loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),
-        tx.event.findFirst({
-          where: { threadId: target.threadId },
-          orderBy: { seq: "desc" },
-          select: { seq: true },
-        }),
-        tx.run.findMany({
-          where: {
-            AND: [
-              {
-                OR: [
-                  { threadId: target.threadId },
-                  {
-                    trigger: BACKGROUND_HELPER_TRIGGER,
-                    status: "waiting_input",
-                    sourceMessage: { threadId: target.threadId },
-                  },
-                ],
-              },
-            ],
-            status: { in: [...ACTIVE_RUN_STATUSES] },
-            // Waiting peer and ticket asks stay answerable. Busy ticket runs stay off
-            // the transcript; only their waiting_input / waiting_takeover states surface.
-            OR: [
-              { trigger: { notIn: [...hiddenTriggers] } },
-              { status: { in: ["waiting_input", "waiting_takeover"] } },
-            ],
-          },
-          orderBy: { createdAt: "desc" },
-          include: { routine: { select: { name: true } } },
-        }),
-        // A late metadata write must not change which run ended last. Older cancellations
-        // lack a completion timestamp, so rank them by creation time in the same query.
-        tx.$queryRaw<Array<Parameters<typeof mapRunWithRetryEligibility>[1]>>`
+      const [messagePage, last, activeRuns, [terminalRun], memberStatuses, pendingVideos] =
+        await Promise.all([
+          loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),
+          tx.event.findFirst({
+            where: { threadId: target.threadId },
+            orderBy: { seq: "desc" },
+            select: { seq: true },
+          }),
+          tx.run.findMany({
+            where: {
+              AND: [
+                {
+                  OR: [
+                    { threadId: target.threadId },
+                    {
+                      trigger: BACKGROUND_HELPER_TRIGGER,
+                      status: "waiting_input",
+                      sourceMessage: { threadId: target.threadId },
+                    },
+                  ],
+                },
+              ],
+              status: { in: [...ACTIVE_RUN_STATUSES] },
+              // Waiting peer and ticket asks stay answerable. Busy ticket runs stay off
+              // the transcript; only their waiting_input / waiting_takeover states surface.
+              OR: [
+                { trigger: { notIn: [...hiddenTriggers] } },
+                { status: { in: ["waiting_input", "waiting_takeover"] } },
+              ],
+            },
+            orderBy: { createdAt: "desc" },
+            include: { routine: { select: { name: true } } },
+          }),
+          // A late metadata write must not change which run ended last. Older cancellations
+          // lack a completion timestamp, so rank them by creation time in the same query.
+          tx.$queryRaw<Array<Parameters<typeof mapRunWithRetryEligibility>[1]>>`
           SELECT id, "userId", "botId", "threadId", "taskId", status, trigger, "routineId",
                  "modelProvider", "modelId", error, "startedAt", "completedAt", "createdAt", "sourceMessageId"
           FROM runs
@@ -217,8 +267,9 @@ export async function threadSnapshot(
             AND status IN ('failed', 'completed', 'cancelled')
           ORDER BY COALESCE("completedAt", "createdAt") DESC, "createdAt" DESC, id DESC
           LIMIT 1`,
-        botRunStatuses(tx, target.memberBotIds),
-      ]);
+          botRunStatuses(tx, target.memberBotIds, viewerId),
+          loadPendingVideos(tx, target.threadId),
+        ]);
       const [liveEvents, helperQuestionRuns] = await Promise.all([
         loadLiveEvents(tx, target.threadId, activeRuns),
         loadPendingToolQuestionHelperRuns(tx, target.threadId, messagePage.messages, activeRuns),
@@ -244,6 +295,7 @@ export async function threadSnapshot(
             : null,
         liveEvents,
         memberStatuses,
+        pendingVideos,
       };
     },
     { timeout: 15_000, maxWait: 5_000 },
@@ -264,6 +316,7 @@ export async function threadSnapshot(
     run: groupRunHeadline(primaryActiveRuns, core.failedRun),
     latestTerminal: core.latestTerminal,
     activeRuns,
+    ...(core.pendingVideos.length ? { pendingVideos: core.pendingVideos } : {}),
   };
 }
 
@@ -283,7 +336,7 @@ function loadPendingToolQuestionHelperRuns(
       messages.flatMap((message) =>
         message.runId &&
         !known.has(message.runId) &&
-        message.blocks.some((block) => block.kind === "tool_question" && block.status === "pending")
+        message.blocks.some((block) => isToolQuestionOpen(block))
           ? [message.runId]
           : [],
       ),

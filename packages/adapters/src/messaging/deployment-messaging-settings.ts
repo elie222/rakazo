@@ -4,6 +4,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { Prisma, withTransactionRetry } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { credentialDigest } from "../secrets/credential-digest.js";
+import { matchesSecretRef } from "../secrets/secret-changes.js";
 import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup.js";
 import {
   cleanUpUnsavedSecret,
@@ -95,7 +96,7 @@ export class DeploymentMessagingSettings {
     this.codecs = new Map(codecs.map((codec) => [codec.provider, codec]));
     this.secrets.onChange?.((ref) => {
       for (const [provider, entry] of this.cache) {
-        if (entry.ciphertext === ref) this.cache.delete(provider);
+        if (matchesSecretRef(ref, entry.ciphertext)) this.cache.delete(provider);
       }
     });
   }
@@ -146,7 +147,7 @@ export class DeploymentMessagingSettings {
     let invalidated = false;
     const unsubscribe =
       this.secrets.onChange?.((ref) => {
-        if (ref === row.ciphertext) invalidated = true;
+        if (matchesSecretRef(ref, row.ciphertext)) invalidated = true;
       }) ?? (() => {});
     try {
       const plaintext = await this.secrets.load(

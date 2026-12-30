@@ -4,7 +4,14 @@ import { IDLE_TIMEOUT_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HEARTBEAT, HEARTBEAT_MS, mergeStreams, withHeartbeats } from "./shared.js";
+import type { RouterDeps } from "../router.js";
+import {
+  HEARTBEAT,
+  HEARTBEAT_MS,
+  mergeStreams,
+  sendModelAccess,
+  withHeartbeats,
+} from "./shared.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -91,6 +98,45 @@ describe("withHeartbeats", () => {
 
     await expect(stream.next()).resolves.toEqual({ done: true, value: undefined });
     expect(reads).not.toHaveBeenCalled();
+  });
+
+  it("drops a frame when the request aborts during an asynchronous filter", async () => {
+    const request = new AbortController();
+    const filtering = deferred();
+    const decision = deferred<boolean>();
+    const stream = withHeartbeats(
+      { signal: request.signal },
+      async function* () {
+        yield "first";
+      },
+      () => {
+        filtering.resolve();
+        return decision.promise;
+      },
+    );
+    const frame = stream.next();
+    await filtering.promise;
+    request.abort();
+    decision.resolve(true);
+    await expect(frame).resolves.toMatchObject({ done: true });
+  });
+
+  it("drops a heartbeat when the request aborts during the session check", async () => {
+    vi.useFakeTimers();
+    const request = new AbortController();
+    const decision = deferred<boolean>();
+    const stream = withHeartbeats(
+      { signal: request.signal, stillAuthorized: () => decision.promise },
+      async function* () {
+        await new Promise(() => {});
+        yield "first";
+      },
+    );
+    const frame = stream.next();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    request.abort();
+    decision.resolve(true);
+    await expect(frame).resolves.toMatchObject({ done: true });
   });
 
   it("ends on revocation without waiting for a read the abort never lands on", async () => {
@@ -306,5 +352,54 @@ describe("mergeStreams", () => {
     expect((await stream.next()).value).toBe("second");
     await expect(stream.next()).rejects.toThrow("read failed");
     expect(closed).toHaveBeenCalledOnce();
+  });
+});
+
+it("checks deployment funding for image confirmation even with an organization main model", async () => {
+  const modelFundingAccess = vi.fn(async () => ({
+    creditsAvailable: true,
+    creditPurchasesEnabled: true,
+  }));
+  const deps = {
+    env: { agentRuntime: "pi", deploymentModelConfigured: true },
+    billing: { modelFundingAccess },
+    prisma: {
+      spaceMember: {
+        findUnique: async () => ({
+          organizationModelConnectionId: "org",
+          organizationModelProvider: "openrouter",
+          organizationModelId: "test",
+        }),
+      },
+      deploymentSettings: { findUnique: async () => null },
+    },
+  } as unknown as RouterDeps;
+  const actor = {
+    spaceId: "space",
+    userId: "user",
+    email: "member@example.com",
+    isDeploymentOwner: false,
+  };
+  await expect(sendModelAccess(deps, actor, false)).resolves.toMatchObject({ needsModel: false });
+  expect(modelFundingAccess).not.toHaveBeenCalled();
+  await expect(sendModelAccess(deps, actor, true)).resolves.toMatchObject({
+    needsModel: false,
+    hasDeployment: true,
+    creditsAvailable: true,
+  });
+  expect(modelFundingAccess).toHaveBeenCalledOnce();
+});
+
+it("admits ordinary text without credential reads for a configured, unmetered deployment", async () => {
+  const deps = { env: { agentRuntime: "pi", deploymentModelConfigured: true } } as RouterDeps;
+  const actor = {
+    spaceId: "space",
+    userId: "user",
+    email: "member@example.com",
+    isDeploymentOwner: false,
+  };
+  expect(await sendModelAccess(deps, actor, false)).toMatchObject({
+    needsModel: false,
+    hasDeployment: true,
   });
 });

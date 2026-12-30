@@ -4,6 +4,7 @@ import type {
   ConnectorRoute,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
+import { Check, Errors } from "typebox/schema";
 import { z } from "zod";
 import { catalogIdForRoute } from "../approvals/approval-effect.js";
 import type { CatalogNameGroup } from "./lazy-tool-catalog.tool-definition.js";
@@ -69,6 +70,19 @@ export function lazyCatalogTools(
   return lazyCatalogToolDefinitions(prefix, connectorId, label, groupedNames(entries));
 }
 
+/** Saved turns may have paused on either a direct tool or a catalog wrapper. */
+export function deferredCatalogTools(
+  prefix: string,
+  connectorId: string,
+  label: string,
+  resumedTools?: ConnectorTool[],
+) {
+  const catalog = lazyCatalogToolDefinitions(prefix, connectorId, label, [], true);
+  return resumedTools && resumedTools.length <= DIRECT_TOOL_LIMIT
+    ? [...catalog, ...resumedTools]
+    : catalog;
+}
+
 export function isLazyCatalogControlRoute(route: ConnectorRoute | undefined): boolean {
   return Boolean(
     route &&
@@ -116,8 +130,9 @@ export function catalogGroupLabel(
 export function searchCatalog(
   catalog: CatalogEntry[],
   args: Record<string, unknown>,
-  withSchemas = false,
+  schemas: boolean | "compact" = false,
 ): CatalogSearchResult {
+  const withSchemas = schemas === true;
   const entries = withSchemas ? catalog.filter(catalogSchemaFits) : catalog;
   // Source labels can differ only by case, so pick a source from the query as typed.
   const typedQuery = String(args.query ?? "")
@@ -179,7 +194,7 @@ export function searchCatalog(
   }
 
   const ranked = rankCatalogEntries(scoped, query, limit);
-  const hits = catalogSearchHits(ranked.hits, withSchemas);
+  const hits = catalogSearchHits(ranked.hits, schemas);
   if (withSchemas) return { tools: hits };
   if (hits.length > 0 && ranked.complete) return { tools: hits };
   return {
@@ -189,14 +204,29 @@ export function searchCatalog(
   };
 }
 
-function catalogSearchHits(entries: CatalogEntry[], withSchemas: boolean): CatalogSearchHit[] {
-  return entries.map(({ id, tool }) => ({
-    id,
-    name: tool.name,
-    description: tool.description.slice(0, MAX_DESCRIPTION_LENGTH),
-    readOnly: tool.readOnly === true,
-    ...(withSchemas ? { inputSchema: tool.inputSchema } : {}),
-  }));
+function catalogSearchHits(
+  entries: CatalogEntry[],
+  schemas: boolean | "compact",
+): CatalogSearchHit[] {
+  // Save a model round trip for common calls without filling context on large catalogs.
+  let remaining = 4096;
+  return entries.map(({ id, tool }) => {
+    const hit: CatalogSearchHit = {
+      id,
+      name: tool.name,
+      description: tool.description.slice(0, MAX_DESCRIPTION_LENGTH),
+      readOnly: tool.readOnly === true,
+    };
+    if (schemas === true) hit.inputSchema = tool.inputSchema;
+    if (schemas === "compact") {
+      const bytes = Buffer.byteLength(JSON.stringify(tool.inputSchema));
+      if (bytes <= remaining) {
+        hit.inputSchema = tool.inputSchema;
+        remaining -= bytes;
+      }
+    }
+    return hit;
+  });
 }
 
 /** The best `limit` entries for a query; `complete` when they match every query word. */
@@ -475,12 +505,24 @@ export function parseConnectorToolArgs(
       "Tool schema is unsupported: patternProperties with additionalProperties false",
     );
   }
-  const schema = z.fromJSONSchema(hoistPointerRefs(inputSchema) as never);
-  const parsed = schema.safeParse(args);
-  if (!parsed.success) {
-    throw new Error(`Tool arguments are invalid: ${z.prettifyError(parsed.error)}`);
+  const hoisted = hoistPointerRefs(inputSchema);
+  const relaxed = relaxNot(hoisted);
+  const parsed = z.fromJSONSchema(stripSchemaDefaults(relaxed ?? hoisted) as never).safeParse(args);
+  if (!parsed.success) throw invalidToolArgs(parsed.error);
+  if (relaxed && !Check(inputSchema, parsed.data)) {
+    const [, errors] = Errors(inputSchema, parsed.data);
+    throw invalidToolArgs({
+      issues: errors.map(({ instancePath, keyword, message, schemaPath }) => ({
+        message: `${message} (${schemaPath}/${keyword})`,
+        path: instancePath.split("/").slice(1),
+      })),
+    });
   }
   return parsed.data as Record<string, unknown>;
+}
+
+function invalidToolArgs(error: Parameters<typeof z.prettifyError>[0]): Error {
+  return new Error(`Tool arguments are invalid: ${z.prettifyError(error)}`);
 }
 
 // Values under these keywords are data, so a `$ref` key inside them is not a reference.
@@ -494,6 +536,55 @@ const SCHEMA_MAP_KEYWORDS = new Set([
   "dependentSchemas",
   "dependencies",
 ]);
+
+const mapEntries = (node: object, map: (key: string, value: unknown) => unknown) =>
+  Object.fromEntries(Object.entries(node).map(([key, value]) => [key, map(key, value)]));
+
+/** Apply `walk` to the values of a schema's keywords, leaving literal data untouched. */
+const mapSubschemas = (node: object, walk: (schema: unknown) => unknown): JsonObject =>
+  mapEntries(node, (key, value) =>
+    LITERAL_KEYWORDS.has(key)
+      ? value
+      : SCHEMA_MAP_KEYWORDS.has(key) && value != null && typeof value === "object"
+        ? mapEntries(value, (_name, schema) => walk(schema))
+        : walk(value),
+  );
+
+/**
+ * JSON Schema `default` is an annotation, not a transform. Zod turns it into `.default(...)`,
+ * which injects omitted optional fields and breaks servers that reject action-irrelevant args.
+ * Strip schema-level `default` keywords while keeping properties named `"default"` and literal data.
+ */
+function stripSchemaDefaults(root: JsonObject): JsonObject {
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (!isObject(node)) return node;
+    const { default: _omitted, ...rest } = node;
+    return mapSubschemas(rest, walk);
+  };
+  return walk(root) as JsonObject;
+}
+
+/** Zod cannot express `not` (except `{}`). When a schema uses it, return a looser copy Zod can
+ * parse, or undefined when there is nothing to relax. Branches told apart only by `not` overlap
+ * without it, so `oneOf` becomes `anyOf`. The caller must check the original schema too. */
+function relaxNot(root: JsonObject): JsonObject | undefined {
+  let found = false;
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (!isObject(node)) return node;
+    const { not, oneOf, ...rest } = mapSubschemas(node, walk);
+    if (not !== undefined && !(isObject(node.not) && Object.keys(node.not).length === 0)) {
+      found = true;
+    }
+    if (oneOf === undefined) return rest;
+    if (rest.anyOf === undefined) return { ...rest, anyOf: oneOf };
+    const allOf = Array.isArray(rest.allOf) ? rest.allOf : [];
+    return { ...rest, allOf: [...allOf, { anyOf: oneOf }] };
+  };
+  const relaxed = walk(root) as JsonObject;
+  return found ? relaxed : undefined;
+}
 
 /** Zod resolves only `#` and `#/$defs/<name>` refs, but a valid schema may point anywhere in
  * itself (`#/properties/values/anyOf/0`). Copy each such target into the definitions map and
@@ -527,19 +618,10 @@ function hoistPointerRefs(root: Record<string, unknown>): Record<string, unknown
     return node;
   };
 
-  const mapEntries = (node: object, map: (key: string, value: unknown) => unknown) =>
-    Object.fromEntries(Object.entries(node).map(([key, value]) => [key, map(key, value)]));
-
   const walk = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(walk);
     if (node == null || typeof node !== "object") return node;
-    const result = mapEntries(node, (key, value) =>
-      LITERAL_KEYWORDS.has(key)
-        ? value
-        : SCHEMA_MAP_KEYWORDS.has(key) && value != null && typeof value === "object"
-          ? mapEntries(value, (_name, schema) => walk(schema))
-          : walk(value),
-    );
+    const result = mapSubschemas(node, walk);
     const ref = result.$ref;
     if (typeof ref !== "string" || !ref.startsWith("#/")) return result;
     const segments = ref.slice(2).split("/");
@@ -574,7 +656,14 @@ export async function* executeLazyCatalogControl(
   executeResolved: (resolved: ConnectorCall) => AsyncIterable<ConnectorEvent>,
 ): AsyncIterable<ConnectorEvent> {
   if (call.route?.toolName === CATALOG_SEARCH) {
-    yield { type: "result", data: searchCatalog(entries, call.args, call.withCatalogSchemas) };
+    yield {
+      type: "result",
+      data: searchCatalog(
+        entries,
+        call.args,
+        call.withCatalogSchemas || (call.route.inlineCatalogSchemas ? "compact" : false),
+      ),
+    };
     return;
   }
   if (call.route?.toolName === CATALOG_LOAD) {

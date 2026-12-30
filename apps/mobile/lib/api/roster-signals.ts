@@ -7,15 +7,16 @@ import {
   retryDelayMs,
   signalSpaceAvailabilityChange,
 } from "@rakazo/core";
+import { notificationResumeState } from "@rakazo/core/query";
 import { useEffect, useRef } from "react";
 import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
 import { useAppForeground } from "../platform/app-foreground";
-import { refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
+import { queryClient, refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
 import { refreshOrganizationReads, refreshOrganizationUnread } from "../spaces/organizations";
-import { subscribeSpaceSelection } from "./api";
+import { currentApiBase, selectedSpaceId, subscribeSpaceSelection } from "./api";
 import { subscribeRosterSignals } from "./api-live";
-import { subscribeSessionGeneration } from "./session";
+import { currentSessionGeneration, subscribeSessionGeneration } from "./session";
 
 // One stream for the whole app, open while any screen holds it.
 const rosterListeners = new Set<() => void>();
@@ -26,6 +27,30 @@ function refreshCapabilities() {
 const spaceChangeListeners = new Set<(kind: SpaceChangeKind) => void>();
 let holders = 0;
 let close: (() => void) | undefined;
+let attempt = 0;
+let resumeIdentity = "";
+const resume: {
+  cursor: string;
+  telemetry?: { attempt: number; reason?: ReturnType<typeof notificationResumeState>["reason"] };
+} = { cursor: "" };
+
+function currentIdentity(): string {
+  try {
+    const base = typeof currentApiBase === "function" ? currentApiBase() : "";
+    const space = typeof selectedSpaceId === "function" ? (selectedSpaceId() ?? "") : "";
+    const session = typeof currentSessionGeneration === "function" ? currentSessionGeneration() : 0;
+    return `${base}\0${space}\0${session}`;
+  } catch {
+    return "";
+  }
+}
+
+function resetResume(): void {
+  resume.cursor = "";
+  resume.telemetry = undefined;
+  attempt = 0;
+  resumeIdentity = currentIdentity();
+}
 
 /** The stream speaks for one session and Space, so either changing reopens it. */
 function followIdentity(listener: () => void): () => void {
@@ -39,14 +64,25 @@ function followIdentity(listener: () => void): () => void {
 
 async function follow(signal: AbortSignal) {
   let retry = 1_000;
+  // Keep the resume cursor across background→foreground pauses; reset if Space or session changed.
+  if (currentIdentity() !== resumeIdentity) resetResume();
   while (!signal.aborted) {
     let failure: unknown;
     let opened = false;
     const connection = new AbortController();
     const abort = () => connection.abort();
     signal.addEventListener("abort", abort);
-    const unfollowIdentity = followIdentity(abort);
+    const unfollowIdentity = followIdentity(() => {
+      resetResume();
+      abort();
+    });
     try {
+      const state = notificationResumeState(queryClient, resume.cursor, attempt++);
+      resume.cursor = state.cursor;
+      resume.telemetry = {
+        attempt: state.attempt,
+        ...(state.reason ? { reason: state.reason } : {}),
+      };
       await subscribeRosterSignals(
         (chatOnly) => {
           if (connection.signal.aborted) return;
@@ -67,6 +103,7 @@ async function follow(signal: AbortSignal) {
           if (kind === "runs") {
             invalidateWatchChat();
             void refreshRpcQueries("mail/threads");
+            void refreshRpcQueries("dashboard/list");
           }
           if (kind === "memory") {
             void refreshRpcQueries("memory/list");
@@ -104,7 +141,10 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("collections/list");
             void refreshRpcQueries("collections/get");
           }
-          if (kind === "pages") void refreshRpcQueries("pins/list");
+          if (kind === "pages") {
+            void refreshRpcQueries("pins/list");
+            void refreshRpcQueries("pages/chatPins");
+          }
           if (kind === "collections") {
             void refreshRpcQueries("collections/list");
             void refreshRpcQueries("collections/get");
@@ -113,6 +153,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("pins/list");
           }
           if (kind === "mail") {
+            void refreshRpcQueries("bots/emailAddress");
             void refreshRpcQueries("mail/mailboxes");
             void refreshRpcQueries("mail/threads");
             void refreshRpcQueries("mail/thread");
@@ -132,6 +173,7 @@ async function follow(signal: AbortSignal) {
           void refreshRpcQueriesAfterInFlight("spaces/members/list");
           refreshCapabilities();
         },
+        resume,
       );
     } catch (error) {
       failure = error;

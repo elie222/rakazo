@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { parseWardrobe } from "@rakazo/contracts";
+import { BOT_COLOR_LIST, parseWardrobe } from "@rakazo/contracts";
 import {
   botLookState,
   botLookWithColor,
@@ -11,7 +11,6 @@ import {
 import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
 import { avatarLabel, wardrobeSummaryLabel } from "@rakazo/i18n/avatar-label";
 import {
-  BOT_COLORS,
   BotAvatar,
   Dialog,
   DialogContent,
@@ -30,9 +29,10 @@ import { BotShapePreview } from "@rakazo/ui-web/components/ui/bot-shape-preview"
 import { Button } from "@rakazo/ui-web/components/ui/button";
 import { Check, Pencil, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AvatarDownloadMenu } from "./avatar-download-menu";
 import { AvatarPackPicker, CustomAvatarAction } from "./avatar-pack-picker";
+import { createAvatarUpload } from "./avatar-upload";
 
 /**
  * The shape grid and color row for a bot's look. With `organicIdentities`, the grid also offers
@@ -124,6 +124,9 @@ export function BotLookPicker({
               <BotShapePreview
                 key={key}
                 shapeIndex={index}
+                label={
+                  organicIdentities ? t`Shape ${index + 1 + organicIdentities.length}` : undefined
+                }
                 color={currentColor}
                 selected={shapeIndex === index}
                 onClick={() => onChange(botLookWithShape(currentColor, index))}
@@ -140,21 +143,21 @@ export function BotLookPicker({
           </div>
         )}
         <div className="grid grid-cols-6 place-items-center gap-2">
-          {BOT_COLORS.map((color) => {
-            const selected = currentColor.toLowerCase() === color.toLowerCase() && !photo;
+          {BOT_COLOR_LIST.map((color) => {
+            const selected = currentColor.toLowerCase() === color.hex.toLowerCase() && !photo;
             return (
               <button
-                key={color}
+                key={color.hex}
                 type="button"
-                onClick={() => onChange(botLookWithColor(value, color))}
-                aria-label={t`Color ${color}`}
+                onClick={() => onChange(botLookWithColor(value, color.hex))}
+                aria-label={color.name}
                 aria-pressed={selected}
                 className={`size-6 rounded-full border transition-transform hover:scale-110 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring ${
                   selected
                     ? "scale-105 border-transparent ring-2 ring-foreground ring-offset-2 ring-offset-popover"
                     : "border-border"
                 }`}
-                style={{ backgroundColor: color }}
+                style={{ backgroundColor: color.hex }}
               />
             );
           })}
@@ -201,6 +204,7 @@ export function BotLookPicker({
 }
 
 export interface AvatarStudioPopoverProps {
+  isPrimary?: boolean;
   value: string;
   name?: string;
   identity?: string;
@@ -214,6 +218,7 @@ export interface AvatarStudioPopoverProps {
 }
 
 export function AvatarStudioPopover({
+  isPrimary,
   value,
   name,
   identity,
@@ -224,10 +229,18 @@ export function AvatarStudioPopover({
   disabled = false,
   onGenerate,
 }: AvatarStudioPopoverProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [upload] = useState(createAvatarUpload);
+  useEffect(() => upload.cancel, [upload]);
+
+  function setOpen(next: boolean) {
+    if (!next) upload.cancel();
+    setDialogOpen(next);
+  }
 
   function generatePortrait() {
     setOpen(false);
@@ -235,40 +248,16 @@ export function AvatarStudioPopover({
   }
 
   function restoreDefaultAvatar() {
+    upload.cancel();
     const next = defaultBotAvatarValue(value);
     if (next !== value) onChange(next);
   }
 
   function processImageFile(file: File) {
-    if (!file.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const src = event.target?.result as string;
-      if (!src) return;
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        const ctx = canvas.getContext("2d");
-        const targetSize = 256;
-        canvas.width = targetSize;
-        canvas.height = targetSize;
-        if (!ctx) return;
-
-        ctx.beginPath();
-        ctx.arc(targetSize / 2, targetSize / 2, targetSize / 2, 0, Math.PI * 2);
-        ctx.clip();
-
-        const minDim = Math.min(img.width, img.height);
-        const sx = (img.width - minDim) / 2;
-        const sy = (img.height - minDim) / 2;
-        ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, targetSize, targetSize);
-
-        onChange(canvas.toDataURL("image/webp", 0.9));
-        setOpen(false);
-      };
-      img.src = src;
-    };
-    reader.readAsDataURL(file);
+    upload.processImageFile(file, (image) => {
+      onChange(image);
+      setOpen(false);
+    });
   }
 
   function handleDrop(event: DragEvent<HTMLButtonElement>) {
@@ -304,13 +293,16 @@ export function AvatarStudioPopover({
           data-testid="avatar-studio-trigger"
         >
           <BotAvatar
+            isPrimary={isPrimary}
             color={value}
             identity={identity}
             size={size}
             status={status}
             avatarSet={avatarSet}
           />
-          <div className="absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full border-2 border-background bg-secondary text-foreground shadow-md opacity-0 transition group-hover:scale-110 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
+          <div
+            className={`absolute ${isPrimary ? "-left-1" : "-right-1"} -bottom-1 flex size-6 items-center justify-center rounded-full border-2 border-background bg-secondary text-foreground shadow-md opacity-0 transition group-hover:scale-110 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100`}
+          >
             <Pencil size={12} strokeWidth={2.2} />
           </div>
         </button>
@@ -344,6 +336,7 @@ export function AvatarStudioPopover({
           <div className="flex flex-col items-center justify-center py-2">
             <AvatarDownloadMenu name={name}>
               <BotAvatar
+                isPrimary={isPrimary}
                 color={value}
                 identity={identity}
                 size={92}
@@ -355,7 +348,10 @@ export function AvatarStudioPopover({
 
           <Tabs
             value={activeTab}
-            onValueChange={(next) => setActiveTab(next as "bot" | "upload")}
+            onValueChange={(next) => {
+              upload.cancel();
+              setActiveTab(next as "bot" | "upload");
+            }}
             className="gap-4"
           >
             <div className="flex items-center justify-between border-b border-border pb-1">

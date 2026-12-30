@@ -1,4 +1,6 @@
+import { ph } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { daysUntilSignInExpiry } from "@rakazo/core";
 import { cliSelfHostSetupAdvice } from "@rakazo/i18n/model-provider";
 import {
   Button,
@@ -63,10 +65,12 @@ export function ConnectionControls({
   setRegion,
   setPasteCode,
   setZeroDataRetention,
+  setDaybreak,
   submitOAuthCode,
   subscriptionSignIn,
   updateApiKey,
   zeroDataRetention,
+  daybreak,
 }: Pick<
   ModelSettingsState,
   | "acceptsKey"
@@ -109,10 +113,12 @@ export function ConnectionControls({
   | "setRegion"
   | "setPasteCode"
   | "setZeroDataRetention"
+  | "setDaybreak"
   | "submitOAuthCode"
   | "subscriptionSignIn"
   | "updateApiKey"
   | "zeroDataRetention"
+  | "daybreak"
 >) {
   const { t } = useLingui();
   const adviceId = useId();
@@ -127,10 +133,26 @@ export function ConnectionControls({
   useEffect(() => {
     if (keyShownFor) document.getElementById("model-api-key")?.focus();
   }, [keyShownFor]);
+  const expiringDays =
+    credential?.signInExpiresAt && !credential.reconnectRequired
+      ? daysUntilSignInExpiry(credential.signInExpiresAt)
+      : null;
   return !isOpenAiCompatible ? (
     <>
-      {subscriptionSignIn && (credential?.authKind !== "oauth" || credential.reconnectRequired) ? (
+      {subscriptionSignIn &&
+      (credential?.authKind !== "oauth" ||
+        credential.reconnectRequired ||
+        Boolean(credential.signInExpiresAt)) ? (
         <div className="mt-5 first:mt-0">
+          {expiringDays !== null && !oauth ? (
+            <Notice tone="warning" className="mb-3">
+              {expiringDays <= 0
+                ? t`Your sign-in ends today.`
+                : expiringDays === 1
+                  ? t`Your sign-in ends tomorrow.`
+                  : t`Your sign-in ends in ${ph({ days: expiringDays })} days.`}
+            </Notice>
+          ) : null}
           <SubscriptionSignInSteps
             oauth={oauth}
             setup={selected?.signInSetup}
@@ -155,6 +177,20 @@ export function ConnectionControls({
             onSubmitCode={() => void submitOAuthCode()}
             onPageOpened={() => reportSignInStep("page_opened")}
             endAligned
+          />
+        </div>
+      ) : null}
+
+      {credential?.authKind === "oauth" && (credential.daybreakControl || credential.daybreak) ? (
+        <div className="mt-5 first:mt-0 flex items-center justify-between gap-3">
+          <Label htmlFor="model-daybreak" className="text-body font-normal">
+            <Trans>Daybreak</Trans>
+          </Label>
+          <Switch
+            id="model-daybreak"
+            checked={daybreak}
+            disabled={busy}
+            onCheckedChange={setDaybreak}
           />
         </div>
       ) : null}
@@ -229,7 +265,11 @@ export function ConnectionControls({
                 aria-describedby={adviceId}
                 value={apiKey}
                 onChange={(event) => updateApiKey(event.target.value)}
-                placeholder={credential?.hasKey ? t`Paste a replacement key` : "sk-…"}
+                placeholder={
+                  credential?.hasKey
+                    ? t`Paste a replacement key`
+                    : (selected?.keyPlaceholder ?? "sk-…")
+                }
                 type="password"
                 autoComplete="new-password"
                 size="lg"

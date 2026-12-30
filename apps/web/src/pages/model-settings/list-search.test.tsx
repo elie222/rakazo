@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -100,6 +100,25 @@ it("searches role models and providers together, including provider names and mo
   expect(options()).toEqual(["Model"]);
   await act(async () => document.querySelector<HTMLElement>("[cmdk-item]")!.click());
   expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: "café-model" }));
+});
+
+it("keeps the manual action distinct from a discovered model with the same title", async () => {
+  const onChange = vi.fn();
+  await act(async () =>
+    root.render(
+      <FoundModelPicker
+        models={["chat", "Other model… (chat)"]}
+        labels={{ chat: "Other model…" }}
+        value=""
+        otherValue="manual"
+        onChange={onChange}
+      />,
+    ),
+  );
+  await click("Choose a model");
+  expect(options()).toEqual(["Other model… (chat) (2)", "Other model… (chat)", "Other model…"]);
+  await act(async () => document.querySelector<HTMLElement>("[cmdk-item]")!.click());
+  expect(onChange).toHaveBeenCalledWith("chat");
 });
 
 it("searches Onboarding's discovered models and keeps manual model entry available", async () => {

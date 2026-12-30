@@ -3,6 +3,7 @@ import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import type { WebContents } from "electron";
 import { BrowserWindow } from "electron";
 import type { UserDeviceAccess } from "./devices/user-device.js";
+import type { MacAppConsent } from "./mac-apps/mac-app-consent.js";
 import type { prepareHostComputer } from "./this-computer/host-computer.js";
 import type { StackController } from "./this-computer/local-stack.js";
 import type { DesktopUpdateController } from "./updates/auto-update.js";
@@ -20,6 +21,7 @@ export const desktop = {
   currentTargetUrl: null,
   setupError: null,
   quitting: false,
+  installingUpdate: false,
   warmWindowTimer: undefined,
   // Number of short-lived hidden probe windows currently alive. On Windows/Linux,
   // destroying the last window fires "window-all-closed" -> app.quit(); a probe
@@ -29,6 +31,7 @@ export const desktop = {
   launchHidden: process.argv.includes(POINT_ASK_ARGUMENT),
   hostComputer: undefined,
   userDevices: undefined,
+  macAppConsent: undefined,
 } as {
   mainWindow: BrowserWindow | null;
   /**
@@ -46,6 +49,7 @@ export const desktop = {
   currentTargetUrl: string | null;
   setupError: string | null;
   quitting: boolean;
+  installingUpdate: boolean;
   warmWindowTimer: NodeJS.Timeout | undefined;
   liveProbeWindows: number;
   /** Created once the app's language is known, so its first message is in it. */
@@ -55,6 +59,8 @@ export const desktop = {
   localStack: StackController;
   hostComputer: Awaited<ReturnType<typeof prepareHostComputer>> | undefined;
   userDevices: UserDeviceAccess | undefined;
+  /** macOS only. */
+  macAppConsent: MacAppConsent | undefined;
 };
 
 export const appWindowTargets = new WeakMap<BrowserWindow, string>();
@@ -68,6 +74,17 @@ function appTarget(win: BrowserWindow | null): AppTarget | null {
 /** The app window and the server it was opened for. */
 export function permissionTarget(): AppTarget | null {
   return appTarget(desktop.mainWindow);
+}
+
+/** Direct host execution already exposes the screen through the local computer bridge. */
+export function deviceServerOrigin() {
+  const url = permissionTarget()?.url;
+  if (
+    desktop.currentSetup?.mode === "new" &&
+    (url !== desktop.localStack.webUrl() || desktop.hostComputer?.isEnabled())
+  )
+    return null;
+  return secureHttpOrigin(url);
 }
 
 export const pointAskWindow: { current: BrowserWindow | null } = { current: null };

@@ -108,6 +108,9 @@ export class SignInSite implements BrowserProvider {
   }
 
   private async apply(action: BrowserActRequest["actions"][number]): Promise<string | undefined> {
+    if (action.kind === "wait" || action.kind === "press" || action.kind === "scroll") {
+      return undefined;
+    }
     const refs = this.page().elements.map((element) => element.ref);
     if (!action.ref || !refs.includes(action.ref))
       return `No element ${action.ref ?? ""} on this page`;

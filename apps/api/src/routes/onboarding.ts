@@ -21,8 +21,8 @@ import type { RouterContext } from "./context.js";
 export function onboardingRoutes(ctx: RouterContext) {
   const { deps, onboardingDeps, repos, authed } = ctx;
   const firstBotDeps = {
+    analytics: deps.analytics,
     prisma: deps.prisma,
-    experiments: deps.experiments,
     createBot: repos.createBot,
     introduce: (actor: Actor, bot: Bot) => enqueueBotIntroRun(deps, actor, bot),
     promptFocus: (actor: Actor, botId: string) => promptFocus(onboardingDeps, actor, botId),

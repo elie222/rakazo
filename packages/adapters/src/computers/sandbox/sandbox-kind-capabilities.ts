@@ -9,6 +9,7 @@ export { isKnownSandboxKind, knownSandboxKinds };
 const UNDECLARED_KIND_CAPABILITIES: SandboxKindCapabilities = {
   terminal: false,
   inPlaceUpdate: true,
+  forceRestart: false,
   nativeShell: false,
   runsOnUserMachine: false,
   screen: DEFAULT_COMPUTER_SCREEN,

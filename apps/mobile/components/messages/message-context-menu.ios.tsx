@@ -8,7 +8,7 @@ import {
   RNHostView,
   Section,
 } from "@expo/ui/swift-ui";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import type { MessageMenuEntry, MessageMenuSymbol } from "../../lib/messages/message-context-menu";
 import { recentReactions, rememberReaction } from "../../lib/messages/quick-reactions";
@@ -42,19 +42,65 @@ export function MessageContextMenu(props: MessageContextMenuProps) {
     onSwipeCancel,
   } = props;
   const { start, release, move, cancel } = useMessageTaps(props);
-  const reactions = actions.find((entry) => entry.symbol === "react");
-  function selectReaction(choice: MessageMenuEntry) {
-    onAction(choice.id);
-    void rememberReaction(choice.title);
-  }
-  const button = (entry: MessageMenuEntry) => (
-    <Button
-      key={entry.id}
-      label={entry.title}
-      systemImage={entry.symbol ? symbols[entry.symbol] : undefined}
-      onPress={() => onAction(entry.id)}
-    />
+  const items = useMemo(() => {
+    const reactions = actions.find((entry) => entry.symbol === "react");
+    function selectReaction(choice: MessageMenuEntry) {
+      onAction(choice.id);
+      void rememberReaction(choice.title);
+    }
+    const button = (entry: MessageMenuEntry) => (
+      <Button
+        key={entry.id}
+        label={entry.title}
+        systemImage={entry.symbol ? symbols[entry.symbol] : undefined}
+        onPress={() => onAction(entry.id)}
+      />
+    );
+    return (
+      <ContextMenu.Items>
+        {actions.map((entry) => {
+          if (entry === reactions && entry.subactions) {
+            return (
+              <Menu key={entry.id} label={entry.title} systemImage={symbols.react}>
+                {entry.subactions.map((choice) => (
+                  <Button
+                    key={choice.id}
+                    label={choice.title}
+                    onPress={() => selectReaction(choice)}
+                  />
+                ))}
+              </Menu>
+            );
+          }
+          return entry.displayInline ? (
+            <Section key={entry.id}>{entry.subactions?.map(button)}</Section>
+          ) : (
+            button(entry)
+          );
+        })}
+        {reactions?.subactions && (
+          <ReactionShortcuts choices={reactions.subactions} onSelect={selectReaction} />
+        )}
+      </ContextMenu.Items>
+    );
+  }, [actions, onAction]);
+  const inner = (
+    <View
+      style={{ maxWidth, width: fullWidth ? maxWidth : undefined, flexShrink: 1 }}
+      onStartShouldSetResponder={() => Boolean(onDoubleTap || onSwipeStart)}
+      onResponderGrant={start}
+      onResponderMove={move}
+      onResponderRelease={release}
+      onResponderTerminationRequest={() => true}
+      onResponderTerminate={() => {
+        cancel();
+        onSwipeCancel?.();
+      }}
+    >
+      {children}
+    </View>
   );
+  if (!actions.length) return inner;
   return (
     <Host
       colorScheme={colorScheme ?? undefined}
@@ -65,47 +111,10 @@ export function MessageContextMenu(props: MessageContextMenuProps) {
         <ContextMenu.Trigger>
           <RNHostView matchContents boundedByHost>
             {/* The SwiftUI bridge measures its trigger without a horizontal constraint. */}
-            <View
-              style={{ maxWidth, width: fullWidth ? maxWidth : undefined, flexShrink: 1 }}
-              onStartShouldSetResponder={() => Boolean(onDoubleTap || onSwipeStart)}
-              onResponderGrant={start}
-              onResponderMove={move}
-              onResponderRelease={release}
-              onResponderTerminationRequest={() => true}
-              onResponderTerminate={() => {
-                cancel();
-                onSwipeCancel?.();
-              }}
-            >
-              {children}
-            </View>
+            {inner}
           </RNHostView>
         </ContextMenu.Trigger>
-        <ContextMenu.Items>
-          {actions.map((entry) => {
-            if (entry === reactions && entry.subactions) {
-              return (
-                <Menu key={entry.id} label={entry.title} systemImage={symbols.react}>
-                  {entry.subactions.map((choice) => (
-                    <Button
-                      key={choice.id}
-                      label={choice.title}
-                      onPress={() => selectReaction(choice)}
-                    />
-                  ))}
-                </Menu>
-              );
-            }
-            return entry.displayInline ? (
-              <Section key={entry.id}>{entry.subactions?.map(button)}</Section>
-            ) : (
-              button(entry)
-            );
-          })}
-          {reactions?.subactions && (
-            <ReactionShortcuts choices={reactions.subactions} onSelect={selectReaction} />
-          )}
-        </ContextMenu.Items>
+        {items}
       </ContextMenu>
     </Host>
   );

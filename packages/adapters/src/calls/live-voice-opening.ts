@@ -46,6 +46,8 @@ export async function loadLiveVoiceOpening(
   };
 }
 
+const RECENT_CHAT_MESSAGES = 6;
+
 /** A bounded tail of the caller's own direct chat. Never send tool payloads or attachments. */
 export async function loadRecentVoiceChat(
   prisma: PrismaClient,
@@ -63,7 +65,8 @@ export async function loadRecentVoiceChat(
       ],
     },
     orderBy: { seq: "desc" },
-    take: 6,
+    // Leave room for cards and tool-only rows that produce no chat text.
+    take: RECENT_CHAT_MESSAGES * 2,
     select: {
       id: true,
       authorUserId: true,
@@ -99,5 +102,5 @@ export async function loadRecentVoiceChat(
       .trim();
     return text ? [{ role, text: text.slice(0, 800) }] : [];
   });
-  return recentChatContext(lines.slice(-2));
+  return recentChatContext(lines.slice(-RECENT_CHAT_MESSAGES));
 }

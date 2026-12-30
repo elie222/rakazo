@@ -14,6 +14,7 @@ import { Agent } from "undici";
 import { combineSignals } from "../integrations/connector-safety.js";
 import { dispatcherFetch, isNodeFetch } from "../network/undici-fetch.js";
 import { closeMcpResource } from "./mcp-close.js";
+import type { ToolCacheState } from "./mcp-discovery-timing.js";
 import type { McpCallAsker } from "./mcp-elicitation.js";
 import {
   callMcpToolAsking,
@@ -30,6 +31,7 @@ import {
 import { createMcpHttpConnection, DEFAULT_MCP_CLIENT_INFO } from "./mcp-request-mode.js";
 import { MCP_REQUEST_VERSION } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
+import { mcpEndpointHeaders } from "./mcp-server-headers.js";
 import type { RemoteTransportDependencies, SafeRemoteFetch } from "./remote-mcp.js";
 import {
   createSafeRemoteFetch,
@@ -444,6 +446,7 @@ export class McpSession {
   private toolList?: { result: ListToolsResult; freshUntil: number };
   /** Bumped by `tools/list_changed`, so a listing already in flight is not cached. */
   private toolListVersion = 0;
+  private emptyReason: ToolCacheState = "empty";
   /** Sends the server's questions to the run whose call is in flight. */
   private readonly elicitation = new McpElicitationRouter();
 
@@ -476,7 +479,7 @@ export class McpSession {
     const client = createMcpClient(this.clientInfo, this.sdkOptions);
     if (this.clientOptions.elicitation) this.elicitation.install(client);
     client.setNotificationHandler(ToolListChangedNotificationSchema, () =>
-      this.invalidateToolList(),
+      this.invalidateToolList("list_changed"),
     );
     return client;
   }
@@ -487,10 +490,16 @@ export class McpSession {
     if (this.connected || this.connecting)
       throw new Error("MCP session is already connected or connecting");
     const url = validateUrl(options.url, options.urlPolicy);
+    // Headers the endpoint reads (GitHub's form-deferral opt-out) also have to pass the policy.
+    const headers = mcpEndpointHeaders(url, options.headerPolicy?.headers);
+    const headerPolicy =
+      headers === options.headerPolicy?.headers
+        ? options.headerPolicy
+        : { ...options.headerPolicy, headers };
     const safeFetch = secureFetch(
       url,
       options.urlPolicy ?? {},
-      options.headerPolicy,
+      headerPolicy,
       options.network,
       MCP_HTTP_TIMEOUTS,
     );
@@ -500,7 +509,7 @@ export class McpSession {
     const fetch = options.authProvider?.wrapFetch?.(originFetch) ?? originFetch;
     const signal = combineSignals(options.signal, AbortSignal.timeout(options.timeoutMs ?? 15_000));
     const connect = async (kind: McpRemoteTransport): Promise<void> => {
-      const requestInit: RequestInit = { headers: options.headerPolicy?.headers };
+      const requestInit: RequestInit = { headers: headerPolicy?.headers };
       const http =
         kind === "streamable-http"
           ? createMcpHttpConnection(
@@ -598,7 +607,8 @@ export class McpSession {
     }
   }
 
-  invalidateToolList(): void {
+  invalidateToolList(reason: "list_changed" | "probe_failed" | "refresh" = "probe_failed"): void {
+    this.emptyReason = reason;
     this.toolList = undefined;
     this.toolListVersion += 1;
   }
@@ -607,12 +617,16 @@ export class McpSession {
   async listTools(options?: {
     signal?: AbortSignal;
     refresh?: boolean;
+    onCache?: (state: ToolCacheState) => void;
   }): Promise<ListToolsResult & { cached?: true }> {
     this.assertConnected();
-    if (options?.refresh) this.invalidateToolList();
+    if (options?.refresh) this.invalidateToolList("refresh");
     const cached = this.toolList;
-    if (cached && this.open && Date.now() < cached.freshUntil)
+    if (cached && this.open && Date.now() < cached.freshUntil) {
+      options?.onCache?.("hit");
       return { ...cached.result, cached: true };
+    }
+    options?.onCache?.(cached ? "expired" : this.emptyReason);
     const version = this.toolListVersion;
     const { tools, ttlMs } = await listMcpTools(
       this.client,

@@ -92,6 +92,13 @@ export function AppOverlays({
           activeBotId={activeBotId}
           onClose={() => setOverlay(null)}
           onOpenMcp={() => setOverlay({ kind: "mcp" })}
+          renderMcpForm={(catalog, onBack) => (
+            <McpServersOverlay
+              stdioEnabled={stdioEnabled}
+              onClose={() => setOverlay(null)}
+              startAdding={{ botId: activeBotId, catalog, onBack }}
+            />
+          )}
           onOpenMessaging={
             messagingEnabled
               ? () => setOverlay({ kind: "settings", section: "messaging", spaceId: null })

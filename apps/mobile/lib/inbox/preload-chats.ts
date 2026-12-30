@@ -73,7 +73,8 @@ async function preloadInto(scope: SavedChatsScope, targets: readonly ChatTarget[
   }
   for (const chat of [...changed, ...cold]) {
     // After a Space switch these chats belong to another Space; the new one gets its own pass.
-    if (passId !== latest || !isVerifiedScopeCurrent(scope)) return;
+    if (!isVerifiedScopeCurrent(scope)) return;
+    if (passId !== latest) break;
     // A copy saved under the chat's own Space is the one opening it there reads.
     const chatScope = { ...scope, spaceId: chat.spaceId ?? scope.spaceId };
     const target = savedChatTarget(chat);

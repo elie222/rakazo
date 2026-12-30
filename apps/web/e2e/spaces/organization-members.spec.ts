@@ -62,7 +62,7 @@ test("an owner invites someone to the organization, who joins with a private Spa
   await expect(members.getByTestId("settings-page-title")).toHaveText("Members");
   await members.getByRole("textbox", { name: "Email" }).fill(inviteeEmail);
   await members.getByRole("button", { name: "Invite", exact: true }).click();
-  await expect(ownerPage.getByText("Invitation sent")).toBeVisible();
+  await expect(ownerPage.getByText("Invitations sent")).toBeVisible();
   const invitation = await lastEmailTo(inviteeEmail, /invited you/);
   const joinUrl = invitation.text.match(/https?:\/\/\S+\/join\/\S+/)?.[0];
   expect(joinUrl).toBeTruthy();
@@ -103,7 +103,9 @@ test("an owner invites someone to the organization, who joins with a private Spa
   settings = await openUserSettings(ownerPage, "organization");
   await expect(settings.getByRole("button", { name: /^Members/ })).toContainText("2");
   await settings.getByRole("button", { name: /^Members/ }).click();
-  await expect(settings.getByText("Bob Invitee")).toBeVisible();
+  await expect(
+    settings.getByRole("list", { name: "Members" }).getByText("Bob Invitee"),
+  ).toBeVisible();
   await expect(settings.getByText("Invited", { exact: true })).toHaveCount(0);
   await captureScreenshot(ownerPage, testInfo, "org-members");
 

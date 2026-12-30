@@ -24,6 +24,11 @@ const videoEntry = z.object({
   supported_durations: z.array(z.number()).nullable().optional(),
 });
 
+function positiveDurations(raw: readonly number[] | null | undefined): number[] {
+  if (!raw?.length) return [];
+  return [...new Set(raw.filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
+}
+
 /** Whether a listed model makes media from a prompt alone, the way generation asks for it. */
 const makesFromPrompt = {
   images: (entry: unknown) => {
@@ -36,16 +41,16 @@ const makesFromPrompt = {
   },
   video: (entry: unknown) => {
     const parsed = videoEntry.safeParse(entry);
-    return parsed.success && parsed.data.supported_durations?.includes(VIDEO_SECONDS)
-      ? parsed.data
-      : undefined;
+    if (!parsed.success) return undefined;
+    const durations = positiveDurations(parsed.data.supported_durations);
+    return durations.length ? { ...parsed.data, durations } : undefined;
   },
 };
 
 const cached = new Map<"images" | "video", { at: number; models: Promise<MediaModelOption[]> }>();
 
 /** The public image or video catalog, kept for an hour; a failed read is not kept. */
-export function openRouterMediaModels(
+export function openRouterMediaCatalog(
   kind: "images" | "video",
   fetcher: typeof fetch = fetch,
 ): Promise<MediaModelOption[]> {
@@ -57,6 +62,17 @@ export function openRouterMediaModels(
     if (cached.get(kind)?.models === models) cached.delete(kind);
   });
   return models;
+}
+
+/** Only offer models that can handle a request without an explicit duration. */
+export async function openRouterMediaModels(
+  kind: "images" | "video",
+  fetcher: typeof fetch = fetch,
+) {
+  const models = await openRouterMediaCatalog(kind, fetcher);
+  return kind === "video"
+    ? models.filter((model) => model.durations?.includes(VIDEO_SECONDS))
+    : models;
 }
 
 async function readCatalog(kind: "images" | "video", fetcher: typeof fetch) {
@@ -81,7 +97,7 @@ async function readCatalog(kind: "images" | "video", fetcher: typeof fetch) {
       {
         id: model.id,
         label: model.name,
-        ...(kind === "images" ? { acceptsImages } : {}),
+        ...("architecture" in model ? { acceptsImages } : { durations: model.durations }),
       },
     ];
   });

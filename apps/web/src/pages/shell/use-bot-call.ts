@@ -9,11 +9,15 @@ export function useBotCall({
   phoneCallsEnabled,
   voiceStatus,
   openVoiceSettings,
+  spaceId,
 }: {
   bot: Bot | undefined;
   phoneCallsEnabled: boolean;
-  voiceStatus: VoiceStatus | null;
+  /** Undefined while it loads, null when it could not. */
+  voiceStatus: VoiceStatus | null | undefined;
   openVoiceSettings: () => void;
+  /** The shell's Space, where its calls run. */
+  spaceId: string | null;
 }) {
   const call = useCallSession();
   const callVoice = useCallVoice(phoneCallsEnabled ? voiceStatus : null);
@@ -46,6 +50,7 @@ export function useBotCall({
       realtimeOnly: voice.realtimeOnly,
       liveFallbacks: voice.liveFallbacks,
       threadId: bot.threadId,
+      spaceId,
     });
   }, [
     bot,
@@ -56,14 +61,19 @@ export function useBotCall({
     voice.realtime,
     voice.realtimeOnly,
     voice.liveFallbacks,
+    spaceId,
   ]);
   const active = call?.botId === bot?.id;
-  const onCallBack = phoneCallsEnabled && bot ? callBot : undefined;
-  const voiceCall = onCallBack
+  // Until the status loads, calling cannot tell a voice that is set up from one that is not.
+  const loading = voiceStatus === undefined;
+  const canCall = Boolean(phoneCallsEnabled && bot);
+  const onCallBack = canCall && !loading ? callBot : undefined;
+  const voiceCall = canCall
     ? {
         ready: voice.ready,
+        loading: loading && !active,
         active,
-        open: active ? () => setCallMinimized(false) : onCallBack,
+        open: active ? () => setCallMinimized(false) : callBot,
       }
     : undefined;
   return { call, onCallBack, voiceCall, voice };

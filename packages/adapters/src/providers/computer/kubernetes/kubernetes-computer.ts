@@ -12,6 +12,7 @@ export const kubernetesComputer: ComputerProviderDefinition = {
     browsers: linuxComputerBrowsers,
     terminal: true,
     inPlaceUpdate: true,
+    forceRestart: false,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: DEFAULT_COMPUTER_SCREEN,
@@ -29,6 +30,18 @@ export const kubernetesComputer: ComputerProviderDefinition = {
     kubernetesPodAnnotations: stringMap("KUBERNETES_SANDBOX_POD_ANNOTATIONS"),
     kubernetesPodLabels: stringMap("KUBERNETES_SANDBOX_POD_LABELS"),
     kubernetesReadyTimeoutMs: positiveInteger("KUBERNETES_SANDBOX_READY_TIMEOUT_MS"),
+    kubernetesNetworkCheck: {
+      name: "KUBERNETES_SANDBOX_NETWORK_CHECK",
+      read: (value) => {
+        const check = optional(value);
+        if (check && !/^[^\s:]+:\d+:\d+$/.test(check)) {
+          throw new Error(
+            "KUBERNETES_SANDBOX_NETWORK_CHECK must be host:allowed port:blocked port",
+          );
+        }
+        return check;
+      },
+    },
     kubernetesHomeClaim: {
       name: "KUBERNETES_SANDBOX_HOME_CLAIM",
       read: (value, source) =>
@@ -49,6 +62,7 @@ export const kubernetesComputer: ComputerProviderDefinition = {
       podAnnotations: opts.kubernetesPodAnnotations,
       podLabels: opts.kubernetesPodLabels,
       readyTimeoutMs: opts.kubernetesReadyTimeoutMs,
+      networkCheck: opts.kubernetesNetworkCheck,
       homeClaim: opts.kubernetesHomeClaim,
       homeColocateNamespace: opts.kubernetesHomeColocateNamespace,
       homeColocateLabels: opts.kubernetesHomeColocateLabels,

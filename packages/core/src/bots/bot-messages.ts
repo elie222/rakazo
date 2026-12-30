@@ -51,6 +51,19 @@ export function botMessageContext(blocks: readonly MessageBlock[]): BotMessageCo
 }
 
 /**
+ * Chain depth carried by the message that woke this run — across both bot-to-bot messages and
+ * Space event deliveries — or 0 when started by a person, schedule, or external webhook.
+ */
+export function messageDeliveryHop(blocks: readonly MessageBlock[]): number {
+  const botHop = botMessageContext(blocks)?.hop ?? 0;
+  const deliveryHop =
+    blocks.find(
+      (block): block is Extract<MessageBlock, { kind: "delivery" }> => block.kind === "delivery",
+    )?.hop ?? 0;
+  return Math.max(botHop, deliveryHop);
+}
+
+/**
  * A teammate's update: a status, FYI or result that does not answer a request or question this
  * bot sent. Nobody waits for the turn it starts, so the turn ends quiet: the written reply folds
  * under the run's work, and the chat is not marked unread. A reply to this bot's own request is

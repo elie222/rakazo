@@ -1,10 +1,13 @@
 /** Local midnight of the calendar day `date` falls on. */
 export function startOfDayLocal(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  return addDaysLocal(date, 0);
 }
 
 export function addDaysLocal(date: Date, days: number): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+  // The numeric Date constructor maps years 0 through 99 into the 1900s.
+  const local = new Date(1970, 0, 1);
+  local.setFullYear(date.getFullYear(), date.getMonth(), date.getDate() + days);
+  return local;
 }
 
 /** `YYYY-MM-DD` in the local time zone. */
@@ -17,7 +20,7 @@ export function localDateKey(date: Date): string {
 
 /** Six weeks starting on Sunday, covering the month `anchor` falls in. */
 export function monthGridDays(anchor: Date): Date[] {
-  const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+  const first = addDaysLocal(anchor, 1 - anchor.getDate());
   const start = addDaysLocal(first, -first.getDay());
   return Array.from({ length: 42 }, (_, index) => addDaysLocal(start, index));
 }

@@ -109,6 +109,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     "monitoring",
     "nativeWindowFrame",
     "oauth",
+    "openCheckout",
     "passkeys",
     "phoneAccess",
     "platform",
@@ -128,11 +129,11 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
   ]);
   expect(renderer.deviceKeys).toEqual(["setAllowed", "setBrowserEgress", "state"]);
   expect(renderer.windowKeys).toEqual(["close", "minimize", "state", "toggleMaximize"]);
-  expect(renderer.updateKeys).toEqual(["check", "download", "install", "state"]);
+  expect(renderer.updateKeys).toEqual(["check", "download", "install", "onChange", "state"]);
   expect(renderer.badgeKeys).toEqual(["set"]);
   expect(renderer.mcpBrowserKeys).toEqual(["clear", "onOAuthCallback"]);
   expect(renderer.platform).toBe(process.platform);
-  expect(renderer.nativeWindowFrame).toBe(process.platform === "win32");
+  expect(renderer.nativeWindowFrame).toBe(process.platform !== "darwin");
   expect(renderer.state).toEqual({ minimized: false, maximized: false, fullScreen: false });
   // An unpackaged run has no update feed, and that is reported as a state rather than an error.
   expect(renderer.update).toMatchObject({ phase: "unsupported", availableVersion: null });

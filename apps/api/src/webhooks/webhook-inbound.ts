@@ -8,6 +8,7 @@ import {
   isOwnerChat,
   isPermanentDecryptFailure,
   linkedChatThread,
+  matchesSecretRef,
   OwnerChatMovedError,
   ownerChatThreadId,
   wakeRun,
@@ -27,7 +28,7 @@ import type { Context } from "hono";
 export const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;
 export const WEBHOOK_SECRET_KIND = "webhook";
 
-export type WebhookEvents = {
+type WebhookEvents = {
   sendUserMessage(input: {
     spaceId: string;
     threadId: string;
@@ -53,7 +54,7 @@ export type WebhookDeps = {
   jobs: Pick<JobPublisher, "enqueue">;
 };
 
-export type WebhookTarget = {
+type WebhookTarget = {
   bot: {
     id: string;
     spaceId: string;
@@ -65,7 +66,7 @@ export type WebhookTarget = {
   expected: string;
 };
 
-export type InboundTarget = {
+type InboundTarget = {
   bot: Pick<WebhookTarget["bot"], "id" | "spaceId" | "userId">;
   threadId: string;
   memberUserId?: string | null;
@@ -161,7 +162,8 @@ function subscribeWebhookCache(secrets: SecretStore, cache: WebhookSecretCache):
   if (caches.has(cache)) return;
   caches.add(cache);
   secrets.onChange?.((ref) => {
-    for (const [botId, entry] of cache) if (entry.ciphertext === ref) cache.delete(botId);
+    for (const [botId, entry] of cache)
+      if (matchesSecretRef(ref, entry.ciphertext)) cache.delete(botId);
   });
 }
 
@@ -310,14 +312,25 @@ export function findInboundRoutines(
   prisma: Pick<PrismaClient, "routine">,
   { bot, threadId }: InboundTarget,
   source:
-    | { webhookEnabled: true }
-    | { githubEnabled: true }
-    | { emailSenders: { in: RoutineEmailSenders[] } }
-    | { messageProvider: string },
+    | { kind: "webhook" | "git" }
+    | { kind: "chat"; provider: string }
+    | { kind: "email"; senders: RoutineEmailSenders[] },
 ) {
+  const filter =
+    source.kind === "email"
+      ? {
+          AND: [
+            {
+              OR: source.senders.map((senders) => ({
+                subscriptions: { array_contains: [{ kind: "email", senders }] },
+              })),
+            },
+          ],
+        }
+      : { subscriptions: { array_contains: [source] } };
   return prisma.routine.findMany({
     where: {
-      ...source,
+      ...filter,
       botId: bot.id,
       spaceId: bot.spaceId,
       ...inboundRoutineOwnerWhere(bot.userId, threadId),
@@ -330,7 +343,7 @@ export function findInboundRoutines(
       modelProvider: true,
       modelId: true,
       thinkingLevel: true,
-      eventFilters: true,
+      subscriptions: true,
       memberUserId: true,
     },
     orderBy: { updatedAt: "desc" },
@@ -399,7 +412,9 @@ export async function deliverWebhookEvent(
                 ? "Inbound messaging event:"
                 : input.source === "email"
                   ? "Inbound email:"
-                  : "Inbound webhook payload:",
+                  : input.source === "app_trigger"
+                    ? "Inbound app event:"
+                    : "Inbound webhook payload:",
             input.prompt,
           ].join("\n")
         : input.prompt;

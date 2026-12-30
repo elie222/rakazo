@@ -9,9 +9,13 @@ import {
   DialogTitle,
 } from "@rakazo/ui-web";
 import { useEffect, useState } from "react";
+import {
+  thisComputerQuery,
+  userDevicesQuery,
+} from "../../components/computers/ComputerDeviceSettings";
 import { sandboxCheckFailureMessage } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { useSave } from "../../lib/query/query";
+import { useQueryUserId, useSave } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 
@@ -90,7 +94,9 @@ function HostComputerDialog({
   const desktop = desktopBridge();
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const userId = useQueryUserId();
   const choice = useSave({
+    stale: [thisComputerQuery(userId).queryKey, userDevicesQuery(userId).queryKey],
     // Resolves false when the person declined access, which leaves the choice open.
     save: async (computerHost: "docker" | "this-mac", client) => {
       if (!desktop?.computer?.managesHostChoice)

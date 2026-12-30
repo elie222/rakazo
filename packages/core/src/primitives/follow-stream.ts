@@ -80,10 +80,13 @@ export function followStream<T>(
       let opened = false;
       try {
         const stream = await open(controller.signal);
+        if (!active) return;
         opened = true;
+        openFailures = 0;
         for await (const frame of stream) {
           if (!active) return;
           onFrame(frame);
+          if (!active) return;
         }
       } catch (cause) {
         const paused = waitForSpaceChange(cause, seen, controller.signal);
@@ -102,7 +105,7 @@ export function followStream<T>(
       }
       // Opens back off while they keep failing; an open stream starts the count over.
       const wait = opened ? reconnectDelayMs(failure) : streamOpenRetryMs(failure, openFailures);
-      openFailures = opened ? 0 : openFailures + 1;
+      if (!opened) openFailures++;
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, wait);
         cancelRetry = () => {

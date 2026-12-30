@@ -12,9 +12,11 @@ import {
   isOneShotRoutineCron,
   isOneShotRoutineCrons,
   ONCE_ROUTINE_CRON,
+  offsetDateTime,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { assertCanChangeBot, IsolationError, runAsSystem } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
 import { newRoutineEnd, routineEndInZone } from "../routines/routine-end.js";
@@ -55,6 +57,7 @@ export {
   isOneShotRoutineCron,
   isScheduleValueProvided,
   ONCE_ROUTINE_CRON,
+  offsetDateTime,
   resolveScheduleTiming,
   SCHEDULE_TIMING_FIELDS,
   scheduleTimingArgs,
@@ -67,18 +70,6 @@ export const SCHEDULE_TOOL_NAMES = new Set([
   "schedule_update",
   "schedule_cancel",
 ]);
-
-/** Routine runs may create, list, or cancel routines, but may not update them. */
-export const ROUTINE_RUN_HIDDEN_TOOLS: ReadonlySet<string> = new Set(["schedule_update"]);
-
-export function filterBuiltinToolsForRun<T extends { name: string }>(
-  tools: T[],
-  runTrigger: string,
-): T[] {
-  return runTrigger === "routine"
-    ? tools.filter((tool) => !ROUTINE_RUN_HIDDEN_TOOLS.has(tool.name))
-    : tools;
-}
 
 /** Keep cross-bot messaging thread-specific while exposing schedules in DMs and groups. */
 export function filterBuiltinToolsForThread<T extends { name: string }>(
@@ -110,6 +101,11 @@ export interface ScheduleToolDeps {
   jobs: JobPublisher;
   /** Where this server receives mail, if it does; an email trigger needs it. */
   inboundEmailDomain?: string;
+  /** External app push triggers for validating and reconciling `on.app` routines. */
+  appTriggers?: {
+    getProvider(id: string): unknown;
+    reconcileForOwner(spaceId: string, userId: string): Promise<void>;
+  };
   /** Holds the bot's webhook key, made when a routine first needs one. */
   secretStore?: Pick<SecretStore, "put" | "delete" | "isRemote">;
   analytics?: ProductAnalytics;
@@ -170,6 +166,7 @@ type ScheduleCreateInput = {
   target?: { botId: string; threadId: string };
   name: string;
   prompt: string;
+  sendToMessagingApp?: boolean;
   inChat?: boolean;
   timezone?: string;
   schedule: Record<string, unknown>;
@@ -259,7 +256,10 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
   }
   // The timing is checked again at the insert, in the zone it is saved in; checking it here
   // first means a routine that cannot be saved makes no key.
-  if ((events.webhookEnabled || events.githubEnabled) && (!eventsOnly || input.endAt)) {
+  if (
+    events.some((sub) => sub.kind === "webhook" || sub.kind === "git") &&
+    (!eventsOnly || input.endAt)
+  ) {
     const zone = input.timezone ?? (await userTimeZone(deps.prisma, input.userId));
     const timing = eventsOnly ? null : resolveScheduleTiming(input.schedule, zone);
     if (timing && !timing.ok) return { error: timing.error };
@@ -310,9 +310,10 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
         crons: eventsOnly ? [] : [resolved.cron],
         timezone,
         notify: true,
+        sendToMessagingApp: input.sendToMessagingApp,
         inChat: input.inChat ?? false,
         active: true,
-        ...events,
+        subscriptions: events as Prisma.InputJsonValue,
         nextRunAt: eventsOnly ? null : resolved.nextRunAt,
         endsAt: end.endsAt,
       },
@@ -359,12 +360,22 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
     row,
     input.firstBotEarly ? "first_bot" : "bot",
   );
+  if (events.some((sub) => sub.kind === "app") && deps.appTriggers) {
+    await bestEffort(
+      "reconcile app triggers after schedule_create",
+      deps.appTriggers.reconcileForOwner(input.spaceId, input.userId),
+    );
+  }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await postRoutineNotice(deps, {
     ...routineNoticeTarget(row),
     change: "created",
     name: row.name,
-    routine: { webhookEnabled: row.webhookEnabled, active: row.active },
+    routine: {
+      webhookEnabled: events.some((sub) => sub.kind === "webhook"),
+      githubEnabled: events.some((sub) => sub.kind === "git"),
+      active: row.active,
+    },
   });
 
   return {
@@ -372,7 +383,7 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
     routineId: row.id,
     name: row.name,
     cron: row.crons[0],
-    nextRunAt: row.nextRunAt?.toISOString() ?? null,
+    nextRunAt: row.nextRunAt ? offsetDateTime(row.nextRunAt, row.timezone) : null,
     oneShot: isOneShotRoutineCrons(row.crons),
     ...describeRoutineTiming(row),
     ...eventsResult(events),
@@ -384,6 +395,8 @@ export function scheduleCreateFields(args: Record<string, unknown>) {
   return {
     name: String(args.name ?? ""),
     prompt: String(args.prompt ?? ""),
+    sendToMessagingApp:
+      typeof args.sendToMessagingApp === "boolean" ? args.sendToMessagingApp : undefined,
     inChat: args.inChat === true,
     timezone: args.timezone ? String(args.timezone) : undefined,
     schedule: compactScheduleInput({ ...scheduleTimingArgs(args), watch: args.watch }),
@@ -448,6 +461,7 @@ async function createWatchFromTool(
     prompt: string;
     timezone?: string;
     schedule: Record<string, unknown>;
+    sendToMessagingApp?: boolean;
     events: RoutineEvents;
     endAt?: string;
     firstBotEarly?: boolean;
@@ -469,7 +483,7 @@ async function createWatchFromTool(
     return { error: error instanceof Error ? error.message : "Invalid change trigger." };
   }
   const nextRunAt = firstWatchCheck();
-  if ((input.events.webhookEnabled || input.events.githubEnabled) && input.endAt) {
+  if (input.events.some((sub) => sub.kind === "webhook" || sub.kind === "git") && input.endAt) {
     const zone = input.timezone ?? (await userTimeZone(deps.prisma, input.userId));
     const end = toolRoutineEnd(input.endAt, zone, {
       crons: [],
@@ -501,13 +515,14 @@ async function createWatchFromTool(
         crons: [],
         timezone,
         notify: true,
+        sendToMessagingApp: input.sendToMessagingApp,
         active: true,
-        watch: { ...parsed.data, ...binding } as Prisma.InputJsonValue,
-        ...input.events,
-        eventFilters: {
-          ...input.events.eventFilters,
-          ...(parsed.filter ? { watch: parsed.filter } : {}),
-        },
+        watch: {
+          ...parsed.data,
+          ...binding,
+          filter: parsed.filter ?? null,
+        } as Prisma.InputJsonValue,
+        subscriptions: input.events as Prisma.InputJsonValue,
         nextRunAt,
         endsAt: end.endsAt,
       },
@@ -546,12 +561,22 @@ async function createWatchFromTool(
     row,
     input.firstBotEarly ? "first_bot" : "bot",
   );
+  if (input.events.some((sub) => sub.kind === "app") && deps.appTriggers) {
+    await bestEffort(
+      "reconcile app triggers after watch schedule_create",
+      deps.appTriggers.reconcileForOwner(input.spaceId, input.userId),
+    );
+  }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await postRoutineNotice(deps, {
     ...routineNoticeTarget(row),
     change: "created",
     name: row.name,
-    routine: { webhookEnabled: row.webhookEnabled, active: row.active },
+    routine: {
+      webhookEnabled: input.events.some((sub) => sub.kind === "webhook"),
+      githubEnabled: input.events.some((sub) => sub.kind === "git"),
+      active: row.active,
+    },
   });
   return {
     ok: true as const,
@@ -595,10 +620,11 @@ export async function listSchedulesFromTool(
       name: row.name,
       prompt: row.prompt,
       crons: row.crons,
+      sendToMessagingApp: row.sendToMessagingApp,
       inChat: row.inChat,
       active: row.active,
       ...(lastRunErrors.has(row.id) ? { lastRunError: lastRunErrors.get(row.id) } : {}),
-      nextRunAt: row.nextRunAt?.toISOString() ?? null,
+      nextRunAt: row.nextRunAt ? offsetDateTime(row.nextRunAt, row.timezone) : null,
       oneShot: isOneShotRoutineCrons(row.crons),
       ...(row.modelProvider && row.modelId
         ? { model: { provider: row.modelProvider, id: row.modelId } }

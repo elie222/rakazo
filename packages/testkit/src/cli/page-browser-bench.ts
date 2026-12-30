@@ -27,6 +27,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const fixtures = path.join(root, "packages/testkit/src/page-browser-bench/fixtures");
 const DRIVER_SOURCE = "infra/sandboxes/computer/rakazo-page-browser";
 const SECRETS_SOURCE = "infra/sandboxes/computer/page_secrets.py";
+const HYDRATE_SOURCE = "infra/sandboxes/computer/session_hydrate.py";
 const WORK = "/tmp/page-browser-bench";
 
 type Exec = (args: string[], stdin?: string, timeoutMs?: number) => Promise<string>;
@@ -93,10 +94,10 @@ async function installDriver(exec: Exec, driver: string) {
     encoding: "utf8",
   }).trim();
   const directory = `${WORK}/drivers/${sha}`;
-  // Before agent-browser the driver was one file; since, it imports page_secrets from its own folder.
+  // Before agent-browser the driver was one file; since, it imports helpers from its own folder.
   const files = execFileSync(
     "git",
-    ["ls-tree", "--name-only", sha, DRIVER_SOURCE, SECRETS_SOURCE],
+    ["ls-tree", "--name-only", sha, DRIVER_SOURCE, SECRETS_SOURCE, HYDRATE_SOURCE],
     {
       cwd: root,
       encoding: "utf8",

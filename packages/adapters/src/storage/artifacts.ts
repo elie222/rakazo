@@ -41,6 +41,27 @@ export function assertLocalArtifactLocation(spaceId: string, id: string) {
 
 export type ArtifactKeys = Pick<ContentKeyRing, "current" | "byId" | "encryptWrites">;
 
+export async function readBoundedArtifact(
+  source: AsyncIterable<Uint8Array>,
+  maxBytes: number,
+  signal: AbortSignal,
+) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0)
+    throw new RangeError("Invalid artifact read limit");
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  for await (const part of source) {
+    signal.throwIfAborted();
+    if (part.length > maxBytes - length) throw new Error("Artifact exceeds bounded read limit");
+    parts.push(part);
+    length += part.length;
+  }
+  // A sealed read only succeeds after the final authentication tag.
+  signal.throwIfAborted();
+  const bytes = Buffer.concat(parts, length);
+  return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
 async function* once(bytes: Uint8Array) {
   yield bytes;
 }
@@ -129,6 +150,7 @@ export class LocalArtifactStore implements ArtifactStore {
   async putStream(artifact: ArtifactStreamPut, context: AdapterContext) {
     context.signal.throwIfAborted();
     const id = randomUUID();
+    assertLocalArtifactLocation(context.spaceId, id);
     const dir = path.join(this.root, "artifacts", context.spaceId);
     await mkdir(dir, { recursive: true });
     const key = this.keys?.encryptWrites ? await this.keys.current(context.spaceId) : undefined;
@@ -154,6 +176,7 @@ export class LocalArtifactStore implements ArtifactStore {
   }
 
   async *getStream(id: string, context: AdapterContext): AsyncGenerator<Uint8Array> {
+    assertLocalArtifactLocation(context.spaceId, id);
     context.signal.throwIfAborted();
     const handle = await open(this.file(context.spaceId, id), constants.O_RDONLY | O_NOFOLLOW);
     try {
@@ -183,6 +206,7 @@ export class LocalArtifactStore implements ArtifactStore {
   }
 
   async get(id: string, context: AdapterContext) {
+    assertLocalArtifactLocation(context.spaceId, id);
     const handle = await open(this.file(context.spaceId, id), constants.O_RDONLY | O_NOFOLLOW);
     try {
       if (!isSealedArtifact(await readHead(handle))) return new Uint8Array(await handle.readFile());
@@ -224,24 +248,18 @@ export class LocalArtifactStore implements ArtifactStore {
         highWaterMark: BOUNDED_READ_CHUNK,
         signal,
       });
-      const parts: Buffer[] = [];
-      let length = 0;
-      for await (const part of openArtifact(this.keyIn(spaceId), id, stream)) {
-        signal.throwIfAborted();
-        if (part.length > maxBytes - length) throw new Error("Artifact exceeds bounded read limit");
-        parts.push(part);
-        length += part.length;
-      }
-      // A sealed read only succeeds after the final authentication tag.
-      signal.throwIfAborted();
-      const bytes = Buffer.concat(parts, length);
-      return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      return await readBoundedArtifact(
+        openArtifact(this.keyIn(spaceId), id, stream),
+        maxBytes,
+        signal,
+      );
     } finally {
       await handle.close();
     }
   }
 
   async remove(id: string, context: AdapterContext) {
+    assertLocalArtifactLocation(context.spaceId, id);
     await rm(this.file(context.spaceId, id), { force: true });
   }
 

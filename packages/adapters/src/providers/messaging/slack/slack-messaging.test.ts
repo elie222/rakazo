@@ -15,6 +15,8 @@ const slack = vi.hoisted(() => ({
   requests: [] as SlackRequest[],
   reactionResult: { ok: true } as Record<string, unknown>,
   postMessageResponse: null as SlackResponse | null,
+  /** Whether a post that carries a bot's name is refused for lack of its scope. */
+  refuseName: false,
   /** A method's answer for one test, in place of its usual one. */
   results: {} as Record<string, Record<string, unknown>>,
 }));
@@ -32,7 +34,9 @@ const slackResults: Record<string, () => Record<string, unknown>> = {
   "chat.delete": () => ({ ok: true }),
 };
 
-function slackResponse(method: string): SlackResponse {
+function slackResponse(method: string, params: Record<string, string>): SlackResponse {
+  if (slack.refuseName && params.username)
+    return { status: 200, headers: {}, data: { ok: false, error: "missing_scope" } };
   if (method === "chat.postMessage" && slack.postMessageResponse) return slack.postMessageResponse;
   return {
     status: 200,
@@ -54,12 +58,10 @@ vi.mock("@chat-adapter/slack", async (importOriginal) => {
           ...config?.webClientOptions,
           adapter: async (request) => {
             const method = (request.url ?? "").replace("https://slack.com/api/", "");
-            slack.requests.push({
-              method,
-              params: Object.fromEntries(new URLSearchParams(String(request.data ?? ""))),
-            });
+            const params = Object.fromEntries(new URLSearchParams(String(request.data ?? "")));
+            slack.requests.push({ method, params });
             return {
-              ...slackResponse(method),
+              ...slackResponse(method, params),
               statusText: "",
               config: request,
               request: { path: `/api/${method}` },
@@ -86,12 +88,8 @@ function createSlackSurface() {
 }
 
 function mentionWebhook(retryNum?: number, text = "<@UBOT> ship it?"): Request {
-  const body = JSON.stringify({
-    type: "event_callback",
-    team_id: "TTEST",
-    event_id: "EvTEST",
-    authorizations: [{ user_id: "UBOT", is_bot: true }],
-    event: {
+  return eventWebhook(
+    {
       type: "message",
       channel_type: "channel",
       channel: "CTEST",
@@ -99,6 +97,17 @@ function mentionWebhook(retryNum?: number, text = "<@UBOT> ship it?"): Request {
       text,
       ts: "1700000000.000001",
     },
+    retryNum,
+  );
+}
+
+function eventWebhook(event: { ts: string } & Record<string, unknown>, retryNum?: number): Request {
+  const body = JSON.stringify({
+    type: "event_callback",
+    team_id: "TTEST",
+    event_id: `Ev${event.ts}`,
+    authorizations: [{ user_id: "UBOT", is_bot: true }],
+    event,
   });
   const timestamp = String(Math.floor(Date.now() / 1000));
   const signature = createHmac("sha256", signingSecret)
@@ -370,6 +379,43 @@ describe("Slack thread broadcasts, links and deletes", () => {
 
   const requests = (method: string) => slack.requests.filter((r) => r.method === method);
 
+  const upload = {
+    threadId: "slack:CTEST:1700.1",
+    body: "",
+    attachment: { name: "report.csv", mimeType: "text/csv", data: Buffer.from("a,b") },
+  };
+
+  it("shares the uploaded file in the original thread without a second text post", () =>
+    withSurface(async (surface) => {
+      slack.results["files.getUploadURLExternal"] = {
+        ok: true,
+        upload_url: "https://upload.example.test/file",
+        file_id: "FTEST",
+      };
+      slack.results["https://upload.example.test/file"] = { ok: true };
+      slack.results["files.completeUploadExternal"] = { ok: true, files: [{ id: "FTEST" }] };
+      await surface.sendToThread(upload, context);
+      expect(requests("files.completeUploadExternal").map((r) => r.params)).toEqual([
+        expect.objectContaining({ channel_id: "CTEST", thread_ts: "1700.1" }),
+      ]);
+      expect(requests("chat.postMessage")).toEqual([]);
+    }));
+
+  it("stops retrying an upload without files:write", () =>
+    withSurface(async (surface) => {
+      slack.results["files.getUploadURLExternal"] = {
+        ok: false,
+        error: "missing_scope",
+        needed: "files:write",
+      };
+      await expect(surface.sendToThread(upload, context)).rejects.toMatchObject({
+        name: "MessagingSendError",
+        permanent: true,
+      });
+      expect(requests("files.getUploadURLExternal")).toHaveLength(1);
+      expect(requests("chat.postMessage")).toEqual([]);
+    }));
+
   it("posts a broadcast reply into its thread and the channel", () =>
     withSurface(async (surface) => {
       await expect(
@@ -393,6 +439,81 @@ describe("Slack thread broadcasts, links and deletes", () => {
           }),
         },
       ]);
+    }));
+
+  const reply = {
+    threadId: "slack:CTEST:1700000000.000001",
+    body: "hi",
+    botName: "Renewals Bot",
+  };
+
+  it("posts under the bot's name, in the thread and in a broadcast", () =>
+    withSurface(async (surface) => {
+      await surface.sendToThread(reply, context);
+      await surface.sendToThread({ ...reply, broadcastToChannel: true }, context);
+      expect(requests("chat.postMessage").map((request) => request.params)).toEqual([
+        expect.objectContaining({ username: "Renewals Bot" }),
+        expect.objectContaining({ username: "Renewals Bot", reply_broadcast: "true" }),
+      ]);
+    }));
+
+  it("posts without the name where its scope is missing, trying it again an hour later", () =>
+    withSurface(async (surface) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        slack.refuseName = true;
+        const sent = { handle: "1700000000.000002" };
+        await expect(surface.sendToThread(reply, context)).resolves.toEqual(sent);
+        await expect(surface.sendToThread(reply, context)).resolves.toEqual(sent);
+        slack.refuseName = false;
+        vi.setSystemTime(Date.now() + 60 * 60_000);
+        await surface.sendToThread(reply, context);
+        expect(requests("chat.postMessage").map((request) => request.params.username)).toEqual([
+          "Renewals Bot",
+          undefined,
+          undefined,
+          "Renewals Bot",
+        ]);
+      } finally {
+        slack.refuseName = false;
+        vi.useRealTimers();
+      }
+    }));
+
+  it("knows its own post under a bot's name, live and in a thread's history", () =>
+    withSurface(async (surface) => {
+      // Slack returns such a post with the app's bot id and the name, but no user.
+      const post = (ts: string, botId: string) => ({
+        type: "message",
+        subtype: "bot_message",
+        channel_type: "channel",
+        channel: "CTEST",
+        thread_ts: "1700000000.000001",
+        ts,
+        bot_id: botId,
+        username: "Renewals Bot",
+        text: "<@UBOT> done",
+      });
+      const own = post("1700000000.000002", "BBOT");
+      const other = post("1700000000.000003", "BOTHER");
+      const handles: string[] = [];
+      surface.onInbound(async (event) => {
+        if (event.type === "message") handles.push(event.handle);
+      });
+      await surface.handleWebhook("slack", eventWebhook(own));
+      await surface.handleWebhook("slack", eventWebhook(other));
+      expect(handles).toEqual([other.ts]);
+
+      slack.results["conversations.replies"] = {
+        ok: true,
+        messages: [own, other, post("1700000000.000004", "BBOT")],
+      };
+      const history = await surface.fetchThreadHistory(
+        reply.threadId,
+        { before: "1700000000.000004", limit: 10 },
+        context,
+      );
+      expect(history.map((message) => message.handle)).toEqual([other.ts]);
     }));
 
   it("resolves mentions and emoji in a broadcast as in any reply, and shares only that post", () =>

@@ -2,7 +2,6 @@ import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/co
 import { MessageBlock as MessageBlockSchema, peerReceiptMarksUnread } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
-  BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
@@ -19,6 +18,7 @@ import {
   Prisma,
   storedMessageBlocks,
   storedReplyQuotes,
+  withoutPeerRunMessages,
 } from "@rakazo/db";
 
 import { exportBatches } from "../http/export-budget.js";
@@ -224,48 +224,6 @@ export async function* exportMessagePages(
   }
 }
 
-export async function withoutPeerRunMessages<
-  T extends {
-    id: string;
-    runId: string | null;
-    blocks: Prisma.JsonValue;
-  },
->(prisma: MessageDb, rows: T[]): Promise<T[]> {
-  const runIds = [...new Set(rows.flatMap((row) => (row.runId ? [row.runId] : [])))];
-  if (runIds.length === 0) return rows;
-  const runs = await prisma.run.findMany({
-    where: {
-      id: { in: runIds },
-      trigger: { in: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] },
-    },
-    select: { id: true, trigger: true },
-  });
-  const backgroundRunIds = new Set(
-    runs.filter((run) => isBackgroundRunTrigger(run.trigger)).map((r) => r.id),
-  );
-  const peerRunIds = new Set(
-    runs.filter((run) => !backgroundRunIds.has(run.id)).map((run) => run.id),
-  );
-  return rows.filter((row) => {
-    if (!row.runId) return true;
-    const blocks = storedMessageBlocks(row);
-    if (backgroundRunIds.has(row.runId)) {
-      // Ticket work stays off the transcript except existing user-input cards.
-      return blocks.some(isBackgroundInputBlock);
-    }
-    if (!peerRunIds.has(row.runId)) return true;
-    // Keep peer receipts (chips), ask cards, and the bot's reply content.
-    return blocks.some(
-      (block) =>
-        block.kind === "bot_message_sent" ||
-        block.kind === "bot_message_received" ||
-        block.kind === "ask" ||
-        isPeerReplyBlock(block) ||
-        block.kind === "app",
-    );
-  });
-}
-
 type ThreadRunKind = "peer" | "background" | "ordinary";
 
 export function createThreadRunClassifier(prisma: MessageDb) {
@@ -274,13 +232,18 @@ export function createThreadRunClassifier(prisma: MessageDb) {
     if (!runId) return "ordinary";
     let kind = cache.get(runId);
     if (!kind) {
-      kind = prisma.run
+      const lookup: Promise<ThreadRunKind> = prisma.run
         .findUnique({ where: { id: runId }, select: { trigger: true } })
         .then((run) => {
           if (run?.trigger === "bot_message") return "peer";
           return isBackgroundRunTrigger(run?.trigger) ? "background" : "ordinary";
+        })
+        .catch((error) => {
+          if (cache.get(runId) === lookup) cache.delete(runId);
+          throw error;
         });
-      cache.set(runId, kind);
+      kind = lookup;
+      cache.set(runId, lookup);
     }
     return kind;
   };
@@ -409,10 +372,14 @@ async function toThreadMessages(
     resolvedRows.flatMap((row) => [row.authorUserId, row.replyTo?.authorUserId]),
   );
   signal?.throwIfAborted();
-  return resolvedRows.map((row) => toThreadMessage(row, authors));
+  return resolvedRows.map((row) => toThreadMessage(row, authors, viewerId));
 }
 
-function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): ThreadMessage {
+function toThreadMessage(
+  row: MessageRow,
+  authors: Map<string, MessageAuthor>,
+  viewerId: string | undefined,
+): ThreadMessage {
   const parent = row.replyTo?.threadId === row.threadId ? row.replyTo : null;
   const parsed = parent ? MessageBlockSchema.array().safeParse(parent.blocks) : undefined;
   const replyPreview =
@@ -441,7 +408,57 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
     ...(replyQuotes.length ? { replyQuotes } : {}),
     replyPreview,
     runId: row.runId ?? undefined,
+    ...(viewerId && row.authorUserId === viewerId && row.role === "user" && row.clientNonce
+      ? { clientNonce: row.clientNonce }
+      : {}),
     callId: callIdFromClientNonce(row.clientNonce),
     createdAt: row.createdAt.toISOString(),
+  };
+}
+
+// Walk both directions so opening any reply also includes siblings. Ordinary bot answers
+// link to their prompt through the run, while explicit replies take precedence.
+export async function loadReplyChain(
+  prisma: MessageDb,
+  threadId: string,
+  messageId: string,
+  before?: number,
+) {
+  const size = 50;
+  const ids = await prisma.$queryRaw<{ id: string; seq: number }[]>`
+    WITH RECURSIVE chain(id) AS (
+      SELECT id FROM messages WHERE id = ${messageId} AND "threadId" = ${threadId}
+      UNION
+      SELECT neighbor.id FROM chain c
+      CROSS JOIN LATERAL (
+        SELECT parent.id FROM messages m
+        LEFT JOIN runs r ON r.id = m."runId" AND m.role = 'bot'
+        JOIN messages parent ON parent.id = COALESCE(m."replyToMessageId", r."sourceMessageId")
+        WHERE m.id = c.id AND parent."threadId" = ${threadId}
+        UNION ALL
+        SELECT id FROM messages WHERE "replyToMessageId" = c.id AND "threadId" = ${threadId}
+        UNION ALL
+        SELECT m.id FROM runs r JOIN messages m ON m."runId" = r.id
+        WHERE r."sourceMessageId" = c.id AND m."threadId" = ${threadId}
+          AND m.role = 'bot' AND m."replyToMessageId" IS NULL
+      ) neighbor
+    )
+    SELECT m.id, m.seq FROM chain JOIN messages m ON m.id = chain.id
+    ${before === undefined ? Prisma.empty : Prisma.sql`WHERE m.seq < ${before}`} ORDER BY m.seq DESC LIMIT ${size + 1}
+  `;
+  const rows = await prisma.message.findMany({
+    where: { threadId, id: { in: ids.slice(0, size).map((row) => row.id) } },
+    orderBy: { seq: "asc" },
+  });
+  const messages = await toThreadMessages(prisma, await withoutPeerRunMessages(prisma, rows));
+  // A group prompt can start several runs, even before any of them has saved an answer.
+  const runs = await prisma.run.findMany({
+    where: { threadId, sourceMessageId: { in: messages.map((m) => m.id) } },
+    select: { id: true },
+  });
+  return {
+    messages,
+    runIds: runs.map((run) => run.id),
+    nextCursor: ids.length > size ? ids[size - 1]!.seq : null,
   };
 }

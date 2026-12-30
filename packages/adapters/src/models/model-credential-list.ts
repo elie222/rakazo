@@ -1,13 +1,21 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { Actor, ModelCredential } from "@rakazo/contracts";
+import { canonicalPiProviderId, ThinkingLevelSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { comparePreferenceOrder, newestModelCredentialOrder, personalModelIn } from "@rakazo/db";
+import type { CodexLiveCatalog } from "../runtime/pi/models/pi-codex-catalog.js";
+import { codexLiveSupportsOptionalDaybreak } from "../runtime/pi/models/pi-codex-catalog.js";
+import { CHATGPT_OAUTH_PROVIDER } from "../runtime/pi/models/pi-oauth.js";
 import { modelCredentialDto } from "./model-connect.js";
 import { loadModelDetails } from "./model-display.js";
 import { modelProviderAllowed, modelProviderAllowlist } from "./model-provider-allowlist.js";
 import { resolveMemberMainModel } from "./model-roles.js";
 
-type ListDeps = { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> };
+type ListDeps = {
+  prisma: PrismaClient;
+  secretStore: Pick<SecretStore, "load">;
+  codexCatalog?: CodexLiveCatalog;
+};
 
 async function loadConnections(
   deps: ListDeps,
@@ -31,9 +39,10 @@ async function loadConnections(
           userId,
           spaceId: null,
         },
-        select: { id: true, ciphertext: true, modelDisplay: true },
+        select: { id: true, ciphertext: true, modelDisplay: true, createdAt: true },
       })
     : [];
+  const secretCreatedAt = new Map(secrets.map((row) => [row.id, row.createdAt]));
   const details = new Map(
     await Promise.all(
       secrets.map(
@@ -51,7 +60,7 @@ async function loadConnections(
       ),
     ),
   );
-  return { rows, details };
+  return { rows, details, secretCreatedAt };
 }
 
 /**
@@ -71,7 +80,7 @@ export async function listModelCredentials(
     const source = (await connections).details.get(secretId);
     return source?.kind === "openai_compatible" ? source.enabledModelIds : [];
   };
-  const [main, { rows, details }] = await Promise.all([
+  const [main, { rows, details, secretCreatedAt }] = await Promise.all([
     showMainModel ? resolveMemberMainModel(deps, actor, undefined, displayModelIds) : null,
     connections,
   ]);
@@ -81,6 +90,26 @@ export async function listModelCredentials(
       .sort(comparePreferenceOrder)
       .map((preference, index) => [preference.credentialId, index]),
   );
+  const daybreakControls = deps.codexCatalog
+    ? new Set(
+        (
+          await Promise.all(
+            rows.map(async (row) => {
+              if (canonicalPiProviderId(row.provider) !== CHATGPT_OAUTH_PROVIDER) return null;
+              const source = details.get(row.secretId);
+              if (source?.kind !== "oauth" || source.reconnectRequired) return null;
+              return (await codexLiveSupportsOptionalDaybreak(
+                deps.codexCatalog,
+                actor.userId,
+                source,
+              ))
+                ? row.id
+                : null;
+            }),
+          )
+        ).filter((id): id is string => id !== null),
+      )
+    : undefined;
   const listed = rows.map(({ userPreferences, ...row }) => {
     const preference = userPreferences[0];
     const own = {
@@ -91,27 +120,44 @@ export async function listModelCredentials(
     const runsMain = main?.credential && main.credential.id === row.id;
     const source = details.get(row.secretId);
     if (!source && runnable) return null;
-    const listed = modelCredentialDto(own, source);
-    // The connection running the main model shows that model, as apps read it,
-    // while its own model stays enabled.
+    // Keep the connection's implicit model in the list before deriving names and capabilities.
+    const display =
+      runsMain &&
+      own.defaultModel &&
+      (source?.kind === "openai_compatible" || source?.kind === "cli") &&
+      source.enabledModelIds &&
+      !source.enabledModelIds.includes(own.defaultModel)
+        ? { ...source, enabledModelIds: [...source.enabledModelIds, own.defaultModel] }
+        : source;
     const shown = runsMain
-      ? modelCredentialDto(
-          {
-            ...row,
-            isDefault: true,
-            defaultModel: main.modelId,
-            thinkingLevel: main.thinkingLevel ?? null,
-          },
-          source,
-        )
-      : listed;
+      ? {
+          ...row,
+          isDefault: true,
+          defaultModel: main.modelId,
+          thinkingLevel: main.thinkingLevel ?? null,
+        }
+      : own;
+    const credential = modelCredentialDto(
+      { ...shown, secretCreatedAt: secretCreatedAt.get(row.secretId) },
+      display,
+    );
     return {
-      ...shown,
-      ...(shown.enabledModelIds
+      ...credential,
+      ...(daybreakControls?.has(row.id) ? { daybreakControl: true as const } : {}),
+      ...(runsMain && own.defaultModel !== shown.defaultModel
+        ? { preferenceModelId: own.defaultModel }
+        : {}),
+      ...(runsMain && source?.kind === "openai_compatible"
+        ? { preferenceThinkingLevel: ThinkingLevelSchema.safeParse(own.thinkingLevel).data ?? null }
+        : {}),
+      ...(runsMain &&
+      shown.defaultModel &&
+      display?.kind === "openai_compatible" &&
+      display.enabledModelIds &&
+      !display.enabledModelIds.includes(shown.defaultModel)
         ? {
-            enabledModelIds: [
-              ...new Set([...shown.enabledModelIds, ...(listed.enabledModelIds ?? [])]),
-            ],
+            displayOnlyModelId: shown.defaultModel,
+            enabledModelIds: credential.enabledModelIds?.filter((id) => id !== shown.defaultModel),
           }
         : {}),
       ...(preference ? { preferenceRank: preferenceRanks.get(preference.credentialId) } : {}),

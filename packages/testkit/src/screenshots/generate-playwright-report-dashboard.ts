@@ -17,7 +17,7 @@ import { MAX_PNG_SCREENSHOT_BYTES, validatePngScreenshot } from "./png-validatio
 
 const [historyPath, historyEntryPath, testResultsPath, galleryPath, baselineManifestPath] =
   process.argv.slice(2);
-const MAX_ARTIFACT_ENTRIES = 2_000;
+const MAX_ARTIFACT_ENTRIES = 6_000;
 const MAX_ARTIFACT_DEPTH = 12;
 
 if (!historyPath || !historyEntryPath || !testResultsPath || !galleryPath) {
@@ -226,7 +226,7 @@ async function readOptionalJson(filePath: string | undefined): Promise<unknown> 
   if (!filePath) return undefined;
   try {
     const info = await stat(filePath);
-    if (!info.isFile() || info.size > 1_000_000) {
+    if (!info.isFile() || info.size > 5_000_000) {
       console.warn("Ignoring an invalid or oversized Playwright baseline manifest.");
       return undefined;
     }

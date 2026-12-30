@@ -10,11 +10,14 @@ import {
   assertPersonalCliAvailable,
   compatibleEndpointPreset,
   connectablePersonalCli,
+  enabledOpenAiCompatibleModelIds,
   listModelCredentials,
   listPiCatalog,
+  loadModelSecret,
   ModelSignInError,
   mediaModelsView,
   oauthCredentialEmail,
+  oauthSignInExpiresAt,
   prepareStoredModelAuth,
   probeCatalogProviderModels,
   probeOpenAiCompatibleModels,
@@ -27,6 +30,7 @@ import {
   storedOpenAiCompatibleProbeHeaders,
   storedOpenAiCompatibleProbeKey,
   subscriptionSignInChoice,
+  testCompatibleModel,
   UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE,
 } from "@rakazo/adapters";
 import type { Actor, ModelCredential, ThinkingLevel } from "@rakazo/contracts";
@@ -46,6 +50,7 @@ import {
   deleteUnreferencedCredentialSecret,
   deploymentModelChangesScope,
   findModelCredential,
+  findModelCredentialById,
   modelCredentialProviderFilter,
   modelRoleTarget,
   Prisma,
@@ -69,6 +74,7 @@ import {
 } from "../models/deployment-model-settings.js";
 import {
   recordSignInStep,
+  rememberFailedSignIn,
   signInDurationMs,
   signInFlow,
   signInRecorder,
@@ -137,6 +143,7 @@ export function modelsRoutes(ctx: RouterContext) {
         const choice = target
           ? { modelId: login.modelId, thinkingLevel: login.thinkingLevel }
           : subscriptionSignInChoice(login.provider, login.modelId, login.thinkingLevel);
+        const signInExpiresAt = oauthSignInExpiresAt(login.credential);
         const saved = await persistModelCredential(
           deps,
           actor,
@@ -146,6 +153,7 @@ export function modelsRoutes(ctx: RouterContext) {
             plaintext: serializeModelSecret({
               kind: "oauth",
               credential: login.credential,
+              ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
               ...retained.settings,
             }),
             expectedSecret: retained.expectedSecret,
@@ -196,7 +204,7 @@ export function modelsRoutes(ctx: RouterContext) {
       credentials: authed.models.credentials.handler(async ({ context }) => {
         try {
           return await listModelCredentials(
-            { prisma: deps.prisma, secretStore: deps.secrets },
+            { prisma: deps.prisma, secretStore: deps.secrets, codexCatalog },
             context.actor,
             { showMainModel: true },
           );
@@ -354,7 +362,7 @@ export function modelsRoutes(ctx: RouterContext) {
           );
           return saved;
         } catch (error) {
-          record(input.provider, { name: "model_connect_failed", error });
+          await record(input.provider, { name: "model_connect_failed", error });
           throw error;
         }
       }),
@@ -420,13 +428,20 @@ export function modelsRoutes(ctx: RouterContext) {
             }
           }
           try {
+            const modelLabels: Record<string, string> = Object.create(null);
             const models = await probeOpenAiCompatibleModels(
               { ...input, apiKey, headers },
               preset ? deps.modelConnectionFetch : undefined,
               context.signal,
-              { allowPrivate: mayUsePrivateEndpoint(deps), catalogProbe: preset !== undefined },
+              {
+                allowPrivate: mayUsePrivateEndpoint(deps),
+                catalogProbe: preset !== undefined,
+                onLabel: (id, name) => {
+                  modelLabels[id] = name;
+                },
+              },
             );
-            return { models };
+            return Object.keys(modelLabels).length ? { models, modelLabels } : { models };
           } catch (error) {
             throw probeRefusal(error, { apiKey, headers });
           }
@@ -510,8 +525,8 @@ export function modelsRoutes(ctx: RouterContext) {
             );
             return started;
           })
-          .catch((error: unknown) => {
-            record(input.provider, { name: "model_connect_failed", error });
+          .catch(async (error: unknown) => {
+            await record(input.provider, { name: "model_connect_failed", error });
             // The provider's sign-in service is down or overloaded; the user tries again later.
             if (isTransientModelError(error) || isSignInRetryRequest(error)) {
               getLogger().warn("rpc models/beginOAuth provider unavailable", {
@@ -537,7 +552,10 @@ export function modelsRoutes(ctx: RouterContext) {
       completeOAuth: authed.models.completeOAuth.handler(async ({ context, input }) => {
         const result = await deps.oauthLogins.complete(input.loginId, context.actor);
         // The sign-in already reported how it ended, as model_connect_ended.
-        if (result.status === "error") return { status: "error" as const, error: result.error };
+        if (result.status === "error") {
+          await rememberFailedSignIn(deps, context.actor, result);
+          return { status: "error" as const, error: result.error };
+        }
         return result.status === "connected" ? { status: "ready" as const } : result;
       }),
       finishOAuth: authed.models.finishOAuth.handler(async ({ context, input }) => {
@@ -546,7 +564,10 @@ export function modelsRoutes(ctx: RouterContext) {
         if (result.status === "pending") {
           throw new ORPCError("CONFLICT", { message: "Sign-in has not finished yet." });
         }
-        if (result.status === "error") throw new ORPCError("NOT_FOUND", { message: result.error });
+        if (result.status === "error") {
+          await rememberFailedSignIn(deps, context.actor, result);
+          throw new ORPCError("NOT_FOUND", { message: result.error });
+        }
         // The save already counted the connection.
         return result.value;
       }),
@@ -747,6 +768,36 @@ export function modelsRoutes(ctx: RouterContext) {
           "preferences",
         );
         return { ok: true as const };
+      }),
+      testCompatibleModel: authed.models.testCompatibleModel.handler(async ({ context, input }) => {
+        await requirePersonalModels(deps, context.actor);
+        assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
+        const credential = await findModelCredentialById(
+          deps.prisma,
+          context.actor,
+          input.credentialId,
+          OPENAI_COMPATIBLE_PROVIDER_ID,
+        );
+        if (!credential) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+        const secret = await loadModelSecret(
+          deps.prisma,
+          deps.secrets,
+          context.actor.userId,
+          credential.secretId,
+        ).catch((error: unknown) => {
+          throw secretStoreOutage(error);
+        });
+        if (
+          secret?.kind !== "openai_compatible" ||
+          !enabledOpenAiCompatibleModelIds(secret, credential.defaultModel).includes(input.modelId)
+        )
+          throw new ORPCError("BAD_REQUEST", { message: "Unknown model for that connection" });
+        return testCompatibleModel(secret, input.modelId, {
+          preference: { modelId: credential.defaultModel, thinkingLevel: credential.thinkingLevel },
+          allowPrivateEndpoint: mayUsePrivateEndpoint(deps),
+          signal: context.signal,
+          fetch: deps.modelConnectionFetch,
+        });
       }),
       saveModelSettings: authed.models.saveModelSettings.handler(async ({ context, input }) => {
         await requirePersonalModels(deps, context.actor);

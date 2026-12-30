@@ -1,3 +1,4 @@
+import type { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -74,4 +75,20 @@ export async function postComputerNote(
       }
     }
   }
+}
+
+/** System notes reach users and the bot through the existing thread history. */
+export async function announceUnsavedHome(
+  deps: { prisma: PrismaClient; events: ThreadEvents },
+  computer: { id: string; spaceId: string; homeRevisionAt: Date | null; runningSince: Date | null },
+  error: WorkspaceTooLargeError,
+): Promise<void> {
+  // A successful save or a new runtime starts a new episode. The unique message nonce also
+  // deduplicates retries across workers; the message and its event commit together.
+  await postComputerNote(
+    deps,
+    computer,
+    `computer-unsaved:${computer.id}:${computer.runningSince?.toISOString() ?? ""}:${computer.homeRevisionAt?.toISOString() ?? ""}:${error.limit}`,
+    `${error.message}. It will keep running unsaved. Remove large files or files you no longer need so it can be saved.`,
+  );
 }

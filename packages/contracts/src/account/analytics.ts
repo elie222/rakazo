@@ -86,6 +86,11 @@ export const VoiceTiming = z
   })
   .strict();
 export type VoiceTiming = z.infer<typeof VoiceTiming>;
+export const DesktopCheckoutInput = z
+  .object({
+    step: z.enum(["created", "opened", "failed", "unconfirmed", "reopened", "copied", "returned"]),
+  })
+  .strict();
 export const AnalyticsVoiceTimingInput = VoiceTiming.extend({ surface: AnalyticsSurface });
 
 export const AnalyticsScreenInput = z
@@ -171,9 +176,32 @@ const modelConnect = {
   /** Which of this person's tries at connecting a model this is, counted from one. */
   attempt: z.number().int().positive().optional(),
 };
+export const StarterCreditFailure = z
+  .object({
+    ...modelConnect,
+    attempt: z.number().int().positive(),
+    surface: AnalyticsSurface,
+    errorKind: AnalyticsErrorKind,
+  })
+  .strict();
+export const StarterCreditRecoveryInput = z.discriminatedUnion("step", [
+  z.object({ step: z.literal("shown"), surface: AnalyticsSurface }).strict(),
+  z.object({ step: z.literal("clicked"), attempt: z.number().int().positive() }).strict(),
+]);
+export type StarterCreditRecoveryInput = z.infer<typeof StarterCreditRecoveryInput>;
+
 /** A code typed on the provider's page, or a link whose code comes back to the app. */
 export const AnalyticsModelSignInFlow = z.enum(["device_code", "paste_code"]);
-export const AnalyticsModelSignInStep = z.enum(["page_opened", "code_copied"]);
+/**
+ * `sheet_*`: the Android page was requested as a sheet below the app (a browser without sheets
+ * shows it full height), or it closed. A close after the sign-in connected is not counted.
+ */
+export const AnalyticsModelSignInStep = z.enum([
+  "page_opened",
+  "code_copied",
+  "sheet_opened",
+  "sheet_closed",
+]);
 /** Why a sign-in that issued a link or code did not connect. */
 export const AnalyticsModelSignInEndReason = z.enum([
   // The provider said the code ran out.
@@ -246,15 +274,33 @@ export type AnalyticsPersonProperties = z.infer<typeof AnalyticsPersonProperties
  * The mails of a person's lifecycle sequence. One job sends each, no two within a day of each
  * other, and each at most once per person.
  */
-export const LIFECYCLE_EMAIL_KINDS = ["model-credit", "agent-import"] as const;
+export const LIFECYCLE_EMAIL_KINDS = [
+  "model-credit",
+  "agent-import",
+  "first-job",
+  "getting-started",
+  "unfinished-checkout",
+  "checkout-help",
+  "went-quiet",
+  "first-schedule",
+  "two-weeks",
+  "plan-ended",
+] as const;
 export const LifecycleEmailKind = z.enum(LIFECYCLE_EMAIL_KINDS);
 export type LifecycleEmailKind = z.infer<typeof LifecycleEmailKind>;
 
 export const AnalyticsEvent = z.discriminatedUnion("name", [
+  StarterCreditFailure.extend({
+    name: z.enum([
+      "starter_credits_recovery_shown",
+      "starter_credits_recovery_clicked",
+      "starter_credits_recovery_succeeded",
+    ]),
+  }),
   SignupAttribution.extend({ name: z.literal("account_created") }).strict(),
-  z.object({ name: z.literal("trial_model_picker_assigned") }).strict(),
   z.object({ name: z.literal("signed_in") }).strict(),
   z.object({ name: DesktopSsoEvent }).strict(),
+  DesktopCheckoutInput.extend({ name: z.literal("desktop_checkout") }),
   AnalyticsVoiceTimingInput.extend({ name: z.literal("voice_timing") }),
   z.object({ name: z.literal("screen_viewed"), ...AnalyticsScreenInput.shape }).strict(),
   z.object({ name: z.literal("product_changelog"), ...AnalyticsChangelogInput.shape }).strict(),
@@ -275,6 +321,7 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
         .optional(),
     })
     .strict(),
+  z.object({ name: z.literal("primary_bot_created") }).strict(),
   z.object({ name: z.literal("bot_archived") }).strict(),
   z.object({ name: z.literal("bot_deleted") }).strict(),
   z
@@ -287,11 +334,33 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
   z.object({ name: z.literal("routine_toggled"), active: z.boolean() }).strict(),
   z.object({ name: z.literal("routine_deleted") }).strict(),
   z.object({ name: z.literal("message_sent"), trigger: AnalyticsTrigger }).strict(),
-  z.object({ name: z.literal("run_started"), trigger: AnalyticsTrigger }).strict(),
-  z.object({ name: z.literal("run_completed"), trigger: AnalyticsTrigger }).strict(),
+  z
+    .object({
+      name: z.literal("proactive_settings_changed"),
+      primary: z.boolean(),
+      enabled: z.boolean(),
+    })
+    .strict(),
+  z.object({ name: z.literal("proactive_draft_requested") }).strict(),
+  z
+    .object({
+      name: z.literal("run_started"),
+      trigger: AnalyticsTrigger,
+      proactive: z.literal(true).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      name: z.literal("run_completed"),
+      trigger: AnalyticsTrigger,
+      proactive: z.literal(true).optional(),
+      posted: z.boolean().optional(),
+    })
+    .strict(),
   z
     .object({
       name: z.literal("run_failed"),
+      proactive: z.literal(true).optional(),
       trigger: AnalyticsTrigger,
       errorKind: AnalyticsErrorKind,
     })
@@ -315,6 +384,8 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
   z.object({ name: z.literal("model_connect_code_issued"), ...modelSignIn }).strict(),
   z.object({ name: z.literal("model_connect_page_opened"), ...modelSignIn }).strict(),
   z.object({ name: z.literal("model_connect_code_copied"), ...modelSignIn }).strict(),
+  z.object({ name: z.literal("model_connect_sheet_opened"), ...modelSignIn }).strict(),
+  z.object({ name: z.literal("model_connect_sheet_closed"), ...modelSignIn }).strict(),
   // Every sign-in that issued a link or code and did not connect, once. Its failures are
   // counted here only: model_connect_failed covers a try that never issued a link or code.
   z

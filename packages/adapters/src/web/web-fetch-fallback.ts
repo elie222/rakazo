@@ -54,7 +54,18 @@ export function webWithProviderFallbacks(
 ): WebProvider {
   const providerCooldowns = new Map<object, number>();
   return {
-    describe: () => providers[0].describe(),
+    describe: () => {
+      const description = providers[0].describe();
+      // Any of them may answer a search, so one is held at the dearest.
+      const searchCostUsd = Math.max(
+        0,
+        ...providers.map((provider) => provider.describe().capabilities.searchCostUsd ?? 0),
+      );
+      return {
+        ...description,
+        capabilities: { ...description.capabilities, ...(searchCostUsd ? { searchCostUsd } : {}) },
+      };
+    },
     search: withFallback("search", providers, (provider) => provider.search.bind(provider), {
       now,
       providerCooldowns,

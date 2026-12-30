@@ -47,7 +47,8 @@ WAKEUP_DRIVER=graphile
 SANDBOX_IDLE_MS=600000    # pause or stop after 10 minutes idle; 0 disables idle sleep
 # Set 0 when self-hosting with Docker, where an idle computer costs nothing, to keep long-running apps and sessions up.
 # E2B, CreateOS and Boat still apply their own timeouts.
-COMPUTER_MAX_ACTIVE_MS=7200000 # uptime cap for providers that bill while running; minimum 60000; 0 disables
+COMPUTER_MAX_ACTIVE_MS=7200000 # Passive uptime cap for billed computers. Minimum 60000. Set 0 to disable.
+# COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS=7200000 # Background work window from the latest foreground activity. See the sandbox provider guide.
 COMPUTER_MAX_ACTIVE_UNBILLED_MS=0 # uptime cap for providers that do not bill while running (Docker, Kubernetes, Incus); minimum 60000; 0 (default) disables; needs SANDBOX_IDLE_MS on
 SANDBOX_COMMAND_TIMEOUT_MS=300000 # stop a shell command after 5 minutes; values above 3600000 (1 hour) use 3600000
 MAX_TOOL_CALLS_PER_TURN=  # optional Pi turn tool-call fuse; unset/0 = unlimited; any non-integer fails at startup
@@ -85,9 +86,10 @@ silent stream sooner.
 
 - `MODEL_STREAM_TIMEOUT_MS` (default `120000`, range `1000`–`2147483647`) is the time budget
   for retrying the same model. It also controls the wait for response headers when using the
-  OpenAI Chat Completions, Responses or Codex API, Anthropic Messages, Mistral or Azure OpenAI.
-  Other APIs, such as Google, Vertex AI, Bedrock and some routed models, use their own client
-  timeouts.
+  OpenAI Chat Completions, Responses or Codex API, Anthropic Messages, Mistral, Azure OpenAI,
+  Google Gemini and Vertex AI. Google and Vertex share the remaining budget across attempts.
+  Once headers arrive, this deadline no longer limits the response body.
+  Bedrock and some routed models use their own client timeouts.
 - `MODEL_STREAM_IDLE_TIMEOUT_MS` (default `180000`, range `0`–`2147483647`) bounds how long
   a started response may remain silent. Set it to `0` to disable Rakazo's inactivity watchdog.
   Explicit request cancellation remains available. Disabling this protection can leave stalled
@@ -117,9 +119,9 @@ callbacks.
 
 | Variable                      | Default          | Effect                                                                                                                                                                               |
 | ----------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `TICKET_BOARD_ENABLED`        | `false`          | Turns Tasks on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                                                            |
 | `USER_DEVICES_ENABLED`        | on               | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                                                        |
 | `PI_SESSION_RECORDING`        | off              | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install.                              |
+| `PUSH_PREVIEWS_ENABLED`       | on               | `false` keeps message text, names and pictures out of phone and Mac pushes. Set it on the API and worker. See [what a push contains](./self-host-clients.md#what-a-push-contains).   |
 | `PRIVACY_POLICY_URL`          | Rakazo's policy  | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                                                        |
 | `AUTH_RATE_LIMIT_ENABLED`     | on in production | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.                                       |
 | `MAX_API_KEYS_PER_ACCOUNT`    | `50`             | Maximum number of API keys one account may hold (positive integer). Set it on the API.                                                                                               |
@@ -137,8 +139,9 @@ CHAT_HISTORY_RETENTION_DAYS=180
 About once an hour, one instance deletes the messages and the chat events older than that, oldest
 first, so each chat keeps an unbroken recent history. A chat with a bot run in progress, or a
 question or takeover waiting for an answer, is left alone until that finishes, and so is a message
-still queued behind a run. A saved summary of older messages is dropped with them. Unset or empty keeps
-everything. Any other value that is not a whole number from 1 to 36500 (`0` included) stops the worker,
+still queued behind a run. A message that a side chat started from stays, with everything after it,
+until the side chat's own messages have been deleted this way. A saved summary of older messages is
+dropped with them. Unset or empty keeps everything. Any other value that is not a whole number from 1 to 36500 (`0` included) stops the worker,
 and an API running its own jobs (`WAKEUP_DRIVER=memory`), from starting, so a typo never leaves
 history kept unnoticed. Chats already open in an app keep showing deleted messages until they
 reload.
@@ -193,6 +196,11 @@ Run `pg_dump` as the owner. The app login would only dump rows it is allowed to 
 The API and worker each keep a pool of 8 Postgres connections by default. `DB_POOL_MAX` sets both
 to the same value, so size it for the worker: Graphile Worker needs at least 6, and the worker also
 holds three listening connections and a leadership connection.
+
+Idle pooled connections stay open by default, so a burst of work never waits on new connections.
+`DB_POOL_IDLE_MS` closes a connection after it has been idle that many milliseconds, in the API and
+the worker. Set it (for example `30000`) when many quiet deployments share one Postgres and their
+idle connections count against `max_connections`.
 On migrated databases, billing uses durable seat updates even with in-memory run wakeups.
 With billing enabled, each API reserves one additional connection for the seat worker’s
 listener. When `REALTIME_DATABASE_URL` differs, only that listener uses the separate address.
@@ -230,8 +238,10 @@ Each API and worker container runs on about one CPU core. On a host with more co
 `RAKAZO_API_REPLICAS` and `RAKAZO_WORKER_REPLICAS` (default `1` each) run several; they share work
 through Postgres and Caddy spreads requests across the API containers. The deploy script applies a
 new count on its next run, starting that many new containers before it stops the old ones, so
-leave memory for twice the count during a deploy. With more than one API container, give Telegram
-bots and iMessage projects a webhook secret: without one each API polls for the same messages.
+leave memory for twice the count during a deploy. With more than one API container, register a
+webhook for every [Telegram bot](./self-host-integrations.md#telegram) and receive
+[iMessage through Photon](./self-host-integrations.md#imessage-through-photon) by webhook. Otherwise
+each API reads the same messages itself, and Telegram allows only one reader per bot.
 
 A deploy also briefly needs twice the database connections. Each API and worker container holds up
 to `DB_POOL_MAX` connections plus a few for live updates, and Postgres allows 100 in all by default;

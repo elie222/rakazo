@@ -16,6 +16,7 @@ import {
   useCallSession,
 } from "../../lib/calls/call-session";
 import { rpc, selectedSpaceId } from "../../lib/query/rpc";
+import { useBoundSpaceId } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { CallWindow } from "./CallWindow";
@@ -75,6 +76,7 @@ export function IncomingCall({
   onAnswered,
 }: {
   bots: readonly (Pick<Bot, "id" | "name" | "color" | "avatarSet" | "incomingCall"> & {
+    spaceId?: string;
     threadId?: string;
   })[];
   ready: boolean;
@@ -83,10 +85,21 @@ export function IncomingCall({
   realtime?: boolean;
   realtimeOnly?: boolean;
   liveFallbacks?: boolean;
-  onAnswered: (botId: string) => void;
+  onAnswered: (botId: string, spaceId: string | null) => void;
 }) {
   const { t } = useLingui();
   const onCall = useCallSession() !== null;
+  // The bound Space; when pinned to the server default (null), prefer the caller's resolved id
+  // over falling back to shared selection.
+  const boundSpaceId = useBoundSpaceId();
+  const currentBoundSpaceId = useRef(boundSpaceId);
+  useLayoutEffect(() => {
+    currentBoundSpaceId.current = boundSpaceId;
+  }, [boundSpaceId]);
+  const spaceOf = (caller: { spaceId?: string }) => {
+    const bound = currentBoundSpaceId.current;
+    return bound ?? caller.spaceId ?? (bound === undefined ? selectedSpaceId() : null);
+  };
   /** Calls this tab already acted on, so a stale roster read cannot ring them again. */
   const [handled, setHandled] = useState<Set<string>>(() => new Set());
   const [now, setNow] = useState(() => Date.now());
@@ -159,7 +172,10 @@ export function IncomingCall({
     setError(null);
     try {
       await respondToIncomingCall(call, () =>
-        rpc.notifications.declineIncomingCall({ callId: call.callId }),
+        rpc.notifications.declineIncomingCall(
+          { callId: call.callId },
+          { context: { spaceId: spaceOf(bot) } },
+        ),
       );
       setHandled((current) => new Set(current).add(call.callId));
     } catch (cause) {
@@ -178,7 +194,7 @@ export function IncomingCall({
     setBusy(true);
     setError(null);
     const target = { botId: bot.id, callId: call.callId };
-    const context = { spaceId: selectedSpaceId() };
+    const context = { spaceId: spaceOf(bot) };
     const finishAnswer = beginCallAnswer();
     try {
       const answered = await respondToIncomingCall(call, () =>
@@ -187,7 +203,7 @@ export function IncomingCall({
       // The page reloads for another session: a hang-up now would carry that session's cookie.
       if (isLeavingSession()) return;
       if (mounted.current) setHandled((current) => new Set(current).add(call.callId));
-      if (getSnapshot() || !mounted.current || selectedSpaceId() !== context.spaceId) {
+      if (getSnapshot() || !mounted.current || spaceOf(bot) !== context.spaceId) {
         // Another call or view took over. Close the accepted call without replacing it.
         void bestEffort("close superseded incoming call", rpc.threads.endCall(target, { context }));
         return;
@@ -211,8 +227,9 @@ export function IncomingCall({
         autoLanguage: callAutoLanguage.get(),
         answered: { callId: call.callId, opening: answered.opening, settle },
         threadId: bot.threadId,
+        spaceId: context.spaceId,
       });
-      onAnswered(bot.id);
+      onAnswered(bot.id, context.spaceId);
     } catch (cause) {
       if ((cause as { code?: string } | null)?.code === "CONFLICT") {
         setHandled((current) => new Set(current).add(call.callId));

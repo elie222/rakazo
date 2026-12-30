@@ -1,12 +1,38 @@
-import type { McpServer, RpcInput, RpcOutput } from "@rakazo/contracts";
+import type { McpServer, MessageBlock, RpcInput, RpcOutput } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import type { AppConnectBlock } from "@rakazo/core";
 import {
   appOAuthRequest,
+  errorCode,
   mcpEndpointRequiresOAuthClient,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
 } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
+
+export function accountOptions(
+  app: string,
+  family: readonly Pick<
+    McpServer,
+    "id" | "enabled" | "oauthStatus" | "name" | "organization" | "manageable"
+  >[],
+) {
+  return family
+    .filter(
+      (row) =>
+        row.enabled &&
+        row.oauthStatus === "connected" &&
+        !row.organization &&
+        row.manageable !== false,
+    )
+    .map((row) => {
+      const name = row.name.trim();
+      return {
+        id: row.id,
+        label: name && name.toLowerCase() !== app.trim().toLowerCase() ? name : undefined,
+      };
+    });
+}
 
 export function useAppConnectAccount(
   block: AppConnectBlock,
@@ -59,7 +85,7 @@ export function useAppConnectAccount(
           (row) => row.id === block.accountParentId || row.accountOfId === block.accountParentId,
         ) ?? [])
       : [];
-  const connected = family.filter((row) => row.enabled && row.oauthStatus === "connected");
+  const connected = accountOptions(block.name, family);
   const needsParent = Boolean(block.accountParentId && !boundId && !read?.isSuccess);
   const retryParent =
     needsParent && read && !read.isFetching
@@ -68,7 +94,8 @@ export function useAppConnectAccount(
         }
       : undefined;
   const existing = connected.find((row) => row.id === block.accountParentId);
-  const adding = !accountId && (accountName !== null || !!existing);
+  const canAdd = !accountId && (connected.length > 0 || missingAccount);
+  const adding = canAdd && accountName !== null;
   const canEdit = Boolean(
     (block.accountParentId || accountId) &&
       !missingAccount &&
@@ -76,10 +103,10 @@ export function useAppConnectAccount(
       mcpEndpointRequiresOAuthClient(endpoint),
   );
 
-  function accountRequest(editClient: boolean, signal: AbortSignal, useExisting = false) {
-    const create = adding && !editClient && !useExisting;
+  function accountRequest(editClient: boolean, signal: AbortSignal, selectedId?: string) {
+    const create = adding && !editClient && !selectedId;
     // A deleted child can be replaced. A missing root must never fall back to an endpoint match.
-    const id = create ? block.accountParentId : (created?.id ?? intent?.account?.id);
+    const id = create ? block.accountParentId : (selectedId ?? created?.id ?? intent?.account?.id);
     return {
       card: appCard,
       account:
@@ -91,6 +118,7 @@ export function useAppConnectAccount(
         if (signal.aborted) return;
         if (
           create ||
+          (selectedId && selectedId !== block.accountParentId) ||
           (appCard && !intent.account && !server.organization && server.manageable !== false)
         )
           setCreated(server);
@@ -102,13 +130,13 @@ export function useAppConnectAccount(
     appCard,
     accountName,
     setAccountName,
-    accountId,
     loadingParent: needsParent && !retryParent,
     retryParent,
     existing,
     connected,
     accountTitle: savedAccount?.name ?? created?.name,
     adding,
+    canAdd,
     canEdit,
     showAccountActions: Boolean(
       appCard &&
@@ -126,10 +154,27 @@ export function useAppConnectAccount(
   };
 }
 
+export async function mcpApprovalSetup(
+  error: unknown,
+  block: Extract<MessageBlock, { kind: "mcp_approval" }>,
+  list: () => Promise<McpServer[]>,
+) {
+  if (errorCode(error) !== MCP_OAUTH_CLIENT_REQUIRED) throw error;
+  const server = (await list()).find((item) => item.id === block.serverId);
+  if (
+    !server ||
+    server.manageable === false ||
+    !server.endpoint ||
+    server.endpoint !== block.endpoint
+  )
+    throw error;
+  return server;
+}
+
 /** Pin edits to the version shown by the form, including after a saved but cancelled sign-in. */
 export function useOAuthClientSignIn(
   initial: McpServer,
-  card?: RpcInput<"mcp/servers/connect">["card"],
+  card?: RpcInput<"mcp/oauth/begin">["card"],
 ) {
   const [server, setServer] = useState(initial);
   const attempt = useRef<AbortController | null>(null);
@@ -153,7 +198,7 @@ export function useOAuthClientSignIn(
         id: server.id,
         config,
         expectedRevision: server.revision,
-        ...(card ? { card } : {}),
+        ...(card?.appProvider ? { card: { ...card, appProvider: card.appProvider } } : {}),
       });
       setServer(saved);
     }
@@ -162,5 +207,8 @@ export function useOAuthClientSignIn(
     if (controller.signal.aborted) return "cancelled";
     return result;
   }
-  return { saveClient, storedClientId: server.oauthClientId };
+  function cancelSignIn() {
+    attempt.current?.abort();
+  }
+  return { saveClient, cancelSignIn, storedClientId: server.oauthClientId };
 }

@@ -208,8 +208,7 @@ export function createInboxStyles() {
       textAlign: "center",
       writingDirection: "auto",
     },
-    pinnedUnread: {
-      color: native.label,
+    unreadName: {
       fontWeight: "700",
     },
     compactRow: {
@@ -333,13 +332,6 @@ export function createInboxStyles() {
       color: native.tertiaryLabel,
       ...typeScale.caption,
       fontVariant: ["tabular-nums"],
-    },
-    sectionHeading: {
-      color: native.secondaryLabel,
-      ...typeScale.secondary,
-      paddingHorizontal: 16,
-      paddingTop: 12,
-      paddingBottom: 4,
     },
     activitySection: {
       marginBottom: 4,

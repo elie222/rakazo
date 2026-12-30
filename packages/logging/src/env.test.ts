@@ -22,4 +22,8 @@ describe("resolveLogEnv", () => {
       format: "pretty",
     });
   });
+
+  it.each(["constructor", "__proto__"])("defaults to info for inherited name %s", (LOG_LEVEL) => {
+    expect(resolveLogEnv({ LOG_LEVEL }).level).toBe("info");
+  });
 });

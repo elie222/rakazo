@@ -123,6 +123,18 @@ describe("mobile dictation", () => {
     expect(onGiveUp).toHaveBeenCalledWith("idle");
   });
 
+  it("withdraws a discarded interim phrase without extending the composer's pause", async () => {
+    const onInterim = vi.fn();
+    const onGiveUp = vi.fn();
+    await listen({ onFinal: vi.fn(), onInterim, onGiveUp, endpointMs: 30_000 });
+    fake.hear("provisional");
+    vi.advanceTimersByTime(1_000);
+    fake.hear("", true);
+    expect(onInterim).toHaveBeenLastCalledWith("");
+    vi.advanceTimersByTime(29_000);
+    expect(onGiveUp).toHaveBeenCalledWith("idle");
+  });
+
   it("does not count a repeated result as new words against its own endpoint", async () => {
     const onFinal = vi.fn();
     await listen({ onFinal, endpointMs: 30_000 });

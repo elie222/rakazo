@@ -40,7 +40,7 @@ test("the desktop app finds text in the open chat", async ({ page }, testInfo) =
   await captureScreenshot(page, testInfo, "chat-find");
 
   await page.keyboard.press("Escape");
-  // User bubbles are literal text. Seed assistant markdown through the same thread
+  // Seed assistant markdown through the same thread
   // responses the open chat normally reads; a text fence would wrap as prose.
   await page.route(/\/rpc\/(bootstrap|threads\/get)$/, async (route) => {
     const response = await route.fetch();

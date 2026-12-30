@@ -29,7 +29,7 @@ test("card actions sit beside the card without scrolling the chat sideways", asy
     for (const { scenario, cardId, count } of [
       { scenario: "secrets", cardId: "secret-ask-card", count: 4 },
       { scenario: "rich", cardId: "mcp-approval-card", count: 1 },
-      { scenario: "rich", cardId: "product-cards", count: 1 },
+      { scenario: "rich", cardId: "product-cards", count: 2 },
     ]) {
       await page.goto(`/e2e/fixtures/gallery.html?embed&scenario=${scenario}`);
       const transcript = page.getByTestId("transcript");

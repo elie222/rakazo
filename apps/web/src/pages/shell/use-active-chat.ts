@@ -1,7 +1,9 @@
 import type { Bot, Group } from "@rakazo/contracts";
 import { chatSnoozed, chatUserBubbleColors } from "@rakazo/core";
-import { useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { desktopBridge } from "../../lib/platform/desktop";
 import type { ChatTarget } from "../../lib/query/query";
+import { rememberLastChat } from "../../lib/spaces/last-chat";
 
 /** The chat the shell shows: the one the route names, or one to stand in for it. */
 export function useActiveChat({
@@ -11,6 +13,7 @@ export function useActiveChat({
   bots,
   groups,
   now,
+  openSpaceId,
 }: {
   botId: string | undefined;
   groupId: string | undefined;
@@ -19,6 +22,7 @@ export function useActiveChat({
   bots: Bot[];
   groups: Group[];
   now: number;
+  openSpaceId: string | null;
 }) {
   const inGroup = Boolean(groupId);
   // Until the route names the chat reopened from cache, that chat stands in for it.
@@ -35,9 +39,21 @@ export function useActiveChat({
     [active?.color, active?.id],
   );
   const activeGroup = groups.find((group) => group.id === groupId);
-  const activeBotId = useRef<string | undefined>(inGroup ? undefined : active?.id);
-  activeBotId.current = inGroup ? undefined : active?.id;
-  const activeGroupId = useRef<string | undefined>(groupId);
-  activeGroupId.current = groupId;
+  const activeBotId = useRef(active?.id);
+  const activeGroupId = useRef(groupId);
+  // A suspended switch must leave callbacks targeting the still-visible chat.
+  useLayoutEffect(() => {
+    activeBotId.current = active?.id;
+    activeGroupId.current = groupId;
+  }, [active?.id, groupId]);
+  const openGroupId = activeGroup?.id;
+  // A stand-in for a chat the route does not name is not one the user opened.
+  const openBotId = active?.id === botId ? botId : undefined;
+  useEffect(() => {
+    // Point and Ask is a second window; its bot is not the chat the user left open.
+    if (!openSpaceId || desktopBridge()?.pointAsk) return;
+    if (openGroupId) rememberLastChat(openSpaceId, { groupId: openGroupId });
+    else if (openBotId) rememberLastChat(openSpaceId, { botId: openBotId });
+  }, [openSpaceId, openGroupId, openBotId]);
   return { inGroup, routeChat, active, activeGroup, activeBotId, activeGroupId, userBubble };
 }

@@ -34,8 +34,7 @@ export function createAppIconSetHandler(
   apply: (icon: AppIcon) => void,
   report: (error: unknown) => void,
 ) {
-  return async (_event: unknown, icon: unknown): Promise<boolean> => {
-    if (!isAppIcon(icon)) return false;
+  async function change(icon: AppIcon) {
     try {
       apply(icon);
     } catch (error) {
@@ -51,5 +50,14 @@ export function createAppIconSetHandler(
     }
     current = icon;
     return true;
+  }
+
+  // A failed save must roll back before another window applies its choice.
+  let saving = Promise.resolve(true);
+  return (_event: unknown, icon: unknown): Promise<boolean> => {
+    if (!isAppIcon(icon)) return Promise.resolve(false);
+    const run = () => change(icon);
+    saving = saving.then(run, run);
+    return saving;
   };
 }

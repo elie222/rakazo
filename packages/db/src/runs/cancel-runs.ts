@@ -6,13 +6,8 @@ import { clearEndedRunState } from "./run-secrets.js";
  * The caller selects authorized runs and owns the surrounding transaction and cleanup. Returns
  * the runs this cancelled: one that finished after the caller's read keeps its outcome.
  */
-export async function cancelRunsInTransaction<
-  Run extends { id: string; taskId: string; userId: string; spaceId: string },
->(
-  tx: Pick<
-    Prisma.TransactionClient,
-    "run" | "attempt" | "task" | "externalEffect" | "secret" | "message"
-  >,
+export async function cancelRunsInTransaction<Run extends { id: string }>(
+  tx: Pick<Prisma.TransactionClient, "run" | "attempt" | "externalEffect" | "secret" | "message">,
   runs: ReadonlyArray<Run>,
   cancelledAt: Date,
 ): Promise<Run[]> {
@@ -39,10 +34,6 @@ export async function cancelRunsInTransaction<
     where: { runId: { in: runIds }, status: "running" },
     data: { status: "cancelled", finishedAt: cancelledAt },
   });
-  await tx.task.updateMany({
-    where: { id: { in: cancelled.map((run) => run.taskId) } },
-    data: { status: "cancelled" },
-  });
   return cancelled;
 }
 
@@ -51,4 +42,25 @@ export function conversationRunsWhere(threadId: string): Prisma.RunWhereInput {
   return {
     OR: [{ threadId }, { trigger: BACKGROUND_HELPER_TRIGGER, sourceMessage: { threadId } }],
   };
+}
+
+/** Clearing messages also deletes the side chats anchored to them and cancels their helpers. */
+export async function runsForChatClear(
+  tx: Prisma.TransactionClient,
+  input: { threadId: string; spaceId: string },
+) {
+  const sideChats = await tx.thread.findMany({
+    where: { sideChatOfMessage: { threadId: input.threadId } },
+    select: { id: true },
+  });
+  const threadIds = [input.threadId, ...sideChats.map(({ id }) => id)];
+  const activeRuns = await tx.run.findMany({
+    where: {
+      spaceId: input.spaceId,
+      OR: threadIds.flatMap((id) => conversationRunsWhere(id).OR ?? []),
+      status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
+    },
+    select: { id: true, userId: true, spaceId: true },
+  });
+  return { threadIds, activeRuns };
 }

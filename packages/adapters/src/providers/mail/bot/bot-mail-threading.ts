@@ -123,26 +123,14 @@ export async function resolveInboundThread(
       taggedIds.push(tagged);
       if (taggedIds.length >= 16) break;
     }
-    if (taggedIds.length > 0) {
-      const matches = await prisma.botEmailMessage.findMany({
-        where: {
-          botId: input.botId,
-          OR: [{ threadId: { in: taggedIds } }, { id: { in: taggedIds } }],
-        },
+    // Several rows can match one tag. Check in address order so a busy CC
+    // thread cannot crowd out the recipient's thread.
+    for (const tag of taggedIds) {
+      const match = await prisma.botEmailMessage.findFirst({
+        where: { botId: input.botId, OR: [{ threadId: tag }, { id: tag }] },
         select: { id: true, threadId: true },
-        take: taggedIds.length,
       });
-      if (matches.length > 0) {
-        const byTag = new Map<string, { id: string; threadId: string | null }>();
-        for (const row of matches) {
-          if (row.threadId && !byTag.has(row.threadId)) byTag.set(row.threadId, row);
-          if (!byTag.has(row.id)) byTag.set(row.id, row);
-        }
-        for (const tag of taggedIds) {
-          const hit = byTag.get(tag);
-          if (hit) return effectiveThreadId(hit);
-        }
-      }
+      if (match) return effectiveThreadId(match);
     }
   }
 

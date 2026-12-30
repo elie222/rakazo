@@ -296,6 +296,10 @@ function mappedIpv4(v6: Ipv6): Ipv4 | undefined {
 function embeddedIpv4(v6: Ipv6): Ipv4 | undefined {
   const mapped = mappedIpv4(v6);
   if (mapped !== undefined) return mapped;
+  // ::ffff:0:0:0/96 IPv4-translated (RFC 2765 SIIT).
+  if (isUnspecifiedPrefix(v6, 4) && group(v6, 4) === 0xffff && group(v6, 5) === 0) {
+    return lowIpv4(v6);
+  }
   // ::/96 IPv4-compatible (deprecated).
   if (isUnspecifiedPrefix(v6, 6)) return lowIpv4(v6);
   // 64:ff9b::/96 NAT64 well-known prefix.
@@ -361,4 +365,10 @@ export function normalizeServerUrl(input: string): string | null {
   // Rakazo serves its renderer, RPC, and auth routes from one origin. Keeping a
   // user-supplied path would make the setup probe and the loaded app disagree.
   return url.origin;
+}
+
+export function isBlockedHostname(hostname: string): boolean {
+  const host = normalizeHost(hostname);
+  if (isInternalHostname(host) || isCloudMetadataHost(host)) return true;
+  return ipVersion(host) !== 0 && isNonPublicAddress(host);
 }

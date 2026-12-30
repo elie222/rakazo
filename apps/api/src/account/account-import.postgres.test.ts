@@ -12,7 +12,7 @@ import { LocalAgentHomeStore } from "@rakazo/adapters";
 import type { AccountExportRecord, Actor } from "@rakazo/contracts";
 import { PAGE_SOURCE_MAX_BYTES } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, createDb, createOrganizationForUser } from "@rakazo/db";
+import { asSystem, botChatMutedFor, createDb, createOrganizationForUser } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { importAccount } from "./account-import.js";
 import {
@@ -71,6 +71,8 @@ function sourceRecords(): AccountExportRecord[] {
       color: "#F5A03C",
       avatarSet: "rakazo",
       notifyOnFinish: true,
+      // The exporter muted this bot, which must survive as caught-up read state.
+      muted: true,
       pinned: false,
       position: 0,
       sectionId: null,
@@ -255,6 +257,7 @@ function sourceRecords(): AccountExportRecord[] {
       timezone: "UTC",
       active: true,
       notify: true,
+      sendToMessagingApp: true,
       inChat: false,
       messageProvider: "slack",
       eventFilters: {
@@ -478,6 +481,18 @@ describePostgres("account import (PostgreSQL)", () => {
     });
     // Imported history reads as caught up: nobody has an unread mark on it.
     await expect(system.threadRead.count({ where: { threadId: thread.id } })).resolves.toBe(0);
+    // A mute the exporter chose is kept, and its read row starts caught up rather than before
+    // the first message.
+    const parentThread = parent.thread!;
+    await expect(
+      system.threadRead.findFirstOrThrow({
+        where: { threadId: parentThread.id, userId },
+      }),
+    ).resolves.toMatchObject({
+      muted: true,
+      unread: false,
+      lastReadSeq: parentThread.nextMessageSeq - 1,
+    });
     const messages = await system.message.findMany({
       where: { threadId: thread.id },
       orderBy: { seq: "asc" },
@@ -575,8 +590,8 @@ describePostgres("account import (PostgreSQL)", () => {
           nextRunAt: true,
           threadId: true,
           botId: true,
-          messageProvider: true,
-          eventFilters: true,
+          subscriptions: true,
+          watch: true,
         },
       }),
     ).toEqual({
@@ -586,24 +601,14 @@ describePostgres("account import (PostgreSQL)", () => {
       botId: child.id,
       // The chat trigger and the watch come over with their conditions; the webhook it had stays
       // behind with its own.
-      messageProvider: "slack",
-      eventFilters: { chat: { contains: ["invoice"] }, watch: { where: { status: ["urgent"] } } },
+      subscriptions: [{ kind: "chat", provider: "slack", contains: ["invoice"] }],
+      watch: expect.objectContaining({ filter: { where: { status: ["urgent"] } } }),
     });
     expect(await system.agentSkill.findFirstOrThrow({ where: { spaceId } })).toMatchObject({
       name: "triage",
       source: "user",
       allSpaces: false,
     });
-    const board = await system.board.findUniqueOrThrow({
-      where: { spaceId },
-      include: { tickets: { include: { comments: true } } },
-    });
-    expect(board.nextNumber).toBe(4);
-    expect(board.tickets[0]).toMatchObject({
-      assigneeBotId: child.id,
-      createdByUserId: userId,
-    });
-    expect(board.tickets[0]!.comments[0]).toMatchObject({ authorUserId: userId, body: "On it" });
   });
 
   it("keeps a private bot private, an archived one too, and an older archive's bot shared", async () => {
@@ -622,6 +627,9 @@ describePostgres("account import (PostgreSQL)", () => {
     };
     expect(mode("Scout")).toEqual(["private", false]);
     expect(mode("Chief")).toEqual(["private", true]);
+    // The exporter's mute of a private bot lands on their own chat, which a private bot reads.
+    const chief = bots.find((row) => row.name === "Chief")!;
+    await expect(botChatMutedFor(system, { botId: chief.id, userId }, chief)).resolves.toBe(true);
 
     // The fixture's records carry no mode, as an archive from before private chats.
     const older = await runImport(archive());
@@ -706,7 +714,7 @@ describePostgres("account import (PostgreSQL)", () => {
         botId: "src-bot-child",
         groupId: null,
         title: "Plan",
-        pinnedAt: null,
+        pinnedAt: at,
         currentVersion: 1,
         createdAt: at,
         updatedAt: at,
@@ -729,6 +737,9 @@ describePostgres("account import (PostgreSQL)", () => {
       where: { page: { spaceId: result.spaces[0]!.id } },
       select: { source: true, code: true },
     });
+    expect(
+      await system.sidebarPin.findFirstOrThrow({ where: { spaceId: result.spaces[0]!.id } }),
+    ).toMatchObject({ createdAt: new Date(at) });
     expect(saved.source).toBe(atLimit);
     expect(saved.code).not.toBe("");
 

@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { CloudAccountConnectSchema, CloudAccountSchema } from "./cloud-accounts.js";
 import {
   DeploymentSettingsSchema,
   ServerUpdateApplyResultSchema,
@@ -19,6 +20,14 @@ export const serverRpc = {
         }),
       )
       .output(DeploymentSettingsSchema),
+  },
+  /** Server admins: one cloud token for computers, the default model and app integrations. */
+  cloudAccounts: {
+    list: oc.output(z.array(CloudAccountSchema)),
+    connect: oc.input(CloudAccountConnectSchema).output(z.array(CloudAccountSchema)),
+    disconnect: oc
+      .input(z.object({ provider: z.string().trim().min(1).max(64) }))
+      .output(z.array(CloudAccountSchema)),
   },
   /**
    * Server-admin product updates. When the Compose updater sidecar is configured and reachable,

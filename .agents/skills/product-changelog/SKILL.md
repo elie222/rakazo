@@ -1,16 +1,11 @@
 ---
 name: product-changelog
-description: Add a curated feature highlight to the in-product What's New card shown on web, desktop, and mobile. Use when asked to add an in-product changelog entry, or when considering whether a major new user-facing feature should be announced inside the app.
+description: Add a curated feature highlight to the in-product What's New card on web, desktop, and mobile only when the maintainer explicitly requests an entry.
 ---
 
 # In-product changelog
 
 Entries live in `packages/core/src/changelog/product-changelog.ts`.
-
-## When to add
-
-- **Never add an entry unasked.** Only add one when the maintainer asks.
-- If you just built a big user-facing feature, ask once: _"This is a big feature — should we add it to the in-product changelog?"_
 
 ## Entry format
 

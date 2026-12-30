@@ -7,6 +7,7 @@ import { bestEffort } from "@rakazo/logging";
 import * as z from "zod";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import { isSealedSecret } from "../secrets/secrets.js";
+import { ListedModelDetailsSchema } from "./endpoints/listed-model-details.js";
 import { compatibleEndpointPreset } from "./endpoints/openai-compatible-url.js";
 import { readModelCredential } from "./model-credential-read.js";
 import type { StoredModelSecret } from "./model-secret.js";
@@ -41,7 +42,7 @@ const displaySchema = z.discriminatedUnion("kind", [
       visionModelIds: true,
       maxImagesPerPrompt: true,
     }).shape,
-    listedModels: z.record(z.string(), ModelSettingsSchema).optional(),
+    listedModels: z.record(z.string(), ListedModelDetailsSchema).optional(),
   }),
 ]);
 

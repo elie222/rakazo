@@ -57,9 +57,12 @@ export function validateComposerMentionBindings(
     if (validBinding(text, binding)) bindings.push(binding);
   }
   bindings.sort((a, b) => a.start - b.start);
-  return bindings.filter(
-    (binding, index) => index === 0 || binding.start >= bindings[index - 1]!.end,
-  );
+  let lastEnd = 0;
+  return bindings.filter((binding) => {
+    if (binding.start < lastEnd) return false;
+    lastEnd = binding.end;
+    return true;
+  });
 }
 
 function editBetween(previous: string, next: string, hints: ComposerMentionEditHints) {
@@ -198,7 +201,8 @@ export function composerMentionsForPrompt(
   const prefix = skills.reduce((length, skill) => length + skill.name.length + 2, 0);
   const offset = prefix - (draft.length - draft.trimStart().length);
   return composerSelectedMentions(bindings).map((mention) => {
-    if (mention.kind === "bot" || mention.kind === "everyone") return mention;
+    if (mention.kind === "bot" || mention.kind === "person" || mention.kind === "everyone")
+      return mention;
     return {
       ...mention,
       ranges: bindings

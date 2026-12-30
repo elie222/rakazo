@@ -64,6 +64,7 @@ export function isBackgroundInputBlock(block: unknown): boolean {
       block.kind === "computer" ||
       block.kind === "mcp_approval" ||
       block.kind === "app_connect" ||
+      block.kind === "trial_upgrade" ||
       block.kind === "tool_question")
   );
 }
@@ -244,5 +245,20 @@ export function canPinMessage(
         block.kind === "image" ||
         block.kind === "file",
     )
+  );
+}
+
+/** A reply snapshot contains only what can be read without the original chat. */
+export function replyPageBlocks(message: { id: string; role: string; blocks: MessageBlock[] }) {
+  if (
+    message.role !== "bot" ||
+    !canReactToThreadMessage(message) ||
+    isDeliveryMessage(message.blocks) ||
+    isPeerReceiptBlocks(message.blocks)
+  )
+    return [];
+  return message.blocks.filter(
+    (block): block is Extract<MessageBlock, { kind: "text" | "chart" }> =>
+      block.kind === "chart" || (block.kind === "text" && Boolean(block.text.trim())),
   );
 }

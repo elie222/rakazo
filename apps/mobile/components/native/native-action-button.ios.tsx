@@ -8,6 +8,7 @@ import {
   contentShape,
   controlSize,
   disabled as disable,
+  dynamicTypeSize,
   font,
   foregroundStyle,
   frame,
@@ -94,7 +95,7 @@ export function NativeActionButton({
       ? variant
         ? tokens.destructive
         : tokens.destructiveFill
-      : effectiveProminence === "primary"
+      : effectiveProminence === "primary" && !inactive
         ? tokens.primary
         : undefined;
   const button = (
@@ -118,7 +119,15 @@ export function NativeActionButton({
         role={role}
         modifiers={[
           ...(accessibilityActions?.length ? [accessibilityHidden(true)] : []),
-          buttonStyle(variant ? "plain" : swiftStyle(effectiveProminence)),
+          // Match capTextScaling()'s xxxLarge ceiling so SwiftUI buttons stay proportional to RN text at AX sizes.
+          dynamicTypeSize({ max: "xxxLarge" }),
+          buttonStyle(
+            variant
+              ? "plain"
+              : inactive && effectiveProminence === "primary"
+                ? swiftStyle("secondary")
+                : swiftStyle(effectiveProminence),
+          ),
           controlSize(
             small ? "small" : stretches ? "large" : prominence === "quiet" ? "small" : "regular",
           ),

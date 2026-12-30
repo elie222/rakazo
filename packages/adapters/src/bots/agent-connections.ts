@@ -421,24 +421,15 @@ async function deliverToConnectedAgent(
         blocks: [outboundBlock],
         botId: run.botId,
         runId: run.id,
+        markUnread: false,
         lease: runLeaseFor(deps, run.id),
-      });
-      const task = await tx.task.create({
-        data: {
-          spaceId: targetIdentity.spaceId,
-          botId: target.id,
-          threadId: targetThreadId,
-          userId: targetIdentity.userId,
-          prompt: wakePrompt,
-          status: "queued",
-        },
       });
       const nextRun = await tx.run.create({
         data: {
           spaceId: targetIdentity.spaceId,
           botId: target.id,
           threadId: targetThreadId,
-          taskId: task.id,
+          prompt: wakePrompt,
           userId: targetIdentity.userId,
           status: "queued",
           trigger: "bot_message",

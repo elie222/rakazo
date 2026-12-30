@@ -1,7 +1,8 @@
+import { ph } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { MAX_MODEL_CONNECTION_LABEL } from "@rakazo/contracts";
-import { modelMark } from "@rakazo/core";
+import { daysUntilSignInExpiry, modelMark } from "@rakazo/core";
 import {
   Button,
   Command,
@@ -46,6 +47,13 @@ export function ProvidersSection({
   /** The form for a new connection, shown after the list. */
   panel?: ReactNode;
 }) {
+  const { t } = useLingui();
+  const expiryStatus = (expiresAt: string) => {
+    const days = daysUntilSignInExpiry(expiresAt);
+    if (days <= 0) return t`Ends today`;
+    if (days === 1) return t`Ends tomorrow`;
+    return t`Ends in ${ph({ days })} days`;
+  };
   return (
     <div className="mb-8" data-testid="model-providers">
       <SettingsGroup as="ul" title={<Trans>Providers</Trans>}>
@@ -69,6 +77,10 @@ export function ProvidersSection({
                 {credential.reconnectRequired ? (
                   <span className="shrink-0 text-body-sm text-warning">
                     <Trans>Sign in again</Trans>
+                  </span>
+                ) : credential.signInExpiresAt ? (
+                  <span className="shrink-0 text-body-sm text-warning">
+                    {expiryStatus(credential.signInExpiresAt)}
                   </span>
                 ) : null}
               </SettingsListRow>

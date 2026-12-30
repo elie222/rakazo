@@ -109,7 +109,7 @@ describe("thread event reduction", () => {
             kind: "tool_question",
             question: { source: "Gateway", message: "Approve?", fields: [] },
             status: "pending",
-            expiresAt: "2026-11-18T00:04:00.000Z",
+            expiresAt: "2099-11-18T00:04:00.000Z",
             publicKey: "key",
           },
         ],
@@ -135,7 +135,7 @@ describe("thread event reduction", () => {
             kind: "tool_question",
             question: { source: "Gmail", message: "Read email?", fields: [] },
             status: "pending",
-            expiresAt: "2026-11-18T00:04:00.000Z",
+            expiresAt: "2099-11-18T00:04:00.000Z",
             publicKey: "key",
           },
         ],
@@ -183,6 +183,15 @@ describe("thread event reduction", () => {
     const started = reduceThreadSnapshot(receipt, event({ type: "run.started", runId: "new" }));
     expect(answerableAskMessageIds(started)).toEqual(new Set(["ask"]));
     expect(started?.activeRuns?.map((run) => run.id)).toEqual(["paused", "new"]);
+  });
+
+  it("keeps a late receipt from requeuing a second run already waiting for input", () => {
+    const first = { ...threadRun("first"), status: "waiting_input" as const };
+    const second = { ...threadRun("second"), status: "waiting_input" as const };
+    const shown = { ...snapshot([]), run: first, activeRuns: [first, second] };
+    const receipt = { botId: "bot-1", runId: second.id, taskId: second.taskId };
+
+    expect(applyThreadSendReceipt(shown, receipt)).toBe(shown);
   });
 
   it("does not replace authoritative active or group run state with a send receipt", () => {

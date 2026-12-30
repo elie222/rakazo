@@ -210,6 +210,11 @@ describe("completed mention occurrence bindings", () => {
     );
   });
 
+  it("checks overlaps against the last accepted mention even after rejecting a shorter one", () => {
+    const whole = { start: 0, end: 13, mention: { ...bot, name: "Bob and @Bob" } };
+    expect(validateComposerMentionBindings(text, [whole, ...bindings])).toEqual([whole]);
+  });
+
   it("validates persisted metadata without inferring ambiguous identities", () => {
     expect(validateComposerMentionBindings(text, bindings)).toEqual(bindings);
     expect(
@@ -369,4 +374,16 @@ describe("two-step mention delete", () => {
       resolveComposerMentionBackspace(text, next, bindings, { before: [before] }, null),
     ).toBeNull();
   });
+});
+
+it("keeps a completed CJK name bound before adjacent prose after another edit", () => {
+  const target = { ...bot, name: "研究助手" };
+  const draft = "请@研查看";
+  const query = composerMentionQuery(draft, 3, 3, [target])!;
+  const result = bindComposerMention(draft, query, target, []);
+  expect(updateComposerMentionBindings(result.text, result.text + "！", result.bindings)).toEqual(
+    result.bindings,
+  );
+  expect(result.text).toBe("请@研究助手 查看");
+  expect(result.caret).toBe(result.text.indexOf("查看"));
 });

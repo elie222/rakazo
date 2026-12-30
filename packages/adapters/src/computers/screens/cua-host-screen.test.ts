@@ -51,6 +51,172 @@ const runningTextEdit = {
 };
 
 describe("Cua host screen", () => {
+  it("checks the granted snapshot before filling and never falls back to replacing text", async () => {
+    const { screen, calls } = driver(runningTextEdit);
+    const fill = vi.fn(async () => false);
+    const live = { ...scope, pid: 41, live: true, liveGrant: "grant", fill };
+    const { snapshot } = await screen.observe(live, textEdit.bundle_id);
+    const action = { kind: "fill" as const, label: "Supplier", value: "Birch" };
+    await screen.act({ ...live, snapshot: "stale" }, textEdit.bundle_id, [action]);
+    expect(fill).not.toHaveBeenCalled();
+    const result = await screen.act({ ...live, snapshot }, textEdit.bundle_id, [action]);
+    expect(fill).toHaveBeenCalledWith(41, 8, "Supplier", "Birch", expect.any(AbortSignal));
+    expect(result.completed).toBe(0);
+    expect(calls.some(([name]) => name === "set_value" || name === "type_text")).toBe(false);
+    await screen.close();
+  });
+
+  it("keeps Notes actions out of the Raycast launcher when the floating editor disappears", async () => {
+    const app = "com.raycast.macos";
+    const live = {
+      ...scope,
+      live: true,
+      pid: 41,
+      application: async () => ({ appId: app, name: "Raycast" }),
+    };
+    const notes = { window_id: 9, pid: 41, layer: 8, is_on_screen: true, title: "Notes" };
+    const { screen, calls } = driver({
+      ...runningTextEdit,
+      list_windows: () => ({
+        structuredContent: { windows: [{ ...notes, window_id: 8, title: "Main Window" }, notes] },
+      }),
+    });
+    const { snapshot } = await screen.observe(live, app);
+    expect(calls.at(-1)?.[1].window_id).toBe(9);
+    notes.is_on_screen = false;
+    const result = await screen.act({ ...live, snapshot }, app, [{ kind: "click", element: 1 }]);
+    expect(result.completed).toBe(0);
+    expect(calls.some(([name]) => name === "click")).toBe(false);
+    await screen.close();
+  });
+  describe("picking a browser's main window", () => {
+    const main = {
+      window_id: 8,
+      pid: 41,
+      layer: 0,
+      is_on_screen: true,
+      z_index: 10,
+      title: "Start Page",
+      bounds: { x: 0, y: 38, width: 1556, height: 900 },
+    };
+    async function observedWindow(windows: Array<Record<string, unknown>>) {
+      const { screen, calls } = driver({
+        ...runningTextEdit,
+        list_windows: () => ({ structuredContent: { windows } }),
+      });
+      await screen.observe({ ...scope, live: true, pid: 41 }, textEdit.bundle_id);
+      await screen.close();
+      return calls.find(([name]) => name === "get_window_state")?.[1].window_id;
+    }
+
+    it("skips a toolbar strip above the main window", async () => {
+      const strip = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "",
+        bounds: { x: 0, y: 38, width: 1556, height: 63 },
+      };
+      expect(await observedWindow([strip, main])).toBe(8);
+    });
+
+    it("skips an address-bar suggestion popup above the main window", async () => {
+      const popup = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "",
+        bounds: { x: 120, y: 90, width: 620, height: 240 },
+      };
+      expect(await observedWindow([main, popup])).toBe(8);
+    });
+
+    it("keeps a reasonably sized dialog on top of the main window", async () => {
+      const dialog = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "Open",
+        bounds: { x: 300, y: 200, width: 900, height: 560 },
+      };
+      expect(await observedWindow([main, dialog])).toBe(9);
+    });
+
+    it("keeps a smaller titled document in front of a larger one", async () => {
+      const document = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "Notes.txt",
+        bounds: { x: 200, y: 150, width: 600, height: 400 },
+      };
+      expect(await observedWindow([main, document])).toBe(9);
+    });
+
+    it("skips a titled toolbar strip above the main window", async () => {
+      const strip = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "Start Page",
+        bounds: { x: 0, y: 38, width: 1556, height: 63 },
+      };
+      expect(await observedWindow([strip, main])).toBe(8);
+    });
+
+    it("still picks a small window when it is the only one", async () => {
+      const small = { ...main, title: "", bounds: { x: 0, y: 38, width: 1556, height: 63 } };
+      expect(await observedWindow([small])).toBe(8);
+    });
+
+    it("does not let non-finite bounds disable popup filtering", async () => {
+      const malformed = {
+        ...main,
+        window_id: 7,
+        z_index: 5,
+        title: "",
+        bounds: { x: 0, y: 0, width: Number.NaN, height: 100 },
+      };
+      const popup = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "",
+        bounds: { x: 120, y: 90, width: 620, height: 240 },
+      };
+      expect(await observedWindow([malformed, main, popup])).toBe(8);
+    });
+
+    it("does not treat a window with incomplete bounds as a strip", async () => {
+      const incomplete = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "Start Page",
+        bounds: { x: 0, y: 38, width: 1556 },
+      };
+      expect(await observedWindow([main, incomplete])).toBe(9);
+    });
+
+    it("does not skip a small private window in front of the main window", async () => {
+      const privateWindow = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "Incognito",
+        bounds: { x: 400, y: 240, width: 420, height: 280 },
+      };
+      const { screen } = driver({
+        ...runningTextEdit,
+        list_windows: () => ({ structuredContent: { windows: [main, privateWindow] } }),
+      });
+      await expect(
+        screen.observe({ ...scope, live: true, pid: 41 }, textEdit.bundle_id),
+      ).rejects.toThrow("Private window.");
+      await screen.close();
+    });
+  });
+
   it("only reads the selected process when app names collide and never relaunches it", async () => {
     const other = { ...textEdit, pid: 52, bundle_id: "other.TextEdit" };
     const { screen, calls } = driver({

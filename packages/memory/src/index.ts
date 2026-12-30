@@ -32,6 +32,17 @@ export class MarkdownMemoryStore implements MemoryStore {
     };
   }
 
+  async readSharedContext(botId: string, context: AdapterContext) {
+    const rows = await this.prisma.memoryDocument.findMany({
+      where: { spaceId: context.spaceId, OR: [{ scope: "bot", botId }, { scope: "user" }] },
+      orderBy: [{ updatedAt: "desc" }, { path: "asc" }],
+    });
+    return {
+      bot: { documents: rows.filter((row) => row.scope === "bot").map(snapshotDocument) },
+      user: { documents: rows.filter((row) => row.scope === "user").map(snapshotDocument) },
+    };
+  }
+
   async read(request: MemoryReadRequest, context: AdapterContext): Promise<MemorySnapshot> {
     if (request.scope === "member") {
       const documents = await this.prisma.memberMemoryDocument.findMany({

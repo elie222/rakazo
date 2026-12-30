@@ -11,10 +11,13 @@ import {
   PAGE_KIT_MODULE,
 } from "./components.js";
 import { ErrorBoundary, ErrorPanel, ErrorTitle } from "./kit/boundary.js";
+import { linkUrl } from "./kit/controls.js";
 import { helpers, kit } from "./kit/index.js";
+import { openLinkViaHost } from "./kit/inline.js";
 import { PageLanguage } from "./kit/labels.js";
 import { setPageImages } from "./kit/media.js";
 import { startPageState } from "./kit/page-state.js";
+import { installSelectionComment } from "./kit/selection-comment.js";
 import { PAGE_STYLES } from "./kit/styles.js";
 
 /** What the host's boot script passes to `RakazoPage.mount`; `code` comes from `pageViewerCode`. */
@@ -25,6 +28,7 @@ type PageBoot = {
   lang?: string;
   images?: Record<string, string>;
   review?: boolean;
+  commentLabel?: string;
   reviewAnchor?: string;
   reviewAnchorOccurrence?: number;
   state?: unknown;
@@ -135,11 +139,22 @@ function reportHeight(host: HTMLElement) {
 }
 
 /** Count same-name headings before filtering visibility so a reveal keeps their anchors stable. */
-function reportSections(host: HTMLElement, anchor?: string, anchorOccurrence?: number) {
+function reportSections(
+  host: HTMLElement,
+  {
+    review,
+    reviewAnchor: anchor,
+    reviewAnchorOccurrence: anchorOccurrence,
+    commentLabel,
+  }: PageBoot,
+) {
+  const targets = new Map<Element, PageSectionAnchor>();
+  if (commentLabel) installSelectionComment(host, commentLabel, targets);
   let previous = "";
   let destination = anchor;
   let scheduled = false;
   const report = () => {
+    targets.clear();
     const headings = [...host.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")].slice(0, 80);
     const occurrences = new Map<string, number>();
     const anchors: PageSectionAnchor[] = [];
@@ -151,7 +166,9 @@ function reportSections(host: HTMLElement, anchor?: string, anchorOccurrence?: n
       if (!heading.getClientRects().length) continue;
       const { visibility } = getComputedStyle(heading);
       if (visibility === "hidden" || visibility === "collapse") continue;
-      anchors.push({ section, sectionOccurrence });
+      const target = { section, sectionOccurrence };
+      targets.set(heading, target);
+      anchors.push(target);
       if (
         section === destination &&
         (anchorOccurrence === undefined || anchorOccurrence === sectionOccurrence)
@@ -163,6 +180,7 @@ function reportSections(host: HTMLElement, anchor?: string, anchorOccurrence?: n
     const next = JSON.stringify(anchors);
     if (next === previous) return;
     previous = next;
+    if (!review) return;
     // Older clients read the label list; newer clients use the paired anchors.
     window.parent?.postMessage(
       { type: "rakazo-page:sections", sections: anchors.map(({ section }) => section), anchors },
@@ -184,15 +202,42 @@ function reportSections(host: HTMLElement, anchor?: string, anchorOccurrence?: n
   }).observe(host, { childList: true, characterData: true, subtree: true, attributes: true });
 }
 
+/**
+ * Hands a page's own `<a>` to the host, as the kit's links do: no host lets the frame navigate.
+ * Call it after `createRoot`, so it runs after React's listeners on the same element, which a
+ * page's `stopPropagation` cannot prevent. The web viewer cancels every link click up front, so
+ * `defaultPrevented` cannot tell whether the page or the kit handled one; a later cancel can.
+ */
+function openPlainLinks(host: HTMLElement) {
+  const handled = new WeakSet<Event>();
+  host.addEventListener(
+    "click",
+    (event) => {
+      event.preventDefault = () => {
+        handled.add(event);
+        Event.prototype.preventDefault.call(event);
+      };
+    },
+    true,
+  );
+  host.addEventListener("click", (event) => {
+    if (handled.has(event)) return;
+    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    const url = linkUrl(link?.getAttribute("href"));
+    if (link && url) openLinkViaHost(event, link, url);
+  });
+}
+
 function mount(boot: PageBoot) {
   document.documentElement.dataset.theme = boot.theme === "light" ? "light" : "dark";
   setPageImages(boot.images);
   const host =
     document.getElementById("root") ?? document.body.appendChild(document.createElement("div"));
   reportHeight(host);
-  if (boot.review) reportSections(host, boot.reviewAnchor, boot.reviewAnchorOccurrence);
+  if (boot.review || boot.commentLabel) reportSections(host, boot);
   startPageState(boot.state);
   const root = createRoot(host);
+  openPlainLinks(host);
   let Page: ComponentType;
   try {
     Page = loadPage(boot.code);

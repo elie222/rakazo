@@ -170,3 +170,49 @@ it("retries a paused read when resume raced the response and stops waiting on ab
   signalSpaceAvailabilityChange();
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+it.each(["opening", "frame"] as const)(
+  "does not pull another frame after stopping during %s",
+  async (when) => {
+    vi.useFakeTimers();
+    const pulled = vi.fn();
+    async function* stream() {
+      pulled();
+      yield 1;
+      pulled();
+      yield 2;
+    }
+    const stop = followStream(
+      async () => stream(),
+      () => stop(),
+    );
+    if (when === "opening") stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pulled).toHaveBeenCalledTimes(when === "opening" ? 0 : 1);
+  },
+);
+
+it("resets failed opens when a live stream pauses before the next attempt", async () => {
+  vi.useFakeTimers();
+  async function* paused() {
+    yield 1;
+    throw { code: "SPACE_PAUSED", status: 403 };
+  }
+  const open = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Down"))
+    .mockResolvedValueOnce(paused())
+    .mockRejectedValue(new Error("Down"));
+  const stop = followStream(open, () => {});
+  try {
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(open).toHaveBeenCalledTimes(2);
+    signalSpaceAvailabilityChange();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(open).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(open).toHaveBeenCalledTimes(4);
+  } finally {
+    stop();
+  }
+});

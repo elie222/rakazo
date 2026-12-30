@@ -59,7 +59,7 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
   const save = useSave({
     save: (next: Draft, client) => settingsApi(client, scope).update(next),
     // The deployment's provider is part of the account read.
-    stale: scope === "deployment" ? [queries.me.key()] : [],
+    stale: scope === "deployment" ? [queries.me.key(), queries.cloudAccounts.key()] : [],
     onSaved: (next) => {
       setSettings(next);
       setDraft(draftFrom(next));

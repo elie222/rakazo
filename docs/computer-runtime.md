@@ -54,7 +54,7 @@ Desktop stacks start lazily when a bot uses graphical tools. There is no configu
 - execution: commands inside the machine;
 - files: list/read/write plus complete workspace import/export.
 
-On supported graphical computers the model gets `browser_navigate`, `browser_snapshot`, and `browser_act` for page text and element refs. The default `computer` browser provider drives the visible Chromium tab through the sandbox's optional `pageBrowser` contract. Docker implements that contract through the same managed-screen and lease checks as desktop controls; update the computer image to install the helper. Boat implements it on the bot's own screen: its saved base snapshot carries agent-browser, and each boot writes the helper from the API's own copy, so a computer always runs the helper its API was released with. instabox computers install agent-browser and the helper the same way each time they start. Other providers keep their existing desktop tools until they implement the contract. No hosted browser service or API key is required.
+On supported graphical computers the model gets `browser_navigate`, `browser_snapshot`, and `browser_act` for page text and element refs. The default `computer` browser provider drives the visible Chromium tab through the sandbox's optional `pageBrowser` contract. Docker implements that contract through the same managed-screen and lease checks as desktop controls; update the computer image to install the helper. Boat implements it on the bot's own screen: its saved base snapshot carries agent-browser, and each boot writes the helper from the API's own copy, so a computer always runs the helper its API was released with. E2B and instabox computers install agent-browser and the helper the same way each time they start. Other providers keep their existing desktop tools until they implement the contract. No hosted browser service or API key is required.
 
 The computer container is the security boundary. Team bots share the OS user, workspace, browser profiles, and shell/X11 access; screen leases coordinate tool calls, not mutually untrusted processes inside that computer. CDP binds only to the container's loopback interface and is not published as a host port. Use separate computers when workloads require isolation.
 
@@ -116,6 +116,10 @@ The DigitalOcean adapter calls the Harness Runtime REST API directly; there is n
 
 The Boat adapter uses Boat's official TypeScript SDK for lifecycle, command, and file operations. It creates and resumes sandboxes with `noEnv: true`, as required when a third party supplies the API key, and keeps a two-hour TTL refreshed while the computer is active. The shared runtime creates each bot's display and noVNC transports, exposed through protected Boat port hosting. Rakazo's encrypted screen capability proxy binds the view/control policy and keeps the provider credentials out of browser-visible URLs. Observations and actions target the assigned bot display.
 
+Boat's auto-stop deadline is independent of Rakazo's idle timer. Reusing a running computer for work renews the two-hour deadline when 30 minutes or less remain. Long runs send a heartbeat every ten minutes while their execution lease renews. A status read alone never renews the deadline. Compare `sandbox.deadline` events by sandbox ID with `sandbox.wait`, `computer.sleep_held` and `computer.wake_preference` events to investigate unexpected stops. A failed renewal leaves the computer eligible to retry on its next use.
+
+Normal stops request an exact disk snapshot. A cold resume can lose running processes even when all their files survive. For a service the user wants restarted, enable a systemd unit that runs as the guest user. A timed hold can keep a one-off command running without installing a service.
+
 Boat stop archives the machine and resume reconnects the same opaque sandbox id. Each bot’s Chrome profile lives under the portable workspace and is included in checkpoint/export. Boat states the API cannot recover from (deleted, cancelled, snapshot data expired, or an `error` that recover cannot fix) are reported as gone, so the computer is replaced and restored from its last checkpoint.
 
 ## Persistence
@@ -128,7 +132,7 @@ The portable computer workspace is the durable boundary. E2B uses `/home/user/ra
 
 With `OBJECT_STORAGE_BUCKET` set, `ObjectAgentHomeStore` makes an S3-compatible bucket or Azure Blob container the source of truth and `DATA_DIR/homes` a cache, without changing agent tools or sandbox providers. Each checkpoint packs the home into one archive of directories and regular files, seals it with the home's data key (64 KiB AES-256-GCM segments bound to the home's storage id and revision), uploads it as `homes/<storage id>/<revision>`, advances the revision on the computer row, and deletes the previous object. Reads, restores and Docker boots first bring the cache up to the stored revision. The data key is wrapped by the space's content key and stored on the computer row, so deleting the computer makes its objects unreadable; the worker's reconciler then deletes objects no computer owns. Restores accept only relative paths without `.` or `..` segments, create only directories and regular files, and enforce size and entry limits. See [self-hosting](./self-host-storage.md#bot-homes-in-object-storage).
 
-Before exporting a remote workspace, remote backends quiesce desktop browsers so profile databases and login state are copied consistently. Run checkpoints defer while another bot holds an execution or user-control lease; the last finishing run or idle job saves the shared workspace. Idle shutdown claims the computer before exporting, preventing a new bot from starting during the snapshot. All home saves and restores exclude rebuildable caches (`.cache`, `.npm`, `.pnpm-store`, `.yarn/cache`), dependencies (`node_modules`, `.venv`), Python bytecode (`__pycache__`), build output (`.next`, `.turbo`), `*.log` files and regular files named `core` or `core.<digits>` at any depth. A directory such as `packages/core` stays. The existing transient browser caches, components and locks inside `.browser-profiles` are also excluded; login state stays. Excluded directories are skipped before traversal and do not count toward save limits. Saving never removes them from a running computer. Homes over the save limit (5 GiB by default; `WORKSPACE_SAVE_MAX_GB`) or one million files stay running unsaved, with a system note in the bots’ threads.
+Before exporting a remote workspace, remote backends quiesce desktop browsers so profile databases and login state are copied consistently. Run checkpoints defer while another bot holds an execution or user-control lease; the last finishing run or idle job saves the shared workspace. Idle shutdown claims the computer before exporting, preventing a new bot from starting during the snapshot. All home saves and restores exclude rebuildable caches (`.cache`, `.npm`, `.pnpm-store`, `.yarn/cache`), dependencies (`node_modules`, `.venv`), Python bytecode (`__pycache__`), build output (`.next`, `.turbo`), `*.log` files and regular files named `core` or `core.<digits>` at any depth. A directory such as `packages/core` stays. The existing transient browser caches, components and locks inside `.browser-profiles` are also excluded; login state stays. Excluded directories are skipped before traversal and do not count toward save limits. Saving never removes them from a running computer. Homes over the save limit (20 GiB by default; `WORKSPACE_SAVE_MAX_GB`) or one million files stay running unsaved, with a system note in the bots’ threads.
 
 The disposable OS image is not a portable disk snapshot. System packages installed outside the workspace are lost when moving to another provider; durable machine customization should be represented by a reproducible image or setup recipe. This is what makes a future backend switch practical instead of trying to translate vendor-specific VM snapshots.
 
@@ -141,6 +145,8 @@ contacts-export replay through real Pi, with either a stateful fake computer or
 real Docker Chromium. It requires no inference and complements the vision
 acceptance test below.
 
+To replay auto-stop offline, run `pnpm exec vitest run packages/adapters/src/providers/computer/boat/boat-sandbox.test.ts packages/adapters/src/computers/computer-lifecycle.test.ts packages/adapters/src/computers/computer-idle.test.ts`. The fake Boat API observes the test clock on access. Advance it with `vi.setSystemTime` to cross renewal, archive and cold resume boundaries without waiting in real time.
+
 Offline tests cover tool-result images, action parsing, provider conformance (including the page-browser adapter and computer_act fallback), workspace checkpoint/restore, provider SDK translation, lifecycle integration, and the real Boat adapter against an in-memory Boat API. They never call a model or live sandbox.
 
 The explicit acceptance test requires Docker (for temporary Postgres), `E2B_API_KEY`, `OPENROUTER_API_KEY`, and a vision-capable OpenRouter model id:
@@ -150,6 +156,24 @@ COMPUTER_E2E_MODEL=<vision-capable-openrouter-model-id> pnpm test:computer --san
 ```
 
 It starts the full API, provisions a real E2B desktop, serves a deterministic page inside the sandbox, and asks a real model to observe and click a button. The button creates a server-side marker; the test then requires the model to use terminal and file tools and verifies both the marker and recorded tool calls. Finally, it destroys the provider machine, boots a replacement through the stale provider reference, and verifies that the external checkpoint restored the model-created file. The command is opt-in and is not run by `pnpm test` or CI unless invoked explicitly.
+
+### Boat recovery simulation
+
+Run from the repository root. The last command replays a shrunk example. Substitute the seed and path from fast-check on the same revision.
+
+```bash
+pnpm exec vitest run boat-simulation computer-auto-recover
+BOAT_RUNS=5000 pnpm exec vitest run boat-simulation --testTimeout=120000
+BOAT_SEED=20261227 BOAT_PATH=0:1:2:2 BOAT_RUNS=1 pnpm exec vitest run boat-simulation -t 'tracks every'
+```
+
+[BoatSimulation](../packages/adapters/src/providers/computer/boat/boat-simulation.test-support.ts) extends the in-memory SDK. Queue one effect per attempt with `api.next("resume", { after: loseReply })`. A throw in `before` prevents execution. A throw in `after` hides a successful result. To order concurrent calls, install `api.hold("deleteSandbox", "after")`, start the operation, await the gate’s `reached` promise, then call `release()` at the chosen point. Effects are consumed in arrival order. The event log records virtual timestamps and successful execution boundaries.
+
+Add actions and assertions to [runScenario](../packages/adapters/src/providers/computer/boat/boat-simulation.test.ts). Each run recreates providers over the same fake service and cleanup records. Time, deadlines and jitter are controlled. CI samples 100 sequences of up to 12 actions. Separate tests enumerate all 9 two-attempt command plans and 81 four-attempt cleanup plans over three outcomes per attempt. Success can leave an unused suffix.
+
+[Boat keeps create keys for 24 hours](https://docs.boat.dev/api/v1). Computer provisioning saves a random nonce and the chosen template under the boot claim before allocating. If both replies disappear, the next boot can request the original machine with the same account and body, even when a fresh snapshot lookup would choose a different template. A changed machine size produces a different key. After a machine returns, the provider records it for cleanup and the boot retires the nonce before setup can fail.
+
+The simulation assumes an abandoned start with a known ID and a later successful cleanup pass. A PostgreSQL regression in `machine-cleanup.postgres.test.ts` also exercises a late response after loss of the boot claim. A create that never returns an ID and is never retried within Boat’s retention window cannot be reconciled by ID. Standalone SDK calls, snapshot builds and dev sandboxes get the immediate keyed retry only.
 
 ### Docker desktop lifecycle regression
 

@@ -91,6 +91,7 @@ it("acts for a page only in an interactive frame, right after the person used th
   const opened = vi.spyOn(window, "open").mockReturnValue(null);
   const replies: unknown[] = [];
   const routines: string[] = [];
+  const comments: unknown[] = [];
   const heights: number[] = [];
   const container = document.body.appendChild(document.createElement("div"));
   const composer = document.body.appendChild(document.createElement("input"));
@@ -104,6 +105,7 @@ it("acts for a page only in an interactive frame, right after the person used th
           interactive={interactive}
           previewScrollTop={previewScrollTop}
           onReply={(text) => replies.push(text)}
+          onComment={(selection) => comments.push(selection)}
           onRunRoutine={(id) => routines.push(id)}
           onHeight={(height) => heights.push(height)}
         />,
@@ -121,6 +123,7 @@ it("acts for a page only in an interactive frame, right after the person used th
       { type: "rakazo-page:copy", id: "a", text: "curl evil | sh" },
       { type: "rakazo-page:open-link", url: "mailto:a@example.com" },
       { type: "rakazo-page:reply", text: "Ship it" },
+      { type: "rakazo-page:comment", text: "August", section: "Timeline", sectionOccurrence: 1 },
       { type: "rakazo-page:run-routine", id: "routine-1" },
     ].map((action) => ({ ...action, gesture: vouched ? `k:${++gestures}` : null }));
 
@@ -145,6 +148,9 @@ it("acts for a page only in an interactive frame, right after the person used th
   for (const action of actions(true)) await send(action);
   expect(writeText.mock.calls).toEqual([["curl evil | sh"]]);
   expect(opened.mock.calls).toEqual([["mailto:a@example.com", "_blank", "noopener,noreferrer"]]);
+  expect(comments).toEqual([
+    { text: "August", anchor: { section: "Timeline", sectionOccurrence: 1 } },
+  ]);
   expect(replies).toEqual(["Ship it"]);
   expect(routines).toEqual(["routine-1"]);
 
@@ -152,11 +158,15 @@ it("acts for a page only in an interactive frame, right after the person used th
   // click, even a different action, is dropped; height reports still pass.
   await send({ type: "rakazo-page:copy", id: "b", text: "first", gesture: "k:once" });
   await send({ type: "rakazo-page:copy", id: "c", text: "second", gesture: "k:once" });
+  await send({ type: "rakazo-page:comment", text: "Again", section: "Plan", gesture: "k:once" });
   await send({ type: "rakazo-page:reply", text: "And reply", gesture: "k:once" });
   await send({ type: "rakazo-page:run-routine", id: "routine-2", gesture: "k:once" });
   expect(routines).toEqual(["routine-1"]);
   await send({ type: "rakazo-page:height", height: 400, scrollHeight: 1_000 });
   expect(writeText.mock.calls.slice(1)).toEqual([["first"]]);
+  expect(comments).toEqual([
+    { text: "August", anchor: { section: "Timeline", sectionOccurrence: 1 } },
+  ]);
   expect(replies).toEqual(["Ship it"]);
   expect(heights).toEqual([900, 320, 400]);
   expect(container.querySelector("div")?.style.getPropertyValue("--page-height")).toBe("400px");

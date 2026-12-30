@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { messageTextFits, threadSendInput } from "@rakazo/contracts";
 import type { Recording, RecordingStore } from "@rakazo/core";
 import {
@@ -118,6 +118,29 @@ afterEach(() => {
   act(() => root.unmount());
   vi.unstubAllGlobals();
 });
+
+it.each(["caption", "audio"])(
+  "stops preparing transcription if the recording closes during a %s read",
+  async (pending) => {
+    const f = fixture();
+    const release = deferred();
+    const read = vi.spyOn(f.storage, "read");
+    if (pending === "caption") {
+      vi.spyOn(f.storage, "text").mockReturnValueOnce(release.promise.then(() => undefined));
+    } else {
+      read.mockReturnValueOnce(release.promise.then(() => f.blocks[0]!));
+    }
+    await f.mount();
+    await act(() => f.meeting.open());
+    await f.speak(5 * second);
+    expect(f.meeting.transcribing).toBe(true);
+    await act(async () => root.render(null));
+    release.resolve();
+    await flush();
+    expect(f.transcribe).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(pending === "caption" ? 0 : 1);
+  },
+);
 
 it("saves through a stalled request, reopens offline and retries only missing speech", async () => {
   const f = fixture();

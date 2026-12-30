@@ -1,8 +1,10 @@
 import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
 import {
+  legacyRoutineFromSubscriptions,
   PageIconColorSchema,
   ReplyQuotesSchema,
-  RoutineEventFiltersSchema,
+  RoutineEventFilterSchema,
+  RoutineSubscriptionsSchema,
 } from "@rakazo/contracts";
 import { conversationModeOf } from "../bots/member-threads.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
@@ -12,6 +14,7 @@ import {
   reportJsonColumnOnce,
 } from "../database/json-column.js";
 import { runAsTenant } from "../database/row-security.js";
+import { readStateFor } from "../threads/thread-reads.js";
 
 const PAGE = 200;
 
@@ -85,24 +88,20 @@ export async function readAccountExport(
     prisma.spaceMember.findMany({
       where: { userId, space: { deletingAt: null } },
       orderBy: [{ space: { createdAt: "asc" } }, { spaceId: "asc" }],
-      select: { role: true, space: { select: { id: true, name: true, createdAt: true } } },
+      select: { space: { select: { id: true, name: true, createdAt: true } } },
     }),
   ]);
   return {
     userId,
     user,
-    spaces: memberships.map(({ role, space }) => {
+    spaces: memberships.map(({ space }) => {
       const tenant = { spaceId: space.id, userId };
       const written: Written = { artifacts: [], botIds: [] };
       return {
         id: space.id,
         name: space.name,
         createdAt: space.createdAt.toISOString(),
-        records: () =>
-          runGeneratorAsTenant(
-            tenant,
-            spaceRecords(prisma, tenant, { owner: role === "owner", written }),
-          ),
+        records: () => runGeneratorAsTenant(tenant, spaceRecords(prisma, tenant, written)),
         artifacts: async function* () {
           yield* written.artifacts;
         },
@@ -141,7 +140,7 @@ const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 async function* spaceRecords(
   prisma: PrismaClient,
   tenant: Tenant,
-  { owner, written }: { owner: boolean; written: Written },
+  written: Written,
 ): AsyncGenerator<AccountExportRecord> {
   const { spaceId, userId } = tenant;
   const sections = await prisma.botSection.findMany({
@@ -160,6 +159,12 @@ async function* spaceRecords(
   const bots = await prisma.bot.findMany({
     where: tenant,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    // The exporter's own mute, which lives on their read state rather than the shared bot: on
+    // the bot's chat, or for a private bot on the exporter's own chat with it.
+    include: {
+      thread: { select: { reads: readStateFor(userId) } },
+      memberThreads: { where: { memberUserId: userId }, select: { reads: readStateFor(userId) } },
+    },
   });
   const botIds = new Set(bots.map((bot) => bot.id));
   written.botIds.push(...botIds);
@@ -174,6 +179,9 @@ async function* spaceRecords(
       color: bot.color,
       avatarSet: bot.avatarSet,
       notifyOnFinish: bot.notifyOnFinish,
+      muted:
+        (conversationModeOf(bot) === "private" ? bot.memberThreads[0] : bot.thread)?.reads[0]
+          ?.muted ?? null,
       pinned: bot.pinned,
       position: bot.position,
       sectionId: bot.sectionId,
@@ -199,7 +207,10 @@ async function* spaceRecords(
   const groups = await prisma.chatGroup.findMany({
     where: tenant,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    include: { members: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
+    include: {
+      members: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+      thread: { select: { reads: readStateFor(userId) } },
+    },
   });
   const groupIds = new Set(groups.map((group) => group.id));
   const ownGroup = (id: string | null) => (id && groupIds.has(id) ? id : null);
@@ -212,6 +223,7 @@ async function* spaceRecords(
       sectionId: group.sectionId,
       archivedAt: isoOrNull(group.archivedAt),
       botIds: group.members.flatMap((member) => (botIds.has(member.botId) ? [member.botId] : [])),
+      muted: group.thread?.reads[0]?.muted ?? null,
       createdAt: iso(group.createdAt),
     };
 
@@ -490,7 +502,20 @@ async function* spaceRecords(
     where: { ...tenant, botId: { in: [...botIds] }, memberUserId: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  for (const routine of routines)
+  for (const routine of routines) {
+    const subscriptions = readJsonColumn(
+      RoutineSubscriptionsSchema,
+      routine.subscriptions,
+      { table: "routines", column: "subscriptions", id: routine.id },
+      "reject",
+    );
+    const watch = routine.watch;
+    const { filter, ...target } =
+      watch && typeof watch === "object" && !Array.isArray(watch) ? watch : {};
+    const { messageProvider, eventFilters } = legacyRoutineFromSubscriptions(
+      subscriptions,
+      filter == null ? undefined : RoutineEventFilterSchema.parse(filter),
+    );
     yield {
       type: "routine",
       id: routine.id,
@@ -502,23 +527,18 @@ async function* spaceRecords(
       timezone: routine.timezone,
       active: routine.active,
       notify: routine.notify,
+      sendToMessagingApp: routine.sendToMessagingApp,
       inChat: routine.inChat,
-      messageProvider: routine.messageProvider,
-      // An import brings routines in paused, so a condition that cannot be read is left for the
-      // owner to set again rather than stopping the archive.
-      eventFilters: readJsonColumn(
-        RoutineEventFiltersSchema,
-        routine.eventFilters,
-        { table: "routines", column: "eventFilters", id: routine.id },
-        { fallback: {} },
-      ),
+      messageProvider,
+      eventFilters,
       modelProvider: routine.modelProvider,
       modelId: routine.modelId,
       thinkingLevel: routine.thinkingLevel,
-      watch: json(routine.watch),
+      watch: json(watch ? target : null),
       endsAt: isoOrNull(routine.endsAt),
       createdAt: iso(routine.createdAt),
     };
+  }
 
   const scratchpad = await prisma.scratchpadItem.findMany({
     where: { ...tenant, botId: { in: [...botIds] }, memberUserId: null },
@@ -550,66 +570,4 @@ async function* spaceRecords(
       files: json(skill.files),
       createdAt: iso(skill.createdAt),
     };
-
-  if (!owner) return;
-  const board = await prisma.board.findUnique({ where: { spaceId } });
-  if (!board) return;
-  yield { type: "board", id: board.id, name: board.name, ticketPrefix: board.ticketPrefix };
-  for (let number = 0; ; ) {
-    const tickets = await prisma.ticket.findMany({
-      where: { boardId: board.id, spaceId, number: { gt: number } },
-      orderBy: { number: "asc" },
-      take: PAGE,
-    });
-    for (const ticket of tickets) {
-      yield {
-        type: "ticket",
-        id: ticket.id,
-        number: ticket.number,
-        title: ticket.title,
-        description: ticket.description,
-        status: ticket.status,
-        priority: ticket.priority,
-        assigneeBotId: ownBot(ticket.assigneeBotId),
-        createdByBotId: ownBot(ticket.createdByBotId),
-        createdByExporter: ticket.createdByUserId === userId,
-        createdAt: iso(ticket.createdAt),
-        updatedAt: iso(ticket.updatedAt),
-        completedAt: isoOrNull(ticket.completedAt),
-        archivedAt: isoOrNull(ticket.archivedAt),
-      };
-      for (let cursor: { createdAt: Date; id: string } | null = null; ; ) {
-        const comments: Awaited<ReturnType<typeof prisma.ticketComment.findMany>> =
-          await prisma.ticketComment.findMany({
-            where: {
-              ticketId: ticket.id,
-              ...(cursor
-                ? {
-                    OR: [
-                      { createdAt: { gt: cursor.createdAt } },
-                      { createdAt: cursor.createdAt, id: { gt: cursor.id } },
-                    ],
-                  }
-                : {}),
-            },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            take: PAGE,
-          });
-        for (const comment of comments)
-          yield {
-            type: "ticket_comment",
-            id: comment.id,
-            ticketId: ticket.id,
-            authorBotId: ownBot(comment.authorBotId),
-            authoredByExporter: comment.authorUserId === userId,
-            body: comment.body,
-            createdAt: iso(comment.createdAt),
-          };
-        if (comments.length < PAGE) break;
-        cursor = comments.at(-1)!;
-      }
-    }
-    if (tickets.length < PAGE) break;
-    number = tickets.at(-1)!.number;
-  }
 }

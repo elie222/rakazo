@@ -8,6 +8,7 @@ import {
   ActionAutoReviewSettingsSchema,
   ApprovalModeSchema,
   EffectiveApprovalTargetSchema,
+  isValidCommandRuleValue,
   parseConnectionToolRuleValue,
 } from "./approvals.js";
 import {
@@ -199,9 +200,29 @@ export const integrationsRpc = {
   mcp: {
     servers: {
       list: oc.output(z.array(McpServerSchema)),
+      spaceAccess: oc.output(
+        z.object({
+          spaces: z.array(z.object({ id: Id, name: z.string() })),
+          servers: z.array(
+            z.object({
+              id: Id,
+              name: z.string(),
+              availability: z.object({ allSpaces: z.boolean(), spaceIds: z.array(Id) }),
+            }),
+          ),
+        }),
+      ),
       create: oc.input(McpServerConfigInput).output(McpServerSchema),
-      /** `create` for only the chosen agents, so a server too old to know them rejects it
-       * instead of adding a server every agent can use. */
+      /** Separate procedures keep older servers from ignoring access restrictions. */
+      createInSpaces: oc
+        .input(
+          z.object({
+            config: McpServerConfigInput,
+            access: McpServerAccessInput,
+            spaceIds: z.array(Id).min(1),
+          }),
+        )
+        .output(McpServerSchema),
       createForBots: oc
         .input(
           z.object({ config: McpServerConfigInput, botIds: McpServerAccessInput.shape.botIds }),
@@ -464,6 +485,7 @@ export const integrationsRpc = {
         target: EffectiveApprovalTargetSchema,
         rules: z.array(ActionApprovalRuleSchema),
         mode: ApprovalModeSchema,
+        awayMode: ApprovalModeSchema.optional(),
       }),
     ),
     set: oc
@@ -471,13 +493,18 @@ export const integrationsRpc = {
         approvalWriteInput
           .extend({
             effect: z.enum(["always_allow", "require_approval", "deny"]),
-            matchKind: z.enum(["tool", "connector", "site", "connection_tool"]),
+            matchKind: z.enum(["tool", "connector", "site", "connection_tool", "command"]),
             matchValue: z.string().trim().min(1),
           })
           .refine(
             ({ matchKind, matchValue }) =>
               matchKind !== "connection_tool" || Boolean(parseConnectionToolRuleValue(matchValue)),
             { path: ["matchValue"], error: "Invalid connection tool" },
+          )
+          .refine(
+            ({ matchKind, matchValue }) =>
+              matchKind !== "command" || isValidCommandRuleValue(matchValue),
+            { path: ["matchValue"], error: "Invalid shell command rule" },
           ),
       )
       .output(ActionApprovalRuleSchema),
@@ -504,6 +531,7 @@ export const integrationsRpc = {
       .input(
         approvalWriteInput.extend({
           mode: ApprovalModeSchema.optional(),
+          awayMode: ApprovalModeSchema.optional(),
           enabled: z.boolean().optional(),
           skipApprovals: z.boolean().optional(),
         }),

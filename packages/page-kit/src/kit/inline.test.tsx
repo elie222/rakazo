@@ -43,3 +43,7 @@ describe("bare links in inline text", () => {
     expect(markup).toContain(">https://example.com/agenda_(Q4)</a>&quot;.");
   });
 });
+
+it("keeps in-word double stars literal without consuming later emphasis", () => {
+  expect(html("a**foo**a and **bold**")).toBe("<p>a**foo**a and <strong>bold</strong></p>");
+});

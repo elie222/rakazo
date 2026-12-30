@@ -1,5 +1,6 @@
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
+import type { PageLists, PageSelection } from "@rakazo/core";
 import {
   pageAskAnswer,
   pageAskRequest,
@@ -8,6 +9,7 @@ import {
   pageLinkRequest,
   pageReviewSections,
   pageRoutineActionRequest,
+  pageSelectionRequest,
   pageSourceAnswer,
   pageSourceRequest,
   pageStateRequest,
@@ -36,6 +38,8 @@ export function PageFrame({
   onAsk,
   onRunRoutine,
   onSource,
+  lists,
+  onComment,
   onSections,
   onSaveState,
   onEscape,
@@ -59,6 +63,9 @@ export function PageFrame({
     id: string,
     push: (result: { value?: unknown; asOf?: unknown; error?: unknown }) => void,
   ) => Promise<{ value?: unknown; asOf?: unknown; error?: unknown }>;
+  /** Reads the page's lists as the person viewing, and changes them from an interactive frame. */
+  lists?: PageLists;
+  onComment?: (selection: PageSelection) => void;
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   onEscape?: () => void;
@@ -118,6 +125,7 @@ export function PageFrame({
       const { gesture } = message;
       const fresh =
         interactive && focused && typeof gesture === "string" && gesture !== usedGesture.current;
+      if (lists?.receive(data, fresh, answer)) return;
       const ask = interactive ? pageAskRequest(data) : null;
       if (ask && onAsk) {
         // A page waits on every question, so one it may not send is answered at once.
@@ -130,6 +138,12 @@ export function PageFrame({
         return;
       }
       if (!fresh) return;
+      const selection = pageSelectionRequest(data);
+      if (selection && onComment) {
+        usedGesture.current = gesture;
+        onComment(selection);
+        return;
+      }
       const routineId = pageRoutineActionRequest(data);
       if (routineId && onRunRoutine) {
         usedGesture.current = gesture;
@@ -147,11 +161,13 @@ export function PageFrame({
     },
     [
       interactive,
+      lists,
       onAsk,
       onHeight,
       onReply,
       onRunRoutine,
       onSaveState,
+      onComment,
       onSections,
       onSource,
       open,

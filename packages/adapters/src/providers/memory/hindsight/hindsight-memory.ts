@@ -52,6 +52,22 @@ export const hindsightMemory: MemoryProviderDefinition = {
         scopesSecrets: true,
       },
       toggle("retainConversations", "Learn from conversations", true),
+      {
+        ...toggle("useSessions", "Use Sessions", false),
+        description: "Store chat messages for batched memory extraction.",
+        visibleWhen: { key: "retainConversations", equals: "true" },
+      },
+      {
+        ...toggle("liveThoughts", "Live thoughts", true),
+        description:
+          "Recall details while the bot works. The session keeps your request, tool names and outcomes even if you stop the bot.",
+        visibleWhen: { key: "useSessions", equals: "true" },
+      },
+      {
+        ...toggle("toolExcerpts", "Include tool excerpts", false),
+        description: "Also send short text from tool results. It may contain private data.",
+        visibleWhen: { key: "liveThoughts", equals: "true" },
+      },
       toggle("autoRecall", "Recall automatically", true),
       {
         key: "recallBudget",

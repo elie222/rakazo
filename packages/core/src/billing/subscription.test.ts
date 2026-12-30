@@ -2,11 +2,19 @@ import type { BillingStatus } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   billingDate,
+  formatComputerHoursLeft,
   ownKeySubscriptionCents,
   subscribedTier,
   subscriptionLive,
   tierPriceCents,
 } from "./subscription.js";
+
+it("distinguishes less than a tenth of an hour from no time left", () => {
+  expect(formatComputerHoursLeft(0, "en")).toBe("0");
+  expect(formatComputerHoursLeft(0.000005, "en")).toBe("<0.1");
+  expect(formatComputerHoursLeft(0.099, "fr")).toBe("<0,1");
+  expect(formatComputerHoursLeft(0.1, "en")).toBe("0.1");
+});
 
 type TierOffer = NonNullable<BillingStatus["byokTiers"]>[number];
 

@@ -97,7 +97,6 @@ function deps(
             },
       ),
     },
-    task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
     message: {
       findUnique: messageFindUnique,
       findMany: messageFindMany,
@@ -110,9 +109,7 @@ function deps(
   };
   /** Each time a chat was marked unread for its Space's members. */
   const unreadMarks = () =>
-    tx.$executeRaw.mock.calls.filter(([sql]) =>
-      (sql as TemplateStringsArray).join("?").includes("INSERT INTO thread_reads"),
-    );
+    tx.$executeRaw.mock.calls.filter(([sql]) => sql.text?.includes("INSERT INTO thread_reads"));
   let transactionAttempts = 0;
   const prisma = {
     bot: {
@@ -248,7 +245,7 @@ describe("messaging another bot", () => {
 
     expect(sent).toMatchObject({ ok: false });
     expect(harness.tx.message.create).not.toHaveBeenCalled();
-    expect(harness.tx.task.create).not.toHaveBeenCalled();
+    expect(harness.tx.run.create).not.toHaveBeenCalled();
     expect(harness.tx.run.create).not.toHaveBeenCalled();
     expect(harness.enqueue).not.toHaveBeenCalled();
     expect(harness.notify).not.toHaveBeenCalled();
@@ -262,7 +259,7 @@ describe("messaging another bot", () => {
     });
 
     expect(sent).toMatchObject({ ok: true, botId: "bot-target", name: "Analyst" });
-    expect(harness.tx.task.create).toHaveBeenCalledWith(
+    expect(harness.tx.run.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           botId: "bot-target",
@@ -316,7 +313,7 @@ describe("messaging another bot", () => {
     ]);
   });
 
-  it("marks a forced failure return unread on both sides", async () => {
+  it("leaves both chats read when a failure is returned", async () => {
     const harness = deps({
       hopBlocks: [
         {
@@ -336,37 +333,11 @@ describe("messaging another bot", () => {
       sender,
       "Could not complete the delegated request.",
       "status",
-      { forceUnread: true },
+      { failed: true },
     );
 
-    expect(harness.unreadMarks()).toHaveLength(2);
-  });
-
-  it("includes the sender message sequence in a live unread receipt", async () => {
-    const harness = deps();
-    harness.tx.message.create
-      .mockResolvedValueOnce({ id: "message-sent", seq: 12 })
-      .mockResolvedValueOnce({ id: "message-received", seq: 4 });
-
-    await messageBot(
-      harness.deps,
-      run,
-      sender,
-      { bot_id: "bot-target", message: "The report is ready.", intent: "result" },
-      { forceUnread: true },
-    );
-
-    expect(harness.tx.event.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        threadId: "thread-sender",
-        type: "thread.message.created",
-        payload: expect.objectContaining({
-          messageId: "message-sent",
-          seq: 12,
-          blocks: [expect.objectContaining({ kind: "bot_message_sent", markUnread: true })],
-        }),
-      }),
-    });
+    expect(harness.tx.message.create).toHaveBeenCalledTimes(2);
+    expect(harness.unreadMarks()).toHaveLength(0);
   });
 
   it("tells the sender to continue independent work", async () => {
@@ -606,23 +577,26 @@ describe("messaging another bot", () => {
       returnToMessageId: "message-request",
     };
     const prompt = (harness: ReturnType<typeof deps>) =>
-      (harness.tx.task.create.mock.calls.at(-1)![0] as { data: { prompt: string } }).data.prompt;
+      (harness.tx.run.create.mock.calls.at(-1)![0] as { data: { prompt: string } }).data.prompt;
     const answered = deps({ hopBlocks: [source] });
     await messageBot(answered.deps, { ...run, sourceMessageId: "message-source" }, sender, {
       bot_id: "bot-target",
       message: "finished",
       intent: "result",
     });
-    expect(prompt(answered)).toContain("Relay it to the user now");
+    expect(prompt(answered)).toContain("The user has not seen it.");
     expect(prompt(answered)).not.toContain("NO_RESPONSE");
-    const quietOptIn = deps({ hopBlocks: [source], targetReplyMode: "messages" });
-    await messageBot(quietOptIn.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+    const messagedUser = deps({ hopBlocks: [source] });
+    vi.mocked(messagedUser.tx.message.findMany).mockResolvedValueOnce([
+      { id: "msg-user", blocks: [{ kind: "text", text: "Posted to user." }] },
+    ] as never);
+    await messageBot(messagedUser.deps, { ...run, sourceMessageId: "message-source" }, sender, {
       bot_id: "bot-target",
       message: "finished",
       intent: "result",
     });
-    expect(prompt(quietOptIn)).toContain("Relay it to the user now");
-    expect(prompt(quietOptIn)).toContain("reply exactly NO_RESPONSE with no tool calls");
+    expect(prompt(messagedUser)).toContain("already messaged the user in its own chat");
+    expect(prompt(messagedUser)).toContain("reply exactly NO_RESPONSE");
     const unasked = deps();
     await messageBot(unasked.deps, run, sender, {
       bot_id: "bot-target",
@@ -632,12 +606,12 @@ describe("messaging another bot", () => {
     expect(prompt(unasked)).toContain("you did not ask for, so it ends quietly");
     const fresh = deps();
     await messageBot(fresh.deps, run, sender, { bot_id: "bot-target", message: "check this" });
-    expect(prompt(fresh)).toContain("The user may not see your written reply.");
+    expect(prompt(fresh)).toContain("who reports to the user");
   });
 
   it("has the requester relay a result a later run sends for its open request", async () => {
     const prompt = (harness: ReturnType<typeof deps>) =>
-      (harness.tx.task.create.mock.calls.at(-1)![0] as { data: { prompt: string } }).data.prompt;
+      (harness.tx.run.create.mock.calls.at(-1)![0] as { data: { prompt: string } }).data.prompt;
     const openRequest = {
       id: "message-request",
       blocks: [
@@ -673,7 +647,7 @@ describe("messaging another bot", () => {
       message: "built",
       intent: "result",
     });
-    expect(prompt(later)).toContain("Relay it to the user now");
+    expect(prompt(later)).toContain("The user has not seen it.");
     // Once a result answered the request, the next unasked one ends quiet again.
     const answered = deps();
     vi.mocked(answered.deps.prisma.message.findMany).mockResolvedValue([
@@ -722,7 +696,7 @@ describe("messaging another bot", () => {
     expect(sent).toMatchObject({ ok: true });
     expect(harness.tx.message.create).toHaveBeenCalledTimes(2);
     expect(harness.notify).toHaveBeenCalledTimes(2);
-    expect(harness.tx.task.create).not.toHaveBeenCalled();
+    expect(harness.tx.run.create).not.toHaveBeenCalled();
     expect(harness.tx.run.create).not.toHaveBeenCalled();
     expect(harness.enqueue).not.toHaveBeenCalled();
   });
@@ -838,6 +812,106 @@ describe("messaging another bot", () => {
     size: 42,
   };
 
+  const queuedStatus = {
+    id: "progress",
+    runId: "queued-run",
+    replyToMessageId: originalRequest.id,
+    blocks: [statusReceipt],
+  };
+
+  function progressDelivery() {
+    const harness = deps({
+      hopBlocks: [
+        {
+          ...statusReceipt,
+          fromBotId: "bot-target",
+          fromBotName: "Analyst",
+          intent: "request",
+          returnToMessageId: originalRequest.id,
+        },
+      ],
+    });
+    const send = (options: Partial<Parameters<typeof messageBot>[3]> = {}) =>
+      messageBot(harness.deps, { ...run, sourceMessageId: "source" }, sender, {
+        bot_id: "bot-target",
+        intent: "status",
+        message: statusReceipt.text,
+        ...options,
+      });
+    return { ...harness, send };
+  }
+
+  it("records repeated progress in both chats but wakes the requester once while queued", async () => {
+    const harness = progressDelivery();
+    harness.tx.message.findMany.mockResolvedValue([
+      { ...queuedStatus, id: "repeat", runId: null },
+      queuedStatus,
+    ]);
+    harness.tx.run.findFirst
+      .mockResolvedValueOnce({ id: run.id })
+      .mockImplementationOnce(async ({ where }) =>
+        where.id === queuedStatus.runId &&
+        where.status === "queued" &&
+        where.startedAt === null &&
+        where.sourceMessageId === queuedStatus.id &&
+        where.threadId === "thread-target" &&
+        where.userId === run.userId
+          ? { id: where.id }
+          : null,
+      );
+    const sent = await harness.send({ deliveryKey: "another-call" });
+    expect(sent).toMatchObject({
+      ok: true,
+      note: expect.stringContaining("without starting another run"),
+    });
+    expect(harness.tx.message.create).toHaveBeenCalledTimes(2);
+    expect(harness.tx.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          clientNonce: "bot-message:another-call",
+          replyToMessageId: originalRequest.id,
+        }),
+      }),
+    );
+    expect(harness.notify).toHaveBeenCalledTimes(2);
+    expect(harness.tx.run.create).not.toHaveBeenCalled();
+    expect(harness.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("wakes the requester again once the earlier status is no longer queued", async () => {
+    const harness = progressDelivery();
+    harness.tx.message.findMany.mockResolvedValue([queuedStatus]);
+    harness.tx.run.findFirst.mockResolvedValueOnce({ id: run.id }).mockResolvedValueOnce(null);
+    await harness.send();
+    expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it.each<[string, Partial<Parameters<typeof messageBot>[3]>]>([
+    ["new progress", { message: "Finished indexing" }],
+    ["an attachment", { files: [reportFile] }],
+    ["a shared path", { hasSharedFiles: true }],
+    ["the final result", { intent: "result" }],
+    ["a question", { intent: "question" }],
+    ["a request", { intent: "request" }],
+  ])("still delivers %s after a queued status", async (_, options) => {
+    const harness = progressDelivery();
+    harness.tx.message.findMany.mockResolvedValue([queuedStatus]);
+    await harness.send(options);
+    expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a different request", { replyToMessageId: "different" }],
+    ["a different peer", { blocks: [{ ...statusReceipt, fromBotId: "other" }] }],
+    ["a file", { blocks: [statusReceipt, reportFile] }],
+    ["a user message", { blocks: [{ kind: "text", text: "Please check again." }] }],
+  ])("does not skip past %s to find matching progress", async (_, change) => {
+    const harness = progressDelivery();
+    harness.tx.message.findMany.mockResolvedValue([{ ...queuedStatus, ...change }, queuedStatus]);
+    await harness.send();
+    expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
+
   it.each([
     { intent: "result" as const, delivery: "no files", options: {} },
     { intent: "fyi" as const, delivery: "no files", options: {} },
@@ -878,10 +952,10 @@ describe("messaging another bot", () => {
         data: expect.objectContaining({ replyToMessageId: "original-request" }),
       }),
     );
-    expect(harness.tx.task.create).toHaveBeenCalledWith(
+    expect(harness.tx.run.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          prompt: expect.stringContaining("Relay it to the user now"),
+          prompt: expect.stringContaining("The user has not seen it."),
         }),
       }),
     );
@@ -1016,24 +1090,26 @@ describe("messaging another bot", () => {
       intent: "fyi",
     });
 
-    expect(harness.tx.task.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        prompt: expect.stringContaining("Relay it to the user now"),
+    expect(harness.tx.run.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          prompt: expect.stringContaining("The user has not seen it."),
+        }),
       }),
-    });
+    );
   });
 
   it.each([
-    { intent: "fyi", history: "open", wakeups: 1, unread: 0 },
-    { intent: "result", history: "open", wakeups: 1, unread: 0 },
-    { intent: "status", history: "linked result", wakeups: 0, unread: 0 },
-    { intent: "fyi", history: "unassigned result", wakeups: 0, unread: 1 },
-    { intent: "fyi", history: "older unlinked result", wakeups: 0, unread: 1 },
-    { intent: "fyi", history: "oversized gap", wakeups: 0, unread: 1 },
-    { intent: "fyi", history: "truncated replies", wakeups: 0, unread: 1 },
+    { intent: "fyi", history: "open", wakeups: 1 },
+    { intent: "result", history: "open", wakeups: 1 },
+    { intent: "status", history: "linked result", wakeups: 0 },
+    { intent: "fyi", history: "unassigned result", wakeups: 0 },
+    { intent: "fyi", history: "older unlinked result", wakeups: 0 },
+    { intent: "fyi", history: "oversized gap", wakeups: 0 },
+    { intent: "fyi", history: "truncated replies", wakeups: 0 },
   ] as const)(
     "handles a returning $intent for an older request with history $history",
-    async ({ intent, history, wakeups, unread }) => {
+    async ({ intent, history, wakeups }) => {
       const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
       harness.tx.run.findFirst.mockResolvedValueOnce({ id: run.id }).mockResolvedValueOnce({
         sourceMessage: { replyToMessageId: originalRequest.id },
@@ -1090,11 +1166,11 @@ describe("messaging another bot", () => {
       });
 
       expect(harness.tx.run.create).toHaveBeenCalledTimes(wakeups);
-      expect(harness.unreadMarks()).toHaveLength(unread);
+      expect(harness.unreadMarks()).toHaveLength(0);
     },
   );
 
-  it("marks a returning FYI unread when it wakes a peer and request history is incomplete", async () => {
+  it("wakes the peer for a returning FYI without marking its chat unread when request history is incomplete", async () => {
     const harness = deps({ ...updateExchange, replyParentRunId: "peer-run" });
     harness.tx.run.findFirst.mockResolvedValueOnce({ id: run.id }).mockResolvedValueOnce({
       sourceMessage: { replyToMessageId: originalRequest.id },
@@ -1109,7 +1185,7 @@ describe("messaging another bot", () => {
     });
 
     expect(harness.tx.run.create).toHaveBeenCalledOnce();
-    expect(harness.unreadMarks()).toHaveLength(1);
+    expect(harness.unreadMarks()).toHaveLength(0);
     expect(harness.tx.steeringMessage.findFirst).toHaveBeenCalledWith({
       where: { runId: run.id, claimedAt: { not: null } },
       select: { id: true },
@@ -1147,16 +1223,16 @@ describe("messaging another bot", () => {
       message: "The report is ready.",
       intent: "result",
     });
-    expect(harness.tx.task.create).toHaveBeenCalledWith(
+    expect(harness.tx.run.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          prompt: expect.stringContaining("Relay it to the user now"),
+          prompt: expect.stringContaining("The user has not seen it."),
         }),
       }),
     );
   });
 
-  it("marks the saved update unread when older requests cannot be ruled out", async () => {
+  it("saves the update without marking the chat unread when older requests cannot be ruled out", async () => {
     const harness = deps(updateExchange);
     harness.tx.message.findMany.mockImplementation(async ({ where }) =>
       where.runId === run.id ? [] : recentReceipts,
@@ -1169,9 +1245,9 @@ describe("messaging another bot", () => {
     });
 
     expect(harness.tx.run.create).not.toHaveBeenCalled();
-    expect(harness.unreadMarks()).toHaveLength(1);
+    expect(harness.unreadMarks()).toHaveLength(0);
     const blocks = expect.arrayContaining([
-      expect.objectContaining({ kind: "bot_message_received", markUnread: true }),
+      expect.objectContaining({ kind: "bot_message_received" }),
     ]);
     expect(harness.tx.message.create).toHaveBeenLastCalledWith({
       data: expect.objectContaining({ blocks }),
@@ -1231,7 +1307,7 @@ describe("messaging another bot", () => {
 
   it("answers a follow-up request to the target's result quietly, as a fresh one", async () => {
     const prompt = (harness: ReturnType<typeof deps>) =>
-      (harness.tx.task.create.mock.calls.at(-1)![0] as { data: { prompt: string } }).data.prompt;
+      (harness.tx.run.create.mock.calls.at(-1)![0] as { data: { prompt: string } }).data.prompt;
     const harness = deps({
       hopBlocks: [
         {
@@ -1250,7 +1326,7 @@ describe("messaging another bot", () => {
       message: "Now do round two.",
       intent: "request",
     });
-    expect(prompt(harness)).toContain("The user may not see your written reply.");
+    expect(prompt(harness)).toContain("who reports to the user");
   });
 
   it("does not inherit a request reply link when messaging another bot", async () => {
@@ -1421,11 +1497,13 @@ describe("messaging another bot", () => {
     expect(answer.tx.message.create).toHaveBeenLastCalledWith({
       data: expect.objectContaining({ replyToMessageId: originalRequest.id }),
     });
-    expect(answer.tx.task.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        prompt: expect.stringContaining("Relay it to the user now"),
+    expect(answer.tx.run.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          prompt: expect.stringContaining("The user has not seen it."),
+        }),
       }),
-    });
+    );
   });
 
   it("relays a delegated answer after an unlinked FYI and a file handoff", async () => {
@@ -1493,11 +1571,13 @@ describe("messaging another bot", () => {
       intent: "fyi",
     });
 
-    expect(answer.tx.task.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        prompt: expect.stringContaining("Relay it to the user now"),
+    expect(answer.tx.run.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          prompt: expect.stringContaining("The user has not seen it."),
+        }),
       }),
-    });
+    );
   });
 
   it("does not exempt a terminal reply to another terminal reply", async () => {
@@ -1963,7 +2043,7 @@ describe("quiet delegated replies", () => {
     expect(harness.enqueue).not.toHaveBeenCalled();
   });
 
-  it("keeps the answer in the chat after the run already sent the requester a result", async () => {
+  it("strips the closing text without re-sending after the run already sent the requester a result", async () => {
     const harness = deps(request("request"));
     vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
       {
@@ -1979,16 +2059,13 @@ describe("quiet delegated replies", () => {
         ],
       },
     ] as never);
-    await expect(answer(harness)).resolves.toBe("skipped");
+    await expect(answer(harness)).resolves.toBe("sent");
     expect(harness.enqueue).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["The answer is 42.", "sent"],
-    ["The revised answer is 43.", "skipped"],
-  ] as const)(
+  it.each(["The answer is 42.", "The revised answer is 43."] as const)(
     "keeps retrying a previously returned answer idempotent (%s)",
-    async (text, outcome) => {
+    async (text) => {
       const harness = deps({ ...request("request"), alreadyDelivered: { id: "delivered" } });
       vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
         {
@@ -2006,7 +2083,7 @@ describe("quiet delegated replies", () => {
         },
       ] as never);
 
-      await expect(answer(harness, text)).resolves.toBe(outcome);
+      await expect(answer(harness, text)).resolves.toBe("sent");
       expect(harness.tx.message.create).not.toHaveBeenCalled();
       expect(harness.enqueue).not.toHaveBeenCalled();
     },
@@ -2204,7 +2281,6 @@ describe("automatic outcome return", () => {
     expect(harness.enqueue).not.toHaveBeenCalled();
     await expect(
       returnBotMessageOutcome(harness.deps, delegated, sender, "Could not complete", "status", {
-        forceUnread: true,
         failed: true,
       }),
     ).resolves.toBe(true);

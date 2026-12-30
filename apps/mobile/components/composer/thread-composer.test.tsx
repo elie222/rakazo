@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { buildComposerMentionOptions } from "@rakazo/core";
 import { MAX_FONT_SCALE } from "@rakazo/ui-tokens";
@@ -1539,11 +1539,16 @@ describe("thread composer isolation", () => {
     act(() => sendButton().click());
     expect(props.send).not.toHaveBeenCalled();
     const then = dictation.finish.mock.calls[0]![0];
+    expect(composer.current!.dictationPending).toBe(true);
+    dictation.status = "transcribing";
+    render();
+    expect(composer.current!.dictationPending).toBe(true);
     act(() => {
       dictation.status = "idle";
       dictation.onWords("check the bank");
       then();
     });
+    expect(composer.current!.dictationPending).toBe(false);
     expect(container.querySelector("input")!.value).toBe("Please check the bank");
     expect(props.send).toHaveBeenCalledTimes(1);
   });
