@@ -1768,12 +1768,14 @@ describe("BoatSandboxProvider", () => {
     "ENOENT: no such file or directory, posix_spawn 'systemd-run'",
     "environment: line 7: /usr/bin/grep: cannot execute: required file not found\nenvironment: line 8: /usr/bin/grep: cannot execute: required file not found",
     "sudo: you do not exist in the passwd database",
+    "bash: error while loading shared libraries: libtinfo.so.6: cannot open shared object file: Permission denied",
+    "/usr/bin/sh: error while loading shared libraries: libc.so.6: cannot open shared object file: No such file or directory",
   ])("reports a machine that cannot start programs as damaged: %s", async (stderr) => {
     vi.spyOn(FakeBoatApi.prototype, "command").mockResolvedValue({
       ok: true,
       type: "command.finished",
       success: false,
-      exitCode: 1,
+      exitCode: 127,
       stdout: "",
       stderr,
       timedOut: false,
@@ -1788,6 +1790,26 @@ describe("BoatSandboxProvider", () => {
         for await (const event of run) events.push(event);
       })(),
     ).rejects.toBeInstanceOf(SandboxDamagedError);
+  });
+
+  it("does not treat a user binary missing a shared library as a damaged machine", async () => {
+    vi.spyOn(FakeBoatApi.prototype, "command").mockResolvedValue({
+      ok: true,
+      type: "command.finished",
+      success: false,
+      exitCode: 127,
+      stdout: "",
+      stderr:
+        "./app: error while loading shared libraries: libfoo.so: cannot open shared object file: No such file or directory\n",
+      timedOut: false,
+    });
+    const { provider, computer } = await boat();
+
+    const events = [];
+    for await (const event of provider.execute(computer, { argv: ["./app"] }, context)) {
+      events.push(event);
+    }
+    expect(events).toContainEqual({ type: "exit", code: 127 });
   });
 
   it("says what Boat reports about a damaged machine and checks it again on the next prepare", async () => {
