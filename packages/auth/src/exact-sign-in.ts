@@ -47,6 +47,8 @@ export function exactSignIn(): BetterAuthPlugin {
             )
               return;
             const challenge = destination.searchParams.get("challenge");
+            // Mobile builds before 1.0.35 send no challenge and still read `cookie` from the redirect.
+            if (mobile && !challenge) return;
             destination.searchParams.delete("challenge");
             destination.searchParams.delete("cookie");
             const name = ctx.context.authCookies.sessionToken.name;
