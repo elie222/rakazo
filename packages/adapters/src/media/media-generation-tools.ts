@@ -366,8 +366,8 @@ export async function generateMediaFromTool(options: {
           },
         });
         if (updated.count && output.status === "failed") {
-          if (heldMicros) await releaseMediaHold(tx, reservation.id);
           await options.onSettled?.(tx, "failed");
+          if (heldMicros) await releaseMediaHold(tx, reservation.id);
         }
       };
       if (output.status === "failed" && (options.onSettled || heldMicros))

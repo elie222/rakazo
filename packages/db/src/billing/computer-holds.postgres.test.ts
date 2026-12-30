@@ -367,10 +367,9 @@ suite("computer holds (PostgreSQL)", () => {
       }),
     );
 
-    await system.billingAccount.create({
+    await system.billingAccount.update({
+      where: { organizationId },
       data: {
-        organizationId,
-        customerId: `cus_${organizationId}`,
         subscriptionId: `sub_${organizationId}`,
         status: "active",
         byokTier: "standard",
@@ -394,21 +393,22 @@ suite("computer holds (PostgreSQL)", () => {
     expect((await run(startedAt)).hourlyPriceMicros).toBeNull();
 
     // Once 2 full hours are used in this period, the legacy allowance is exhausted.
-    await recordComputerRunEnd(
-      system,
-      { id: computerId, runningSince: startedAt },
-      "idle",
-      new Date(startedAt.getTime() + minutes(120)),
+    await recordComputerRunEnd(system, { id: computerId, runningSince: startedAt }, "idle", now);
+    await system.computerRun.create({
+      data: {
+        computerId,
+        spaceId,
+        userId: `${organizationId}-user`,
+        kind: "boat",
+        providerRef: "ref",
+        ownConnection: false,
+        startedAt: new Date(now.getTime() - minutes(150)),
+        endedAt: new Date(now.getTime() - minutes(60)),
+      },
+    });
+    expect((await legacyComputerAllowanceLeft(system, organizationId, now))?.remainingMicros).toBe(
+      0n,
     );
-    expect(
-      (
-        await legacyComputerAllowanceLeft(
-          system,
-          organizationId,
-          new Date(startedAt.getTime() + minutes(121)),
-        )
-      )?.remainingMicros,
-    ).toBe(0n);
     expect(await computerStartFunded(system, scope, 75_000)).toBe(false);
 
     // Bought credits seamlessly take over once the legacy allowance is spent.
