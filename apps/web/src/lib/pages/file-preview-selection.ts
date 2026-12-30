@@ -1,10 +1,12 @@
 import type { KeyboardEvent } from "react";
+import { shortcutLetter } from "../platform/shortcut-letter";
 
 /** Keep file selection inside its preview, leaving native editing shortcuts alone. */
 export function selectFilePreviewContents(
   event: Pick<
     KeyboardEvent<HTMLElement>,
     | "key"
+    | "code"
     | "metaKey"
     | "ctrlKey"
     | "altKey"
@@ -17,7 +19,7 @@ export function selectFilePreviewContents(
 ) {
   if (
     !body ||
-    event.key.toLowerCase() !== "a" ||
+    shortcutLetter(event) !== "a" ||
     !(event.metaKey || event.ctrlKey) ||
     event.altKey ||
     event.shiftKey ||

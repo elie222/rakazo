@@ -2,6 +2,7 @@ import type { JobPublisher } from "@rakazo/adapter-kit";
 import { ACTIVE_RUN_STATUSES, computerUsingRuns, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  isSpaceMember,
   isUniqueViolation,
   lockRows,
   memberHasModelAccess,
@@ -251,11 +252,7 @@ export async function reconcileStrategicInitiatives(deps: {
         .filter((item) => !bot.routines.some((routine) => item.notes.includes(routine.id)))
         .slice(0, MAX_ITEMS_IN_PROMPT);
       if (scratchpadItems.length === 0) continue;
-      const membership = await deps.prisma.spaceMember.findUnique({
-        where: { spaceId_userId: { spaceId: bot.spaceId, userId: bot.userId } },
-        select: { id: true },
-      });
-      if (!membership) continue;
+      if (!(await isSpaceMember(deps.prisma, bot))) continue;
       // The bot's person pays: a guest's run is decided by their own plan, not the space's.
       if (deps.billingEnabled && !(await memberHasModelAccess(deps.prisma, bot))) continue;
       const runId = await queueStrategicInitiativeRun(deps, { ...bot, scratchpadItems }, deps.now);

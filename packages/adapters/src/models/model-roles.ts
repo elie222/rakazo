@@ -13,7 +13,7 @@ import {
   usableModelId,
 } from "@rakazo/contracts";
 import { ClientError, isRecord } from "@rakazo/core";
-import type { ModelRoleTarget, PrismaClient } from "@rakazo/db";
+import type { ModelRoleTarget, Prisma, PrismaClient } from "@rakazo/db";
 import {
   appliedModelRole,
   cachedRead,
@@ -25,12 +25,11 @@ import {
   modelRoleTarget,
   organizationForMember,
   organizationModelConnectionIn,
-  Prisma,
   readSpacePolicy,
   runAsSystem,
   runAsSystemInTransaction,
   runAsTenant,
-  withTransactionRetry,
+  transaction,
 } from "@rakazo/db";
 import {
   isAutoReviewCheckerConfigured,
@@ -323,28 +322,27 @@ export async function saveInboundTrigger<T>(
   if (!owner || !ownerCliProfilesEnabled())
     return needsTransaction ? prisma.$transaction(write) : write(prisma);
   const { botId, spaceId, userId } = owner;
-  return withTransactionRetry(() =>
-    prisma.$transaction(
-      async (tx) => {
-        await lockSpacePolicy(tx, spaceId);
-        await runAsSystemInTransaction(
-          tx,
-          "check the effective model of the member who owns the trigger",
-          async () => {
-            const bot = await lockBotMember(tx, botId, userId, spaceId);
-            if (!bot) throw new ClientError("NOT_FOUND", "Bot not found.");
-            const refusal = await inboundRoutineModelRefusal(
-              tx,
-              { spaceId, userId },
-              owner.modelProvider ?? bot.modelProvider,
-            );
-            if (refusal) throw new ClientError("BAD_REQUEST", refusal);
-          },
-        );
-        return write(tx);
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
+  return transaction(
+    prisma,
+    async (tx) => {
+      await lockSpacePolicy(tx, spaceId);
+      await runAsSystemInTransaction(
+        tx,
+        "check the effective model of the member who owns the trigger",
+        async () => {
+          const bot = await lockBotMember(tx, botId, userId, spaceId);
+          if (!bot) throw new ClientError("NOT_FOUND", "Bot not found.");
+          const refusal = await inboundRoutineModelRefusal(
+            tx,
+            { spaceId, userId },
+            owner.modelProvider ?? bot.modelProvider,
+          );
+          if (refusal) throw new ClientError("BAD_REQUEST", refusal);
+        },
+      );
+      return write(tx);
+    },
+    { serializable: true },
   );
 }
 

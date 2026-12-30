@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { AuthInteraction, Credential, OAuthCredential } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { ModelSignInCancelReason } from "@rakazo/contracts";
-import { ClientError, retry } from "@rakazo/core";
+import { ClientError, requestDeadline, retry, withAbort } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { runAsSystem, runAsTenant } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -303,15 +303,14 @@ export class PiOAuthLogins<T = unknown> {
     });
 
     const { abort, abortFromRequest, signInStarted, session } = prepared;
-    const startTimeout = new Error("Subscription sign-in did not start. Try again.");
+    const startDeadline = requestDeadline(
+      SIGN_IN_START_WAIT_MS,
+      "Subscription sign-in did not start. Try again.",
+    );
 
     try {
-      const started = await Promise.race([
-        signInStarted,
-        sleep(SIGN_IN_START_WAIT_MS).then(() => {
-          throw startTimeout;
-        }),
-      ]);
+      const started = await withAbort(signInStarted, startDeadline.signal);
+      startDeadline.dispose();
       input.signal?.removeEventListener("abort", abortFromRequest);
       if (abort.signal.aborted) throw abort.signal.reason ?? new Error("Sign-in cancelled.");
       session.expiresTimer = setTimeout(() => {
@@ -336,12 +335,13 @@ export class PiOAuthLogins<T = unknown> {
         ...started,
       };
     } catch (error) {
+      startDeadline.dispose();
       logModelSignIn(
         session,
         "start_failed",
         abort.signal.aborted
           ? { reason: "cancelled" }
-          : error === startTimeout
+          : startDeadline.signal.aborted
             ? { reason: "timed_out" }
             : signInFailure(error instanceof Error ? error.message : ""),
       );

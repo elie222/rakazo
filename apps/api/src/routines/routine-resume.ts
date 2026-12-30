@@ -6,7 +6,9 @@ import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeLockedBot,
+  lockRows,
   restoreBotUnderComputerQuota,
+  transaction,
   withTransactionRetry,
 } from "@rakazo/db";
 
@@ -63,17 +65,15 @@ export async function resumeRoutinesAfterRestore(
   };
   const routines = await deps.prisma.routine.findMany({
     where: marked,
-    select: { id: true, spaceId: true },
+    select: { id: true, spaceId: true, botId: true },
   });
-  for (const { id, spaceId } of routines) {
+  for (const { id, spaceId, botId } of routines) {
     // Under the row lock, so the schedule is computed from the routine as it stands, and with
     // its wakeup in the same transaction, so a routine is never on without one.
     const resume = async (tx: Prisma.TransactionClient) => {
-      // Serialize inherited model checks with bot edits even on group restore.
-      await tx.$queryRaw`SELECT r.id FROM routines r JOIN bots b ON b.id = r."botId"
-        WHERE r.id = ${id} FOR UPDATE OF r, b`;
+      await lockRows(tx, { bots: botId, routines: id });
       const routine = await tx.routine.findFirst({
-        where: { ...marked, id },
+        where: { ...marked, id, botId: { in: [botId] } },
         select: {
           botId: true,
           active: true,
@@ -112,9 +112,7 @@ export async function resumeRoutinesAfterRestore(
       });
       if (nextRunAt) await deps.jobs.enqueueIn(tx, routineWakeupJob(id, nextRunAt));
     };
-    await withTransactionRetry(() =>
-      deps.prisma.$transaction(resume, { isolationLevel: "Serializable" }),
-    );
+    await transaction(deps.prisma, resume, { serializable: true });
   }
   for (const spaceId of new Set(routines.map((routine) => routine.spaceId)))
     await deps.events?.publishSpaceChange?.(spaceId, "routines");

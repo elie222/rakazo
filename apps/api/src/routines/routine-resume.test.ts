@@ -46,7 +46,7 @@ function fixture(rows: Row[], archivedBots: string[] = []) {
     row.resumeOnRestore === where.resumeOnRestore &&
     !archivedBots.includes(row.botId) &&
     (where.id === undefined || row.id === where.id);
-  const lock = vi.fn(async (_query: TemplateStringsArray) => []);
+  const lock = vi.fn(async (_query: TemplateStringsArray, _rows: { sql: string }) => []);
   const tx = {
     $queryRaw: lock,
     routine: {
@@ -69,7 +69,7 @@ function fixture(rows: Row[], archivedBots: string[] = []) {
         rows.filter((row) => matches(row, where)),
       ),
     },
-    $transaction: vi.fn(async (work: (client: unknown) => Promise<unknown>) => work(tx)),
+    $transaction: vi.fn(async (work: (client: unknown) => Promise<unknown>) => work({ ...tx })),
   } as unknown as PrismaClient;
   const enqueueIn = vi.fn(async () => undefined);
   const publishSpaceChange = vi.fn(async () => undefined);
@@ -135,7 +135,9 @@ describe("resumeRoutinesAfterRestore", () => {
       try {
         await resumeRoutinesAfterRestore(deps, "user-1", ["bot-1"]);
         expect(lock).toHaveBeenCalledBefore(tx.routine.findFirst);
-        expect(lock.mock.calls[0]?.[0].join("")).toMatch(/JOIN bots b .*FOR UPDATE OF r, b/s);
+        expect(lock.mock.calls[0]?.[1].sql).toContain('FROM "bots"');
+        expect(lock.mock.calls[1]?.[1].sql).toContain('FROM "routines"');
+        for (const [query] of lock.mock.calls) expect(query.join("")).toContain("FOR UPDATE");
         expect(inbound).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
         expect(botEvent).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
         expect(appEvent).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
@@ -158,7 +160,7 @@ describe("resumeRoutinesAfterRestore", () => {
       nextRunAt: new Date("2026-03-01T09:00:00.000Z"),
       resumeOnRestore: false,
     });
-    expect(lock).toHaveBeenCalledOnce();
+    expect(lock).toHaveBeenCalledTimes(2);
     expect(enqueueIn).toHaveBeenCalledExactlyOnceWith(tx, expect.anything());
     expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith("space-1", "routines");
   });

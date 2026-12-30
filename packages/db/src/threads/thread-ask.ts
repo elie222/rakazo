@@ -32,6 +32,7 @@ import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
 import {
   currentBatchStandingApproval,
+  lockStandingApprovalServer,
   saveStandingApprovals,
   storedBatchActions,
 } from "../bots/approval-settings.js";
@@ -214,6 +215,11 @@ async function commitAnswerRunInput(
   seq: number;
   approval?: { decision: string; effectKind: string; effectId: string };
 } | null> {
+  if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER)
+    await lockStandingApprovalServer(tx, input, (msg) => {
+      const ask = pendingAskIn(msg)?.ask;
+      return ask && isApprovalAskBlock(ask) ? ask : undefined;
+    });
   await lockRows(tx, { threads: input.threadId });
   const run = await tx.run.findFirst({
     where: {

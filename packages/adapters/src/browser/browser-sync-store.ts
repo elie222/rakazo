@@ -21,7 +21,7 @@ import {
 import { ClientError } from "@rakazo/core";
 import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { isSpaceOwner, runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { isPermanentDecryptFailure } from "../secrets/secrets.js";
 
@@ -483,13 +483,9 @@ export async function revokeMemberBrowserSync(
  */
 async function isActiveSpaceOwner(
   db: Pick<PrismaClient, "spaceMember">,
-  { spaceId, userId }: { spaceId: string; userId: string },
+  ref: { spaceId: string; userId: string },
 ): Promise<boolean> {
-  const owner = await db.spaceMember.findFirst({
-    where: { spaceId, userId, role: "owner", member: { user: { deactivatedAt: null } } },
-    select: { id: true },
-  });
-  return owner !== null;
+  return isSpaceOwner(db, ref, { activeAccount: true });
 }
 
 export async function authenticateBrowserSyncToken(
@@ -809,12 +805,9 @@ export async function loadBrowserSyncStateForSpace(
   );
   if (!connection) return null;
   const owner = await runAsSystem("verify browser sync owner membership", () =>
-    prisma.spaceMember.findUnique({
-      where: { spaceId_userId: { spaceId, userId: connection.userId } },
-      select: { role: true },
-    }),
+    isSpaceOwner(prisma, { spaceId, userId: connection.userId }),
   );
-  if (owner?.role !== "owner") return null;
+  if (!owner) return null;
 
   const policy = {
     mode: toMode(connection.mode),

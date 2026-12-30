@@ -2,7 +2,7 @@ import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { lockRows } from "../database/row-locks.js";
-import { withTransactionRetry } from "../database/transaction-retry.js";
+import { transaction } from "../database/transaction-retry.js";
 import { cancelRunsInTransaction } from "../runs/cancel-runs.js";
 import type { ThreadEvents } from "../threads/events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "../threads/events.js";
@@ -42,9 +42,7 @@ export async function cancelDeactivatedAccountRuns(
   });
   let cancelled = 0;
   for (const { threadId } of threads) {
-    const event = await withTransactionRetry(() =>
-      prisma.$transaction((tx) => cancelInThread(tx, userId, threadId, where)),
-    );
+    const event = await transaction(prisma, (tx) => cancelInThread(tx, userId, threadId, where));
     if (!event) continue;
     cancelled++;
     await events.notify(threadId, event.seq);

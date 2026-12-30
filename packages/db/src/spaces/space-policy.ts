@@ -15,7 +15,7 @@ import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { cachedRead } from "../database/read-cache.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
-import { withTransactionRetry } from "../database/transaction-retry.js";
+import { transaction } from "../database/transaction-retry.js";
 import { mcpServerIn } from "./organization-items.js";
 import { organizationPolicyForSpace } from "./organization-policy.js";
 import { isSpaceOwner, requireSpaceOwner } from "./space-members.js";
@@ -317,7 +317,7 @@ export async function saveSpacePolicy(
       },
     });
   };
-  await withTransactionRetry(() => prisma.$transaction(save, { isolationLevel: "Serializable" }));
+  await transaction(prisma, save, { serializable: true });
   return next;
 }
 

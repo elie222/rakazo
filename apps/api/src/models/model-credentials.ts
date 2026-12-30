@@ -65,6 +65,7 @@ import {
   isAbortError,
   modelSettingsDefaults,
 } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import {
   canEditBotRecord,
   deleteUnreferencedCredentialSecret,
@@ -74,11 +75,10 @@ import {
   modelCredentialProviderFilter,
   modelRoleTarget,
   organizationPolicyForSpace,
-  Prisma,
   runAsSystem,
   runAsSystemInTransaction,
   saveModelPreference,
-  withTransactionRetry,
+  transaction,
   writeModelRole,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -503,29 +503,26 @@ export async function persistModelCredential(
   const commit = async () => {
     throwIfAborted(input.signal);
     await checkPins();
-    return withTransactionRetry(() =>
-      deps.prisma.$transaction(
-        async (tx) => {
-          await checkPins(tx);
-          const saved = await writeModelCredential(tx, actor, input, prepared);
-          if (input.claimCliProfileId)
-            await deps.jobs.cancelIn(
-              tx,
-              ownerCliCleanupJob(input.provider, actor.userId, input.claimCliProfileId).replaceKey,
-            );
-          if (input.retireCliProfileId)
-            await deps.jobs.enqueueIn(
-              tx,
-              ownerCliCleanupJob(input.provider, actor.userId, input.retireCliProfileId),
-            );
-          const dto = modelCredentialDto(saved, input.plaintext);
-          await input.completeCliSignIn?.(tx, dto);
-          return dto;
-        },
-        {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        },
-      ),
+    return transaction(
+      deps.prisma,
+      async (tx) => {
+        await checkPins(tx);
+        const saved = await writeModelCredential(tx, actor, input, prepared);
+        if (input.claimCliProfileId)
+          await deps.jobs.cancelIn(
+            tx,
+            ownerCliCleanupJob(input.provider, actor.userId, input.claimCliProfileId).replaceKey,
+          );
+        if (input.retireCliProfileId)
+          await deps.jobs.enqueueIn(
+            tx,
+            ownerCliCleanupJob(input.provider, actor.userId, input.retireCliProfileId),
+          );
+        const dto = modelCredentialDto(saved, input.plaintext);
+        await input.completeCliSignIn?.(tx, dto);
+        return dto;
+      },
+      { serializable: true },
     );
   };
   // A refused sign-in can leave a remote catalog even before the transaction starts.

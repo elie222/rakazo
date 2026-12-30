@@ -8,7 +8,7 @@ import {
   normalizeRunError,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, Routine, ThreadEvents } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { lockRows, runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RoutineRunRef } from "./routine-backoff.js";
 import { routineHomeThreadId } from "./routine-thread.js";
@@ -110,7 +110,7 @@ export async function pauseRoutineAfterRepeatedFailures(
   const paused = await bestEffort(
     "routine failure pause",
     deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      await tx.$queryRaw`SELECT id FROM routines WHERE id = ${run.routineId} FOR UPDATE`;
+      await lockRows(tx, { routines: run.routineId });
       const streak = await failingStreak(tx, run);
       if (!streak) return null;
       await tx.routine.update({

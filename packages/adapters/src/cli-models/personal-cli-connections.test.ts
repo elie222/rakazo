@@ -454,10 +454,11 @@ describe("cliModelRuntime", () => {
         const locks = new Set<string>();
         const lookup = async (query: TemplateStringsArray, ...values: unknown[]) => {
           const sql = query.join("");
-          if (sql.includes("ORDER BY id")) {
+          if (sql.includes("= ANY(")) {
             expect(sql).toContain("FOR SHARE");
-            const [table, ids] = values as [{ sql: string }, string[]];
-            for (const id of ids) locks.add(`${table.sql}:${id}`);
+            const [rows, , ids] = values as [{ sql: string }, unknown, string[]];
+            const table = /FROM ("\w+") WHERE/.exec(rows.sql)?.[1];
+            for (const id of ids) locks.add(`${table}:${id}`);
             return ids.map((id) => ({ id }));
           }
           if (sql.includes("FROM user_model_credentials")) {

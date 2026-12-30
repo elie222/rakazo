@@ -151,12 +151,12 @@ export function cliModelRuntime(
               deps.prisma.$transaction(async (tx) => {
                 // Match bot settings writes: lock the bot before the credential.
                 // Membership or archive state may change during CLI initialization.
-                if (!resource) await lockRows(tx, { runs: request.runId }, { mode: "share" });
                 const member = await lockBotMember(
                   tx,
                   request.botId,
                   profile.ownerId,
                   auxiliary?.spaceId,
+                  { secrets: profile.secretId, runs: resource ? undefined : request.runId },
                 );
                 // Read the access list after acquiring the bot lock so a concurrent
                 // settings change that held the lock is visible to this query.
@@ -174,7 +174,6 @@ export function cliModelRuntime(
                   tx,
                   {
                     user_model_credentials: model.connectionId,
-                    secrets: profile.secretId,
                     routines: routine?.id,
                   },
                   { mode: "share" },

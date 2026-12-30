@@ -10,6 +10,7 @@ import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   currentDbContext,
+  lockRows,
   lockSpaceSettings,
   runAsSystemInTransaction,
   settingsTarget,
@@ -43,7 +44,7 @@ export async function lockVault(
   scope: BotSecretScope,
 ) {
   await lockSpaceSettings(tx, scope);
-  await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${scope.userId} FOR UPDATE`;
+  await lockRows(tx, { user: scope.userId });
 }
 
 export const SPACE_VAULT_NOT_IN_USE = "This Space uses the account vault";

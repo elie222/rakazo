@@ -3350,7 +3350,7 @@ describe("answerRunInput approvals", () => {
             : [{ id: "thread-1" }],
         ),
       ),
-      mcpServer: { findUnique: vi.fn().mockResolvedValue({ organizationId }) },
+      mcpServer: { findUnique: vi.fn().mockResolvedValue({ organizationId, revision: 2 }) },
       message: {
         findFirst: vi.fn().mockResolvedValue({
           id: "message-1",

@@ -11,10 +11,7 @@ import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
 import { lockRows } from "../database/row-locks.js";
-import {
-  THREAD_LOCK_TRANSACTION_OPTIONS,
-  withTransactionRetry,
-} from "../database/transaction-retry.js";
+import { THREAD_LOCK_TRANSACTION_OPTIONS, transaction } from "../database/transaction-retry.js";
 import type { CachedHistoryMessage } from "./history-message-cache.js";
 import { historyMessageCacheFor, withOwnToolHistory } from "./history-message-cache.js";
 import { advanceSenderRead, updateMessageReads } from "./thread-reads.js";
@@ -784,11 +781,10 @@ export interface CreateThreadMessageInput {
 }
 
 export async function createThreadMessage(prisma: PrismaClient, input: CreateThreadMessageInput) {
-  return withTransactionRetry(() =>
-    prisma.$transaction(
-      (tx: Prisma.TransactionClient) => createThreadMessageInTransaction(tx, input),
-      THREAD_LOCK_TRANSACTION_OPTIONS,
-    ),
+  return transaction(
+    prisma,
+    (tx) => createThreadMessageInTransaction(tx, input),
+    THREAD_LOCK_TRANSACTION_OPTIONS,
   );
 }
 

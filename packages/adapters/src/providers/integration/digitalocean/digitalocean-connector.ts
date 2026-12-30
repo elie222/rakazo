@@ -6,7 +6,7 @@ import type {
   ConnectorTool,
   ManagedConnectorProvider,
 } from "@rakazo/adapter-kit";
-import { readResponseWithin, withAbort } from "@rakazo/core";
+import { withAbort } from "@rakazo/core";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import { getLogger } from "@rakazo/logging";
 import { catalogToolPrefix } from "../../../approvals/approval-effect.js";
@@ -18,10 +18,10 @@ import {
 } from "../../../integrations/connector-accounts.js";
 import { filterCatalog } from "../../../integrations/connector-catalog.js";
 import {
-  combineSignals,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../../../integrations/connector-safety.js";
+import { ProviderHttpError, providerHttpJson } from "../../../network/provider-http.js";
 import {
   CATALOG_EXECUTE,
   catalogEntries,
@@ -590,32 +590,33 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
     init: RequestInit = {},
     signal?: AbortSignal,
   ): Promise<T> {
-    const requestAbort = combineSignals(signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    const response = await (this.dependencies.fetch ?? globalThis.fetch)(url, {
-      ...init,
-      headers: {
-        authorization: `Bearer ${this.config.token}`,
-        "content-type": "application/json",
-        ...init.headers,
-      },
-      signal: requestAbort,
-    });
-    const bytes = await readResponseWithin(response, {
-      maxBytes: MAX_DIGITALOCEAN_RESPONSE_BYTES,
-      tooLargeMessage: "DigitalOcean response is too large.",
-      signal: requestAbort,
-    });
-    const body = new TextDecoder().decode(bytes);
-    if (!response.ok) {
-      throw new DigitalOceanHttpError(
-        response.status,
-        sanitizeConnectorError(
-          `DigitalOcean returned HTTP ${response.status}: ${errorText(body)}`,
-          [this.config.token],
-        ),
-      );
+    try {
+      return await providerHttpJson<T>({
+        url,
+        method: init.method,
+        bearerToken: this.config.token,
+        headers: { "content-type": "application/json", ...init.headers },
+        rawBody: init.body,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        signal,
+        maxBytes: MAX_DIGITALOCEAN_RESPONSE_BYTES,
+        tooLargeMessage: "DigitalOcean response is too large.",
+        readErrorBody: true,
+        emptyValue: {} as T,
+        fetch: this.dependencies.fetch,
+      });
+    } catch (error) {
+      if (error instanceof ProviderHttpError) {
+        throw new DigitalOceanHttpError(
+          error.status,
+          sanitizeConnectorError(
+            `DigitalOcean returned HTTP ${error.status}: ${errorText(error.bodyText)}`,
+            [this.config.token],
+          ),
+        );
+      }
+      throw error;
     }
-    return (body ? JSON.parse(body) : {}) as T;
   }
 }
 

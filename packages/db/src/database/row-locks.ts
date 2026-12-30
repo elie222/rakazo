@@ -2,47 +2,57 @@ import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import { Prisma } from "./client.js";
 
 /**
- * Every transaction takes row locks in this order, ids ascending within a table, so no two
- * transactions can each hold a row the other waits for.
+ * Every transaction takes row locks in this order, keys ascending within a table, so no two
+ * transactions can each hold a row the other waits for. Each table is locked by its key column.
  */
 const LOCK_ORDER = [
-  "spaces",
-  "chat_groups",
-  "threads",
-  "runs",
-  "bots",
-  "computers",
-  "user",
-  "user_model_credentials",
-  "secrets",
-  "routines",
-  "page_revision_requests",
+  ["organization", "id"],
+  ["user", "id"],
+  ["spaces", "id"],
+  ["mcp_servers", "id"],
+  ["secrets", "id"],
+  ["chat_groups", "id"],
+  ["threads", "id"],
+  ["runs", "id"],
+  ["bots", "id"],
+  ["user_model_credentials", "id"],
+  ["routines", "id"],
+  ["page_revision_requests", "id"],
+  ["pages", "id"],
+  ["taught_skills", "id"],
+  ["computers", "id"],
+  ["meeting_sessions", "id"],
+  ["phone_calls", "id"],
+  ["model_credit_accounts", "organizationId"],
+  ["model_credit_entries", "id"],
+  ["billing_accounts", "organizationId"],
 ] as const;
 
 type RowLocks = Partial<
-  Record<(typeof LOCK_ORDER)[number], string | readonly string[] | null | undefined>
+  Record<(typeof LOCK_ORDER)[number][0], string | readonly string[] | null | undefined>
 >;
 
 type Locker = (
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
-  table: Prisma.Sql,
+  rows: Prisma.Sql,
+  key: Prisma.Sql,
   ids: string[],
-  inSpace: Prisma.Sql,
+  then: Prisma.Sql,
 ) => Promise<Array<{ id: string }>>;
 
 const MODES = {
-  update: (tx, table, ids, inSpace) => tx.$queryRaw`
-    SELECT id FROM ${table} WHERE id = ANY(${ids}::text[]) ${inSpace}
-    ORDER BY id COLLATE "C" FOR UPDATE`,
-  noKeyUpdate: (tx, table, ids, inSpace) => tx.$queryRaw`
-    SELECT id FROM ${table} WHERE id = ANY(${ids}::text[]) ${inSpace}
-    ORDER BY id COLLATE "C" FOR NO KEY UPDATE`,
-  share: (tx, table, ids, inSpace) => tx.$queryRaw`
-    SELECT id FROM ${table} WHERE id = ANY(${ids}::text[]) ${inSpace}
-    ORDER BY id COLLATE "C" FOR SHARE`,
-  keyShare: (tx, table, ids, inSpace) => tx.$queryRaw`
-    SELECT id FROM ${table} WHERE id = ANY(${ids}::text[]) ${inSpace}
-    ORDER BY id COLLATE "C" FOR KEY SHARE`,
+  update: (tx, rows, key, ids, then) => tx.$queryRaw`
+    SELECT ${rows} ${key} = ANY(${ids}::text[])
+    ORDER BY ${key} COLLATE "C" FOR UPDATE${then}`,
+  noKeyUpdate: (tx, rows, key, ids, then) => tx.$queryRaw`
+    SELECT ${rows} ${key} = ANY(${ids}::text[])
+    ORDER BY ${key} COLLATE "C" FOR NO KEY UPDATE${then}`,
+  share: (tx, rows, key, ids, then) => tx.$queryRaw`
+    SELECT ${rows} ${key} = ANY(${ids}::text[])
+    ORDER BY ${key} COLLATE "C" FOR SHARE${then}`,
+  keyShare: (tx, rows, key, ids, then) => tx.$queryRaw`
+    SELECT ${rows} ${key} = ANY(${ids}::text[])
+    ORDER BY ${key} COLLATE "C" FOR KEY SHARE${then}`,
 } satisfies Record<string, Locker>;
 
 type LockOptions = {
@@ -50,7 +60,11 @@ type LockOptions = {
   mode?: keyof typeof MODES;
   /** Locks only rows of this Space; the others are left out of the result. */
   spaceId?: string;
+  /** Leaves out rows another transaction holds, or fails at once, instead of waiting. */
+  wait?: "skipLocked" | "noWait";
 };
+
+const WAITS = { skipLocked: Prisma.sql` SKIP LOCKED`, noWait: Prisma.sql` NOWAIT` };
 
 type Position = { rank: number; id: string };
 type TakenLocks = { last: Position; held: Set<string> };
@@ -61,10 +75,10 @@ const takenByTransaction = new WeakMap<object, TakenLocks>();
 export async function lockRows(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   rows: RowLocks,
-  { mode = "update", spaceId }: LockOptions = {},
+  { mode = "update", spaceId, wait }: LockOptions = {},
 ): Promise<string[]> {
   const locked: string[] = [];
-  for (const [rank, table] of LOCK_ORDER.entries()) {
+  for (const [rank, [table, key]] of LOCK_ORDER.entries()) {
     const value = rows[table];
     if (!value) continue;
     const ids = [...new Set(typeof value === "string" ? [value] : value)].sort();
@@ -73,8 +87,10 @@ export async function lockRows(
     const inSpace =
       spaceId === undefined
         ? Prisma.empty
-        : Prisma.sql`AND ${Prisma.raw(table === "spaces" ? "id" : `"spaceId"`)} = ${spaceId}`;
-    const found = await MODES[mode](tx, Prisma.raw(`"${table}"`), ids, inSpace);
+        : Prisma.sql`${Prisma.raw(table === "spaces" ? "id" : `"spaceId"`)} = ${spaceId} AND`;
+    const column = Prisma.raw(`"${key}"`);
+    const rowsOf = Prisma.sql`${column} AS id FROM ${Prisma.raw(`"${table}"`)} WHERE ${inSpace}`;
+    const found = await MODES[mode](tx, rowsOf, column, ids, wait ? WAITS[wait] : Prisma.empty);
     locked.push(...found.map((row) => row.id));
   }
   return locked;
@@ -86,8 +102,9 @@ export async function lockBotMember(
   botId: string,
   userId: string,
   spaceId?: string,
+  related: Pick<RowLocks, "secrets" | "runs"> = {},
 ) {
-  await lockRows(tx, { bots: botId, user: userId }, { mode: "share" });
+  await lockRows(tx, { ...related, bots: botId, user: userId }, { mode: "share" });
   const [member] = await tx.$queryRaw<Array<{ role: string; modelProvider: string | null }>>`
     SELECT sm.role, b."modelProvider" FROM space_members sm
     JOIN bots b ON b."spaceId" = sm."spaceId"
@@ -102,10 +119,10 @@ export async function lockBotMember(
 function recordInOrder(tx: object, rank: number, ids: string[]) {
   const taken = takenByTransaction.get(tx) ?? { last: { rank: -1, id: "" }, held: new Set() };
   for (const id of ids) {
-    const key = `${LOCK_ORDER[rank]}:${id}`;
+    const key = `${LOCK_ORDER[rank]?.[0]}:${id}`;
     if (taken.held.has(key)) continue;
     if (rank < taken.last.rank || (rank === taken.last.rank && id < taken.last.id)) {
-      const last = `${LOCK_ORDER[taken.last.rank]}:${taken.last.id}`;
+      const last = `${LOCK_ORDER[taken.last.rank]?.[0]}:${taken.last.id}`;
       throw new Error(`Row lock ${key} taken after ${last}, against the order in row-locks.ts`);
     }
     taken.held.add(key);

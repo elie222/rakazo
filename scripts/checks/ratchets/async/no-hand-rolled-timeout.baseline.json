@@ -1,0 +1,12 @@
+{
+  "apps/mobile/lib/calls/incoming-calls.ts": 1,
+  "apps/mobile/lib/platform/monitoring.ts": 2,
+  "apps/web/src/lib/auth/browser-sign-in.ts": 4,
+  "apps/web/src/lib/auth/sso-flow.ts": 2,
+  "packages/adapters/src/messaging/messaging-outbound-queue.ts": 1,
+  "packages/adapters/src/providers/computer/boxd/boxd-sandbox.ts": 1,
+  "packages/adapters/src/runtime/pi/stream/pi-runtime-stream.ts": 1,
+  "packages/chat-ui/src/mermaid.web.ts": 1,
+  "packages/logging/src/logger.ts": 1,
+  "packages/testkit/src/evals/runner.ts": 1
+}

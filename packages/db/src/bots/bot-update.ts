@@ -4,7 +4,7 @@ import { getLogger } from "@rakazo/logging";
 import { personalOrganizationSlug } from "../account/bootstrap-user.js";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
-import { withTransactionRetry } from "../database/transaction-retry.js";
+import { transaction } from "../database/transaction-retry.js";
 import type { ValidatedCliConnection } from "../models/model-credentials.js";
 import { lockValidatedCliConnection } from "../models/model-credentials.js";
 import { lockSpacePolicy, refuseLockedModelChange } from "../spaces/space-policy.js";
@@ -117,15 +117,13 @@ export async function commitBotUpdate(
   }
   // Main model saves also run serializably. Recheck inheritance against the
   // winning save if the two transactions read each other's old settings.
-  const transaction = <T>(
+  const updateTransaction = <T>(
     run: (tx: Prisma.TransactionClient) => Promise<T>,
     settings?: { timeout: number },
   ) =>
     options.checkInboundModel &&
     (options.data.modelProvider !== undefined || options.data.conversationMode === "private")
-      ? withTransactionRetry(() =>
-          options.prisma.$transaction(run, { ...settings, isolationLevel: "Serializable" }),
-        )
+      ? transaction(options.prisma, run, { ...settings, serializable: true })
       : options.prisma.$transaction(run, settings);
   const where: Prisma.BotWhereUniqueInput = {
     id: options.botId,
@@ -161,7 +159,7 @@ export async function commitBotUpdate(
     const { actor } = options;
     if (!actor && !setsModel && options.data.modelProvider === undefined)
       return write(options.prisma);
-    return transaction(async (tx) => {
+    return updateTransaction(async (tx) => {
       if (actor) await assertCanChangeLockedBot(tx, actor, options.botId);
       await checkModel(tx);
       return write(tx);
@@ -169,7 +167,7 @@ export async function commitBotUpdate(
   }
 
   const { instructions, ...data } = options.data;
-  const committed = await transaction(async (tx) => {
+  const committed = await updateTransaction(async (tx) => {
     // A member's mute write takes the same lock, so neither can move a choice onto a chat the
     // other is about to hide.
     await tx.$queryRaw`

@@ -9,6 +9,7 @@ import { isPrivateBot } from "../bots/member-threads.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { spaceMemberRole } from "../spaces/space-members.js";
 import { spacePaused } from "../spaces/space-pause.js";
 import { DEFAULT_MESSAGING_BOT_INSTRUCTIONS } from "./messaging-bot.prompt.js";
 
@@ -248,12 +249,9 @@ export async function lockLinkableBot(
   if (!bot) return false;
   if (bot.userId === input.userId) return true;
   if (!isPrivateBot(bot)) return false;
-  const member = await tx.spaceMember.findFirst({
-    where: { spaceId: input.spaceId, userId: input.userId },
-    select: { role: true },
-  });
-  if (!member) return false;
-  if (bot.access !== "selected" || isOwnerRole(member.role)) return true;
+  const role = await spaceMemberRole(tx, input);
+  if (!role) return false;
+  if (bot.access !== "selected" || isOwnerRole(role)) return true;
   const botMember = await tx.botMember.findFirst({
     where: { botId: input.botId, spaceId: input.spaceId, userId: input.userId },
     select: { userId: true },

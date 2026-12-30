@@ -4,6 +4,7 @@ import { blocksToAgentHistoryText, botMessageContext, sliceWellFormed } from "@r
 import type { PrismaClient } from "@rakazo/db";
 import {
   inboundHistorySources,
+  isSpaceMember,
   loadRunHistory,
   recordUsage,
   runAsTenant,
@@ -251,10 +252,7 @@ export async function compactHistory(
   if (
     requesterId &&
     requesterId !== thread.userId &&
-    !(await deps.prisma.spaceMember.findUnique({
-      where: { spaceId_userId: { spaceId: thread.spaceId, userId: requesterId } },
-      select: { id: true },
-    }))
+    !(await isSpaceMember(deps.prisma, { spaceId: thread.spaceId, userId: requesterId }))
   ) {
     return;
   }

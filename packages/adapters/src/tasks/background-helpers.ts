@@ -17,6 +17,7 @@ import {
   createThreadMessageInTransaction,
   loadRunSourceAttachmentMessages,
   lockRows,
+  ownerStillActive,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -399,17 +400,7 @@ export async function returnHelperOutcome(
       return settle();
     // Like the cloud-agent wake: only for a person still in the space and a bot still active
     // there. In a shared space that bot may be another member's; the turn runs as this person.
-    const [member, bot] = await Promise.all([
-      tx.spaceMember.findUnique({
-        where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
-        select: { id: true },
-      }),
-      tx.bot.findFirst({
-        where: { id: run.botId, spaceId: run.spaceId, archivedAt: null },
-        select: { id: true },
-      }),
-    ]);
-    if (!member || !bot) return settle();
+    if (!(await ownerStillActive(tx, run))) return settle();
     const wake = await tx.run.create({
       data: {
         spaceId: run.spaceId,

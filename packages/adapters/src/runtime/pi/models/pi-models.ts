@@ -14,7 +14,7 @@ import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
   trimEndChars,
 } from "@rakazo/contracts";
-import { deadlineSignal } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
 import {
   approvedModelCreditOffering,
   modelCreditOfferings,
@@ -169,7 +169,7 @@ export async function verifyCatalogProviderApiKey(
     return;
   }
   const rejection = await check.rejection(response, requestSignal);
-  void response.body?.cancel().catch(() => undefined);
+  cancelResponseBody(response);
   if (signal?.aborted) throw new ConnectionSetupError(KEY_CHECK_CANCELLED);
   if (rejection) {
     throw new ConnectionSetupError(rejection);

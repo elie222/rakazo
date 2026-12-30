@@ -25,6 +25,7 @@ import {
   IsolationError,
   inboxOrganizations,
   isOwnerRole,
+  isSpaceMember,
   isSpaceOwner,
   leaveSpace,
   listSpaceMembers,
@@ -72,11 +73,11 @@ async function asMemberOf<T>(
   spaceId: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const member = await prisma.spaceMember.findFirst({
-    where: { spaceId, userId: actor.userId },
-    select: { id: true },
-  });
-  if (!member) throw new SpaceNotFoundError();
+  if (
+    !(await isSpaceMember(prisma, { spaceId, userId: actor.userId }, { includeDeleting: true }))
+  ) {
+    throw new SpaceNotFoundError();
+  }
   await assertSpaceNotPaused(prisma, spaceId);
   return runAsTenant({ spaceId, userId: actor.userId }, fn);
 }

@@ -14,7 +14,7 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, McpDefaultOAuthClientInput, McpDefaultOAuthClients } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { Prisma, recordSecurityEvent, withTransactionRetry } from "@rakazo/db";
+import { recordSecurityEvent, transaction } from "@rakazo/db";
 import { requireAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 
@@ -121,27 +121,26 @@ async function replaceClients(
         { recordId: MCP_OAUTH_DEFAULT_CLIENTS_RECORD },
       );
   const where = { id: MCP_OAUTH_DEFAULT_CLIENTS_ROW };
-  const dropped = await withTransactionRetry(() =>
-    deps.prisma.$transaction(
-      async (tx) => {
-        const current = await tx.integrationProviderConfig.findUnique({ where });
-        // Another admin saved since this read; their change would be lost.
-        if (current?.ciphertext !== before?.ciphertext)
-          throw new ClientError("CONFLICT", "The default clients changed. Try again.");
-        if (stored) {
-          await tx.integrationProviderConfig.upsert({
-            where,
-            create: { ...where, ciphertext: stored.ciphertext },
-            update: { ciphertext: stored.ciphertext },
-          });
-          await savedSecretIn(deps, tx, stored.ciphertext);
-        } else await tx.integrationProviderConfig.delete({ where });
-        const cleanup = current ? secretCleanup(current.ciphertext) : undefined;
-        if (cleanup) await recordSecretCleanup(deps, tx, cleanup);
-        return cleanup;
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
+  const dropped = await transaction(
+    deps.prisma,
+    async (tx) => {
+      const current = await tx.integrationProviderConfig.findUnique({ where });
+      // Another admin saved since this read; their change would be lost.
+      if (current?.ciphertext !== before?.ciphertext)
+        throw new ClientError("CONFLICT", "The default clients changed. Try again.");
+      if (stored) {
+        await tx.integrationProviderConfig.upsert({
+          where,
+          create: { ...where, ciphertext: stored.ciphertext },
+          update: { ciphertext: stored.ciphertext },
+        });
+        await savedSecretIn(deps, tx, stored.ciphertext);
+      } else await tx.integrationProviderConfig.delete({ where });
+      const cleanup = current ? secretCleanup(current.ciphertext) : undefined;
+      if (cleanup) await recordSecretCleanup(deps, tx, cleanup);
+      return cleanup;
+    },
+    { serializable: true },
   ).catch(async (error: unknown) => {
     if (stored) await cleanUpUnsavedSecret(deps, secretCleanup(stored.ciphertext));
     throw error;

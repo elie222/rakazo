@@ -66,8 +66,7 @@ it.skipIf(process.platform !== "linux")(
       const db = {
         pageGrant: { findFirst: async () => ({ id: "grant" }) },
         spaceMember: {
-          findFirst: async () => ({ userId: run.userId }),
-          findUnique: async () => null,
+          findUnique: async () => ({ id: "membership" }),
         },
         spacePolicy: { findUnique: async () => locked },
         spaceSettingOverride: { findUnique: async () => null },

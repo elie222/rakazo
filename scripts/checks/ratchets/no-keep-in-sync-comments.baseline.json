@@ -1,5 +1,4 @@
 {
-  "apps/api/src/integrations/mcp-approval.ts": 1,
   "apps/api/src/integrations/plugin-installs.ts": 1,
   "apps/api/src/meetings/media/meeting-media-bridge.ts": 1,
   "apps/api/src/messaging/messaging-routine-wakes.ts": 1,
