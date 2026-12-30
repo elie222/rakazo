@@ -1055,8 +1055,10 @@ describe("storeInboundAttachment", () => {
       createdAt: new Date(0),
     }));
     const tx = {
-      $queryRaw: vi.fn(async (sql: { strings?: string[] }) =>
-        sql.strings?.join(" ").includes("pg_advisory_xact_lock") ? [{ lock: "1" }] : [existing],
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray | { strings: readonly string[] }) =>
+        ("strings" in sql ? sql.strings : sql).join(" ").includes("pg_advisory_xact_lock")
+          ? [{ lock: "1" }]
+          : [existing],
       ),
       artifact: {
         // The nonce replay check finds nothing; the version lookup queries via $queryRaw.

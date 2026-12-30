@@ -1,7 +1,6 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
-import { advisoryLock } from "../../locks/advisory-lock.js";
+import { advisoryLock, computerSignInLock, runAsSystem } from "@rakazo/db";
 import { REFRESH_REQUEST_TIMEOUT_MS, withRefreshLock } from "../../locks/refresh-lock.js";
 import { holdSecretNotifications } from "../../secrets/secret-store-factory.js";
 import { computerProviderDescriptor } from "../computer-provider-registry.js";
@@ -42,7 +41,7 @@ export function computerSignInToken(
       runAsSystem("refresh an account's computer sign-in", () =>
         withRefreshLock(
           deps.prisma,
-          (tx) => advisoryLock(tx, "computer-sign-in", secretId),
+          (tx) => advisoryLock(tx, computerSignInLock(secretId)),
           async (tx) => {
             const row = await tx.secret.findUnique({
               where: { id: secretId },

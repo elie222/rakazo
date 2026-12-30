@@ -210,7 +210,9 @@ function setup(
     $executeRaw: async () => 0,
     /** Mirror leases some process holds, else each digest sender's latest decision. */
     $queryRaw: async (sql: TemplateStringsArray, senders: string[], conversationId: string) => {
-      if (sql.join("").includes('"leases"')) {
+      const text = sql.join("");
+      if (text.includes("pg_advisory_xact_lock")) return [];
+      if (text.includes('"leases"')) {
         state.onLeaseCheck?.();
         return senders.flatMap((key) => {
           const expiresAt = state.mirroring.get(key);

@@ -8,7 +8,7 @@ import {
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
-import { assertLeaseHeld } from "@rakazo/db";
+import { advisoryLock, assertLeaseHeld, credentialProviderLock } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { vaultProvider } from "../providers/credential/configured.js";
@@ -91,7 +91,7 @@ async function readParsed<T>(
 }
 
 const lockKind = (tx: Pick<PrismaClient, "$queryRaw">, userId: string, kind: string) =>
-  tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`${kind}${userId}`}))::text AS "lock"`;
+  advisoryLock(tx, credentialProviderLock(kind, userId));
 
 /**
  * Replaces the row of this kind, so there is one at most. `limit` makes it a create that fails

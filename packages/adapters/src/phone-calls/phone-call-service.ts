@@ -25,12 +25,14 @@ import { abortableDelay, ClientError, deadlineSignal, sliceWellFormed } from "@r
 import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  advisoryLock,
   appendEventInTransaction,
   assertLeaseHeld,
   createThreadMessageInTransaction,
   holdSession,
   lockRows,
   minuteKindHourMicros,
+  phoneCallDailyLock,
   runAsSystem,
   runAsTenant,
   sessionFundedSeconds,
@@ -41,7 +43,6 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
-import { advisoryLock } from "../locks/advisory-lock.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -226,7 +227,7 @@ export class PhoneCallService {
         ): Promise<
           { error: string } | { status: string } | { seq: number; firstResponse: boolean }
         > => {
-          await advisoryLock(tx, "phone-call-daily", run.userId);
+          await advisoryLock(tx, phoneCallDailyLock(run.userId));
           // A retry of the same step may have placed it while this one waited for the lock.
           const placed = await tx.phoneCall.findUnique({
             where: { id: callId },
