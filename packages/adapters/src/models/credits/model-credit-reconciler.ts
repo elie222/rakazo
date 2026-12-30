@@ -347,14 +347,21 @@ export function createModelCreditReconciler(deps: {
             const unfinishedPaidService = call.provider === PAID_SERVICE_USAGE_PROVIDER && !usage;
             if (unfinishedPaidService) reason = "paid service call did not finish";
             // Without a receipt the call may still be running, so only the last attempt settles it.
+            // Tariff calls only fall back when afterCall already recorded counted tokens; a
+            // pending tariff without a receipt still goes to review rather than releasing at $0.
             if (
               !(usage && hasFinalModelCost(usage)) &&
               !running &&
-              !tariff &&
+              (!tariff || (!awaitingReceipt && Boolean(usage?.countedTokens))) &&
               !unfinishedPaidService &&
               (lastAttempt || (usage && !canLookUp))
             ) {
-              const fallback = fallbackUsage(usage, -call.amountMicros, stoppedByUser, multiple);
+              const fallback = fallbackUsage(
+                usage,
+                -call.amountMicros,
+                stoppedByUser,
+                tariff ? 1 : multiple,
+              );
               if (fallback) {
                 usage = fallback;
                 reconciled = true;
