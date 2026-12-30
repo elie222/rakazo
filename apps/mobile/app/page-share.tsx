@@ -12,7 +12,6 @@ import {
   ScrollView,
   Share,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 import { NativeMenuPicker } from "../components/native/native-menu-picker";
@@ -23,6 +22,7 @@ import {
   SettingsInputRow,
   SettingsRow,
 } from "../components/settings/settings-group";
+import { ErrorText } from "../components/ui/error-text";
 import { errorText } from "../lib/api/user-error";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens } from "../lib/native/native";
@@ -281,11 +281,11 @@ export default function PageShareScreen() {
         </SettingsGroup>
       ) : null}
       {save.error || grantsError ? (
-        <Text accessibilityRole="alert" style={[styles.error, { color: tokens.destructive }]}>
+        <ErrorText style={styles.error}>
           {save.error && save.input?.kind === "visibility"
             ? t`Could not change who can view this page. Try again.`
             : errorText(save.error ?? grantsError)}
-        </Text>
+        </ErrorText>
       ) : null}
       {link &&
       (shown === "link" || (shown === "people" && !grants.isError && grants.data?.length)) ? (
@@ -303,11 +303,7 @@ function LinkActions({ link, review }: { link: string; review: boolean }) {
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
   return (
     <>
-      {linkProblem ? (
-        <Text accessibilityRole="alert" style={[styles.error, { color: tokens.destructive }]}>
-          {linkProblem}
-        </Text>
-      ) : null}
+      {linkProblem ? <ErrorText style={styles.error}>{linkProblem}</ErrorText> : null}
       <SettingsGroup>
         <SettingsRow
           key="copy"
@@ -382,5 +378,5 @@ function LinkActions({ link, review }: { link: string; review: boolean }) {
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   content: { paddingTop: 12, paddingBottom: 24, gap: 16 },
-  error: { paddingHorizontal: 20, fontSize: 13 },
+  error: { paddingHorizontal: 20 },
 });

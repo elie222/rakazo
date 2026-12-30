@@ -24,6 +24,7 @@ const { element } = vi.hoisted(() => ({
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../inbox/activity", () => ({ formatActivityRelativeTime: () => "2h ago" }));

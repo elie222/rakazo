@@ -53,6 +53,7 @@ import {
 import { SpendingLimitRow, useSpendingStatus } from "../../components/settings/spending-limit-row";
 import { AccountInitial } from "../../components/ui/account-initial";
 import { AppMark } from "../../components/ui/app-mark";
+import { ErrorText } from "../../components/ui/error-text";
 import { RowMenu } from "../../components/ui/row-menu";
 import { currentApiBase, rpc } from "../../lib/api/api";
 import { displaySavedServer } from "../../lib/api/endpoint";
@@ -729,11 +730,7 @@ export default function Account() {
             onPress={() => void handleSignOut()}
             prominence="secondary"
           />
-          {signOutError ? (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {signOutError}
-            </Text>
-          ) : null}
+          {signOutError ? <ErrorText style={styles.error}>{signOutError}</ErrorText> : null}
         </View>
 
         <View style={styles.about}>

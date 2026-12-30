@@ -2,9 +2,8 @@ import { useLingui } from "@lingui/react/macro";
 import { canReuseMcpOAuthClient, mcpServerAccountInput } from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet } from "react-native";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
@@ -12,6 +11,7 @@ import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
+import { ErrorText } from "../ui/error-text";
 import { LoadFailure } from "../ui/load-failure";
 import { McpHeaderGroup } from "./mcp-header-group";
 import { McpOAuthClientGroup } from "./mcp-oauth-client-group";
@@ -120,9 +120,9 @@ export function McpServerAccountScreen({ id }: { id: string }) {
           }}
         />
       ) : add.error || loadFailure ? (
-        <Text accessibilityRole="alert" style={styles.error}>
+        <ErrorText>
           {add.error ? failure(add.error) : errorText(loadFailure, t`Could not load MCP servers`)}
-        </Text>
+        </ErrorText>
       ) : null}
     </ScrollView>
   );
@@ -132,6 +132,5 @@ function createStyles() {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { padding: 16, gap: 20 },
-    error: { color: mobileTokens().destructive, fontSize: 13 },
   });
 }
