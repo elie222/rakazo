@@ -2,6 +2,7 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import type { SettingsScope } from "../settings-scope.js";
 import { settingsScopeInput } from "../settings-scope.js";
+import { tryParseUrl } from "../text/try-parse-url.js";
 
 /**
  * Saved logins whose values live with an external credential provider: a gateway the deployment
@@ -87,9 +88,8 @@ export type ProviderCatalogItem = z.infer<typeof ProviderCatalogItem>;
 /** A provider item's HTTPS sites, as origins, each once, in the item's order. */
 export function itemHttpsSites(urls: readonly string[]): string[] {
   const sites = urls.flatMap((url) => {
-    if (!URL.canParse(url)) return [];
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" ? [parsed.origin] : [];
+    const parsed = tryParseUrl(url);
+    return parsed?.protocol === "https:" ? [parsed.origin] : [];
   });
   return [...new Set(sites)];
 }
