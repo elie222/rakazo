@@ -108,6 +108,24 @@ describe("messagingPlatformsFromEnv", () => {
     }
   });
 
+  it("mounts Slack over Socket Mode without a signing secret", () => {
+    expect(
+      providers({
+        ...fullEnv,
+        slackSigningSecret: undefined,
+        slackSocketMode: "true",
+        slackAppToken: "xapp-fake",
+      }),
+    ).toContain("slack");
+    expect(
+      providers({
+        ...fullEnv,
+        slackSigningSecret: undefined,
+        slackSocketMode: "true",
+      }),
+    ).not.toContain("slack");
+  });
+
   it("requires each platform's full credential set", () => {
     expect(providers({ ...fullEnv, slackSigningSecret: undefined })).not.toContain("slack");
     expect(providers({ ...fullEnv, slackBotToken: undefined })).not.toContain("slack");

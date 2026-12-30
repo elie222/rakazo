@@ -8,6 +8,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { Adapter } from "chat";
 import { convertEmojiPlaceholders } from "chat";
+import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
 import { boundInboundMarkdown } from "../../../messaging/chat-sdk-surface.js";
 import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
 import { splitMarkdown } from "../../../messaging/markdown-split.js";
@@ -41,110 +42,152 @@ class SlackRequestError extends Error {
   override readonly name = "SlackRequestError";
 }
 
+type SlackMountEnv = {
+  slackBotToken: string;
+  slackSigningSecret?: string;
+  slackSocketMode?: string;
+  slackAppToken?: string;
+};
+
+function mountSlackPlatform(
+  env: SlackMountEnv,
+  context: { pollInboundMessages?: boolean },
+): MessagingPlatform {
+  const socketMode = env.slackSocketMode === "true" && Boolean(env.slackAppToken);
+  // Only the process owning the inbound sink (API) opens a Socket Mode WebSocket;
+  // send-only workers use WebClient without opening a duplicate socket connection.
+  const listenSocket = socketMode && Boolean(context.pollInboundMessages);
+  const config = {
+    botToken: env.slackBotToken,
+    ...(env.slackSigningSecret ? { signingSecret: env.slackSigningSecret } : {}),
+    ...(listenSocket
+      ? { mode: "socket" as const, appToken: env.slackAppToken }
+      : {
+          mode: "webhook" as const,
+          ...(!env.slackSigningSecret ? { webhookVerifier: () => false } : {}),
+        }),
+    // WebClient defaults to ten retries over ~30 minutes with no timeout,
+    // sleeping through rate limits; that duplicates posts and stalls the
+    // outbox. Fail fast and let the outbox back off (honouring retryAfter).
+    webClientOptions: {
+      retryConfig: { retries: 0 },
+      rejectRateLimitedCalls: true,
+      timeout: MESSAGING_SEND_TIMEOUT_MS,
+    },
+  };
+  let loaded: SlackAdapter | undefined;
+  // Set while a post should also show in the channel; the adapter has no option for it.
+  const broadcastReply = new AsyncLocalStorage<boolean>();
+  // The bot name a post shows; the adapter has no option for it either.
+  const postingAs = new AsyncLocalStorage<string>();
+  let nameRefusedUntil = 0;
+  const adapter = lazyChatAdapter("slack", async () => {
+    const { createSlackAdapter } = await import("@chat-adapter/slack");
+    const slack = createSlackAdapter(config);
+    // The adapter posts through this client, whichever workspace token it resolves.
+    const { chat } = (slack as unknown as { _client: Pick<SlackAdapter["client"], "chat"> })
+      ._client;
+    const postMessage = chat.postMessage.bind(chat);
+    chat.postMessage = (async (args: Parameters<typeof postMessage>[0]) => {
+      const plain = broadcastReply.getStore()
+        ? ({ ...args, reply_broadcast: true } as typeof args)
+        : args;
+      const username = postingAs.getStore();
+      if (!username || Date.now() < nameRefusedUntil) return postMessage(plain);
+      return postMessage({ ...plain, username } as typeof args).catch((error: unknown) => {
+        // A workspace connected before `chat:write.customize` was requested refuses the name,
+        // not the message. Reconnecting may keep the same token, so it is tried again hourly.
+        if (slackPlatformError(error) !== "missing_scope") throw error;
+        nameRefusedUntil = Date.now() + 60 * 60_000;
+        return postMessage(plain);
+      });
+    }) as typeof chat.postMessage;
+    boundInboundMarkdown(slack);
+    // Slack's reactions.add fails with already_reacted when a replayed inbound reacts twice.
+    const addReaction = slack.addReaction.bind(slack);
+    const deleteMessage = slack.deleteMessage.bind(slack);
+    Object.assign(slack, {
+      addReaction: (threadId, messageId, emoji) =>
+        addReaction(threadId, messageId, emoji).catch((error: unknown) => {
+          if (slackPlatformError(error) !== "already_reacted") throw error;
+        }),
+      deleteMessage: async (threadId, messageId) => {
+        if (!SLACK_MESSAGE_TS_RE.test(messageId))
+          throw new SlackRequestError("Invalid Slack message timestamp");
+        // A message already gone is what the delete asked for.
+        await deleteMessage(threadId, messageId).catch((error: unknown) => {
+          if (slackPlatformError(error) !== "message_not_found") throw error;
+        });
+      },
+      // ChatSdkMessagingSurface calls stopPolling() on stopReceiving()/shutdown().
+      stopPolling: () => slack.disconnect(),
+    } satisfies Pick<Adapter, "addReaction" | "deleteMessage"> & {
+      stopPolling: () => Promise<void>;
+    });
+    loaded = slack;
+    return slack;
+  });
+  // The surface initializes the adapter before calling these.
+  const slackClient = () => {
+    if (!loaded) throw new Error("Slack adapter is not initialized");
+    return loaded;
+  };
+  return {
+    provider: "slack",
+    outbound: slackOutbound,
+    capabilities: SLACK_MESSAGING_CAPABILITIES,
+    adapter,
+    fetchChannelName: slackChannelNames(adapter),
+    enrichTeamRoom: enrichSlackTeamRoom,
+    redeliveryKeys: slackRedeliveryKeys,
+    isPermanentSendError: (error) =>
+      error instanceof SlackRequestError ||
+      SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
+    postAs: (botName, post) => postingAs.run(botName, post),
+    postBroadcast: async (threadId, message) => {
+      const slack = slackClient();
+      if (!slack.decodeThreadId(threadId).threadTs)
+        throw new SlackRequestError("Only a thread reply can be broadcast");
+      // The adapter's own post resolves mentions and formats the message as any reply.
+      const sent = await broadcastReply.run(true, () => slack.postMessage(threadId, message));
+      return { id: typeof sent.id === "string" ? sent.id : "" };
+    },
+    getMessageLink: async (threadId, handle) => {
+      if (!SLACK_MESSAGE_TS_RE.test(handle)) return null;
+      const slack = slackClient();
+      const { channel } = slack.decodeThreadId(threadId);
+      const result = await slack.client.chat
+        .getPermalink({ token: env.slackBotToken, channel, message_ts: handle })
+        .catch((error: unknown) => {
+          if (SLACK_MISSING_MESSAGE_ERRORS.has(slackPlatformError(error) ?? "")) return null;
+          throw error;
+        });
+      return httpsUrl(result?.permalink);
+    },
+  };
+}
+
 export const slackMessaging = defineMessagingPlatform({
   env: {
     slackBotToken: { name: "SLACK_BOT_TOKEN", required: true },
     slackSigningSecret: { name: "SLACK_SIGNING_SECRET", required: true },
+    slackSocketMode: { name: "SLACK_SOCKET_MODE" },
+    slackAppToken: { name: "SLACK_APP_TOKEN" },
   },
-  mount(env) {
-    const config = {
-      botToken: env.slackBotToken,
-      signingSecret: env.slackSigningSecret,
-      // WebClient defaults to ten retries over ~30 minutes with no timeout,
-      // sleeping through rate limits; that duplicates posts and stalls the
-      // outbox. Fail fast and let the outbox back off (honouring retryAfter).
-      webClientOptions: {
-        retryConfig: { retries: 0 },
-        rejectRateLimitedCalls: true,
-        timeout: MESSAGING_SEND_TIMEOUT_MS,
-      },
-    };
-    let loaded: SlackAdapter | undefined;
-    // Set while a post should also show in the channel; the adapter has no option for it.
-    const broadcastReply = new AsyncLocalStorage<boolean>();
-    // The bot name a post shows; the adapter has no option for it either.
-    const postingAs = new AsyncLocalStorage<string>();
-    let nameRefusedUntil = 0;
-    const adapter = lazyChatAdapter("slack", async () => {
-      const { createSlackAdapter } = await import("@chat-adapter/slack");
-      const slack = createSlackAdapter(config);
-      // The adapter posts through this client, whichever workspace token it resolves.
-      const { chat } = (slack as unknown as { _client: Pick<SlackAdapter["client"], "chat"> })
-        ._client;
-      const postMessage = chat.postMessage.bind(chat);
-      chat.postMessage = (async (args: Parameters<typeof postMessage>[0]) => {
-        const plain = broadcastReply.getStore()
-          ? ({ ...args, reply_broadcast: true } as typeof args)
-          : args;
-        const username = postingAs.getStore();
-        if (!username || Date.now() < nameRefusedUntil) return postMessage(plain);
-        return postMessage({ ...plain, username } as typeof args).catch((error: unknown) => {
-          // A workspace connected before `chat:write.customize` was requested refuses the name,
-          // not the message. Reconnecting may keep the same token, so it is tried again hourly.
-          if (slackPlatformError(error) !== "missing_scope") throw error;
-          nameRefusedUntil = Date.now() + 60 * 60_000;
-          return postMessage(plain);
-        });
-      }) as typeof chat.postMessage;
-      boundInboundMarkdown(slack);
-      // Slack's reactions.add fails with already_reacted when a replayed inbound reacts twice.
-      const addReaction = slack.addReaction.bind(slack);
-      const deleteMessage = slack.deleteMessage.bind(slack);
-      Object.assign(slack, {
-        addReaction: (threadId, messageId, emoji) =>
-          addReaction(threadId, messageId, emoji).catch((error: unknown) => {
-            if (slackPlatformError(error) !== "already_reacted") throw error;
-          }),
-        deleteMessage: async (threadId, messageId) => {
-          if (!SLACK_MESSAGE_TS_RE.test(messageId))
-            throw new SlackRequestError("Invalid Slack message timestamp");
-          // A message already gone is what the delete asked for.
-          await deleteMessage(threadId, messageId).catch((error: unknown) => {
-            if (slackPlatformError(error) !== "message_not_found") throw error;
-          });
-        },
-      } satisfies Pick<Adapter, "addReaction" | "deleteMessage">);
-      loaded = slack;
-      return slack;
-    });
-    // The surface initializes the adapter before calling these.
-    const slackClient = () => {
-      if (!loaded) throw new Error("Slack adapter is not initialized");
-      return loaded;
-    };
-    return {
-      provider: "slack",
-      outbound: slackOutbound,
-      capabilities: SLACK_MESSAGING_CAPABILITIES,
-      adapter,
-      fetchChannelName: slackChannelNames(adapter),
-      enrichTeamRoom: enrichSlackTeamRoom,
-      redeliveryKeys: slackRedeliveryKeys,
-      isPermanentSendError: (error) =>
-        error instanceof SlackRequestError ||
-        SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
-      postAs: (botName, post) => postingAs.run(botName, post),
-      postBroadcast: async (threadId, message) => {
-        const slack = slackClient();
-        if (!slack.decodeThreadId(threadId).threadTs)
-          throw new SlackRequestError("Only a thread reply can be broadcast");
-        // The adapter's own post resolves mentions and formats the message as any reply.
-        const sent = await broadcastReply.run(true, () => slack.postMessage(threadId, message));
-        return { id: typeof sent.id === "string" ? sent.id : "" };
-      },
-      getMessageLink: async (threadId, handle) => {
-        if (!SLACK_MESSAGE_TS_RE.test(handle)) return null;
-        const slack = slackClient();
-        const { channel } = slack.decodeThreadId(threadId);
-        const result = await slack.client.chat
-          .getPermalink({ token: env.slackBotToken, channel, message_ts: handle })
-          .catch((error: unknown) => {
-            if (SLACK_MISSING_MESSAGE_ERRORS.has(slackPlatformError(error) ?? "")) return null;
-            throw error;
-          });
-        return httpsUrl(result?.permalink);
-      },
-    };
+  mount(env, context) {
+    return mountSlackPlatform(env, context);
+  },
+  named(env, context) {
+    // Allow Socket Mode with SLACK_BOT_TOKEN + SLACK_APP_TOKEN even without SLACK_SIGNING_SECRET.
+    if (
+      context.defaultMounted ||
+      env.slackSocketMode !== "true" ||
+      !env.slackBotToken ||
+      !env.slackAppToken
+    ) {
+      return [];
+    }
+    return [mountSlackPlatform(env, context)];
   },
 });
 

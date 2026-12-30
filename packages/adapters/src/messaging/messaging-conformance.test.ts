@@ -23,7 +23,14 @@ const fixtures = {
       SENDBLUE_PHONE_NUMBER: "+15550009999",
     },
   },
-  slack: { env: { SLACK_BOT_TOKEN: "xoxb-fake", SLACK_SIGNING_SECRET: "slack-signing" } },
+  slack: {
+    env: {
+      SLACK_BOT_TOKEN: "xoxb-fake",
+      SLACK_SIGNING_SECRET: "slack-signing",
+      SLACK_SOCKET_MODE: "false",
+      SLACK_APP_TOKEN: "xapp-fake",
+    },
+  },
   teams: {
     env: {
       TEAMS_APP_ID: "00000000-0000-4000-8000-000000000001",
