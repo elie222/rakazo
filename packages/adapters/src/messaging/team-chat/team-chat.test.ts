@@ -7,7 +7,12 @@ import {
   teamChatEngageJobKey,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { promptTextForAttachments, teamChatAmbientPrompt, teamChatPrompt } from "@rakazo/core";
+import {
+  HOUR_MS,
+  promptTextForAttachments,
+  teamChatAmbientPrompt,
+  teamChatPrompt,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@rakazo/db";
 import { SendClaimLostError, SpaceDeletionInProgressError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -25,7 +30,6 @@ import { teamChatAttachmentNonce } from "./team-chat-files.js";
 import type { TeamChatEngagementDecision, TeamChatEngagementInput } from "./team-chat-judge.js";
 
 const DEBOUNCE_MS = 10_000;
-const HOUR_MS = 60 * 60_000;
 
 type Where = Record<string, unknown>;
 type FindArgs = { where?: Where; orderBy?: Record<string, "asc" | "desc">; take?: number };

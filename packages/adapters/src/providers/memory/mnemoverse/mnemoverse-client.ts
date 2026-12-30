@@ -1,4 +1,4 @@
-import { sliceWellFormed } from "@rakazo/core";
+import { errorMessage, sliceWellFormed } from "@rakazo/core";
 import { memoryHttpRequest } from "../../../memory/memory-http.js";
 
 export const MNEMOVERSE_BASE_URL = "https://core.mnemoverse.com/api/v1";
@@ -32,7 +32,7 @@ export type MnemoverseResponse<T = void> = { ok: true; value: T } | { ok: false;
 type Reply = { ok: true; data: unknown } | { ok: false; status?: number; error: string };
 
 function failure(action: string, error: unknown): string {
-  return `Mnemoverse ${action} failed: ${error instanceof Error ? error.message : String(error)}`;
+  return `Mnemoverse ${action} failed: ${errorMessage(error)}`;
 }
 
 /** One request. Every failure, returned or thrown, comes back as a value. */

@@ -46,7 +46,7 @@ import {
   pluginShareImagePath,
   pluginSharePath,
 } from "@rakazo/contracts";
-import { ClientError, deadlineSignal, pluginCategory } from "@rakazo/core";
+import { ClientError, deadlineSignal, HOUR_MS, pluginCategory } from "@rakazo/core";
 import { hostSite, isPublicSuffix } from "@rakazo/core/egress";
 import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { PluginSubmission as PluginSubmissionRow, Prisma, PrismaClient } from "@rakazo/db";
@@ -64,7 +64,6 @@ import { pluginShareBadges, renderPluginShareImage } from "./plugin-share-image.
 
 const PLUGIN_REGISTRY = "Rakazo";
 const MAX_BODY_BYTES = 32 * 1024;
-const HOUR_MS = 60 * 60_000;
 const EMAIL_WINDOW_MS = 24 * HOUR_MS;
 const SUBMISSIONS_PER_IP_PER_HOUR = 10;
 // Anyone can type any address, so one inbox gets at most a few confirmations a day.
@@ -933,7 +932,7 @@ export async function refreshApprovedPluginActions(
     } catch (error) {
       getLogger().warn("failed to backfill plugin actions", {
         "plugin.submission_id": row.id,
-        "error.message": error instanceof Error ? error.message : String(error),
+        error,
       });
       failed += 1;
     }

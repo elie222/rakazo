@@ -10,6 +10,7 @@ import type {
 import { createProvider, lazyStream } from "@earendil-works/pi-ai";
 import type { ModelCatalogEntry } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 import type { PersonalCliAccessCheck } from "../../../cli-models/personal-access.js";
 import type { ProbedCliModels } from "../../../runtime/acp/acp-probe.js";
 import { catalogModelServesAgents, listPiCatalog } from "../../../runtime/pi/models/pi-models.js";
@@ -115,7 +116,7 @@ export async function probeClaudeCode(
   } catch (error) {
     throw error instanceof ConnectionSetupError
       ? error
-      : new ConnectionSetupError(error instanceof Error ? error.message : String(error));
+      : new ConnectionSetupError(errorMessage(error));
   }
   const anthropic = listPiCatalog().filter((entry) => entry.provider === "anthropic");
   return {

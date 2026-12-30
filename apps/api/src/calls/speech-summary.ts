@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { AgentRunRequest, AgentRuntime, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal, errorMessage } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { recordUsage } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -93,7 +93,7 @@ export function createSpeechSummarizer(deps: {
       return summary ? summary.slice(0, SUMMARY_MAX_CHARS) : null;
     } catch (error) {
       getLogger().warn("speech summary failed", {
-        reason: error instanceof Error ? error.message : String(error),
+        reason: errorMessage(error),
       });
       return null;
     }

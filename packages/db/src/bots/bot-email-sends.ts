@@ -1,11 +1,10 @@
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, DAY_MS } from "@rakazo/core";
 import { advisoryLock, botEmailSendLock } from "../database/advisory-locks.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
 import { organizationPolicyForSpace } from "../spaces/organization-policy.js";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const REASON = "an owner's email sends across their Spaces";
 
 type EmailSend = {

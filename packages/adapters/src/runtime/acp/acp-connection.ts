@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { errorMessage } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { stopProcessTree } from "../../cli-models/cli-process.js";
 import { sanitizeSensitiveText } from "../pi/pi-runtime-errors.js";
@@ -117,7 +118,7 @@ export function startAcpAgent(
       const code = error instanceof AcpRequestError ? error.code : METHOD_NOT_FOUND;
       write({
         id: message.id,
-        error: { code, message: error instanceof Error ? error.message : String(error) },
+        error: { code, message: errorMessage(error) },
       });
     }
   };

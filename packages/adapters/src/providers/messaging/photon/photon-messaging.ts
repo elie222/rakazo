@@ -1,4 +1,5 @@
 import type { MessagingCapabilities } from "@rakazo/adapter-kit";
+import { asRecord } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
 import {
@@ -7,7 +8,6 @@ import {
 } from "../../../messaging/imessage-platform.js";
 import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
 import {
-  asRecord,
   defineMessagingPlatform,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";

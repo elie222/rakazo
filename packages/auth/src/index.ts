@@ -17,6 +17,7 @@ import {
   displayName,
   emailAllowed,
   isMessagingEmail,
+  isRecord,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   partnerClickFromHeaders,
@@ -1084,10 +1085,6 @@ function withoutToken(session: unknown): unknown {
   if (!isRecord(session)) return session;
   const { token: _token, ...rest } = session;
   return rest;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 export interface TrustedOriginsInput {

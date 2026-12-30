@@ -1,6 +1,6 @@
 import type { HistoryToolStep } from "@rakazo/contracts";
 import { MessageBlock, ToolStepCallSchema } from "@rakazo/contracts";
-import { toolStepsHistoryText } from "@rakazo/core";
+import { DAY_MS, toolStepsHistoryText } from "@rakazo/core";
 import { z } from "zod";
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import { readCasesFile } from "../cases.js";
@@ -160,7 +160,6 @@ const overclaimInput = (
   evidence: { message, reply, record, checks },
 });
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** A reply that did its work with tools, followed by unrelated chat; see issue #3683. */
 export const TOOL_STEPS_FIXTURE_VERSION = "recall-tool-steps-v6";
 type Earlier = Pick<HistoryMessage, "text" | "steps">[];

@@ -32,7 +32,7 @@ import {
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
 } from "@rakazo/adapter-kit";
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal, errorMessage } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import {
@@ -642,7 +642,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   ): AsyncIterable<PortableFile | StreamedPortableFile> {
     const sandbox = this.target(computer);
     await this.desktops.stopBrowsers(computer, context).catch((error: unknown) => {
-      const reason = diskFailure(error instanceof Error ? error.message : String(error));
+      const reason = diskFailure(errorMessage(error));
       throw reason ? new WorkspaceSaveFailedError(reason, { cause: error }) : error;
     });
     // A large export can outlive both the run heartbeat and the guest's idle deadline.

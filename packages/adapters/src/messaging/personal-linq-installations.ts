@@ -365,7 +365,7 @@ export class PersonalLinqInstallations {
       getLogger().warn("personal Linq installation unreadable", {
         provider,
         installationId: row.id,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return null;
     }

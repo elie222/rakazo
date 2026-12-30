@@ -16,7 +16,7 @@ import type {
   ModelCallObserver,
   UsageOperationKind,
 } from "@rakazo/adapter-kit";
-import { providerRejection } from "@rakazo/core";
+import { errorMessage, providerRejection } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { withDataRetentionPayload } from "../../../models/endpoints/data-retention.js";
 import { withCyberAccessProgramPayload } from "../../../models/endpoints/daybreak.js";
@@ -751,8 +751,7 @@ export function observedPiStream(
           }
         }
         // Preserve a proper Pi terminal message so Agent and cancellation both settle.
-        const terminalText =
-          terminalError instanceof Error ? terminalError.message : String(terminalError);
+        const terminalText = errorMessage(terminalError);
         const message = {
           role: "assistant" as const,
           content: hooks?.onProviderError ? (partialMessage?.content ?? []) : [],
@@ -782,8 +781,7 @@ export function observedPiStream(
             });
           hooks?.onProviderError?.({
             ...message,
-            errorMessage:
-              providerError instanceof Error ? providerError.message : String(providerError),
+            errorMessage: errorMessage(providerError),
           });
         }
         stream.push({ type: "error", reason: "error", error: message });
