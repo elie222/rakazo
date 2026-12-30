@@ -241,8 +241,8 @@ describe("sandbox supervisor HTTP boundary", () => {
   });
 
   it("allows configured uploads through both the file schema and body guard", () => {
-    const limit = 25 * 1024 * 1024;
-    const content = Buffer.alloc(20 * 1024 * 1024).toString("base64");
+    const limit = 75 * 1024 * 1024;
+    const content = Buffer.alloc(60 * 1024 * 1024).toString("base64");
     const payload = { path: "attachments/large.txt", content };
     expect(supervisorFileWriteSchema(limit).safeParse(payload).success).toBe(true);
     expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(
