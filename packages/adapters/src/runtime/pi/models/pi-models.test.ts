@@ -670,8 +670,15 @@ describe("models agents can run", () => {
   const paid = { input: 1, output: 2 };
 
   it.each([
-    // OpenRouter batch variants only exist on its batch endpoint.
+    // Batch, voice/audio, image-gen, and safeguard variants cannot serve agent chat runs.
     [{ provider: "openrouter", id: "fixture/model:batch", cost: paid }, false],
+    [{ provider: "vercel-ai-gateway", id: "anthropic/claude-opus-5.5-batch", cost: paid }, false],
+    [{ provider: "vercel-ai-gateway", id: "spacexai/grok-voice-3.0", cost: paid }, false],
+    [{ provider: "openrouter", id: "openai/gpt-audio", cost: paid }, false],
+    [{ provider: "openrouter", id: "mistralai/voxtral-small-24b-2507", cost: paid }, false],
+    [{ provider: "openrouter", id: "google/gemini-3-pro-image", cost: paid }, false],
+    [{ provider: "openrouter", id: "google/gemini-nano-banana-2.1", cost: paid }, false],
+    [{ provider: "openrouter", id: "openai/gpt-oss-safeguard-20b", cost: paid }, false],
     [{ provider: "openrouter", id: "fixture/model", cost: paid }, true],
     // OpenRouter's own free models still answer API calls.
     [{ provider: "openrouter", id: "fixture/model:free", cost: free }, true],
@@ -692,7 +699,12 @@ describe("models agents can run", () => {
     const offered = offeredCatalog(listPiCatalog());
     const has = (provider: string, id: string) =>
       offered.some((entry) => entry.provider === provider && entry.id === id);
-    expect(offered.some((entry) => entry.id.endsWith(":batch"))).toBe(false);
+    expect(offered.some((entry) => /(?:[:/-])batch$/i.test(entry.id))).toBe(false);
+    expect(has("vercel-ai-gateway", "spacexai/grok-voice-3.0")).toBe(false);
+    expect(has("openrouter", "openai/gpt-audio")).toBe(false);
+    expect(has("openrouter", "mistralai/voxtral-small-24b-2507")).toBe(false);
+    expect(has("openrouter", "google/gemini-3-pro-image")).toBe(false);
+    expect(has("openrouter", "openai/gpt-oss-safeguard-20b")).toBe(false);
     expect(has("openrouter", "anthropic/claude-haiku-5.5")).toBe(true);
     expect(has("google", "gemini-2.5-flash")).toBe(false);
     expect(has("groq", "llama-3.1-8b-instant")).toBe(false);

@@ -28,6 +28,7 @@ import { storeCancelRequired } from "../../lib/billing/store-cancel";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
+import { ErrorText } from "../ui/error-text";
 
 /**
  * Deleting the account: confirms it's the owner (password, a fresh SSO sign-in, or an emailed
@@ -243,11 +244,7 @@ export function useAccountDeletion({
               value={password}
             />
           ) : null}
-          {error ? (
-            <Text accessibilityRole="alert" style={styles.dialogError}>
-              {error}
-            </Text>
-          ) : null}
+          {error ? <ErrorText>{error}</ErrorText> : null}
           <View style={styles.dialogActions}>
             <NativeActionButton
               label={t`Cancel`}
@@ -318,10 +315,6 @@ function createStyles() {
       color: native.label,
       paddingHorizontal: 14,
       fontSize: 16,
-    },
-    dialogError: {
-      color: tokens.destructive,
-      fontSize: 14,
     },
     dialogActions: {
       flexDirection: "row",

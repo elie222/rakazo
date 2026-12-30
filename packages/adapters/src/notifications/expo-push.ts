@@ -9,7 +9,12 @@ import type {
 } from "@rakazo/adapter-kit";
 import { pushReceiptJob } from "@rakazo/adapter-kit";
 import { chatAlertNeedsAttention } from "@rakazo/contracts";
-import { ResponseTooLargeError, readResponseWithin, settleWithTimeout } from "@rakazo/core";
+import {
+  errorMessage,
+  ResponseTooLargeError,
+  readResponseWithin,
+  settleWithTimeout,
+} from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { IncomingCallPush, VoipPushProvider } from "../calls/apns-voip.js";
 import { combineSignals } from "../integrations/connector-safety.js";
@@ -64,6 +69,11 @@ export function expoPushData(
     ...(message.groupId ? { groupId: message.groupId } : {}),
     ...(message.attention === false ? { attention: false } : {}),
   };
+}
+
+/** Leaves ids, kind and badge: what a device needs to open, replace and count the alert. */
+function withoutPreview(message: NotificationMessage): NotificationMessage {
+  return { ...message, title: "New message", body: "", sender: undefined };
 }
 
 /** Android devices with native call support render data-only pushes themselves. */
@@ -192,6 +202,8 @@ export type ExpoPushOptions = {
   jobs?: JobPublisher;
   /** Sent as a bearer token when the Expo project enforces enhanced push security. */
   accessToken?: string;
+  /** False keeps message text, names and pictures from the push services. */
+  previews?: boolean;
   retryDelaysMs?: readonly number[];
 };
 
@@ -202,6 +214,7 @@ export class ExpoPushProvider implements NotificationProvider {
   private readonly notificationSounds?: ExpoPushOptions["notificationSounds"];
   private readonly jobs?: JobPublisher;
   private readonly accessToken?: string;
+  private readonly previews: boolean;
   private readonly retryDelaysMs: readonly number[];
 
   constructor(
@@ -214,6 +227,7 @@ export class ExpoPushProvider implements NotificationProvider {
     this.notificationSounds = options.notificationSounds;
     this.jobs = options.jobs;
     this.accessToken = options.accessToken?.trim() || undefined;
+    this.previews = options.previews ?? true;
     this.retryDelaysMs = options.retryDelaysMs ?? EXPO_PUSH_RETRY_DELAYS_MS;
   }
 
@@ -243,7 +257,9 @@ export class ExpoPushProvider implements NotificationProvider {
     await this.deliver(message, context);
   }
 
-  async incomingCall(userId: string, call: IncomingCallPush): Promise<void> {
+  async incomingCall(userId: string, incoming: IncomingCallPush): Promise<void> {
+    // The apps show this name themselves when a call comes without one.
+    const call = this.previews ? incoming : { ...incoming, botName: "Rakazo" };
     const devices = (await this.tokens.devices?.(userId)) ?? [];
     await Promise.allSettled(
       devices.map(async (device) => {
@@ -346,7 +362,8 @@ export class ExpoPushProvider implements NotificationProvider {
    * One device failing does not hold back the others; it is retried only when no
    * device took the push, so a retry never repeats it on a device that already has it.
    */
-  async deliver(message: NotificationMessage, context: AdapterContext): Promise<ExpoPushDelivery> {
+  async deliver(alert: NotificationMessage, context: AdapterContext): Promise<ExpoPushDelivery> {
+    const message = this.previews ? alert : withoutPreview(alert);
     const urgent = chatAlertNeedsAttention(message.kind) && message.attention !== false;
     const sound =
       (await bestEffort(
@@ -606,10 +623,6 @@ async function postToExpo(
     if (signal?.aborted || error instanceof ResponseTooLargeError) throw error;
     return { status: 503, body: { errors: [{ message: errorMessage(error) }] } };
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export function capped(text: string, maxChars: number): string {

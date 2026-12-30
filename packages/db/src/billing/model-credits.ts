@@ -10,6 +10,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { lockRows } from "../database/row-locks.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { FREE_BYOK_ACCOUNT_SELECT } from "./billing.js";
 import { kindHasLimit, limitingPlan } from "./billing-configuration.js";
@@ -38,6 +39,16 @@ import {
 export const MICROS_PER_DOLLAR = 1_000_000;
 /** A charge the reconciler settled from counted tokens once the provider could not report one. */
 export const RECONCILED_ESTIMATE_COST_SOURCE = "reconciled-estimate";
+
+function chargeMicros(costUsd: number, kind: string | null) {
+  const micros = costUsd * MICROS_PER_DOLLAR;
+  // A fixed search price and its multiplier can land just above a whole micro.
+  if (kind === "web_search") {
+    const whole = Math.round(micros);
+    if (whole > 0 && Math.abs(micros - whole) <= 2 * Number.EPSILON * micros) return BigInt(whole);
+  }
+  return BigInt(Math.ceil(micros));
+}
 
 export async function creditAccount(prisma: PrismaClient, organizationId: string) {
   if (
@@ -550,7 +561,7 @@ export async function reserveCredits(
   const limited = kindHasLimit(kind);
   if (!Number.isFinite(maxCostUsd) || maxCostUsd <= 0 || maxCostUsd > 10_000)
     throw new Error(MODEL_UNPRICED_FOR_CREDITS_ERROR);
-  const amountMicros = BigInt(Math.ceil(maxCostUsd * MICROS_PER_DOLLAR));
+  const amountMicros = chargeMicros(maxCostUsd, kind);
   const callId = attribution?.callId ?? randomUUID();
   const source = `call:${callId}`;
   const attempt = async (allowMissingAccountRetry: boolean): Promise<string> => {
@@ -808,13 +819,13 @@ export async function settleCreditsTx(
   if (!Number.isFinite(costUsd) || costUsd < 0) throw new Error("Invalid model cost");
   const scope = await tx.billingEntry.findUnique({ where: { id: reservationId } });
   if (!scope) return;
-  await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${scope.organizationId} FOR UPDATE`;
-  await tx.$queryRaw`SELECT id FROM model_credit_entries WHERE id=${reservationId} FOR UPDATE`;
+  await lockRows(tx, { model_credit_accounts: scope.organizationId });
+  await lockRows(tx, { model_credit_entries: reservationId });
   const withheldMicros = await prepareCreditLots(tx, scope.organizationId, now);
   await expireCreditLots(tx, scope.organizationId, now);
   const entry = await tx.billingEntry.findUnique({ where: { id: reservationId } });
   if (!entry || (!entry.pending && !reconcile)) return;
-  const amountMicros = -BigInt(Math.ceil(costUsd * MICROS_PER_DOLLAR));
+  const amountMicros = -chargeMicros(costUsd, entry.kind);
   if (!entry.pending && amountMicros === entry.amountMicros) return;
   let allocations = storedCreditAllocations(entry);
   const difference = amountMicros - entry.amountMicros;
@@ -932,7 +943,7 @@ export async function expireModelCredits(
   now = new Date(),
 ) {
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await lockRows(tx, { model_credit_accounts: organizationId });
     const account = await tx.modelCreditAccount.findUnique({ where: { organizationId } });
     if (!account) return;
     await prepareCreditLots(tx, organizationId, now);

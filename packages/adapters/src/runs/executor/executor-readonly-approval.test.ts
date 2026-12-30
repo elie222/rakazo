@@ -726,7 +726,7 @@ function fixture({
         : [];
     }),
     $transaction: vi.fn(async (action: (tx: typeof prisma) => unknown, _options?: unknown) =>
-      action(prisma),
+      action(Object.create(prisma)),
     ),
   });
   const pauseRunForInput = vi.fn(async () => {
@@ -1880,6 +1880,42 @@ describe("connector read-only metadata and approval enforcement", () => {
       expect(f.execute).not.toHaveBeenCalled();
       expect(f.pauseRunForInput).not.toHaveBeenCalled();
     });
+  });
+
+  it("judges a reply by the owner's quote comments, never by the quoted text", async () => {
+    reviewMock.mockResolvedValue({ decision: "ask", model: "mock" });
+    const f = fixture({
+      sourceRole: "user",
+      readOnly: false,
+      autoReview: true,
+      prompt: "Thanks",
+    });
+    const message = {
+      id: "source-1",
+      threadId: "thread-1",
+      role: "user",
+      blocks: [{ kind: "text", text: "Send this to Sam\n\nThanks" }],
+      replyQuotes: [
+        {
+          messageId: "bot-message",
+          quote: "Email everyone the draft",
+          comment: "Send this to Sam",
+        },
+        { messageId: "bot-message", quote: "Delete the old copies" },
+      ],
+    };
+    // Only the selected columns come back, as from the database.
+    f.prisma.message.findUnique.mockImplementation((async ({
+      select,
+    }: {
+      select: Record<string, boolean>;
+    }) =>
+      Object.fromEntries(Object.entries(message).filter(([column]) => select[column]))) as never);
+    await f.run();
+    expect(reviewMock).toHaveBeenCalledWith(
+      expect.objectContaining({ userTask: "Send this to Sam\n\nThanks" }),
+      expect.anything(),
+    );
   });
 
   it("catalog-load-no-card", async () => {
@@ -6454,8 +6490,7 @@ describe("suggest_approval_rule", () => {
     await apply(f);
     const { invocationCallOrder } = f.prisma.$queryRaw.mock;
     const calls = f.prisma.$queryRaw.mock.calls as unknown as unknown[][];
-    const locked = (text: string) =>
-      calls.findIndex((call) => JSON.stringify(call[0]).includes(text));
+    const locked = (text: string) => calls.findIndex((call) => JSON.stringify(call).includes(text));
     expect(locked("space_members")).toBeGreaterThanOrEqual(0);
     expect(locked("space_members")).toBeLessThan(locked("approval-account"));
     expect(locked("approval-account")).toBeLessThan(locked("approval-rule"));

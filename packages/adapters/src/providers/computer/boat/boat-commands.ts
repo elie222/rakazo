@@ -5,6 +5,7 @@ import {
   SandboxRateLimitError,
   SandboxUnavailableError,
 } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { ComputerPreparation } from "../../../computers/computer-preparation.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
@@ -250,7 +251,7 @@ export class BoatCommands {
     signal?: AbortSignal,
   ): Promise<BoatCommandResult | undefined> {
     const { FetchError, followCommand } = await boatSdk();
-    const timeout = AbortSignal.timeout(Math.max(deadline - Date.now(), 0));
+    const attachSignal = deadlineSignal(Math.max(deadline - Date.now(), 0), signal);
     let stdoutTruncated = false;
     const output = { stdout: "", stderr: "" };
     try {
@@ -259,7 +260,7 @@ export class BoatCommands {
         this.client as Pick<BoatApi, "attachCommandRaw"> as BoatApi,
         id,
         processId,
-        { signal: signal ? AbortSignal.any([signal, timeout]) : timeout },
+        { signal: attachSignal },
       )) {
         if (frame.type === "stdout" || frame.type === "stderr") {
           const text = `${output[frame.type]}${frame.data ?? ""}`;
@@ -275,7 +276,7 @@ export class BoatCommands {
       // A rate limit, or the SDK's own idle timer ending the attach (on its request, or while it
       // waits at the request gate), leaves the command to status polls too.
       const unavailable =
-        timeout.aborted ||
+        attachSignal.aborted ||
         error instanceof BoatApiError ||
         error instanceof SandboxRateLimitError ||
         isAbortError(error instanceof FetchError ? error.cause : error);

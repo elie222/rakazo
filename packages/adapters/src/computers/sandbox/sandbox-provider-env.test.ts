@@ -269,6 +269,10 @@ describe("sandboxProviderOptionsFromEnv", () => {
     expect(() =>
       sandboxProviderOptionsFromEnv({ KUBERNETES_SANDBOX_READY_TIMEOUT_MS: "0" }),
     ).toThrow("KUBERNETES_SANDBOX_READY_TIMEOUT_MS must be a positive integer");
+    // A check that cannot pass would keep every computer from starting.
+    expect(() =>
+      sandboxProviderOptionsFromEnv({ KUBERNETES_SANDBOX_NETWORK_CHECK: "kube-dns:53" }),
+    ).toThrow("KUBERNETES_SANDBOX_NETWORK_CHECK must be host:allowed port:blocked port");
   });
   it("keeps object-backed Kubernetes homes on the copy path", () => {
     expect(

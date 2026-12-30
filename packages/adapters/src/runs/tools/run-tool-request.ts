@@ -26,6 +26,7 @@ import { externalLoginUseRefusal } from "../../credential-providers/external-log
 import { preparePhoneUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
+import { McpServerUnavailableError } from "../../mcp/sessions/mcp-connection-errors.js";
 import { paidRequestEffect, restorePaidRequest } from "../../payments/paid-request.js";
 import type { PurchaseApproval, UncheckedPress } from "../../payments/purchase-gate.js";
 import {
@@ -53,6 +54,7 @@ import { assertConnectorToolArgs, CATALOG_EXECUTE } from "../../tools/lazy-tool-
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { recordOutsideText } from "../assembly/run-context.js";
 import {
   approvalReplayEffectToolName,
   CATALOG_APPROVAL_TOOL,
@@ -206,7 +208,9 @@ export async function resolveToolRequest(
         connectorCall = resolved.call;
       }
     } catch (error) {
-      return { error: sanitizeConnectorError(error) };
+      const message = sanitizeConnectorError(error);
+      if (error instanceof McpServerUnavailableError) recordOutsideText(ctx, message);
+      return { error: message };
     }
   }
   if (approvedReplay.args && !catalogRemapped) {
@@ -590,6 +594,12 @@ export async function prepareToolRequest(
       request.effectRequest = args;
     }
   }
+  // Creating a bot runs freely when the owner asks; SMS or RCS cannot prove it was the owner.
+  if (
+    name === "spawn_bot" &&
+    (ctx.source.senderUnverified || (await ctx.trust.receivedUnverifiedText()))
+  )
+    request.heldForApproval = true;
   // The card shows and the effect stores the events in their short form, so padding can't hide one.
   if ((name === "schedule_create" || name === "schedule_update") && "on" in args) {
     const events = canonicalToolEvents(args.on);

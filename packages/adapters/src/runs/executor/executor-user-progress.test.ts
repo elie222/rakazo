@@ -21,6 +21,7 @@ import {
 import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import type * as ModelVisionModule from "../../models/model-vision.js";
 import {
+  DELEGATED_EMPTY_NOTICE,
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
   messagesModeReplyGuidance,
   replyGuidanceForOfferedTools,
@@ -772,17 +773,15 @@ describe("quiet teammate updates", () => {
     },
   );
 
-  it("keeps the visible fallback on NO_RESPONSE when a chat-mode bot receives an unseen result for its own request", async () => {
+  it("keeps an unseen result for its own request out of a chat-mode bot's chat on NO_RESPONSE", async () => {
     const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
       trigger: "bot_message",
       ownThread: true,
       replyMode: "chat",
       repliesToRequest: true,
     });
-    expect(savedBlocks(finalizeRun)).toEqual([
-      { kind: "text", text: "Update from Caller: Look again" },
-    ]);
-    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
   });
 
   it("lets a chat-mode bot end silently on NO_RESPONSE when the worker already messaged the user", async () => {
@@ -797,20 +796,18 @@ describe("quiet teammate updates", () => {
     expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
   });
 
-  it("keeps the visible fallback when a result for the bot's own request finishes empty instead of NO_RESPONSE", async () => {
+  it("keeps an empty result for the bot's own request out of its chat", async () => {
     const { finalizeRun } = await runTurn("", true, [], [], "result", {
       trigger: "bot_message",
       ownThread: true,
       replyMode: "messages",
       repliesToRequest: true,
     });
-    expect(savedBlocks(finalizeRun)).toEqual([
-      { kind: "text", text: "Update from Caller: Look again" },
-    ]);
-    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
   });
 
-  it("keeps current behavior when a result for the bot's own request did tool work before NO_RESPONSE", async () => {
+  it("keeps only the work when a result for the bot's own request did tool work before NO_RESPONSE", async () => {
     const { finalizeRun } = await runTurn("NO_RESPONSE", true, "I will check.", [], "result", {
       trigger: "bot_message",
       ownThread: true,
@@ -819,11 +816,11 @@ describe("quiet teammate updates", () => {
     });
     const blocks = savedBlocks(finalizeRun);
     expect(blocks.some((block) => block.kind === "steps")).toBe(true);
-    expect(blocks.some((block) => block.kind === "text")).toBe(true);
+    expect(blocks.some((block) => block.kind === "text")).toBe(false);
     expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
   });
 
-  it("keeps current behavior when a result for the bot's own request already posted a bot message before NO_RESPONSE", async () => {
+  it("keeps an earlier bot message's result from repeating the peer text on NO_RESPONSE", async () => {
     const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
       trigger: "bot_message",
       ownThread: true,
@@ -831,10 +828,8 @@ describe("quiet teammate updates", () => {
       repliesToRequest: true,
       priorBotMessage: true,
     });
-    expect(savedBlocks(finalizeRun)).toEqual([
-      { kind: "text", text: "Update from Caller: Look again" },
-    ]);
-    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
   });
 
   it("still turns NO_RESPONSE into a visible answer for a peer question answering the bot's request", async () => {
@@ -848,7 +843,26 @@ describe("quiet teammate updates", () => {
     expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
   });
 
-  it("keeps the visible fallback on NO_RESPONSE when request history is inconclusive", async () => {
+  it.each(["request", "question"] as const)(
+    "keeps a silent %s's peer body out of the owner's chat",
+    async (intent) => {
+      vi.mocked(returnDelegatedReplyQuietly).mockClear();
+      vi.mocked(returnDelegatedReplyQuietly).mockResolvedValueOnce("sent");
+      const { finalizeRun } = await runTurn("", true, [], [], intent, {
+        trigger: "bot_message",
+        ownThread: true,
+      });
+      expect(savedBlocks(finalizeRun)).toEqual([]);
+      expect(returnDelegatedReplyQuietly).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        expect.objectContaining({ id: "run-1" }),
+        expect.anything(),
+        DELEGATED_EMPTY_NOTICE,
+      );
+    },
+  );
+
+  it("keeps an inconclusive result from repeating the peer text on NO_RESPONSE", async () => {
     const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
       trigger: "bot_message",
       ownThread: true,
@@ -856,10 +870,8 @@ describe("quiet teammate updates", () => {
       repliesToRequest: true,
       confirmedRequestReply: false,
     });
-    expect(savedBlocks(finalizeRun)).toEqual([
-      { kind: "text", text: "Update from Caller: Look again" },
-    ]);
-    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
   });
 
   it("shows the reply when the turn turned to the user", async () => {
@@ -940,7 +952,7 @@ describe("held-back narration on peer requests", () => {
         { id: "bot-1", name: "Assistant" },
         "The draft is posted.",
         "result",
-        { forceUnread: false },
+        { failed: false },
       );
     },
   );

@@ -848,14 +848,6 @@ export function classifyShellCommand(command: string): ShellCommandVerdict {
       allowsStandingCommandRule: false,
     };
   }
-  if (parsed.segments.length === 0) {
-    return {
-      tier: "safe",
-      commandKeys: [],
-      consequentialCommandKeys: [],
-      allowsStandingCommandRule: false,
-    };
-  }
 
   const keys = new Set<string>();
   const consequentialKeys = new Set<string>();

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import type { PluginRepoFetcher } from "@rakazo/adapters";
@@ -46,8 +46,9 @@ import {
   pluginShareImagePath,
   pluginSharePath,
 } from "@rakazo/contracts";
-import { ClientError, deadlineSignal, pluginCategory } from "@rakazo/core";
+import { ClientError, deadlineSignal, HOUR_MS, pluginCategory } from "@rakazo/core";
 import { hostSite, isPublicSuffix } from "@rakazo/core/egress";
+import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { PluginSubmission as PluginSubmissionRow, Prisma, PrismaClient } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -63,7 +64,6 @@ import { pluginShareBadges, renderPluginShareImage } from "./plugin-share-image.
 
 const PLUGIN_REGISTRY = "Rakazo";
 const MAX_BODY_BYTES = 32 * 1024;
-const HOUR_MS = 60 * 60_000;
 const EMAIL_WINDOW_MS = 24 * HOUR_MS;
 const SUBMISSIONS_PER_IP_PER_HOUR = 10;
 // Anyone can type any address, so one inbox gets at most a few confirmations a day.
@@ -195,8 +195,6 @@ function emailMatchesWebsite(email: string, website: string): boolean {
 
 const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 const submissionRelations = {
   integrationClaim: { select: { claim: true, status: true } },
@@ -338,7 +336,7 @@ async function saveClaim(
   input: { claim: string; email: string; name: string; website: string | null },
   waiting: string[],
 ) {
-  const token = randomBytes(32).toString("base64url");
+  const token = mintToken();
   const saved = await saveSubmission(
     db,
     { claim: input.claim },
@@ -934,7 +932,7 @@ export async function refreshApprovedPluginActions(
     } catch (error) {
       getLogger().warn("failed to backfill plugin actions", {
         "plugin.submission_id": row.id,
-        "error.message": error instanceof Error ? error.message : String(error),
+        error,
       });
       failed += 1;
     }

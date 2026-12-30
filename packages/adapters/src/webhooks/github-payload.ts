@@ -1,18 +1,14 @@
-import { isRecord } from "@rakazo/core";
+import { asRecord } from "@rakazo/core";
 
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  return isRecord(value) ? value : undefined;
-}
-
-function safeInteger(value: unknown): number | undefined {
+export function githubSafeInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
-function safeSha(value: unknown): string | undefined {
+export function githubSafeSha(value: unknown): string | undefined {
   return typeof value === "string" && /^[0-9a-f]{7,64}$/i.test(value) ? value : undefined;
 }
 
-function text(value: unknown): string | undefined {
+export function githubNonEmptyText(value: unknown): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
@@ -21,33 +17,43 @@ function text(value: unknown): string | undefined {
  * header cannot spoof routine filters, app trigger event routing, or metadata labels.
  */
 export function githubPayloadEvent(payload: Record<string, unknown>): string | undefined {
-  if (asObject(payload.workflow_run)) return "workflow_run";
-  if (asObject(payload.workflow_job)) return "workflow_job";
-  if (asObject(payload.check_run)) return "check_run";
-  if (asObject(payload.check_suite)) return "check_suite";
-  if (asObject(payload.pull_request)) {
-    if (asObject(payload.review)) return "pull_request_review";
-    if (asObject(payload.comment)) return "pull_request_review_comment";
+  if (asRecord(payload.workflow_run)) return "workflow_run";
+  if (asRecord(payload.workflow_job)) return "workflow_job";
+  if (asRecord(payload.check_run)) return "check_run";
+  if (asRecord(payload.check_suite)) return "check_suite";
+  if (asRecord(payload.pull_request)) {
+    if (asRecord(payload.review)) return "pull_request_review";
+    if (asRecord(payload.comment)) return "pull_request_review_comment";
     return "pull_request";
   }
-  if (asObject(payload.issue)) {
-    return asObject(payload.comment) ? "issue_comment" : "issues";
+  if (asRecord(payload.issue)) {
+    return asRecord(payload.comment) ? "issue_comment" : "issues";
   }
-  if (asObject(payload.discussion)) {
-    return asObject(payload.comment) ? "discussion_comment" : "discussion";
+  if (asRecord(payload.discussion)) {
+    return asRecord(payload.comment) ? "discussion_comment" : "discussion";
   }
-  if (asObject(payload.release)) return "release";
-  if (asObject(payload.deployment_status)) return "deployment_status";
-  if (asObject(payload.deployment)) return "deployment";
-  if (asObject(payload.merge_group)) return "merge_group";
-  if (safeSha(payload.before) && safeSha(payload.after) && text(payload.ref)) return "push";
-  if (safeSha(payload.sha) && text(payload.state) && Array.isArray(payload.branches)) {
+  if (asRecord(payload.release)) return "release";
+  if (asRecord(payload.deployment_status)) return "deployment_status";
+  if (asRecord(payload.deployment)) return "deployment";
+  if (asRecord(payload.merge_group)) return "merge_group";
+  if (
+    githubSafeSha(payload.before) &&
+    githubSafeSha(payload.after) &&
+    githubNonEmptyText(payload.ref)
+  )
+    return "push";
+  if (
+    githubSafeSha(payload.sha) &&
+    githubNonEmptyText(payload.state) &&
+    Array.isArray(payload.branches)
+  ) {
     return "status";
   }
-  if (text(payload.ref) && text(payload.ref_type)) {
+  if (githubNonEmptyText(payload.ref) && githubNonEmptyText(payload.ref_type)) {
     return payload.master_branch !== undefined ? "create" : "delete";
   }
-  if (text(payload.zen) && safeInteger(payload.hook_id) !== undefined) return "ping";
+  if (githubNonEmptyText(payload.zen) && githubSafeInteger(payload.hook_id) !== undefined)
+    return "ping";
   return undefined;
 }
 
@@ -56,11 +62,11 @@ function isCrossRepositoryHead(
   headRepository: Record<string, unknown> | undefined,
 ): boolean {
   if (!repository || !headRepository) return false;
-  const repoId = safeInteger(repository.id);
-  const headRepoId = safeInteger(headRepository.id);
+  const repoId = githubSafeInteger(repository.id);
+  const headRepoId = githubSafeInteger(headRepository.id);
   if (repoId !== undefined && headRepoId !== undefined) return repoId !== headRepoId;
-  const repoName = text(repository.full_name)?.toLowerCase();
-  const headRepoName = text(headRepository.full_name)?.toLowerCase();
+  const repoName = githubNonEmptyText(repository.full_name)?.toLowerCase();
+  const headRepoName = githubNonEmptyText(headRepository.full_name)?.toLowerCase();
   if (repoName && headRepoName) return repoName !== headRepoName;
   return false;
 }
@@ -73,10 +79,10 @@ function pullRequestProvenance(
   for (const list of lists) {
     if (!Array.isArray(list)) continue;
     for (const item of list) {
-      const head = asObject(asObject(item)?.head);
+      const head = asRecord(asRecord(item)?.head);
       if (!head) continue;
       if (head.repo === null) return "cross_repo";
-      const headRepo = asObject(head.repo);
+      const headRepo = asRecord(head.repo);
       if (repository && (!headRepo || isCrossRepositoryHead(repository, headRepo))) {
         return "cross_repo";
       }
@@ -93,12 +99,12 @@ function pullRequestProvenance(
  * verified against `payload.repository`.
  */
 export function isForkCiRun(payload: Record<string, unknown>): boolean {
-  const repository = asObject(payload.repository);
-  const workflowRun = asObject(payload.workflow_run);
-  const workflowJob = asObject(payload.workflow_job);
-  const checkSuite = asObject(payload.check_suite);
-  const checkRun = asObject(payload.check_run);
-  const checkRunSuite = asObject(checkRun?.check_suite);
+  const repository = asRecord(payload.repository);
+  const workflowRun = asRecord(payload.workflow_run);
+  const workflowJob = asRecord(payload.workflow_job);
+  const checkSuite = asRecord(payload.check_suite);
+  const checkRun = asRecord(payload.check_run);
+  const checkRunSuite = asRecord(checkRun?.check_suite);
   if (
     workflowRun?.head_repository === null ||
     workflowJob?.head_repository === null ||
@@ -115,10 +121,10 @@ export function isForkCiRun(payload: Record<string, unknown>): boolean {
   ]);
   if (prProvenance === "cross_repo") return true;
   const headRepository =
-    asObject(workflowRun?.head_repository) ??
-    asObject(workflowJob?.head_repository) ??
-    asObject(checkSuite?.head_repository) ??
-    asObject(checkRunSuite?.head_repository);
+    asRecord(workflowRun?.head_repository) ??
+    asRecord(workflowJob?.head_repository) ??
+    asRecord(checkSuite?.head_repository) ??
+    asRecord(checkRunSuite?.head_repository);
   if ((workflowJob || checkSuite || checkRun) && !workflowRun) {
     // GitHub's workflow_job, check_suite, and check_run schemas omit head_repository (and strip
     // fork PRs from pull_requests), so branch provenance must be proved by head_repository or a
@@ -130,17 +136,17 @@ export function isForkCiRun(payload: Record<string, unknown>): boolean {
 
 /** Deduplicated workflow identifiers (names and paths) carried on a signed GitHub CI payload. */
 export function githubWorkflowValues(payload: Record<string, unknown>): string[] {
-  const workflow = asObject(payload.workflow);
-  const workflowRun = asObject(payload.workflow_run);
-  const workflowJob = asObject(payload.workflow_job);
+  const workflow = asRecord(payload.workflow);
+  const workflowRun = asRecord(payload.workflow_run);
+  const workflowJob = asRecord(payload.workflow_job);
   return [
     ...new Set(
       [
-        text(workflowRun?.name),
-        text(workflowRun?.path),
-        text(workflow?.name),
-        text(workflow?.path),
-        text(workflowJob?.workflow_name),
+        githubNonEmptyText(workflowRun?.name),
+        githubNonEmptyText(workflowRun?.path),
+        githubNonEmptyText(workflow?.name),
+        githubNonEmptyText(workflow?.path),
+        githubNonEmptyText(workflowJob?.workflow_name),
       ].filter((value): value is string => value !== undefined),
     ),
   ];

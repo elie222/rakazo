@@ -14,7 +14,6 @@ function resolverFor(
     baseUrl?: string;
   } = {},
 ) {
-  vi.stubEnv("MCP_ALLOW_PRIVATE_ENDPOINT", options.allowPrivateEndpoint ? "true" : "false");
   const prisma = {
     spaceMemoryConfig: {
       findUnique: vi.fn(async () => ({
@@ -33,7 +32,11 @@ function resolverFor(
   };
   const secrets = { load: vi.fn(() => plaintext) };
   return {
-    resolver: new SpaceMemoryProviderResolver(prisma as never, secrets as never),
+    resolver: new SpaceMemoryProviderResolver(
+      prisma as never,
+      secrets as never,
+      options.allowPrivateEndpoint ?? false,
+    ),
     secrets,
     prisma,
   };

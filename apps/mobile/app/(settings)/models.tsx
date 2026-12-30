@@ -20,7 +20,7 @@ import { isCancelledError, useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MediaModelSettings } from "../../components/models/media-model-settings";
 import { ModelMarkIcon } from "../../components/models/model-mark";
@@ -33,11 +33,11 @@ import { ModelRoleSettings } from "../../components/models/model-role-settings";
 import { ResponseTimeoutRow } from "../../components/models/response-timeout-row";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SpaceBotsModel } from "../../components/settings/space-bots-model";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import type { MobileBot, MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import type { ModelConnectionRequest } from "../../lib/models/model-connection-request";
@@ -411,9 +411,7 @@ export default function Models() {
             }}
           />
         ) : shownError ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {shownError}
-          </Text>
+          <ErrorText>{shownError}</ErrorText>
         ) : null}
         {me ? (
           <>
@@ -555,7 +553,6 @@ export default function Models() {
 }
 
 function createModelsStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
     screen: {
       flex: 1,
@@ -570,10 +567,6 @@ function createModelsStyles() {
       padding: 20,
       gap: 24,
       paddingBottom: 40,
-    },
-    error: {
-      color: tokens.destructive,
-      fontSize: 14,
     },
   });
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
+import { COMPUTER_ALLOWANCE_USED_ERROR, COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
 import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
@@ -8,6 +8,7 @@ import {
   failurePausedRunErrors,
   pauseRoutineAfterRepeatedFailures,
   ROUTINE_FAILURE_PAUSE_AFTER,
+  resumeCreditPausedRoutines,
 } from "./routine-failure-pause.js";
 
 const url = process.env.DATABASE_URL;
@@ -190,5 +191,31 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
 
     await fail(MODEL_SIGN_IN_EXPIRED_ERROR);
     expect(await pauseMessages()).toBe(1);
+  });
+
+  it("pauses on the first failure when computer hours are exhausted and resumes on top-up", async () => {
+    const { routine, deps, fail, read, pauseMessages } = await fixture();
+    await fail(COMPUTER_ALLOWANCE_USED_ERROR);
+    expect(await read()).toEqual({ active: false, nextRunAt: null });
+    expect(deps.events.publishSpaceChange).toHaveBeenCalledTimes(1);
+    expect(await pauseMessages()).toBe(1);
+
+    await fail(COMPUTER_ALLOWANCE_USED_ERROR);
+    expect(await pauseMessages()).toBe(1);
+
+    const space = await system.space.findUniqueOrThrow({
+      where: { id: routine.spaceId },
+      select: { organizationId: true },
+    });
+    const enqueue = vi.fn(async () => undefined);
+    const resumed = await resumeCreditPausedRoutines(
+      { ...deps, jobs: { enqueue } },
+      space.organizationId,
+    );
+    expect(resumed).toBe(1);
+    const after = await read();
+    expect(after.active).toBe(true);
+    expect(after.nextRunAt).not.toBeNull();
+    expect(enqueue).toHaveBeenCalledTimes(1);
   });
 });

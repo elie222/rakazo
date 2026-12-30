@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { runAsSystem } from "../database/row-security.js";
 import type { HeldTime } from "./timed-holds.js";
 import {
@@ -7,6 +8,7 @@ import {
   fundedSeconds,
   heldTimeLeft,
   holdNeedsNoRenewal,
+  pendingTimedHoldsWhere,
   settleTimedHoldsTx,
   timedCostMicros,
 } from "./timed-holds.js";
@@ -223,7 +225,7 @@ async function keepUnheldTimeCharged(
 ) {
   const base = sessionHoldBase(kind, id);
   const held = await tx.billingEntry.count({
-    where: { OR: [{ id: base }, { id: { startsWith: `${base}:` } }], pending: true },
+    where: pendingTimedHoldsWhere(base),
   });
   if (held) return;
   const organizationId = await chargedOrganization(tx, row.spaceId);
@@ -256,9 +258,8 @@ async function keepUnheldTimeCharged(
 }
 
 async function settleSessionTx(tx: Prisma.TransactionClient, kind: SessionKind, id: string) {
-  if (kind === "meeting")
-    await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${id} FOR UPDATE`;
-  else await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${id} FOR UPDATE`;
+  if (kind === "meeting") await lockRows(tx, { meeting_sessions: id });
+  else await lockRows(tx, { phone_calls: id });
   const row = await readSession(tx, kind, id);
   const base = sessionHoldBase(kind, id);
   // A session settled already, gone, or never held has only stray holds left: return them.

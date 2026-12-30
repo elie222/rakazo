@@ -62,6 +62,26 @@ describe("chatAppAskText", () => {
     );
   });
 
+  it("renders a pending outgoing draft card with recipient, body, and app link", () => {
+    const appUrl = "https://app.example.test/app/c/conv-1?space=ws-1";
+    expect(
+      chatAppAskText(
+        {
+          kind: "ask",
+          text: "Telegram",
+          status: "pending",
+          approvalEffectId: "effect-1",
+          outgoingDraft: {
+            source: "Telegram",
+            keys: { to: "to", body: "message" },
+            values: { kind: "message", to: "@bob", body: "Yes, 2pm works." },
+          },
+        },
+        appUrl,
+      ),
+    ).toBe(`Telegram draft\n\nTo: @bob\n\nYes, 2pm works.\n\nAnswer in the app: ${appUrl}`);
+  });
+
   it("adds nothing for an answered question or another block", () => {
     expect(chatAppAskText({ kind: "ask", text: "Which day?", status: "answered" })).toBeUndefined();
     expect(chatAppAskText({ kind: "text", text: "Hello" })).toBeUndefined();

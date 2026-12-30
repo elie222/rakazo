@@ -603,6 +603,16 @@ export function useSpaceBootstrap({
     }
     void localCache.persistBootstrap(userId ?? null, bootstrap.me.spaceId, bootstrap);
   }
+  // Compared by ID, so new messages in the roster do not re-read the saved chats.
+  const listedChats = roster.rosterRefreshed
+    ? JSON.stringify(
+        spaces.map((space) => [space.id, ...[...space.bots, ...space.groups].map(({ id }) => id)]),
+      )
+    : null;
+  useEffect(() => {
+    if (listedChats === null) return;
+    void localCache.forgetUnlistedThreads(queryClient, userId ?? null, spaces);
+  }, [listedChats, userId]);
   const hydratedSpaceRef = useRef<string | null>(null);
   const hydrationDepsRef = useRef({
     botId,

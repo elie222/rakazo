@@ -1,15 +1,17 @@
-import type { SkillRecord, SkillSource } from "@rakazo/core";
+import type { BotSkillScope, SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
   ClientError,
   curatedSkillDescription,
   editCuratedSkillFiles,
+  filterSkillsForBot,
   findSkillByName,
   isSkillReadOnly,
   mergeBuiltinSkills,
   parseSkillMd,
   renameRoutineSkillMentions,
   routineSkillMentionSequence,
+  searchKey,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -299,18 +301,14 @@ function matchSkill<T extends SkillKey>(skills: readonly T[], input: SkillLookup
   if (match) return match;
 
   // Older rows can have distinct spellings that normalize to the same name.
-  const normalizedName = skillNameInNfc(input.name);
+  const normalizedName = searchKey(input.name.trim());
   let normalizedMatch: T | undefined;
   for (const skill of skills) {
-    if (skillNameInNfc(skill.name) !== normalizedName) continue;
+    if (searchKey(skill.name.trim()) !== normalizedName) continue;
     if (normalizedMatch) return undefined;
     normalizedMatch = skill;
   }
   return normalizedMatch;
-}
-
-function skillNameInNfc(name: string): string {
-  return name.trim().normalize("NFC").toLowerCase().normalize("NFC");
 }
 
 async function findOwnedSkill(prisma: PrismaClient, owner: SkillOwner, input: SkillLookup) {
@@ -363,6 +361,7 @@ export async function skillReadFromTool(
   owner: SkillOwner,
   input: { name?: string; skillId?: string; file?: string },
   install?: (skill: SkillOnComputer) => Promise<string>,
+  botScope?: BotSkillScope,
 ): Promise<Record<string, unknown>> {
   const [keys, hidden] = await Promise.all([
     prisma.agentSkill.findMany({
@@ -372,9 +371,12 @@ export async function skillReadFromTool(
     hiddenBuiltinSkillNames(prisma, owner.userId),
   ]);
   // Builtins already have a document. Stored entries have only a name and ID here.
-  const catalog = mergeBuiltinSkills<SkillKey | (SkillRecord & { id: string })>(
-    builtinAgentSkillRecords(hidden),
-    keys,
+  const catalog = filterSkillsForBot(
+    mergeBuiltinSkills<SkillKey | (SkillRecord & { id: string })>(
+      builtinAgentSkillRecords(hidden),
+      keys,
+    ),
+    botScope,
   );
   const key = matchSkill(catalog, input);
   if (!key) return { error: "Skill not found." };

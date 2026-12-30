@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { cliEnv, stopProcessTree } from "../../../cli-models/cli-process.js";
+import { requestDeadline, withAbort } from "@rakazo/core";
+import { cliEnv, spawnDetachedPiped, stopProcessTree } from "../../../cli-models/cli-process.js";
 
 /**
  * Runs the official `claude` executable found on the server's PATH, exactly as installed. Rakazo
@@ -74,19 +75,12 @@ export function startClaudeCode(
   args: string[],
   options: { cwd: string; env: Record<string, string> },
 ): ClaudeCodeProcess {
-  const child = spawn(CLAUDE_CODE_COMMAND, args, {
-    cwd: options.cwd,
-    env: options.env,
-    stdio: ["pipe", "pipe", "pipe"],
-    // Its own process group, so stopping it also stops the servers it started.
-    detached: process.platform !== "win32",
-    windowsHide: true,
-  });
-  let stderr = "";
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (chunk: string) => {
-    stderr = (stderr + chunk).slice(-STDERR_TAIL_CHARS);
-  });
+  const { child, stderrTail } = spawnDetachedPiped(
+    CLAUDE_CODE_COMMAND,
+    args,
+    options,
+    STDERR_TAIL_CHARS,
+  );
   const exited = new Promise<number | null>((resolve) => child.once("close", resolve));
   // Spawning fails asynchronously, for example with ENOENT when the CLI is not on PATH.
   let spawnError: Error | undefined;
@@ -129,14 +123,17 @@ export function startClaudeCode(
       lines.return?.();
       stopProcessTree(child);
     },
-    stderrTail() {
-      return stderr.trim();
-    },
-    exitCode() {
-      return Promise.race([
-        exited,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), EXIT_WAIT_MS).unref()),
-      ]);
+    stderrTail,
+    async exitCode() {
+      const deadline = requestDeadline(EXIT_WAIT_MS, "CLI exit wait timed out");
+      try {
+        return await withAbort(exited, deadline.signal);
+      } catch (error) {
+        if (deadline.signal.aborted) return null;
+        throw error;
+      } finally {
+        deadline.dispose();
+      }
     },
   };
 }

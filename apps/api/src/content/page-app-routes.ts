@@ -11,7 +11,7 @@ import {
   PageAskInputSchema,
   pageSourceErrorOf,
 } from "@rakazo/contracts";
-import { abortableDelay, ClientError } from "@rakazo/core";
+import { abortableDelay, ClientError, MINUTE_MS } from "@rakazo/core";
 import { assertSpaceNotPaused, IsolationError, pageChangesScope, runAsTenant } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { widgetValues } from "@rakazo/page-kit/compile";
@@ -40,7 +40,6 @@ import {
 import { mountPageWebApp, PAGE_APP_HEADERS } from "./page-web-app.js";
 import { getPage, getPageSummary, storedWidget } from "./pages.js";
 
-const MINUTE_MS = 60_000;
 const REQUESTS_PER_APP_PER_MINUTE = 600;
 /** A token is 32 random bytes; this only keeps guesses from loading the database. */
 const REQUESTS_PER_IP_PER_MINUTE = 1_200;

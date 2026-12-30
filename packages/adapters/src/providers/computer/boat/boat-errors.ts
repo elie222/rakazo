@@ -6,7 +6,7 @@ import {
   SandboxUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
-import { parseRetryAfter, readErrorTextWithin, redactSecrets } from "@rakazo/core";
+import { deadlineSignal, parseRetryAfter, readErrorTextWithin, redactSecrets } from "@rakazo/core";
 
 const MAX_BOAT_ERROR_RESPONSE_BYTES = 16 * 1024;
 const BOAT_ERROR_RESPONSE_TIMEOUT_MS = 2_000;
@@ -71,8 +71,13 @@ export function boatRetryAfterMs(error: unknown): number | undefined {
   return refusal instanceof BoatApiError ? refusal.retryAfterMs : undefined;
 }
 
-// Boat refuses commands without running them while a sandbox finishes booting or restoring its disk.
-const BOAT_RETRYABLE_CONFLICT_CODES = new Set(["sandbox_restoring", "sandbox_starting"]);
+// Boat refuses commands without running them while a sandbox finishes booting, restoring its disk,
+// or updating a route publication concurrently.
+const BOAT_RETRYABLE_CONFLICT_CODES = new Set([
+  "sandbox_restoring",
+  "sandbox_starting",
+  "publication_conflict",
+]);
 
 /** Boat's limit on API requests per minute from one IP address, across every endpoint. */
 const BOAT_IP_RATE_LIMIT = "IP_RATE_LIMIT_EXCEEDED";
@@ -136,13 +141,11 @@ export function wrapBoatCall<Args extends unknown[], Result>(
   const attempt = async (...args: Args): Promise<Result> => {
     const signal = callerSignal(args[1]);
     await gate?.wait(signal);
-    const limit = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
+    const requestSignal = timeoutMs === undefined ? undefined : deadlineSignal(timeoutMs, signal);
     try {
-      return await call(
-        ...(limit ? withSignal(args, signal ? AbortSignal.any([signal, limit]) : limit) : args),
-      );
+      return await call(...(requestSignal ? withSignal(args, requestSignal) : args));
     } catch (error) {
-      if (limit?.aborted && !signal?.aborted) {
+      if (requestSignal?.aborted && !signal?.aborted) {
         throw new SandboxUnresponsiveError("Boat did not answer in time", { cause: error });
       }
       const { FetchError, ResponseError } = await boatSdk();

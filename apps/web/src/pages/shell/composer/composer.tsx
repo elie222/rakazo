@@ -48,6 +48,7 @@ import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { usePageSession } from "../../../lib/pages/pages";
 import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
+import { shortcutLetter } from "../../../lib/platform/shortcut-letter";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { ComposerReplyPreview } from "../chat/chat-context";
 import type { PendingAttachment } from "../chat/chat-shared";
@@ -119,6 +120,7 @@ const ComposerBody = memo(function Composer({
   onClearReply,
   mentionTargets,
   agentSkills,
+  onMentionOpen,
   onSlashOpen,
   onSlashAction,
   hiddenSlashActions,
@@ -164,6 +166,7 @@ const ComposerBody = memo(function Composer({
   onClearReply?: () => void;
   mentionTargets?: ComposerMention[];
   agentSkills?: AgentSkillCatalogEntry[];
+  onMentionOpen?: () => void;
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
   hiddenSlashActions?: readonly SlashActionId[];
@@ -265,6 +268,7 @@ const ComposerBody = memo(function Composer({
     pendingCaret,
     markEdited,
     commitComposition,
+    onMentionOpen,
     onSlashOpen,
     onSlashAction,
     hiddenSlashActions,
@@ -386,7 +390,7 @@ const ComposerBody = memo(function Composer({
     available: Boolean(phoneCallsEnabled) && !disabled && !onCall,
   };
   useEventListener(window, "keydown", (event) => {
-    if (event.repeat || event.altKey || event.shiftKey || event.key?.toLowerCase() !== "d") return;
+    if (event.repeat || event.altKey || event.shiftKey || shortcutLetter(event) !== "d") return;
     if (!primaryModifier(event, isApplePlatform())) return;
     const { talk, available } = dictateKey.current;
     if (talk.recording) {

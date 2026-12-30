@@ -10,13 +10,9 @@ import {
   MeetingCalendarScheduleRejected,
   RetryJobLaterError,
 } from "@rakazo/adapter-kit";
-import {
-  cancelResponseBody,
-  parseRetryAfter,
-  readBoundedJsonResponse,
-  sliceWellFormed,
-} from "@rakazo/core";
+import { cancelResponseBody, readBoundedJsonResponse, sliceWellFormed } from "@rakazo/core";
 import { z } from "zod";
+import { ProviderHttpError, providerHttp } from "../../../network/provider-http.js";
 import { buildRecallBotConfig } from "./recall-meeting.js";
 
 const calendarSchema = z.object({
@@ -412,36 +408,36 @@ export class RecallCalendarProvider implements MeetingCalendarProvider {
       calendarScheduling?: boolean;
     } = {},
   ) {
-    const response = await (this.options.fetch ?? fetch)(new URL(path, this.options.baseUrl), {
-      method: options.method ?? "GET",
-      headers: {
-        Authorization: `Token ${this.options.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      redirect: "error",
-      signal,
-    });
-    if (!response.ok && !(options.allowMissing && response.status === 404)) {
-      cancelResponseBody(response);
-      if (options.calendarCreation && response.status === 400) {
+    try {
+      return await providerHttp({
+        url: new URL(path, this.options.baseUrl).toString(),
+        method: options.method ?? "GET",
+        headers: {
+          Authorization: `Token ${this.options.apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: options.body,
+        signal,
+        allowStatuses: options.allowMissing ? [404] : undefined,
+        fetch: this.options.fetch,
+      });
+    } catch (error) {
+      if (!(error instanceof ProviderHttpError)) throw error;
+      if (options.calendarCreation && error.status === 400) {
         throw new MeetingCalendarConnectRejected("The provider rejected the calendar connection.");
       }
-      if (options.calendarCreation && [401, 403, 429].includes(response.status)) {
+      if (options.calendarCreation && [401, 403, 429].includes(error.status)) {
         throw new MeetingCalendarConnectUnavailable(
-          `Calendar provider returned HTTP ${response.status}.`,
+          `Calendar provider returned HTTP ${error.status}.`,
         );
       }
-      if (options.calendarScheduling && [400, 404].includes(response.status)) {
+      if (options.calendarScheduling && [400, 404].includes(error.status)) {
         throw new MeetingCalendarScheduleRejected("The provider rejected the calendar event.");
       }
-      if (response.status === 409 || response.status === 429 || response.status === 507) {
-        throw new RetryJobLaterError(
-          parseRetryAfter(response.headers.get("retry-after")) ?? 30_000,
-        );
+      if (error.status === 409 || error.status === 429 || error.status === 507) {
+        throw new RetryJobLaterError(error.retryAfterMs ?? 30_000);
       }
-      throw new Error(`Calendar provider returned HTTP ${response.status}.`);
+      throw new Error(`Calendar provider returned HTTP ${error.status}.`);
     }
-    return response;
   }
 }

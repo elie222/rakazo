@@ -86,8 +86,10 @@ function setup(
           space: { name: spaceId, pausedAt: pausedSpaces.includes(spaceId) ? at : null },
         })),
       ),
-      findFirst: vi.fn(async ({ where }: { where: { spaceId: string } }) =>
-        MEMBER_OF.includes(where.spaceId) ? { spaceId: where.spaceId } : null,
+      findUnique: vi.fn(async ({ where }: { where: { spaceId_userId: { spaceId: string } } }) =>
+        MEMBER_OF.includes(where.spaceId_userId.spaceId)
+          ? { id: `member-${where.spaceId_userId.spaceId}` }
+          : null,
       ),
     },
     message: {

@@ -21,8 +21,6 @@ function sidebarBotButton(page: Page, name: RegExp | string) {
   });
 }
 
-test.describe.configure({ mode: "serial" });
-
 test("takeover, routine, plugins, and export are reachable", async ({ page }, testInfo) => {
   const stamp = Date.now();
   await signup(page, `flow-${stamp}@rakazo.test`, "password12", "Flow");
@@ -432,7 +430,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   page.on("requestfailed", (request) => {
     // Switching bots closes the previous thread stream. Leaving the page also closes
     // notification streams and can cancel a voice status read the shell starts again.
-    // Refetching can replace in-flight account and skill reads.
+    // Refetching can replace in-flight account and skill reads. Resizing across the mobile
+    // breakpoint remounts the sidebar, cancelling its pins, checklist and limits reads.
     const pathname = new URL(request.url()).pathname;
     // A replacement read of the same endpoint must succeed after navigation cancels a lookup.
     if (
@@ -452,7 +451,10 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
         pathname === "/rpc/me" ||
         pathname === "/rpc/agentSkills/list" ||
         pathname === "/rpc/skills/list" ||
-        pathname === "/rpc/voice/status") &&
+        pathname === "/rpc/voice/status" ||
+        pathname === "/rpc/pins/list" ||
+        pathname === "/rpc/onboarding/checklist" ||
+        pathname === "/rpc/usage/limits") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     )
       return;

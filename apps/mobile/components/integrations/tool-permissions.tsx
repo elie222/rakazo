@@ -7,6 +7,7 @@ import { errorText } from "../../lib/api/user-error";
 import { useThemedStyles } from "../../lib/native/native";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
+import { ErrorText } from "../ui/error-text";
 import { MenuPicker } from "../ui/menu-picker";
 import { Chevron } from "../ui/row-accessories";
 import { createIntegrationsStyles } from "./integrations-styles";
@@ -106,12 +107,12 @@ export function ToolPermissions({
             );
           })}
       {failure ? (
-        <Text accessibilityRole="alert" style={styles.error}>
+        <ErrorText>
           {errorText(
             failure,
             change.error ? t`Could not save permission` : t`Could not load permissions`,
           )}
-        </Text>
+        </ErrorText>
       ) : null}
     </View>
   );

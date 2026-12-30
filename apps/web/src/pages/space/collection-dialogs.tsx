@@ -307,15 +307,8 @@ function RecordFieldEditor({
         id={id}
         type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
         value={value === undefined || value === null ? "" : (day ?? String(value))}
-        onChange={(e) =>
-          onChange(
-            field.type === "number"
-              ? e.target.value
-                ? Number(e.target.value)
-                : null
-              : e.target.value,
-          )
-        }
+        // A number stays as typed, so "1.0" is not rewritten to "1"; the server parses it.
+        onChange={(e) => onChange(e.target.value)}
         required={field.required}
       />
     </Field>

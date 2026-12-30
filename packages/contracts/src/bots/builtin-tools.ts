@@ -73,6 +73,7 @@ export const BUILTIN_TOOL_NAMES = [
   "read_history",
   "read_meeting_transcript",
   "broadcast_team_chat_reply",
+  "reply_business_chat",
   "get_team_chat_message_link",
   "delete_team_chat_message",
   "list_calendars",

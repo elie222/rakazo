@@ -4,6 +4,7 @@
 // node packages/auth/scripts/check-email-copy.ts <dir>
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { errorMessage } from "@rakazo/core";
 import { EMAIL_COPY_KEYS, EMAIL_LOCALES } from "../src/email-copy/email-keys.ts";
 import { readCopyFile } from "../src/email-copy/validate.ts";
 
@@ -23,7 +24,7 @@ for (const file of files) {
     problems.push(...read.problems);
     unused.push(...read.unused);
   } catch (error) {
-    problems.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+    problems.push(`${file}: ${errorMessage(error)}`);
   }
 }
 for (const id of Object.keys(EMAIL_COPY_KEYS))

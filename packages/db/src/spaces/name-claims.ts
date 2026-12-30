@@ -1,5 +1,6 @@
 import { ClientError } from "@rakazo/core";
 import { GUEST_ROLE } from "../billing/billing.js";
+import { advisoryLock, ownerScopeLock } from "../database/advisory-locks.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { SpaceAvailability } from "./availability.js";
@@ -7,7 +8,7 @@ import { AVAILABILITY_SELECT, spaceAvailability } from "./availability.js";
 
 /** Serializes one owner's writes of a kind across all their spaces, until the transaction ends. */
 export function lockOwner(tx: Prisma.TransactionClient, userId: string, scope: string) {
-  return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${scope}:${userId}`}, 0))`;
+  return advisoryLock(tx, ownerScopeLock(scope, userId));
 }
 
 function overlaps(a: SpaceAvailability, b: SpaceAvailability): boolean {

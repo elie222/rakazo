@@ -12,6 +12,11 @@ import { ClientError } from "@rakazo/core";
 import type { AuditEventTx } from "../account/audit-events.js";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import { isOwnerRole } from "../billing/billing.js";
+import {
+  advisoryLock,
+  spacePolicyLock,
+  spacePolicyToolSlotLock,
+} from "../database/advisory-locks.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { cachedRead } from "../database/read-cache.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
@@ -67,10 +72,7 @@ export async function readSpacePolicy(db: PolicyDb, spaceId: string): Promise<Sp
  * so it checks and commits either wholly before a policy save or wholly after it.
  */
 export async function lockSpacePolicy(tx: LockDb, spaceId: string, change = false) {
-  const key = `space-policy:${spaceId}`;
-  await (change
-    ? tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text AS "lock"`
-    : tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${key}, 0))::text AS "lock"`);
+  await advisoryLock(tx, spacePolicyLock(spaceId), { mode: change ? "exclusive" : "shared" });
 }
 
 /** The MCP servers runs in the Space may use, for an `AND`; everything when it allows every tool. */
@@ -452,8 +454,7 @@ async function lockAllowedTools(tx: LockDb, keys: string[]) {
     keys.map((key) => createHash("sha256").update(key).digest().readUInt32BE(0) % TOOL_LOCK_SLOTS),
   );
   for (const slot of [...slots].sort((a, b) => a - b)) {
-    const lock = `space-policy-tool:${slot}`;
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))::text AS "lock"`;
+    await advisoryLock(tx, spacePolicyToolSlotLock(slot));
   }
 }
 

@@ -28,11 +28,9 @@ vi.mock("../api/session", () => ({
   loadSessionToken: vi.fn(async () => "old-session"),
   replaceSessionTokenIfCurrent: vi.fn(async () => true),
   rotateSessionTokenIfCurrent: vi.fn(async () => true),
-  tokenFromAuthResponse: (response: Response) =>
-    response.headers.get("set-cookie")?.match(/session_token=([^;]+)/)?.[1] ?? "",
 }));
 
-const legacyCookie = encodeURIComponent("better-auth.session_token=new-session; Path=/; HttpOnly");
+const sessionCookie = encodeURIComponent("better-auth.session_token=new-session; Path=/; HttpOnly");
 type Reply = { response: Response; body: unknown };
 let startReply: Reply;
 let socialReply: Reply;
@@ -107,23 +105,13 @@ it("uses the Expo proxy, exchanges the returned code, and saves the existing ses
 });
 it("ignores a session cookie or someone else's code on the return, since any app can send it", async () => {
   for (const url of [
-    `rakazo://sign-in?cookie=${legacyCookie}`,
+    `rakazo://sign-in?cookie=${sessionCookie}`,
     "rakazo://sign-in?code=someone-elses-code",
   ]) {
     vi.mocked(openInAppAuthSession).mockResolvedValue({ type: "success", url });
     await expect(continueWithSso()).rejects.toThrow();
   }
   expect(replaceSessionTokenIfCurrent).not.toHaveBeenCalled();
-});
-it("reads the session cookie from a server without the code exchange", async () => {
-  startReply = { response: new Response(null, { status: 404 }), body: {} };
-  vi.mocked(openInAppAuthSession).mockResolvedValue({
-    type: "success",
-    url: `rakazo://sign-in?cookie=${legacyCookie}`,
-  });
-  await expect(continueWithSso()).resolves.toBe(true);
-  expect(socialBody().callbackURL).toBe("rakazo://sign-in");
-  expect(replaceSessionTokenIfCurrent).toHaveBeenCalledWith(1, "new-session");
 });
 it("does not store a session on cancel", async () => {
   vi.mocked(openInAppAuthSession).mockResolvedValue({ type: "cancel" });

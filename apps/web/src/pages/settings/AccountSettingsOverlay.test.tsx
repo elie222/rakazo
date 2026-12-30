@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { AccountSecurity } from "@rakazo/contracts";
 import { APP_LOCALE_LABELS, localTimezone } from "@rakazo/core";

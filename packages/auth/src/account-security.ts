@@ -1,5 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
+import type { PrismaClient } from "@rakazo/db";
+import { runAsSystem } from "@rakazo/db";
 import type { BetterAuthPlugin } from "better-auth";
 import {
   APIError,
@@ -12,6 +15,7 @@ import { bearer } from "better-auth/plugins";
 import type { EmailLocaleOf } from "./email.js";
 import { accountDeletionEmail } from "./email.js";
 import { isCurrentOidcAccount } from "./oidc.js";
+import { sendPasswordlessSessionEmail } from "./session-email.js";
 
 export const oidcProofKey = (sessionId: string) => `oidc-reauth-${sessionId}`;
 
@@ -65,23 +69,26 @@ export function accountSecurity(
         { method: "POST", use: [sessionMiddleware] },
         async (ctx) => {
           const user = ctx.context.session.user;
-          if (
-            !email ||
-            (await ctx.context.internalAdapter.findCredentialAccount(user.id))?.password
-          ) {
-            throw new APIError("BAD_REQUEST", {
+          await sendPasswordlessSessionEmail({
+            email,
+            emailLocaleOf,
+            headers: ctx.headers,
+            userId: user.id,
+            findCredentialAccount: (id) => ctx.context.internalAdapter.findCredentialAccount(id),
+            unavailable: {
               message: "Email deletion is not available",
               code: "EMAIL_DELETION_UNAVAILABLE",
-            });
-          }
-          const token = randomBytes(16).toString("hex");
-          await ctx.context.internalAdapter.createVerificationValue({
-            identifier: `delete-account-${token}`,
-            value: user.id,
-            expiresAt: new Date(Date.now() + 10 * 60_000),
+            },
+            prepare: async () => {
+              const token = randomBytes(16).toString("hex");
+              await ctx.context.internalAdapter.createVerificationValue({
+                identifier: `delete-account-${token}`,
+                value: user.id,
+                expiresAt: new Date(Date.now() + 10 * 60_000),
+              });
+              return (locale) => accountDeletionEmail(user.email, token, locale);
+            },
           });
-          const locale = await emailLocaleOf({ id: user.id }, ctx.headers);
-          await email.send(await accountDeletionEmail(user.email, token, locale));
           return ctx.json({ success: true });
         },
       ),
@@ -150,4 +157,61 @@ export async function sessionForAuthHook(ctx: Parameters<typeof getSessionFromCt
     { ...ctx, headers: (await signedBearerHeaders(ctx)) ?? ctx.headers },
     { disableCookieCache: true },
   );
+}
+
+/** Runs every cleanup even when one fails, then reports the first failure. */
+export async function allThenThrow(work: readonly (Promise<unknown> | undefined)[]) {
+  const failed = (await Promise.allSettled(work)).find((outcome) => outcome.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
+export async function revokeMcpOAuthGrants(
+  prisma: Pick<PrismaClient, "oauthConsent" | "oauthRefreshToken" | "oauthAccessToken">,
+  userId: string,
+) {
+  await prisma.oauthConsent.deleteMany({ where: { userId } });
+  await prisma.oauthRefreshToken.deleteMany({ where: { userId } });
+  await prisma.oauthAccessToken.deleteMany({ where: { userId } });
+}
+
+export function revokeAccountWideGrants(prisma: PrismaClient, userId: string) {
+  return runAsSystem("revoke page apps and MCP OAuth grants with every sign-in", () =>
+    allThenThrow([
+      prisma.pageApp.deleteMany({ where: { userId } }),
+      revokeMcpOAuthGrants(prisma, userId),
+    ]),
+  );
+}
+
+export async function revokeUnprovenCredentials(prisma: PrismaClient, userId: string) {
+  // Auth requests carry a database context, which a batch $transaction([...]) cannot.
+  await prisma.$transaction(async (tx) => {
+    await tx.passkey.deleteMany({ where: { userId } });
+    await tx.account.deleteMany({ where: { userId, providerId: { not: "credential" } } });
+    await tx.messagingIdentity.deleteMany({ where: { userId } });
+    await tx.messagingLinkCode.deleteMany({ where: { userId } });
+    await tx.pageApp.deleteMany({ where: { userId } });
+    await revokeMcpOAuthGrants(tx, userId);
+    await tx.userDevice.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  });
+}
+
+/** Sends a verification email and routes permanent recipient rejections to `onError` instead of 500. */
+export async function sendVerificationEmailOrWarn(
+  email: Pick<TransactionalEmailProvider, "send">,
+  message: Parameters<TransactionalEmailProvider["send"]>[0],
+  onError?: (error: unknown) => void,
+): Promise<void> {
+  try {
+    await email.send(message);
+  } catch (error) {
+    if (error instanceof EmailRecipientRejectedError) {
+      onError?.(error);
+      return;
+    }
+    throw error;
+  }
 }

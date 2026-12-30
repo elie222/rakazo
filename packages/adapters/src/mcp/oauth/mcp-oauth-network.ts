@@ -4,7 +4,11 @@ import {
   discoverOAuthProtectedResourceMetadata,
 } from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { SseError } from "@modelcontextprotocol/sdk/client/sse.js";
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
 import { mcpOAuthIssuerHint } from "@rakazo/core";
@@ -31,9 +35,14 @@ import { mcpBearerHeader, oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
 
 const OAUTH_INSPECT_TIMEOUT_MS = 5_000;
 
-/** Parse or schema errors thrown by the MCP SDK when reading an upstream 2xx response body. */
+/** Parse, schema or non-MCP transport errors thrown by the MCP SDK when reading an upstream 2xx response. */
 function isUpstreamResponseParseError(error: unknown): boolean {
-  if (error instanceof SyntaxError) return true;
+  if (
+    error instanceof SyntaxError ||
+    error instanceof StreamableHTTPError ||
+    error instanceof SseError
+  )
+    return true;
   return (
     error instanceof Error &&
     error.name === "ZodError" &&
@@ -276,13 +285,20 @@ export function withoutRequestCredentials(material: OAuthMaterial): OAuthMateria
  * Inspects a remote MCP server's RFC 9728 / RFC 8414 OAuth metadata to learn whether signing in
  * needs a pre-registered OAuth client. Degrades safely on any network, timeout or parse failure.
  */
+export interface McpOAuthRequirements {
+  oauthClientRequired: boolean;
+  authorizationServer: string | null;
+  /** Set when the authorization server advertises only client-auth methods Rakazo cannot perform. */
+  unsupportedAuthMethods?: string[];
+}
+
 export async function inspectOAuthRequirements(
   defaultClients: McpOAuthDefaultClientSource,
   network: RemoteTransportDependencies,
   allowPrivateEndpoint: boolean,
   endpoint: string,
   signal?: AbortSignal,
-): Promise<{ oauthClientRequired: boolean; authorizationServer: string | null }> {
+): Promise<McpOAuthRequirements> {
   const none = { oauthClientRequired: false, authorizationServer: null };
   if (!URL.canParse(endpoint)) return none;
   let networkFetch: ReturnType<typeof oauthFetch> | undefined;
@@ -329,16 +345,19 @@ export async function inspectOAuthRequirements(
       return { oauthClientRequired: false, authorizationServer: advertised };
     }
     const advertisedAuthMethods = metadata.token_endpoint_auth_methods_supported;
-    const unsupportedAuthMethods =
+    const unsupportedMethods =
       Array.isArray(advertisedAuthMethods) &&
       advertisedAuthMethods.length > 0 &&
-      !REGISTRATION_AUTH_METHODS.some((method) => advertisedAuthMethods.includes(method));
+      !REGISTRATION_AUTH_METHODS.some((method) => advertisedAuthMethods.includes(method))
+        ? advertisedAuthMethods.filter((method): method is string => typeof method === "string")
+        : [];
     return {
       oauthClientRequired:
         !metadata.registration_endpoint ||
-        unsupportedAuthMethods ||
+        unsupportedMethods.length > 0 ||
         mcpOAuthIssuerHint(advertised)?.restrictedRegistration === true,
       authorizationServer: advertised,
+      ...(unsupportedMethods.length > 0 ? { unsupportedAuthMethods: unsupportedMethods } : {}),
     };
   } catch {
     return none;

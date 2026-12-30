@@ -48,12 +48,18 @@ export async function webSearchWithCredits(
       provider,
     });
   } catch (error) {
-    if (error instanceof BillingKindLimitError) return { error: error.message };
-    if (error instanceof Error && error.message === MODEL_CREDITS_EXHAUSTED_ERROR)
-      return { error: CREDITS_REFUSAL };
-    if (error instanceof Error && error.message === MODEL_CREDIT_CAP_REACHED_ERROR)
-      return { error: error.message };
-    throw error;
+    if (!(error instanceof Error)) throw error;
+    if (
+      !(error instanceof BillingKindLimitError) &&
+      error.message !== MODEL_CREDITS_EXHAUSTED_ERROR &&
+      error.message !== MODEL_CREDIT_CAP_REACHED_ERROR
+    )
+      throw error;
+    if (search.searchFree)
+      return webSearchFromTool({ search: search.searchFree.bind(search) }, context, args);
+    return {
+      error: error.message === MODEL_CREDITS_EXHAUSTED_ERROR ? CREDITS_REFUSAL : error.message,
+    };
   }
   let charged = 0;
   const result = await webSearchFromTool(search, context, args, (usd) => {
@@ -63,9 +69,7 @@ export async function webSearchWithCredits(
     await settleWebSearch(deps.prisma, key, charged);
   } catch (error) {
     // The reconciler settles the hold.
-    getLogger().error("web_search.settle_failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
+    getLogger().error("web_search.settle_failed", error);
   }
   return result;
 }

@@ -536,6 +536,7 @@ describe("Boat API errors", () => {
       "Sandbox is still starting (current state: provisioned). Retry when the sandbox is ready.",
       undefined,
     ],
+    ["publication_conflict", "Publication changed during route registration", undefined],
   ])(
     "marks HTTP 409 %s as a retryable refusal even without a retryable flag",
     async (code, message, retryAfterMs) => {

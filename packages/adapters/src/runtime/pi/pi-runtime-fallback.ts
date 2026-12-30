@@ -18,6 +18,7 @@ import { providerRateLimitResetAt } from "@rakazo/contracts";
 import type { ModelBackupOutcome } from "@rakazo/core";
 import {
   abortableDelay,
+  errorMessage,
   isAbortError,
   isMalformedToolCallArguments,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
@@ -300,7 +301,7 @@ export function fallbackAwareModelStream(
     });
   };
   const finishWithThrownError = (target: RuntimeModelTarget, error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     recordFailure(target, message);
     const aborted = signalAborted() || isAbortError(error);
     const stopReason: "aborted" | "error" = aborted ? "aborted" : "error";
