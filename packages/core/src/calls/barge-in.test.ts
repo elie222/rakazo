@@ -157,4 +157,21 @@ describe("interim barge-in countdown", () => {
     vi.advanceTimersByTime(INTERIM_BARGE_IN_MS);
     expect(onBargeIn).not.toHaveBeenCalled();
   });
+
+  it("honors a configurable interim delay and falls back for invalid values", () => {
+    vi.useFakeTimers();
+    const onBargeIn = vi.fn();
+    const slow = createInterimBargeIn(onBargeIn, { delayMs: 1000 });
+    slow.hear("what about the deploy");
+    vi.advanceTimersByTime(INTERIM_BARGE_IN_MS);
+    expect(onBargeIn).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000 - INTERIM_BARGE_IN_MS);
+    expect(onBargeIn).toHaveBeenCalledTimes(1);
+
+    const onFallback = vi.fn();
+    const fallback = createInterimBargeIn(onFallback, { delayMs: -50 });
+    fallback.hear("what about the deploy");
+    vi.advanceTimersByTime(INTERIM_BARGE_IN_MS);
+    expect(onFallback).toHaveBeenCalledTimes(1);
+  });
 });
