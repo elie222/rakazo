@@ -360,6 +360,7 @@ export type {
   PiOAuthMeasure,
   PiOAuthPending,
 } from "./runtime/pi/models/pi-oauth-ended.js";
+export { createModelOAuthLogin } from "./runtime/pi/models/pi-oauth-login.js";
 export * from "./runtime/pi/models/pi-openai-compatible-provider.js";
 export * from "./runtime/pi/pi-runtime.js";
 export { TOOL_RESULT_TEXT_LIMIT } from "./runtime/pi/pi-runtime-limits.js";
