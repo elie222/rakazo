@@ -69,7 +69,9 @@ interface SpendRequest {
     };
   };
   status_details?: {
-    requires_action?: { next_action: { resolution: string; action_url: string | null } };
+    requires_action?: {
+      next_action?: { resolution: string; action_url: string | null } | null;
+    } | null;
   } | null;
   credential_type?: string;
   link_pay_token?: string;
@@ -430,7 +432,7 @@ function mapStatus(request: SpendRequest): PurchaseStatus {
     case "pending_approval":
       return "pending_approval";
     case "requires_action":
-      return request.status_details?.requires_action?.next_action.resolution === "auto_resume"
+      return request.status_details?.requires_action?.next_action?.resolution === "auto_resume"
         ? "pending_approval"
         : "needs_action";
     case "submitted":
