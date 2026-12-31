@@ -91,12 +91,12 @@ function classifyDashboardBlock(
   const status: DashboardCardStatus = state === "pending" ? "pending" : "resolved";
   const ownsRun = !context.runUserId || context.runUserId === context.viewerUserId;
 
-  // Another member's active run cannot be answered or dismissed by this viewer, so keep it out
-  // of their Pending approval queue instead of showing a disabled card.
+  // These cards of another member's run cannot be answered or dismissed by this viewer, so keep
+  // them out of their Pending approval queue instead of showing a card that refuses both.
   if (
     status === "pending" &&
     !ownsRun &&
-    (block.kind === "ask" || block.kind === "tool_question")
+    (block.kind === "ask" || block.kind === "tool_question" || block.kind === "mcp_approval")
   ) {
     return null;
   }
@@ -302,6 +302,11 @@ export async function listDashboardCards(
               r.status IN ('running', 'waiting_input')
               AND (r."userId" IS NULL OR r."userId" = ${actor.userId})
             )
+          )
+          AND (
+            blk->>'kind' <> 'mcp_approval'
+            OR r."userId" IS NULL
+            OR r."userId" = ${actor.userId}
           )
       )
     ORDER BY m."createdAt" DESC, m.seq DESC

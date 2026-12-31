@@ -325,6 +325,53 @@ describe.skipIf(!enabled)("dashboard list (PostgreSQL)", () => {
     });
   });
 
+  it("lists a finished run's connection card only to the member who started it", async () => {
+    const actor: Actor = {
+      ...identity,
+      email: "fixture@example.test",
+      isDeploymentOwner: false,
+    };
+
+    await runAsTenant(actor, async () => {
+      const postCard = async (userId: string) => {
+        const run = await prisma.run.create({
+          data: {
+            spaceId: actor.spaceId,
+            userId,
+            botId: identity.botId,
+            threadId: identity.threadId,
+            prompt: "Add a server",
+            status: "completed",
+            trigger: "user",
+          },
+        });
+        return createThreadMessage(prisma, {
+          threadId: identity.threadId,
+          role: "bot",
+          botId: identity.botId,
+          runId: run.id,
+          blocks: [
+            {
+              kind: "mcp_approval",
+              name: "CRM Server",
+              serverId: "srv-1",
+              transport: "streamable_http",
+              endpoint: "https://example.com/mcp",
+              needsOAuth: true,
+              status: "pending",
+            },
+          ],
+        });
+      };
+      const own = await postCard(actor.userId);
+      await postCard("other-user");
+
+      const pending = await listDashboardCards(prisma, actor, { status: "pending", limit: 50 });
+      expect(pending.pendingCount).toBe(1);
+      expect(pending.items.map((item) => item.messageId)).toEqual([own.id]);
+    });
+  });
+
   it("dismisses pending ask, app_connect, mcp_approval, and choice cards idempotently", async () => {
     const actor: Actor = {
       ...identity,
