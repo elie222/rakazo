@@ -3883,6 +3883,30 @@ describe("computer execution leases", () => {
     },
   );
 
+  it("leaves the computer to the run that already locked the bot", async () => {
+    const queryRaw = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: "run-2" }])
+      .mockResolvedValueOnce([{ id: "run-2" }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "computer-1" }]);
+    const prisma = {
+      $transaction: async (work: (client: unknown) => unknown) => work({ $queryRaw: queryRaw }),
+    } as unknown as PrismaClient;
+
+    await expect(
+      acquireDedicatedScreenLeaseFence(prisma, {
+        computerId: "computer-1",
+        botId: "bot-1",
+        runId: "run-2",
+        workerId: "worker-2",
+        runFence: 1,
+      }),
+    ).rejects.toBeInstanceOf(ComputerBusyError);
+    // The run, its ownership and the bot; never the computer.
+    expect(queryRaw).toHaveBeenCalledTimes(3);
+  });
+
   it("retries a dedicated screen lease after a write conflict but not a busy computer", async () => {
     const tx = {
       $queryRaw: vi
