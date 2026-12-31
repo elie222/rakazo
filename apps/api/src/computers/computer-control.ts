@@ -432,17 +432,17 @@ export async function renewComputerControl(
   leaseId: string,
   expiresAt: Date,
 ): Promise<boolean> {
-  const renewed = await deps.prisma.computer.updateMany({
-    where: {
-      id: computerId,
-      controlHolder: "user",
-      controlLeaseId: leaseId,
-      // A lapsed lease is being revoked; only a live one is renewed.
-      controlLeaseExpiresAt: { gt: new Date() },
-    },
-    data: { controlLeaseExpiresAt: expiresAt },
-  });
-  return renewed.count === 1;
+  // Preserve updatedAt while booting so a live Start's bootClaim stamp is never invalidated.
+  const renewed = await deps.prisma.$executeRaw`
+    UPDATE "computers"
+    SET "controlLeaseExpiresAt" = ${expiresAt},
+        "updatedAt" = CASE WHEN state = 'booting' THEN "updatedAt" ELSE NOW() END
+    WHERE id = ${computerId}
+      AND "controlHolder" = 'user'
+      AND "controlLeaseId" = ${leaseId}
+      AND "controlLeaseExpiresAt" > ${new Date()}
+  `;
+  return renewed === 1;
 }
 
 /**

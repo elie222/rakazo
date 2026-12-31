@@ -710,7 +710,15 @@ export async function provisionComputer(
       !continued && usageSize ? { runningSize: usageSize, runningSizeSince: runningSince } : {};
     // One write stores the machine and leaves "booting", and the same transaction drops the
     // record that would delete the machine later: from here the computer answers for it.
+    let stillActiveControl = activeControl;
     const activated = await deps.prisma.$transaction(async (tx) => {
+      if (!reconnecting && !stillActiveControl && existing.controlLeaseId && !pendingRevoke) {
+        const current = await tx.computer.findUnique?.({
+          where: { id: computerId },
+          select: { controlHolder: true, controlLeaseId: true, controlLeaseExpiresAt: true },
+        });
+        stillActiveControl = Boolean(current && hasActiveComputerControl(current));
+      }
       const stored = await tx.computer.updateMany({
         where: {
           ...bootClaim,
@@ -729,17 +737,14 @@ export async function provisionComputer(
           lastForegroundAt: new Date(),
           ...(!continued ? { awakeUntil: null } : {}),
           ...sizing,
-          ...(!reconnecting || pendingRevoke
+          // Leave active control columns untouched so a mid-boot release is not overwritten.
+          ...((!reconnecting || pendingRevoke) && !stillActiveControl
             ? {
-                controlHolder: activeControl ? "user" : controlHolder,
-                ...(!activeControl
-                  ? {
-                      controlLeaseId: null,
-                      controlUserId: null,
-                      controlLeaseExpiresAt: null,
-                      controlBotId: null,
-                    }
-                  : {}),
+                controlHolder,
+                controlLeaseId: null,
+                controlUserId: null,
+                controlLeaseExpiresAt: null,
+                controlBotId: null,
               }
             : {}),
         },
@@ -762,7 +767,7 @@ export async function provisionComputer(
       );
     }
     // A start clears a lapsed lease it found; the recording made under it ends with it.
-    if ((!reconnecting || pendingRevoke) && !activeControl) {
+    if ((!reconnecting || pendingRevoke) && !stillActiveControl) {
       await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);
     }
     // A computer we believed running that the provider had to resume or replace was stopped
