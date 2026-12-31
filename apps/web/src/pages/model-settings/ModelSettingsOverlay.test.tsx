@@ -1851,6 +1851,75 @@ it("lists every connection under Providers and adds another for a connected prov
   }
 });
 
+it("lists Claude and ChatGPT subscriptions at the top of Add provider with icons and supports adding a second Claude subscription or Anthropic API key", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "openai-codex",
+      providerName: "OpenAI Codex",
+      subscriptionName: "ChatGPT subscription",
+      auth: "oauth",
+      signIn: "device-code",
+      oauthLabel: "Sign in with ChatGPT",
+      id: "gpt-6",
+      label: "GPT-6",
+    },
+    {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      subscriptionName: "Claude subscription",
+      auth: "both",
+      signIn: "auth-url",
+      oauthLabel: "Sign in with Claude",
+      id: "claude-opus",
+      label: "Claude Opus",
+    },
+    { provider: "openai", providerName: "OpenAI", id: "gpt-6", label: "GPT-6" },
+    { provider: "openrouter", providerName: "OpenRouter", id: "or-1", label: "OR 1" },
+    { provider: "google", providerName: "Google", id: "gemini", label: "Gemini" },
+    deepseekEntry,
+  ]);
+  models.credentials.mockResolvedValue([
+    {
+      id: "cred-claude-1",
+      label: "Anthropic",
+      provider: "anthropic",
+      modelId: "claude-opus",
+      hasKey: false,
+      authKind: "oauth",
+    },
+  ]);
+  const view = await renderSettings();
+  try {
+    await click(buttons(providersSection() as HTMLElement, "Add provider")[0]);
+    expect(pickerOptions()).toEqual([
+      "ChatGPT subscription",
+      "Claude subscription",
+      "OpenAI API",
+      "Anthropic API",
+      "OpenRouter",
+      "Google",
+      "DeepSeek",
+    ]);
+    const items = [...document.querySelectorAll("[cmdk-item]")];
+    expect(items.every((item) => item.querySelector("svg") !== null)).toBe(true);
+
+    // Picking Claude subscription opens the sign-in form directly so a 2nd subscription can be added.
+    await choose("Claude subscription");
+    expect(titles(view.container)).toEqual(["Connect Claude subscription"]);
+    expect(buttons(view.container, "Sign in with Claude")).toHaveLength(1);
+    expect(view.container.querySelector("#model-api-key")).toBeNull();
+
+    // Picking Anthropic API opens the API key form directly without sign-in.
+    await click(buttons(providersSection() as HTMLElement, "Add provider")[0]);
+    await choose("Anthropic API");
+    expect(titles(view.container)).toEqual(["Connect Anthropic"]);
+    expect(view.container.textContent).not.toContain("Sign in with Claude");
+    expect(view.container.querySelector("#model-api-key")).not.toBeNull();
+  } finally {
+    await view.unmount();
+  }
+});
+
 it("opens a connection's page with its models, then a model's page, and goes back to each", async () => {
   models.list.mockResolvedValue([
     deepseekEntry,
