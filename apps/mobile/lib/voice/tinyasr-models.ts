@@ -51,7 +51,18 @@ export async function downloadedTinyAsrPackFiles(): Promise<string[]> {
   }
 }
 
-async function ensureUncompressedFile(file: string): Promise<string> {
+const downloads = new Map<string, Promise<string>>();
+
+/** One download per file at a time: a second one would delete what the first has written. */
+function ensureUncompressedFile(file: string): Promise<string> {
+  const running = downloads.get(file);
+  if (running) return running;
+  const download = downloadUncompressedFile(file).finally(() => downloads.delete(file));
+  downloads.set(file, download);
+  return download;
+}
+
+async function downloadUncompressedFile(file: string): Promise<string> {
   const artifact = tinyAsrModelArtifact(file);
   if (!artifact) throw new Error(`Unknown TinyASR model artifact: ${file}`);
   const { Directory, File, Paths } = await loadFileSystem();
