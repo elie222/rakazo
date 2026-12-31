@@ -152,16 +152,21 @@ describe("an organization signal", () => {
     }
   });
 
-  it("refreshes organization lists and billing status", async () => {
+  it("refreshes organization lists, billing status and what its policy decides", async () => {
     const list = organizationsQuery("user-1").queryKey;
     const members = organizationMembersQuery("user-1", "org-work").queryKey;
     const other = spaceQueries("user-1", "home").key();
     const billing = spaceQueries("user-1", "home").billing.status.queryKey();
-    for (const key of [list, members, billing, other]) queryClient.setQueryData(key, {});
+    const me = spaceQueries("user-1", "home").me.queryKey();
+    const credentials = spaceQueries("user-1", "home").models.credentials.queryKey();
+    for (const key of [list, members, billing, me, credentials, other])
+      queryClient.setQueryData(key, {});
     await organizationsChanged();
     expect(queryClient.getQueryState(list)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(members)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(billing)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(me)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(credentials)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(other)?.isInvalidated).toBe(false);
   });
 });
