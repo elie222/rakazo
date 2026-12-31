@@ -827,6 +827,7 @@ model BillingAccount {
   cancellationReason  String?
   cancellationComment String?
   subscribedAt        DateTime?
+  trialCardBlocked    Boolean      @default(false)
   paidAt              DateTime?
   syncedAt            DateTime?
   createdAt           DateTime     @default(now())

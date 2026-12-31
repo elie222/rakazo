@@ -153,10 +153,7 @@ export function createBillingService(deps: {
   }
 
   async function organization(actor: Actor) {
-    const found = await organizationForMember(prisma, {
-      spaceId: actor.spaceId,
-      userId: actor.userId,
-    });
+    const found = await organizationForMember(prisma, actor);
     if (!found) throw new err.BillingAccessDeniedError();
     return found;
   }
@@ -762,6 +759,7 @@ export function createBillingService(deps: {
           ...(buyableStores.includes("google-play") && { storeBilling: "google-play" as const }),
           ...(buyableStores.includes("app-store") && { appStoreBilling: true as const }),
           ...(freePeriodEnded && { freePeriodEnded: true as const }),
+          ...(!access && account?.trialCardBlocked && { trialCardBlocked: true as const }),
           ...(unified && { unifiedPlan: true as const }),
           funding:
             credits.mode === "byok"
@@ -847,8 +845,10 @@ export function createBillingService(deps: {
         organizationOwnerHadTrial(prisma, organizationId, "managed"),
       ]);
       const status = account?.status ?? null;
+      const access = hasBillingAccess(status);
       return {
-        access: hasBillingAccess(status),
+        access,
+        ...(!access && account?.trialCardBlocked && { trialCardBlocked: true as const }),
         canManage: isOwner,
         ...(isOwner && provider.endTrial && { canEndTrial: true as const }),
         trialAvailable: !account?.subscribedAt && !hadTrial,

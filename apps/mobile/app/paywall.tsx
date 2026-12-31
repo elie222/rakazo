@@ -521,7 +521,11 @@ export default function Paywall() {
           <Text accessibilityRole="header" style={[styles.title, { color: tokens.foreground }]}>
             {t`Put your bots to work`}
           </Text>
-          {status.freePeriodEnded ? (
+          {status.trialCardBlocked ? (
+            <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
+              {t`That card isn’t eligible for a free trial, so your trial was cancelled at $0. Choose a plan below to subscribe immediately.`}
+            </Text>
+          ) : status.freePeriodEnded ? (
             <>
               <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
                 {t`Thanks for being an early user. Running Rakazo in the cloud has real costs, so it's now paid. It's still free if you self-host.`}
