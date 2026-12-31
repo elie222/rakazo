@@ -243,12 +243,14 @@ export const AnalyticsModelSignInStepInput = z
   .object({ loginId: z.string().min(1).max(64), step: AnalyticsModelSignInStep })
   .strict();
 export const AnalyticsPlan = z.enum(["own_key", "credits"]);
+const AnalyticsBillingProvider = z.string().regex(/^[a-z0-9-]{1,32}$/);
 /** A paid plan and what it bills each period; credits bill monthly and have no tier. */
 const planTerms = {
   plan: AnalyticsPlan,
   tier: ByokTierSchema.optional(),
   interval: ByokIntervalSchema,
   amountCents: z.number().int().positive(),
+  billingProvider: AnalyticsBillingProvider.optional(),
 };
 /**
  * The billing provider's id for the paying organization's customer, so billing data joins to the
@@ -506,6 +508,7 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
     .object({
       name: z.literal("subscription_cancel_feedback"),
       billingCustomerId: AnalyticsBillingCustomerId,
+      billingProvider: AnalyticsBillingProvider.optional(),
       reason: z.enum(BILLING_CANCELLATION_REASONS).optional(),
       commented: z.boolean(),
     })
