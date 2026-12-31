@@ -390,7 +390,7 @@ export function ModelPickerList({
               leading={
                 !section.heading && item.provider ? (
                   <ModelMarkIcon
-                    mark={modelMark({ provider: item.provider })}
+                    mark={modelMark({ provider: item.provider, providerName: item.label })}
                     size={18}
                     color={native.label}
                   />
