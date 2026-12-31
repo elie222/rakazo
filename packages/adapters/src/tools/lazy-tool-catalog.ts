@@ -580,6 +580,7 @@ const MAX_SCHEMA_WALK_NODES = 50_000;
  * required keys, so every branch becomes an empty object and an exclusive union rejects any
  * argument. Expand those branches to full object variants of their parent schema. */
 function expandRequiredOnlyUnions(root: JsonObject): JsonObject {
+  let expandedEntries = 0;
   const walk = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(walk);
     if (!isRecord(node)) return node;
@@ -605,6 +606,12 @@ function expandRequiredOnlyUnions(root: JsonObject): JsonObject {
       delete base.oneOf;
       delete base.anyOf;
       delete base.required;
+      // Bound copied properties before building branches so a wide parent schema with many
+      // branches cannot allocate millions of entries before hoistPointerRefs caps the walk.
+      expandedEntries += branches.length * (Object.keys(base).length + 1);
+      if (expandedEntries > MAX_SCHEMA_WALK_NODES) {
+        throw new Error("Tool schema is too complex to validate");
+      }
       // Keep the parent's required list in place instead of copying it into every branch:
       // it still applies to the parent object, and duplicating a large list per branch can
       // amplify memory use before hoistPointerRefs bounds the walk.

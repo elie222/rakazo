@@ -1042,6 +1042,18 @@ describe("lazy tool catalog", () => {
     expect(() => parseConnectorToolArgs(inputSchema, {})).toThrow(/too complex/i);
   });
 
+  it("rejects wide parent schemas with many required-only union branches before copying", () => {
+    const schema: Record<string, unknown> = {
+      type: "object",
+      properties: { a: { type: "string" } },
+      oneOf: Array.from({ length: 200 }, () => ({ required: ["a"] })),
+    };
+    for (let i = 0; i < 300; i++) {
+      schema[`x${i}`] = i;
+    }
+    expect(() => parseConnectorToolArgs(schema, { a: "ok" })).toThrow(/too complex/i);
+  });
+
   it("matches patterns with Unicode escapes as the server that published them does", () => {
     // As Zod-based MCP servers publish `z.string().regex(/^\p{L}+$/u)` and `z.string().emoji()`.
     const schema = {
