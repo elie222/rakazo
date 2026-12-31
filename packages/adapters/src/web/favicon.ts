@@ -332,6 +332,12 @@ function scanHeadTags(html: string): { baseHref: string | undefined; links: TagA
     if (next === 33) {
       if (html.startsWith("<!--", lt)) {
         i = skipHtmlComment(html, lt + 4);
+      } else if (
+        (namespaceStack.at(-1)?.ns ?? "html") !== "html" &&
+        html.startsWith("<![CDATA[", lt)
+      ) {
+        const close = html.indexOf("]]>", lt + 9);
+        i = close === -1 ? len : close + 3;
       } else {
         const gt = html.indexOf(">", lt + 2);
         i = gt === -1 ? len : gt + 1;
@@ -356,10 +362,12 @@ function scanHeadTags(html: string): { baseHref: string | undefined; links: TagA
             templateDepth -= 1;
           }
           for (let depth = namespaceStack.length - 1; depth >= 0; depth -= 1) {
-            if (namespaceStack[depth]!.tag === tagName) {
+            const entry = namespaceStack[depth]!;
+            if (entry.tag === tagName) {
               namespaceStack.length = depth;
               break;
             }
+            if (entry.tag === "template") break;
           }
         }
         i = end.nextIndex;
@@ -412,6 +420,7 @@ function scanHeadTags(html: string): { baseHref: string | undefined; links: TagA
       }
       if (tagName === "template") {
         templateDepth += 1;
+        namespaceStack.push({ tag: "template", ns: "html" });
         continue;
       }
       if ((tagName === "svg" || tagName === "math") && !end.selfClosing) {

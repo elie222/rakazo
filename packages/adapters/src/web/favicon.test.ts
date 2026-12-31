@@ -307,6 +307,8 @@ describe("icon candidates", () => {
          <svg><desc><style/><link rel="icon" href="/fake-desc.png"></style></desc></svg>
          <math><annotation-xml encoding="text/html"><style/><link rel="icon" href="/fake-math.png"></style></annotation-xml></math>
          <svg><foreignObject><svg><title/></svg></foreignObject></svg>
+         <svg><![CDATA[a > b <link rel="icon" href="/in-cdata.png">]]></svg>
+         <template><svg></template>
          <link rel="icon" href="/real.png">`,
         "https://example.test/",
       ),
