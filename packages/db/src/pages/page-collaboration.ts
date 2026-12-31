@@ -1,8 +1,10 @@
 import { bestEffort } from "@rakazo/logging";
 import type { PrismaClient } from "../database/client.js";
 import { retryWhileDatabaseUnavailable } from "../database/database-outage.js";
+import { lockRows } from "../database/row-locks.js";
 import { runAsSystem } from "../database/row-security.js";
 import type { Prisma } from "../generated/prisma/client.js";
+import { isSpaceMember } from "../spaces/space-members.js";
 import type { ThreadEvents } from "../threads/events.js";
 
 export const pageChangesScope = (userId: string) => `pages:${userId}`;
@@ -73,7 +75,7 @@ export async function signalPage(
 
 /** Serialize collaboration writes with page saves, visibility changes, and each other. */
 export async function lockPage(tx: Prisma.TransactionClient, pageId: string) {
-  await tx.$queryRaw`SELECT "id" FROM "pages" WHERE "id" = ${pageId} FOR UPDATE`;
+  await lockRows(tx, { pages: pageId });
 }
 
 export const activePageAccount = { deactivatedAt: null };
@@ -98,12 +100,7 @@ export async function pageOwnerIsActive(
   db: Pick<Prisma.TransactionClient, "spaceMember">,
   page: { userId: string; spaceId: string },
 ) {
-  return Boolean(
-    await db.spaceMember.findFirst({
-      where: { spaceId: page.spaceId, userId: page.userId, member: { user: activePageAccount } },
-      select: { userId: true },
-    }),
-  );
+  return isSpaceMember(db, page, { activeAccount: true });
 }
 
 export const pageOwnerWhere = ({

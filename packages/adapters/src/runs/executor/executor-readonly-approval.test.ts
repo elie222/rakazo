@@ -726,7 +726,7 @@ function fixture({
         : [];
     }),
     $transaction: vi.fn(async (action: (tx: typeof prisma) => unknown, _options?: unknown) =>
-      action(prisma),
+      action(Object.create(prisma)),
     ),
   });
   const pauseRunForInput = vi.fn(async () => {
@@ -6490,8 +6490,7 @@ describe("suggest_approval_rule", () => {
     await apply(f);
     const { invocationCallOrder } = f.prisma.$queryRaw.mock;
     const calls = f.prisma.$queryRaw.mock.calls as unknown as unknown[][];
-    const locked = (text: string) =>
-      calls.findIndex((call) => JSON.stringify(call[0]).includes(text));
+    const locked = (text: string) => calls.findIndex((call) => JSON.stringify(call).includes(text));
     expect(locked("space_members")).toBeGreaterThanOrEqual(0);
     expect(locked("space_members")).toBeLessThan(locked("approval-account"));
     expect(locked("approval-account")).toBeLessThan(locked("approval-rule"));

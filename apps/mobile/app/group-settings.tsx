@@ -12,6 +12,7 @@ import { Alert, ScrollView, Text, TextInput } from "react-native";
 import { BotMemberPicker } from "../components/bots/bot-member-picker";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
+import { ErrorText } from "../components/ui/error-text";
 import { selectedSpaceId } from "../lib/api/api";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
 import { errorText } from "../lib/api/user-error";
@@ -234,9 +235,7 @@ function GroupSettingsForm({ groupId, spaceId }: { groupId: string; spaceId?: st
           />
         ) : null}
         {error || loadError ? (
-          <Text accessibilityRole="alert" style={{ color: tokens.destructive, marginTop: 12 }}>
-            {error ?? loadError}
-          </Text>
+          <ErrorText style={{ marginTop: 12 }}>{error ?? loadError}</ErrorText>
         ) : null}
         {groupId ? (
           <NativeActionButton

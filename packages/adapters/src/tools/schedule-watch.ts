@@ -54,7 +54,47 @@ export function mcpWatchEdit(
       filters?: { watch?: RoutineEventFilter };
     } {
   if (input === undefined) return { watch };
-  const parsed = scheduleWatch({ watch: input });
+  let rawInput = input;
+  if (typeof rawInput === "string") {
+    try {
+      rawInput = JSON.parse(rawInput);
+    } catch {
+      return { error: "watch must be a JSON object." };
+    }
+  }
+  if (
+    watch &&
+    (watch.kind === "http" || watch.kind === "tool") &&
+    rawInput &&
+    typeof rawInput === "object" &&
+    !Array.isArray(rawInput)
+  ) {
+    const patch = rawInput as Record<string, unknown>;
+    if (patch.kind !== undefined && patch.kind !== watch.kind) {
+      return { error: `Cannot change a ${watch.kind} watch to ${String(patch.kind)}.` };
+    }
+    if (!Object.hasOwn(patch, "track")) {
+      return {
+        error: `Editing a ${watch.kind} watch requires track (JSON field names, or [] to clear).`,
+      };
+    }
+    const nextTrack =
+      Array.isArray(patch.track) && patch.track.length === 0 ? undefined : patch.track;
+    const merged: Record<string, unknown> = {
+      ...watch,
+      everyMinutes: patch.everyMinutes ?? watch.everyMinutes,
+      loud: patch.loud ?? watch.loud,
+    };
+    if (nextTrack === undefined) delete merged.track;
+    else merged.track = nextTrack;
+    const parsed = RoutineWatchSchema.safeParse(merged);
+    if (!parsed.success) {
+      return { error: parsed.error.issues.map((issue) => issue.message).join("; ") };
+    }
+    const trackChanged = stableStringify(parsed.data.track) !== stableStringify(watch.track);
+    return { watch: parsed.data, eventChanged: trackChanged };
+  }
+  const parsed = scheduleWatch({ watch: rawInput });
   if (!parsed.success) return { error: parsed.error };
   if (watch?.kind !== "mcp" || parsed.data.kind !== "mcp") {
     return { error: "Editing the event source requires an existing MCP event watch." };

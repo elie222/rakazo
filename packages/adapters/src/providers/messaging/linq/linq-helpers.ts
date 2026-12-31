@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { MessagingOutbound, MessagingOutboundStatus } from "@rakazo/adapter-kit";
+import { asRecord } from "@rakazo/core";
 import { imessageTransport } from "../../../messaging/imessage-platform.js";
-import { asRecord, stringField } from "../../../messaging/messaging-platform-descriptor.js";
+import { stringField } from "../../../messaging/messaging-platform-descriptor.js";
 import { splitPlainText } from "../../../messaging/plain-text-split.js";
 
 /**

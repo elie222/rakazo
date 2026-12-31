@@ -16,7 +16,13 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   parseModelHeaders,
 } from "@rakazo/contracts";
-import { deadlineSignal, isAbortError, isTimeoutError, redactSecrets } from "@rakazo/core";
+import {
+  cancelResponseBody,
+  deadlineSignal,
+  isAbortError,
+  isTimeoutError,
+  redactSecrets,
+} from "@rakazo/core";
 import {
   assertAllowedOpenAiCompatibleRequestUrl,
   assertAllowedOpenAiCompatibleUrl,
@@ -520,17 +526,17 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
         signal,
       });
       if (res.status === 404 || res.status === 405) {
-        await res.body?.cancel().catch(() => undefined);
+        cancelResponseBody(res);
         res = await send(
           `${endpoint(secret, "audio/voices")}?model=${encodeURIComponent(secret.ttsModel)}`,
           { headers: headers(secret), signal },
         );
       }
       if (res.ok) {
-        await res.body?.cancel().catch(() => undefined);
+        cancelResponseBody(res);
         return { ok: true };
       }
-      await res.body?.cancel().catch(() => undefined);
+      cancelResponseBody(res);
       const code = voiceAccountIssue(res.status, null);
       return {
         ok: false,
@@ -562,7 +568,7 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
         },
       );
       if (!res.ok) {
-        await res.body?.cancel().catch(() => undefined);
+        cancelResponseBody(res);
         return fallback();
       }
       const voices = parseCompatibleVoiceList(await readVoiceJson(res));
@@ -694,7 +700,7 @@ async function speechClip(
 ): Promise<SpeechClip> {
   const type = mediaType(res);
   if (type !== "audio/mpeg" && type !== "audio/mp3") {
-    await res.body?.cancel().catch(() => undefined);
+    cancelResponseBody(res);
     throw new Error(`${PROVIDER_NAME} did not return MP3 audio.`);
   }
   return {

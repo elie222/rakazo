@@ -224,7 +224,9 @@ export function ComposerError({
                     ? t`Start plan now`
                     : hoursOut === "cancelled_trial"
                       ? t`Renew plan`
-                      : t`Upgrade`,
+                      : billing.creditPurchasesEnabled
+                        ? t`Add extra credits`
+                        : t`Upgrade`,
                 onClick: onOpenBilling,
               }
             : canSwitchModelOnError && onSwitchModel

@@ -1,0 +1,15 @@
+{
+  "apps/api/src/account/account-import-route.ts": 1,
+  "apps/mobile/lib/api/api-live.ts": 1,
+  "apps/mobile/lib/artifacts/artifact-bytes.ts": 1,
+  "packages/adapters/src/computers/host/host-computer-sandbox.ts": 1,
+  "packages/adapters/src/devices/transport/desktop-forwarding.ts": 1,
+  "packages/adapters/src/mcp/mcp-request-protocol.ts": 1,
+  "packages/adapters/src/mcp/mcp-response-limit.ts": 1,
+  "packages/adapters/src/network/local-service-endpoint.ts": 1,
+  "packages/adapters/src/network/undici-fetch.ts": 1,
+  "packages/adapters/src/providers/computer/boat/boat-files.ts": 2,
+  "packages/adapters/src/providers/computer/digitalocean/digitalocean-api.ts": 1,
+  "packages/adapters/src/providers/computer/docker/docker-sandbox.ts": 1,
+  "packages/adapters/src/runtime/pi/stream/pi-runtime-stream.ts": 1
+}

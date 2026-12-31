@@ -104,6 +104,20 @@ async function readGeneration(res: Response, operation: string, maxBytes?: numbe
   throw voiceRequestError(res.status, PROVIDER, operation, body);
 }
 
+function isRiffWave(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 && // R
+    bytes[1] === 0x49 && // I
+    bytes[2] === 0x46 && // F
+    bytes[3] === 0x46 && // F
+    bytes[8] === 0x57 && // W
+    bytes[9] === 0x41 && // A
+    bytes[10] === 0x56 && // V
+    bytes[11] === 0x45 // E
+  );
+}
+
 export class GoogleVoiceProvider implements VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities> {
     return {
@@ -203,6 +217,14 @@ export class GoogleVoiceProvider implements VoiceProvider {
       throw voiceRequestError(502, PROVIDER, "speaking", body);
     }
     const raw = Uint8Array.from(Buffer.from(inline.data, "base64"));
+    // Gemini 3.8+ TTS returns complete RIFF/WAVE files (including trailing C2PA metadata chunks);
+    // wrapping them in another WAV header plays those metadata bytes as static.
+    if (isRiffWave(raw)) {
+      return {
+        bytes: raw,
+        mimeType: "audio/wav",
+      };
+    }
     const pcmFormat = parsePcmContentType(inline.mimeType ?? null) ?? {
       sampleRate: 24_000,
       channels: 1,

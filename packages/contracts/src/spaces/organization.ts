@@ -33,6 +33,8 @@ export const OrganizationMemberSchema = PersonSchema.extend({
 });
 export type OrganizationMember = z.infer<typeof OrganizationMemberSchema>;
 
+export const InvitationEmailSchema = z.email().max(254);
+
 export const OrganizationInvitationSchema = z.object({
   id: Id,
   email: z.string(),

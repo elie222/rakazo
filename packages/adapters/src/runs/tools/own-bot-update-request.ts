@@ -4,6 +4,7 @@ import {
   argumentGiven,
   BOT_SETTING_ARGS,
   effectiveOwnBotUpdateArgs,
+  OWN_BOT_UPDATE_SELECT,
 } from "../../bots/update-bot-patch.js";
 import { isMuteOnlyToolChange } from "../../tools/fleet-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -58,24 +59,7 @@ export async function prepareOwnBotUpdate(
   const { previousInstructions: _previous, reason: _reason, ...given } = request.args;
   const current = await ctx.deps.prisma.bot.findUnique({
     where: { id: run.botId },
-    select: {
-      name: true,
-      description: true,
-      instructions: true,
-      color: true,
-      notifyOnFinish: true,
-      dailyCheckIns: true,
-      modelProvider: true,
-      modelId: true,
-      thinkingLevel: true,
-      autoSpeak: true,
-      voiceId: true,
-      replyMode: true,
-      teamChatAmbientEnabled: true,
-      teamChatRules: true,
-      memoryScope: true,
-      disabledBuiltinTools: true,
-    },
+    select: OWN_BOT_UPDATE_SELECT,
   });
   const modelNames =
     current && argumentGiven(given.model) ? await currentModelNames(ctx, current) : [];

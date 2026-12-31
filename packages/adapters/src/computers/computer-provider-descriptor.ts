@@ -5,9 +5,42 @@ import type {
   UnreferencedMachineRecords,
 } from "@rakazo/adapter-kit";
 import type { ComputerProviderDescriptor, ComputerProviderField } from "@rakazo/contracts";
+import { DEFAULT_COMPUTER_SCREEN, linuxComputerBrowsers } from "@rakazo/core";
 import type { KubernetesSandboxOptions } from "../providers/computer/kubernetes/kubernetes-sandbox.js";
 
-export { linuxComputerBrowsers } from "@rakazo/core";
+export { linuxComputerBrowsers };
+
+/** Base capabilities shared by managed remote Linux computers with persistent disk refs. */
+export const REMOTE_LINUX_COMPUTER_CAPABILITIES = {
+  browsers: linuxComputerBrowsers,
+  terminal: true,
+  inPlaceUpdate: true,
+  forceRestart: false,
+  nativeShell: false,
+  runsOnUserMachine: false,
+  screen: DEFAULT_COMPUTER_SCREEN,
+  serverHomeMount: "never",
+  serverOwnsStoredTeamHome: true,
+  storedHomeIsBackup: false,
+  refNamesLatestDisk: true,
+} as const satisfies SandboxKindCapabilities;
+
+/** Adapter descriptor shared by full graphical multi-screen sandbox providers. */
+export function describeGraphicalSandbox(id: string) {
+  return {
+    id,
+    contractVersion: "1",
+    adapterVersion: "0.1.0",
+    capabilities: {
+      graphical: true,
+      pty: false,
+      snapshots: true,
+      takeover: true,
+      persistentHome: true,
+      multiScreen: true,
+    },
+  };
+}
 
 export interface SandboxProviderOptions {
   hostComputerUrl?: string;

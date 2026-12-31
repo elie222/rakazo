@@ -107,6 +107,12 @@ export interface BillingSubscriptionSnapshot {
   byokTier?: ByokTier;
   /** Stable identity of the subscription's card across customers, when the provider has one. */
   cardFingerprint?: string;
+  /** Lowercase card network brand (e.g. `visa`, `mastercard`), when the provider reports one. */
+  cardBrand?: string;
+  /** Lowercase card funding type (e.g. `credit`, `debit`, `prepaid`), when reported. */
+  cardFunding?: string;
+  /** Two-letter uppercase ISO card issuer country code, when reported. */
+  cardCountry?: string;
   cancellationReason?: BillingCancellationReason;
   cancellationComment?: string;
 }

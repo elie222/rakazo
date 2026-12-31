@@ -69,7 +69,7 @@ export function extractLinksFromText(text: string): string[] {
 }
 
 /** The form both sides of a search compare in: any casing, and accents stored either way. */
-function searchKey(value: string): string {
+export function searchKey(value: string): string {
   // Lowercasing can create new composable sequences, so normalize again afterward.
   return value.normalize("NFC").toLowerCase().normalize("NFC");
 }

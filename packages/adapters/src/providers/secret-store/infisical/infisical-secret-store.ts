@@ -7,7 +7,14 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { SecretNotFoundError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import { parseRetryAfter, readBoundedJsonResponse, retry } from "@rakazo/core";
+import {
+  anySignal,
+  cancelResponseBody,
+  deadlineSignal,
+  parseRetryAfter,
+  readBoundedJsonResponse,
+  retry,
+} from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { credentialDigest } from "../../../secrets/credential-digest.js";
 import { matchesSecretRef, SecretChanges } from "../../../secrets/secret-changes.js";
@@ -363,11 +370,10 @@ export class InfisicalSecretStore extends SecretChanges implements SecretStore {
     callerSignal?: AbortSignal,
   ): Promise<RestResult> {
     if (this.closed) throw new SecretStoreUnavailableError();
-    const signal = AbortSignal.any([
-      this.lifetime.signal,
-      ...(callerSignal ? [callerSignal] : []),
-      AbortSignal.timeout(this.options.timeoutMs ?? 15_000),
-    ]);
+    const parent = callerSignal
+      ? anySignal([this.lifetime.signal, callerSignal])
+      : this.lifetime.signal;
+    const signal = deadlineSignal(this.options.timeoutMs ?? 15_000, parent);
     const { sleep } = this.options;
     // The wait the last 429 or 5xx named, if it named one.
     let transient: { retryAfterMs: number | undefined } | undefined;
@@ -397,7 +403,7 @@ export class InfisicalSecretStore extends SecretChanges implements SecretStore {
             throw new SecretNotFoundError();
           }
           if (!response.ok) {
-            await response.body?.cancel();
+            cancelResponseBody(response);
             if (response.status === 429 || response.status >= 500)
               transient = {
                 retryAfterMs: parseRetryAfter(response.headers.get("retry-after"), this.now()),
@@ -405,7 +411,7 @@ export class InfisicalSecretStore extends SecretChanges implements SecretStore {
             throw new SecretStoreUnavailableError(response.status);
           }
           if (method === "DELETE") {
-            await response.body?.cancel();
+            cancelResponseBody(response);
             this.degraded = false;
             return {};
           }

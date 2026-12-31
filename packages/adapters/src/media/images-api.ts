@@ -1,13 +1,13 @@
 import type { AdapterContext, GeneratedMedia, MediaSourceImage } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BASE64_LENGTH, ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import { cancelResponseBody, deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
 import { z } from "zod";
 import type { ResolveHostname } from "../web/web-ssrf.js";
 import { fetchSafeWebBytes, readBodyCapped } from "../web/web-ssrf.js";
 import { detectImageMimeType } from "./image-mime-type.js";
 import {
+  GENERATED_IMAGE_MAX_BASE64_LENGTH,
+  GENERATED_IMAGE_MAX_BYTES,
   GENERATED_IMAGE_MIME_TYPES,
   mediaHttpError,
   mediaPromptSchema,
@@ -16,10 +16,10 @@ import {
 
 const IMAGE_DEADLINE_MS = 180_000;
 /**
- * One base64 image at the attachment limit, allowing a CRLF after every 64 characters (servers
+ * One base64 image at the generated-image limit, allowing a CRLF after every 64 characters (servers
  * wrap lines and JSON escapes each break to four bytes; the decoded size is the real limit), plus room for the JSON around it.
  */
-const MAX_RESPONSE_BYTES = Math.ceil(ATTACHMENT_MAX_BASE64_LENGTH * (1 + 4 / 64)) + 64 * 1024;
+const MAX_RESPONSE_BYTES = Math.ceil(GENERATED_IMAGE_MAX_BASE64_LENGTH * (1 + 4 / 64)) + 64 * 1024;
 const MODEL_ID_PATTERN = /^[\w.:/@+-]{1,200}$/;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 const IMAGE_DOWNLOAD_TIMEOUT_MS = 60_000;
@@ -111,8 +111,7 @@ export async function requestImagesApiImage(
       redirect: "error",
     });
     if (!response.ok) {
-      // Not awaited: a cancel that never settles must not hold the error back.
-      void bestEffort("cancel media response", response.body?.cancel());
+      cancelResponseBody(response);
       throw mediaHttpError(response.status);
     }
     body = JSON.parse(
@@ -162,7 +161,7 @@ async function download(
       fetch: options.fetch,
       resolveHostname: options.resolveHostname,
       signal,
-      maxBytes: ATTACHMENT_MAX_BYTES,
+      maxBytes: GENERATED_IMAGE_MAX_BYTES,
       maxRedirects: 0,
       timeoutMs: IMAGE_DOWNLOAD_TIMEOUT_MS,
     });
@@ -195,7 +194,8 @@ export function decodeGeneratedImage(raw: string, costMicros?: number): Generate
 function decodeImage(raw: string): Uint8Array {
   // Some servers wrap base64 lines.
   const encoded = raw.replace(/\s/g, "");
-  if (encoded.length > ATTACHMENT_MAX_BASE64_LENGTH) throw new MediaGenerationError("output_limit");
+  if (encoded.length > GENERATED_IMAGE_MAX_BASE64_LENGTH)
+    throw new MediaGenerationError("output_limit");
   // Buffer.from skips characters that are not base64, so damaged data would decode short.
   if (!encoded || encoded.length % 4 || !BASE64_PATTERN.test(encoded))
     throw new MediaGenerationError("provider_failure", "invalid_base64");

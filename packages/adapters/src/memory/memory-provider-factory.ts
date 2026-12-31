@@ -251,9 +251,7 @@ export async function findEffectiveMemoryProvider(
     // A record that opens but no longer reads as a connection counts as none, as Settings shows
     // it, so the owner can connect again. Any other failure is one to retry.
     if (!isUnreadableAccountMemoryProvider(error)) throw error;
-    getLogger().warn("Account memory provider could not be read", {
-      "error.message": error instanceof Error ? error.message : String(error),
-    });
+    getLogger().warn("Account memory provider could not be read", { error });
     return null;
   });
   if (!account) return null;
@@ -277,6 +275,7 @@ export class SpaceMemoryProviderResolver implements MemoryProviderResolver {
   constructor(
     private readonly prisma: EffectiveMemoryClient,
     private readonly secrets: Pick<SecretStore, "load">,
+    private readonly allowPrivateEndpoint: boolean,
   ) {}
 
   async resolve(
@@ -288,7 +287,7 @@ export class SpaceMemoryProviderResolver implements MemoryProviderResolver {
     const { settings } = config;
     if (memoryProviderRequiresPrivateEndpoint(config.provider, settings)) {
       // Saved configurations cannot bypass an operator's current network policy.
-      if (process.env.MCP_ALLOW_PRIVATE_ENDPOINT !== "true") return null;
+      if (!this.allowPrivateEndpoint) return null;
     }
     const adapter = memoryProviderAdapter(config.provider);
     try {

@@ -1,6 +1,7 @@
 import type { AdapterContext, PurchaseSnapshot, PurchaseStatus } from "@rakazo/adapter-kit";
 import { PaymentWalletDisconnected, PaymentWalletRequestRejected } from "@rakazo/adapter-kit";
 import type { Purchase } from "@rakazo/db";
+import { lockRows, ownerStillActive } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { releaseUnpaidPurchase } from "../billing/spending-gate.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -84,33 +85,18 @@ async function settle(
   next: { status: PurchaseStatus; approvalUrl?: string | null },
 ) {
   const committed = await deps.prisma.$transaction(async (tx) => {
-    // Same lock order as clearing chat: thread first, then the run it queues.
+    await lockRows(tx, { threads: purchase.threadId });
     // Clearing the chat bumps its generation, so a cleared chat is not woken for an old purchase.
-    const thread = await tx.thread.updateMany({
+    const thread = await tx.thread.count({
       where: {
         id: purchase.threadId,
         spaceId: purchase.spaceId,
         userId: purchase.userId,
         historyCompactionGeneration: purchase.threadGeneration,
       },
-      data: { nextEventSeq: { increment: 0 } },
     });
-    const [member, bot] = await Promise.all([
-      tx.spaceMember.findUnique({
-        where: { spaceId_userId: { spaceId: purchase.spaceId, userId: purchase.userId } },
-        select: { id: true },
-      }),
-      tx.bot.findFirst({
-        where: {
-          id: purchase.botId,
-          spaceId: purchase.spaceId,
-          userId: purchase.userId,
-          archivedAt: null,
-        },
-        select: { id: true },
-      }),
-    ]);
-    const attached = thread.count > 0 && Boolean(member) && Boolean(bot);
+    const active = await ownerStillActive(tx, purchase, { ownBot: true });
+    const attached = thread > 0 && active;
     const pending = PENDING_PURCHASE_STATUSES.has(next.status);
     // Nobody is left to tell once the bot, its chat or its owner is gone, or the chat was cleared, so
     // nothing is woken; the purchase is still polled until it settles or expires, so a purchase that

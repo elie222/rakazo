@@ -53,7 +53,6 @@ import { AccessibilityInfo, Platform, StyleSheet, Text, View } from "react-nativ
 import type { RpcArgs } from "../../lib/api/api";
 import { captureApiRequestContext, currentApiBase, rpc } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import type { ModelPickerRequest } from "../../lib/models/model-picker-selection";
 import { useLiveModelPicker } from "../../lib/models/model-picker-selection";
 import {
@@ -66,6 +65,7 @@ import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
+import { ErrorText } from "../ui/error-text";
 import { ModelMarkIcon } from "./model-mark";
 
 export type ConnectableProvider = { id: string; name: string; baseUrl?: string; auth?: string };
@@ -621,14 +621,14 @@ export function ModelRoleSettings({
         />
       ) : null}
       {selectOrganization.error && !state.error ? (
-        <Text key="organization-error" accessibilityRole="alert" style={styles.error}>
+        <ErrorText key="organization-error" style={styles.error}>
           {errorText(selectOrganization.error, t`Could not save organization model`)}
-        </Text>
+        </ErrorText>
       ) : null}
       {error ? (
-        <Text key="error" accessibilityRole="alert" style={styles.error}>
+        <ErrorText key="error" style={styles.error}>
           {error}
-        </Text>
+        </ErrorText>
       ) : null}
       {state.error ? (
         <SettingsRow
@@ -744,7 +744,6 @@ export const rowMenuStyles = StyleSheet.create({
 });
 
 function createStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
     leading: {
       flexDirection: "row",
@@ -758,8 +757,6 @@ function createStyles() {
       fontVariant: ["tabular-nums"],
     },
     error: {
-      color: tokens.destructive,
-      fontSize: 15,
       paddingHorizontal: 16,
       paddingVertical: 10,
     },

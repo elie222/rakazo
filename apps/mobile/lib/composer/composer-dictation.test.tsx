@@ -16,7 +16,17 @@ const voice = vi.hoisted(() => ({
   microphonePermission: vi.fn(async () => ({ granted: true })),
   recordClip: vi.fn(),
   transcribeClip: vi.fn(),
+  plan: vi.fn(async () => ({ kind: "provider", transcribe: true }) as const),
+  dictationListen: vi.fn(),
+  dictationFinishListening: vi.fn(),
 }));
+
+const keepAwake = vi.hoisted(() => ({
+  activateKeepAwakeAsync: vi.fn(async () => undefined),
+  deactivateKeepAwake: vi.fn(async () => undefined),
+}));
+
+vi.mock("expo-keep-awake", () => keepAwake);
 
 vi.mock("expo-router", () => ({
   useNavigation: () => ({
@@ -58,8 +68,8 @@ vi.mock("../voice/voice-clip", () => ({
 vi.mock("../voice/device-voice", () => ({ loadDeviceVoiceEnabled: vi.fn(async () => false) }));
 vi.mock("../voice/dictation", () => ({
   available: vi.fn(async () => false),
-  listen: vi.fn(),
-  finishListening: vi.fn(),
+  listen: voice.dictationListen,
+  finishListening: voice.dictationFinishListening,
 }));
 vi.mock("../i18n/i18n", () => ({
   deviceLanguage: vi.fn(async () => "en"),
@@ -69,7 +79,7 @@ vi.mock("../api/user-error", () => ({
   errorText: (_error: unknown, fallback: string) => fallback,
 }));
 vi.mock("../calls/voice-call-entry", () => ({
-  resolveVoiceCallPlan: vi.fn(async () => ({ kind: "provider", transcribe: true })),
+  resolveVoiceCallPlan: voice.plan,
 }));
 
 import { useComposerDictation } from "./composer-dictation";
@@ -248,3 +258,74 @@ it.each(["blur", "unmount"])(
     expect(voice.recordClip).not.toHaveBeenCalled();
   },
 );
+
+it("keeps the screen awake while listening and releases it once transcribing", async () => {
+  const pending = deferred<string>();
+  voice.transcribeClip.mockReturnValueOnce(pending.promise);
+  await act(async () => toggle());
+  await vi.waitFor(() => expect(voice.recordClip).toHaveBeenCalled());
+  expect(keepAwake.activateKeepAwakeAsync).toHaveBeenCalledWith("rakazo-dictation");
+  expect(keepAwake.deactivateKeepAwake).not.toHaveBeenCalled();
+  await act(async () => toggle());
+  await vi.waitFor(() => expect(voice.transcribeClip).toHaveBeenCalled());
+  expect(keepAwake.deactivateKeepAwake).toHaveBeenCalledWith("rakazo-dictation");
+  await finishTranscription(pending, "hello");
+});
+
+it("keeps and transcribes a provider recording after a screen lock once the app returns", async () => {
+  const pending = deferred<string>();
+  voice.transcribeClip.mockReturnValueOnce(pending.promise);
+  await act(async () => toggle());
+  await vi.waitFor(() => expect(voice.recordClip).toHaveBeenCalled());
+  const [cancelSignal, stopSignal] = voice.recordClip.mock.calls[0] as [AbortSignal, AbortSignal];
+  await act(async () => {
+    for (const listener of app.appState) listener("background");
+  });
+  expect(stopSignal.aborted).toBe(true);
+  expect(cancelSignal.aborted).toBe(false);
+  expect(voice.transcribeClip).not.toHaveBeenCalled();
+  await act(async () => {
+    for (const listener of app.appState) listener("active");
+  });
+  await vi.waitFor(() => expect(voice.transcribeClip).toHaveBeenCalledTimes(1));
+  await finishTranscription(pending, "long dictated segment");
+  expect(words).toEqual([{ text: "long dictated segment", final: true }]);
+});
+
+it("does not transcribe a backgrounded recording if cancelled before unlock", async () => {
+  await act(async () => toggle());
+  await vi.waitFor(() => expect(voice.recordClip).toHaveBeenCalled());
+  await act(async () => {
+    for (const listener of app.appState) listener("background");
+  });
+  expect(voice.transcribeClip).not.toHaveBeenCalled();
+  act(() => cancel());
+  await act(async () => {
+    for (const listener of app.appState) listener("active");
+  });
+  expect(voice.transcribeClip).not.toHaveBeenCalled();
+  expect(words).toEqual([]);
+});
+
+it("finishes on-device dictation instead of cancelling when the app goes to the background", async () => {
+  voice.plan.mockResolvedValueOnce({ kind: "device", transcribe: false } as never);
+  let onFinal: ((text: string) => void) | undefined;
+  let signal: AbortSignal | undefined;
+  voice.dictationListen.mockImplementationOnce(
+    async (opts: { onFinal: (text: string) => void; signal: AbortSignal }) => {
+      onFinal = opts.onFinal;
+      signal = opts.signal;
+    },
+  );
+  voice.dictationFinishListening.mockImplementationOnce(() => {
+    onFinal?.("spoken before lock");
+  });
+  await act(async () => toggle());
+  await vi.waitFor(() => expect(voice.dictationListen).toHaveBeenCalled());
+  await act(async () => {
+    for (const listener of app.appState) listener("background");
+  });
+  expect(signal?.aborted).toBe(false);
+  expect(voice.dictationFinishListening).toHaveBeenCalledTimes(1);
+  expect(words).toEqual([{ text: "spoken before lock", final: undefined }]);
+});

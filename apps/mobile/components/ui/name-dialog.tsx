@@ -14,6 +14,7 @@ import {
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { isNameDialogAvailable } from "../../lib/native/name-dialog-available";
 import { useThemedStyles } from "../../lib/native/native";
+import { ErrorText } from "./error-text";
 
 const ComposeNameDialog = lazy(() => import("./name-dialog-compose"));
 
@@ -113,11 +114,7 @@ export function TextFieldDialog({
               value={value}
             />
           </View>
-          {error ? (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {error}
-            </Text>
-          ) : null}
+          {error ? <ErrorText>{error}</ErrorText> : null}
           <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
@@ -183,7 +180,6 @@ function createStyles() {
     fieldError: { borderColor: tokens.destructive },
     label: { fontSize: 12, color: tokens.mutedForeground },
     input: { minHeight: 40, fontSize: 16, color: tokens.foreground, paddingVertical: 8 },
-    error: { fontSize: 12, color: tokens.destructive },
     actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
     action: { minHeight: 48, justifyContent: "center", paddingHorizontal: 12 },
     actionText: { fontSize: 14, fontWeight: "600", color: tokens.primary },

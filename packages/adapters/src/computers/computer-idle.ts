@@ -517,11 +517,10 @@ export async function sleepComputerIfIdle(
     const cleared = await deps.prisma.$transaction(async (tx) =>
       tx.computer.updateMany({
         where: ownClaim,
-        data: await lostComputerDiskUpdate(
-          tx,
-          computer,
-          ignoreOwnPending ? checkpointedAt : undefined,
-        ),
+        data: await lostComputerDiskUpdate(tx, computer, {
+          control: "release",
+          ignorePendingAt: ignoreOwnPending ? checkpointedAt : undefined,
+        }),
       }),
     );
     if (cleared.count === 1) {

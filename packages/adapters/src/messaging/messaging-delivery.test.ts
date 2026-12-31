@@ -573,6 +573,7 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
     },
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join("?");
+      if (sql.includes("pg_advisory_xact_lock")) return [];
       // The previous release's relay marker; a run without the key models the dropped column.
       if (sql.includes("teamChatMirroredAt")) {
         const run = world.runs.find((candidate) => candidate.id === values[0]);
@@ -2088,7 +2089,7 @@ describe("deliverRun to a group", () => {
       ),
     });
     Object.assign(t.prisma, {
-      spaceMember: { findFirst: vi.fn(async () => ({ id: "member-row" })) },
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "member-row", role: "member" })) },
     });
     // Mentioned or not: its answer would stay in that private chat, so nothing wakes.
     groupRun(t.world, [text("m-1", "@Helper found it")]);
@@ -2155,6 +2156,25 @@ describe("deliverRun to a group", () => {
     expect(t.events.sendUserMessage).toHaveBeenCalledWith(
       expect.objectContaining({ botId: "bot-2", clientNonce: "messaging-peer:m-1:bot-2" }),
     );
+  });
+
+  it.each(["Алиса", "Zoë", "小助手"])("wakes an @-mentioned peer named %s", async (name) => {
+    const t = setup();
+    t.world.bots.get("bot-2")!.name = name;
+    groupRun(t.world, [text("m-1", `Over to you, @${name}, please`)]);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.events.sendUserMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: "bot-2", clientNonce: "messaging-peer:m-1:bot-2" }),
+    );
+  });
+
+  it("does not wake a peer when a longer name is mentioned", async () => {
+    const t = setup();
+    groupRun(t.world, [text("m-1", "@Helper-2 ping")]);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.events.sendUserMessage).not.toHaveBeenCalled();
   });
 
   it("skips a mentioned peer whose Space is being deleted", async () => {
