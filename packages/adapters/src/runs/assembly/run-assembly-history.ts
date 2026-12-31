@@ -3,6 +3,7 @@ import { isModelImageBlock } from "@rakazo/contracts";
 import {
   botMessageAllowsSilence,
   expandSkillReferencesInPrompt,
+  filterSkillsForBot,
   isApprovalAskBlock,
   isCallClientNonce,
   sliceWellFormed,
@@ -340,8 +341,10 @@ export async function loadTurnContext(
   const routinePrompt = task.routinePromptSnapshot
     ? task.prompt
     : routineInstructions !== undefined && !savedContextHidden
-      ? expandSkillReferencesInPrompt(routineInstructions, parts.records.agentSkills) +
-        task.prompt.slice(routineInstructions.length)
+      ? expandSkillReferencesInPrompt(
+          routineInstructions,
+          filterSkillsForBot(parts.records.agentSkills, bot),
+        ) + task.prompt.slice(routineInstructions.length)
       : undefined;
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
   const { compactedHistory, messages, threadContext } = parts.thread;

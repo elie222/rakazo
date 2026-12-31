@@ -332,6 +332,7 @@ export const taskTools: ToolHandlers = {
           file_content: args.file_content !== undefined ? String(args.file_content) : undefined,
         },
         deps.events,
+        ctx.bot,
       ),
     );
   },
@@ -349,6 +350,7 @@ export const taskTools: ToolHandlers = {
           name: args.name ? String(args.name) : undefined,
           skillId: args.skillId ? String(args.skillId) : undefined,
         },
+        ctx.bot,
       ),
     );
   },
