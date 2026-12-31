@@ -220,6 +220,7 @@ export * from "./runs/approval/settled-approval.js";
 export * from "./runs/approval/shell-command-safety.js";
 export * from "./runs/external-effect-status.js";
 export * from "./runs/given-arguments.js";
+export * from "./runs/run-concurrency-policy.js";
 export * from "./runs/run-error.js";
 export * from "./runs/run-state.js";
 export * from "./runs/stuck-work.js";
