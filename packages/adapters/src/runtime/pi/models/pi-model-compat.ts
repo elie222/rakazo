@@ -96,6 +96,21 @@ export function applyPiModelCompatibility(models: MutableModels): MutableModels 
       });
     }
   }
+  // Pi's catalog predates MiniMax M4; keep MiniMax-M3's limits and request rules until Pi ships it.
+  for (const provider of ["minimax", "minimax-cn"] as const) {
+    const endpoint = models.getProvider?.(provider);
+    if (!endpoint) continue;
+    const current = endpoint.getModels();
+    const base = current.find((model) => model.id === "MiniMax-M3");
+    if (base && !current.some((model) => model.id === "MiniMax-M4")) {
+      const m4 = { ...base, id: "MiniMax-M4", name: "MiniMax-M4" };
+      models.setProvider({
+        ...endpoint,
+        getModels: () => [...current, m4],
+        getAllModels: () => [...(endpoint.getAllModels?.() ?? current), m4],
+      });
+    }
+  }
   // Pi's catalog predates Mistral 5 Nano and Flash; prefer its native entries once it ships them.
   // https://docs.mistral.ai/models/mistral-5-nano
   const mistral = models.getProvider?.("mistral");
