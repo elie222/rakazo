@@ -34,6 +34,7 @@ export function useModelSignIn(options: SignIn) {
   const ui = useRef(options);
   ui.current = options;
   const controllerRef = useRef<AbortController | null>(null);
+  const pendingChoice = useRef<string | null>(null);
   const active = useRef<{
     loginId: string;
     cancel: SignIn["cancel"];
@@ -67,12 +68,15 @@ export function useModelSignIn(options: SignIn) {
   );
   useEffect(() => () => cancelOAuthAttempt("left", false), [cancelOAuthAttempt]);
 
-  async function start(begin: (signal: AbortSignal) => Promise<ModelOAuthBegin>) {
+  async function start(choice: string, begin: (signal: AbortSignal) => Promise<ModelOAuthBegin>) {
+    // Explicit restarts cancel first. A repeated click must keep the original code valid.
+    if (controllerRef.current && pendingChoice.current === choice) return;
     cancelOAuthAttempt("replaced");
     options.clearError?.();
     setOauthPending(true);
     const controller = new AbortController();
     controllerRef.current = controller;
+    pendingChoice.current = choice;
     const { signal } = controller;
     const current = () => controllerRef.current === controller && !signal.aborted;
     function close() {
