@@ -19,7 +19,7 @@ import {
   uiThemePreference,
   watchSystemAppearance,
 } from "../../lib/preferences/ui-appearance";
-import { CustomThemeDialog } from "./appearance/CustomThemeDialog";
+import { CustomThemePopover } from "./appearance/CustomThemePopover";
 
 export function ThemePicker() {
   const { t } = useLingui();
@@ -42,6 +42,47 @@ export function ThemePicker() {
     uiThemePreference.set("custom");
     setEditorOpen(true);
   };
+
+  const customButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      data-testid="ui-theme-custom"
+      aria-pressed={customSelected}
+      onClick={openCustomEditor}
+      className={`flex h-auto w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-body-sm font-medium text-foreground hover:bg-accent ${
+        customSelected ? "ring-2 ring-primary" : "ring-1 ring-border"
+      }`}
+    >
+      <span className="flex items-center gap-2">
+        <span
+          aria-hidden="true"
+          className="flex h-5 w-8 overflow-hidden border"
+          style={{
+            backgroundColor: customPalette.background,
+            borderColor: customPalette.border,
+            borderRadius: RADIUS,
+          }}
+        >
+          <span
+            className="h-full w-2.5 shrink-0 border-r"
+            style={{
+              backgroundColor: customPalette.sidebar,
+              borderColor: customPalette.sidebarBorder,
+            }}
+          />
+          <span className="flex flex-1 items-center justify-end pe-1">
+            <span className="size-2 rounded-full" style={{ backgroundColor: customPalette.link }} />
+          </span>
+        </span>
+        <span>{uiThemeLabel("custom")}</span>
+      </span>
+      <span className="flex items-center gap-1 text-label text-muted-foreground">
+        <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+        {customSelected ? <Trans>Edit</Trans> : <Trans>Customize</Trans>}
+      </span>
+    </Button>
+  );
 
   return (
     <div className="flex w-full flex-col gap-2 sm:w-auto sm:min-w-[264px]">
@@ -102,51 +143,16 @@ export function ThemePicker() {
         })}
       </ToggleGroup>
 
-      <Button
-        type="button"
-        variant="ghost"
-        data-testid="ui-theme-custom"
-        aria-pressed={customSelected}
-        onClick={openCustomEditor}
-        className={`flex h-auto w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-body-sm font-medium text-foreground hover:bg-accent ${
-          customSelected ? "ring-2 ring-primary" : "ring-1 ring-border"
-        }`}
-      >
-        <span className="flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="flex h-5 w-8 overflow-hidden border"
-            style={{
-              backgroundColor: customPalette.background,
-              borderColor: customPalette.border,
-              borderRadius: RADIUS,
-            }}
-          >
-            <span
-              className="h-full w-2.5 shrink-0 border-r"
-              style={{
-                backgroundColor: customPalette.sidebar,
-                borderColor: customPalette.sidebarBorder,
-              }}
-            />
-            <span className="flex flex-1 items-center justify-end pe-1">
-              <span
-                className="size-2 rounded-full"
-                style={{ backgroundColor: customPalette.link }}
-              />
-            </span>
-          </span>
-          <span>{uiThemeLabel("custom")}</span>
-        </span>
-        <span className="flex items-center gap-1 text-label text-muted-foreground">
-          <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-          {customSelected ? <Trans>Edit</Trans> : <Trans>Customize</Trans>}
-        </span>
-      </Button>
-
       {editorOpen ? (
-        <CustomThemeDialog open={editorOpen} onOpenChange={setEditorOpen} mode={resolved} />
-      ) : null}
+        <CustomThemePopover
+          open={editorOpen}
+          onOpenChange={setEditorOpen}
+          mode={resolved}
+          trigger={customButton}
+        />
+      ) : (
+        customButton
+      )}
     </div>
   );
 }

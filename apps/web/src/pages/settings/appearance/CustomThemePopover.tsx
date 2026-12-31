@@ -1,16 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ResolvedAppearance } from "@rakazo/ui-tokens";
 import { defaultCustomTheme } from "@rakazo/ui-tokens/custom-theme";
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  FieldLabel,
-  Input,
-} from "@rakazo/ui-web";
+import { Button, FieldLabel, Input, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
+import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 import { uiCustomThemePreference, uiThemePreference } from "../../../lib/preferences/ui-appearance";
 
@@ -35,12 +27,12 @@ function ColorFieldRow({
 
   return (
     <div className="flex items-center justify-between gap-3">
-      <FieldLabel htmlFor={`${testId}-hex`} className="text-body font-normal text-foreground">
+      <FieldLabel htmlFor={`${testId}-hex`} className="text-body-sm font-normal text-foreground">
         {label}
       </FieldLabel>
       <div className="flex items-center gap-2">
         <div
-          className="relative flex size-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg ring-1 ring-border"
+          className="relative flex size-7 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg ring-1 ring-border"
           style={{ backgroundColor: value }}
         >
           <input
@@ -55,6 +47,7 @@ function ColorFieldRow({
         <Input
           id={`${testId}-hex`}
           data-testid={`${testId}-hex`}
+          size="sm"
           value={draft}
           onChange={(event) => {
             const next = event.target.value.trim();
@@ -62,7 +55,7 @@ function ColorFieldRow({
             if (HEX6.test(next)) onChange(next.toUpperCase());
           }}
           onBlur={() => setDraft(value)}
-          className="w-28 font-mono text-body-sm uppercase"
+          className="w-24 font-mono text-label uppercase"
           maxLength={7}
           spellCheck={false}
         />
@@ -71,14 +64,16 @@ function ColorFieldRow({
   );
 }
 
-export function CustomThemeDialog({
+export function CustomThemePopover({
   open,
   onOpenChange,
   mode,
+  trigger,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: ResolvedAppearance;
+  trigger: ReactElement;
 }) {
   const { t } = useLingui();
   const customTheme = uiCustomThemePreference.use();
@@ -93,15 +88,16 @@ export function CustomThemeDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="custom-theme-dialog" className="max-w-xs">
-        <DialogHeader>
-          <DialogTitle>
-            <Trans>Custom theme</Trans>
-          </DialogTitle>
-        </DialogHeader>
-
-        <div className="space-y-3">
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger render={trigger} />
+      <PopoverContent
+        data-testid="custom-theme-popover"
+        side="top"
+        align="end"
+        sideOffset={8}
+        className="w-64 gap-3 p-3.5"
+      >
+        <div className="space-y-2.5">
           <ColorFieldRow
             label={t`Background`}
             value={modeColors.background}
@@ -122,9 +118,10 @@ export function CustomThemeDialog({
           />
         </div>
 
-        <DialogFooter className="sm:justify-between">
+        <div className="flex items-center justify-between pt-1">
           <Button
             type="button"
+            size="sm"
             variant="secondary"
             data-testid="custom-theme-reset"
             onClick={() => {
@@ -134,11 +131,11 @@ export function CustomThemeDialog({
           >
             <Trans>Reset</Trans>
           </Button>
-          <Button type="button" onClick={() => onOpenChange(false)}>
+          <Button type="button" size="sm" onClick={() => onOpenChange(false)}>
             <Trans>Done</Trans>
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }

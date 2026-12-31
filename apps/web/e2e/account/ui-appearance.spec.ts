@@ -128,7 +128,7 @@ test("creating a custom theme applies live colors and persists across reload", a
   await openUserSettings(page);
   await page.getByTestId("ui-appearance-dark").click();
   await page.getByTestId("ui-theme-custom").click();
-  await expect(page.getByTestId("custom-theme-dialog")).toBeVisible();
+  await expect(page.getByTestId("custom-theme-popover")).toBeVisible();
 
   await page.getByTestId("custom-theme-bg-hex").fill("#0F1722");
   await page.getByTestId("custom-theme-surface-hex").fill("#1B2838");
@@ -145,8 +145,8 @@ test("creating a custom theme applies live colors and persists across reload", a
 
   await captureScreenshot(page, testInfo, "custom-theme-editor");
 
-  await page.getByTestId("custom-theme-dialog").getByRole("button", { name: "Done" }).click();
-  await expect(page.getByTestId("custom-theme-dialog")).toBeHidden();
+  await page.getByTestId("custom-theme-popover").getByRole("button", { name: "Done" }).click();
+  await expect(page.getByTestId("custom-theme-popover")).toBeHidden();
   await captureScreenshot(page, testInfo, "custom-theme-applied");
 
   await page.reload();
