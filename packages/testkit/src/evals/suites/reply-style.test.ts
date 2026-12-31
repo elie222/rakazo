@@ -30,6 +30,14 @@ describe("reply-style suite", () => {
     });
   });
 
+  it("does not count a bold opening sentence as a heading, only a bold label", () => {
+    expect(observe(["**Yes, it works.**\n\nIt runs on the new build."])).toMatchObject({
+      headings: false,
+    });
+    expect(observe(["**Options:**\n\nOne.\nTwo."])).toMatchObject({ headings: true });
+    expect(observe(["**Next steps**\n\nOne.\nTwo."])).toMatchObject({ headings: true });
+  });
+
   it("shows the judge the pages a run saved", () => {
     const evidence = {
       text: "It's on a page.",
