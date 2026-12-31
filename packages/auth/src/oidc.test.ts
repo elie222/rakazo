@@ -2,6 +2,7 @@ import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { DESKTOP_SSO_RETURN_URL, EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
 import type * as Db from "@rakazo/db";
 import { recordSecurityEvent, securityEventMetadata } from "@rakazo/db";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Auth, AuthEnv } from "./index.js";
@@ -258,8 +259,6 @@ function storedSignInMetadata() {
   return securityEventMetadata(event?.metadata);
 }
 const rows = (model: string) => state.db[model] ?? [];
-const hashedIdentifier = (identifier: string) =>
-  createHash("sha256").update(identifier).digest("base64url");
 
 function expireOidcProofs() {
   for (const value of rows("verification")) {
@@ -646,12 +645,17 @@ describe("OIDC callbacks", () => {
     expect(await encryptStoredOAuthTokens(prisma as never, secret)).toBe(0);
     expect(account.accessToken).toBe("refreshed-access-token");
   });
-  it("stores deletion codes hashed and accepts one stored before hashing", async () => {
+  it("stores a digest of the deletion code and accepts a legacy email token", async () => {
     setup();
     await signIn();
     await request("/request-account-deletion", {});
-    const code = sentCodes.at(-1)!.match(/\b[a-f0-9]{32}\b/)![0];
-    expect(rows("verification").some((row) => String(row.identifier).includes(code))).toBe(false);
+    const code = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
+    const stored = rows("verification").find((row) =>
+      String(row.identifier).startsWith("delete-code-"),
+    );
+    expect(stored?.value).toBe(
+      `${rows("user")[0]!.id}:${createHash("sha256").update(code).digest("hex")}:0`,
+    );
     rows("verification").push({
       id: "legacy-deletion-code",
       identifier: "delete-account-legacy-code",
@@ -846,6 +850,84 @@ describe("OIDC callbacks", () => {
       name: "Owner",
     });
     expect(owner.status).toBe(200);
+  });
+  it("hands a challenge-free mobile callback to Expo with a valid bearer session", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    try {
+      setup();
+      const callback = await start(undefined, false, "rakazo://sign-in");
+      const authorize = `${issuer}/authorize?state=${new URL(`${origin}${callback}`).searchParams.get("state")}`;
+      const proxy = await request(
+        `/expo-authorization-proxy?${new URLSearchParams({ authorizationURL: authorize })}`,
+      );
+      expect(proxy.headers.get("location")).toBe(authorize);
+      const returned = await request(callback);
+      const destination = new URL(returned.headers.get("location")!);
+      expect(destination.protocol).toBe("rakazo:");
+      const signed = destination.searchParams
+        .get("cookie")!
+        .match(/(?:__Secure-)?better-auth\.session_token=([^;]+)/)![1]!;
+      cookies = "";
+      const session = await request("/get-session", undefined, decodeURIComponent(signed));
+      expect(session.status).toBe(200);
+      expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+      expect(
+        sink.events.some(
+          (event) =>
+            event.message === "auth.mobile_sso.legacy_cookie_fallback" && event.host === "sign-in",
+        ),
+      ).toBe(true);
+    } finally {
+      installLogger(previous);
+    }
+  });
+  it("logs warnings when an app SSO redirect omits a code or an exchange fails verification", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    try {
+      setup();
+      const desktopCallback = await start(undefined, false, DESKTOP_SSO_RETURN_URL);
+      const desktopReturned = new URL((await request(desktopCallback)).headers.get("location")!);
+      expect(desktopReturned.searchParams.has("code")).toBe(false);
+      expect(desktopReturned.searchParams.has("cookie")).toBe(false);
+      expect(
+        sink.events.some(
+          (event) =>
+            event.level === "warn" &&
+            event.message === "auth.app_sso.missing_code" &&
+            event.hasChallenge === false &&
+            event.hasSession === true,
+        ),
+      ).toBe(true);
+
+      cookies = "";
+      const started = await request("/exact-sign-in/start", {});
+      const { challenge } = (await started.json()) as { challenge: string };
+      const mobileCallback = await start(
+        undefined,
+        false,
+        `rakazo://sign-in?${new URLSearchParams({ challenge })}`,
+      );
+      const mobileReturned = new URL((await request(mobileCallback)).headers.get("location")!);
+      const rejected = await request("/exact-sign-in/exchange", {
+        code: mobileReturned.searchParams.get("code"),
+        verifier: "wrong-verifier",
+      });
+      expect(rejected.status).toBe(400);
+      expect(
+        sink.events.some(
+          (event) =>
+            event.level === "warn" &&
+            event.message === "auth.sign_in_code.rejected" &&
+            event.reason === "challenge_mismatch",
+        ),
+      ).toBe(true);
+    } finally {
+      installLogger(previous);
+    }
   });
   describe("Exact alpha sign-in", () => {
     const verifier = "exact-verifier-with-enough-entropy-for-the-test";
@@ -1513,7 +1595,7 @@ describe("SSO-only account deletion", () => {
     expect((await request("/delete-user?token=unverified", {})).status).toBe(403);
     expect(rows("user")).toHaveLength(1);
     await request("/request-account-deletion", {});
-    const code = sentCodes.at(-1)!.match(/\b[a-f0-9]{32}\b/)![0];
+    const code = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
     expect((await request(`/delete-user?token=${code}`, {})).status).toBe(403);
     expect(rows("user")).toHaveLength(1);
     expect((await request("/delete-user", { token: code })).status).toBe(200);
@@ -1543,7 +1625,7 @@ describe("SSO-only account deletion", () => {
     setup();
     await signIn();
     await request("/request-account-deletion", {});
-    const code = sentCodes.at(-1)!.match(/\b[a-f0-9]{32}\b/)![0];
+    const code = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
     expect(
       (await request(`/delete-user/callback?token=${code}`, undefined, undefined, { origin: null }))
         .status,
@@ -1798,7 +1880,7 @@ describe("SSO-only account deletion", () => {
       200,
     );
     expect((await request("/request-account-deletion", {}, sessionToken)).status).toBe(200);
-    const code = sentCodes.at(-1)!.match(/\b[a-f0-9]{32}\b/)![0];
+    const code = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
     const deleted = await request("/delete-user", { token: code }, sessionToken);
     expect(deleted.status, await deleted.clone().text()).toBe(200);
     expect(rows("user")).toHaveLength(0);
@@ -1835,18 +1917,29 @@ describe("SSO-only account deletion", () => {
     expect((await request("/delete-user", {}, "unproven-token")).status).toBe(403);
     expect(rows("user")).toHaveLength(1);
   });
+  it("exhausts a deletion code after three incorrect submissions", async () => {
+    setup();
+    await signIn();
+    await request("/request-account-deletion", {});
+    const token = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
+    const wrong = token === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 3; i++)
+      expect((await request("/delete-user", { token: wrong })).status).toBe(400);
+    expect((await request("/delete-user", { token })).status).toBe(400);
+    expect(rows("user")).toHaveLength(1);
+  });
   it("rejects expired and wrong-account deletion codes", async () => {
     setup();
     await signIn();
     await request("/request-account-deletion", {});
-    const code = sentCodes.at(-1)!.match(/\b[a-f0-9]{32}\b/)![0];
+    const code = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
     const verification = rows("verification").find(
-      (value) => value.identifier === hashedIdentifier(`delete-account-${code}`),
+      (value) => value.identifier === `delete-code-${rows("session").at(-1)!.id}`,
     )!;
     verification.expiresAt = new Date(0);
     expect((await request("/delete-user", { token: code })).status).not.toBe(200);
     await request("/request-account-deletion", {});
-    const otherCode = sentCodes.at(-1)!.match(/\b[a-f0-9]{32}\b/)![0];
+    const otherCode = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
     cookies = "";
     await signIn({ sub: "subject-2", email: "other@example.test", email_verified: true });
     expect((await request("/delete-user", { token: otherCode })).status).not.toBe(200);
@@ -2442,9 +2535,45 @@ describe.each(["google", "apple"] as const)("%s ordinary OAuth boundary", (provi
       );
     },
   );
-  it("refuses social step-up before issuing an OAuth challenge", async () => {
+  it.runIf(providerId === "google")(
+    "accepts recent signed Google authentication only for deletion",
+    async () => {
+      await linked();
+      const url = await begin();
+      expect(url.searchParams.get("claims")).toContain("auth_time");
+      await callback(url, "own-subject", { auth_time: Math.floor(Date.now() / 1000) });
+      expect(await (await request("/account-security")).json()).toMatchObject({
+        recentDeletionAuth: true,
+        freshOidcAuth: false,
+      });
+      expect((await request("/delete-user", {})).status).toBe(200);
+    },
+  );
+  it.runIf(providerId === "google")(
+    "binds Google deletion reauthentication to the linked account and a recent authentication",
+    async () => {
+      await linked();
+      async function challenge() {
+        const response = await request("/sign-in/social", {
+          provider: providerId,
+          callbackURL: `${origin}/app`,
+          additionalData: { reauthenticate: true },
+        });
+        expect(response.status).toBe(200);
+        return new URL(((await response.json()) as { url: string }).url);
+      }
+      await callback(await challenge(), "own-subject", { auth_time: 1 });
+      expect((await request("/delete-user", {})).status).toBe(403);
+      await callback(await challenge(), "own-subject", {
+        auth_time: Math.floor(Date.now() / 1000),
+      });
+      expect((await request("/delete-user", {})).status).toBe(200);
+    },
+  );
+  it("refuses unsupported or unbound social step-up", async () => {
     await linked();
     for (const idToken of [undefined, { token: "unbound" }]) {
+      if (providerId === "google" && !idToken) continue;
       expect(
         (
           await request("/sign-in/social", {

@@ -130,15 +130,16 @@ export class GooglePlayBillingProvider implements StoreBillingProvider {
       linkedPurchaseToken: subscription.linkedPurchaseToken ?? null,
       acknowledged: subscription.acknowledgementState === "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
       snapshot: await ownKeySnapshot(purchaseToken, subscription, this.now(), (id) =>
-        this.orderStart(id),
+        this.orderTimes(id),
       ),
     };
   }
 
-  private async orderStart(orderId: string) {
+  private async orderTimes(orderId: string) {
     const response = await this.api("GET", `orders/${encodeURIComponent(orderId)}`);
     const order = z
       .object({
+        createTime: z.string().optional(),
         lineItems: z.array(
           z.object({
             productId: z.string(),
@@ -148,7 +149,11 @@ export class GooglePlayBillingProvider implements StoreBillingProvider {
       })
       .parse(await this.json(response));
     const item = order.lineItems.find((line) => line.productId === GOOGLE_PLAY_OWN_KEY.productId);
-    return z.coerce.date().parse(item?.subscriptionDetails?.servicePeriodStartTime);
+    const periodStartsAt = z.coerce.date().parse(item?.subscriptionDetails?.servicePeriodStartTime);
+    // CHARGE_FULL_PRICE replacements defer servicePeriodStartTime until after remaining trial days,
+    // while createTime is when Google actually charged the order.
+    const paidAt = order.createTime ? z.coerce.date().parse(order.createTime) : periodStartsAt;
+    return { periodStartsAt, paidAt };
   }
 
   async acknowledge(purchaseToken: string) {
@@ -244,7 +249,7 @@ async function ownKeySnapshot(
   purchaseToken: string,
   subscription: GoogleSubscription,
   now: number,
-  orderStart: (orderId: string) => Promise<Date>,
+  orderTimes: (orderId: string) => Promise<{ periodStartsAt: Date; paidAt: Date }>,
 ): Promise<BillingSubscriptionSnapshot | null> {
   const item = subscription.lineItems.find(
     (line) => line.productId === GOOGLE_PLAY_OWN_KEY.productId,
@@ -259,11 +264,15 @@ async function ownKeySnapshot(
   if (!status) return null;
   const access = status === "active" || status === "trialing";
   // The subscription start stays fixed across renewals. Each successful order funds a new period.
+  const order =
+    !access || trial
+      ? null
+      : await orderTimes(z.string().min(1).parse(item.latestSuccessfulOrderId));
   const currentPeriodStartsAt = !access
     ? null
     : trial
       ? z.coerce.date().parse(subscription.startTime)
-      : await orderStart(z.string().min(1).parse(item.latestSuccessfulOrderId));
+      : order!.periodStartsAt;
   const paid =
     access && !trial && subscription.subscriptionState !== "SUBSCRIPTION_STATE_IN_GRACE_PERIOD";
   return storeSubscriptionSnapshot({
@@ -281,7 +290,7 @@ async function ownKeySnapshot(
       (subscription.subscriptionState === "SUBSCRIPTION_STATE_CANCELED" ||
         item.autoRenewingPlan?.autoRenewEnabled === false),
     endedAt: status === "canceled" ? expiresAt : null,
-    ...(paid && currentPeriodStartsAt ? { paidAt: currentPeriodStartsAt } : {}),
+    ...(paid && order ? { paidAt: order.paidAt } : {}),
   });
 }
 

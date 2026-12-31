@@ -4,7 +4,7 @@ import { useLingui } from "@lingui/react/macro";
 import { rememberSignupAttribution } from "@rakazo/core/signup-attribution";
 import { BotAvatarActivityProvider, Toaster, TooltipProvider } from "@rakazo/ui-web";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { StrictMode, useEffect, useLayoutEffect, useRef } from "react";
+import { StrictMode, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, useLocation } from "react-router-dom";
 import { App } from "./App";
@@ -42,18 +42,6 @@ function PerformanceProbe() {
   return null;
 }
 
-/** A route change is a safe moment to move onto a newer deployment. */
-function ClientUpdateOnNavigate() {
-  const { pathname } = useLocation();
-  const previous = useRef(pathname);
-  useEffect(() => {
-    if (pathname === previous.current) return;
-    previous.current = pathname;
-    clientUpdates().navigated();
-  }, [pathname]);
-  return null;
-}
-
 function SignupAttributionOnNavigate() {
   const { pathname, search } = useLocation();
   useLayoutEffect(() => {
@@ -85,7 +73,6 @@ createRoot(document.getElementById("root")!, { onCaughtError: reportCaughtReactE
           land while the URL already moved. */}
       <BrowserRouter useTransitions={false}>
         <SignupAttributionOnNavigate />
-        <ClientUpdateOnNavigate />
         <QueryClientProvider client={queryClient}>
           <DesktopUpdatesProvider>
             {/* Wait for a pause, so passing over icons does not flash their labels. */}

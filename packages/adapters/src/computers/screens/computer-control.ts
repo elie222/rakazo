@@ -20,6 +20,7 @@ export {
 } from "@rakazo/db";
 
 export const CONTROL_LEASE_MS = COMPUTER_CONTROL_LEASE_MS;
+const CONTROL_BOOT_DEFER_MS = 15_000;
 
 export function controlLeaseExpiresAt(now = new Date()): Date {
   return new Date(now.getTime() + CONTROL_LEASE_MS);
@@ -341,6 +342,20 @@ export async function expireComputerControl(
     );
     return false;
   }
+  // A live Start owns the booting updatedAt stamp; defer expiry until the boot settles so
+  // marking the lease spent does not invalidate its activation or rollback writes.
+  if (
+    computer.state === "booting" &&
+    !isAbandonedLifecycleClaim(computer.updatedAt, now.getTime())
+  ) {
+    await scheduleComputerControlExpiry(
+      deps.jobs,
+      computer.id,
+      leaseId,
+      new Date(now.getTime() + CONTROL_BOOT_DEFER_MS),
+    );
+    return false;
+  }
   // Mark the lease spent so neither input nor a heartbeat revives it, but keep it on the row:
   // the bot treats the screen as the person's until the provider has stopped their input. A
   // heartbeat that renewed the lease since the read above keeps it.
@@ -349,9 +364,13 @@ export async function expireComputerControl(
       id: computer.id,
       controlLeaseId: leaseId,
       state: computer.state,
+      ...(computer.state === "booting" ? { updatedAt: computer.updatedAt } : {}),
       OR: [{ controlLeaseExpiresAt: null }, { controlLeaseExpiresAt: { lte: now } }],
     },
-    data: { controlLeaseExpiresAt: new Date(0) },
+    data: {
+      controlLeaseExpiresAt: new Date(0),
+      ...(computer.state === "booting" ? { updatedAt: computer.updatedAt } : {}),
+    },
   });
   if (claimed.count !== 1) {
     const renewed = await deps.prisma.computer.findUnique({ where: { id: computer.id } });

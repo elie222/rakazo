@@ -18,15 +18,23 @@ import {
 } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  readDraftSkills,
+  subscribeDraftSkills,
+  writeDraftSkills,
+} from "../../../lib/composer/composer-draft";
 import { slashActionLabel } from "./composer-mentions";
 
 type Composition = { text: string; bindings: ComposerMentionBinding[] };
+
+const noSkills: AgentSkillCatalogEntry[] = [];
 
 /**
  * What typing `@` or `/` opens in the composer: the mention list, the slash list of skills and
  * actions, and the skills slash picks attach to the message.
  */
 export function useComposerTriggers({
+  draftKey,
   draft,
   mentionBindings,
   selectedMentions,
@@ -41,6 +49,7 @@ export function useComposerTriggers({
   onSlashAction,
   hiddenSlashActions,
 }: {
+  draftKey: string;
   draft: string;
   mentionBindings: ComposerMentionBinding[];
   selectedMentions: ComposerMention[];
@@ -67,7 +76,15 @@ export function useComposerTriggers({
   const [slashQuery, setSlashQuery] = useState<ComposerMentionQuery | null>(() =>
     composerSlashQuery(draft, draft.length, draft.length, mentionBindings),
   );
-  const [selectedSkills, setSelectedSkills] = useState<AgentSkillCatalogEntry[]>([]);
+  const [selectedSkills, setSelectedSkills] = useState(() => readDraftSkills(draftKey) ?? noSkills);
+  // A send accepted after its chat was left drops the chips of the composer reopened there.
+  useEffect(
+    () =>
+      subscribeDraftSkills(draftKey, () =>
+        setSelectedSkills(readDraftSkills(draftKey) ?? noSkills),
+      ),
+    [draftKey],
+  );
   const mentionListboxId = useId();
   const slashListboxId = useId();
 
@@ -158,8 +175,25 @@ export function useComposerTriggers({
     return true;
   }
 
+  /** Saves the chips with the chat's words. A send only empties the field until it is accepted. */
+  function keepSkills(skills: AgentSkillCatalogEntry[]) {
+    setSelectedSkills(skills);
+    writeDraftSkills(draftKey, skills);
+  }
+
+  /** Takes the chips an accepted send carried out of the chat, leaving any picked since. */
+  function forgetSentSkills(sent: AgentSkillCatalogEntry[]) {
+    const kept = readDraftSkills(draftKey);
+    if (kept)
+      writeDraftSkills(
+        draftKey,
+        kept.filter((skill) => !sent.includes(skill)),
+      );
+  }
+
   function insertSkill(skill: AgentSkillCatalogEntry) {
-    if (removeSlashQuery()) setSelectedSkills((skills) => [...skills, skill]);
+    // A copy, so the same skill picked again is told apart from the one a send carried.
+    if (removeSlashQuery()) keepSkills([...selectedSkills, { ...skill }]);
   }
 
   function runSlashAction(action: SlashActionId) {
@@ -169,7 +203,7 @@ export function useComposerTriggers({
   /** Removes one skill, or the last one picked when none is named. */
   function removeSkill(skill = selectedSkills.at(-1)) {
     markEdited();
-    setSelectedSkills((skills) => skills.filter((selected) => selected.id !== skill?.id));
+    keepSkills(selectedSkills.filter((selected) => selected.id !== skill?.id));
   }
 
   const mentionOptions = useMemo(() => {
@@ -241,6 +275,8 @@ export function useComposerTriggers({
     setSlashQuery,
     selectedSkills,
     setSelectedSkills,
+    keepSkills,
+    forgetSentSkills,
     updatePickers,
     updateSlashQuery,
     insertMention,
