@@ -24,9 +24,21 @@ function joinedText(blocks: readonly MessageBlock[]): string {
  */
 const SENTINEL_ONLY = /^(?:NO_RESPONSE\s*)+$/;
 
-/** True when trimmed text is only the silent-reply sentinel, once or repeated. Extra prose does not match. */
+// Whitespace and invisible format characters (zero-width space and joiners, byte-order mark).
+const FORMAT_CHAR = /\p{Cf}/u;
+const INVISIBLE = /[\s\p{Cf}]/gu;
+
+/**
+ * True when text has at least one invisible format character and nothing visible.
+ * Plain spaces alone do not count.
+ */
+export function isInvisibleOnlyText(text: string): boolean {
+  return FORMAT_CHAR.test(text) && text.replace(INVISIBLE, "").length === 0;
+}
+
+/** True when trimmed text is only the silent-reply sentinel, once or repeated, or only invisible characters. Extra prose does not match. */
 export function isExactNoResponse(text: string): boolean {
-  return SENTINEL_ONLY.test(text.trim());
+  return SENTINEL_ONLY.test(text.trim()) || isInvisibleOnlyText(text);
 }
 
 const IDENTIFIER_CHAR = /[A-Za-z0-9_]/;
@@ -90,18 +102,21 @@ export function isNoResponseReply(assembled: string, blocks: MessageBlock[]): bo
   return noResponseVerdict(assembled, blocks) === "silent";
 }
 
+function noResponseCandidate(text: string): string {
+  return text.trim() || (isInvisibleOnlyText(text) ? text : "");
+}
+
 function noResponseVerdict(
   assembled: string,
   blocks: MessageBlock[],
 ): "silent" | "mixed" | "prose" {
-  const assembledTrimmed = assembled.trim();
-  const blockText = joinedText(blocks).trim();
-  if (!isExactNoResponse(assembledTrimmed || blockText)) return "prose";
-  return assembledTrimmed && blockText && !isExactNoResponse(blockText) ? "mixed" : "silent";
+  const assembledCandidate = noResponseCandidate(assembled);
+  const blockCandidate = noResponseCandidate(joinedText(blocks));
+  if (!isExactNoResponse(assembledCandidate || blockCandidate)) return "prose";
+  return assembledCandidate && blockCandidate && !isExactNoResponse(blockCandidate)
+    ? "mixed"
+    : "silent";
 }
-
-// Whitespace and invisible format characters (zero-width space and joiners, byte-order mark).
-const INVISIBLE = /[\s\p{Cf}]/gu;
 
 /**
  * A reply that only looks like one: nothing but whitespace and invisible characters, or a lone
@@ -138,7 +153,7 @@ export function peerReplyWithoutSentinel(
   assembled: string,
   blocks: MessageBlock[],
 ): { assembled: string; blocks: MessageBlock[] } {
-  const visible = assembled.trim() || joinedText(blocks).trim();
+  const visible = noResponseCandidate(assembled) || noResponseCandidate(joinedText(blocks));
   if (!isExactNoResponse(visible)) return stripNoResponseReply(assembled, blocks);
   return {
     assembled: PEER_NOTHING_NEW_REPLY,
