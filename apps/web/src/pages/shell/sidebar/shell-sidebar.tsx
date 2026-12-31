@@ -71,6 +71,10 @@ const FeedbackDialog = lazyComponent(() =>
   import("../../../components/account/FeedbackDialog").then((m) => m.FeedbackDialog),
 );
 
+const WhatsNewDialog = lazyComponent(() =>
+  import("../../../components/account/WhatsNewDialog").then((m) => m.WhatsNewDialog),
+);
+
 /** Focuses the search box once it renders, its text selected so typing replaces it. */
 export function focusSidebarSearch() {
   requestAnimationFrame(() => {
@@ -554,6 +558,7 @@ function ShellSidebarFooter({
     };
   }, [menuOpen]);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [creatingOrganization, setCreatingOrganization] = useState(false);
   const referral = billing?.referral;
@@ -629,6 +634,10 @@ function ShellSidebarFooter({
               }
             : undefined
         }
+        onWhatsNew={() => {
+          setMenuOpen(false);
+          setWhatsNewOpen(true);
+        }}
         onFeedback={
           billingEnabled !== undefined
             ? () => {
@@ -716,6 +725,11 @@ function ShellSidebarFooter({
       {referral && inviteOpen ? (
         <Suspense>
           <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
+        </Suspense>
+      ) : null}
+      {whatsNewOpen ? (
+        <Suspense fallback={null}>
+          <WhatsNewDialog onClose={() => setWhatsNewOpen(false)} />
         </Suspense>
       ) : null}
       {billingEnabled !== undefined && feedbackOpen ? (

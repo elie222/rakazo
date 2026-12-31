@@ -37,6 +37,8 @@ docs
 scripts/checks
 scripts/release
 **/*.md
+# The web build puts the release notes in the client.
+!CHANGELOG.md
 
 # Credentials, dumps and agent scratch never belong in an image. CI builds from a clean checkout;
 # these keep an untracked file out of a fallback build on a host checkout. infra/compose/

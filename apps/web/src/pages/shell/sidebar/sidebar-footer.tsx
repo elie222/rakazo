@@ -5,7 +5,7 @@ import type {
   WorkspaceAppDescriptor,
   WorkspaceAppId,
 } from "@rakazo/contracts";
-import { ANDROID_APP_STORE_URL, CHANGELOG_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
+import { ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
 import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
 import {
   AppMarkStack,
@@ -25,7 +25,7 @@ import {
   ExternalLink,
   FolderOpen,
   Gauge,
-  History,
+  Gift,
   LayoutDashboard,
   LayoutTemplate,
   Link2,
@@ -72,6 +72,7 @@ type Props = {
   usage?: string | null;
   onUsage?: () => void;
   onInvite?: () => void;
+  onWhatsNew: () => void;
   onFeedback?: () => void;
   onLogOut: () => void;
   signingOut: boolean;
@@ -122,6 +123,7 @@ export function SidebarFooter({
   usage,
   onUsage,
   onInvite,
+  onWhatsNew,
   onFeedback,
   onLogOut,
   signingOut,
@@ -356,15 +358,17 @@ export function SidebarFooter({
               <BookOpen className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Docs</Trans>
             </a>
-            <a
-              className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
-              href={CHANGELOG_URL}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <History className="text-muted-foreground" strokeWidth={1.75} />
-              <Trans>Changelog</Trans>
-            </a>
+            {mini ? (
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onWhatsNew}
+              >
+                <Gift className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>What's new</Trans>
+              </Button>
+            ) : null}
             {onFeedback ? (
               <Button
                 variant="ghost"
@@ -430,6 +434,13 @@ export function SidebarFooter({
             ringClassName="ring-secondary group-hover/button:ring-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)]"
           />
         </Button>
+      ) : null}
+      {!mini ? (
+        <IconTooltip label={t`What's new`}>
+          <Button variant="ghost" size="icon-lg" aria-label={t`What's new`} onClick={onWhatsNew}>
+            <Gift className="text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+          </Button>
+        </IconTooltip>
       ) : null}
       {update.available ? <SidebarUpdateButton update={update} /> : null}
     </div>

@@ -22,6 +22,7 @@ import {
   webServerSettings,
 } from "./server/preview-middleware.js";
 import { rakazoPwa } from "./server/pwa-plugin.js";
+import { releaseNotes } from "./server/release-notes.js";
 import { dedupeTldtsTrie } from "./server/tldts-trie.js";
 
 export default defineConfig(({ command, mode }) => {
@@ -91,6 +92,7 @@ export default defineConfig(({ command, mode }) => {
       lingui({ macroTransform: true }),
       tailwindcss(),
       rakazoPwa(buildId),
+      releaseNotes(),
       {
         // Dev keeps React Refresh unrestricted in app pages; screen documents always use CSP.
         name: "rakazo-content-security-policy",

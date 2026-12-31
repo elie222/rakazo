@@ -1,9 +1,10 @@
 import { defineCollection } from "astro:content";
 import { readFile } from "node:fs/promises";
 import { plainTextFromMarkdown } from "@rakazo/core";
+import { parseChangelog } from "@rakazo/core/release-notes";
 import { z } from "astro/zod";
 import type { collections as marketingCollections } from "marketing-content";
-import { filterPublishedChangelog, parseChangelog, prefixHeadingIds } from "./changelog";
+import { filterPublishedChangelog, prefixHeadingIds } from "./changelog";
 import { DOCS_SLUGS } from "./docs";
 import { rewriteDocsLinks, rewriteRepoLinks } from "./docs-links";
 import { latestPublishedReleaseVersion } from "./github";
