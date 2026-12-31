@@ -147,7 +147,9 @@ export function ThemePicker() {
         </span>
       </Button>
 
-      <CustomThemeDialog open={editorOpen} onOpenChange={setEditorOpen} initialMode={resolved} />
+      {editorOpen ? (
+        <CustomThemeDialog open={editorOpen} onOpenChange={setEditorOpen} initialMode={resolved} />
+      ) : null}
     </div>
   );
 }
