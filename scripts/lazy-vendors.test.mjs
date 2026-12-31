@@ -1,7 +1,6 @@
 // Optional vendor SDKs must load through dynamic import() only when configured (AGENTS.md).
 // Bundles each server entry point the way production does and fails if a listed SDK is
-// statically imported by the emitted bundle: bundling inlines workspace code, so a dynamic
-// import() of a local module does not make that module's own static imports lazy.
+// imported by the files that load at startup: the entry and the chunks it imports statically.
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
@@ -37,18 +36,12 @@ const LAZY_NON_VENDORS = [
   "smol-toml",
 ];
 // Known static imports still to make lazy. Remove an entry once its SDK loads on demand.
-const PENDING = [
-  "@chat-adapter/telegram",
-  "@chat-adapter/whatsapp",
-  // The wallet factory imports its module dynamically, but the bundle inlines that module,
-  // so the SDK is a static import of every emitted server bundle.
-  "@stripe/link-sdk",
-];
+const PENDING = ["@chat-adapter/telegram", "@chat-adapter/whatsapp"];
 
 // Large packages a server uses rarely, held to the same rule so every process does not load them.
 const ON_DEMAND = ["jsdom", "esbuild", "react-email"];
 
-// Vendor SDKs statically imported by each emitted bundle: Map<entry, Set<vendor>>.
+// Vendor SDKs each server loads at startup: Map<entry, Set<vendor>>.
 const staticVendors = new Map();
 // Characters outside ASCII left in each bundle: Map<entry, number>.
 const nonAscii = new Map();
@@ -65,19 +58,22 @@ for (const entry of ENTRIES) {
     logLevel: "silent",
   });
   const found = new Set();
-  for (const output of Object.values(metafile.outputs)) {
+  const atStartup = startupOutputs(metafile.outputs, "dist/check.js");
+  for (const [file, output] of Object.entries(metafile.outputs)) {
     for (const edge of output.imports ?? []) {
+      if (!edge.external) continue;
       const name = packageName(edge.path);
       if (edge.kind === "dynamic-import" && edge.path.includes("node_modules/")) {
         dynamicPackages.add(name);
       }
       // A require() call loads its package at startup just like a static import.
       if (edge.kind !== "import-statement" && edge.kind !== "require-call") continue;
+      if (!atStartup.has(file)) continue;
       if (OPTIONAL_VENDORS.test(name) || ON_DEMAND.includes(name)) found.add(name);
     }
   }
   staticVendors.set(entry, found);
-  nonAscii.set(entry, outputFiles[0].text.match(/[^\0-\x7f]/g)?.length ?? 0);
+  nonAscii.set(entry, outputFiles.flatMap((file) => file.text.match(/[^\0-\x7f]/g) ?? []).length);
 }
 
 for (const [entry, found] of staticVendors) {
@@ -126,6 +122,17 @@ test("every package loaded on demand is a listed vendor SDK or a known non-vendo
     "No longer loaded on demand; remove from LAZY_NON_VENDORS",
   );
 });
+
+/** The entry file and the chunks it imports statically, directly or through another chunk. */
+function startupOutputs(outputs, entry) {
+  const reached = new Set([entry]);
+  for (const file of reached) {
+    for (const edge of outputs[file].imports) {
+      if (!edge.external && edge.kind !== "dynamic-import") reached.add(edge.path);
+    }
+  }
+  return reached;
+}
 
 /**
  * The build rewrites bare specifiers to paths inside node_modules; recover the package name.
