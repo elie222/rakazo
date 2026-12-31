@@ -437,6 +437,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     if (
       (pathname === "/rpc/messaging/installations/list" ||
         pathname === "/rpc/models/credentials" ||
+        pathname === "/rpc/models/list" ||
         pathname === "/rpc/routines/list" ||
         pathname === "/rpc/collections/list") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
