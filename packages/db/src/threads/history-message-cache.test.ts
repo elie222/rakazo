@@ -23,6 +23,7 @@ function sampleMessage(
     clientNonce: null,
     steeringMessages: [],
     toolHistory: '{"steps":[]}',
+    runStatus: null,
     ...overrides,
   };
 }
@@ -41,6 +42,10 @@ describe("HistoryMessageLru", () => {
       ...row,
       toolHistory: null,
     });
+
+    const withStatus = sampleMessage("m-2", { runStatus: "running" });
+    lru.setMessage("thread-1", "200", null, true, withStatus);
+    expect(lru.getMessage("thread-1", "m-2", "200", null, true)?.runStatus).toBeNull();
   });
 
   it("evicts least recently used messages when exceeding count or byte caps", () => {

@@ -1,5 +1,8 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
+import { loadRunHistoryMessages } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
+import { STOPPED_RUN_NOTE } from "../../messaging/automated-messages.prompt.js";
 import { toHistory } from "../../runtime/pi/pi-runtime-history.js";
 import { readThreadHistory } from "./run-assembly-history.js";
 
@@ -393,5 +396,114 @@ describe("team-chat conversation history", () => {
   it("reads everything in a thread outside team chat", async () => {
     const { history } = await conversationHistory(conversation, { externalConversationId: null });
     expect(history.map((message) => message.seq)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe("stopped user requests in model history", () => {
+  it("notes only cancelled user requests loaded through loadRunHistoryMessages", async () => {
+    const prisma = {
+      message: {
+        findMany: async () => [
+          {
+            id: "m-3",
+            threadId: "thread-1",
+            seq: 3,
+            role: "user",
+            botId: null,
+            runId: "run-2",
+            blocks: [{ kind: "text", text: "say hello" }],
+            authorUserId: "user-1",
+            createdAt: new Date(0),
+            replyToMessageId: null,
+            replyQuote: null,
+            replyQuotes: null,
+            replyTo: null,
+            clientNonce: null,
+            steeringMessages: [],
+            toolHistory: null,
+          },
+          {
+            id: "m-2",
+            threadId: "thread-1",
+            seq: 2,
+            role: "bot",
+            botId: "bot-1",
+            runId: "run-1",
+            blocks: [{ kind: "text", text: "Starting command" }],
+            authorUserId: null,
+            createdAt: new Date(0),
+            replyToMessageId: null,
+            replyQuote: null,
+            replyQuotes: null,
+            replyTo: null,
+            clientNonce: null,
+            steeringMessages: [],
+            toolHistory: null,
+          },
+          {
+            id: "m-1",
+            threadId: "thread-1",
+            seq: 1,
+            role: "user",
+            botId: null,
+            runId: "run-1",
+            blocks: [{ kind: "text", text: "Run a long command" }],
+            authorUserId: "user-1",
+            createdAt: new Date(0),
+            replyToMessageId: null,
+            replyQuote: null,
+            replyQuotes: null,
+            replyTo: null,
+            clientNonce: null,
+            steeringMessages: [],
+            toolHistory: null,
+          },
+        ],
+      },
+      run: {
+        findMany: async () => [
+          { id: "run-1", userId: "user-1", status: "cancelled" },
+          { id: "run-2", userId: "user-1", status: "running" },
+        ],
+      },
+    } as unknown as PrismaClient;
+
+    const messages = await loadRunHistoryMessages(
+      prisma,
+      { id: "run-2", threadId: "thread-1", botId: "bot-1", userId: "user-1" },
+      20,
+    );
+    const { compactedHistory } = await readThreadHistory(
+      {
+        deps: { prisma },
+        run: {
+          id: "run-2",
+          trigger: "user",
+          sourceMessageId: "m-3",
+          delegatedFromRunId: null,
+        },
+      } as unknown as ReadHistoryInput[0],
+      {
+        records: {
+          bot: { id: "bot-1" },
+          conversationRun: { id: "run-2", sourceMessageId: "m-3" },
+          historyReach: "all",
+          replaysToolHistory: false,
+          messages,
+          thread: {
+            id: "thread-1",
+            externalConversationId: null,
+            historyCompactionSummary: null,
+            historyCompactedUpToSeq: null,
+          },
+        } as unknown as ReadHistoryInput[1]["records"],
+      },
+    );
+
+    expect(compactedHistory.history.map((m) => [m.role, m.content])).toEqual([
+      ["user", `Run a long command\n\n${STOPPED_RUN_NOTE}`],
+      ["assistant", "Starting command"],
+      ["user", "say hello"],
+    ]);
   });
 });

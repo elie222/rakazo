@@ -531,4 +531,111 @@ describe("loadRunHistoryMessages", () => {
       blocks: [],
     });
   });
+
+  it("refreshes live runStatus on cached history hits and hydrates it on the uncached path", async () => {
+    const ring = {};
+    const findMany = vi.fn().mockResolvedValueOnce([
+      {
+        id: "m-1",
+        threadId: "t-1",
+        seq: 1,
+        role: "user",
+        botId: null,
+        runId: "run-1",
+        blocks: [{ kind: "text", text: "Run a long command" }],
+        authorUserId: "user-1",
+        createdAt: new Date(0),
+        replyToMessageId: null,
+        replyQuote: null,
+        replyQuotes: null,
+        clientNonce: null,
+        toolHistory: null,
+      },
+    ]);
+    const queryRaw = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          id: "m-1",
+          ver: "1",
+          replyVer: null,
+          replyToMessageId: null,
+          runId: "run-1",
+          runUserId: "user-1",
+          runStatus: "running",
+          steeringId: null,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "m-1",
+          ver: "1",
+          replyVer: null,
+          replyToMessageId: null,
+          runId: "run-1",
+          runUserId: "user-1",
+          runStatus: "cancelled",
+          steeringId: null,
+        },
+      ]);
+    const cachedPrisma = {
+      $transaction: () => undefined,
+      $contentEncryption: () => ({ ring }),
+      $queryRaw: queryRaw,
+      message: { findMany },
+      run: { findMany: vi.fn() },
+    } as unknown as PrismaClient;
+
+    const first = await loadRunHistoryMessages(
+      cachedPrisma,
+      { id: "run-1", threadId: "t-1", botId: "bot-1", userId: "user-1" },
+      10,
+    );
+    const second = await loadRunHistoryMessages(
+      cachedPrisma,
+      { id: "run-2", threadId: "t-1", botId: "bot-1", userId: "user-1" },
+      10,
+    );
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(cachedPrisma.run.findMany).not.toHaveBeenCalled();
+    expect(first[0]?.runStatus).toBe("running");
+    expect(second[0]?.runStatus).toBe("cancelled");
+
+    const uncachedRunFindMany = vi
+      .fn()
+      .mockResolvedValue([{ id: "run-1", userId: "user-1", status: "cancelled" }]);
+    const uncachedPrisma = {
+      message: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "m-1",
+            threadId: "t-1",
+            seq: 1,
+            role: "user",
+            botId: null,
+            runId: "run-1",
+            blocks: [{ kind: "text", text: "Run a long command" }],
+            authorUserId: "user-1",
+            createdAt: new Date(0),
+            replyToMessageId: null,
+            replyQuote: null,
+            replyQuotes: null,
+            replyTo: null,
+            clientNonce: null,
+            steeringMessages: [],
+            toolHistory: null,
+          },
+        ]),
+      },
+      run: { findMany: uncachedRunFindMany },
+    } as unknown as PrismaClient;
+
+    const uncached = await loadRunHistoryMessages(
+      uncachedPrisma,
+      { id: "run-2", threadId: "t-1", botId: "bot-1", userId: "user-1" },
+      10,
+    );
+    expect(uncachedRunFindMany).toHaveBeenCalledOnce();
+    expect(uncached[0]?.runStatus).toBe("cancelled");
+  });
 });
