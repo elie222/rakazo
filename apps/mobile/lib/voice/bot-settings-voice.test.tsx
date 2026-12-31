@@ -53,7 +53,10 @@ const offered = [
   { identifier: "voice-b", name: "Beth", language: "en-GB" },
 ];
 
-vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../layout/side-insets", () => ({
+  useSideInsets: () => ({}),
+  useSheetPadding: () => ({}),
+}));
 vi.mock("./bot-voices", () => ({
   voiceLabel: (voice: { language: string; name: string }) => `${voice.name} (${voice.language})`,
   deviceVoices: mocks.deviceVoices,
@@ -331,6 +334,9 @@ vi.mock("../../components/native/native-switch", () => ({
       disabled,
       onClick: () => onValueChange(!value),
     }),
+}));
+vi.mock("../../components/native/native-segmented-control", () => ({
+  NativeSegmentedControl: () => null,
 }));
 vi.mock("../../components/native/native-symbol", () => ({
   NativeSymbol: ({ ios, android }: { ios: string; android: string }) =>

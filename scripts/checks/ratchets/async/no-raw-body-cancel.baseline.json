@@ -1,0 +1,5 @@
+{
+  "packages/adapters/src/media/media-generation-provider.ts": 1,
+  "packages/adapters/src/runtime/pi/models/pi-openai-compatible-provider.ts": 3,
+  "packages/adapters/src/web/web-ssrf.ts": 1
+}

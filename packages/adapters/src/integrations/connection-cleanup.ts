@@ -13,15 +13,17 @@ import {
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  advisoryLock,
+  connectionProviderLock,
   JsonColumnMismatchError,
   ProviderTransactionBusyError,
   readJsonColumn,
   reportJsonColumnOnce,
   runProviderTransaction,
+  tryAdvisoryLock,
 } from "@rakazo/db";
 import { getLogger, unwrapJobPayload } from "@rakazo/logging";
 import { z } from "zod";
-import { advisoryLock } from "../locks/advisory-lock.js";
 import { sanitizeIntegrationError } from "../providers/integration/composio/composio-connector.js";
 import type { ConnectorRegistry } from "./connector-registry.js";
 import { prepareManagedConnectorForTransaction } from "./integration-provider-settings.js";
@@ -109,7 +111,7 @@ export async function lockProviderConnectionScope(
   connectorId: string,
   provider: string,
 ): Promise<void> {
-  await advisoryLock(tx, "connection-provider", providerScopeKey(owner, connectorId, provider));
+  await advisoryLock(tx, connectionProviderLock(providerScopeKey(owner, connectorId, provider)));
 }
 
 /** Like lockProviderConnectionScope, but returns false instead of waiting for a holder. */
@@ -119,9 +121,10 @@ export async function tryLockProviderConnectionScope(
   connectorId: string,
   provider: string,
 ): Promise<boolean> {
-  const [row] = await tx.$queryRaw<Array<{ locked: boolean }>>`
-    SELECT pg_try_advisory_xact_lock(hashtext('connection-provider'), hashtext(${providerScopeKey(owner, connectorId, provider)})) AS locked`;
-  return row?.locked === true;
+  return tryAdvisoryLock(
+    tx,
+    connectionProviderLock(providerScopeKey(owner, connectorId, provider)),
+  );
 }
 
 /**

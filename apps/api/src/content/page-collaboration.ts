@@ -9,7 +9,7 @@ import type {
   PageState,
 } from "@rakazo/contracts";
 import { PageRevisionStatus } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, keysetPage, keysetTake } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   activePageAccount,
@@ -379,7 +379,7 @@ export function pageComments(
           : {}),
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: LIST_SIZE + 1,
+      take: keysetTake(LIST_SIZE),
       select: {
         id: true,
         authorId: true,
@@ -397,7 +397,8 @@ export function pageComments(
         },
       },
     });
-    const requestGrants = rows.flatMap(({ requests: [request] }) =>
+    const { items: pageRows, nextCursor } = keysetPage(rows, LIST_SIZE, (last) => last.id);
+    const requestGrants = pageRows.flatMap(({ requests: [request] }) =>
       request?.grantId ? [request.grantId] : [],
     );
     const active = new Set(
@@ -410,7 +411,7 @@ export function pageComments(
     );
     const pendingCutoff = pageRevisionPendingCutoff();
     return {
-      items: rows.slice(0, LIST_SIZE).map(({ requests: [request], ...row }) => ({
+      items: pageRows.map(({ requests: [request], ...row }) => ({
         id: row.id,
         author: row.author?.name ?? null,
         mine: row.authorId === actor.userId,
@@ -435,7 +436,7 @@ export function pageComments(
             }
           : null,
       })),
-      nextCursor: rows.length > LIST_SIZE ? rows[LIST_SIZE - 1]!.id : null,
+      nextCursor,
     };
   });
 }

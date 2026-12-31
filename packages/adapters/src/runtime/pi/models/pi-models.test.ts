@@ -572,13 +572,13 @@ describe("Pi model catalog", () => {
     ).toBe(false);
   });
 
-  it('never labels an older model "latest" and keeps aliases distinct from snapshots', () => {
+  it('never labels an older model "latest" or "(auto-updates)" when its snapshot twin is hidden', () => {
     const catalog = listPiCatalog();
     const label = (id: string) =>
       catalog.find((entry) => entry.provider === "anthropic" && entry.id === id)?.label;
     expect(label("claude-opus-5")).toBeDefined();
-    expect(label("claude-opus-4-5")).toBe("Claude Opus 4.5 (auto-updates)");
-    expect(label("claude-haiku-4-5")).toBe("Claude Haiku 4.5 (auto-updates)");
+    expect(label("claude-opus-4-5")).toBe("Claude Opus 4.5");
+    expect(label("claude-haiku-4-5")).toBe("Claude Haiku 4.5");
     expect(label("claude-haiku-4-5-20251001")).toBe("Claude Haiku 4.5");
   });
 
@@ -614,10 +614,11 @@ describe("catalogModelLabel", () => {
   ];
 
   it.each([
-    // Alias: the id ends in `latest`, or a dated sibling proves the undated id floats.
-    ["claude-opus-4-5", "Claude Opus 4.5 (latest)", "Claude Opus 4.5 (auto-updates)"],
-    ["mistral-medium", "Mistral Medium Latest", "Mistral Medium (auto-updates)"],
-    ["mistral-small", "Mistral Small Latest", "Mistral Small (auto-updates)"],
+    // Floating `-latest` / `/latest` ids keep an auto-updating marker; versioned undated aliases
+    // strip upstream "(latest)" because their dated snapshot twins are hidden from pickers.
+    ["claude-opus-4-5", "Claude Opus 4.5 (latest)", "Claude Opus 4.5"],
+    ["mistral-medium", "Mistral Medium Latest", "Mistral Medium"],
+    ["mistral-small", "Mistral Small Latest", "Mistral Small"],
     ["gemini-flash-latest", "Gemini Flash Latest", "Gemini Flash (auto-updates)"],
     ["foo-latest", "foo-latest", "foo (auto-updates)"],
     ["foo/latest", "foo/latest", "foo (auto-updates)"],
@@ -708,16 +709,34 @@ describe("models agents can run", () => {
     expect(has("groq", "llama-3.1-8b-instant")).toBe(false);
     expect(has("opencode", "big-pickle")).toBe(false);
     expect(has("opencode", "claude-haiku-5-5")).toBe(true);
+    // Dated snapshots of explicit aliases stay hidden while the canonical alias stays offered.
+    expect(has("anthropic", "claude-opus-4-5")).toBe(true);
+    expect(has("anthropic", "claude-opus-4-5-20251101")).toBe(false);
+    expect(has("anthropic", "claude-haiku-4-5")).toBe(true);
+    expect(has("anthropic", "claude-haiku-4-5-20251001")).toBe(false);
+    expect(hiddenCatalogModel({ provider: "claude-code", id: "claude-opus-4-5-20251101" })).toBe(
+      true,
+    );
+    expect(hiddenCatalogModel({ provider: "claude-code", id: "claude-opus-4-5" })).toBe(false);
+    // Distinct dated releases whose undated sibling is not an alias stay offered.
+    expect(has("openrouter", "deepseek/deepseek-v4-flash-0731")).toBe(true);
     // A hidden model stays a known catalog id, so saved choices keep running.
     expect(listPiCatalog().some((entry) => entry.id === "gemini-2.5-flash")).toBe(true);
+    expect(listPiCatalog().some((entry) => entry.id === "claude-opus-4-5-20251101")).toBe(true);
   });
 
   it("keeps a hidden model the account already saved", () => {
     const entries = [
       { provider: "google", id: "gemini-2.5-flash" },
+      { provider: "anthropic", id: "claude-opus-4-5-20251101" },
       { provider: "openrouter", id: "fixture/model:batch" },
     ];
-    expect(offeredCatalog(entries, new Set(["google:gemini-2.5-flash"]))).toEqual([entries[0]]);
+    expect(
+      offeredCatalog(
+        entries,
+        new Set(["google:gemini-2.5-flash", "anthropic:claude-opus-4-5-20251101"]),
+      ),
+    ).toEqual([entries[0], entries[1]]);
   });
 
   describe("models Rakazo credits cannot price", () => {

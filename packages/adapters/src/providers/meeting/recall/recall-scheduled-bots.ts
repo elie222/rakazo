@@ -7,7 +7,7 @@ import type {
 import { MeetingCalendarScheduleRejected, RetryJobLaterError } from "@rakazo/adapter-kit";
 import { cancelResponseBody, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
-import { buildRecallBotConfig, checkReservationRetry } from "./recall-meeting.js";
+import { buildRecallBotConfig, checkReservationRetry, recallApiCall } from "./recall-meeting.js";
 
 const createdBot = z.object({ id: z.string().uuid() });
 
@@ -90,16 +90,6 @@ export class RecallScheduledBots {
   }
 
   private call(path: string, signal: AbortSignal, method = "GET", body?: unknown) {
-    return (this.options.fetch ?? fetch)(new URL(`/api/v1/${path}`, this.options.origin), {
-      method,
-      headers: {
-        Authorization: `Token ${this.options.apiKey}`,
-        Accept: "application/json",
-        ...(body !== undefined && { "Content-Type": "application/json" }),
-      },
-      signal,
-      redirect: "error",
-      ...(body !== undefined && { body: JSON.stringify(body) }),
-    });
+    return recallApiCall(this.options, path, signal, method, body);
   }
 }

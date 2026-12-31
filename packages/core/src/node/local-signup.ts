@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { deriveKey } from "@rakazo/core/node/signed-token";
 
 /** The cookie that lets the desktop app's own window create accounts on the server it runs. */
 export const LOCAL_SIGNUP_COOKIE = "rakazo_local_signup";
@@ -8,5 +8,5 @@ export const LOCAL_SIGNUP_COOKIE = "rakazo_local_signup";
  * server can only create accounts here, never change the host settings the token itself unlocks.
  */
 export function localSignupKey(stackToken: string): string {
-  return createHmac("sha256", stackToken).update("rakazo:local-signup").digest("hex");
+  return deriveKey(stackToken, "rakazo:local-signup").toString("hex");
 }

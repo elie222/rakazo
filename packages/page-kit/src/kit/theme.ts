@@ -96,7 +96,7 @@ function themeFor(kind: Kind) {
 }
 
 type PageTheme = ReturnType<typeof themeFor>;
-const THEMES: Record<Kind, PageTheme> = { dark: themeFor("dark"), light: themeFor("light") };
+export const THEMES: Record<Kind, PageTheme> = { dark: themeFor("dark"), light: themeFor("light") };
 
 // The print dialog announces itself before print media applies, so both count.
 let printRequested = false;

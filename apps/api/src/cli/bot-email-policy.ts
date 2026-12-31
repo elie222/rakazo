@@ -1,15 +1,15 @@
 // Operator-only: bot-email-policy.js status <email> | limit <email> <0..1000> | replies|approvals <email> on|off | allow|deny <email> <recipient>
-import { realpathSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+
 import { contentKeyProviderFromEnv, unwrapEnvFromKeyManager } from "@rakazo/adapters/key-provider";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
-import { createDb, runAsSystem } from "@rakazo/db";
+import { createDb, lockRows, runAsSystem } from "@rakazo/db";
+import type { CliRunResult } from "./cli-main.js";
+import { runCliMain, runCliWithDb } from "./cli-main.js";
 
 export async function runBotEmailPolicy(
   args: readonly string[],
   sourceEnv: NodeJS.ProcessEnv = process.env,
-): Promise<{ status: number; stdout: string; stderr: string }> {
+): Promise<CliRunResult> {
   const [action, address, value, ...extra] = args;
   const recipient = BotEmailRecipientSchema.safeParse(value?.trim());
   if (
@@ -36,10 +36,10 @@ export async function runBotEmailPolicy(
   const { prisma, pool } = createDb(rawEnv.DATABASE_URL, {
     keyProvider: contentKeyProviderFromEnv(rawEnv),
   });
-  let stdout = "";
-  try {
-    await runAsSystem("manage an account's bot email sending policy", () =>
+  return runCliWithDb({ prisma, pool }, () =>
+    runAsSystem("manage an account's bot email sending policy", () =>
       prisma.$transaction(async (tx) => {
+        let stdout = "";
         const matches = await tx.user.findMany({
           where: { email: { equals: address.trim(), mode: "insensitive" } },
           select: { id: true },
@@ -47,7 +47,7 @@ export async function runBotEmailPolicy(
         });
         if (matches.length !== 1) throw new Error("No single account has that email");
         const userId = matches[0]!.id;
-        await tx.$queryRaw`SELECT id FROM "user" WHERE id=${userId} FOR NO KEY UPDATE`;
+        await lockRows(tx, { user: userId }, { mode: "noKeyUpdate" });
         const select = {
           botEmailDailyLimit: true,
           botEmailRepliesEnabled: true,
@@ -122,34 +122,10 @@ export async function runBotEmailPolicy(
         stdout += `Daily recipient allowance: ${policy.botEmailDailyLimit}\nExternal replies: ${policy.botEmailRepliesEnabled ? "on" : "off"}\nOwner approvals: ${policy.botEmailOwnerApprovals ? "on" : "off"}\nApproved recipients: ${policy.botEmailAllowedRecipients.length}\n`;
         if (action === "status")
           for (const approved of policy.botEmailAllowedRecipients) stdout += `${approved}\n`;
+        return stdout;
       }),
-    );
-    return { status: 0, stdout, stderr: "" };
-  } catch (error) {
-    return {
-      status: 1,
-      stdout: "",
-      stderr: `${error instanceof Error ? error.message : String(error)}\n`,
-    };
-  } finally {
-    await prisma.$disconnect();
-    await pool.end();
-  }
+    ),
+  );
 }
 
-function isMainModule(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return realpathSync(path.resolve(entry)) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
-}
-
-if (isMainModule()) {
-  const result = await runBotEmailPolicy(process.argv.slice(2), process.env);
-  if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(result.stderr);
-  if (result.status !== 0) process.exitCode = result.status;
-}
+await runCliMain(import.meta.url, runBotEmailPolicy);

@@ -1,0 +1,19 @@
+[
+  "apps/api/src/account/account-import.ts ↔ packages/adapters/src/approvals/approval-ask.ts 05058b4b5e2777d4",
+  "apps/api/src/billing/billing.ts ↔ apps/api/src/routes/spaces.ts 0413bbbf29bf8bf4",
+  "apps/api/src/bots/bot-update-data.ts ↔ packages/adapters/src/bots/child-bot-settings.ts 8b0d7383f38e4f10",
+  "apps/api/src/bots/bot-update-data.ts ↔ packages/adapters/src/models/model-secret.ts 589b8c2dff08acdf",
+  "apps/api/src/router.ts ↔ packages/db/src/account/account-export.ts 2a66479cca573b34",
+  "apps/api/src/routes/calendar.ts ↔ apps/api/src/routes/pins.ts de8555d29b3927bd",
+  "apps/api/src/routes/content.ts ↔ packages/core/src/plot/plot-spec.ts c9e135b0728e622c",
+  "apps/api/src/routes/content.ts ↔ packages/core/src/plot/plot-spec.ts e343b4e37f0f0c30",
+  "apps/api/src/routes/routines.ts ↔ packages/adapters/src/routines/routine-triggers.ts 2f4aa5390dfe6acc",
+  "apps/api/src/routes/spaces.ts ↔ packages/core/src/plot/plot-spec.ts 1deec1a539c315e2",
+  "packages/adapters/src/computers/computer-idle-policy.ts ↔ packages/adapters/src/phone-calls/phone-call-bridge.ts 88652285959385d2",
+  "packages/adapters/src/providers/memory/serenity/serenity-client.ts ↔ packages/adapters/src/providers/memory/supermemory/supermemory-client.ts b0a85095d31ac826",
+  "packages/adapters/src/providers/payment-wallet/link/link-wallet.ts ↔ packages/adapters/src/runs/turn/run-model.ts 41e077fa0c9679aa",
+  "packages/adapters/src/providers/payment-wallet/link/link-wallet.ts ↔ packages/adapters/src/runtime/context/context-cache-tracker.ts b1116a8b6bec8316",
+  "packages/adapters/src/providers/triggers/github/github-trigger.ts ↔ packages/adapters/src/providers/triggers/gmail/gmail-trigger.ts 337aff3ea3f5fd90",
+  "packages/adapters/src/secrets/run-secret.ts ↔ packages/db/src/threads/thread-ask.ts 941855e13afd5632",
+  "packages/auth/src/email.tsx ↔ packages/page-kit/src/kit/labels.ts b4addba8c5129c7a"
+]

@@ -10,6 +10,8 @@ import {
   matchAppCatalog,
   mcpPresetForBlock,
   normalizeMcpEndpoint,
+  requestDeadline,
+  withAbort,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -18,6 +20,7 @@ import {
   changeMessageBlocks,
   createThreadMessageInTransaction,
   IsolationError,
+  lockRows,
   organizationItemIn,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -117,37 +120,27 @@ export async function managedAppCatalog(
 ): Promise<ConnectionCatalogItem[]> {
   const providers = connectors.managedProviders();
   if (providers.length === 0) return [];
-  const controller = new AbortController();
-  const { signal } = controller;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let onAbort: (() => void) | undefined;
-  // A provider may ignore the signal, so the wait itself gives up when it fires.
-  const givenUp = new Promise<ConnectionCatalogItem[]>((resolve) => {
-    onAbort = () => resolve([]);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
+  const deadline = requestDeadline(timeoutMs, "Onboarding catalog lookup timed out");
   try {
+    // A provider may ignore the signal, so the wait itself gives up when it fires.
     const catalogs = await Promise.all(
       providers.map((provider) =>
-        Promise.race([
-          provider
-            .catalog({
-              operationId,
-              traceId: operationId,
-              spaceId: actor.spaceId,
-              userId: actor.userId,
-              botId,
-              signal,
-            })
-            .catch(() => []),
-          givenUp,
-        ]),
+        withAbort(
+          provider.catalog({
+            operationId,
+            traceId: operationId,
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            botId,
+            signal: deadline.signal,
+          }),
+          deadline.signal,
+        ).catch(() => []),
       ),
     );
     return catalogs.flat();
   } finally {
-    clearTimeout(timer);
-    if (onAbort) signal.removeEventListener("abort", onAbort);
+    deadline.dispose();
   }
 }
 
@@ -194,7 +187,7 @@ export async function promptFocus(
   // Check + insert + event in one transaction so concurrent promptFocus calls
   // cannot duplicate cards, and a concurrent user send cannot publish first.
   const committed = await deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
+    await lockRows(tx, { threads: thread.id });
     const recent = await tx.message.findMany({
       where: { threadId: thread.id },
       select: { id: true, role: true, blocks: true },
@@ -238,7 +231,7 @@ async function answerPendingChoice(
   mapBlock: (block: MessageBlock) => MessageBlock,
 ): Promise<boolean> {
   const claimed = await deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: target.threadId });
     const recent = await tx.message.findMany({
       where: { threadId: target.threadId },
       orderBy: { createdAt: "asc" },
@@ -354,11 +347,18 @@ export async function markAppConnected(
     const candidate = await deps.prisma.thread.findFirst({
       where: { id: threadId, spaceId: actor.spaceId },
     });
-    if (!candidate?.groupId) throw new IsolationError();
-    const target = await resolveThreadTarget(deps.prisma, actor, { groupId: candidate.groupId });
-    if (target.kind !== "group" || !target.memberBotIds.includes(botId)) throw new IsolationError();
+    if (!candidate) throw new IsolationError();
+    // Outside a group, only this member's own side chat of this bot's chat resolves.
+    const target = await resolveThreadTarget(
+      deps.prisma,
+      actor,
+      candidate.groupId ? { groupId: candidate.groupId } : { botId, sideThreadId: threadId },
+    );
+    if (target.kind === "group") {
+      if (!target.memberBotIds.includes(botId)) throw new IsolationError();
+      chatBotIds = target.memberBotIds;
+    }
     thread = { ...ownThread, id: target.threadId };
-    chatBotIds = target.memberBotIds;
   }
   let connectedSlug = provider;
   let connectedName = provider;
@@ -417,7 +417,7 @@ export async function markAppConnected(
       await lockApprovalServers(tx, actor, [signedIn.id]);
     }
     // Two authorizations may finish together on an onboarding message with multiple cards.
-    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
+    await lockRows(tx, { threads: thread.id });
     // Onboarding cards sit at the start of the chat and inline cards near the end;
     // bound both reads so a long chat is never scanned in full.
     const select = { id: true, seq: true, blocks: true, botId: true, runId: true } as const;

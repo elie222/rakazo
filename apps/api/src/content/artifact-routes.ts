@@ -17,6 +17,7 @@ import type { RouterDeps } from "../router.js";
 import { failedOnDatabaseOutage } from "../rpc-errors.js";
 import { assertShownThread } from "../threads/chat-moved.js";
 import { assertPointUpload } from "../threads/point-chat.js";
+import { mountChunkedArtifactUploadRoutes } from "./artifact-chunked-uploads.js";
 import { createOwnedArtifactStream, openArtifactStream } from "./artifacts.js";
 
 const ARTIFACT_PATH = "/api/artifacts";
@@ -76,11 +77,16 @@ export function mountArtifactHttpRoutes(
     return botId;
   }
 
+  mountChunkedArtifactUploadRoutes(app, ARTIFACT_PATH, deps, authenticate, env, {
+    contextBot,
+    failure,
+  });
+
   /** The bot or group a request names, if any; null when it names both, or a NUL byte. */
   function readTarget(c: Context) {
     // Postgres refuses NUL in text, which would surface as a server error.
     const values = [...Object.values(c.req.query()), c.req.param("artifactId") ?? ""];
-    if (!values.every(hasNoNulByte)) return null;
+    if (!values.every((value) => value === undefined || hasNoNulByte(value))) return null;
     const botId = c.req.query("botId") || undefined;
     const groupId = c.req.query("groupId") || undefined;
     return botId && groupId ? null : { botId, groupId };

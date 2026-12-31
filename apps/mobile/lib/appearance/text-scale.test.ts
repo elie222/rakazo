@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { createRequire, stripTypeScriptTypes } from "node:module";
 import { MAX_FONT_SCALE } from "@rakazo/ui-tokens";
 import type { ReactElement, ReactNode } from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type * as ReactNative from "react-native";
 import type { TextInputProps, TextProps } from "react-native";
-import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { capTextScaling, stacksAtTextScale } from "./text-scale";
 
@@ -100,9 +99,7 @@ function reactNativeEntry() {
   const entry = createRequire(import.meta.url).resolve("react-native");
   // The entry is Flow; dropping its one type-only import leaves syntax TypeScript can strip.
   const source = readFileSync(entry, "utf8").replace(/^import typeof .*$/m, "");
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-  });
+  const outputText = stripTypeScriptTypes(source);
   const native =
     (tag: string) =>
     ({

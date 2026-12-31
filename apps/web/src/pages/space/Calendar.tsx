@@ -38,17 +38,10 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   toast,
+  WorkspaceAppIllustration,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Calendar as CalendarIcon,
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -353,8 +346,8 @@ export function CalendarPage() {
         ) : entries.length === 0 ? (
           <Empty className="py-16">
             <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <CalendarIcon aria-hidden="true" />
+              <EmptyMedia>
+                <WorkspaceAppIllustration app="calendar" />
               </EmptyMedia>
               <EmptyTitle>
                 <Trans>Nothing scheduled</Trans>

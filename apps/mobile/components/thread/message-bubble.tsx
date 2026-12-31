@@ -17,7 +17,7 @@ import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
 import { memo, useCallback, useMemo, useState } from "react";
 import type { PressableProps, TextProps } from "react-native";
-import { Alert, Pressable, Text, View } from "react-native";
+import { Alert, Platform, Pressable, Text, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
@@ -195,7 +195,7 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`question-${index}`}
           block={first}
           messageId={message.id}
-          target={target}
+          target={{ ...target, sideThreadId: props.sideThreadId }}
           canAnswer={props.canAnswer}
         />
       );
@@ -260,6 +260,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   showBotSenderName,
   bots,
   groupId,
+  sideThreadId,
   message,
   members,
   canAnswer,
@@ -438,10 +439,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     const peerBot = bots.find((bot) => bot.id === peerBotId);
     const peerMember = members?.find((member) => member.botId === peerBotId);
     const peerColor = peerBot?.color ?? peerMember?.color ?? tokens.mutedForeground;
+    const peerName =
+      botDisplayName(members, bots, peerBotId) ?? peerExchange?.peerBotName ?? peer ?? t`Bot`;
     return (
       <PeerReceiptLine
         peerBotId={peerBotId}
-        peerBotName={peerExchange?.peerBotName ?? peer ?? t`Bot`}
+        peerBotName={peerName}
         color={peerColor}
         avatarSet={peerBot?.avatarSet ?? peerMember?.avatarSet}
         count={peerExchange?.count ?? 1}
@@ -449,7 +452,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
         actionProps={actionProps}
         onPress={
           !groupId && botId && peerBotId !== botId
-            ? () => onOpenPeerChat({ peerBotId, peerBotName: peer ?? t`Bot` })
+            ? () => onOpenPeerChat({ peerBotId, peerBotName: peerName })
             : undefined
         }
       />
@@ -548,7 +551,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                 block={askBlock}
                 messageId={message.id}
                 runId={message.runId}
-                target={artifactTarget}
+                target={{ ...artifactTarget, sideThreadId }}
                 canAnswer={canAnswer}
               />
             ) : isUndoableChange(askBlock) ? (
@@ -590,7 +593,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                       // under its question reads at the size of the question and its options.
                       ...(askBlock.detailFormat === "code" ||
                       (!askBlock.detailFormat && askBlock.approvalEffectId)
-                        ? { ...typeScale.caption, fontFamily: "Menlo" }
+                        ? {
+                            ...typeScale.caption,
+                            fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+                          }
                         : typeScale.body),
                     }}
                   >

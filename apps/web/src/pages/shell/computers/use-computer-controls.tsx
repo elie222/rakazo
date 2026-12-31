@@ -231,6 +231,23 @@ export function useComputerControls({
     if (readScreen) await refreshComputerScreen(targetBotId);
   }
 
+  const [cleaningUpBackup, setCleaningUpBackup] = useState(false);
+  /** Asks the bot to inspect large workspace files when backups are skipped. */
+  function cleanUpBackup(targetBotId: string, text: string) {
+    setCleaningUpBackup(true);
+    void rpc.threads
+      .send({
+        botId: targetBotId,
+        clientNonce: newClientId(),
+        text,
+      })
+      .then(() => {
+        void refreshThread(targetBotId);
+      })
+      .catch((error: unknown) => onSendError(errorText(error)))
+      .finally(() => setCleaningUpBackup(false));
+  }
+
   const [cleaningUpDisk, setCleaningUpDisk] = useState(false);
   function dismissDiskWarning(targetBotId: string) {
     const current = computerRef.current;
@@ -683,6 +700,8 @@ export function useComputerControls({
       showComputerRecoveryHint,
       onRecoveryDismissed: releaseComputerRecovery,
       onOpen: () => void openComputer(),
+      cleaningUpBackup,
+      onCleanUpBackup: (prompt: string) => cleanUpBackup(bot.id, prompt),
       cleaningUpDisk,
       onCleanUpDisk: () => cleanUpDisk(bot.id),
       onDismissDiskWarning: () => void dismissDiskWarning(bot.id),

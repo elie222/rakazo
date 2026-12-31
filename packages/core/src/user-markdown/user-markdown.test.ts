@@ -60,6 +60,22 @@ describe("bare links in CJK text", () => {
     ).toEqual(links);
   });
 
+  it("ends a www link that follows such punctuation there too", () => {
+    expect(
+      chatParser.parse("官网（www.example.test）。**登录**：www.example.test/a，再看").children[0],
+    ).toMatchObject({
+      children: [
+        { type: "text", value: "官网（" },
+        { type: "link", url: "http://www.example.test" },
+        { type: "text", value: "）。" },
+        { type: "strong" },
+        { type: "text", value: "：" },
+        { type: "link", url: "http://www.example.test/a" },
+        { type: "text", value: "，再看" },
+      ],
+    });
+  });
+
   it("still formats the text after a link", () => {
     expect(chatParser.parse("（https://example.test/a）。**重点**").children[0]).toMatchObject({
       children: [

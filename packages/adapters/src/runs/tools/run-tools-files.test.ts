@@ -182,7 +182,7 @@ describe("attach_file with a path it cannot read", () => {
   it("names the size limit for a file too large to attach", async () => {
     const tooLarge = new SandboxFileTooLargeError(ATTACHMENT_MAX_BYTES);
     await expect(attach("out/clip.mp4", "personal", tooLarge)).resolves.toMatchObject({
-      error: expect.stringContaining("the limit is 10 MB"),
+      error: expect.stringContaining("the limit is 250 MB"),
     });
   });
 });

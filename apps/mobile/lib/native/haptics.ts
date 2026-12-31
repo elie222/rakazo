@@ -1,3 +1,4 @@
+import { createListeners } from "@rakazo/core";
 import * as Haptics from "expo-haptics";
 import * as SecureStore from "expo-secure-store";
 import { AppState, Platform } from "react-native";
@@ -8,21 +9,14 @@ let loaded = false;
 let changedLocally = false;
 let loadTask: Promise<void> | undefined;
 let writeTask = Promise.resolve();
-const listeners = new Set<() => void>();
-
-function notify(): void {
-  for (const listener of listeners) listener();
-}
+const listeners = createListeners();
 
 export function getHapticsEnabled(): boolean {
   return enabled;
 }
 
 export function subscribeHaptics(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return listeners.subscribe(listener);
 }
 
 export function loadHapticsPreference(): Promise<void> {
@@ -35,7 +29,7 @@ export function loadHapticsPreference(): Promise<void> {
     } catch {
       loadTask = undefined;
     } finally {
-      notify();
+      listeners.emit();
     }
   });
   return loadTask;
@@ -45,7 +39,7 @@ export function setHapticsEnabled(value: boolean): Promise<void> {
   enabled = value;
   changedLocally = true;
   loaded = true;
-  notify();
+  listeners.emit();
   const writing = writeTask.then(() => SecureStore.setItemAsync(STORAGE_KEY, String(value)));
   writeTask = writing.catch(() => undefined);
   return writing;

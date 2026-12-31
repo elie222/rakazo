@@ -12,6 +12,7 @@ export {
   plainTextLinkParts,
   protocolPattern,
   sanitizeMarkdownUrl,
+  urlLinkParts,
 } from "./links.js";
 
 export const chatParser = unified().use(remarkParse).use(chatGfm);

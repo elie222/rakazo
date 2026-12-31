@@ -17,15 +17,13 @@ import { byteLength, deadlineSignal, sliceWellFormed, truncateUtf8 } from "@raka
 import { getLogger } from "@rakazo/logging";
 import { warnMemoryAccountRefused } from "../../../memory/memory-failures.js";
 import { memoryConnectionIdentity } from "../../../memory/memory-provider-descriptor.js";
+import type { LocalServicePrepareOptions } from "../../../network/local-service-endpoint.js";
 import {
-  assertLocalServiceBaseUrlSync,
   LocalServiceHost,
-  localServiceTrust,
   localServiceTrustSettings,
-  parseServiceBaseUrl,
-  pinLocalServiceHost,
+  parseLocalOrCloudBaseUrl,
+  preparePinnedLocalService,
 } from "../../../network/local-service-endpoint.js";
-import type { ResolveHostname } from "../../../network/network-address.js";
 import type { HindsightConnectionConfig, HindsightWriteResponse } from "./hindsight-client.js";
 import {
   appendHindsightSession,
@@ -128,15 +126,6 @@ function conversationContext(request: SemanticMemoryConversationRequest): string
   return `Chat in Rakazo between ${request.userName} and ${request.botName}, an AI assistant`;
 }
 
-/**
- * A self-hosted server needs the operator's setting unless it was checked to be public.
- * Fails closed: any mode other than an absent one or "cloud" needs the owner otherwise.
- */
-export function hindsightRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
-  if (settings.mode === undefined || settings.mode === "cloud") return false;
-  return settings.mode !== "local" || localServiceTrust(settings) === "private";
-}
-
 interface HindsightOptions {
   /** Other apps' banks, recalled read-only after the bot's own. */
   recallBanks: string[];
@@ -180,19 +169,12 @@ function parseHindsightConnection(
   settings: Record<string, string>,
   credentials: Record<string, string>,
 ): { connection: HindsightConnectionConfig; options: HindsightOptions; local: boolean } {
-  const mode = settings.mode ?? "cloud";
-  if (mode !== "cloud" && mode !== "local") throw new Error("mode must be cloud or local");
-  const local = mode === "local";
   // Preserve the stored URL spelling: queued erasures hash it into their connection identity.
-  const baseUrl = local ? settings.baseUrl?.trim() : HINDSIGHT_CLOUD_BASE_URL;
-  if (!baseUrl) throw new Error("baseUrl is required");
-  if (local) {
-    // The cloud origin takes the unpinned cloud transport, so it cannot be a local endpoint.
-    if (parseServiceBaseUrl(baseUrl).origin === HINDSIGHT_CLOUD_BASE_URL) {
-      throw new Error("Local mode cannot use the Hindsight Cloud URL.");
-    }
-    assertLocalServiceBaseUrlSync(baseUrl);
-  }
+  const { local, baseUrl, trust } = parseLocalOrCloudBaseUrl(settings, {
+    cloudBaseUrl: HINDSIGHT_CLOUD_BASE_URL,
+    cloudLabel: "Hindsight Cloud",
+    defaultMode: "cloud",
+  });
   const apiKey = credentials.apiKey?.trim() ?? "";
   const keyFits = apiKey.length >= 8 && apiKey.length <= 4096;
   if (!local && !keyFits) throw new Error("apiKey must contain 8–4096 characters");
@@ -210,7 +192,7 @@ function parseHindsightConnection(
   const useSessions = settings.retainConversations !== "false" && settings.useSessions === "true";
   const liveThoughts = useSessions && (settings.liveThoughts ?? "true") === "true";
   return {
-    connection: { baseUrl, apiKey, ...(local ? { trust: localServiceTrust(settings) } : {}) },
+    connection: { baseUrl, apiKey, ...(trust ? { trust } : {}) },
     options: {
       recallBanks: parseRecallBanks(settings.recallBanks),
       retainConversations: settings.retainConversations !== "false",
@@ -229,23 +211,14 @@ function parseHindsightConnection(
 export async function prepareHindsightConnection(
   settings: Record<string, string>,
   credentials: Record<string, string>,
-  options?: {
-    allowPrivateEndpoint?: boolean;
-    resolveHostname?: ResolveHostname;
-    fetch?: typeof globalThis.fetch;
-  },
+  options?: Omit<LocalServicePrepareOptions, "signal">,
 ): Promise<{ settings: Record<string, string>; credentials: Record<string, string> }> {
   const { connection, options: parsed, local } = parseHindsightConnection(settings, credentials);
   const signal = AbortSignal.timeout(HINDSIGHT_CONNECTION_TIMEOUT_MS);
-  const pin = local
-    ? await pinLocalServiceHost(connection.baseUrl, { ...options, signal })
-    : undefined;
-  const probeConnection: HindsightConnectionConfig = {
-    ...connection,
-    fetch: options?.fetch,
-    resolveHostname: options?.resolveHostname,
-    ...pin,
-  };
+  const { pin, probeConnection } = await preparePinnedLocalService(connection, local, {
+    ...options,
+    signal,
+  });
   const probe = await probeHindsightKey(probeConnection, signal);
   if (!probe.ok) throw new Error(probe.error);
   const { recallBanks, retainConversations, autoRecall, recallBudget, recallFacts, skipUnrelated } =

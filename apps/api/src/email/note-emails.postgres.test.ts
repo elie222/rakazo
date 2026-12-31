@@ -10,6 +10,7 @@ import {
 import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import type { Actor, LifecycleEmailKind } from "@rakazo/contracts";
 import { LIFECYCLE_EMAIL_KINDS } from "@rakazo/contracts";
+import { DAY_MS, HOUR_MS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, billingAccountForOrganization, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,8 +26,6 @@ import {
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 const ORIGIN = "https://app.example.test";
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
 
 type Plan = { status: string; subscribedAt: Date; paidAt?: Date; endedAt?: Date };

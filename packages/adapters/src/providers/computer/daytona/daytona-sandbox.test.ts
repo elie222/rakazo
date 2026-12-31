@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { SandboxState } from "@daytona/sdk";
+import type { SandboxState } from "@daytona/sdk/v0";
 import {
   DaytonaAuthenticationError,
   DaytonaConflictError,
@@ -13,7 +13,7 @@ import {
   DaytonaProcessExecutionTimeoutError,
   DaytonaRateLimitError,
   DaytonaTimeoutError,
-} from "@daytona/sdk";
+} from "@daytona/sdk/v0";
 import type { PageBrowserCommand } from "@rakazo/adapter-kit";
 import {
   SandboxRateLimitError,
@@ -280,6 +280,15 @@ describe("DaytonaSandboxProvider", () => {
       expect.objectContaining({ snapshot: "config-snapshot" }),
       { timeout: 120 },
     );
+  });
+
+  it("passes configured target on sandbox creation", async () => {
+    const fixture = daytonaFixture();
+    const provider = new DaytonaSandboxProvider({ target: " us " }, fixture.client);
+    await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    expect(fixture.create).toHaveBeenCalledWith(expect.objectContaining({ target: "us" }), {
+      timeout: 120,
+    });
   });
 
   it("prunes excluded directories before listing their contents and keeps project core", async () => {

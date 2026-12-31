@@ -1,7 +1,7 @@
-import { timingSafeEqual } from "node:crypto";
 import { text } from "node:stream/consumers";
 import type { AdapterContext, KeyProvider, SecretStore } from "@rakazo/adapter-kit";
 import { EncryptedSecretStore } from "@rakazo/adapters";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
 import { LocalKeyProvider, masterKeysFromEnv } from "@rakazo/db";
 import type { Row } from "./transfer-selection.js";
@@ -150,7 +150,7 @@ export class SealTranslator {
     try {
       const next = await this.destination.spaceKeys.wrap(key, keyContext(row));
       const back = Buffer.from(await this.destination.spaceKeys.unwrap(next, keyContext(row)));
-      if (back.length !== key.length || !timingSafeEqual(back, key))
+      if (!secretEquals(back, key))
         throw new TransferError(`Space key ${String(row.id)} did not survive wrapping`);
       return next;
     } finally {

@@ -2,6 +2,7 @@ import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { meetingSummaryInstruction, recordedSpeech } from "@rakazo/contracts";
 import {
   expandSkillReferencesInPrompt,
+  filterSkillsForBot,
   formatSkillRunPrompt,
   formatSkillsCatalogInstruction,
   HELPER_RESULT_TRIGGER,
@@ -410,7 +411,10 @@ export async function buildTurnPrompt(
   const pluginLine = connectedPluginsInstruction(connectedPlugins);
   const skillsHidden = nonOwnerChatRun && teamChatAccess === "channel";
   const runSavedSkills = skillsHidden ? [] : savedSkills;
-  const runAgentSkills = skillsHidden ? builtinAgentSkillRecords() : agentSkills;
+  const runAgentSkills = filterSkillsForBot(
+    skillsHidden ? builtinAgentSkillRecords() : agentSkills,
+    parts.records.bot,
+  );
   const taughtSkillIndex = runSavedSkills.slice(0, 20);
   const taughtSkillsLine = taughtSkillsInstruction(
     taughtSkillIndex.map((skill) => ({
@@ -419,6 +423,9 @@ export async function buildTurnPrompt(
     })),
   );
   const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
+  const rakazoSkillAvailable = runAgentSkills.some(
+    (skill) => skill.source === "builtin" && skill.name === "Rakazo",
+  );
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
   const { routinePrompt } = parts.turnContext;
   const input = [
@@ -671,6 +678,7 @@ export async function buildTurnPrompt(
     pluginLine,
     taughtSkillsLine,
     agentSkillsLine,
+    rakazoSkillAvailable,
     taskPrompt,
     basePrompt,
     prompt,

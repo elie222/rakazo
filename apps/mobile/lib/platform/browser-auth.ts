@@ -45,17 +45,13 @@ export function isPendingSystemAuthCallback(url: string): boolean {
 }
 
 async function defaultSystemAuthBrowser(): Promise<SystemAuthBrowser> {
-  const { AppState, Linking } = await import("react-native");
+  const { openExternalUrl, subscribeAppState, subscribeUrl } = await import(
+    "./browser-auth-native"
+  );
   return {
-    openURL: (url) => Linking.openURL(url),
-    onUrl: (listener) => {
-      const sub = Linking.addEventListener("url", ({ url }) => listener(url));
-      return () => sub.remove();
-    },
-    onAppState: (listener) => {
-      const sub = AppState.addEventListener("change", listener);
-      return () => sub.remove();
-    },
+    openURL: openExternalUrl,
+    onUrl: subscribeUrl,
+    onAppState: subscribeAppState,
     openFallbackAuthSession: async (url, redirectUrl) => {
       const { openAuthSessionAsync } = await import("expo-web-browser").catch(() => {
         throw new Error(t`Could not continue`);
@@ -162,8 +158,8 @@ export async function openInAppAuthSession(
   const browser = await bestEffort("load web browser", import("expo-web-browser"));
   if (!browser) {
     if (options?.fallbackToExternal) {
-      const { Linking } = await import("react-native");
-      await Linking.openURL(url);
+      const { openExternalUrl } = await import("./browser-auth-native");
+      await openExternalUrl(url);
       return { type: "cancel" };
     }
     throw new Error(t`Could not continue`);

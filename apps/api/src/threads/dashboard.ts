@@ -25,6 +25,7 @@ import {
   cancelRunsInTransaction,
   changeMessageBlocks,
   contentEncryptionOf,
+  lockRows,
   memberVisibleWhere,
   safeIsSpaceOwner,
   storedMessageBlocks,
@@ -90,12 +91,12 @@ function classifyDashboardBlock(
   const status: DashboardCardStatus = state === "pending" ? "pending" : "resolved";
   const ownsRun = !context.runUserId || context.runUserId === context.viewerUserId;
 
-  // Another member's active run cannot be answered or dismissed by this viewer, so keep it out
-  // of their Pending approval queue instead of showing a disabled card.
+  // These cards of another member's run cannot be answered or dismissed by this viewer, so keep
+  // them out of their Pending approval queue instead of showing a card that refuses both.
   if (
     status === "pending" &&
     !ownsRun &&
-    (block.kind === "ask" || block.kind === "tool_question")
+    (block.kind === "ask" || block.kind === "tool_question" || block.kind === "mcp_approval")
   ) {
     return null;
   }
@@ -302,6 +303,11 @@ export async function listDashboardCards(
               AND (r."userId" IS NULL OR r."userId" = ${actor.userId})
             )
           )
+          AND (
+            blk->>'kind' <> 'mcp_approval'
+            OR r."userId" IS NULL
+            OR r."userId" = ${actor.userId}
+          )
       )
     ORDER BY m."createdAt" DESC, m.seq DESC
     LIMIT ${PENDING_MESSAGE_SCAN}
@@ -473,7 +479,7 @@ export async function dismissDashboardCard(
 
   await contentEncryptionOf(deps.prisma)?.ring.all(actor.spaceId);
   const committed = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${message.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: message.threadId });
     const lockedMessage = await tx.message.findUnique({
       where: { id: message.id },
       select: { id: true, threadId: true, botId: true, runId: true, blocks: true },
@@ -489,7 +495,7 @@ export async function dismissDashboardCard(
     const lockedRun = lockedMessage.runId
       ? await tx.run.findFirst({
           where: { id: lockedMessage.runId, spaceId: actor.spaceId },
-          select: { id: true, status: true, userId: true, botId: true },
+          select: { id: true, status: true, userId: true, botId: true, threadId: true },
         })
       : null;
 
@@ -517,8 +523,9 @@ export async function dismissDashboardCard(
 
     let messageToUpdate = lockedMessage;
     let cancelledWaitingAsk = false;
+    let cancelledRun: typeof lockedRun | undefined;
     if (lockedBlock.kind === "ask" && lockedRun?.status === "waiting_input") {
-      await cancelRunsInTransaction(tx, [{ id: lockedRun.id }], new Date());
+      [cancelledRun] = await cancelRunsInTransaction(tx, [lockedRun], new Date());
       cancelledWaitingAsk = true;
       const refreshed = await tx.message.findUnique({
         where: { id: message.id },
@@ -564,7 +571,20 @@ export async function dismissDashboardCard(
       type: "thread.message.updated",
       payload: { messageId: message.id, role: "bot", blocks: updated.blocks },
     });
-    return { status: "dismissed" as const, seq: event.seq };
+    // Open chats drop Stop on run.cancelled. As with Stop, not for a helper in a thread of its
+    // own: in the chat it would read as the bot stopping.
+    if (cancelledRun?.threadId !== message.threadId) {
+      return { status: "dismissed" as const, seq: event.seq };
+    }
+    const stopped = await appendEventInTransaction(tx, {
+      spaceId: actor.spaceId,
+      threadId: message.threadId,
+      botId: cancelledRun.botId,
+      runId: cancelledRun.id,
+      type: "run.cancelled",
+      payload: {},
+    });
+    return { status: "dismissed" as const, seq: stopped.seq };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
   if (committed.seq !== null) await deps.events.notify(message.threadId, committed.seq);

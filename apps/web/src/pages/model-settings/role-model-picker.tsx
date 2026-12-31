@@ -1,12 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { canonicalPiProviderId } from "@rakazo/contracts";
-import type { ChatModelChoice } from "@rakazo/core";
+import type { ChatModelChoice, ConnectableModelProvider } from "@rakazo/core";
 import {
   collapseOlderModels,
   collapseVendorSections,
+  connectableProviderKey,
   groupModelChoices,
   modelCatalogSearchText,
+  modelMark,
 } from "@rakazo/core";
 import {
   Command,
@@ -23,10 +25,11 @@ import {
 } from "@rakazo/ui-web";
 import type { ReactElement, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 
 /** `baseUrl` presets an OpenAI-compatible server, such as a hosted preset. */
-export type ConnectableProvider = { id: string; name: string; baseUrl?: string; auth?: string };
+export type ConnectableProvider = ConnectableModelProvider;
 
 /** A model on one connection; `providerName` is that connection's name. */
 export type RoleModelOption = ModelCatalogEntry & {
@@ -177,7 +180,7 @@ export function RoleModelPicker({
   const values = [
     ...(defaultOption && !needle ? ["default"] : []),
     ...sections.flatMap((section) => section.entries.map(({ option }) => optionValue(option))),
-    ...matchingProviders.map((provider) => `connect:${provider.id}:${provider.baseUrl ?? ""}`),
+    ...matchingProviders.map((provider) => `connect:${connectableProviderKey(provider)}`),
   ];
   // The model in use is active when opened, else the first row, so Enter always picks something;
   // searching moves it to the first match.
@@ -323,13 +326,17 @@ export function RoleModelPicker({
               <CommandGroup>
                 {matchingProviders.map((provider) => (
                   <CommandItem
-                    key={`${provider.id}:${provider.baseUrl ?? ""}`}
-                    value={`connect:${provider.id}:${provider.baseUrl ?? ""}`}
+                    key={connectableProviderKey(provider)}
+                    value={`connect:${connectableProviderKey(provider)}`}
                     onSelect={() => {
                       close();
                       onConnect(provider);
                     }}
                   >
+                    <ModelMarkIcon
+                      mark={modelMark({ provider: provider.id, providerName: provider.name })}
+                      className="size-4 shrink-0 text-foreground"
+                    />
                     <span className="min-w-0 truncate">{provider.name}</span>
                     <CommandShortcut className="text-body-sm tracking-normal">
                       <Trans>Connect</Trans>

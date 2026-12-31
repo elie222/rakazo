@@ -195,7 +195,7 @@ function OwnerPages({
             <PageIcon className="h-5 w-4" />
           </span>
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-body text-foreground" dir="auto">
+            <span className="w-fit max-w-full truncate text-body text-foreground" dir="auto">
               {page.title}
             </span>
             <span className="flex items-center gap-1 text-label text-muted-foreground">

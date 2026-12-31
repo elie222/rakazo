@@ -2,7 +2,7 @@ import type * as Db from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { revokeUserDevices } from "../auth/user-devices.js";
 import type { AccountStatusDeps } from "./account-status.js";
-import { endDeactivatedAccess } from "./account-status.js";
+import { endDeactivatedAccess, setAccountActive } from "./account-status.js";
 
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Db>()),
@@ -35,6 +35,10 @@ describe("ending a deactivated account's access", () => {
         desktopPushDevice: { deleteMany: step("desktop pushes") },
         callPushDevice: { deleteMany: step("call pushes") },
         messagingLinkCode: { deleteMany: step("link codes") },
+        pageApp: { deleteMany: step("page apps") },
+        oauthConsent: { deleteMany: step("oauth consents") },
+        oauthRefreshToken: { deleteMany: step("oauth refresh tokens") },
+        oauthAccessToken: { deleteMany: step("oauth access tokens") },
         bot: { updateMany: step("screens") },
         userDevice: { findMany: vi.fn(async () => []) },
       },
@@ -51,10 +55,40 @@ describe("ending a deactivated account's access", () => {
       "desktop pushes",
       "call pushes",
       "link codes",
+      "page apps",
+      "oauth consents",
+      "oauth refresh tokens",
+      "oauth access tokens",
       "screens",
       "left space-2",
       "notify",
     ]);
+  });
+
+  it("revokes page apps and MCP OAuth grants when reactivating an account", async () => {
+    const deleteMany = () => vi.fn(async () => ({ count: 1 }));
+    const sessionDeleteMany = deleteMany();
+    const pageAppDeleteMany = deleteMany();
+    const oauthConsentDeleteMany = deleteMany();
+    const oauthRefreshTokenDeleteMany = deleteMany();
+    const oauthAccessTokenDeleteMany = deleteMany();
+    const deps = {
+      prisma: {
+        user: { updateMany: vi.fn(async () => ({ count: 1 })) },
+        session: { deleteMany: sessionDeleteMany },
+        pageApp: { deleteMany: pageAppDeleteMany },
+        oauthConsent: { deleteMany: oauthConsentDeleteMany },
+        oauthRefreshToken: { deleteMany: oauthRefreshTokenDeleteMany },
+        oauthAccessToken: { deleteMany: oauthAccessTokenDeleteMany },
+      },
+    } as unknown as AccountStatusDeps;
+
+    await expect(setAccountActive(deps, "user-1", true, false)).resolves.toBe("changed");
+    expect(sessionDeleteMany).toHaveBeenCalledWith({ where: { userId: "user-1" } });
+    expect(pageAppDeleteMany).toHaveBeenCalledWith({ where: { userId: "user-1" } });
+    expect(oauthConsentDeleteMany).toHaveBeenCalledWith({ where: { userId: "user-1" } });
+    expect(oauthRefreshTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: "user-1" } });
+    expect(oauthAccessTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: "user-1" } });
   });
 
   it("disconnects the other computers when one fails", async () => {

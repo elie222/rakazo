@@ -5,8 +5,8 @@ import { useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SettingsGroup, SettingsInputRow } from "../components/settings/settings-group";
+import { ErrorText } from "../components/ui/error-text";
 import { errorText } from "../lib/api/user-error";
-import { mobileTokens } from "../lib/appearance/appearance";
 import { announceToScreenReader } from "../lib/native/announce";
 import { native, useThemedStyles } from "../lib/native/native";
 import { useSave } from "../lib/query/query";
@@ -75,11 +75,7 @@ export default function NewOrganization() {
           returnKeyType="done"
         />
       </SettingsGroup>
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
       <NativeActionButton
         disabled={!name.trim() || pending}
         label={pending ? t`Creating…` : t`Create`}
@@ -93,6 +89,5 @@ function createStyles() {
   return StyleSheet.create({
     content: { paddingHorizontal: 20, paddingTop: 28, paddingBottom: 24, gap: 20 },
     title: { ...typeScale.title, color: native.label, textAlign: "center" },
-    error: { ...typeScale.caption, color: mobileTokens().destructive },
   });
 }

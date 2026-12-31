@@ -18,6 +18,7 @@ function fixture() {
     visible: true,
     takeover: false,
     allow: false,
+    unanswered: false,
     missing: false,
     uncertain: false,
     revision: 0,
@@ -71,7 +72,8 @@ function fixture() {
         async request({ step, bot, label }) {
           if (step === "begin") expect(bot).toBe("Pip");
           if (state.takeover || state.window !== window) return { status: "stale" };
-          if (step === "approve" && !(await approve())) return { status: "denied" };
+          if (step === "approve" && !(await approve()))
+            return { status: state.unanswered ? "unanswered" : "denied" };
           if (step === "commit") afterCommit();
           if (step === "press") {
             if (state.missing || observed !== state.control || label !== controls[observed])
@@ -206,6 +208,16 @@ describe("Mac window control", () => {
     expect(f.effects).toEqual([]);
     await f.screen.close();
   });
+  it("tells an unanswered Allow prompt apart from a declined one", async () => {
+    const f = fixture();
+    await f.observe();
+    expect((await f.key()).error).toContain("declined");
+    f.state.unanswered = true;
+    await f.observe();
+    expect((await f.key()).error).toContain("Nobody answered the Allow prompt");
+    expect(f.effects).toEqual([]);
+    await f.screen.close();
+  });
   it("does not retarget a delayed press to a newly observed control", async () => {
     const f = fixture();
     await f.observe();
@@ -263,6 +275,22 @@ describe("Mac window control", () => {
     f.state.allow = false;
     expect((await f.key()).completed).toBe(0);
     expect(f.effects).toEqual(["press_key"]);
+    await f.screen.close();
+  });
+  it("distinguishes denied approval from a stale window on approve", async () => {
+    const f = fixture();
+    await f.observe();
+    const declined = await f.key();
+    expect(declined.completed).toBe(0);
+    expect(declined.error).toContain("Allow");
+    expect(declined.error).not.toContain("observe again");
+
+    await f.observe();
+    f.state.takeover = true;
+    const stale = await f.key();
+    expect(stale.completed).toBe(0);
+    expect(stale.error).toContain("observe again");
+    expect(stale.error).not.toContain("Allow");
     await f.screen.close();
   });
 });

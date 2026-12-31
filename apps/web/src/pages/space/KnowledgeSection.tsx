@@ -37,7 +37,11 @@ import {
 import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { useOrganizations } from "../../lib/spaces/organizations";
-import { memoryDocumentLabel, useMemoryDocumentActions } from "../settings/SharedNotesSettings";
+import {
+  MemoryDocumentName,
+  memoryDocumentLabel,
+  useMemoryDocumentActions,
+} from "../settings/SharedNotesSettings";
 
 const NO_DOCS: MemoryDocument[] = [];
 const NO_SKILLS: AgentSkillCatalogEntry[] = [];
@@ -226,12 +230,10 @@ function MemoryDocumentList({
                       className={`size-4 shrink-0 text-muted-foreground transition-transform duration-150 rtl:rotate-180 ${isOpen ? "rotate-90 rtl:rotate-90" : ""}`}
                       aria-hidden
                     />
-                    <span
-                      className="min-w-0 truncate text-body font-normal text-foreground"
-                      dir="auto"
-                    >
-                      {title}
-                    </span>
+                    <MemoryDocumentName
+                      label={title}
+                      className="min-w-0 text-body font-normal text-foreground"
+                    />
                   </button>
                   <Tooltip>
                     <TooltipTrigger
@@ -515,7 +517,10 @@ export function AgentSkills({
                   )}
                 </span>
               </span>
-              <span className="mt-0.5 block truncate text-body-sm text-muted-foreground" dir="auto">
+              <span
+                className="mt-0.5 block w-fit max-w-full truncate text-body-sm text-muted-foreground"
+                dir="auto"
+              >
                 {entry.description}
               </span>
             </Button>

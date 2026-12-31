@@ -519,6 +519,11 @@ export function needsBillingPortal(status: string | null): boolean {
   return status === "past_due" || status === "unpaid" || status === "paused";
 }
 
+type LoadedBillingSnapshot =
+  | BillingSubscriptionSnapshot
+  | null
+  | { snapshot: BillingSubscriptionSnapshot | null; trialCardBlocked?: boolean };
+
 /**
  * Loads the customer's current subscription and overwrites the stored snapshot (`null` clears
  * it). The write only lands if no sync that started later has written first, so an older read
@@ -527,14 +532,17 @@ export function needsBillingPortal(status: string | null): boolean {
 export async function syncBillingSnapshot(
   prisma: PrismaClient,
   customerId: string,
-  load: () => Promise<BillingSubscriptionSnapshot | null>,
+  load: () => Promise<LoadedBillingSnapshot>,
   store?: { accountId: string; token: string; replaces: string | null },
 ) {
   // The database clock, so API instances with skewed clocks still order correctly.
   const [{ startedAt }] = await prisma.$queryRaw<[{ startedAt: Date }]>(
     Prisma.sql`SELECT clock_timestamp() AS "startedAt"`,
   );
-  const snapshot = await load();
+  const loaded = await load();
+  const snapshot = loaded && "snapshot" in loaded ? loaded.snapshot : loaded;
+  const trialCardBlocked =
+    loaded && "snapshot" in loaded ? Boolean(loaded.trialCardBlocked) : false;
   const result = await prisma.$transaction(async (tx) => {
     const [previous] = await tx.$queryRaw<BillingAccount[]>`
       SELECT * FROM billing_accounts WHERE "customerId" = ${customerId} FOR UPDATE
@@ -604,9 +612,21 @@ export async function syncBillingSnapshot(
         endedAt: snapshot?.endedAt ?? null,
         cancellationReason: snapshot?.cancellationReason ?? null,
         cancellationComment: snapshot?.cancellationComment ?? null,
+        ...(snapshot && hasBillingAccess(snapshot.status) && !trialCardBlocked
+          ? { trialCardBlocked: false }
+          : {}),
         syncedAt: startedAt,
       },
     });
+    if (trialCardBlocked && !hasBillingAccess(snapshot?.status ?? null)) {
+      await tx.billingAccount.updateMany({
+        where: {
+          customerId,
+          OR: [{ status: null }, { status: { notIn: ["trialing", "active"] } }],
+        },
+        data: { trialCardBlocked: true },
+      });
+    }
     // Record use before releasing the owner locks. Pending and abandoned payments do not count.
     if (snapshot && (!store || (written.count > 0 && hasBillingAccess(snapshot.status)))) {
       await tx.billingAccount.updateMany({

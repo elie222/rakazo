@@ -5,6 +5,7 @@ import { BACKGROUND_HELPER_TRIGGER, deadlineSignal, displayName, isAbortError } 
 import { createSealedBoxKey } from "@rakazo/core/node/sealed-box";
 import { takeToolQuestionAnswer } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { promptTaskCallback } from "../../tasks/task-callbacks.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
@@ -70,6 +71,11 @@ async function askInRun(
     { kind: "tool_question", question, status: "pending", expiresAt, publicKey: key.publicKey },
   ]);
   if (!message) return { action: "decline" };
+  // The run stays running while it asks, so no run change tells an open Dashboard to re-read.
+  const refreshDashboard = () =>
+    bestEffort("tool question signal", deps.events.publishSpaceChange?.(run.spaceId, "runs"));
+  await refreshDashboard();
+  await bestEffort("prompt task callback", promptTaskCallback(deps, run.taskId));
   // As for any question the run asks: the person may be elsewhere. Only the integration's name is
   // sent, never the server's own text.
   await bestEffort(
@@ -85,7 +91,11 @@ async function askInRun(
   const ref = { spaceId: run.spaceId, threadId: message.threadId, messageId: message.id };
   const take = async (expire: boolean): Promise<ToolQuestionAnswer | undefined> => {
     const { answer, seq } = await takeToolQuestionAnswer(deps.prisma, ref, { expire });
-    if (seq !== undefined) await deps.events.notify(ref.threadId, seq);
+    if (seq !== undefined) {
+      await deps.events.notify(ref.threadId, seq);
+      // Closed here as expired. An answer reaches the card through the API, which signals its own.
+      if (answer?.action === "cancel") await refreshDashboard();
+    }
     if (answer?.action !== "accept") return answer;
     const opened = key.open(answer.sealedValues);
     const checked = opened === undefined ? undefined : parsedValues(question, opened);

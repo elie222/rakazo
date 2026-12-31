@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import type { LiveMemoryNote, LiveMemoryUpdate } from "@rakazo/adapter-kit";
-import { memoryHttpRequest } from "../../../memory/memory-http.js";
+import { memoryServiceRequest } from "../../../memory/memory-http.js";
 import type { LocalServiceConnection } from "../../../network/local-service-endpoint.js";
-import { fetchLocalService } from "../../../network/local-service-endpoint.js";
 
 export const HINDSIGHT_CLOUD_BASE_URL = "https://api.hindsight.vectorize.io";
 
@@ -58,36 +57,20 @@ async function hindsightRequest(
   } = {},
 ): Promise<{ ok: true; value: unknown } | Extract<HindsightWriteResponse, { ok: false }>> {
   const method = options.method ?? "POST";
-  const result = await memoryHttpRequest({
-    url: `${config.baseUrl.replace(/\/+$/, "")}${path}`,
+  return memoryServiceRequest({
+    config,
+    cloudBaseUrl: HINDSIGHT_CLOUD_BASE_URL,
+    path,
     method,
-    apiKey: config.apiKey,
     body: method === "POST" ? (body ?? {}) : undefined,
     timeoutMs: options.timeoutMs ?? HINDSIGHT_TIMEOUT_MS,
     signal: options.signal,
     readJson: options.readJson,
     service: "Hindsight",
-    fetch: (url, init) =>
-      config.baseUrl === HINDSIGHT_CLOUD_BASE_URL
-        ? (config.fetch ?? fetch)(url, init)
-        : fetchLocalService(config, url, init),
+    allowNotFound: options.allowNotFound,
+    accountRefusedStatuses: ACCOUNT_REFUSED_STATUSES,
+    reportStatus: options.reportStatus,
   });
-  if (result.ok) return { ok: true, value: result.data };
-  if (result.status === undefined) {
-    return {
-      ok: false,
-      error: result.read
-        ? "Hindsight returned an unreadable response."
-        : "Hindsight is unreachable or the request timed out.",
-    };
-  }
-  if (result.status === 404 && options.allowNotFound) return { ok: true, value: null };
-  return {
-    ok: false,
-    error: `Hindsight request failed: ${result.status}`,
-    ...(ACCOUNT_REFUSED_STATUSES.has(result.status) ? { accountRefused: true as const } : {}),
-    ...(options.reportStatus ? { status: result.status } : {}),
-  };
 }
 
 function bankPath(bank: string): string {

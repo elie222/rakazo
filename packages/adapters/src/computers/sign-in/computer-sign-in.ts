@@ -1,5 +1,6 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { ClientError, cancelResponseBody, readBoundedJsonResponse } from "@rakazo/core";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import * as z from "zod";
 import type {
   ComputerSignInDefinition,
@@ -107,9 +108,7 @@ export function readComputerSignInState(
   const expired = new ClientError("BAD_REQUEST", "This sign-in expired. Start it again.");
   const [payload, signature, extra] = state.split(".");
   if (!payload || !signature || extra !== undefined) throw expired;
-  const expected = Buffer.from(sign(input.key, "state", payload));
-  const given = Buffer.from(signature);
-  if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw expired;
+  if (!secretEquals(signature, sign(input.key, "state", payload))) throw expired;
   let parsed: z.infer<typeof StatePayload>;
   try {
     parsed = StatePayload.parse(JSON.parse(Buffer.from(payload, "base64url").toString()));

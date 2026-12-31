@@ -298,7 +298,7 @@ async function prepareDirectEvent(
   } else {
     // Unlinked senders: a valid link code, confirmed with YES, binds this address to its
     // issuer's account and bot; otherwise the line is silent unless the deployment
-    // explicitly runs as an open Poke-style signup line.
+    // explicitly runs as an open signup line.
     if (await tryRedeemLinkCode(deps, event, true)) return null;
     if (!allowsDirectSignup(deps, event)) return null;
     // Media-only delivery is for linked identities; retain text-based signup.

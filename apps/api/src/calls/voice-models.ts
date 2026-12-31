@@ -12,10 +12,9 @@ import {
   findVoicePreference,
   lockSpaceSettings,
   newestVoiceCredentialOrder,
-  Prisma,
   saveVoicePreference,
+  transaction,
   voicePreferenceTarget,
-  withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { VoiceDeps } from "./voice.js";
@@ -94,42 +93,41 @@ async function saveVoiceModel(
         voicesOfModel(deps, actor, input, choice),
       )
     : undefined;
-  const { secretId, ...saved } = await withTransactionRetry(() =>
-    deps.prisma.$transaction(
-      async (tx) => {
-        const found = await tx.userVoiceCredential.findFirst({
-          where: { userId: actor.userId, provider: input.provider },
-          orderBy: newestVoiceCredentialOrder,
-        });
-        if (!found) {
-          throw new ORPCError("BAD_REQUEST", { message: "Connect a voice provider first." });
-        }
-        await lockSpaceSettings(tx, actor);
-        const target = await voicePreferenceTarget(tx, actor, input.scope);
-        const preference = await findVoicePreference(tx, target, found.id);
-        // Remember the model without taking the default. Another provider may already be
-        // selected, and a new row still has no voice.
-        if (!preference && Object.values(choice).every((model) => model === null)) {
-          return { ...found, isDefault: false, voiceId: "", speechModel: "" };
-        }
-        const replacement =
-          modelVoices?.length && !modelVoices.some((voice) => voice.id === preference?.voiceId)
-            ? modelVoices[0]?.id
-            : undefined;
-        const saved = await saveVoicePreference(tx, target, found.id, {
-          ...choice,
-          ...(replacement ? { voiceId: replacement } : {}),
-        });
-        return {
-          ...found,
-          isDefault: saved.isDefault,
-          voiceId: saved.voiceId,
-          speechModel: saved.speechModel,
-          realtimeModel: saved.realtimeModel,
-        };
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
+  const { secretId, ...saved } = await transaction(
+    deps.prisma,
+    async (tx) => {
+      const found = await tx.userVoiceCredential.findFirst({
+        where: { userId: actor.userId, provider: input.provider },
+        orderBy: newestVoiceCredentialOrder,
+      });
+      if (!found) {
+        throw new ORPCError("BAD_REQUEST", { message: "Connect a voice provider first." });
+      }
+      await lockSpaceSettings(tx, actor);
+      const target = await voicePreferenceTarget(tx, actor, input.scope);
+      const preference = await findVoicePreference(tx, target, found.id);
+      // Remember the model without taking the default. Another provider may already be
+      // selected, and a new row still has no voice.
+      if (!preference && Object.values(choice).every((model) => model === null)) {
+        return { ...found, isDefault: false, voiceId: "", speechModel: "" };
+      }
+      const replacement =
+        modelVoices?.length && !modelVoices.some((voice) => voice.id === preference?.voiceId)
+          ? modelVoices[0]?.id
+          : undefined;
+      const saved = await saveVoicePreference(tx, target, found.id, {
+        ...choice,
+        ...(replacement ? { voiceId: replacement } : {}),
+      });
+      return {
+        ...found,
+        isDefault: saved.isDefault,
+        voiceId: saved.voiceId,
+        speechModel: saved.speechModel,
+        realtimeModel: saved.realtimeModel,
+      };
+    },
+    { serializable: true },
   );
   // Clients replace the connection with this answer, so it says what the list says.
   const [details] = await voiceCredentialDetails(deps, actor, [

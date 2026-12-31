@@ -8,7 +8,7 @@ import type {
 import { isSandboxProviderOutage, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import type { ComputerMode, MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
-import { inferAttachmentMimeType, redactSecrets } from "@rakazo/core";
+import { errorMessage, inferAttachmentMimeType, redactSecrets } from "@rakazo/core";
 import { PLOT_TOOL_GUIDE, searchChartCatalog } from "@rakazo/core/plot-catalog";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -491,10 +491,7 @@ export async function renderPlotFromTool(
     }
     return finish({ ok: true, path: outPath, attached });
   } catch (error) {
-    const message = redactSecrets(
-      error instanceof Error ? error.message : String(error),
-      runSecrets,
-    );
+    const message = redactSecrets(errorMessage(error), runSecrets);
     if (isSandboxProviderOutage(error)) getLogger().warn("render_plot failed", { reason: message });
     else if (!checkingSpec) getLogger().error(`render_plot failed for bot ${botId}: ${message}`);
     return finish({

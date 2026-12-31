@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import { UserDevices, userDeviceForwardSecret } from "@rakazo/adapters";
-import { checkBreachedPassword, hashPassword } from "@rakazo/auth";
+import { checkBreachedPassword, hashPassword, revokeMcpOAuthGrants } from "@rakazo/auth";
 import { isMessagingEmail, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@rakazo/core";
 import { lockOwner, recordSecurityEvent } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -88,6 +88,7 @@ export async function resetAccountPassword(
     const revoked = await tx.session.deleteMany({ where: { userId: user.id } });
     await tx.desktopPushDevice.deleteMany({ where: { userId: user.id } });
     await tx.pageApp.deleteMany({ where: { userId: user.id } });
+    await revokeMcpOAuthGrants(tx, user.id);
     // Invalidate outstanding password-reset links and other user-bound single-use tokens.
     await tx.verification.deleteMany({ where: { value: user.id } });
     const activeDevices = await tx.userDevice.findMany({

@@ -6,9 +6,7 @@ import type {
   MediaVideoJob,
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BASE64_LENGTH } from "@rakazo/contracts";
-import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import { cancelResponseBody, deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
 import { createParser } from "eventsource-parser";
 import {
   checkMediaModelId,
@@ -16,7 +14,11 @@ import {
   imageDataUrl,
   mediaBaseUrl,
 } from "../../../media/images-api.js";
-import { mediaHttpError, mediaPromptSchema } from "../../../media/media-generation-provider.js";
+import {
+  GENERATED_IMAGE_MAX_BASE64_LENGTH,
+  mediaHttpError,
+  mediaPromptSchema,
+} from "../../../media/media-generation-provider.js";
 import {
   CODEX_RESIDENCY_HEADER,
   codexComputeResidency,
@@ -30,7 +32,7 @@ const IMAGE_DEADLINE_MS = 180_000;
  * Room for two copies of an attachment-sized base64 image (output_item.done plus response.completed)
  * plus SSE framing and any reasoning/text events around them.
  */
-const MAX_SSE_BYTES = 2 * Math.ceil(ATTACHMENT_MAX_BASE64_LENGTH * (1 + 4 / 64)) + 512 * 1024;
+const MAX_SSE_BYTES = 2 * Math.ceil(GENERATED_IMAGE_MAX_BASE64_LENGTH * (1 + 4 / 64)) + 512 * 1024;
 
 /** The image-capable models a ChatGPT subscription offers, newest first. */
 export const OPENAI_CODEX_IMAGE_MODELS = [{ id: "gpt-6.3-astra", label: "GPT-6.3 Astra" }] as const;
@@ -176,7 +178,7 @@ export class OpenAICodexMediaGenerationProvider implements MediaGenerationProvid
         redirect: "error",
       });
       if (!response.ok) {
-        void bestEffort("cancel codex media response", response.body?.cancel());
+        cancelResponseBody(response);
         throw mediaHttpError(response.status);
       }
       rawSse = new TextDecoder().decode(await readBodyCapped(response, MAX_SSE_BYTES, signal));

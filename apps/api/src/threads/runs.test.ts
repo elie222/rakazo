@@ -1,3 +1,4 @@
+import { meetingTranscriptMessage } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { activityAlertsEnabled, activityPreview } from "./runs.js";
 
@@ -45,6 +46,11 @@ describe("run activity copy", () => {
     expect(
       activityPreview({ trigger, prompt: "You were just created. Call ask_user right away." }),
     ).toEqual({ promptSnippet: "", agentMessage: null });
+  });
+
+  it("shows the recorded words of a meeting transcript, not the note around them", () => {
+    const prompt = meetingTranscriptMessage("R&D ships on Friday");
+    expect(activityPreview({ trigger: "user", prompt }).promptSnippet).toBe("R&D ships on Friday");
   });
 
   it("caps the whole legacy label and the structured text independently", () => {

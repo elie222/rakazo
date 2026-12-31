@@ -53,6 +53,27 @@ function stabilizeBlockSets<V>(
   return next;
 }
 
+/** Reuses prior reaction count Maps when unchanged so memoized MessageReactionChips skip re-renders. */
+export function stabilizeReactionMaps<K, V>(
+  next: Map<string, Map<K, V>>,
+  prev: Map<string, Map<K, V>>,
+): Map<string, Map<K, V>> {
+  for (const [id, counts] of next) {
+    const prior = prev.get(id);
+    if (prior && prior.size === counts.size) {
+      let same = true;
+      for (const [key, value] of counts) {
+        if (prior.get(key) !== value) {
+          same = false;
+          break;
+        }
+      }
+      if (same) next.set(id, prior);
+    }
+  }
+  return next;
+}
+
 /** Reuses prior PeerExchange objects when unchanged so memoized MessageView rows skip re-renders. */
 function stabilizePeerExchanges<T extends { lines: Map<string, PeerExchange> }>(
   next: T,

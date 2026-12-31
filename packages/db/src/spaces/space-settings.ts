@@ -1,9 +1,8 @@
 import type { SettingsScope, SpaceSetting } from "@rakazo/contracts";
 import { SpaceSettingSchema } from "@rakazo/contracts";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { cachedRead, hasReadCache } from "../database/read-cache.js";
-import { withTransactionRetry } from "../database/transaction-retry.js";
+import { transaction } from "../database/transaction-retry.js";
 
 type Scope = { userId: string; spaceId: string };
 type OverrideClient = Pick<PrismaClient, "spaceSettingOverride">;
@@ -97,28 +96,27 @@ export async function setSpaceSettingOverride(
   setting: SpaceSetting,
   enabled: boolean,
 ): Promise<SpaceSetting[]> {
-  return withTransactionRetry(() =>
-    prisma.$transaction(
-      async (tx) => {
-        await lockSpaceSettings(tx, scope);
-        const key = {
-          spaceId_userId_setting: { spaceId: scope.spaceId, userId: scope.userId, setting },
-        };
-        const existing = await tx.spaceSettingOverride.findUnique({ where: key });
-        if (enabled === Boolean(existing)) return spaceSettingOverrides(tx, scope);
-        await clearSpaceCopy(tx, scope, setting);
-        if (enabled) {
-          await copyAccountIntoSpace(tx, scope, setting);
-          await tx.spaceSettingOverride.create({
-            data: { spaceId: scope.spaceId, userId: scope.userId, setting },
-          });
-        } else {
-          await tx.spaceSettingOverride.delete({ where: key });
-        }
-        return spaceSettingOverrides(tx, scope);
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
+  return transaction(
+    prisma,
+    async (tx) => {
+      await lockSpaceSettings(tx, scope);
+      const key = {
+        spaceId_userId_setting: { spaceId: scope.spaceId, userId: scope.userId, setting },
+      };
+      const existing = await tx.spaceSettingOverride.findUnique({ where: key });
+      if (enabled === Boolean(existing)) return spaceSettingOverrides(tx, scope);
+      await clearSpaceCopy(tx, scope, setting);
+      if (enabled) {
+        await copyAccountIntoSpace(tx, scope, setting);
+        await tx.spaceSettingOverride.create({
+          data: { spaceId: scope.spaceId, userId: scope.userId, setting },
+        });
+      } else {
+        await tx.spaceSettingOverride.delete({ where: key });
+      }
+      return spaceSettingOverrides(tx, scope);
+    },
+    { serializable: true },
   );
 }
 

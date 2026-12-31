@@ -1,3 +1,5 @@
+import { createListeners } from "@rakazo/core";
+
 export type MessageActionSheet = {
   actions: { text: string; onPress: () => void }[];
   title?: string;
@@ -8,21 +10,18 @@ export type MessageActionSheet = {
 let current: MessageActionSheet | null = null;
 let mounted = false;
 let selecting = false;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
 function setSheet(sheet: MessageActionSheet | null) {
   current = sheet;
   selecting = false;
-  for (const listener of listeners) listener();
+  listeners.emit();
 }
 
 export const getMessageActionSheet = () => current;
 
 export function subscribeMessageActionSheet(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return listeners.subscribe(listener);
 }
 
 export function mountMessageActionSheetHost() {

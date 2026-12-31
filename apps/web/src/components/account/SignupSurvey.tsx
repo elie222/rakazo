@@ -163,11 +163,11 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
     onSaved: () => onDone(),
   });
 
-  const { currentStep, isIntro, nextStep } = signupWalkthrough(
-    searchParams.get("step"),
-    use ?? undefined,
-  );
+  const step = signupWalkthrough(searchParams.get("step"), use ?? undefined);
 
+  const { currentStep, nextStep } = step.isIntro
+    ? signupWalkthrough("use", use ?? undefined)
+    : step;
   const uses = signupUseChoices();
 
   function goTo(step: SignupWalkthroughStep) {
@@ -210,68 +210,6 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
   return (
     <div className="mx-auto flex min-h-[75vh] max-w-[440px] flex-col justify-center py-8">
       <div>
-        {currentStep === "team" ? (
-          <div className="flex flex-col items-center text-center">
-            <div className="mb-8 flex items-end justify-center">
-              <img
-                src="/onboarding/account-manager.webp"
-                alt=""
-                className="-mr-4 h-28 w-28 object-contain"
-              />
-              <img
-                src="/onboarding/chief-of-staff.webp"
-                alt=""
-                className="z-10 h-36 w-36 object-contain"
-              />
-              <img
-                src="/onboarding/coding-agent.webp"
-                alt=""
-                className="-ml-4 h-28 w-28 object-contain"
-              />
-            </div>
-            <SectionHeading as="h2" className="text-display font-semibold">
-              <Trans>Meet your AI team</Trans>
-            </SectionHeading>
-            <p className="mt-3 max-w-[340px] text-body-lg text-muted-foreground">
-              <Trans>Bots that work in their own computer while you're away.</Trans>
-            </p>
-          </div>
-        ) : null}
-
-        {currentStep === "routines" ? (
-          <div className="flex flex-col items-center text-center">
-            <img
-              src="/onboarding/inbox-manager.webp"
-              alt=""
-              className="mb-8 h-40 w-40 object-contain"
-            />
-            <SectionHeading as="h2" className="text-display font-semibold">
-              <Trans>Set routines, stay in flow</Trans>
-            </SectionHeading>
-            <p className="mt-3 max-w-[340px] text-body-lg text-muted-foreground">
-              <Trans>Schedule daily briefs, inbox triage, and recurring tasks.</Trans>
-            </p>
-          </div>
-        ) : null}
-
-        {currentStep === "models" ? (
-          <div className="flex flex-col items-center text-center">
-            <img
-              src="/onboarding/sales-outbound.webp"
-              alt=""
-              className="mb-8 h-40 w-40 object-contain"
-            />
-            <SectionHeading as="h2" className="text-display font-semibold">
-              <Trans>Use your own AI or ours</Trans>
-            </SectionHeading>
-            <p className="mt-3 max-w-[340px] text-body-lg text-muted-foreground">
-              <Trans>
-                Use your ChatGPT or Claude subscription, add an API key, or buy AI credits.
-              </Trans>
-            </p>
-          </div>
-        ) : null}
-
         {currentStep === "use" ? (
           <div>
             <SectionHeading as="h2" className="text-heading1 font-semibold">
@@ -382,15 +320,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
       </div>
 
       <div className="mt-9">
-        {isIntro ? (
-          <button
-            type="button"
-            onClick={next}
-            className="flex h-13 w-full items-center justify-center rounded-full bg-foreground text-body-lg font-medium text-background transition-opacity hover:opacity-90 active:opacity-80"
-          >
-            {currentStep === "models" ? <Trans>Get started</Trans> : <Trans>Next</Trans>}
-          </button>
-        ) : currentStep === "source" || currentStep === "reason" ? (
+        {currentStep === "source" || currentStep === "reason" ? (
           <button
             type="button"
             onClick={next}
