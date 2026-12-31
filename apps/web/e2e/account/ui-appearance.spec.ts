@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { completeOnboarding, openUserSettings, rpc, signup } from "../helpers/helpers";
+import {
+  captureScreenshot,
+  completeOnboarding,
+  openUserSettings,
+  rpc,
+  signup,
+} from "../helpers/helpers";
 
 test("sidebar list fades above the transparent footer and keeps the last row reachable", async ({
   page,
@@ -79,12 +85,7 @@ test("switching built-in themes updates colors and corner radius and persists ac
     )
     .toEqual({ theme: "paper", bg: "#141210", radius: "0.875rem" });
 
-  const darkShot = testInfo.outputPath("theme-picker-dark-paper.png");
-  await page.screenshot({ path: darkShot });
-  await testInfo.attach("theme-picker-dark-paper", {
-    contentType: "image/png",
-    path: darkShot,
-  });
+  await captureScreenshot(page, testInfo, "theme-picker-dark-paper");
 
   await page.getByTestId("ui-appearance-light").click();
   await page.getByTestId("ui-theme-nord").click();
@@ -98,12 +99,7 @@ test("switching built-in themes updates colors and corner radius and persists ac
     )
     .toEqual({ theme: "nord", bg: "#f7f9fc", radius: "0.625rem" });
 
-  const lightShot = testInfo.outputPath("theme-picker-light-nord.png");
-  await page.screenshot({ path: lightShot });
-  await testInfo.attach("theme-picker-light-nord", {
-    contentType: "image/png",
-    path: lightShot,
-  });
+  await captureScreenshot(page, testInfo, "theme-picker-light-nord");
 
   await page.reload();
   await expect
