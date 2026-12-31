@@ -11,7 +11,6 @@ import type {
 } from "@earendil-works/pi-ai";
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
   cancelResponseBody,
   isAbortError,
@@ -24,7 +23,6 @@ import type { Dispatcher } from "undici";
 import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js";
 import { fetchPairedWithDispatcher, isNodeFetch } from "../../../network/undici-fetch.js";
 import { CODEX_RESIDENCY_HEADER, codexComputeResidency } from "../models/model-auth-resolution.js";
-import { LOCAL_PROVIDER_ID } from "../models/pi-local-provider-id.js";
 import {
   modelStreamIdleTimeoutMs,
   modelStreamMaxRetries,
@@ -48,21 +46,15 @@ export function isCodexModel(model: Pick<Model<Api>, "api" | "provider">): boole
 }
 
 /**
- * Only DeepSeek models (on any provider) and custom/local OpenAI chat-completions
- * endpoints can leak raw DeepSeek DSML markup instead of structured tool calls.
+ * Only DeepSeek models (on any provider, including self-hosted or compatible
+ * endpoints) leak raw DeepSeek DSML markup instead of structured tool calls.
  * Scoping recovery avoids promoting quoted untrusted DSML text into tool calls
  * on models that never emit DSML.
  */
 export function mayEmitDsmlToolCalls(
   model: Pick<Model<Api>, "api" | "provider"> & Partial<Pick<Model<Api>, "id">>,
 ): boolean {
-  if (model.provider === "deepseek" || model.id?.toLowerCase().includes("deepseek")) {
-    return true;
-  }
-  return (
-    (model.provider === OPENAI_COMPATIBLE_PROVIDER_ID || model.provider === LOCAL_PROVIDER_ID) &&
-    model.api === "openai-completions"
-  );
+  return model.provider === "deepseek" || Boolean(model.id?.toLowerCase().includes("deepseek"));
 }
 
 /** Abort reason recorded when a model stream goes silent past the idle bound. */

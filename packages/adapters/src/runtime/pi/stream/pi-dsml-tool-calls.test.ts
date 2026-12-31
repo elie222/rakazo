@@ -344,6 +344,8 @@ describe("DSML tool-call recovery", () => {
     { provider: "openrouter", api: "openai-completions", id: "anthropic/claude-sonnet-4.5" },
     { provider: "openai-compatible", api: "anthropic-messages", id: "claude-sonnet-4-5" },
     { provider: "openai-compatible", api: "openai-responses", id: "gpt-5.2" },
+    { provider: "openai-compatible", api: "openai-completions", id: "custom-vllm-model" },
+    { provider: "local", api: "openai-completions", id: "qwen2.5-coder:32b" },
   ] as const)(
     "does not promote DSML text into tool calls for $provider ($api / $id)",
     async ({ provider, api, id }) => {
@@ -384,8 +386,8 @@ describe("DSML tool-call recovery", () => {
       id: "accounts/fireworks/models/DeepSeek-V3",
     },
     { provider: "amazon-bedrock", api: "bedrock-converse-stream", id: "deepseek.v3-v1:0" },
-    { provider: "openai-compatible", api: "openai-completions", id: "custom-vllm-model" },
-    { provider: "local", api: "openai-completions", id: "my-local-model" },
+    { provider: "openai-compatible", api: "openai-completions", id: "deepseek-ai/DeepSeek-V3" },
+    { provider: "local", api: "openai-completions", id: "deepseek-r1:32b" },
   ] as const)(
     "parses leaked DSML tool calls for $provider ($api / $id)",
     async ({ provider, api, id }) => {
