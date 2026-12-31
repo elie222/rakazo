@@ -256,12 +256,15 @@ class TelegramAdapterWithLinkAddresses extends TelegramAdapter {
     return signal ? withAbort(this.addressLookup, signal) : this.addressLookup;
   }
 
-  /** A deep link's "/start <code>" reaches linking as a message; Rakazo handles no commands. */
+  /**
+   * Rakazo handles no commands, so each reaches the bot as a message, a deep link's
+   * "/start <code>" included. A bare "/start" only opens the chat, so it stays unanswered.
+   */
   protected override parseSlashCommand(
     message: Parameters<TelegramAdapter["parseSlashCommand"]>[0],
   ): ReturnType<TelegramAdapter["parseSlashCommand"]> {
     const command = super.parseSlashCommand(message);
-    return command?.command === "/start" && command.text ? null : command;
+    return command?.command === "/start" && !command.text ? command : null;
   }
 
   protected override async telegramFetch<TResult>(

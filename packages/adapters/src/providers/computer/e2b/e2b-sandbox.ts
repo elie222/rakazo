@@ -24,7 +24,13 @@ const e2b = async () => (await import("@e2b/desktop")).Sandbox;
 const noRetries = { retries: 0 };
 
 const e2bSdk: RemoteDesktopSdk = {
-  create: async (template, options) => (await e2b()).create(template, { ...options, ...noRetries }),
+  // Without this, the provider's default decides whether anyone with a port's address can open it.
+  create: async (template, options) =>
+    (await e2b()).create(template, {
+      ...options,
+      ...noRetries,
+      network: { allowPublicTraffic: false },
+    }),
   connect: async (id, options) => (await e2b()).connect(id, { ...options, ...noRetries }),
   isRunning: async (id, options) =>
     (await (await e2b()).getInfo(id, { ...options, ...noRetries })).state === "running",

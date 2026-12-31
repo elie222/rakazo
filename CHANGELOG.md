@@ -6,6 +6,90 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-31
+
+### Added
+
+- Offline speech transcription that runs on your device works on web, desktop and mobile, so you can dictate and transcribe calls without a cloud transcription service. Turn on **Offline speech model** in Voice settings. The first time you tap the mic with no cloud transcriber set up, Rakazo offers **Offline dictation**. See [voice and calls](docs/voice-and-calls.md).
+- **macOS/iOS:** On macOS 26 and iOS 26 or later, system dictation uses Apple's newer speech engine, which is more accurate in the languages it supports.
+- Bots can be limited to some of a Space's skills. In bot settings, **Skills** offers **All skills** (the default) or **Chosen skills**.
+- Attachments can be up to 250 MiB by default and upload in resumable chunks, so large files get past reverse proxy request limits. Common code and config files such as `.py`, `.ts`, `.sh`, `.sql`, `.yaml`, `.toml`, `.go` and `.rs` can be attached too.
+- Routines paused because computer hours or model credits ran out start again on their own when you buy credits, receive a credit grant or your monthly allowance renews.
+- When a paid account runs out of computer hours, the **Computers** card in Settings → Billing and the `No computer hours left.` banner in chat offer **Add extra credits**.
+- X is in the MCP server catalog, so bots can search posts, users, bookmarks, trends and Articles with your own X OAuth Client ID.
+- **Self-host:** Account email can sign in to SMTP servers that require OAuth 2.0. Add `oauthTokenUrl`, `oauthClientId` and optionally `oauthScope` to `SMTP_URL`, with the client secret as the password. `BOT_EMAIL_SMTP_URL` accepts the same parameters.
+- **Self-host:** The admin CLI has a `credits grant <email> <dollars>` command that adds credits to a user's organization right away.
+
+### Security
+
+- Files sent to a bot in a Slack or Teams direct message no longer put the file's private address in the message text. For Teams, that address could include a temporary download credential.
+- New E2B computers no longer accept public traffic to their ports, and port URLs need the computer's access token. Existing computers keep their setting until they are replaced.
+- Testing a model connection is limited to 20 attempts per 10 minutes per user across all API servers.
+- `node-forge` and `tar` are updated to versions that fix high-severity advisories.
+- The local tool inventory server compares its access token in constant time, and stored Space keys reject short or malformed ciphertexts.
+
+### Changed
+
+- Deleting your account is simpler. If you signed in within the last five minutes, you can confirm right away. Otherwise confirm with a six-digit email code, or with **Continue with Google** if your account uses Google and has no password.
+- **Web/Desktop:** A new version no longer reloads a window you are using. It loads once the window is hidden or out of focus.
+- **Web/Desktop:** New hosted users see three short, skippable screens about Rakazo before choosing a plan.
+- A scheduled routine pauses on the first `No computer hours left.` failure instead of retrying five times, and the pause message says where to add hours or pick a smaller computer.
+- Bots can change `watch.track` on an existing web or tool watch without recreating the routine.
+- Bots no longer search chat history for what the conversation already shows, re-list bots or schedules to confirm a change that succeeded, or save one preference in both memory and instructions.
+- Tasks started through the API with a `callback_url` send the `needs_input` callback as soon as the bot asks a question or needs a browser takeover.
+- During onboarding, sign-in steps and errors appear right under the account choices.
+- **Self-host:** The first account's password needs at least 12 characters instead of 16, and the setup form says so.
+- **CLI:** When `rakazo chat` ends before the bot is done, it prints the `rakazo task wait` command that gets the rest of the reply.
+
+### Fixed
+
+- **Web:** The app no longer opens to a blank screen on older Chromium-based browsers, and no longer errors on older Safari and iOS web views.
+- **Mobile:** Builds older than 1.0.35 can sign in with Google, Apple and OIDC again.
+- **Mobile:** Dictation keeps the screen awake while listening, and keeps what you said if the phone locks or the app goes to the background.
+- **iOS:** Opening a sign-in browser session no longer crashes the app.
+- **macOS:** Menu commands such as **New…**, **Settings…** and **Keyboard Shortcuts** work after the window was closed. The window comes back and the command runs.
+- **Windows:** The desktop app no longer crashes when a window closes during a theme change.
+- **Web/Desktop:** Ctrl+K and other letter shortcuts work with non-Latin keyboard layouts such as Russian, Greek, Arabic and Hebrew.
+- Tool calls such as `shell` and `web_fetch` no longer sometimes fail with a database deadlock, and one failed approval card no longer makes later approvals in the same run fail.
+- Legacy own-key plans and free own-key periods get their monthly computer hours again.
+- Web search falls back to your configured free providers when a paid search can't be funded.
+- The built-in DuckDuckGo web search no longer gives bots DuckDuckGo's ads as if they were results.
+- Telegram messages that start with a slash, such as `/help`, reach the bot, and Telegram round video messages are accepted.
+- Decimals such as 1.05 are kept as typed in list number fields and a routine's app event settings.
+- A bot mentioned by a non-English name in an outside group chat, such as "@Zoë", wakes up.
+- Commands a bot runs on a Windows computer no longer garble non-English file names and text.
+- A computer's original disk is protected when some workspace files can't be backed up, and a computer lost while a save was refused no longer has its only current disk marked as gone.
+- A computer whose host is briefly unreachable is treated as a temporary outage instead of using up a run's setup attempts.
+- Computer mode accepts vision models the catalog marks as able to see images, and the main chat respects an OpenAI-compatible connection's own image setting.
+- Bots outside computer mode are told to enter it to use screen tools instead of assuming the paired computer is broken.
+- Some DeepSeek models no longer write raw tool-call markup into the chat. The bot runs the intended action.
+- **Desktop:** Paired desktop connections survive brief network stalls, and requests in flight during a server update finish first.
+- **Mobile:** Drafts and tool questions in a side chat can be answered from the phone.
+- **Mobile:** Files shared from the phone keep their own extension, and the phone's usage totals count every Space.
+- **Mobile:** Double tapping a bot reply likes it even when the bot used tools, and signing out or deleting your account during a call hangs up first.
+- **Web:** A skill picked with "/" stays in the message box when you switch chats and come back.
+- When a task asks a question through the API, CLI or MCP server, `question` includes the choices, and browser takeovers explain what is needed.
+- Bots reading RSS or Atom feeds get each entry's title and summary, and list search finds records by the choice label they show.
+- Bots can continue paged results from services whose page markers are named `next_token`, `NextContinuationToken` or `pagination_token`.
+- A routine uses a skill even when a colon or similar sign follows its name.
+- When a bot saves several list records and one is refused, it knows which were saved and doesn't create them twice.
+- On the **Members** page, one mistyped address no longer blocks a batch of invitations.
+- A bot limited to some skills keeps that limit through account export and import, and a skills choice that fails to save goes back to the saved one.
+- Renaming an organization on one device is no longer undone by clicking in and out of the name field on another, and the Linq number dialog keeps what you typed while settings refresh.
+- The browser extension keeps showing why a site failed to sync.
+- The collapsed line for one bot talking to another shows the bot's current name.
+- E2B computers sleep about a minute after a routine wakes them instead of staying awake for the full idle time.
+- Voice replies from newer Gemini speech models no longer end with a burst of static.
+- **Self-host:** The welcome email works again on deployments still using the earlier complete email template.
+
+### Self-host upgrade notes
+
+- With `MAX_UPLOAD_SIZE_MB` unset, the attachment limit is now 250 MiB (it was 10 MiB). `.env.example` still sets `MAX_UPLOAD_SIZE_MB=10`, so a copied value keeps the old limit until you raise or remove it. See [storage](docs/self-host-storage.md).
+- Offline speech models download from `huggingface.co` and `*.hf.co`, and the web Content Security Policy now allows them along with `'wasm-unsafe-eval'`. If you filter outbound traffic, allow those hosts.
+- Exchange Online starts turning off password sign-in for SMTP from late January 2027. If you send account email through it, move `SMTP_URL` to the OAuth parameters above.
+- The worker now parses shared settings the same way the API does. A malformed `INBOUND_EMAIL_DOMAIN` stops it from starting, and values of only spaces count as unset.
+- `OWNER_PASSWORD` and the setup scripts need at least 12 characters.
+
 ## [0.49.0] - 2026-12-30
 
 ### Security

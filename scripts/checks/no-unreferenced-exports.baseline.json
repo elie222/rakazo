@@ -455,7 +455,6 @@
   "packages/auth/src/apple-client-secret.ts:SignedAppleClientSecret",
   "packages/auth/src/apple-client-secret.ts:normalizeApplePrivateKey",
   "packages/auth/src/email-copy/deployment-copy.ts:SayCopy",
-  "packages/auth/src/identity-confirmation.ts:IDENTITY_CONFIRMATION_MS",
   "packages/auth/src/index.ts:SIGN_IN_CODE_EXPIRES_IN_SECONDS",
   "packages/auth/src/index.ts:TrustedOriginsInput",
   "packages/auth/src/passkey.ts:PasskeyRelyingParty",
