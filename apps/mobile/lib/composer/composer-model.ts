@@ -33,6 +33,7 @@ type BotModel = {
 export function useComposerModel(
   botId: string | undefined,
   me: MobileMe | undefined,
+  lastReplyAt?: string | null,
 ): ComposerModel | undefined {
   const router = useRouter();
   const deviceModelPicker = useSyncExternalStore(
@@ -65,7 +66,11 @@ export function useComposerModel(
   if (!chip) return undefined;
   return {
     ...chip,
-    onPress: () => router.push({ pathname: "/chat-model", params: { botId } }),
+    onPress: () =>
+      router.push({
+        pathname: "/chat-model",
+        params: lastReplyAt ? { botId, lastReplyAt } : { botId },
+      }),
   };
 }
 
