@@ -167,6 +167,8 @@ export const BillingStatusSchema = z.object({
   byokFreeUntil: z.string().nullable().optional(),
   /** The organization's free period has run out and it has never subscribed. */
   freePeriodEnded: z.literal(true).optional(),
+  /** An unpaid trial was cancelled because the card was not eligible for a free trial. */
+  trialCardBlocked: z.literal(true).optional(),
   access: z.boolean(),
   /** Only organization owners start checkout or open the billing portal. */
   canManage: z.boolean(),
