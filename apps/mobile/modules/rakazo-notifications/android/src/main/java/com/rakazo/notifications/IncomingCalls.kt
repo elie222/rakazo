@@ -24,7 +24,7 @@ class RakazoMessagingService : ExpoFirebaseMessagingService() {
     when (call.optString("kind")) {
       "incoming_call" -> IncomingCalls.report(this, call)
       "incoming_call_ended" -> IncomingCalls.settled(this, call)
-      else -> if (!SenderPush.present(this, call)) super.onMessageReceived(message)
+      else -> if (!SenderPush.present(this, call, message.sentTime)) super.onMessageReceived(message)
     }
   }
 }

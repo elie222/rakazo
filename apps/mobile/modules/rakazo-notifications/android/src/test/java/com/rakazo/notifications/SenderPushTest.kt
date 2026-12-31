@@ -65,6 +65,13 @@ class SenderPushTest {
   }
 
   @Test
+  fun `a push shows its send time unless that is missing or ahead of the phone`() {
+    assertEquals(1_000L, SenderPush.shownTime(1_000L, now = 5_000L))
+    assertEquals(5_000L, SenderPush.shownTime(0L, now = 5_000L))
+    assertEquals(5_000L, SenderPush.shownTime(6_000L, now = 5_000L))
+  }
+
+  @Test
   fun `an open thread and finished foreground work stay quiet`() {
     assertEquals(
       PushDisposition.DROP,
