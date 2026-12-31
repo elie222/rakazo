@@ -100,7 +100,15 @@ dbTests("kind limits", () => {
     await buy(20);
     await expect(reserveCredits(prisma, "image", organizationId, 0.3)).rejects.toThrow();
     const image = await reserveCredits(prisma, "image", organizationId, 0.1);
-    await settleCredits(prisma, image, 0.2);
+    await settleCredits(prisma, image, 0.35);
+    expect((await creditAccount(prisma, organizationId)).balanceMicros).toBe(1_000_000n);
+    const correct = (cost: number) =>
+      prisma.$transaction((tx) => settleCreditsTx(tx, image, cost, true));
+    await correct(0.25);
+    expect((await creditAccount(prisma, organizationId)).balanceMicros).toBe(1_000_000n);
+    await correct(0.15);
+    expect((await creditAccount(prisma, organizationId)).balanceMicros).toBe(1_050_000n);
+    await correct(0.35);
     await reserveCredits(prisma, "computer", organizationId, 0.4);
     await reserveCredits(prisma, "model", organizationId, 0.6);
     expect((await creditAccount(prisma, organizationId)).balanceMicros).toBe(0n);

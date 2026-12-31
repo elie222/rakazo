@@ -753,15 +753,7 @@ export async function reserveCredits(
       if (reserved.count !== 1) throw new Error(MODEL_CREDITS_EXHAUSTED_ERROR);
       let allocations: CreditAllocation[];
       if (includedRoom === null) {
-        allocations = await allocateCreditLots(
-          tx,
-          organizationId,
-          amountMicros,
-          now,
-          undefined,
-          undefined,
-          kind,
-        );
+        allocations = await allocateCreditLots(tx, organizationId, amountMicros, now, { kind });
         if (allocatedMicros(allocations) < amountMicros)
           throw new Error(MODEL_CREDITS_EXHAUSTED_ERROR);
       } else {
@@ -770,14 +762,12 @@ export async function reserveCredits(
           organizationId,
           includedRoom < amountMicros ? includedRoom : amountMicros,
           now,
-          undefined,
-          "included",
-          kind,
+          { kind, funding: "included" },
         );
         const rest = amountMicros - allocatedMicros(included);
         allocations = [
           ...included,
-          ...(await allocateCreditLots(tx, organizationId, rest, now, undefined, "bought", kind)),
+          ...(await allocateCreditLots(tx, organizationId, rest, now, { kind, funding: "bought" })),
         ];
         // The wallet held enough, so what no lot could pay is what the limit kept from it.
         if (allocatedMicros(allocations) < amountMicros) throw new BillingKindLimitError();
@@ -834,21 +824,38 @@ export async function settleCreditsTx(
   await expireCreditLots(tx, scope.organizationId, now);
   const entry = await tx.billingEntry.findUnique({ where: { id: reservationId } });
   if (!entry || (!entry.pending && !reconcile)) return;
-  const amountMicros = -chargeMicros(costUsd, entry.kind);
-  if (!entry.pending && amountMicros === entry.amountMicros) return;
+  const cost = chargeMicros(costUsd, entry.kind);
+  const previous = entry.unbilledMicros - entry.amountMicros;
+  if (!entry.pending && cost === previous) return;
+  let unbilledMicros = entry.unbilledMicros;
   let allocations = storedCreditAllocations(entry);
-  const difference = amountMicros - entry.amountMicros;
+  const difference = previous - cost;
   if (difference > 0n) {
-    const funded = allocatedMicros(allocations);
-    const unfunded = -entry.amountMicros - funded;
+    // Reverse the unbilled portion before refunding any actual wallet debit.
+    unbilledMicros = difference >= unbilledMicros ? 0n : unbilledMicros - difference;
+    const unfunded = previous - allocatedMicros(allocations);
     const refund = difference - (unfunded > 0n ? unfunded : 0n);
     if (refund > 0n) allocations = await returnCreditLots(tx, allocations, refund, now);
   } else if (difference < 0n) {
-    allocations.push(...(await allocateExtraCharge(tx, entry, -difference, now)));
+    const extra = await allocateExtraCharge(tx, entry, -difference, now);
+    allocations.push(...extra);
+    const shortfall = -difference - allocatedMicros(extra);
+    if (
+      shortfall > 0n &&
+      (await eligibleLotTotals(tx, entry.organizationId, entry.kind, now)).excluded > 0n
+    )
+      unbilledMicros += shortfall;
   }
+  const amountMicros = unbilledMicros - cost;
   await tx.billingEntry.update({
     where: { id: reservationId },
-    data: { pending: false, amountMicros, allocations, fundedMicros: allocatedMicros(allocations) },
+    data: {
+      pending: false,
+      amountMicros,
+      unbilledMicros,
+      allocations,
+      fundedMicros: allocatedMicros(allocations),
+    },
   });
   await tx.modelCreditAccount.update({
     where: { organizationId: entry.organizationId },
@@ -876,28 +883,18 @@ async function allocateExtraCharge(
   const room =
     billing && (await includedKindRoom(tx, entry.organizationId, kind, billing, entry.createdAt));
   if (room == null)
-    return allocateCreditLots(
-      tx,
-      entry.organizationId,
-      amountMicros,
-      now,
-      undefined,
-      undefined,
-      kind,
-    );
+    return allocateCreditLots(tx, entry.organizationId, amountMicros, now, { kind });
   const included = await allocateCreditLots(
     tx,
     entry.organizationId,
     room < amountMicros ? room : amountMicros,
     now,
-    undefined,
-    "included",
-    kind,
+    { kind, funding: "included" },
   );
   const rest = amountMicros - allocatedMicros(included);
   return [
     ...included,
-    ...(await allocateCreditLots(tx, entry.organizationId, rest, now, undefined, "bought", kind)),
+    ...(await allocateCreditLots(tx, entry.organizationId, rest, now, { kind, funding: "bought" })),
   ];
 }
 

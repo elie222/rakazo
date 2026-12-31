@@ -81,9 +81,7 @@ export async function prepareCreditLots(
         organizationId,
         -call.amountMicros,
         call.createdAt,
-        call.createdAt,
-        undefined,
-        call.kind,
+        { createdBefore: call.createdAt, kind: call.kind },
       );
       await tx.billingEntry.update({
         where: { id: call.id },
@@ -303,9 +301,11 @@ export async function allocateCreditLots(
   organizationId: string,
   amount: bigint,
   now: Date | undefined,
-  createdBefore?: Date,
-  funding?: "included" | "bought",
-  kind?: string,
+  {
+    createdBefore,
+    funding,
+    kind,
+  }: { createdBefore?: Date; funding?: "included" | "bought"; kind?: string } = {},
 ): Promise<CreditAllocation[]> {
   const allocations: CreditAllocation[] = [];
   while (amount > 0n) {

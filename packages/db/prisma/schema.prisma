@@ -3776,6 +3776,8 @@ model BillingEntry {
   allocations            Json?
   /// Sum of allocations; detects settlements by older writers without inferring credit provenance.
   fundedMicros           BigInt?
+  /// Settlement cost excluded from the wallet debit to preserve restricted funds.
+  unbilledMicros         BigInt             @default(0)
   createdAt              DateTime           @default(now())
 
   @@index([reconciliationState, nextReconcileAt])
