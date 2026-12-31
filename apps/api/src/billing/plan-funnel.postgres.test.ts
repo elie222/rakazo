@@ -307,6 +307,7 @@ dbTests("plan choice funnel", () => {
       { name: "subscription_started", ...terms, trial: true },
       { name: "trial_ended", ...terms, converted: false, outcome: "cancelled" },
       { name: "subscription_first_paid", ...terms },
+      { name: "subscription_started", ...terms, trial: false },
     ]);
   });
 });
