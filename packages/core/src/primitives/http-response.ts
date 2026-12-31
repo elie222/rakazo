@@ -1,5 +1,4 @@
-// Relative: the website's edge functions load this file and cannot resolve @rakazo/core.
-import { deadlineSignal, withAbort } from "./async.js";
+import { deadlineSignal, withAbort } from "@rakazo/core/async";
 
 /** The largest RPC response the mobile client reads; the server refuses work that would be larger. */
 export const MAX_RPC_RESPONSE_BYTES = 16 * 1024 * 1024;
