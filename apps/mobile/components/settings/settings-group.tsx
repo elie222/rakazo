@@ -11,9 +11,10 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { getMobileRadius, mobileTokens } from "../../lib/appearance/appearance";
+import { mobileTokens } from "../../lib/appearance/appearance";
 import { androidRipple } from "../../lib/appearance/ripple";
 import { stacksAtTextScale } from "../../lib/appearance/text-scale";
+import { getMobileRadius } from "../../lib/appearance/ui-theme";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeSwitch } from "../native/native-switch";
 import { Chevron } from "../ui/row-accessories";

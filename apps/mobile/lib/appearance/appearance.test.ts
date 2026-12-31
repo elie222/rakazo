@@ -152,14 +152,12 @@ describe("mobile appearance", () => {
     const { UI_THEME_STORAGE_KEY, mobileRadiusForTheme, tokensForTheme } = await import(
       "@rakazo/ui-tokens"
     );
-    const {
-      getCachedThemePreference,
-      getMobileRadius,
-      loadAppearancePreference,
-      mobileTokens,
-      setThemePreference,
-      subscribeAppearance,
-    } = await import("./appearance");
+    const { loadAppearancePreference, mobileTokens, subscribeAppearance } = await import(
+      "./appearance"
+    );
+    const { getCachedThemePreference, getMobileRadius, setThemePreference } = await import(
+      "./ui-theme"
+    );
 
     expect(getCachedThemePreference()).toBe("default");
 

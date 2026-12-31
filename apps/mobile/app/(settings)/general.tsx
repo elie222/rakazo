@@ -29,10 +29,9 @@ import { errorText } from "../../lib/api/user-error";
 import { appIconRead } from "../../lib/appearance/app-icon";
 import {
   getCachedAppearancePreference,
-  getCachedThemePreference,
   setAppearancePreference,
-  setThemePreference,
 } from "../../lib/appearance/appearance";
+import { getCachedThemePreference, setThemePreference } from "../../lib/appearance/ui-theme";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import {
   setComposerEnterToSendPreference,

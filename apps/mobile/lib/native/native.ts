@@ -4,12 +4,12 @@ import { Platform, PlatformColor } from "react-native";
 import type { ResolvedAppearance } from "../appearance/appearance";
 import {
   getCachedAppearancePreference,
-  getCachedThemePreference,
   mobileTokens,
   resolveMobileAppearance,
   subscribeAppearance,
 } from "../appearance/appearance";
 import { translucentColor } from "../appearance/color";
+import { getCachedThemePreference } from "../appearance/ui-theme";
 
 function systemColor(iosName: string, fallback: string): ColorValue {
   // PlatformColor follows the OS scheme and default palette, not an explicit Light/Dark or custom theme.

@@ -1,29 +1,20 @@
 import { createListeners } from "@rakazo/core";
-import type {
-  AppearancePreference,
-  MobileRadiusScale,
-  ResolvedAppearance,
-  UiThemeId,
-} from "@rakazo/ui-tokens";
+import type { AppearancePreference, ResolvedAppearance, UiThemeId } from "@rakazo/ui-tokens";
 import {
-  mobileRadiusForTheme,
   normalizeAppearancePreference,
-  normalizeUiThemeId,
   resolveAppearance,
   tokensForTheme,
   UI_APPEARANCE_STORAGE_KEY,
-  UI_THEME_STORAGE_KEY,
 } from "@rakazo/ui-tokens";
 import * as SecureStore from "expo-secure-store";
 import type { ColorSchemeName } from "react-native";
 import { Appearance } from "react-native";
+import { getCachedThemePreference, loadThemePreference, subscribeTheme } from "./ui-theme";
 
-export type { AppearancePreference, MobileRadiusScale, ResolvedAppearance, UiThemeId };
+export type { AppearancePreference, ResolvedAppearance };
 
 let memoryPreference: AppearancePreference | null = null;
-let memoryTheme: UiThemeId | null = null;
 let writeGeneration = 0;
-let themeWriteGeneration = 0;
 const listeners = createListeners();
 
 function systemAppearance(scheme?: ColorSchemeName | null): ResolvedAppearance {
@@ -34,31 +25,26 @@ export function getCachedAppearancePreference(): AppearancePreference {
   return memoryPreference ?? "system";
 }
 
-export function getCachedThemePreference(): UiThemeId {
-  return memoryTheme ?? "default";
-}
-
-async function readStoredValue(key: string): Promise<string | null> {
-  try {
-    return await SecureStore.getItemAsync(key);
-  } catch {
-    return null;
-  }
-}
-
 export async function loadAppearancePreference(): Promise<AppearancePreference> {
-  const [storedAppearance, storedTheme] = await Promise.all([
-    readStoredValue(UI_APPEARANCE_STORAGE_KEY),
-    readStoredValue(UI_THEME_STORAGE_KEY),
+  const [storedAppearance] = await Promise.all([
+    readStoredAppearance(),
+    loadThemePreference({ emit: false }),
   ]);
   memoryPreference =
     storedAppearance !== null
       ? normalizeAppearancePreference(storedAppearance)
       : (memoryPreference ?? "system");
-  memoryTheme = storedTheme !== null ? normalizeUiThemeId(storedTheme) : (memoryTheme ?? "default");
   applyNativeColorScheme(memoryPreference);
   listeners.emit();
   return memoryPreference;
+}
+
+async function readStoredAppearance(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(UI_APPEARANCE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export async function setAppearancePreference(
@@ -70,14 +56,6 @@ export async function setAppearancePreference(
   listeners.emit();
   await persistAppearancePreference(preference, generation);
   return preference;
-}
-
-export async function setThemePreference(theme: UiThemeId): Promise<UiThemeId> {
-  memoryTheme = theme;
-  const generation = ++themeWriteGeneration;
-  listeners.emit();
-  await persistThemePreference(theme, generation);
-  return theme;
 }
 
 export function resolveMobileAppearance(
@@ -95,12 +73,13 @@ export function mobileTokens(
   return tokensForTheme(theme, resolveMobileAppearance(preference, scheme));
 }
 
-export function getMobileRadius(theme: UiThemeId = getCachedThemePreference()): MobileRadiusScale {
-  return mobileRadiusForTheme(theme);
-}
-
 export function subscribeAppearance(listener: () => void): () => void {
-  return listeners.subscribe(listener);
+  const unsubAppearance = listeners.subscribe(listener);
+  const unsubTheme = subscribeTheme(listener);
+  return () => {
+    unsubAppearance();
+    unsubTheme();
+  };
 }
 
 async function persistAppearancePreference(
@@ -117,19 +96,6 @@ async function persistAppearancePreference(
   const latest = memoryPreference;
   if (latest === null) return;
   await persistAppearancePreference(latest, writeGeneration);
-}
-
-async function persistThemePreference(theme: UiThemeId, generation: number): Promise<void> {
-  try {
-    await SecureStore.setItemAsync(UI_THEME_STORAGE_KEY, theme);
-  } catch {
-    // Keep the in-memory preference when SecureStore is unavailable.
-    return;
-  }
-  if (generation === themeWriteGeneration) return;
-  const latest = memoryTheme;
-  if (latest === null) return;
-  await persistThemePreference(latest, themeWriteGeneration);
 }
 
 // Native surfaces (alerts, action sheets, the keyboard, iOS platform colors) follow the
