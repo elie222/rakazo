@@ -11,6 +11,7 @@ const models = vi.hoisted(() => ({
   beginOAuth: vi.fn(),
   cancelOAuth: vi.fn(),
   submitOAuthCode: vi.fn(),
+  finishOAuth: vi.fn(),
 }));
 const analytics = vi.hoisted(() => ({ modelSignInStep: vi.fn() }));
 const desktop = vi.hoisted(() => ({ bridge: undefined as unknown }));
@@ -225,4 +226,34 @@ it("ignores a captured code arriving after another sign-in took over", async () 
     { loginId: "second", code: "current" },
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
+});
+
+it("keeps pasteCode visible and submittingCode true while exchanging a submitted code", async () => {
+  models.beginOAuth.mockResolvedValueOnce({
+    mode: "auth-url",
+    loginId: "login-submit",
+    verificationUri,
+    expiresInSeconds: 300,
+  });
+  const finish = deferred<{ id: string }>();
+  models.submitOAuthCode.mockResolvedValueOnce({ ok: true });
+  waitForModelOAuth.mockResolvedValueOnce(undefined);
+  models.finishOAuth.mockReturnValueOnce(finish.promise);
+
+  await act(async () => latest.startSubscriptionSignIn({ provider: "anthropic" }));
+  act(() => latest.setPasteCode("syn_code#state"));
+  expect(latest.submittingCode).toBe(false);
+
+  let submitting!: Promise<void>;
+  act(() => {
+    submitting = latest.submitOAuthCode();
+  });
+  await act(async () => Promise.resolve());
+  expect(latest.submittingCode).toBe(true);
+  expect(latest.pasteCode).toBe("syn_code#state");
+
+  finish.resolve({ id: "cred-1" });
+  await act(async () => submitting);
+  expect(latest.submittingCode).toBe(false);
+  expect(latest.pasteCode).toBe("");
 });
