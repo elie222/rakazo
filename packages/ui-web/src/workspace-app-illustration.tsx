@@ -1,10 +1,13 @@
-import type { WorkspaceIllustrationColor, WorkspaceIllustrationId } from "@rakazo/ui-tokens";
+import type {
+  WorkspaceIllustrationColor,
+  WorkspaceIllustrationId,
+} from "@rakazo/ui-tokens/workspace-illustrations";
 import {
   WORKSPACE_ILLUSTRATION_HEIGHT,
   WORKSPACE_ILLUSTRATION_VIEWBOX,
   WORKSPACE_ILLUSTRATION_WIDTH,
   WORKSPACE_ILLUSTRATIONS,
-} from "@rakazo/ui-tokens";
+} from "@rakazo/ui-tokens/workspace-illustrations";
 import { cn } from "./lib/utils.js";
 
 const WEB_COLOR_VARS: Record<WorkspaceIllustrationColor, string> = {

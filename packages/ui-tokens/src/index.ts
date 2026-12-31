@@ -1,5 +1,3 @@
-export * from "./workspace-illustrations.js";
-
 export const proactiveStar = {
   viewBox: "0 0 24 24",
   path: "M12 2 15 8.4 22 9.4 17 14.4 18.2 21.5 12 18.2 5.8 21.5 7 14.4 2 9.4 9 8.4Z",

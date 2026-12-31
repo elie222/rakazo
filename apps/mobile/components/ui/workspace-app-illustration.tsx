@@ -1,10 +1,10 @@
-import type { WorkspaceIllustrationId } from "@rakazo/ui-tokens";
+import type { WorkspaceIllustrationId } from "@rakazo/ui-tokens/workspace-illustrations";
 import {
   WORKSPACE_ILLUSTRATION_HEIGHT,
   WORKSPACE_ILLUSTRATION_VIEWBOX,
   WORKSPACE_ILLUSTRATION_WIDTH,
   WORKSPACE_ILLUSTRATIONS,
-} from "@rakazo/ui-tokens";
+} from "@rakazo/ui-tokens/workspace-illustrations";
 import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 import { useMobileTokens } from "../../lib/native/native";
 
