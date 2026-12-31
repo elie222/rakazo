@@ -13,6 +13,8 @@ import {
 } from "./dictation.js";
 import { claimMeetingMicrophone } from "./meeting-microphone.js";
 import { providerDictation } from "./provider-dictation-preference.js";
+import { defaultLocalTranscriptionEngine, localTranscriptionModel } from "./tinyasr-preference.js";
+import { TinyAsrSpeechRecognition } from "./tinyasr-speech.js";
 import { transcribeAudio } from "./transcribe-audio.js";
 import { ensureVoiceConsent } from "./voice-consent.js";
 
@@ -1208,8 +1210,15 @@ describe("dictation engine choice", () => {
       expect(await listen("hold", true)).toBe("provider");
       expect(await listen("hold", false)).toBe("browser");
       expect(await listen("endpoint", true)).toBe("browser");
+      // The on-device model keeps the speech on the device, whatever this choice says.
+      vi.spyOn(defaultLocalTranscriptionEngine, "isSupported").mockReturnValue(true);
+      vi.spyOn(TinyAsrSpeechRecognition.prototype, "start").mockImplementation(started);
+      localTranscriptionModel.set(defaultLocalTranscriptionEngine.id);
+      expect(await listen("hold", true)).toBe("browser");
     } finally {
       providerDictation.set(false);
+      localTranscriptionModel.set("system");
+      vi.restoreAllMocks();
     }
   });
 

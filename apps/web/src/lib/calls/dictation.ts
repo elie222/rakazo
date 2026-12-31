@@ -103,7 +103,7 @@ export function prefersServerDictation(): boolean {
   return touchPoints > 1 && /macintosh/i.test(agent);
 }
 
-function usesTinyAsrDictation(): boolean {
+export function usesTinyAsrDictation(): boolean {
   return (
     localTranscriptionModel.get() === defaultLocalTranscriptionEngine.id &&
     defaultLocalTranscriptionEngine.isSupported()
@@ -328,11 +328,12 @@ export class Dictation {
     // An unknown capability is not a refusal: a device whose browser cannot hold the
     // microphone open goes to the server even before the voice status has loaded.
     // The member's own choice covers hold-to-talk only: a call listens through the browser while
-    // the bot speaks, which a recording cannot do.
+    // the bot speaks, which a recording cannot do. The on-device model wins over it, so speech
+    // that was chosen to stay on the device is not sent to the provider.
     if (
       opts.autoLanguage ||
       usesServerDictation(opts.transcribe) ||
-      (opts.mode === "hold" && transcribe && providerDictation.get())
+      (opts.mode === "hold" && transcribe && providerDictation.get() && !usesTinyAsrDictation())
     ) {
       await this.listenRecorder(
         mine,

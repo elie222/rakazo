@@ -49,8 +49,9 @@ import {
 import { VoiceTranscriptionFields } from "../../components/settings/VoiceTranscriptionFields";
 import { callAutoLanguage } from "../../lib/calls/call-language-preference";
 import { useCallSession } from "../../lib/calls/call-session";
-import { usesServerDictation } from "../../lib/calls/dictation";
+import { usesServerDictation, usesTinyAsrDictation } from "../../lib/calls/dictation";
 import { providerDictation } from "../../lib/calls/provider-dictation-preference";
+import { localTranscriptionModel } from "../../lib/calls/tinyasr-preference";
 import { speaker } from "../../lib/calls/tts";
 import { useModelOAuthSignIn } from "../../lib/models/use-model-oauth-signin";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -110,6 +111,8 @@ export function VoiceSettingsOverlay({
   const call = useCallSession();
   const autoLanguage = callAutoLanguage.use();
   const dictatesWithProvider = providerDictation.use();
+  // Read again when the on-device model is switched, because it replaces provider dictation.
+  localTranscriptionModel.use();
   const apiKeyId = useId();
   const voiceSelectId = useId();
   const baseUrlId = useId();
@@ -923,7 +926,7 @@ export function VoiceSettingsOverlay({
             </>
           ) : null}
           {/* Phones and the desktop app already dictate through the provider. */}
-          {status?.transcribe && !usesServerDictation(true) ? (
+          {status?.transcribe && !usesServerDictation(true) && !usesTinyAsrDictation() ? (
             <SettingsSwitchRow
               label={t`Dictate with the voice provider`}
               checked={dictatesWithProvider}
