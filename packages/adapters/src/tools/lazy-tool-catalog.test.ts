@@ -533,11 +533,10 @@ describe("lazy tool catalog", () => {
       {
         name: "exotic",
         description: "Unsupported schema",
-        // unevaluatedProperties is rejected by z.fromJSONSchema
+        // External $ref is rejected by z.fromJSONSchema
         inputSchema: {
           type: "object",
-          properties: { payload: { type: "string" } },
-          unevaluatedProperties: false,
+          properties: { payload: { $ref: "https://example.com/schema.json" } },
         },
         route: { connectorId: "test", resourceId: "src", toolName: "exotic" },
       },
@@ -1174,6 +1173,102 @@ describe("lazy tool catalog", () => {
       });
       expect(() => parseConnectorToolArgs(schema, { not: 1 })).toThrow(/at not/);
       expect(() => parseConnectorToolArgs(schema, { blocked: 1 })).toThrow(/arguments are invalid/);
+    });
+  });
+
+  describe("schemas that use conditional and dependent keywords", () => {
+    const conditional = {
+      type: "object",
+      properties: {
+        mode: { type: "string", enum: ["hourly", "fixed"] },
+        hourlyRate: { type: "number", minimum: 1 },
+        budget: { type: "number", minimum: 1 },
+        limit: { type: "integer", default: 10 },
+      },
+      required: ["mode"],
+      if: {
+        properties: { mode: { const: "hourly" } },
+        required: ["mode"],
+      },
+      // biome-ignore lint/suspicious/noThenProperty: JSON Schema conditional keyword
+      then: { required: ["hourlyRate"] },
+      else: { required: ["budget"] },
+    };
+
+    it.each([
+      { mode: "hourly", hourlyRate: 50 },
+      { mode: "fixed", budget: 500 },
+    ])("accepts arguments that satisfy if/then/else without injecting defaults: %j", (args) => {
+      expect(parseConnectorToolArgs(conditional, args)).toEqual(args);
+    });
+
+    it.each([
+      { mode: "hourly" },
+      { mode: "hourly", budget: 500 },
+      { mode: "fixed" },
+      { mode: "fixed", hourlyRate: 50 },
+    ])("rejects arguments that violate if/then/else: %j", (args) => {
+      expect(() => parseConnectorToolArgs(conditional, args)).toThrow(/arguments are invalid/);
+    });
+
+    it("enforces nested if/then/else and treats properties named if/then/else as data", () => {
+      const schema = {
+        type: "object",
+        properties: {
+          if: { type: "string" },
+          // biome-ignore lint/suspicious/noThenProperty: JSON Schema property named "then"
+          then: { type: "string" },
+          else: { type: "string" },
+          filter: conditional,
+        },
+      };
+      const valid = {
+        if: "a",
+        // biome-ignore lint/suspicious/noThenProperty: tool argument named "then"
+        then: "b",
+        else: "c",
+        filter: { mode: "hourly", hourlyRate: 40 },
+      };
+      expect(parseConnectorToolArgs(schema, valid)).toEqual(valid);
+      expect(() => parseConnectorToolArgs(schema, { if: "a", filter: { mode: "hourly" } })).toThrow(
+        /arguments are invalid[\s\S]*at filter/,
+      );
+      expect(() => parseConnectorToolArgs(schema, { if: 1 })).toThrow(/at if/);
+    });
+
+    it("enforces dependentRequired, dependentSchemas, unevaluatedProperties, and unevaluatedItems", () => {
+      const dependent = {
+        type: "object",
+        properties: {
+          cursor: { type: "string" },
+          pageSize: { type: "integer", minimum: 1 },
+          currency: { type: "string" },
+          tags: {
+            type: "array",
+            prefixItems: [{ type: "string" }],
+            unevaluatedItems: false,
+          },
+        },
+        dependentRequired: { cursor: ["pageSize"] },
+        dependentSchemas: {
+          currency: { properties: { amount: { type: "number" } }, required: ["amount"] },
+        },
+        unevaluatedProperties: false,
+      };
+      const valid = { cursor: "abc", pageSize: 20, currency: "USD", amount: 10, tags: ["a"] };
+      expect(parseConnectorToolArgs(dependent, valid)).toEqual(valid);
+      expect(() => parseConnectorToolArgs(dependent, { cursor: "abc" })).toThrow(
+        /arguments are invalid/,
+      );
+      expect(() => parseConnectorToolArgs(dependent, { currency: "USD" })).toThrow(
+        /arguments are invalid/,
+      );
+      expect(() => parseConnectorToolArgs(dependent, { extra: true })).toThrow(
+        /arguments are invalid/,
+      );
+      expect(() => parseConnectorToolArgs(dependent, { tags: ["a", "b"] })).toThrow(
+        /arguments are invalid/,
+      );
     });
   });
 
