@@ -194,6 +194,8 @@ async function* spaceRecords(
       modelId: bot.modelId,
       thinkingLevel: bot.thinkingLevel,
       disabledBuiltinTools: bot.disabledBuiltinTools,
+      allSkills: bot.allSkills,
+      allowedSkillIds: bot.allowedSkillIds,
       teamChatAmbientEnabled: bot.teamChatAmbientEnabled,
       teamChatRules: bot.teamChatRules,
       crossSpaceCommunication: bot.crossSpaceCommunication,

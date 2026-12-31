@@ -13,6 +13,7 @@ import {
   IsolationError,
   isPrivateBot,
   isRecordNotFound,
+  lockRows,
   recordAuditEvent,
   runAsSystem,
   SpaceLimitError,
@@ -33,6 +34,7 @@ import {
   argumentGiven,
   botSettingsData,
   ignoredFieldsNote,
+  OWN_BOT_UPDATE_SELECT,
   parseBotSettingsPatch,
 } from "../../bots/update-bot-patch.js";
 import {
@@ -118,8 +120,7 @@ async function commitOwnInstructions(
   const botId = ctx.bot.id;
   const previousInstructions = input.previousInstructions;
   const committed = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
-    await tx.$queryRaw`SELECT id FROM runs WHERE id = ${runId} FOR UPDATE`;
+    await lockRows(tx, { threads: run.threadId, runs: runId });
     const live = await tx.run.findUnique({ where: { id: runId } });
     if (!mayOpenModelStream(live, ctx.workerId, ctx.fence, context.signal.aborted)) {
       throw new Error("Instruction update run is no longer active.");
@@ -370,24 +371,7 @@ export const fleetTools: ToolHandlers = {
     const modelDeps = await fleetPrepareDeps(deps, run);
     const stored = await deps.prisma.bot.findUniqueOrThrow({
       where: { id: bot.id },
-      select: {
-        name: true,
-        description: true,
-        instructions: true,
-        color: true,
-        notifyOnFinish: true,
-        dailyCheckIns: true,
-        modelProvider: true,
-        modelId: true,
-        thinkingLevel: true,
-        autoSpeak: true,
-        voiceId: true,
-        replyMode: true,
-        teamChatAmbientEnabled: true,
-        teamChatRules: true,
-        memoryScope: true,
-        disabledBuiltinTools: true,
-      },
+      select: OWN_BOT_UPDATE_SELECT,
     });
     // Notifications are each member's own: these are the acting member's.
     const live = {

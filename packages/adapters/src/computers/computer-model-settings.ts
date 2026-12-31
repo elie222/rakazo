@@ -1,6 +1,7 @@
 import type { AgentRunModel } from "@rakazo/adapter-kit";
 import { isModelCredentialRejected } from "@rakazo/adapter-kit";
 import { modelRoleConnectionId } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { appliedModelRole } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -76,7 +77,7 @@ export async function resolveComputerRunModel(
           stage === "computer_target"
             ? computerTargetFailureReason(error)
             : modelSetupFailureReason(error),
-        "error.message": error instanceof Error ? error.message : String(error),
+        "error.message": errorMessage(error),
       });
     }
   }

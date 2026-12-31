@@ -1,5 +1,5 @@
 import type { configuredMeetingMedia } from "@rakazo/adapters/meeting-media";
-import { memberHasModelAccess, runAsSystem, runAsTenant } from "@rakazo/db";
+import { isSpaceMember, memberHasModelAccess, runAsSystem, runAsTenant } from "@rakazo/db";
 import { createMeetingMedia, meetingVoiceReady } from "./meeting-media.js";
 
 type MediaDeps = Parameters<typeof createMeetingMedia>[0];
@@ -56,11 +56,7 @@ export function appMeetingMedia(
           },
         });
         if (!row || !enabled(row.spaceId)) return null;
-        const member = await prisma.spaceMember.findUnique({
-          where: { spaceId_userId: { spaceId: row.spaceId, userId: row.userId } },
-          select: { id: true },
-        });
-        if (!member) return null;
+        if (!(await isSpaceMember(prisma, row))) return null;
         const bookings =
           config.voice &&
           row.scheduledFor &&

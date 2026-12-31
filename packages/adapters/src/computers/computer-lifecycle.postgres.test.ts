@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, JobPublisher } from "@rakazo/adapter-kit";
-import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
+import { WorkspaceSaveFailedError, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { asSystem, createDb, Prisma, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
@@ -484,6 +484,33 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       }
       await expect(save()).resolves.toBeUndefined();
       expect(exports).toHaveBeenCalledTimes(2);
+    } finally {
+      await prisma.computer.delete({ where: { id: row.id } });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("protects the only current disk after a read failure until a complete save succeeds", async () => {
+    const { root, sandbox, deps, ref, row, context, save } = await runSaveFixture();
+    try {
+      await sandbox.writeFile(ref, { path: "file", content: Buffer.from("first") }, context);
+      await save();
+      const read = () => prisma.computer.findUniqueOrThrow({ where: { id: row.id } });
+      const before = await read();
+      const exports = vi.spyOn(sandbox, "exportWorkspace").mockImplementationOnce(() => {
+        throw new WorkspaceSaveFailedError("unreadable");
+      });
+      await expect(save()).rejects.toBeInstanceOf(WorkspaceSaveFailedError);
+      const blocked = await read();
+      expect(blocked.homeRevision).toBe(before.homeRevision);
+      expect(currentSaveLimit(blocked)?.limit).toBe("unreadable");
+      expect(needsOriginalDisk(blocked)).toBe(true);
+      await expect(save()).resolves.toBeUndefined();
+      expect(exports).toHaveBeenCalledTimes(1);
+      await sandbox.writeFile(ref, { path: "file", content: Buffer.from("fixed") }, context);
+      await expect(checkpointAndStopComputer(deps, blocked, ref, context)).resolves.toBe("stopped");
+      expect(exports).toHaveBeenCalledTimes(2);
+      expect(currentSaveLimit(await read())).toBeUndefined();
     } finally {
       await prisma.computer.delete({ where: { id: row.id } });
       await rm(root, { recursive: true, force: true });

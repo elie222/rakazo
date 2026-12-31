@@ -24,6 +24,7 @@ import {
   provisionComputer,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { DAY_MS } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -41,8 +42,6 @@ import { handleRpcError } from "../rpc-errors.js";
 
 const describePostgres =
   process.env.VERIFY_DATABASE === "1" && process.env.DATABASE_URL ? describe : describe.skip;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 class FailingSandbox extends FakeSandboxProvider {
   saveError: Error | undefined;
@@ -219,7 +218,9 @@ describePostgres("computer stop (PostgreSQL)", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ json }),
       });
-    const stopHandler = new RPCHandler(router);
+    const stopHandler = new RPCHandler(router, {
+      clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
+    });
     const restartHandler = new RPCHandler(router, {
       clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
     });
@@ -314,11 +315,12 @@ describePostgres("computer stop (PostgreSQL)", () => {
   }
 
   it.each([
-    { when: "its save fails", saveError: new Error("export failed"), stops: false },
+    { when: "its save fails", saveError: new Error("export failed"), stops: false, status: 500 },
     {
       when: "the provider puts its stop off",
       stopError: new SandboxRateLimitError({ retryAfterMs: DAY_MS }),
       stops: true,
+      status: 429,
     },
   ])("keeps a computer running, slept when idle and metered when $when", async (failure) => {
     const { computer, sandbox, enqueue, jobs, stop } = await runningComputer();
@@ -327,7 +329,7 @@ describePostgres("computer stop (PostgreSQL)", () => {
     enqueue.mockClear();
     const startedAt = Date.now();
 
-    expect(await stop()).toBe(500);
+    expect(await stop()).toBe(failure.status);
 
     expect(sandbox.stopped).toHaveBeenCalledTimes(failure.stops ? 1 : 0);
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
@@ -351,7 +353,7 @@ describePostgres("computer stop (PostgreSQL)", () => {
 
   it.each([
     { from: "stopped", stopError: undefined, status: 200, state: "stopped" },
-    { from: "suspended", stopError: new SandboxRateLimitError(), status: 500, state: "suspended" },
+    { from: "suspended", stopError: new SandboxRateLimitError(), status: 429, state: "suspended" },
     {
       from: "suspended",
       stopError: new Error("Boat refused the stop"),

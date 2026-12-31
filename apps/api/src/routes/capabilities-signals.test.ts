@@ -18,6 +18,7 @@ describe("capabilities personal realtime signals", () => {
     const publishSpaceChange = vi.fn(async () => {});
     const tx = {
       space: { findUnique: vi.fn(async () => null) },
+      $queryRaw: vi.fn(async () => []),
       $executeRaw: vi.fn(async () => 0),
       capabilityInstall: {
         findFirst: vi.fn(async () => ({

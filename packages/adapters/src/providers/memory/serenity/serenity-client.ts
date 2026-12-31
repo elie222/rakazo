@@ -7,7 +7,7 @@ import {
   isLocalhostOrLoopbackIp,
   isNonPublicAddress,
 } from "@rakazo/contracts";
-import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal, settleWithTimeout } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { Agent } from "undici";
 import {
@@ -357,14 +357,7 @@ async function withSerenityClient<T>(
     // Each verb opens its own MCP session; end it server-side instead of leaving it to expire.
     // The SDK's DELETE ignores our request signal, so bound it before closing.
     if (transport.sessionId) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        transport.terminateSession().catch(() => undefined),
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, SERENITY_TERMINATE_TIMEOUT_MS);
-        }),
-      ]);
-      clearTimeout(timer);
+      await settleWithTimeout(transport.terminateSession(), SERENITY_TERMINATE_TIMEOUT_MS);
     }
     await client.close().catch(() => undefined);
     await pinnedFetch?.close().catch(() => undefined);

@@ -1,5 +1,5 @@
 import type { Prisma } from "@rakazo/db";
-import { appendEventInTransaction } from "@rakazo/db";
+import { appendEventInTransaction, lockRows } from "@rakazo/db";
 
 /** Reserved provenance for recurring timer ticks; manual/event/retry runs never use it. */
 export function routineTimerNonce(routineId: string, scheduledFor: string): string {
@@ -38,8 +38,8 @@ export async function findPendingRoutineTick(
     modelPinned?: true;
   },
 ) {
-  // Cancellation records an event on the thread. Take that lock before any queued run rows.
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${config.threadId} FOR NO KEY UPDATE`;
+  // Cancellation records an event on the thread.
+  await lockRows(tx, { threads: config.threadId }, { mode: "noKeyUpdate" });
   const pristine: Prisma.RunWhereInput = {
     routineId: config.routineId,
     // Older firings did not distinguish recurring ticks from one-shot schedules.

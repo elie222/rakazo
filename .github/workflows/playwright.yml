@@ -46,19 +46,19 @@ env:
   TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: mirror.gcr.io/
 
 jobs:
-  # Pull requests run 4 balanced smoke shards (core user journeys only) against a production preview
-  # build to keep CI near two minutes. Nightly runs 6 shards plus the two dedicated heavy jobs
-  # (page-browser, pages) across the full suite.
+  # Pull requests run 3 balanced smoke shards (core user journeys only) against a production preview
+  # build to keep CI near two minutes while using fewer runners. Nightly runs 6 shards plus the two
+  # dedicated heavy jobs (page-browser, pages) across the full suite.
   # Postgres boots beside checkout and install instead of inside the Playwright step via Testcontainers.
   shard:
-    name: Web E2E (${{ matrix.shard }}/${{ inputs.nightly && '6' || '4' }})
+    name: Web E2E (${{ matrix.shard }}/${{ inputs.nightly && '6' || '3' }})
     if: inputs.e2e != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.nightly && '[1,2,3,4,5,6]' || '[1,2,3,4]') }}
+        shard: ${{ fromJSON(inputs.nightly && '[1,2,3,4,5,6]' || '[1,2,3]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       # Boots beside pnpm install so the harness does not wait on Testcontainers after install.
@@ -127,8 +127,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/fonts-noto-cjk
           key: ${{ steps.cjk-key.outputs.key }}
-      - name: Build web app for preview
+      - name: Cache web preview build
         if: ${{ !inputs.nightly }}
+        id: web-preview-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: apps/web/dist
+          key: web-e2e-preview-v2-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'lingui.config.ts', 'apps/web/src/**', 'apps/web/public/**', 'apps/web/server/**', 'apps/web/index.html', 'apps/web/e2e/fixtures/mixed-arabic.html', 'apps/web/vite.config.ts', 'apps/web/package.json', 'packages/adapters/src/providers/computer/wuying/**', 'packages/chat-ui/src/**', 'packages/contracts/src/**', 'packages/core/src/**', 'packages/i18n/src/**', 'packages/i18n/locales/**', 'packages/logging/src/**', 'packages/page-kit/src/**', 'packages/ui-tokens/src/**', 'packages/ui-web/src/**') }}
+      - name: Build web app for preview
+        if: ${{ !inputs.nightly && steps.web-preview-cache.outputs.cache-hit != 'true' }}
         env:
           E2E_PREVIEW: "1"
           VITE_DEFAULT_UI_LOCALE: en
@@ -138,10 +145,11 @@ jobs:
       - name: Run Playwright tests
         id: playwright_tests
         env:
-          SHARD: ${{ matrix.shard }}/${{ inputs.nightly && '6' || '4' }}
+          SHARD: ${{ matrix.shard }}/${{ inputs.nightly && '6' || '3' }}
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_SKIP_HEAVY: "1"
           E2E_PREVIEW: ${{ !inputs.nightly && '1' || '' }}
+          E2E_WORKERS: ${{ !inputs.nightly && '3' || '' }}
         run: pnpm test:e2e -- --shard="$SHARD"
       - name: Upload shard results
         if: always()
@@ -222,6 +230,7 @@ jobs:
       - id: setup
         uses: ./.github/actions/setup-workspace
         with:
+          filter: "@rakazo/www..."
           playwright: "true"
       - name: Install Chromium
         if: steps.setup.outputs.playwright-cache-hit != 'true'
@@ -280,11 +289,12 @@ jobs:
           pattern: playwright-shard-*-${{ github.run_id }}-*
           path: ${{ runner.temp }}/shards
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: inputs.e2e != 'false'
+        if: inputs.e2e != 'false' && inputs.nightly
         with:
           pattern: playwright-heavy-*-${{ github.run_id }}-*
           path: ${{ runner.temp }}/heavy
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.www != 'false'
         continue-on-error: true
         with:
           pattern: playwright-www-${{ github.run_id }}-*
@@ -295,7 +305,7 @@ jobs:
           SHARDS: ${{ runner.temp }}/shards
           HEAVY: ${{ runner.temp }}/heavy
           WWW: ${{ runner.temp }}/www
-          SHARD_TOTAL: ${{ inputs.nightly && '6' || '4' }}
+          SHARD_TOTAL: ${{ inputs.nightly && '6' || '3' }}
           HEAVY_SPECS: ${{ inputs.nightly && 'page-browser pages' || '' }}
           E2E: ${{ inputs.e2e }}
         run: |

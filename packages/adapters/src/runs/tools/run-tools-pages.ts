@@ -14,7 +14,10 @@ import {
 import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   containsSecret,
+  errorMessage,
   escapeSearchWildcards,
+  keysetPage,
+  keysetTake,
   redactSecrets,
   textEditsGiven,
   watchToolRefusal,
@@ -101,19 +104,18 @@ async function readOpenComments(
   const rows = await prisma.pageComment.findMany({
     where: { pageId: page.id, version: page.currentVersion, resolvedAt: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: OPEN_COMMENTS_MAX + 1,
+    take: keysetTake(OPEN_COMMENTS_MAX),
     select: { authorId: true, section: true, sectionOccurrence: true, body: true },
   });
+  const { items: openCommentRows, hasMore: moreOpenComments } = keysetPage(rows, OPEN_COMMENTS_MAX);
   return {
-    openComments: rows
-      .slice(0, OPEN_COMMENTS_MAX)
-      .map(({ authorId, section, sectionOccurrence, body }) => ({
-        section,
-        ...(sectionOccurrence === null ? {} : { sectionOccurrence: sectionOccurrence + 1 }),
-        text: body,
-        byOwner: authorId === ownerId,
-      })),
-    ...(rows.length > OPEN_COMMENTS_MAX ? { moreOpenComments: true } : {}),
+    openComments: openCommentRows.map(({ authorId, section, sectionOccurrence, body }) => ({
+      section,
+      ...(sectionOccurrence === null ? {} : { sectionOccurrence: sectionOccurrence + 1 }),
+      text: body,
+      byOwner: authorId === ownerId,
+    })),
+    ...(moreOpenComments ? { moreOpenComments: true } : {}),
   };
 }
 
@@ -140,11 +142,12 @@ async function listPages(ctx: RunContext, args: Record<string, unknown>) {
     },
     select: { id: true, title: true, visibility: true, updatedAt: true },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    take: PAGE_LIST_MAX_LIMIT + 1,
+    take: keysetTake(PAGE_LIST_MAX_LIMIT),
   });
+  const { items: pageRows, hasMore } = keysetPage(rows, PAGE_LIST_MAX_LIMIT);
   const pages = [];
   let serializedPagesLength = 0;
-  for (const row of rows.slice(0, PAGE_LIST_MAX_LIMIT)) {
+  for (const row of pageRows) {
     const pageId = row.id;
     const updatedAt = row.updatedAt.toISOString();
     const page = { pageId, title: row.title, updatedAt, ...pageSharingHint(row.visibility) };
@@ -162,7 +165,7 @@ async function listPages(ctx: RunContext, args: Record<string, unknown>) {
       pages.map((page) => page.title),
     );
   return {
-    ...(rows.length > pages.length && last
+    ...((hasMore || pages.length < pageRows.length) && last
       ? { nextCursor: { pageId: last.pageId, updatedAt: last.updatedAt } }
       : {}),
     pages,
@@ -196,7 +199,7 @@ function proposedSource(
       const data = args.data as Record<string, unknown>;
       return { ok: true, source: replaceSourceData(current, data, asOf) };
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      return { ok: false, error: errorMessage(error) };
     }
   }
   if (!editsGiven(args))

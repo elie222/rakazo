@@ -20,7 +20,7 @@ import {
   MCP_APP_READ_TIMEOUT_MS,
   normalizeHost,
 } from "@rakazo/contracts";
-import { cancelResponseBody } from "@rakazo/core";
+import { cancelResponseBody, errorMessage, settleWithTimeout } from "@rakazo/core";
 import { Agent } from "undici";
 import { sensitiveQueryParameter } from "../integrations/connector-http.js";
 import { combineSignals } from "../integrations/connector-safety.js";
@@ -339,7 +339,7 @@ async function remoteMcpConnection(options: RemoteMcpOptions, reusable = false) 
         response = await safeFetch(input, init);
       } catch (error) {
         if (!reusable || error instanceof ConnectorRedirectError) throw error;
-        throw new RemoteMcpTransportError(error instanceof Error ? error.message : String(error), {
+        throw new RemoteMcpTransportError(errorMessage(error), {
           cause: error,
         });
       }
@@ -596,10 +596,7 @@ export class RemoteMcpSessionCache {
 async function closeMcpSession(session: ScopedMcpSession): Promise<void> {
   // Ask the server to drop the session (spec: HTTP DELETE with the session id)
   // before the client teardown aborts every pending request.
-  await Promise.race([
-    session.transport.terminateSession().catch(() => undefined),
-    new Promise((resolve) => setTimeout(resolve, MCP_SESSION_CLOSE_MS).unref?.()),
-  ]);
+  await settleWithTimeout(session.transport.terminateSession(), MCP_SESSION_CLOSE_MS);
   await session.client.close().catch(() => undefined);
   await session.safeFetch.close().catch(() => undefined);
 }
@@ -948,7 +945,7 @@ function assertUnmixedAddresses(addresses: ResolvedAddress[]): void {
   const hasPrivate = addresses.some((entry) => isNonPublicAddress(entry.address));
   const hasPublic = addresses.some((entry) => !isNonPublicAddress(entry.address));
   if (hasPrivate && hasPublic) {
-    throw new ConnectionSetupError("Connector URL resolves to a private address");
+    throw new ConnectionSetupError(`Connector URL ${privateAddressReason(addresses)}`);
   }
 }
 

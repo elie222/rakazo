@@ -13,7 +13,7 @@ import type {
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { parseMcpOAuthAuthorizationParams } from "@rakazo/contracts";
-import { ClientError, isAbortError, mcpOAuthIssuerHint } from "@rakazo/core";
+import { ClientError, errorMessage, isAbortError, mcpOAuthIssuerHint } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { REFRESH_REQUEST_TIMEOUT_MS } from "../../locks/refresh-lock.js";
 import { MCP_DYNAMIC_REGISTRATION_UNSUPPORTED } from "../mcp-server-health.js";
@@ -24,6 +24,7 @@ import {
   McpOAuthRefusedError,
   McpOAuthServerMismatchError,
   McpOAuthStoreError,
+  McpOAuthUnsupportedAuthError,
   McpReauthorizationRequiredError,
 } from "./mcp-oauth-errors.js";
 import type {
@@ -196,17 +197,14 @@ export const REGISTRATION_AUTH_METHODS = ["none", "client_secret_post", "client_
  * A server that advertises methods but none this client can perform is a
  * different case, and omitting the field there would quietly register for
  * `client_secret_basic` -- a method it never offered -- leaving a client that
- * cannot authenticate. Only a client registered out of band can sign in to such
- * a server, which is what the pre-registered client exists for.
+ * cannot authenticate. A client registered out of band would need one of the
+ * same methods, so the sign-in is refused with the reason.
  */
 function registrationAuthMethod(discovery: OAuthDiscoveryState | undefined): string | undefined {
   const advertised = discovery?.authorizationServerMetadata?.token_endpoint_auth_methods_supported;
   if (!Array.isArray(advertised) || advertised.length === 0) return undefined;
   const usable = REGISTRATION_AUTH_METHODS.find((method) => advertised.includes(method));
-  if (!usable)
-    throw new Error(
-      `${MCP_DYNAMIC_REGISTRATION_UNSUPPORTED} with a client-authentication method this client can perform; it accepts only ${advertised.join(", ")}`,
-    );
+  if (!usable) throw new McpOAuthUnsupportedAuthError(advertised);
   return usable;
 }
 
@@ -479,7 +477,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
         maxUrlLength: MAX_AUTHORIZATION_URL_LENGTH,
       });
     } catch (error) {
-      throw new McpOAuthRefusedError(error instanceof Error ? error.message : String(error), {
+      throw new McpOAuthRefusedError(errorMessage(error), {
         cause: error,
       });
     }

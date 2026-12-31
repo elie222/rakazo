@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { count as countUnmarkedCompatShims } from "./ratchets/no-unmarked-compat-shims.mjs";
+import { violations } from "./ratchets.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SELF = "scripts/checks/compat-shims.test.mjs";
@@ -78,4 +80,42 @@ test("a shim is due once two releases follow the one it names", () => {
     "a.ts:3 keeps upgrades from v0.11.0 working, but v0.12.0 has shipped since: remove the shim",
     "a.ts:4 names v0.9.9, which is not a release in CHANGELOG.md",
   ]);
+});
+
+test("flags unmarked server comments about previous-release or rolling-deploy compatibility", () => {
+  const text = [
+    "// The previous release wrote rows without this column.",
+    "const legacy = true;",
+    "// compat-shim(after v0.49.0): keeps older workers from dropping the field",
+    "// during a rolling deploy.",
+    "/**",
+    " * Pre-v2 rows have no digest yet.",
+    " */",
+    "/**",
+    " * compat-shim(after v0.49.0)",
+    " * Keeps older releases working during a deploy.",
+    " */",
+    'const ignored = "previous release during a rolling deploy";',
+    "// Older servers omit this optional field.",
+    "const next = 1; // older workers ignore this flag",
+  ].join("\n");
+  const hits = countUnmarkedCompatShims(text, "apps/api/src/example.ts");
+  assert.deepEqual(
+    hits.map((hit) => hit.line),
+    [1, 6, 14],
+  );
+  // Proves a newly added unmarked shim in a previously clean file fails the ratchet.
+  assert.equal(violations({}, new Map([["apps/api/src/example.ts", hits]])).length, 1);
+
+  const python = [
+    "# Keep supporting the previous release here.",
+    "legacy = True",
+    "# compat-shim(after v0.49.0): drain older workers",
+    "# during a deploy.",
+    'label = "rolling deploy"',
+  ].join("\n");
+  assert.deepEqual(
+    countUnmarkedCompatShims(python, "infra/sandboxes/computer/helper.py").map((hit) => hit.line),
+    [1],
+  );
 });

@@ -2,7 +2,7 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { TimeZoneSchema } from "../account/preferences.js";
 import { PageRoutineActionInput, PageRoutineActionRevision } from "../artifacts/page-abilities.js";
-import { Id, IsoDate, ThinkingLevelSchema } from "../ids.js";
+import { Id, IsoDate, OptionalModelChoiceFields } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import {
   ROUTINE_HISTORY_PAGE_SIZE,
@@ -82,9 +82,7 @@ export const routinesRpc = {
             /** The editor's original list, checked before replacing subscriptions. */
             expectedSubscriptions: RoutineSubscriptionsSchema.optional(),
             /** Null clears the routine's own model and runs it on the bot's. */
-            modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
-            modelId: z.string().trim().min(1).max(200).nullable().optional(),
-            thinkingLevel: ThinkingLevelSchema.nullable().optional(),
+            ...OptionalModelChoiceFields,
             /** ISO datetime to arm a never-run one-shot. */
             runAt: IsoDate.optional(),
             /** Null removes the change trigger. */

@@ -147,7 +147,7 @@ export class WorkspaceTooLargeError extends Error {
 export class WorkspaceSaveFailedError extends Error {
   readonly code = "WORKSPACE_SAVE_FAILED";
   constructor(
-    readonly reason: "disk_full" | "disk_error" | "timed_out" | "unreadable",
+    readonly reason: "disk_full" | "disk_error" | "timed_out" | "unreadable" | "incomplete_output",
     options?: { cause?: unknown },
   ) {
     super("The computer's files could not be saved", options);

@@ -3,7 +3,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { AppIcon } from "@rakazo/contracts";
 import { DEFAULT_APP_ICON } from "@rakazo/contracts";
-import { requestDeadline, withAbort } from "@rakazo/core";
+import { errorMessage, requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import { app, BrowserWindow, Menu, nativeTheme, screen, session, shell } from "electron";
@@ -42,6 +42,7 @@ import {
   preparePendingAppearance,
   registerDesktopAppearance,
   systemUsesDarkColors,
+  withDeferredThemeSync,
 } from "../system/appearance.js";
 import { DESKTOP_PUSH_BUILD } from "../system/desktop-push.js";
 import { reportDesktopError } from "../system/monitoring.js";
@@ -699,10 +700,12 @@ export function createWindow(
     }
   });
   win.once("closed", () => {
-    clearTimeout(desktop.warmWindowTimer);
-    windowThemeColors.delete(win);
-    if (desktop.mainWindow === win) desktop.mainWindow = null;
-    clearAppearanceForSender(contents, nativeTheme);
+    withDeferredThemeSync(() => {
+      clearTimeout(desktop.warmWindowTimer);
+      windowThemeColors.delete(win);
+      if (desktop.mainWindow === win) desktop.mainWindow = null;
+      clearAppearanceForSender(contents, nativeTheme);
+    });
   });
   markOnce("rk:main:window-created");
   if (win.isVisible()) markOnce("rk:main:window-shown");
@@ -864,7 +867,7 @@ export function loadAppUrl(
         settle();
       },
       (error: unknown) => {
-        settle(new ServerUnavailable(error instanceof Error ? error.message : String(error)));
+        settle(new ServerUnavailable(errorMessage(error)));
       },
     );
   });

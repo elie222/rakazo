@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { AnswerMentionTargets } from "@rakazo/chat-ui/hooks";
 import type { ReactNode } from "react";

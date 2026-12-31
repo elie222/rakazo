@@ -8,11 +8,11 @@ import {
 } from "../../../memory/memory-provider-descriptor.js";
 import {
   classifyLocalServiceSettings,
+  localServiceRequiresPrivateEndpoint,
   revalidateLocalServiceSettings,
 } from "../../../network/local-service-endpoint.js";
 import {
   createHindsightProvider,
-  hindsightRequiresPrivateEndpoint,
   parseRecallBanks,
   prepareHindsightConnection,
 } from "./hindsight-memory-provider.js";
@@ -99,7 +99,7 @@ export const hindsightMemory: MemoryProviderDefinition = {
     connectionLabel: (settings) =>
       settings.mode === "local" ? selfHostedLabel(settings) : "Hindsight Cloud",
   },
-  requiresPrivateEndpoint: hindsightRequiresPrivateEndpoint,
+  requiresPrivateEndpoint: localServiceRequiresPrivateEndpoint,
   classifySettings: classifyLocalServiceSettings,
   revalidate: revalidateLocalServiceSettings,
   prepare: prepareHindsightConnection,

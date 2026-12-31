@@ -1,4 +1,5 @@
 import { isIPv4 } from "node:net";
+import { requestDeadline, withAbort } from "@rakazo/core";
 import type Docker from "dockerode";
 
 /**
@@ -133,12 +134,18 @@ export async function verifyRestrictedEgress(docker: Docker, image: string, dns?
       },
     });
     await container.start();
-    const result = await Promise.race([
-      container.wait() as Promise<{ StatusCode?: number }>,
-      new Promise<undefined>((resolve) =>
-        setTimeout(() => resolve(undefined), PROBE_DEADLINE_MS).unref(),
-      ),
-    ]);
+    const probeDeadline = requestDeadline(PROBE_DEADLINE_MS, "Egress probe timed out");
+    let result: { StatusCode?: number } | undefined;
+    try {
+      result = await withAbort(
+        container.wait() as Promise<{ StatusCode?: number }>,
+        probeDeadline.signal,
+      );
+    } catch (error) {
+      if (!probeDeadline.signal.aborted) throw error;
+    } finally {
+      probeDeadline.dispose();
+    }
     const verdict = egressProbeVerdict(result?.StatusCode);
     if (verdict === "host-reachable") {
       throw new EgressNotEnforced("a computer bridge reached the host");

@@ -1,7 +1,7 @@
 import { hostname } from "node:os";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { KeyProvider } from "@rakazo/adapter-kit";
-import { retry } from "@rakazo/core";
+import { errorMessage, retry } from "@rakazo/core";
 import { resolveContentEncryption } from "@rakazo/core/node/secrets-guard";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { ClientConfig, PoolClient } from "pg";
@@ -291,7 +291,7 @@ export function isTooManyDatabaseConnections(error: unknown): boolean {
     seen.add(current);
     const code = "code" in current ? current.code : undefined;
     if (code === "P2037" || code === "53300") return true;
-    const message = current instanceof Error ? current.message : String(current);
+    const message = errorMessage(current);
     if (isConnectionLimitMessage(message)) return true;
     current = current instanceof Error ? current.cause : undefined;
   }
@@ -337,6 +337,35 @@ const SOCKET_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EPIPE"
 const UNAVAILABLE_MESSAGE =
   /read-only transaction|^Connection terminated|Can't reach database server|^Query read timeout$/;
 
+function someInErrorChain(
+  error: unknown,
+  match: (current: object, fields: Record<string, unknown>) => boolean,
+  options: { followAggregateErrors?: boolean } = {},
+): boolean {
+  const seen = new Set<unknown>();
+  const pending: unknown[] = [error];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!current || typeof current !== "object" || seen.has(current)) continue;
+    seen.add(current);
+    const fields = current as Record<string, unknown>;
+    if (match(current, fields)) return true;
+    pending.push(fields.cause, fields.meta, fields.driverAdapterError);
+    if (options.followAggregateErrors && Array.isArray(fields.errors)) {
+      pending.push(...fields.errors);
+    }
+  }
+  return false;
+}
+
+/** Whether a probe failed waiting for a local pool connection rather than reaching Postgres. */
+export function isLocalPoolWaitTimeout(error: unknown): boolean {
+  return someInErrorChain(
+    error,
+    (current, fields) => isPoolCheckoutTimeout(current) || fields.code === "P2024",
+  );
+}
+
 /**
  * Whether an error means the database is unavailable rather than that the work is wrong, so
  * callers back off and wait instead of failing the work. Follows causes, Prisma's driver adapter
@@ -348,30 +377,24 @@ export function isDatabaseUnavailable(
   options: { fromDatabaseConnection?: boolean } = {},
 ): boolean {
   if (isTooManyDatabaseConnections(error)) return true;
-  const seen = new Set<unknown>();
-  const pending: unknown[] = [error];
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (!current || typeof current !== "object" || seen.has(current)) continue;
-    seen.add(current);
-    if (isPoolCheckoutTimeout(current)) return true;
-    const fields = current as Record<string, unknown>;
-    for (const key of ["code", "originalCode"]) {
-      const code = fields[key];
-      if (typeof code !== "string") continue;
-      if (UNAVAILABLE_CODES.has(code)) return true;
-      if (options.fromDatabaseConnection && SOCKET_CODES.has(code)) return true;
-    }
-    if (typeof fields.kind === "string" && UNAVAILABLE_KINDS.has(fields.kind)) return true;
-    if (
-      current instanceof Error &&
-      (isConnectionLimitMessage(current.message) || UNAVAILABLE_MESSAGE.test(current.message))
-    )
-      return true;
-    pending.push(fields.cause, fields.meta, fields.driverAdapterError);
-    if (Array.isArray(fields.errors)) pending.push(...fields.errors);
-  }
-  return false;
+  return someInErrorChain(
+    error,
+    (current, fields) => {
+      if (isPoolCheckoutTimeout(current)) return true;
+      for (const key of ["code", "originalCode"]) {
+        const code = fields[key];
+        if (typeof code !== "string") continue;
+        if (UNAVAILABLE_CODES.has(code)) return true;
+        if (options.fromDatabaseConnection && SOCKET_CODES.has(code)) return true;
+      }
+      if (typeof fields.kind === "string" && UNAVAILABLE_KINDS.has(fields.kind)) return true;
+      return (
+        current instanceof Error &&
+        (isConnectionLimitMessage(current.message) || UNAVAILABLE_MESSAGE.test(current.message))
+      );
+    },
+    { followAggregateErrors: true },
+  );
 }
 
 export async function retryOnTooManyConnections<T>(

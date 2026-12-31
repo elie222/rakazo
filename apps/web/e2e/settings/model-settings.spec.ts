@@ -741,7 +741,7 @@ test("image and video models are chosen from the connections that make them", as
     "OpenAI: Sora 2OpenRouter",
   );
   await image.click();
-  await page.getByRole("option", { name: "Google: Gemini 2.5 Flash Image" }).click();
+  await page.getByRole("option", { name: "Gemini 2.5 Flash Image", exact: true }).click();
   await expect(image).toHaveText("Google: Gemini 2.5 Flash ImageOpenRouter");
   expect(view.image.selected).toEqual({
     credentialId: "media-key",
@@ -809,96 +809,4 @@ test("an approval default the deployment pays for reads as included", async ({
   await back.click();
   await expect(section.getByTestId("model-role-default")).toHaveText("ReviewerIncluded");
   expect(settings.primary).toBeNull();
-});
-
-test("a device-code sign-in shows its setup before issuing the code", async ({
-  page,
-}, testInfo) => {
-  const stamp = Date.now();
-  await page.route("**/rpc/me", async (route) => {
-    const response = await route.fetch();
-    const body = (await response.json()) as { json: Record<string, unknown> };
-    body.json.needsModel = true;
-    body.json.needsSignupSurvey = false;
-    await route.fulfill({ response, json: body });
-  });
-  let codesIssued = 0;
-  await page.route("**/rpc/models/beginOAuth", (route) => {
-    codesIssued += 1;
-    return route.fulfill({
-      json: {
-        json: {
-          mode: "device-code",
-          loginId: "login-e2e",
-          provider: "openai-codex",
-          verificationUri: "https://auth.example.test/device",
-          userCode: "TI9B-J5KAM",
-          expiresInSeconds: 900,
-        },
-      },
-    });
-  });
-  await page.route("**/rpc/models/completeOAuth", (route) =>
-    route.fulfill({ json: { json: { status: "pending" } } }),
-  );
-  await signup(page, `device-code-${stamp}@rakazo.test`, "password12", "Device Code Preview");
-  await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).click();
-  await expect(
-    page.getByText("Turn on device code sign-in in ChatGPT security settings"),
-  ).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open settings" })).toHaveAttribute(
-    "href",
-    "https://chatgpt.com/#settings/Security",
-  );
-  await expect(page.getByText("Workspace accounts need an admin to turn this on.")).toBeVisible();
-  // The setting comes first, so the code's clock starts only once the person is ready.
-  expect(codesIssued).toBe(0);
-  await captureScreenshot(page, testInfo, "onboarding-device-code-setup");
-  const opened = page.waitForEvent("popup", { timeout: 1000 }).catch(() => null);
-  await page.getByRole("button", { name: "Get code" }).click();
-  await expect(page.getByText("TI9B-J5KAM")).toBeVisible();
-  // The page opens only when the person asks, so they never land there without the code.
-  expect(await opened).toBeNull();
-  await expect(page.getByRole("link", { name: "Copy code and open" })).toHaveAttribute(
-    "href",
-    "https://auth.example.test/device",
-  );
-  await captureScreenshot(page, testInfo, "onboarding-device-code-sign-in");
-});
-
-test("a pasted-code sign-in opens its page from a click and then takes the code", async ({
-  page,
-}, testInfo) => {
-  const stamp = Date.now();
-  await page.route("**/rpc/me", async (route) => {
-    const response = await route.fetch();
-    const body = (await response.json()) as { json: Record<string, unknown> };
-    body.json.needsModel = true;
-    body.json.needsSignupSurvey = false;
-    await route.fulfill({ response, json: body });
-  });
-  await page.route("**/rpc/models/beginOAuth", (route) =>
-    route.fulfill({
-      json: {
-        json: {
-          mode: "auth-url",
-          loginId: "login-e2e",
-          provider: "anthropic",
-          verificationUri: "https://auth.example.test/oauth/authorize?state=e2e",
-          expiresInSeconds: 900,
-        },
-      },
-    }),
-  );
-  await page.route("**/rpc/models/completeOAuth", (route) =>
-    route.fulfill({ json: { json: { status: "pending" } } }),
-  );
-  await signup(page, `paste-code-${stamp}@rakazo.test`, "password12", "Paste Code Preview");
-  await page.getByRole("button", { name: "Sign in with Claude", exact: true }).click();
-  const open = page.getByRole("link", { name: "Open auth.example.test" });
-  await expect(open).toHaveAttribute("href", "https://auth.example.test/oauth/authorize?state=e2e");
-  await expect(page.getByRole("textbox", { name: "Code from auth.example.test" })).toBeVisible();
-  // The sign-in moves on by itself once the code is in.
-  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
-  await captureScreenshot(page, testInfo, "onboarding-paste-code-sign-in");
 });

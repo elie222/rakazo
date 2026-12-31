@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import {
   abortableDelay,
+  anySignal,
   ClientError,
   MAX_TRANSCRIPTION_RESPONSE_BYTES,
   readJsonObjectWithin,
@@ -97,6 +98,7 @@ export async function recordClip(
     // A dictation stopped before the microphone opened has nothing to send.
     if (signal.aborted || until?.aborted) return null;
     recorder.record();
+    const delaySignal = until ? anySignal([signal, until]) : signal;
     let quietMs = 0;
     let metered = false;
     for (
@@ -104,7 +106,7 @@ export async function recordClip(
       elapsed < maxMs && !signal.aborted && !until?.aborted;
       elapsed += METER_POLL_MS
     ) {
-      await abortableDelay(METER_POLL_MS, signal);
+      await abortableDelay(METER_POLL_MS, delaySignal);
       if (signal.aborted || until?.aborted) break;
       // A missing level is unknown, not 0 dB: a stand-in that loud hears speech in
       // silence and holds the clip to the cap. A recorder may still be starting; once it

@@ -424,7 +424,7 @@ describe("executor approval replay", () => {
     const marker = "__rakazoCatalogTool";
     const approvedRequest = catalogApprovalRequest(
       "installed_execute_tool",
-      { id: "install-A:create_item", arguments: {} },
+      { id: "install-A:create_item", arguments: { count: "3" } },
       marker,
     );
     const queue = createApprovedEffectReplayQueue([

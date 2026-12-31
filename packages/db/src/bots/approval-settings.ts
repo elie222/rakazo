@@ -14,9 +14,10 @@ import {
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import * as z from "zod";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import { advisoryLock, approvalAccountLock, approvalRuleLock } from "../database/advisory-locks.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
+import { lockRows } from "../database/row-locks.js";
 import { storedText } from "../database/text-sanitization.js";
 import { organizationPolicyForSpace } from "../spaces/organization-policy.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
@@ -50,6 +51,44 @@ export function storedBatchActions(
   );
 }
 
+/** Locks the MCP server referenced by a pending standing-approval card before the thread lock. */
+export async function lockStandingApprovalServer(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "message" | "externalEffect">,
+  input: { messageId: string; threadId: string; runId: string; spaceId: string },
+  readAsk: (message: { id: string; blocks: Prisma.JsonValue }) =>
+    | {
+        approvalEffectId?: string;
+        emailRecipients?: unknown;
+        actions?: Array<{ id: string }>;
+      }
+    | undefined,
+): Promise<void> {
+  const preview = await tx.message.findFirst({
+    where: { id: input.messageId, threadId: input.threadId, runId: input.runId, role: "bot" },
+  });
+  const ask = preview ? readAsk(preview) : undefined;
+  if (!ask?.approvalEffectId || ask.emailRecipients) return;
+  if (!ask.actions?.some((action) => action.id === "always")) return;
+  const effect = await tx.externalEffect.findFirst({
+    where: {
+      id: ask.approvalEffectId,
+      spaceId: input.spaceId,
+      runId: input.runId,
+      status: "intended",
+    },
+    select: { id: true, batchActions: true },
+  });
+  if (!effect) return;
+  try {
+    const scoped = storedBatchActions(effect.batchActions, effect.id)?.find(
+      (tool) => typeof tool !== "string",
+    );
+    await lockRows(tx, { mcp_servers: scoped?.connectionId }, { mode: "share" });
+  } catch {
+    // Invalid batch actions are reported during the locked approval check.
+  }
+}
+
 export async function currentBatchStandingApproval(
   tx: Pick<Prisma.TransactionClient, "$queryRaw" | "mcpServer">,
   tools: z.infer<typeof BatchActions>,
@@ -64,9 +103,11 @@ export async function currentBatchStandingApproval(
   let revision: number | undefined;
   if (server.organizationId) {
     // Keep the shared server revision stable until the answer and rule save commit together.
-    const [current] = await tx.$queryRaw<Array<{ revision: number }>>`
-      SELECT revision FROM mcp_servers WHERE id = ${scoped.connectionId} FOR SHARE
-    `;
+    await lockRows(tx, { mcp_servers: scoped.connectionId }, { mode: "share" });
+    const current = await tx.mcpServer.findUnique({
+      where: { id: scoped.connectionId },
+      select: { revision: true },
+    });
     if (!current) return [];
     revision = current.revision;
   }
@@ -171,9 +212,7 @@ export async function lockApprovalRule(
   const owner =
     target === "account" ? `account:${scope.userId}` : `${scope.spaceId}:${scope.userId}`;
   const value = approvalRuleTargetKey(rule.matchKind, rule.matchValue);
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-rule:${owner}:${rule.matchKind}:${value}`}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, approvalRuleLock(owner, rule.matchKind, value));
 }
 
 /**
@@ -185,9 +224,7 @@ export async function lockAccountApprovals(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   scope: Scope,
 ) {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-account:${scope.userId}`}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, approvalAccountLock(scope.userId));
 }
 
 /**

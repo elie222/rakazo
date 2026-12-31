@@ -624,6 +624,38 @@ describe("lazy tool catalog", () => {
     expect(coerceToolArgs(schema, { ...args, slash: 1 })).toEqual({ ...args, slash: "1" });
   });
 
+  it("does not inject schema defaults for omitted optional properties", () => {
+    const schema = {
+      type: "object",
+      required: ["action"],
+      properties: {
+        action: { type: "string", enum: ["send", "forward", "draft"] },
+        to: { type: "string" },
+        include_attachments: { type: "boolean", default: true },
+        include_signature: { type: "boolean", default: false },
+        options: {
+          type: "object",
+          properties: {
+            priority: { type: "string", default: "normal" },
+          },
+        },
+        default: { type: "string" },
+      },
+    };
+
+    expect(parseConnectorToolArgs(schema, { action: "send", to: "a@example.com" })).toEqual({
+      action: "send",
+      to: "a@example.com",
+    });
+    expect(
+      parseConnectorToolArgs(schema, { action: "send", options: {}, default: "explicit" }),
+    ).toEqual({
+      action: "send",
+      options: {},
+      default: "explicit",
+    });
+  });
+
   it("leaves ref-shaped data in defaults untouched while hoisting refs", () => {
     const schema = {
       type: "object",
@@ -638,7 +670,6 @@ describe("lazy tool catalog", () => {
     expect(parseConnectorToolArgs(schema, { b: "x", default: "y" })).toEqual({
       b: "x",
       default: "y",
-      payload: { $ref: "#/properties/a" },
     });
     expect(() => parseConnectorToolArgs(schema, { default: 1 })).toThrow(/invalid/i);
   });
@@ -924,6 +955,108 @@ describe("lazy tool catalog", () => {
     ).not.toThrow();
     expect(() => assertConnectorToolArgs(schema, { name: "p{L}" })).toThrow(/invalid/i);
     expect(() => assertConnectorToolArgs(schema, { Ä: "one" })).toThrow(/invalid/i);
+  });
+
+  describe("schemas that use `not`", () => {
+    const text = { type: "string" };
+    // At least one filter, but never both manager keys.
+    const filters = {
+      type: "object",
+      properties: {
+        query: text,
+        managerId: text,
+        managerEmail: text,
+        limit: { type: "integer", default: 25, minimum: 1, maximum: 100 },
+      },
+      additionalProperties: false,
+      anyOf: [{ required: ["query"] }, { required: ["managerId"] }, { required: ["managerEmail"] }],
+      not: { required: ["managerId", "managerEmail"] },
+    };
+    const only = (key: string, ...others: string[]) => ({
+      required: [key],
+      not: { anyOf: others.map((other) => ({ required: [other] })) },
+    });
+    // Exactly one identifier.
+    const identifier = {
+      type: "object",
+      properties: { id: text, code: text, email: text },
+      additionalProperties: false,
+      oneOf: [
+        only("id", "code", "email"),
+        only("code", "id", "email"),
+        only("email", "id", "code"),
+      ],
+    };
+
+    it.each([{ query: "a" }, { managerId: "a" }, { query: "a", managerEmail: "b" }])(
+      "accepts allowed filters without injecting defaults: %j",
+      (args) => {
+        expect(parseConnectorToolArgs(filters, args)).toEqual(args);
+      },
+    );
+
+    it.each([
+      {},
+      { managerId: "a", managerEmail: "b" },
+      { query: "a", extra: "b" },
+      { query: "a", limit: 0 },
+    ])("rejects disallowed filters: %j", (args) => {
+      expect(() => parseConnectorToolArgs(filters, args)).toThrow(/arguments are invalid/);
+    });
+
+    it.each([{ id: "a" }, { code: "a" }, { email: "a" }])("accepts one identifier: %j", (args) => {
+      expect(parseConnectorToolArgs(identifier, args)).toEqual(args);
+    });
+
+    it.each([
+      {},
+      { id: "a", code: "b" },
+      { id: "a", code: "b", email: "c" },
+      { id: "a", extra: "b" },
+    ])("rejects anything but one identifier: %j", (args) => {
+      expect(() => parseConnectorToolArgs(identifier, args)).toThrow(/arguments are invalid/);
+    });
+
+    it.each([
+      ["in a nested object", { type: "object", properties: { target: identifier } }],
+      [
+        "behind a $ref",
+        {
+          type: "object",
+          properties: { target: { $ref: "#/$defs/Target" } },
+          $defs: { Target: identifier },
+        },
+      ],
+      [
+        "behind a pointer into a oneOf branch",
+        {
+          type: "object",
+          properties: {
+            source: { oneOf: [identifier, { type: "null" }] },
+            target: { $ref: "#/properties/source/oneOf/0" },
+          },
+        },
+      ],
+    ])("enforces `not` %s and names the field", (_where, schema) => {
+      const valid = { target: { id: "a" } };
+      expect(parseConnectorToolArgs(schema, valid)).toEqual(valid);
+      expect(() => parseConnectorToolArgs(schema, { target: { id: "a", code: "b" } })).toThrow(
+        /arguments are invalid[\s\S]*at target/,
+      );
+    });
+
+    it("treats a property or literal key named `not` as data", () => {
+      const schema = {
+        type: "object",
+        properties: { not: text, mode: { type: "object", default: { not: "x" } } },
+        not: { required: ["blocked"] },
+      };
+      expect(parseConnectorToolArgs(schema, { not: "a" })).toEqual({
+        not: "a",
+      });
+      expect(() => parseConnectorToolArgs(schema, { not: 1 })).toThrow(/at not/);
+      expect(() => parseConnectorToolArgs(schema, { blocked: 1 })).toThrow(/arguments are invalid/);
+    });
   });
 
   it("rejects schemas that combine patternProperties with additionalProperties false", () => {

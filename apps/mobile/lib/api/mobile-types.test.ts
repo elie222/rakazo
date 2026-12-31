@@ -239,6 +239,33 @@ describe("mobile thread event reduction", () => {
     ).toBe("Picks");
   });
 
+  it("names a taught skill draft, its goal and whether it is saved", () => {
+    const draft = {
+      kind: "skill_draft" as const,
+      skillId: "skill-1",
+      name: "Weekly report",
+      goal: "File the weekly report",
+      playbook: {
+        whenToUse: "",
+        inputs: [],
+        steps: [],
+        howToCheck: "",
+        whatToReturn: "",
+        approvalBoundaries: "",
+        failureHandling: "",
+      },
+      status: "draft" as const,
+    };
+
+    expect(blockText(mobileMessage("draft-1", [draft]))).toBe(
+      "Skill draft: Weekly report\nFile the weekly report",
+    );
+    // An unnamed skill takes its goal as its name, so the goal is not repeated.
+    expect(
+      blockText(mobileMessage("draft-2", [{ ...draft, name: draft.goal, status: "saved" }])),
+    ).toBe("Saved skill: File the weekly report");
+  });
+
   it("formats channel messages with their platform attribution", () => {
     expect(
       blockText(

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { resolveInteractiveCardState } from "./interactive-card-state.js";
+import {
+  canTransitionInteractiveCard,
+  dismissInteractiveCardBlock,
+  resolveInteractiveCardState,
+  transitionInteractiveCard,
+} from "./interactive-card-state.js";
 
 const NOW = Date.parse("2026-12-28T12:00:00.000Z");
 
@@ -118,6 +123,109 @@ describe("resolveInteractiveCardState", () => {
         ctx,
       ),
     ).toBe("pending");
+    expect(
+      resolveInteractiveCardState(
+        {
+          kind: "app_connect",
+          provider: "google",
+          name: "Drive",
+          description: "Files",
+          logo: null,
+          status: "dismissed",
+        },
+        ctx,
+      ),
+    ).toBe("dismissed");
     expect(resolveInteractiveCardState({ kind: "text", text: "Hello" }, ctx)).toBeNull();
+  });
+});
+
+describe("interactive card state machine transitions", () => {
+  it("allows pending to terminal states and rejects terminal-to-dismiss transitions", () => {
+    expect(transitionInteractiveCard("pending", "answer")).toBe("answered");
+    expect(transitionInteractiveCard("pending", "dismiss")).toBe("dismissed");
+    expect(transitionInteractiveCard("pending", "expire")).toBe("expired");
+    expect(transitionInteractiveCard("pending", "end_run")).toBe("ended");
+    expect(transitionInteractiveCard("answered", "reopen")).toBe("pending");
+    expect(canTransitionInteractiveCard("dismissed", "dismiss")).toBe(false);
+    expect(canTransitionInteractiveCard("expired", "dismiss")).toBe(false);
+    expect(canTransitionInteractiveCard("ended", "dismiss")).toBe(false);
+    expect(canTransitionInteractiveCard("answered", "dismiss")).toBe(false);
+  });
+
+  it("applies dismiss transitions to each interactive block kind idempotently", () => {
+    expect(
+      dismissInteractiveCardBlock({
+        kind: "ask",
+        approvalEffectId: "eff-1",
+        text: "Allow shell?",
+        status: "pending",
+        actions: [
+          { id: "allow", label: "Allow" },
+          { id: "deny", label: "Deny" },
+        ],
+      }),
+    ).toMatchObject({ kind: "ask", status: "answered", dismissed: true, answer: "deny" });
+
+    expect(
+      dismissInteractiveCardBlock({
+        kind: "ask",
+        text: "Which priority?",
+        status: "pending",
+        actions: [{ id: "p1", label: "High" }],
+      }),
+    ).toMatchObject({ kind: "ask", status: "answered", dismissed: true });
+
+    expect(
+      dismissInteractiveCardBlock({
+        kind: "app_connect",
+        provider: "google",
+        name: "Drive",
+        description: "Files",
+        logo: null,
+        status: "pending",
+      }),
+    ).toMatchObject({ kind: "app_connect", status: "dismissed" });
+
+    expect(
+      dismissInteractiveCardBlock({
+        kind: "app_connect",
+        provider: "google",
+        name: "Drive",
+        description: "Files",
+        logo: null,
+        status: "dismissed",
+      }),
+    ).toBeNull();
+
+    expect(
+      dismissInteractiveCardBlock({
+        kind: "mcp_approval",
+        name: "CRM",
+        serverId: "s1",
+        transport: "streamable_http",
+        endpoint: "https://example.com",
+        needsOAuth: false,
+        status: "pending",
+      }),
+    ).toMatchObject({ kind: "mcp_approval", status: "dismissed" });
+
+    expect(
+      dismissInteractiveCardBlock({
+        kind: "choice",
+        question: "Pick?",
+        options: [{ id: "a", letter: "A", label: "One" }],
+      }),
+    ).toMatchObject({ kind: "choice", answerId: "_dismissed" });
+
+    expect(
+      dismissInteractiveCardBlock({
+        kind: "tool_question",
+        question: { source: "mcp", message: "Region?", fields: [] },
+        status: "pending",
+        expiresAt: "2026-12-28T12:30:00.000Z",
+        publicKey: "pk",
+      }),
+    ).toMatchObject({ kind: "tool_question", status: "declined" });
   });
 });

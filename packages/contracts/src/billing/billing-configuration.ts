@@ -44,8 +44,9 @@ const trialPlan = z.strictObject({
   /** The one-time credit an own-key plan starts with. */
   includedCreditCents: cents,
   /**
-   * @deprecated Ignored, and accepted so existing configurations stay valid. Computers spend
-   * included credits up to the plan's `computer` limit.
+   * Monthly computer allowance, in cents, for legacy own-key subscriptions and free own-key
+   * periods (which carry no unified AI credit lot). Unified plans spend included credits up to
+   * the plan's `computer` limit instead.
    */
   computerAllowanceCents: cents.optional(),
   limits: limits.default({}),
@@ -66,8 +67,9 @@ const paidPlan = z.strictObject({
   /** The largest computer size the plan runs. */
   computerSize: ComputerSizeSchema,
   /**
-   * @deprecated Ignored, and accepted so existing configurations stay valid. Computers spend
-   * included credits up to the plan's `computer` limit.
+   * Monthly computer allowance, in cents, for legacy own-key subscriptions and free own-key
+   * periods (which carry no unified AI credit lot). Unified plans spend included credits up to
+   * the plan's `computer` limit instead.
    */
   computerAllowanceCents: cents.optional(),
   limits: limits.default({}),

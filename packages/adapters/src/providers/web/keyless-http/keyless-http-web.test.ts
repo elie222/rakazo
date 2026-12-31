@@ -337,6 +337,72 @@ describe("keyless HTTP web provider", () => {
     expect(last).toMatchObject({ text: long.slice(360), truncated: false });
   });
 
+  it.each([
+    [
+      "RSS",
+      "application/rss+xml",
+      `<?xml version="1.0"?><rss version="2.0"><channel><title><![CDATA[News &#8217; feed]]></title>` +
+        // One long entry, marked the way an article extractor likes, must not hide the others.
+        `<item><title><![CDATA[First]]></title><description><![CDATA[<div class="entry-content">${"<p>A long first entry, with commas, that reads like an article.</p>".repeat(9)}</div>]]></description></item>` +
+        `<item><title><![CDATA[How the <style> tag works]]></title><link>https://example.test/style</link><description><![CDATA[Broken <style> here]]></description></item>` +
+        `<item><title>Third</title><description>&lt;p&gt;See &lt;a href="https://example.test/more"&gt;more&lt;/a&gt;&amp;hellip;&lt;/p&gt;</description></item></channel></rss>`,
+      [
+        "How the <style> tag works\nhttps://example.test/style\nBroken",
+        "Third\nSee more (https://example.test/more)…",
+      ],
+    ],
+    [
+      "Atom",
+      "Text/XML; charset=utf-8",
+      `<feed xmlns="http://www.w3.org/2005/Atom"><title>News ’ feed</title>` +
+        `<entry><title type="html"><![CDATA[A <b>long first entry</b>]]></title><link href="https://example.test/first"/><summary type="html"><![CDATA[<p>Words</p>]]></summary></entry>` +
+        `<entry><title>Second</title><summary>Write &amp;lt;br&amp;gt; for &lt;br&gt;</summary><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>One</p><p>Two</p><script>setup()</script></div></content></entry></feed>`,
+      [
+        "A long first entry\nhttps://example.test/first\nWords",
+        "Second\nWrite &lt;br&gt; for <br>\nOne\n\nTwo",
+      ],
+    ],
+  ])("reads every entry of an %s feed", async (_name, contentType, feed, entries) => {
+    const provider = new KeylessHttpWebProvider({
+      fetch: async () => new Response(feed, { headers: { "content-type": contentType } }),
+      resolveHostname: publicResolver,
+    });
+    const result = await webFetchFromTool(provider, ctx, { url: "https://example.test/feed" });
+    expect(result).toMatchObject({ title: "News ’ feed" });
+    const { text } = result as { text: string };
+    expect(text).toContain("A long first entry");
+    for (const entry of entries) expect(text).toContain(`\n\n${entry}`);
+    expect(text).not.toMatch(/CDATA|\]\]>|<p>|entry-content|setup/);
+  });
+
+  it.each([
+    [
+      "nested HTML",
+      `<rss><channel><item><description><![CDATA[${"<div>".repeat(40_000)}deep]]></description></item></channel></rss>`,
+    ],
+    [
+      "XHTML elements",
+      `<feed><entry><content><div xmlns="http://www.w3.org/1999/xhtml">deep${"<p>a</p>".repeat(20_000)}</div></content></entry></feed>`,
+    ],
+    [
+      "fields inside fields",
+      `<feed><entry>${'<a><b xmlns="http://www.w3.org/1999/xhtml">x'.repeat(2_000)}deep${"</b></a>".repeat(2_000)}</entry></feed>`,
+    ],
+    [
+      "an entity of its own",
+      `<!DOCTYPE rss [<!ENTITY big "${"a".repeat(100_000)}">]><rss><channel><title>deep${"&big;".repeat(20_000)}</title></channel></rss>`,
+    ],
+  ])("reads a feed full of %s in linear time", async (_name, feed) => {
+    const provider = new KeylessHttpWebProvider({
+      fetch: async () => new Response(feed, { headers: { "content-type": "application/rss+xml" } }),
+      resolveHostname: publicResolver,
+    });
+    await expectLinearTime(async () => {
+      const result = await webFetchFromTool(provider, ctx, { url: "https://example.test/feed" });
+      expect((result as { text: string }).text).toContain("deep");
+    });
+  });
+
   it("keeps a listing preview URL without accepting credentials or non-HTTPS images", async () => {
     const listing = (image: string) => {
       const html = `<html><head><meta property="og:image" content="${image}"></head><body><p>Daypack</p></body></html>`;

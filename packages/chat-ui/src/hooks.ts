@@ -105,6 +105,36 @@ export function useTimeout(callback: () => void, ms: number | null, restartKey?:
   }, [ms, restartKey]);
 }
 
+/**
+ * Imperative one-shot timer that never triggers a React re-render when scheduled or cancelled.
+ * Always invokes the latest `callback` and cleans up automatically on unmount.
+ */
+export function useImperativeTimeout(callback: () => void): {
+  schedule: (ms: number) => void;
+  cancel: () => void;
+} {
+  const fire = useEffectEvent(callback);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancel = useCallback(() => {
+    if (timer.current !== null) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }, []);
+  const schedule = useCallback(
+    (ms: number) => {
+      cancel();
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        fire();
+      }, ms);
+    },
+    [cancel],
+  );
+  useEffect(() => cancel, [cancel]);
+  return useMemo(() => ({ schedule, cancel }), [schedule, cancel]);
+}
+
 /** `Date.now()`, refreshed every `ms` while it is not `null` and at once when it resumes. */
 export function useNow(ms: number | null): number {
   const [now, setNow] = useState(Date.now);
@@ -201,7 +231,7 @@ export function useChatWakeTimer(chats: Iterable<{ snoozedUntil?: string | null 
   );
   const tick = useCallback(() => setNow(Date.now()), []);
   useTimeout(tick, wait, now);
-  return { now, tick };
+  return { now, tick, hasWake: next !== null };
 }
 
 /**

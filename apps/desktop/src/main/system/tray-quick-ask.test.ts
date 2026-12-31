@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { EventEmitter } from "node:events";
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";

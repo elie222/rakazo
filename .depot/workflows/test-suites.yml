@@ -29,9 +29,14 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     outputs:
+      all_packages: ${{ steps.areas.outputs.all_packages }}
       compose: ${{ steps.areas.outputs.compose }}
       database_models: ${{ steps.areas.outputs.database_models }}
+      desktop_smoke: ${{ steps.areas.outputs.desktop_smoke }}
       computer_lifecycle: ${{ steps.areas.outputs.computer_lifecycle }}
+      postgres_full: ${{ steps.areas.outputs.postgres_full }}
+      postgres_tests: ${{ steps.areas.outputs.postgres_tests }}
+      unit_shards: ${{ steps.areas.outputs.unit_shards }}
       web: ${{ steps.areas.outputs.web }}
       www: ${{ steps.areas.outputs.www }}
     steps:
@@ -59,13 +64,14 @@ jobs:
     env:
       WEB: ${{ needs.changes.outputs.web != 'false' }}
       WWW: ${{ needs.changes.outputs.www != 'false' }}
+      DESKTOP_SMOKE: ${{ needs.changes.outputs.desktop_smoke != 'false' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
         with:
-          electron: ${{ env.WEB }}
+          electron: ${{ env.WEB == 'true' && env.DESKTOP_SMOKE == 'true' }}
           turbo: build
       - name: Build the marketing site
         if: env.WEB != 'true'
@@ -92,12 +98,12 @@ jobs:
           path: .turbo/cache
           key: turbo-build-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
       - name: Electron smoke
-        if: env.WEB == 'true'
+        if: env.WEB == 'true' && env.DESKTOP_SMOKE == 'true'
         env:
           electron_config_cache: ${{ runner.temp }}/electron-cache
         run: xvfb-run --auto-servernum pnpm --filter @rakazo/desktop exec playwright test --config e2e/playwright.config.ts
       - name: Upload desktop setup screenshots
-        if: always() && env.WEB == 'true'
+        if: always() && env.WEB == 'true' && env.DESKTOP_SMOKE == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-e2e-screenshots
@@ -155,13 +161,11 @@ jobs:
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-workspace
         with:
+          prisma: "true"
           turbo: ${{ github.event_name == 'pull_request' && 'check' || 'none' }}
       - name: Lint
         if: github.event_name == 'pull_request'
         run: pnpm lint --compare-base
-      - run: pnpm db:generate
-        env:
-          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
       - name: Typecheck
         if: steps.areas.outputs.all_packages != 'false'
         run: pnpm check
@@ -176,93 +180,99 @@ jobs:
         with:
           path: .turbo/cache
           key: turbo-check-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
-      - name: Host operations safety tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 infra/compose/host-safeguards.test.py
-      - name: Preview startup tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 infra/preview/start.test.py
-      - name: Codex subscription auth safety tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/codex-subscription-auth.test.py && python3 .github/scripts/codex-credential-proxy.test.py
-      - name: Dependency update patch safety tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/dependency-update-patch.test.py
-      - name: Issue triage labeling tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/apply-issue-triage.test.py
-      - name: PR screenshot section tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/pr-screenshots.test.py
-      - name: PR preview cleanup tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 infra/preview/reclaim-capacity.test.py
-      - name: Changed-area classification tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/changed-areas.test.py
-      - name: Mobile OTA base selection tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 .github/scripts/ota-base.test.py
-      - name: Desktop Point and Ask Linux helper tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: python3 apps/desktop/native/point/point-linux.test.py
-      - name: App Store review submission tests
-        if: steps.areas.outputs.all_packages != 'false'
-        run: node --test .github/scripts/app-store-review.test.mjs
-      - name: Script tests
-        run: node --test scripts/lazy-vendors.test.mjs scripts/checks/*.test.mjs scripts/release/*.test.mjs scripts/exploratory-qa/*.test.mjs
+      - name: Script and workflow tests
+        shell: bash
+        env:
+          ALL_PACKAGES: ${{ steps.areas.outputs.all_packages != 'false' }}
+        run: |
+          set -uo pipefail
+          log_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/static-tests-XXXXXX")
+          trap 'rm -rf "$log_dir"' EXIT
+          pids=()
+          names=()
+          logs=()
+
+          run_bg() {
+            local name="$1"
+            shift
+            local log="$log_dir/${#pids[@]}.log"
+            names+=("$name")
+            logs+=("$log")
+            "$@" >"$log" 2>&1 &
+            pids+=("$!")
+          }
+
+          run_bg "Script tests" node --test scripts/lazy-vendors.test.mjs scripts/pnpm.test.mjs scripts/setup-worktree.test.mjs scripts/verify-web.test.mjs scripts/checks/*.test.mjs scripts/release/*.test.mjs scripts/exploratory-qa/*.test.mjs
+          if [[ "$ALL_PACKAGES" == true ]]; then
+            run_bg "Host operations safety tests" python3 infra/compose/host-safeguards.test.py
+            run_bg "Preview startup tests" python3 infra/preview/start.test.py
+            run_bg "Codex subscription auth tests" python3 .github/scripts/codex-subscription-auth.test.py
+            run_bg "Codex credential proxy tests" python3 .github/scripts/codex-credential-proxy.test.py
+            run_bg "Dependency update patch safety tests" python3 .github/scripts/dependency-update-patch.test.py
+            run_bg "Issue triage labeling tests" python3 .github/scripts/apply-issue-triage.test.py
+            run_bg "PR screenshot section tests" python3 .github/scripts/pr-screenshots.test.py
+            run_bg "PR preview cleanup tests" python3 infra/preview/reclaim-capacity.test.py
+            run_bg "Changed-area classification tests" python3 .github/scripts/changed-areas.test.py
+            run_bg "Mobile OTA base selection tests" python3 .github/scripts/ota-base.test.py
+            run_bg "Desktop Point and Ask Linux helper tests" python3 apps/desktop/native/point/point-linux.test.py
+            run_bg "App Store review submission tests" node --test .github/scripts/app-store-review.test.mjs
+          fi
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            if wait "${pids[$i]}"; then
+              echo "PASS: ${names[$i]}"
+            else
+              status=$?
+              echo "::group::FAIL: ${names[$i]} (exit $status)"
+              cat "${logs[$i]}"
+              echo "::endgroup::"
+              failed=1
+            fi
+          done
+          exit "$failed"
 
   # Four runners finish the unit suite before the Web E2E shards, which set the pull request's
-  # finish time; more runners only add per-job setup and queue for the account's runner limit. A
-  # shard the classification leaves out stops after checkout. The slow files that start processes
-  # run in the job below instead (the `processes` project in vitest.config.ts).
+  # finish time; more runners only add per-job setup and queue for the account's runner limit. The
+  # slow files that start processes run in the job below instead (the `processes` project in
+  # vitest.config.ts).
   unit-tests-shard:
     name: Unit tests (${{ matrix.shard }}/4)
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' ||
+       needs.changes.result != 'success' ||
+       needs.changes.outputs.unit_shards != '[]')
     runs-on: ${{ inputs.runner }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.unit_shards != '' && needs.changes.outputs.unit_shards != '[]' && needs.changes.outputs.unit_shards || '[1,2,3,4]') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
           fetch-depth: 2
-      - id: areas
-        if: github.event_name == 'pull_request'
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-        run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
-      - id: unit
-        env:
-          SHARDS: ${{ steps.areas.outputs.unit_shards || '[1,2,3,4]' }}
-          SHARD: ${{ matrix.shard }}
-        run: |
-          echo "run=$(jq --argjson shard "$SHARD" 'index($shard) != null' <<<"$SHARDS")" >> "$GITHUB_OUTPUT"
-          # A single selected shard runs every test itself rather than a quarter of them.
-          echo "whole=$(jq 'length == 1' <<<"$SHARDS")" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-workspace
-        if: steps.unit.outputs.run == 'true'
-      - run: pnpm db:generate
-        if: steps.unit.outputs.run == 'true'
-        env:
-          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+        with:
+          prisma: "true"
       - name: Unit tests
-        if: steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages != 'false'
+        if: github.event_name != 'pull_request' || needs.changes.outputs.all_packages != 'false'
         env:
-          PROJECTS: --project isolated --project shared --project shared-jsdom
-          WHOLE: ${{ steps.unit.outputs.whole }}
+          PROJECTS: --project isolated --project isolated-dom --project shared --project shared-dom
+          WHOLE: ${{ github.event_name == 'pull_request' && needs.changes.outputs.unit_shards == '[1]' }}
           SHARD: ${{ matrix.shard }}
         run: |
-          if [[ "$WHOLE" == true ]]; then pnpm run test $PROJECTS; else pnpm run test $PROJECTS --shard="$SHARD/4"; fi
+          if [[ "$WHOLE" == true ]]; then pnpm exec vitest run $PROJECTS; else pnpm exec vitest run $PROJECTS --shard="$SHARD/4"; fi
       - name: Unit tests for affected packages
-        if: steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages == 'false'
+        if: github.event_name == 'pull_request' && needs.changes.outputs.all_packages == 'false'
         env:
           TURBO_SCM_BASE: HEAD^1
-          WHOLE: ${{ steps.unit.outputs.whole }}
+          WHOLE: ${{ needs.changes.outputs.unit_shards == '[1]' }}
         run: |
-          projects=(--project isolated --project shared --project shared-jsdom)
+          projects=(--project isolated --project isolated-dom --project shared --project shared-dom)
           affected="$(pnpm exec turbo ls --affected --output=json | jq -r '.packages.items[].path + "/"')"
           mapfile -t packages < <(printf "%s" "$affected")
           # These read other packages' files without importing them, so the package graph misses them.
@@ -287,6 +297,12 @@ jobs:
   # requests run only the ones in packages their files touch.
   unit-tests-processes:
     name: Unit tests (processes)
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' ||
+       needs.changes.result != 'success' ||
+       needs.changes.outputs.unit_shards != '[]')
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     steps:
@@ -294,23 +310,41 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - id: areas
-        if: github.event_name == 'pull_request'
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-        run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
-      - id: unit
-        env:
-          SHARDS: ${{ steps.areas.outputs.unit_shards || '[1,2,3,4]' }}
-        run: echo "run=$(jq 'length > 0' <<<"$SHARDS")" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-workspace
-        if: steps.unit.outputs.run == 'true'
-      - run: pnpm db:generate
-        if: steps.unit.outputs.run == 'true'
+        with:
+          prisma: "true"
+      - name: Determine affected process test packages
+        id: targets
         env:
-          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+          ALL_PACKAGES: ${{ github.event_name != 'pull_request' || needs.changes.outputs.all_packages != 'false' }}
+          TURBO_SCM_BASE: HEAD^1
+        run: |
+          if [[ "$ALL_PACKAGES" == true ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "need_age=true" >> "$GITHUB_OUTPUT"
+            echo "need_deno=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          affected="$(pnpm exec turbo ls --affected --output=json | jq -r '.packages.items[].path + "/"')"
+          mapfile -t packages < <(printf "%s" "$affected")
+          if (( ${#packages[@]} == 0 )); then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "need_age=false" >> "$GITHUB_OUTPUT"
+            echo "need_deno=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          need_age=false
+          need_deno=false
+          for pkg in "${packages[@]}"; do
+            if [[ "$pkg" == "packages/testkit/" ]]; then need_age=true; fi
+            if [[ "$pkg" == "packages/adapters/" ]]; then need_deno=true; fi
+          done
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "need_age=$need_age" >> "$GITHUB_OUTPUT"
+          echo "need_deno=$need_deno" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "${packages[@]}" > "$RUNNER_TEMP/affected-process-packages.txt"
       - name: Install age for the encrypted backup round trip
-        if: steps.unit.outputs.run == 'true'
+        if: steps.targets.outputs.need_age == 'true'
         run: |
           curl -fsSL -o "$RUNNER_TEMP/age.tar.gz" \
             "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-amd64.tar.gz"
@@ -318,7 +352,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/age.tar.gz" -C "$RUNNER_TEMP" age/age age/age-keygen
           sudo install -m 755 "$RUNNER_TEMP/age/age" "$RUNNER_TEMP/age/age-keygen" /usr/local/bin/
       - name: Install the app image's Deno version for Code Mode isolation tests
-        if: steps.unit.outputs.run == 'true'
+        if: steps.targets.outputs.need_deno == 'true'
         run: |
           curl -fsSL --retry 2 -o "$RUNNER_TEMP/deno.zip" \
             "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-unknown-linux-gnu.zip"
@@ -327,15 +361,12 @@ jobs:
           "$RUNNER_TEMP/deno" --version
           echo "TEST_CODE_MODE_DENO=$RUNNER_TEMP/deno" >> "$GITHUB_ENV"
       - name: Unit tests that start processes
-        if: steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages != 'false'
+        if: github.event_name != 'pull_request' || needs.changes.outputs.all_packages != 'false'
         run: pnpm exec vitest run --project processes
       - name: Unit tests that start processes, for affected packages
-        if: steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages == 'false'
-        env:
-          TURBO_SCM_BASE: HEAD^1
+        if: steps.targets.outputs.run == 'true' && github.event_name == 'pull_request' && needs.changes.outputs.all_packages == 'false'
         run: |
-          affected="$(pnpm exec turbo ls --affected --output=json | jq -r '.packages.items[].path + "/"')"
-          mapfile -t packages < <(printf "%s" "$affected")
+          mapfile -t packages < "$RUNNER_TEMP/affected-process-packages.txt"
           # With no paths Vitest would run every file, so a change no package owns runs none.
           (( ${#packages[@]} )) || exit 0
           pnpm exec vitest run --project processes "${packages[@]}" --passWithNoTests
@@ -343,19 +374,26 @@ jobs:
   # The required check and the deploy gate, under one stable name.
   checks:
     name: Checks
-    needs: [static-checks, unit-tests-shard, unit-tests-processes]
+    needs: [changes, static-checks, unit-tests-shard, unit-tests-processes]
     if: always()
     runs-on: ${{ inputs.runner }}
     steps:
       - run: >-
           test "${{ needs.static-checks.result }}" = success &&
-          test "${{ needs.unit-tests-shard.result }}" = success &&
-          test "${{ needs.unit-tests-processes.result }}" = success
+          (test "${{ needs.unit-tests-shard.result }}" = success ||
+            test "${{ github.event_name }}/${{ needs.changes.result }}/${{ needs.unit-tests-shard.result }}" = pull_request/success/skipped) &&
+          (test "${{ needs.unit-tests-processes.result }}" = success ||
+            test "${{ github.event_name }}/${{ needs.changes.result }}/${{ needs.unit-tests-processes.result }}" = pull_request/success/skipped)
 
-  # Main runs Postgres journeys before deployment, and so does a release pull request.
+  # Main runs Postgres journeys before deployment; release PRs and core DB primitive changes do too.
   test-integration-shard:
     name: Postgres journeys (${{ matrix.shard }}/4)
-    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/v')
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' ||
+       startsWith(github.head_ref, 'release/v') ||
+       needs.changes.outputs.postgres_full == 'true')
     runs-on: ${{ inputs.runner }}
     strategy:
       fail-fast: false
@@ -369,6 +407,8 @@ jobs:
       - name: Start Postgres
         uses: ./.github/actions/start-postgres
       - uses: ./.github/actions/setup-workspace
+        with:
+          prisma: "true"
       - name: Wait for Postgres
         run: bash .github/actions/start-postgres/wait.sh
       - run: pnpm test:integration --shard=${{ matrix.shard }}/4
@@ -381,10 +421,11 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     env:
-      # Reuse one database when a PR needs both focused suites.
-      CHECK_DATABASE: ${{ needs.test-integration-shard.result == 'skipped' && (needs.changes.outputs.computer_lifecycle != 'false' || needs.changes.outputs.database_models != 'false') }}
+      # Reuse one database when a PR needs focused or touched PostgreSQL suites.
+      CHECK_DATABASE: ${{ needs.test-integration-shard.result == 'skipped' && (needs.changes.outputs.computer_lifecycle != 'false' || needs.changes.outputs.database_models != 'false' || needs.changes.outputs.postgres_tests != '') }}
       CHECK_COMPUTER: ${{ needs.changes.outputs.computer_lifecycle != 'false' }}
       CHECK_MODELS: ${{ needs.changes.outputs.database_models != 'false' }}
+      POSTGRES_TESTS: ${{ needs.changes.outputs.postgres_tests }}
     steps:
       - run: >-
           test "${{ needs.test-integration-shard.result }}" = success ||
@@ -398,10 +439,11 @@ jobs:
         if: env.CHECK_DATABASE == 'true'
       - uses: ./.github/actions/setup-workspace
         if: env.CHECK_DATABASE == 'true'
+        with:
+          prisma: "true"
       - name: Run focused PostgreSQL tests
         if: env.CHECK_DATABASE == 'true'
         run: |
-          bash .github/actions/start-postgres/wait.sh
           specs=()
           if [[ "$CHECK_COMPUTER" == true ]]; then
             specs+=(--spec=/computers/computer- --spec=/run-drain.postgres.test.ts)
@@ -409,6 +451,16 @@ jobs:
           if [[ "$CHECK_MODELS" == true ]]; then
             specs+=(--spec=apps/api/src/account/ai-decisions.postgres.test.ts --spec=/run-wakeup.postgres.test.ts)
           fi
+          if [[ -n "$POSTGRES_TESTS" ]]; then
+            IFS=',' read -r -a touched <<< "$POSTGRES_TESTS"
+            for f in "${touched[@]}"; do
+              if [[ -f "$f" ]]; then
+                specs+=(--spec="$f")
+              fi
+            done
+          fi
+          (( ${#specs[@]} > 0 )) || exit 0
+          bash .github/actions/start-postgres/wait.sh
           pnpm test:integration "${specs[@]}"
 
   test-postgres-upgrade:
