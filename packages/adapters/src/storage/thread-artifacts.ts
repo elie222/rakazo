@@ -34,6 +34,7 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { resolveBotWorkspacePath } from "../computers/screens/computer-support.js";
 
 export type MaterializedThreadFile = {
@@ -302,13 +303,20 @@ async function materializeThreadFiles(
     const row = byId.get(block.artifactId);
     if (!row) throw new Error(`Attached file is unavailable: ${block.name}`);
     const metadata = threadFileMetadata(row);
+    const computer = await input.computer();
+    const { maxFileBytes = Number.POSITIVE_INFINITY } = sandboxKindCapabilities(computer.kind);
+    // The prompt's file list already says this one is not on the computer.
+    if (row.size > maxFileBytes) {
+      getLogger().warn("thread attachment is too large for the computer");
+      continue;
+    }
     const workspacePath = resolveBotWorkspacePath(
       input.computerMode,
       input.context.botId,
       metadata.path,
     );
     const exists = preserveExisting
-      ? await deps.sandbox.readFile(await input.computer(), workspacePath, input.context).then(
+      ? await deps.sandbox.readFile(computer, workspacePath, input.context).then(
           () => true,
           () => false,
         )
@@ -322,7 +330,7 @@ async function materializeThreadFiles(
       }
       input.markWorkspaceDirty?.();
       await deps.sandbox.writeFile(
-        await input.computer(),
+        computer,
         { path: workspacePath, content: bytes },
         input.context,
       );
