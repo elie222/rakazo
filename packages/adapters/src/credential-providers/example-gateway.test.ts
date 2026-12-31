@@ -137,9 +137,11 @@ describe("example credential provider gateway", () => {
   });
 
   it("makes the current authenticator code", async () => {
+    // The code may run out while the answer is on its way, so compare with the time of asking.
+    const askedAt = Date.now();
     const answer = await ask("/v1/code", "practice-2fa", "https://authenticationtest.com");
     expect(answer.code).toMatch(/^\d{6}$/);
-    expect(answer.validUntil).toBeGreaterThan(Date.now());
+    expect(answer.validUntil).toBeGreaterThan(askedAt);
   });
 
   it("refuses a login for a bot or site its rule does not name", async () => {
