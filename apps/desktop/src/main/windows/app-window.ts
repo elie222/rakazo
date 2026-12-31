@@ -622,7 +622,7 @@ export function createWindow(
     if (external !== null) void bestEffort("open external link", shell.openExternal(external));
   };
   win.webContents.on("context-menu", (_event, params) => {
-    Menu.buildFromTemplate(contextMenuTemplate(params)).popup({ window: win });
+    Menu.buildFromTemplate(contextMenuTemplate(params, win.webContents)).popup({ window: win });
   });
   // Trackpad swipes and mouse side buttons step through the app's history, as in a browser.
   // Each server has its own window, so its history starts at this server's first page.
