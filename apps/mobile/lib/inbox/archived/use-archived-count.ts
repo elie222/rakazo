@@ -1,6 +1,6 @@
 import { useLatestGate } from "@rakazo/chat-ui/hooks";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { currentSessionAccountGeneration } from "../../api/session";
 import {
   archivedChatCounts,
@@ -25,7 +25,8 @@ export function useArchivedCount(
   // All spaces’ archived chats; a list that fails to load keeps its last count.
   const archivedCounts = useRef(new Map<string, ReturnType<typeof archivedChatCounts>>());
   const countsAccount = useRef(account);
-  const lastFetched = useRef<{ scope: string; at: number }>({ scope: "", at: 0 });
+  const lastFetched = useRef({ scope: "", at: 0 });
+  const changedAt = useRef(0);
   const archivedRequest = useLatestGate(scope);
   // Another space's count never shows while this space's is loading.
   const archivedCount = archived.scope === scope ? archived.count : 0;
@@ -35,11 +36,13 @@ export function useArchivedCount(
       if (
         !force &&
         lastFetched.current.scope === scope &&
+        lastFetched.current.at > changedAt.current &&
         Date.now() - lastFetched.current.at < ARCHIVED_COUNT_STALE_MS
       ) {
         return;
       }
       const isCurrent = archivedRequest.begin();
+      const at = Date.now();
       const { spaces } = await loadArchivedChatsBySpace(undefined, organizationId);
       if (!spaces || !isCurrent()) return;
       if (account !== currentSessionAccountGeneration()) return;
@@ -59,10 +62,18 @@ export function useArchivedCount(
         count += next.bots + next.groups;
       }
       archivedCounts.current = counts;
-      lastFetched.current = { scope, at: Date.now() };
+      lastFetched.current = { scope, at };
       setArchived({ scope, count });
     },
     [scope, organizationId, account],
+  );
+  // Most changes are made on a screen that covers the inbox: it counts again when it is back.
+  useEffect(
+    () =>
+      onArchivedChatsChanged(() => {
+        changedAt.current = Date.now();
+      }),
+    [],
   );
   useFocusEffect(
     useCallback(() => {
