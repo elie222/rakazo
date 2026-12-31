@@ -11,33 +11,16 @@ import {
 import { analyticsScreen } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { QueryClientProvider } from "@tanstack/react-query";
-import {
-  DarkTheme,
-  DefaultTheme,
-  Stack,
-  ThemeProvider,
-  useGlobalSearchParams,
-  usePathname,
-  useRouter,
-  useSegments,
-} from "expo-router";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, usePathname, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import {
-  AppState,
-  I18nManager,
-  LogBox,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
-import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { AppState, LogBox, Platform, ScrollView, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import type { SharedValue } from "react-native-reanimated";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotDeletionProgress } from "../components/bots/bot-deletion-progress";
 import { CallCard } from "../components/calls/CallCard";
@@ -45,6 +28,7 @@ import { CallKeyboardFrame } from "../components/calls/call-keyboard-frame";
 import { IncomingCall } from "../components/calls/IncomingCall";
 import { VoicePlayerBar } from "../components/calls/voice-player-bar";
 import { ComputerUpdateProgress } from "../components/computers/computer-update-progress";
+import { SplitFrame } from "../components/inbox/split-frame";
 import { CodeCopyButton } from "../components/messages/code-copy-button";
 import { MermaidDiagram } from "../components/messages/mermaid-diagram";
 import { MessageMenuHost } from "../components/messages/message-action-menu";
@@ -81,7 +65,7 @@ import { untilSessionReadable } from "../lib/api/session-readable";
 import { loadAppearancePreference, mobileTokens } from "../lib/appearance/appearance";
 import { capTextScaling } from "../lib/appearance/text-scale";
 import { replaceWithSignIn } from "../lib/auth/auth-routing";
-import { AccessGate, AppAccess, useAppAccess } from "../lib/billing/access-gate";
+import { AccessGate } from "../lib/billing/access-gate";
 import { useReferral } from "../lib/billing/referral";
 import { AvatarScreenFocus } from "../lib/bots/avatar-life";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
@@ -105,13 +89,7 @@ import { invalidateHomeBotsForSpace, publishHomeBots } from "../lib/inbox/publis
 import { clearSavedChats } from "../lib/inbox/saved-chats";
 import { ThreadDockHeightContext } from "../lib/layout/content-bottom-inset";
 import { InboxBesideContext } from "../lib/layout/side-insets";
-import {
-  chooseInboxWidth,
-  closesSplitPane,
-  inboxPaneWidthDuringDrag,
-  loadInboxWidth,
-  useSplitView,
-} from "../lib/layout/split-view";
+import { loadInboxWidth, useSplitView } from "../lib/layout/split-view";
 import { loadLinkFavicon } from "../lib/messages/link-favicons";
 import { OpenPageContext } from "../lib/messages/message-mentions";
 import { loadHapticsPreference } from "../lib/native/haptics";
@@ -184,174 +162,6 @@ installClientUpdates(analyticsAppVersion());
 registerSessionDiskCache(() => void clearAppBadge());
 // Keep the splash up until the saved appearance applies, so the first frame isn't in the OS scheme.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
-
-const DIVIDER_GRAB_WIDTH = 24;
-// Critically-damped spring matching iOS split-view sidebar motion without overshoot.
-const SIDEBAR_SPRING = { damping: 34, stiffness: 340, mass: 0.9 };
-// Screens that take the whole window even when it is wide enough for the chat list beside them.
-const FULL_WINDOW_ROUTES = new Set([
-  "/sign-in",
-  "/server",
-  "/pair",
-  "/image",
-  "/computer",
-  "/share",
-]);
-
-function SinglePaneFrame({ children }: { children: ReactNode }) {
-  const tokens = useMobileTokens();
-  const access = useAppAccess();
-  return (
-    <View style={{ flex: 1, backgroundColor: tokens.background }}>
-      <AppAccess.Provider value={access}>
-        <InboxBesideContext.Provider value={false}>{children}</InboxBesideContext.Provider>
-      </AppAccess.Provider>
-    </View>
-  );
-}
-
-/** On a wide window the chat list stays on the left and the stack shows the open chat beside it. */
-function SplitFrame({ children }: { children: ReactNode }) {
-  const splitView = useSplitView();
-  if (!splitView.split) return <SinglePaneFrame>{children}</SinglePaneFrame>;
-  return <WideSplitFrame splitView={splitView}>{children}</WideSplitFrame>;
-}
-
-function WideSplitFrame({
-  splitView,
-  children,
-}: {
-  splitView: ReturnType<typeof useSplitView>;
-  children: ReactNode;
-}) {
-  const pathname = usePathname();
-  const segments = useSegments();
-  const router = useRouter();
-  const params = useGlobalSearchParams();
-  const routeKey = JSON.stringify([pathname, params]);
-  const paneSpace = useRef<string | null>(null);
-  // Capture the space when any route opens, including another entity on the same route.
-  useEffect(() => {
-    paneSpace.current = pathname === "/" ? null : selectedSpaceId();
-  }, [routeKey]);
-  const { split, inboxShown, inboxWidth, foldGap, foldActive, windowWidth, edgeInset } = splitView;
-  const tokens = useMobileTokens();
-  // iOS presents settings as a sheet over the window; Android pushes them as a page, which
-  // takes the whole window rather than sitting beside the chat list.
-  const settingsPage = Platform.OS !== "ios" && segments[0] === "(settings)";
-  const access = useAppAccess();
-  const canShowInbox =
-    access.state === "allowed" && split && !FULL_WINDOW_ROUTES.has(pathname) && !settingsPage;
-  const showsInbox = canShowInbox && inboxShown;
-  // Dragging resizes the list natively; the width is kept when the finger lifts.
-  const paneWidth = useSharedValue(inboxWidth);
-  const openProgress = useSharedValue(showsInbox ? 1 : 0);
-  const dragStart = useRef(inboxWidth);
-  const prevCanShow = useRef(canShowInbox);
-  useEffect(() => {
-    paneWidth.value = inboxWidth;
-  }, [inboxWidth, paneWidth]);
-  useEffect(() => {
-    const target = showsInbox ? 1 : 0;
-    if (prevCanShow.current !== canShowInbox) {
-      prevCanShow.current = canShowInbox;
-      openProgress.value = target;
-      return;
-    }
-    openProgress.value = withSpring(target, SIDEBAR_SPRING);
-  }, [canShowInbox, openProgress, showsInbox]);
-  const rtl = I18nManager.isRTL;
-  const resize = Gesture.Pan()
-    .enabled(showsInbox && !foldActive)
-    .runOnJS(true)
-    .activeOffsetX([-4, 4])
-    .onStart(() => {
-      dragStart.current = paneWidth.value;
-    })
-    .onUpdate((event) => {
-      paneWidth.value = inboxPaneWidthDuringDrag(
-        windowWidth,
-        dragStart.current,
-        event.translationX,
-        rtl,
-        edgeInset,
-      );
-    })
-    .onEnd((_event, success) => {
-      if (success) chooseInboxWidth(paneWidth.value);
-    });
-  const paneClipStyle = useAnimatedStyle(() => ({
-    width: paneWidth.value * openProgress.value,
-    overflow: "hidden",
-  }));
-  const paneContentStyle = useAnimatedStyle(() => ({
-    flex: 1,
-    width: paneWidth.value,
-    transform: [{ translateX: (openProgress.value - 1) * paneWidth.value * (rtl ? -1 : 1) }],
-  }));
-  const handleStyle = useAnimatedStyle(() => {
-    const edge = paneWidth.value * openProgress.value - DIVIDER_GRAB_WIDTH / 2;
-    return {
-      ...(rtl ? { right: edge } : { left: edge }),
-      opacity: openProgress.value,
-    };
-  });
-  return (
-    <View style={{ flex: 1, flexDirection: "row", backgroundColor: tokens.background }}>
-      {canShowInbox ? (
-        <Animated.View
-          pointerEvents={showsInbox ? "auto" : "none"}
-          accessibilityElementsHidden={!showsInbox}
-          importantForAccessibility={showsInbox ? "yes" : "no-hide-descendants"}
-          style={paneClipStyle}
-        >
-          <Animated.View style={paneContentStyle}>
-            <InboxPane
-              visible={showsInbox}
-              onSelectSpace={(spaceId) => {
-                if (closesSplitPane(pathname, paneSpace.current, spaceId)) {
-                  router.dismissTo("/");
-                }
-              }}
-            />
-          </Animated.View>
-        </Animated.View>
-      ) : null}
-      {/* Keeps its place among the children so the navigation stack survives folding. */}
-      <View style={{ flex: 1, marginLeft: showsInbox ? foldGap : 0 }}>
-        <AppAccess.Provider value={access}>
-          <InboxBesideContext.Provider value={showsInbox}>{children}</InboxBesideContext.Provider>
-        </AppAccess.Provider>
-      </View>
-      {canShowInbox && !foldActive ? (
-        <GestureDetector gesture={resize}>
-          {/* The divider line resizes the list: drawn last, with a grab area wider than the line
-              over both panes, so it is easy to grab without a handle on show. */}
-          <Animated.View
-            accessible={false}
-            collapsable={false}
-            pointerEvents={showsInbox ? "auto" : "none"}
-            style={[
-              {
-                position: "absolute",
-                top: 0,
-                bottom: 0,
-                width: DIVIDER_GRAB_WIDTH,
-                alignItems: "center",
-                backgroundColor: "transparent",
-              },
-              handleStyle,
-            ]}
-          >
-            <View
-              style={{ flex: 1, width: StyleSheet.hairlineWidth, backgroundColor: tokens.border }}
-            />
-          </Animated.View>
-        </GestureDetector>
-      ) : null}
-    </View>
-  );
-}
 
 function LinkGlobe() {
   const tokens = useMobileTokens();
@@ -650,7 +460,7 @@ function LayoutContent() {
           >
             <ThemeProvider value={navigationTheme}>
               <StatusBar style={resolved === "light" ? "dark" : "light"} />
-              <SplitFrame>
+              <SplitFrame inboxPane={InboxPane}>
                 <CallKeyboardContext.Provider value={call}>
                   <CallKeyboardFrame call={call}>
                     <Stack
