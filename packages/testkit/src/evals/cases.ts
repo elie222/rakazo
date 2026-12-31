@@ -178,7 +178,7 @@ export type EvalCase = {
    */
   apps?: (now: Date) => AppEmulator[];
   /** With `webhook`, the routine runs on webhook deliveries instead of a schedule. */
-  routine?: { prompt: string; name?: string; webhook?: true };
+  routine?: { prompt: string; name?: string; webhook?: true; cron?: string };
   teammates?: Array<{ name: string; description: string }>; // Other bots in the space; never run.
   /** Skills the user added before the first step: a SKILL.md, or one with files beside it. */
   skills?: Array<string | { content: string; files: Record<string, string> }>;
