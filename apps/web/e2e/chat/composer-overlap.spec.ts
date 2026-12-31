@@ -1,13 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import {
-  captureScreenshot,
-  completeOnboarding,
-  openBotPanel,
-  openUserSettings,
-  signup,
-} from "../helpers/helpers";
+import { captureScreenshot, completeOnboarding, openBotPanel, signup } from "../helpers/helpers";
 
 const model = "e2e-long-model-name-for-composer-layout";
 
@@ -50,11 +44,6 @@ async function openWithLongModel(page: Page) {
       },
     }),
   );
-  const settings = await openUserSettings(page);
-  const toggle = settings.getByTestId("composer-model-picker-toggle");
-  await toggle.click();
-  // It turns on once saved; leaving sooner cancels the save.
-  await expect(toggle).toBeChecked();
   await page.goto(`/app/${botId}`);
   const composer = page.getByTestId("composer-bar");
   const picker = composer.getByRole("button", { name: /^Model/ });

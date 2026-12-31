@@ -607,7 +607,9 @@ export async function loadRunRecords(
     modelChoice,
     policy,
     modelLocked: Boolean(policy.model),
-    composerModelPicker: runUser.ok && runUser.value?.composerModelPicker === true,
+    composerModelPicker: Boolean(
+      runUser.ok && runUser.value && runUser.value.composerModelPicker !== false,
+    ),
     // A saved turn can't switch models midway, so a lock set since it started ends it.
     lockedTurnError:
       policy.model &&
