@@ -542,18 +542,397 @@ export function cssVariableName(token: keyof WebColorTokens): string {
   return `--${token.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
 }
 
-function renderBlock(selector: string, colorScheme: ResolvedAppearance, palette: WebColorTokens) {
+function renderBlock(
+  selector: string,
+  colorScheme: ResolvedAppearance,
+  palette: WebColorTokens,
+  radius: string = RADIUS,
+) {
   const lines = (Object.keys(palette) as (keyof WebColorTokens)[]).map(
     (token) => `  ${cssVariableName(token)}: ${palette[token].toLowerCase()};`,
   );
-  return `${selector} {\n  color-scheme: ${colorScheme};\n${lines.join("\n")}\n  --radius: ${RADIUS};\n}`;
+  return `${selector} {\n  color-scheme: ${colorScheme};\n${lines.join("\n")}\n  --radius: ${radius};\n}`;
+}
+
+export const UI_THEME_IDS = ["default", "paper", "nord", "forest", "dusk", "sharp"] as const;
+
+export type UiThemeId = (typeof UI_THEME_IDS)[number];
+
+export const UI_THEME_STORAGE_KEY = "rakazo.uiTheme";
+
+export type MobileRadiusScale = {
+  readonly input: number;
+  readonly group: number;
+  readonly card: number;
+  readonly pill: number;
+};
+
+type UiThemePreset = {
+  readonly id: UiThemeId;
+  /** CSS `--radius` for web and Electron (`rounded-sm`..`rounded-2xl` derive from it). */
+  readonly radius: string;
+  readonly mobileRadius: MobileRadiusScale;
+  readonly dark: ColorTokens;
+  readonly light: ColorTokens;
+  readonly webDark: WebColorTokens;
+  readonly webLight: WebColorTokens;
+};
+
+function buildPreset(spec: {
+  id: UiThemeId;
+  radius: string;
+  mobileRadius: MobileRadiusScale;
+  dark?: Partial<ColorTokens>;
+  light?: Partial<ColorTokens>;
+  webDark?: Partial<WebColorTokens>;
+  webLight?: Partial<WebColorTokens>;
+}): UiThemePreset {
+  return {
+    id: spec.id,
+    radius: spec.radius,
+    mobileRadius: spec.mobileRadius,
+    dark: spec.dark ? { ...darkTokens, ...spec.dark } : darkTokens,
+    light: spec.light ? { ...lightTokens, ...spec.light } : lightTokens,
+    webDark:
+      spec.dark || spec.webDark
+        ? { ...webDarkTokens, ...spec.dark, ...spec.webDark }
+        : webDarkTokens,
+    webLight:
+      spec.light || spec.webLight
+        ? { ...webLightTokens, ...spec.light, ...spec.webLight }
+        : webLightTokens,
+  };
+}
+
+function surfacePalette(colors: {
+  background: string;
+  dialog: string;
+  sidebar: string;
+  card: string;
+  popover: string;
+  foreground: string;
+  primaryForeground: string;
+  primaryHover: string;
+  chatUser: string;
+  chatUserForeground: string;
+  link: string;
+  ring: string;
+  mode: ResolvedAppearance;
+}): { mobile: Partial<ColorTokens>; web: Partial<WebColorTokens> } {
+  const fg = colors.foreground;
+  const isDark = colors.mode === "dark";
+  const shared: Partial<ColorTokens> = {
+    background: colors.background,
+    dialog: colors.dialog,
+    foreground: fg,
+    card: colors.card,
+    cardForeground: fg,
+    popover: colors.popover,
+    popoverForeground: fg,
+    glassFill: isDark ? colors.card : colors.popover,
+    glassStroke: `${fg}${isDark ? "26" : "18"}`,
+    primary: fg,
+    primaryForeground: colors.primaryForeground,
+    secondary: `${fg}${isDark ? "14" : "0F"}`,
+    secondaryForeground: fg,
+    chatUser: colors.chatUser,
+    chatUserForeground: colors.chatUserForeground,
+    muted: colors.card,
+    mutedForeground: `${fg}${isDark ? "A8" : "B3"}`,
+    faintForeground: `${fg}${isDark ? "8A" : "94"}`,
+    accent: `${fg}${isDark ? "1A" : "12"}`,
+    accentForeground: fg,
+    border: `${fg}${isDark ? "1A" : "1C"}`,
+    input: `${fg}38`,
+    ring: colors.ring,
+    sidebar: colors.sidebar,
+    sidebarForeground: fg,
+    sidebarBorder: `${fg}${isDark ? "12" : "1C"}`,
+    sidebarAccent: `${fg}14`,
+    sidebarAccentForeground: fg,
+    link: colors.link,
+    statusWorking: colors.link,
+    scrollbar: `${fg}38`,
+    scrollbarHover: `${fg}${isDark ? "80" : "7A"}`,
+  };
+  return {
+    mobile: shared,
+    web: {
+      ...shared,
+      primaryHover: colors.primaryHover,
+      primaryDisabled: `${fg}${isDark ? "21" : "26"}`,
+    },
+  };
+}
+
+const paperDark = surfacePalette({
+  mode: "dark",
+  background: "#141210",
+  dialog: "#1D1A17",
+  sidebar: "#110F0D",
+  card: "#24201C",
+  popover: "#24201C",
+  foreground: "#F4EFE8",
+  primaryForeground: "#161310",
+  primaryHover: "#DDD5CA",
+  chatUser: "#4A4239",
+  chatUserForeground: "#F4EFE8",
+  link: "#E2AE6D",
+  ring: "#D4A36A",
+});
+
+const paperLight = surfacePalette({
+  mode: "light",
+  background: "#FAF6F0",
+  dialog: "#FFFDF9",
+  sidebar: "#F2ECE2",
+  card: "#EAE2D6",
+  popover: "#FFFDF9",
+  foreground: "#1F1A14",
+  primaryForeground: "#FAF6F0",
+  primaryHover: "#3A3127",
+  chatUser: "#2B241C",
+  chatUserForeground: "#FAF6F0",
+  link: "#8F4F14",
+  ring: "#9A5D1F",
+});
+
+const nordDark = surfacePalette({
+  mode: "dark",
+  background: "#141820",
+  dialog: "#1C222D",
+  sidebar: "#11151C",
+  card: "#222936",
+  popover: "#222936",
+  foreground: "#ECEFF4",
+  primaryForeground: "#141820",
+  primaryHover: "#D2D9E5",
+  chatUser: "#38455C",
+  chatUserForeground: "#ECEFF4",
+  link: "#88C0D0",
+  ring: "#88C0D0",
+});
+
+const nordLight = surfacePalette({
+  mode: "light",
+  background: "#F7F9FC",
+  dialog: "#FFFFFF",
+  sidebar: "#EDF2F7",
+  card: "#E4EBF3",
+  popover: "#FFFFFF",
+  foreground: "#1C2432",
+  primaryForeground: "#F7F9FC",
+  primaryHover: "#323F54",
+  chatUser: "#273449",
+  chatUserForeground: "#F7F9FC",
+  link: "#255B8A",
+  ring: "#2E6A9E",
+});
+
+const forestDark = surfacePalette({
+  mode: "dark",
+  background: "#101512",
+  dialog: "#171F1A",
+  sidebar: "#0D120F",
+  card: "#1E2822",
+  popover: "#1E2822",
+  foreground: "#ECF2EE",
+  primaryForeground: "#101512",
+  primaryHover: "#D0DDD4",
+  chatUser: "#31463A",
+  chatUserForeground: "#ECF2EE",
+  link: "#65CE94",
+  ring: "#5CC98D",
+});
+
+const forestLight = surfacePalette({
+  mode: "light",
+  background: "#F5F8F5",
+  dialog: "#FCFDFC",
+  sidebar: "#EBF1EB",
+  card: "#E2EAE3",
+  popover: "#FCFDFC",
+  foreground: "#16211A",
+  primaryForeground: "#F5F8F5",
+  primaryHover: "#293C30",
+  chatUser: "#1F3327",
+  chatUserForeground: "#F5F8F5",
+  link: "#16683F",
+  ring: "#1B7A4B",
+});
+
+const duskDark = surfacePalette({
+  mode: "dark",
+  background: "#161217",
+  dialog: "#201A22",
+  sidebar: "#120E13",
+  card: "#28212A",
+  popover: "#28212A",
+  foreground: "#F5EEF3",
+  primaryForeground: "#161217",
+  primaryHover: "#DFD2DC",
+  chatUser: "#4C3A4F",
+  chatUserForeground: "#F5EEF3",
+  link: "#E699C0",
+  ring: "#E08EB8",
+});
+
+const duskLight = surfacePalette({
+  mode: "light",
+  background: "#FBF7F9",
+  dialog: "#FFFDFE",
+  sidebar: "#F3ECF0",
+  card: "#EAE0E6",
+  popover: "#FFFDFE",
+  foreground: "#241921",
+  primaryForeground: "#FBF7F9",
+  primaryHover: "#3D2B38",
+  chatUser: "#362432",
+  chatUserForeground: "#FBF7F9",
+  link: "#8F2F63",
+  ring: "#A13B71",
+});
+
+const sharpDark = surfacePalette({
+  mode: "dark",
+  background: "#0C0D10",
+  dialog: "#15171C",
+  sidebar: "#090A0C",
+  card: "#1D2027",
+  popover: "#1D2027",
+  foreground: "#F4F5F7",
+  primaryForeground: "#0C0D10",
+  primaryHover: "#D8DBE2",
+  chatUser: "#373C47",
+  chatUserForeground: "#F4F5F7",
+  link: "#5CA4FF",
+  ring: "#5CA4FF",
+});
+
+const sharpLight = surfacePalette({
+  mode: "light",
+  background: "#FFFFFF",
+  dialog: "#FFFFFF",
+  sidebar: "#F3F4F6",
+  card: "#EAECEF",
+  popover: "#FFFFFF",
+  foreground: "#111318",
+  primaryForeground: "#FFFFFF",
+  primaryHover: "#2B2F3A",
+  chatUser: "#181B22",
+  chatUserForeground: "#FFFFFF",
+  link: "#0961BE",
+  ring: "#0961BE",
+});
+
+export const UI_THEME_PRESETS: readonly UiThemePreset[] = [
+  buildPreset({
+    id: "default",
+    radius: RADIUS,
+    mobileRadius,
+  }),
+  buildPreset({
+    id: "paper",
+    radius: "0.875rem",
+    mobileRadius: { input: 14, group: 18, card: 20, pill: 999 },
+    dark: paperDark.mobile,
+    light: paperLight.mobile,
+    webDark: paperDark.web,
+    webLight: paperLight.web,
+  }),
+  buildPreset({
+    id: "nord",
+    radius: "0.625rem",
+    mobileRadius: { input: 10, group: 14, card: 16, pill: 999 },
+    dark: nordDark.mobile,
+    light: nordLight.mobile,
+    webDark: nordDark.web,
+    webLight: nordLight.web,
+  }),
+  buildPreset({
+    id: "forest",
+    radius: "0.875rem",
+    mobileRadius: { input: 14, group: 18, card: 20, pill: 999 },
+    dark: forestDark.mobile,
+    light: forestLight.mobile,
+    webDark: forestDark.web,
+    webLight: forestLight.web,
+  }),
+  buildPreset({
+    id: "dusk",
+    radius: "1rem",
+    mobileRadius: { input: 15, group: 20, card: 22, pill: 999 },
+    dark: duskDark.mobile,
+    light: duskLight.mobile,
+    webDark: duskDark.web,
+    webLight: duskLight.web,
+  }),
+  buildPreset({
+    id: "sharp",
+    radius: "0.375rem",
+    mobileRadius: { input: 6, group: 8, card: 10, pill: 999 },
+    dark: sharpDark.mobile,
+    light: sharpLight.mobile,
+    webDark: sharpDark.web,
+    webLight: sharpLight.web,
+  }),
+];
+
+const PRESET_BY_ID = new Map<UiThemeId, UiThemePreset>(
+  UI_THEME_PRESETS.map((preset) => [preset.id, preset]),
+);
+
+export function isUiThemeId(value: string | null | undefined): value is UiThemeId {
+  return typeof value === "string" && PRESET_BY_ID.has(value as UiThemeId);
+}
+
+export function normalizeUiThemeId(raw: string | null | undefined): UiThemeId {
+  return isUiThemeId(raw) ? raw : "default";
+}
+
+function uiThemePreset(id: UiThemeId): UiThemePreset {
+  return PRESET_BY_ID.get(id) ?? UI_THEME_PRESETS[0]!;
+}
+
+export function tokensForTheme(theme: UiThemeId, appearance: ResolvedAppearance): ColorTokens {
+  const preset = uiThemePreset(theme);
+  return appearance === "light" ? preset.light : preset.dark;
+}
+
+export function webTokensForTheme(
+  theme: UiThemeId,
+  appearance: ResolvedAppearance,
+): WebColorTokens {
+  const preset = uiThemePreset(theme);
+  return appearance === "light" ? preset.webLight : preset.webDark;
+}
+
+export function mobileRadiusForTheme(theme: UiThemeId): MobileRadiusScale {
+  return uiThemePreset(theme).mobileRadius;
 }
 
 /** The CSS in `tokens.css` (web and Electron). Generated from the web palettes so both stay in sync. */
 export function renderTokensCss(): string {
+  const presetBlocks = UI_THEME_PRESETS.filter((preset) => preset.id !== "default").flatMap(
+    (preset) => [
+      renderBlock(
+        `[data-theme="dark"][data-ui-theme="${preset.id}"]`,
+        "dark",
+        preset.webDark,
+        preset.radius,
+      ),
+      renderBlock(
+        `[data-theme="light"][data-ui-theme="${preset.id}"]`,
+        "light",
+        preset.webLight,
+        preset.radius,
+      ),
+    ],
+  );
   return `${[
     "/* Generated by `pnpm --filter @rakazo/ui-tokens generate`. Edit src/index.ts instead. */",
     renderBlock(':root,\n[data-theme="dark"]', "dark", webDarkTokens),
     renderBlock('[data-theme="light"]', "light", webLightTokens),
+    ...presetBlocks,
   ].join("\n\n")}\n`;
 }

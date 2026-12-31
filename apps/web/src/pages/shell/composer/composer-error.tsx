@@ -193,9 +193,13 @@ export function ComposerError({
       ? t`Your trial's computer hours are used up.`
       : hoursOut === "cancelled_trial"
         ? t`Cancelled trials have no computer hours.`
-        : hoursOut === "plan"
-          ? t`This month's computer hours are used up.`
-          : null;
+        : hoursOut === "credits"
+          ? t`You're out of Rakazo credits, which pay for computer time.`
+          : hoursOut === "credits_plan"
+            ? t`You're out of this month's included usage, which pays for computer time.`
+            : hoursOut === "plan"
+              ? t`This month's computer hours are used up.`
+              : null;
   const canSwitchModelOnError = Boolean(
     !sendError &&
       normalizedRunError &&
@@ -224,9 +228,13 @@ export function ComposerError({
                     ? t`Start plan now`
                     : hoursOut === "cancelled_trial"
                       ? t`Renew plan`
-                      : billing.creditPurchasesEnabled
-                        ? t`Add extra credits`
-                        : t`Upgrade`,
+                      : hoursOut === "credits"
+                        ? t`Add credits`
+                        : hoursOut === "credits_plan"
+                          ? t`Manage billing`
+                          : billing.creditPurchasesEnabled
+                            ? t`Add extra credits`
+                            : t`Upgrade`,
                 onClick: onOpenBilling,
               }
             : canSwitchModelOnError && onSwitchModel

@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import ExpoModulesCore
 import Foundation
 import zlib
@@ -35,6 +36,7 @@ private func performanceCoreCount() -> UInt32 {
 private enum TinyAsrNativeError: LocalizedError {
   case unavailable
   case modelNotLoaded
+  case integrityFailed(String)
   case gzipFailed(String)
   case engineFailed(String)
 
@@ -44,6 +46,8 @@ private enum TinyAsrNativeError: LocalizedError {
       return "TinyASR native library is not linked in this build."
     case .modelNotLoaded:
       return "TinyASR model is not loaded."
+    case .integrityFailed(let message):
+      return message
     case .gzipFailed(let message):
       return message
     case .engineFailed(let message):
@@ -78,8 +82,13 @@ public class RakazoTinyAsrModule: Module {
     }
     Events("onEvents", "onVolume", "onError", "onEnd")
 
-    AsyncFunction("decompressGzip") { (srcPath: String, dstPath: String) in
-      try Self.gunzipFile(srcPath: srcPath, dstPath: dstPath)
+    AsyncFunction("decompressGzip") { (srcPath: String, dstPath: String, expectedSha256: String, maxDecompressedBytes: Int) in
+      try Self.gunzipFile(
+        srcPath: srcPath,
+        dstPath: dstPath,
+        expectedSha256: expectedSha256,
+        maxDecompressedBytes: maxDecompressedBytes
+      )
     }
 
     AsyncFunction("loadModel") { (asrPath: String, vadPath: String) in
@@ -121,9 +130,36 @@ public class RakazoTinyAsrModule: Module {
     }
   }
 
-  private static func gunzipFile(srcPath: String, dstPath: String) throws {
+  private static func sha256Hex(filePath: String) throws -> String {
+    guard let input = FileHandle(forReadingAtPath: filePath) else {
+      throw TinyAsrNativeError.integrityFailed("Could not read compressed TinyASR model.")
+    }
+    defer { try? input.close() }
+    var hasher = SHA256()
+    while true {
+      let chunk = try input.read(upToCount: 64 * 1024) ?? Data()
+      if chunk.isEmpty { break }
+      hasher.update(data: chunk)
+    }
+    return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+  }
+
+  private static func gunzipFile(
+    srcPath: String,
+    dstPath: String,
+    expectedSha256: String,
+    maxDecompressedBytes: Int
+  ) throws {
+    let cleanExpected = expectedSha256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !cleanExpected.isEmpty, maxDecompressedBytes > 0 else {
+      throw TinyAsrNativeError.integrityFailed("Invalid TinyASR integrity parameters.")
+    }
     let cleanSrc = srcPath.hasPrefix("file://") ? String(srcPath.dropFirst(7)) : srcPath
     let cleanDst = dstPath.hasPrefix("file://") ? String(dstPath.dropFirst(7)) : dstPath
+    let actualSha256 = try sha256Hex(filePath: cleanSrc)
+    guard actualSha256 == cleanExpected else {
+      throw TinyAsrNativeError.integrityFailed("TinyASR model integrity check failed.")
+    }
     guard let gz = gzopen(cleanSrc, "rb") else {
       throw TinyAsrNativeError.gzipFailed("Could not open compressed TinyASR model.")
     }
@@ -132,16 +168,29 @@ public class RakazoTinyAsrModule: Module {
     guard let out = FileHandle(forWritingAtPath: cleanDst) else {
       throw TinyAsrNativeError.gzipFailed("Could not write TinyASR model to disk.")
     }
-    defer { try? out.close() }
+    var succeeded = false
+    defer {
+      try? out.close()
+      if !succeeded {
+        try? FileManager.default.removeItem(atPath: cleanDst)
+      }
+    }
     var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+    var totalWritten: Int64 = 0
+    let maxBytes = Int64(maxDecompressedBytes)
     while true {
       let readCount = gzread(gz, &buffer, UInt32(buffer.count))
       if readCount < 0 {
         throw TinyAsrNativeError.gzipFailed("Could not decompress TinyASR model.")
       }
       if readCount == 0 { break }
+      totalWritten += Int64(readCount)
+      if totalWritten > maxBytes {
+        throw TinyAsrNativeError.gzipFailed("Decompressed TinyASR model exceeds size limit.")
+      }
       try out.write(contentsOf: Data(bytes: buffer, count: Int(readCount)))
     }
+    succeeded = true
   }
 
   private func loadModelLocked(asrPath: String, vadPath: String) throws {

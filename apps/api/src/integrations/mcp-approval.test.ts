@@ -101,6 +101,12 @@ describe("resolveMcpApprovalCards", () => {
         OR: [
           { botId: "bot" },
           { memberBotId: "bot", memberUserId: "user" },
+          {
+            memberUserId: "user",
+            sideChatOfMessage: {
+              thread: { OR: [{ botId: "bot" }, { memberBotId: "bot", memberUserId: "user" }] },
+            },
+          },
           { group: { members: { some: { botId: "bot" } } } },
         ],
       },

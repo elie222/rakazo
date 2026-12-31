@@ -79,6 +79,19 @@ describe("artifact search batching", () => {
     ]);
   });
 
+  it("describes a file by its short type and readable size", async () => {
+    const { prisma, artifacts, groupArtifacts } = fixture(1);
+    for (const file of [...artifacts, ...groupArtifacts]) {
+      file.mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+      file.size = 48_213;
+    }
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ artifactId: "artifact-0", id: "message-0", seq: 1 }])
+      .mockResolvedValueOnce([{ artifactId: "group-artifact-0", id: "group-message", seq: 2 }]);
+    const hits = await querySpaceSearch(prisma as unknown as PrismaClient, actor, "report");
+    expect(hits.map((hit) => hit.snippet)).toEqual(["XLSX · 47.1 KB", "XLSX · 47.1 KB"]);
+  });
+
   it("does not issue artifact queries for empty batches", async () => {
     const { prisma } = fixture(0);
     expect(await querySpaceSearch(prisma as unknown as PrismaClient, actor, "report")).toEqual([]);

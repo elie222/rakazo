@@ -437,7 +437,7 @@ export async function buildTurnPrompt(
       : undefined,
     routinePrompt ?? task.prompt,
     attachedFilesPrompt,
-    pdfTextInstruction(parts.computer.currentTurnFiles, tools),
+    pdfTextInstruction(parts.computer.currentTurnFiles, tools, parts.computer.maxFileBytes),
     missingImagesInstruction,
   ]
     .filter(Boolean)

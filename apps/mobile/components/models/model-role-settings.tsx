@@ -224,7 +224,7 @@ export function ModelRoleSettings({
   const locked = busy || selectOrganization.pending || organizationUnknown;
 
   const thinkingLevelsFor = (choice: ModelRoleChoice) =>
-    role === "main"
+    role === "main" || role === "approval"
       ? modelThinkingLevels(connectionFor(choice), entryFor(choice), choice.modelId).filter(
           (level) => level !== "off",
         )

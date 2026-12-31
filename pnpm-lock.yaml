@@ -1562,6 +1562,9 @@ importers:
       '@rakazo/core':
         specifier: workspace:*
         version: link:../core
+      '@rakazo/ui-tokens':
+        specifier: workspace:*
+        version: link:../ui-tokens
     devDependencies:
       typescript:
         specifier: 7.0.2

@@ -14,9 +14,13 @@ import {
 } from "@rakazo/core/node/desktop-runtime";
 
 export {
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
   browserProfilePathForScreen,
+  clearStaleBrowserEgressCommand,
+  installBrowserEgressCommand,
   prepareBrowserProfileCommand,
   quiesceBrowserProfilesCommand,
+  retireBrowserEgressCommand,
   stopBrowserCommand,
   stopExtraScreenCommand,
 } from "@rakazo/core/node/desktop-runtime";

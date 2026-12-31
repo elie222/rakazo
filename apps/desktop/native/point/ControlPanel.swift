@@ -21,8 +21,8 @@ private class Decision: NSObject {
   @objc func choose(_ sender: NSButton) { answer = sender.tag == 1 }
 }
 
-func allowForeground(bot: String, target: String, valid: () -> Bool) -> Bool {
-  guard valid(), let screen = NSScreen.main else { return false }
+func allowForeground(bot: String, target: String, valid: () -> Bool) -> String {
+  guard valid(), let screen = NSScreen.main else { return "denied" }
   let decision = Decision()
   let panel = PassivePanel(size: NSSize(width: 360, height: 136))
   let box = NSVisualEffectView(frame: panel.contentView!.bounds)
@@ -52,11 +52,11 @@ func allowForeground(bot: String, target: String, valid: () -> Bool) -> Bool {
   defer { panel.orderOut(nil) }
   let deadline = ProcessInfo.processInfo.systemUptime + 12
   while ProcessInfo.processInfo.systemUptime < deadline && valid() {
-    if let answer = decision.answer { return answer }
+    if let answer = decision.answer { return answer ? "ok" : "denied" }
     if let event = NSApp.nextEvent(matching: .any, until: Date(timeIntervalSinceNow: 0.1),
       inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
   }
-  return false
+  return valid() ? "unanswered" : "denied"
 }
 
 func showPress(bot: String, at point: CGPoint) {

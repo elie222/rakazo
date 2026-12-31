@@ -315,7 +315,6 @@ export const MessageView = memo(function MessageView({
       {hideSenderLabel ? null : speakerName ? (
         <div
           className="mb-1.5 flex items-center gap-2 text-body-sm font-semibold tracking-tight"
-          dir="auto"
           style={{ color: botNameColor(speakerColorDef.hex, surface) }}
         >
           <AvatarDownloadMenu name={speakerName}>
@@ -326,12 +325,14 @@ export const MessageView = memo(function MessageView({
               size={22}
             />
           </AvatarDownloadMenu>
-          {speakerName}
+          {/* The outer span keeps wrapped lines on the side of the avatar. */}
+          <span className="wrap-anywhere">
+            <span dir="auto">{speakerName}</span>
+          </span>
         </div>
       ) : author && person ? (
         <div
           className="mb-1.5 flex items-center gap-2 text-body-sm font-semibold tracking-tight"
-          dir="auto"
           style={{ color: person.name }}
         >
           <span
@@ -341,7 +342,9 @@ export const MessageView = memo(function MessageView({
           >
             {accountDisplay(author, author.name).initial}
           </span>
-          {author.name}
+          <span className="wrap-anywhere">
+            <span dir="auto">{author.name}</span>
+          </span>
         </div>
       ) : null}
       {quotesOnly ? (
