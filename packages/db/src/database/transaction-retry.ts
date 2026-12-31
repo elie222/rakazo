@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { abortableDelay, ClientError, jitterMs } from "@rakazo/core";
+import { ClientError, jitterMs, retry } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { Prisma } from "../generated/prisma/client.js";
@@ -75,35 +75,36 @@ function operationOf(site: Error): string | undefined {
   return site.stack?.split("\n")[2]?.trim().replace(/^at /, "");
 }
 
+function isRetryableTransactionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  return (
+    conflictCodeOf(error) !== undefined ||
+    error instanceof TransactionConflictError ||
+    (error instanceof Error && UNSTARTED_TRANSACTION.test(error.message))
+  );
+}
+
 async function retryTransaction<T>(
   site: Error,
   operation: () => Promise<T>,
   contendedAttempts?: number,
 ): Promise<T> {
-  const attempts = contendedAttempts ?? MAX_TRANSACTION_ATTEMPTS;
-  return inRetryLoop.run(true, async () => {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        return await operation();
-      } catch (error) {
-        if (!error || typeof error !== "object") throw error;
-        const code = conflictCodeOf(error);
-        const retryable =
-          code !== undefined ||
-          error instanceof TransactionConflictError ||
-          (error instanceof Error && UNSTARTED_TRANSACTION.test(error.message));
-        if (!retryable || attempt >= attempts) throw error;
+  return inRetryLoop.run(true, () =>
+    retry(operation, {
+      attempts: contendedAttempts ?? MAX_TRANSACTION_ATTEMPTS,
+      delayMs: (attempt) => (contendedAttempts ? jitterMs(CONTENDED_BACKOFF_MS * 2 ** attempt) : 0),
+      retryable: isRetryableTransactionError,
+      onRetry: (error, attempt) => {
+        const code = conflictCodeOf(error as object);
         if (code)
           getLogger().warn("db.transaction.conflict_retried", {
             operation: operationOf(site),
             code,
-            attempt,
+            attempt: attempt + 1,
           });
-        if (contendedAttempts)
-          await abortableDelay(jitterMs(CONTENDED_BACKOFF_MS * 2 ** (attempt - 1)));
-      }
-    }
-  });
+      },
+    }),
+  );
 }
 
 function toPrismaTransactionOptions(options?: TransactionOptions) {
