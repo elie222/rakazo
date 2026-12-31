@@ -2,7 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { MAX_MODEL_CONNECTION_LABEL } from "@rakazo/contracts";
-import { daysUntilSignInExpiry, modelMark } from "@rakazo/core";
+import { connectableProviderKey, daysUntilSignInExpiry, modelMark } from "@rakazo/core";
 import {
   Button,
   Command,
@@ -231,13 +231,17 @@ function AddProvider({
             <CommandGroup>
               {matching.map((provider) => (
                 <CommandItem
-                  key={`${provider.id}:${provider.baseUrl ?? ""}`}
-                  value={`${provider.id}:${provider.baseUrl ?? ""}`}
+                  key={connectableProviderKey(provider)}
+                  value={connectableProviderKey(provider)}
                   onSelect={() => {
                     setOpen(false);
                     onPick(provider);
                   }}
                 >
+                  <ModelMarkIcon
+                    mark={modelMark({ provider: provider.id })}
+                    className="size-4 shrink-0 text-foreground"
+                  />
                   <span className="min-w-0 truncate">{provider.name}</span>
                 </CommandItem>
               ))}

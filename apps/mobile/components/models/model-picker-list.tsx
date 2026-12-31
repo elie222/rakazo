@@ -383,6 +383,15 @@ export function ModelPickerList({
               accessibilityHint={item.images === false ? t`Can't read images` : undefined}
               accessibilityState={{ selected }}
               onPress={() => onSelect(item)}
+              leading={
+                !section.heading && item.provider ? (
+                  <ModelMarkIcon
+                    mark={modelMark({ provider: item.provider })}
+                    size={18}
+                    color={native.label}
+                  />
+                ) : undefined
+              }
               title={item.title ?? item.label}
               detail={item.detail}
               value={section.connect ? t`Connect` : undefined}

@@ -9,6 +9,8 @@ import {
   collapseVendorSections,
   compatibleModelRows,
   compatibleModelSearchText,
+  connectableModelProviders,
+  connectableProviderKey,
   connectedModelChoices,
   connectionForModelChoice,
   credentialForModel,
@@ -60,6 +62,73 @@ describe("popularModelProvidersFirst", () => {
       "Groq",
       "Ollama Cloud",
       "OpenAI-compatible",
+    ]);
+  });
+});
+
+describe("connectableModelProviders", () => {
+  it("matches sign-up order with subscriptions first, split Anthropic options, and alphabetical rest", () => {
+    const providers = connectableModelProviders([
+      { provider: "azure", providerName: "Azure OpenAI", id: "gpt-4o", label: "GPT-4o" },
+      { provider: "google", providerName: "Google", id: "gemini-pro", label: "Gemini Pro" },
+      { provider: "openai", providerName: "OpenAI", id: "gpt-6", label: "GPT-6" },
+      {
+        provider: "openai-codex",
+        providerName: "OpenAI Codex",
+        subscriptionName: "ChatGPT subscription",
+        auth: "oauth",
+        signIn: "device-code",
+        id: "gpt-6",
+        label: "GPT-6",
+      },
+      {
+        provider: "anthropic",
+        providerName: "Anthropic",
+        subscriptionName: "Claude subscription",
+        auth: "both",
+        signIn: "auth-url",
+        id: "claude-opus",
+        label: "Claude Opus",
+      },
+      { provider: "openrouter", providerName: "OpenRouter", id: "or-1", label: "OR 1" },
+      {
+        provider: "openai-compatible",
+        providerName: "OpenAI-compatible",
+        id: "custom",
+        label: "Custom",
+        endpointPresets: [{ name: "Ollama Cloud", baseUrl: "https://ollama.com/v1" }],
+      },
+      { provider: "amazon-bedrock", providerName: "Amazon Bedrock", id: "bed", label: "Bed" },
+    ]);
+    expect(providers.map((provider) => provider.name)).toEqual([
+      "ChatGPT subscription",
+      "Claude subscription",
+      "OpenAI API",
+      "Anthropic API",
+      "OpenRouter",
+      "Google",
+      "Amazon Bedrock",
+      "Azure OpenAI",
+      "Ollama Cloud",
+      "OpenAI-compatible",
+    ]);
+    expect(providers.slice(0, 4).map((provider) => provider.connectAuth)).toEqual([
+      undefined,
+      "sign-in",
+      undefined,
+      "key",
+    ]);
+    expect(new Set(providers.map(connectableProviderKey)).size).toBe(providers.length);
+  });
+
+  it("keeps a single plain Anthropic entry when sign-in is unavailable", () => {
+    const providers = connectableModelProviders([
+      { provider: "anthropic", providerName: "Anthropic", id: "claude", label: "Claude" },
+      { provider: "openai", providerName: "OpenAI", id: "gpt-6", label: "GPT-6" },
+    ]);
+    expect(providers).toEqual([
+      { id: "openai", name: "OpenAI" },
+      { id: "anthropic", name: "Anthropic" },
     ]);
   });
 });
