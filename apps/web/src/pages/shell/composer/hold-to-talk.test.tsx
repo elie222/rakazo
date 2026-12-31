@@ -125,6 +125,22 @@ describe("hold to talk", () => {
     expect(container?.querySelector("[data-testid=hold-to-talk-strip]")).toBeNull();
   });
 
+  it("does not start recording when the speech model finishes downloading in the tray", () => {
+    let ready = () => {};
+    function Setup() {
+      ready = useHoldToTalk({ draftKey: "bot:one", onText }).onTinyAsrReady;
+      return null;
+    }
+    act(() => root?.render(<Setup />));
+    vi.stubGlobal("rakazoDesktop", { background: {} });
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    act(() => ready());
+    visibility.mockRestore();
+    expect(dictation.listen).not.toHaveBeenCalled();
+    act(() => ready());
+    expect(dictation.listen).toHaveBeenCalledOnce();
+  });
+
   it.each(["pointerup", "pointercancel", "pointermove"])(
     "ignores %s from a second finger during a hold",
     (type) => {

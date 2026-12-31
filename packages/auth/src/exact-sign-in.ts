@@ -4,6 +4,7 @@ import {
   MOBILE_SSO_RETURN_URLS,
 } from "@rakazo/contracts";
 import { mintToken } from "@rakazo/core/node/opaque-token";
+import { getLogger } from "@rakazo/logging";
 import type { BetterAuthPlugin } from "better-auth";
 import { createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
@@ -47,11 +48,20 @@ export function exactSignIn(): BetterAuthPlugin {
             )
               return;
             const challenge = destination.searchParams.get("challenge");
-            destination.searchParams.delete("challenge");
-            destination.searchParams.delete("cookie");
             const name = ctx.context.authCookies.sessionToken.name;
             const setCookies = headers?.getSetCookie() ?? [];
-            if (challenge && setCookies.some((cookie) => cookie.startsWith(`${name}=`))) {
+            const hasSession = setCookies.some((cookie) => cookie.startsWith(`${name}=`));
+            // Mobile builds before 1.0.35 send no challenge and still read `cookie` from the redirect.
+            if (mobile && !challenge) {
+              if (hasSession)
+                getLogger().info("auth.mobile_sso.legacy_cookie_fallback", {
+                  host: destination.host,
+                });
+              return;
+            }
+            destination.searchParams.delete("challenge");
+            destination.searchParams.delete("cookie");
+            if (challenge && hasSession) {
               const code = mintToken();
               await ctx.context.internalAdapter.createVerificationValue({
                 identifier: `${EXACT_SIGN_IN_CODE_PREFIX}${code}`,
@@ -65,6 +75,17 @@ export function exactSignIn(): BetterAuthPlugin {
                 expiresAt: new Date(Date.now() + CODE_EXPIRES_MS),
               });
               destination.searchParams.set("code", code);
+            } else if (
+              hasSession ||
+              (!destination.searchParams.has("error") && destination.host !== "account")
+            ) {
+              // Stripping `cookie` without issuing `code` leaves the client with no session.
+              getLogger().warn("auth.app_sso.missing_code", {
+                protocol: destination.protocol,
+                host: destination.host,
+                hasChallenge: Boolean(challenge),
+                hasSession,
+              });
             }
             ctx.setHeader("location", destination.toString());
           }),

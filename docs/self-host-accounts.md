@@ -250,6 +250,16 @@ EMAIL_FROM=Rakazo <no-reply@example.com>
 
 Set `EMAIL_REPLY_TO` to send replies somewhere other than `EMAIL_FROM`.
 
+If the mail server takes OAuth 2.0 (XOAUTH2) instead of a password, use the client secret as the
+password and add the token address, client ID and scope:
+
+```env
+SMTP_URL=smtp://mailbox%40example.com:client-secret@smtp.example.com:587?oauthTokenUrl=https://login.example.com/token&oauthClientId=client-id&oauthScope=scope
+```
+
+Percent-encode special characters in each value. Rakazo gets tokens with the client-credentials
+grant, so the mail service must let that client send as the user.
+
 `EMAIL_PROVIDER=smtp` is optional: an existing `SMTP_URL` continues to select SMTP when no provider
 is specified. `EMAIL_PROVIDER=none` disables external sending. Explicit provider settings take
 precedence over an old `SMTP_URL`; incomplete or unknown provider configurations fail at startup.

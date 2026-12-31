@@ -127,6 +127,7 @@ export function registerDesktopTrayQuickAsk(
     win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow),
   ) {
     if (desktop.quitting) return null;
+    desktop.launchHidden = false;
     if (win) {
       revealApp(win);
     } else {

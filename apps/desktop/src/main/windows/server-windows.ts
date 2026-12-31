@@ -74,6 +74,7 @@ export function commitServerWindow(
   alongside: boolean,
   reconcile: () => void,
   onClosed: (mode: DesktopSetup["mode"] | undefined, url?: string) => void,
+  runClosed: (work: () => void) => void = (work) => work(),
 ) {
   const win = desktop.mainWindow;
   if (!win || win.isDestroyed()) return;
@@ -83,10 +84,12 @@ export function commitServerWindow(
   windows.set(win, setup);
   win.on("focus", () => reconcile());
   win.once("closed", () => {
-    windows.delete(win);
-    if (desktop.mainWindow === win) desktop.mainWindow = null;
-    reconcile();
-    if (!desktop.quitting && windows.size > 0) onClosed(setup?.mode, appWindowTargets.get(win));
+    runClosed(() => {
+      windows.delete(win);
+      if (desktop.mainWindow === win) desktop.mainWindow = null;
+      reconcile();
+      if (!desktop.quitting && windows.size > 0) onClosed(setup?.mode, appWindowTargets.get(win));
+    });
   });
   const previous = desktop.replacedAppWindow;
   desktop.replacedAppWindow = null;

@@ -54,9 +54,10 @@ it("keeps the only disk on node_unreachable and recovers it on a later reconnect
       throw boatError(409, "node_unreachable", "Node unreachable");
     },
   });
-  await expect(provider.provision(reconnect, context)).rejects.toMatchObject({
-    code: "node_unreachable",
-  });
+  const refusal = await provider.provision(reconnect, context).catch((error: unknown) => error);
+  // An unreachable node is an outage: the run waits it out instead of spending its attempts.
+  expect(refusal).toBeInstanceOf(SandboxUnresponsiveError);
+  expect((refusal as Error).cause).toMatchObject({ code: "node_unreachable" });
   expect(api.state(id)).toBe("error");
   const worker = restart();
   const resumed = worker.provision(reconnect, context);

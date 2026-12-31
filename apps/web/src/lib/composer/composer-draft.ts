@@ -1,3 +1,4 @@
+import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMentionBinding, PageCitation } from "@rakazo/core";
 import {
   composerDraftKey,
@@ -30,24 +31,38 @@ type MemoryDraft = Draft & {
 const unsavedDrafts = new Map<string, MemoryDraft>();
 const pendingSubmissions = new Map<string, ComposerDraftSubmission>();
 const acceptedListeners = new Map<string, Set<(text: string) => void>>();
-// Keep quoted page content in this tab only, including while another chat is open.
-const citationDrafts = new Map<string, PageCitation[]>();
-const citationChanges = createKeyedListeners<void>();
-export const subscribeDraftCitations = citationChanges.subscribe;
-
-export function readDraftCitations(key: string) {
-  return citationDrafts.get(key);
+// Keep quoted page content and picked skills in this tab only, including while another chat is open.
+function createTabDrafts<Item>() {
+  const drafts = new Map<string, Item[]>();
+  const changes = createKeyedListeners<void>();
+  return {
+    drafts,
+    subscribe: changes.subscribe,
+    read: (key: string) => drafts.get(key),
+    write(key: string, items: Item[]) {
+      if (items.length) {
+        if (!key || chatWasDeleted(key)) return;
+        drafts.set(key, items);
+      } else {
+        drafts.delete(key);
+      }
+      changes.emit(key);
+    },
+  };
 }
-
-export function writeDraftCitations(key: string, quotes: PageCitation[]) {
-  if (quotes.length) {
-    if (!key || chatWasDeleted(key)) return;
-    citationDrafts.set(key, quotes);
-  } else {
-    citationDrafts.delete(key);
-  }
-  citationChanges.emit(key);
-}
+const citationDrafts = createTabDrafts<PageCitation>();
+const skillDrafts = createTabDrafts<AgentSkillCatalogEntry>();
+const tabDrafts = [citationDrafts, skillDrafts];
+export const {
+  subscribe: subscribeDraftCitations,
+  read: readDraftCitations,
+  write: writeDraftCitations,
+} = citationDrafts;
+export const {
+  subscribe: subscribeDraftSkills,
+  read: readDraftSkills,
+  write: writeDraftSkills,
+} = skillDrafts;
 
 const replacedDrafts = createKeyedListeners<string>();
 
@@ -109,6 +124,28 @@ export function replaceComposerDraft(
   const persisted = !unsavedDrafts.has(threadKey);
   replacedDrafts.emit(threadKey, text);
   return persisted;
+}
+
+/**
+ * Puts a refused send back in front of the dictation queued behind it. Once the chat was left, a
+ * composer reopened for it owns the saved draft; only a draft still holding just the dictation,
+ * mentions and skills included, is that send's to restore, and the reopened field follows it. The
+ * same spelling bound to a mention there is a newer edit.
+ */
+export function recoverLeftComposerDraft(
+  threadKey: string,
+  dictated: Draft,
+  restored: Draft,
+  skills: AgentSkillCatalogEntry[],
+): void {
+  if (
+    readComposerDraft(threadKey) !== dictated.text ||
+    JSON.stringify(readComposerDraftBindings(threadKey)) !== JSON.stringify(dictated.bindings) ||
+    readDraftSkills(threadKey)
+  )
+    return;
+  replaceComposerDraft(threadKey, restored.text, restored.bindings);
+  writeDraftSkills(threadKey, skills);
 }
 
 export function beginComposerDraftSubmission(
@@ -204,7 +241,10 @@ export function composerHoldsUnsavedWork(): boolean {
 /** Even a required update must wait for pending sends and drafts held only in memory. */
 export function composerBlocksRequiredReload(): boolean {
   return (
-    pendingSubmissions.size > 0 || sendingWork || unsavedDrafts.size > 0 || citationDrafts.size > 0
+    pendingSubmissions.size > 0 ||
+    sendingWork ||
+    unsavedDrafts.size > 0 ||
+    tabDrafts.some(({ drafts }) => drafts.size > 0)
   );
 }
 
@@ -281,8 +321,10 @@ function forgetChat(chat: string) {
   for (const key of pendingSubmissions.keys()) {
     if (belongs(key)) pendingSubmissions.delete(key);
   }
-  for (const key of citationDrafts.keys()) {
-    if (belongs(key)) writeDraftCitations(key, []);
+  for (const { drafts, write } of tabDrafts) {
+    for (const key of drafts.keys()) {
+      if (belongs(key)) write(key, []);
+    }
   }
   for (const key of unsavedDrafts.keys()) {
     if (belongs(key)) unsavedDrafts.delete(key);
@@ -292,9 +334,10 @@ function forgetChat(chat: string) {
 /** Signing out leaves no saved draft, its mentions or its retry nonce for whoever uses this browser next. */
 export function clearComposerDrafts(): void {
   deletedChats.clear();
-  const quoted = [...citationDrafts.keys()];
+  for (const { drafts, write } of tabDrafts) {
+    for (const key of drafts.keys()) write(key, []);
+  }
   forgetMemoryDrafts();
-  for (const key of quoted) citationChanges.emit(key);
   removeStoredDrafts(() => true);
 }
 
@@ -302,7 +345,7 @@ function forgetMemoryDrafts(): void {
   recording = undefined;
   pendingSubmissions.clear();
   unsavedDrafts.clear();
-  citationDrafts.clear();
+  for (const { drafts } of tabDrafts) drafts.clear();
 }
 
 const DRAFT_OWNER_STORAGE_KEY = "rakazo.composerDraftOwner";
