@@ -97,6 +97,11 @@ export class LiveVoiceRuns {
     return [...this.words.values()].some((words) => words.longTimer !== undefined);
   }
 
+  /** Whether more news about this delegation can come. */
+  follows(callId: string): boolean {
+    return this.words.has(callId) || [...this.runs.values()].some((run) => run.callId === callId);
+  }
+
   async follow(sent: LiveVoiceWords): Promise<void> {
     if (this.callEnded.aborted) return;
     for (const earlier of this.words.values()) {

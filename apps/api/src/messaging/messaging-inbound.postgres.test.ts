@@ -455,11 +455,11 @@ describe.skipIf(!enabled)("connection requests whose send failed (PostgreSQL)", 
     // The provider accepts the trusted request, but only after its send's transaction timed out.
     const reached = deferred();
     const sendToThread = vi.fn(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      await new Promise((resolve) => setTimeout(resolve, 350));
       reached.resolve();
       return { handle: "h-trusted" };
     });
-    squeezeMs = 500;
+    squeezeMs = 150;
     try {
       await sendRequest(delivery(sendToThread), trusted, target);
     } finally {

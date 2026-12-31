@@ -84,6 +84,13 @@ describe("Teams messaging", () => {
           from: { id: "29:sender", name: "Test Sender" },
           recipient: { id: `28:${credentials.teamsAppId}` },
           conversation: { id: `a:${conversationType}`, conversationType },
+          attachments: [
+            {
+              contentType: "application/vnd.microsoft.teams.file.download.info",
+              name: "report.pdf",
+              content: { downloadUrl: "https://files.example.test/report?tempauth=fake" },
+            },
+          ],
         });
         await chat.processMessage(adapter, message.threadId, message);
       }
@@ -93,6 +100,8 @@ describe("Teams messaging", () => {
         isDirect: true,
         from: "29:sender",
         content: "hello",
+        mediaUrl: null,
+        attachments: [{ name: "report.pdf" }],
       });
     } finally {
       initialize.mockRestore();

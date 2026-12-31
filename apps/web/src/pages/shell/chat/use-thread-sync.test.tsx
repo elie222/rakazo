@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ComputerStatus, ProductEvent, ThreadSnapshot } from "@rakazo/contracts";
 import { runThreadSubscription } from "@rakazo/core";
@@ -575,6 +575,39 @@ async function expectCachedPaint(
   expect(head).toHaveBeenCalledTimes(skipsHead ? 0 : 1);
   act(() => root.unmount());
 }
+
+it.each([false, true])(
+  "drops a read that was under way when its chat was cleared, for group=%s",
+  async (inGroup) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const read = deferred<ThreadSnapshot>();
+    const commitSnapshot = vi.fn();
+    const input = syncInput({ inGroup, get: () => read.promise, commitSnapshot });
+    let controls!: ReturnType<typeof useThreadSync>;
+    function Probe() {
+      controls = useThreadSync(input);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    const refreshing = inGroup
+      ? controls.refreshGroupThread("group-1")
+      : controls.refreshThread("bot-1");
+    // Clearing the open chat resets its history.
+    input.thread.historyEpoch.current += 1;
+    read.resolve({
+      ...(inGroup ? { groupId: "group-1" } : { botId: "bot-1" }),
+      threadId: "thread-1",
+      cursor: 1,
+      messages: [],
+      run: null,
+    } as unknown as ThreadSnapshot);
+    await act(async () => void (await refreshing));
+    expect(commitSnapshot).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(["thread"])).toBeUndefined();
+    act(() => root.unmount());
+  },
+);
 
 it("anchors Load earlier on the first visible row, not the whole height delta", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

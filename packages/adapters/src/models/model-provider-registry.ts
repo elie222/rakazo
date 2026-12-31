@@ -173,7 +173,7 @@ const openRouterImages: MediaModelList = {
   models: () => openRouterMediaModels("images"),
 };
 const openRouterVideo: MediaModelList = {
-  defaultModel: { id: "google/veo-3.1-lite", label: "Google: Veo 3.1 Lite" },
+  defaultModel: { id: "meta/muse-video-2", label: "Meta: Muse Video 2" },
   models: () => openRouterMediaModels("video"),
 };
 
@@ -334,7 +334,7 @@ export const modelProviders = {
   opencode: { recommendedModel: "claude-haiku-5-5" },
   "opencode-go": { recommendedModel: "claude-haiku-5-5" },
   huggingface: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash" },
-  baseten: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash" },
+  baseten: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash-1214" },
   nvidia: { recommendedModel: "nvidia/nemotron-3.5-lightning-30b-a3b" },
   "qwen-token-plan": { recommendedModel: "deepseek-v4.1-flash" },
   "qwen-token-plan-cn": { recommendedModel: "deepseek-v4.1-flash" },

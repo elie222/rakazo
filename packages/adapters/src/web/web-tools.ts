@@ -1,9 +1,10 @@
 import type { AdapterContext, WebFetchProvider, WebSearchProvider } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import { imageToolResult } from "../media/tool-result-image.js";
 import { clampMaxChars, clampMaxResults, clampOffset } from "./web-limits.js";
 
 export async function webSearchFromTool(
-  search: WebSearchProvider,
+  search: Pick<WebSearchProvider, "search">,
   context: AdapterContext,
   args: Record<string, unknown>,
   reportCostUsd?: (usd: number) => void,
@@ -22,7 +23,7 @@ export async function webSearchFromTool(
     );
     return { results };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
+    return { error: errorMessage(error) };
   }
 }
 
@@ -49,6 +50,6 @@ export async function webFetchFromTool(
       return await imageToolResult(result.image, { url: result.url }, modelSeesImages);
     return result;
   } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
+    return { error: errorMessage(error) };
   }
 }

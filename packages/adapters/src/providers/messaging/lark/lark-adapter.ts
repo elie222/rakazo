@@ -1,7 +1,8 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
 import type * as LarkSdk from "@larksuiteoapi/node-sdk";
-import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type {
   Adapter,
   AdapterPostableMessage,
@@ -103,7 +104,7 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
       const expected = createHash("sha256")
         .update((timestamp ?? "") + (nonce ?? "") + this.config.encryptKey + body)
         .digest("hex");
-      if (!timestamp || !nonce || !equal(signature ?? "", expected)) return forbidden();
+      if (!timestamp || !nonce || !secretEquals(signature, expected)) return forbidden();
       // The signature covers the timestamp, so an old delivery would stay valid forever without
       // this: bound it the way Standard Webhooks does, as the other signed webhooks here do.
       if (!withinSignatureWindow(timestamp)) return forbidden();
@@ -120,7 +121,7 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
     }
     if (!payload || typeof payload !== "object") return forbidden();
     const token = payload.header?.token ?? payload.token;
-    if (typeof token !== "string" || !equal(token, this.config.verificationToken))
+    if (typeof token !== "string" || !secretEquals(token, this.config.verificationToken))
       return forbidden();
     if (payload.type === "url_verification") return Response.json({ challenge: payload.challenge });
     if (payload.header?.event_type !== "im.message.receive_v1") return Response.json({});
@@ -180,7 +181,9 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
         path: { message_id: messageId, file_key: imageKey },
         params: { type: "image" },
       });
-      const bytes = await readCapped(resource.getReadableStream(), ATTACHMENT_MAX_BYTES);
+      // Bound per-image buffering on Lark webhooks because up to ATTACHMENT_MAX_COUNT images
+      // are downloaded concurrently per message.
+      const bytes = await readCapped(resource.getReadableStream(), 10 * 1024 * 1024);
       const format = imageFormat(bytes);
       if (!format) throw new Error("Lark image has an unsupported format");
       return {
@@ -313,11 +316,6 @@ function checked<T extends { code?: number; msg?: string }>(result: T): T {
   if (result.code)
     throw new Error(`Lark API error ${result.code}: ${result.msg ?? "Request failed"}`);
   return result;
-}
-function equal(a: string, b: string) {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
 }
 function forbidden() {
   return new Response("Forbidden", { status: 403 });

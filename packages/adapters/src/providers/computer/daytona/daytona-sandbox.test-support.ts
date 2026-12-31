@@ -1,10 +1,10 @@
-import type { CreateSandboxFromSnapshotParams, FileInfo, SandboxState } from "@daytona/sdk";
+import type { CreateSandboxFromSnapshotParams, FileInfo, SandboxState } from "@daytona/sdk/v0";
 import {
   DaytonaConflictError,
   DaytonaNotFoundError,
   DaytonaTimeoutError,
   DaytonaValidationError,
-} from "@daytona/sdk";
+} from "@daytona/sdk/v0";
 import { parse } from "shell-quote";
 import { vi } from "vitest";
 import {

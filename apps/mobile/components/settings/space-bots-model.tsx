@@ -4,9 +4,9 @@ import { botsWithOwnModel } from "@rakazo/core";
 import { useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import type { MobileBot } from "../../lib/api/mobile-types";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
+import { ErrorText } from "../ui/error-text";
 import { SettingsGroup, SettingsRow } from "./settings-group";
 
 /**
@@ -104,19 +104,17 @@ export function SpaceBotsModel({
         </Text>
       ) : null}
       {stillFailed.length ? (
-        <Text accessibilityRole="alert" style={[styles.status, styles.error]}>
+        <ErrorText style={styles.status}>
           {t`Could not switch ${ph({ failedNames: stillFailed.join(", ") })}. Try again.`}
-        </Text>
+        </ErrorText>
       ) : null}
     </View>
   );
 }
 
 function createStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
     section: { gap: 8 },
     status: { color: native.secondaryLabel, fontSize: 13, paddingHorizontal: 16 },
-    error: { color: tokens.destructive },
   });
 }

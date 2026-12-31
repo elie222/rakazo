@@ -93,15 +93,19 @@ describe("resolveNextArtifactVersion", () => {
 
 function versioningClient(findPrevious: (...args: unknown[]) => unknown) {
   const order: string[] = [];
-  const queryRaw = vi.fn().mockImplementation(async (sql: { strings: string[]; values: unknown[] }) => {
-    if (sql.strings.join(" ").includes("pg_advisory_xact_lock")) {
-      order.push("lock");
-      return [{ lock: "1" }];
-    }
-    order.push("read");
-    const row = await findPrevious(sql);
-    return row ? [row] : [];
-  });
+  const queryRaw = vi
+    .fn()
+    .mockImplementation(
+      async (sql: TemplateStringsArray | { strings: readonly string[]; values: unknown[] }) => {
+        if (("strings" in sql ? sql.strings : sql).join(" ").includes("pg_advisory_xact_lock")) {
+          order.push("lock");
+          return [{ lock: "1" }];
+        }
+        order.push("read");
+        const row = await findPrevious(sql);
+        return row ? [row] : [];
+      },
+    );
   const tx = { $queryRaw: queryRaw };
   const transaction = vi.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx));
   return {
@@ -127,11 +131,14 @@ describe("withResolvedArtifactVersion", () => {
     expect(result).toBe("created-row");
     expect(client.order).toEqual(["lock", "read", "write"]);
     expect(attempt).toHaveBeenCalledWith(client.tx, { rootArtifactId: null, version: 1 });
-    const lockSql = client.queryRaw.mock.calls[0]?.[0] as { strings: string[]; values: unknown[] };
-    const lockText = lockSql.strings.join(" ");
+    const [lockStrings, ...lockValues] = client.queryRaw.mock.calls[0] as [
+      TemplateStringsArray,
+      ...unknown[],
+    ];
+    const lockText = lockStrings.join(" ");
     expect(lockText).toContain("pg_advisory_xact_lock");
     expect(lockText).toContain("|| lower(");
-    expect(lockSql.values).toEqual([
+    expect(lockValues).toEqual([
       ["space-1", "bot-1", "", ""].join("\u001f"),
       "Q3 Content Calendar",
     ]);
@@ -143,7 +150,7 @@ describe("withResolvedArtifactVersion", () => {
     const lockValues = async (name: string) => {
       const before = client.queryRaw.mock.calls.length;
       await withResolvedArtifactVersion(client.prisma, { ...params, name }, attempt);
-      return (client.queryRaw.mock.calls[before]?.[0] as { values: unknown[] }).values;
+      return client.queryRaw.mock.calls[before]?.slice(1);
     };
 
     const repaired = await lockValues("Q3\u0000 Content\u202E Calendar\u202C");

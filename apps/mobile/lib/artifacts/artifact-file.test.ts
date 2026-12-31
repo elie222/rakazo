@@ -14,6 +14,19 @@ describe("artifactShareFileName", () => {
     expect(artifactShareFileName("chief-mark.png", "image/png")).toBe("chief-mark.png");
   });
 
+  it.each([
+    ["config.yaml", "text/plain"],
+    ["Main.PY", "text/plain"],
+    ["photo.jpeg", "image/jpeg"],
+  ])("keeps the extension of %s, one of several for its type", (name, mimeType) => {
+    expect(artifactShareFileName(name, mimeType)).toBe(name);
+  });
+
+  it("adds the type's extension to a name without a known one", () => {
+    expect(artifactShareFileName("Dockerfile", "text/plain")).toBe("Dockerfile.txt");
+    expect(artifactShareFileName("report.v2", "application/pdf")).toBe("report.v2.pdf");
+  });
+
   it("drops path characters from the display name", () => {
     expect(artifactShareFileName("../weekly-brief.md", "text/markdown")).toBe("weekly-brief.md");
     expect(artifactShareFileName("..", "text/markdown")).toBe("attachment.md");

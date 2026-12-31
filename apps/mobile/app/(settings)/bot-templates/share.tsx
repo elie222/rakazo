@@ -8,6 +8,7 @@ import { StyleSheet, Text, TextInput } from "react-native";
 import { NativeActionButton } from "../../../components/native/native-action-button";
 import { SettingsGroup } from "../../../components/settings/settings-group";
 import { SettingsScreen } from "../../../components/settings/settings-screen";
+import { ErrorText } from "../../../components/ui/error-text";
 import { LoadFailure } from "../../../components/ui/load-failure";
 import { LoadingIndicator } from "../../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../../lib/api/roster-signals";
@@ -90,9 +91,7 @@ function ShareForm({ botId, sharing }: { botId: string; sharing: BotTemplateShar
         />
       </SettingsGroup>
       {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {errorText(error, t`Could not share this bot`)}
-        </Text>
+        <ErrorText style={styles.error}>{errorText(error, t`Could not share this bot`)}</ErrorText>
       ) : null}
       <NativeActionButton
         label={t`Send for review`}

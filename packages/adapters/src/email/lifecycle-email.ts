@@ -7,6 +7,7 @@ import type {
 import { lifecycleEmailJob } from "@rakazo/adapter-kit";
 import type { LifecycleEmailKind } from "@rakazo/contracts";
 import { ActorSchema } from "@rakazo/contracts";
+import { DAY_MS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   claimProductEmail,
@@ -20,8 +21,6 @@ import { getLogger } from "@rakazo/logging";
 
 /** No person gets two of our mails closer together than this, whichever kinds they are. */
 export const LIFECYCLE_EMAIL_GAP_MS = 24 * 60 * 60 * 1000;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** No use for this long means a person has gone quiet. */
 export const QUIET_AFTER_MS = 3 * DAY_MS;
@@ -43,8 +42,11 @@ const STILL_WANTED: Record<
 > = {
   "model-credit": needsModelConnection,
   "agent-import": hasImportedNothing,
-  "first-job": hasNotStarted,
+  "first-job": hasNotTried,
   "getting-started": async (prisma, target) =>
+    (await hasNotTried(prisma, target)) && !(await isPersonalUse(prisma, target)),
+  "unfinished-checkout": hasNotStarted,
+  "checkout-help": async (prisma, target) =>
     (await hasNotStarted(prisma, target)) && !(await isPersonalUse(prisma, target)),
   "went-quiet": hasGoneQuiet,
   "first-schedule": hasNothingScheduled,
@@ -138,6 +140,16 @@ function planOf(prisma: PrismaClient, { organizationId }: Target) {
 async function hasNotStarted(prisma: PrismaClient, target: Target): Promise<boolean> {
   const [plan, usedAt] = await Promise.all([planOf(prisma, target), lastUsedAt(prisma, target)]);
   return !plan?.subscribedAt && usedAt === null;
+}
+
+/** Not started, and no checkout opened either: opening one has mails of its own. */
+async function hasNotTried(prisma: PrismaClient, target: Target): Promise<boolean> {
+  const [notStarted, account] = await Promise.all([
+    hasNotStarted(prisma, target),
+    // Opening a checkout is what first creates the billing account.
+    planOf(prisma, target),
+  ]);
+  return notStarted && !account;
 }
 
 async function isPersonalUse(prisma: PrismaClient, { userId }: Target): Promise<boolean> {

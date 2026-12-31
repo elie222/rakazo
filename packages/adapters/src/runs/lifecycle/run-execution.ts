@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import { getHeapStatistics } from "node:v8";
 import type { BackgroundJobExecution } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 
+/** Inline media loaded into a run stays capped at 10 MiB; reserve room for 4x decoding/copying. */
+const RUN_ADMISSION_INLINE_MEDIA_BYTES = 10 * 1024 * 1024;
+
 function admissionMemory(activeRuns: number) {
-  // One incoming run needs room for an attachment and its decoding/copying.
+  // One incoming run needs room for inline media and its decoding/copying.
   // Resident allocations are already reflected in available physical memory.
-  const reserve = ATTACHMENT_MAX_BYTES * 4;
+  const reserve = RUN_ADMISSION_INLINE_MEDIA_BYTES * 4;
   const available = process.availableMemory() + reclaimableFileCache();
   const heap = getHeapStatistics();
   // V8 may hit its own heap ceiling while physical RAM remains available.

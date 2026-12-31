@@ -28,9 +28,22 @@ test("a fresh deployment explains where to get its first-account link", async ({
 
   await page.goto("/sign-up#setup=example");
   await expect(page.getByLabel("Email")).toBeVisible();
+  await expect(page.getByText("At least 12 characters")).toBeVisible();
   await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
   await expect(page).toHaveURL(/\/sign-up$/);
   await captureScreenshot(page, testInfo, "first-account-form");
+});
+
+test("shows the password minimum when the server rejects a short password", async ({ page }) => {
+  await page.route("**/api/auth/first-account", (route) =>
+    route.fulfill({ status: 400, json: { code: "PASSWORD_TOO_SHORT", minLength: 12 } }),
+  );
+  await page.goto("/sign-up#setup=example");
+  await page.getByLabel("Email").fill("setup@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("short-pass-1");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Password must be at least 12 characters");
+  await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
 });
 
 test("the setup link still works after refreshing the form", async ({ page }) => {

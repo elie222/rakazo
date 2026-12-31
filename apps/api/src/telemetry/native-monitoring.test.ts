@@ -56,6 +56,30 @@ describe("native error collector privacy boundary", () => {
     ).toEqual({ surface: "mobile", "startup.previous_launch": "true" });
   });
 
+  it("keeps desktop platform, arch, and native crash metadata while rejecting unsafe values", () => {
+    const tags = {
+      "desktop.platform": "win32",
+      "desktop.arch": "x64",
+      "crash.code": "0xc0000005",
+      "crash.location": "Rakazo.exe+0x7f6e477",
+    };
+    expect(sanitizeNativeEvent({ tags }, "desktop").tags).toEqual({ surface: "desktop", ...tags });
+    expect(sanitizeNativeEvent({ tags }, "mobile").tags).toEqual({ surface: "mobile" });
+    expect(
+      sanitizeNativeEvent(
+        {
+          tags: {
+            "desktop.platform": "freebsd",
+            "desktop.arch": "riscv64",
+            "crash.code": "SIGSEGV",
+            "crash.location": "C:\\Users\\Alice\\Rakazo.exe+0x10",
+          },
+        },
+        "desktop",
+      ).tags,
+    ).toEqual({ surface: "desktop" });
+  });
+
   it("keeps which desktop child process stopped", () => {
     const tags = { "process.name": "Audio Service", "process.exit_code": "-1" };
     expect(sanitizeNativeEvent({ tags }, "desktop").tags).toEqual({ surface: "desktop", ...tags });

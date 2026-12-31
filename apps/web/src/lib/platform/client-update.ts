@@ -5,7 +5,7 @@ import {
   SERVER_BUILD_HEADER,
 } from "@rakazo/contracts";
 import { toast } from "@rakazo/ui-web";
-import { voiceWorkInProgress } from "../calls/call-activity";
+import { voiceWorkInProgress } from "../calls/call-runtime-hooks";
 import {
   composerBlocksRequiredReload,
   composerHoldsUnsavedWork,
@@ -43,11 +43,11 @@ const NON_TEXT_INPUT_TYPES = new Set([
 ]);
 
 /** `required`: the server refused this build. */
-type Moment = "hidden" | "navigation" | "idle" | "required";
+type Moment = "hidden" | "idle" | "required";
 
 export type ClientUpdateDeps = {
   build: string;
-  document: Pick<Document, "visibilityState" | "activeElement" | "querySelector">;
+  document: Pick<Document, "visibilityState" | "activeElement" | "querySelector" | "hasFocus">;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   listen: (type: string, listener: () => void) => () => void;
   /** Every API reply. */
@@ -72,10 +72,11 @@ export type ClientUpdateDeps = {
 
 /**
  * Moves an open tab onto a newer deployment without interrupting anyone. API replies name the
- * deployed build; once it is newer than this bundle, the tab reloads as the person leaves it or
- * navigates, or at a random moment while it is hidden or idle with nothing unsent. It reloads only
- * after the web server confirms it already serves a newer build, which it may not yet mid-deploy. A refused client (426) reloads as
- * soon as no typed text, open dialog, or unsaved work would be lost, offering a reload meanwhile.
+ * deployed build; once it is newer than this bundle, the tab reloads as the person leaves it, or at
+ * a random moment while it is hidden or unfocused and idle with nothing unsent. It reloads only
+ * after the web server confirms it already serves a newer build, which it may not yet mid-deploy. A
+ * refused client (426) reloads as soon as no typed text, open dialog, or unsaved work would be
+ * lost, offering a reload meanwhile.
  *
  * Loops are impossible by construction: every reload records the build it left and the build it
  * expected, and a tab that comes back on the same build never reloads for that target again (a
@@ -127,7 +128,11 @@ export function createClientUpdates(deps: ClientUpdateDeps) {
       return false;
     }
     if (moment !== "idle") return true;
-    return deps.now() - lastInput >= CLIENT_UPDATE_IDLE_MS && !deps.hasUnsentDraft();
+    return (
+      !deps.document.hasFocus() &&
+      deps.now() - lastInput >= CLIENT_UPDATE_IDLE_MS &&
+      !deps.hasUnsentDraft()
+    );
   };
 
   const remember = (value: string | null) => {
@@ -204,9 +209,6 @@ export function createClientUpdates(deps: ClientUpdateDeps) {
       if (!deps.build) return;
       requiredRetries = CLIENT_UPDATE_REQUIRED_RETRIES;
       tryRequired();
-    },
-    navigated() {
-      tryAt("navigation");
     },
     install(): () => void {
       if (!deps.build) return () => {};

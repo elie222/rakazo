@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PageBrowserCommand, PageBrowserResult } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import type { DriverRun, Submission } from "../page-browser-bench/tasks.js";
 import {
   comparisonTable,
@@ -141,7 +142,7 @@ function driverRunner(exec: Exec, driverPath: string) {
     } catch (error) {
       return {
         ok: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
         fallback: "computer_act",
       };
     }

@@ -28,6 +28,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   toast,
+  WorkspaceAppIllustration,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -35,7 +36,6 @@ import {
   Check,
   Columns2,
   Inbox,
-  Mail as MailIcon,
   MailOpen,
   PanelLeftClose,
   PanelLeftOpen,
@@ -46,7 +46,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { BotEmailAddressField } from "../../components/BotEmailAddressField";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -176,16 +176,30 @@ export function MailPage() {
   const labels = labelsQuery.data ?? [];
   const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
 
+  const threadsSearch = useDeferredValue(search.trim());
   const threadsQuery = useQuery({
     ...queries.mail.threads.queryOptions({
       input: {
         ...(activeMailboxId ? { mailboxId: activeMailboxId } : {}),
         folder,
         ...(selectedLabelId ? { labelId: selectedLabelId } : {}),
-        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(threadsSearch ? { search: threadsSearch } : {}),
       },
     }),
     enabled: mailboxes.length > 0,
+    // A search keeps showing this folder's last results until its own arrive.
+    placeholderData: (previous, previousQuery) => {
+      const input = (
+        previousQuery?.queryKey[1] as
+          | { input?: { mailboxId?: string; folder?: string; labelId?: string } }
+          | undefined
+      )?.input;
+      return input?.mailboxId === (activeMailboxId ?? undefined) &&
+        input?.folder === folder &&
+        input?.labelId === (selectedLabelId ?? undefined)
+        ? previous
+        : undefined;
+    },
   });
 
   const threads = threadsQuery.data?.threads ?? [];
@@ -635,8 +649,8 @@ export function MailPage() {
         <div className="flex flex-1 items-center justify-center p-6">
           <Empty>
             <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <MailIcon className="size-5" />
+              <EmptyMedia>
+                <WorkspaceAppIllustration app="mail" />
               </EmptyMedia>
               <EmptyTitle>
                 <Trans>No bot mailboxes yet</Trans>

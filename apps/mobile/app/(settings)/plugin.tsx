@@ -425,8 +425,14 @@ function PluginScreen() {
                 </View>
               ) : servers.length ? (
                 servers.map((server, index) => {
-                  const { state, needsClient, showSetup, showSignIn, authorizationServer } =
-                    pluginServerSetup(server, detail, editingOAuthId, noAuth);
+                  const {
+                    state,
+                    needsClient,
+                    showSetup,
+                    showSignIn,
+                    blocked,
+                    authorizationServer,
+                  } = pluginServerSetup(server, detail, editingOAuthId, noAuth);
                   return (
                     <View
                       key={server.id}
@@ -444,6 +450,7 @@ function PluginScreen() {
                           <Text numberOfLines={1} style={styles.secondary}>
                             {server.endpoint}
                           </Text>
+                          {blocked ? <Text style={styles.error}>{blocked}</Text> : null}
                         </View>
                         {state === "connected" ? <ConnectedMark label={t`Connected`} /> : null}
                       </View>
@@ -472,7 +479,7 @@ function PluginScreen() {
                         {botId && !server.organization ? (
                           assigned.has(server.id) ? (
                             <Text style={styles.secondary}>{t`In this bot`}</Text>
-                          ) : (
+                          ) : blocked ? null : (
                             <NativeActionButton
                               disabled={busy}
                               fill={false}

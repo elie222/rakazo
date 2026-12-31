@@ -18,7 +18,12 @@ const EXPO_LOG_KEY = "rakazo.expo-error-window";
 
 type ExpoErrorWindow = { server: string; since: number; reportedThrough: number };
 
+// Cache per storage instance so startup does not re-read EXPO_LOG_KEY from Keychain 3 times.
+const cachedWindowByStorage = new WeakMap<StartupErrorStorage, ExpoErrorWindow>();
+
 function readExpoErrorWindow(storage: StartupErrorStorage): ExpoErrorWindow | undefined {
+  const cached = cachedWindowByStorage.get(storage);
+  if (cached) return cached;
   const raw = storage.getItem(EXPO_LOG_KEY);
   if (!raw || raw.length > 1_024) return;
   const value = JSON.parse(raw) as Partial<ExpoErrorWindow> | null;
@@ -29,8 +34,11 @@ function readExpoErrorWindow(storage: StartupErrorStorage): ExpoErrorWindow | un
     Number.isFinite(value.since) &&
     typeof value.reportedThrough === "number" &&
     Number.isFinite(value.reportedThrough)
-  )
-    return value as ExpoErrorWindow;
+  ) {
+    const parsed = value as ExpoErrorWindow;
+    cachedWindowByStorage.set(storage, parsed);
+    return parsed;
+  }
 }
 
 /** Only errors recorded after a known server boundary can be replayed safely. */
@@ -50,6 +58,7 @@ export function startExpoErrorWindow(
     if (existing?.server === server) return existing;
     const window = { server, since: Date.now(), reportedThrough: 0 };
     storage.setItem(EXPO_LOG_KEY, JSON.stringify(window));
+    cachedWindowByStorage.set(storage, window);
     return window;
   } catch {
     return;
@@ -67,6 +76,7 @@ export function markExpoErrorReported(
     if (!window || window.server !== new URL(base).origin) return;
     window.reportedThrough = Math.max(window.reportedThrough, timestamp);
     storage.setItem(EXPO_LOG_KEY, JSON.stringify(window));
+    cachedWindowByStorage.set(storage, window);
   } catch {
     // A failed checkpoint leaves the report eligible for retry.
   }

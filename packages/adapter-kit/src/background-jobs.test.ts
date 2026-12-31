@@ -87,6 +87,7 @@ describe("background job contracts", () => {
       threadId: "thread-1",
       generations: [2, 3],
       connectionIdentity: "connection-1",
+      botDeleted: true as const,
     };
     const job = memoryPurgeHistoryJob(payload);
     expect(job).toMatchObject({ name: "memory.purge-history", payload, maxAttempts: 12 });

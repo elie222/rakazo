@@ -17,6 +17,7 @@ import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { ErrorText } from "../ui/error-text";
 import { ThreadCard, ThreadCardActions } from "./ThreadCard";
 
 export function OutgoingDraftCard({
@@ -29,7 +30,7 @@ export function OutgoingDraftCard({
   block: Extract<MessageBlock, { kind: "ask" }>;
   messageId: string;
   runId?: string | null;
-  target: MobileArtifactTarget;
+  target: MobileArtifactTarget & { sideThreadId?: string };
   canAnswer: boolean;
 }) {
   const draft = block.outgoingDraft!;
@@ -239,9 +240,7 @@ export function OutgoingDraftCard({
         </Text>
       )}
       {answer.error ? (
-        <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-          {errorText(answer.error, t`Couldn’t submit the draft`)}
-        </Text>
+        <ErrorText>{errorText(answer.error, t`Couldn’t submit the draft`)}</ErrorText>
       ) : null}
     </ThreadCard>
   );

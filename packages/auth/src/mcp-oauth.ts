@@ -87,6 +87,7 @@ export function mcpOAuthPlugins(
               const consent = await prisma.oauthConsent.findFirst({
                 where: {
                   userId: user.id,
+                  user: { deactivatedAt: null },
                   clientId: client.clientId,
                   resources: { has: resource },
                   scopes: { has: MCP_SCOPE },
@@ -101,7 +102,6 @@ export function mcpOAuthPlugins(
         },
       ],
       accessTokenExpiresIn: 300,
-      refreshTokenReuseInterval: 0,
       allowDynamicClientRegistration: true,
       allowUnauthenticatedClientRegistration: true,
       rateLimit: { register: { window: 15 * 60, max: 15 } },
@@ -188,44 +188,52 @@ export function mcpOAuthAccess(
           audience: resource,
           issuer,
           typ: "at+jwt",
-          requiredClaims: ["exp", "sub", "azp", "sid", CONSENT_CLAIM],
+          requiredClaims: ["exp", "sub", "azp", CONSENT_CLAIM],
         },
         requiredScopes: [MCP_SCOPE],
         dpop: { replayStore: createDpopReplayStore((await auth.$context).internalAdapter) },
       },
     );
-    const { sub: userId, azp: clientId, sid: sessionId, exp } = claims;
+    const { sub: userId, azp: clientId, sid: sessionId, exp, scope } = claims;
     const consentId = claims[CONSENT_CLAIM];
-    if (
-      !userId ||
-      typeof clientId !== "string" ||
-      typeof sessionId !== "string" ||
-      !exp ||
-      typeof consentId !== "string"
-    ) {
+    const offlineAccess = typeof scope === "string" && scope.split(" ").includes("offline_access");
+    if (!userId || typeof clientId !== "string" || !exp || typeof consentId !== "string") {
       throw denied();
     }
-    // Expiry is checked as the request starts. An open tool call keeps checking the grant and
-    // session so a normal token refresh cannot turn a completed send into a request to retry it.
+    let boundSessionId: string | null = null;
+    if (!offlineAccess) {
+      if (typeof sessionId !== "string") throw denied();
+      boundSessionId = sessionId;
+    }
+    const userWhere = {
+      deactivatedAt: null,
+      oauthConsents: {
+        some: {
+          id: consentId,
+          clientId,
+          resources: { has: resource },
+          scopes: { has: MCP_SCOPE },
+          client: { OR: [{ disabled: false }, { disabled: null }] },
+        },
+      },
+    };
+    // Expiry is checked as the request starts. An open tool call keeps checking the grant
+    // (and session for non-offline grants) so a normal token refresh cannot turn a completed
+    // send into a request to retry it.
     const readActiveUser = () =>
       runAsSystem("verify MCP authorization", async () => {
+        if (boundSessionId === null) {
+          return prisma.user.findFirst({
+            where: { id: userId, ...userWhere },
+            select: { email: true },
+          });
+        }
         const session = await prisma.session.findFirst({
           where: {
-            id: sessionId,
+            id: boundSessionId,
             userId,
             expiresAt: { gt: new Date() },
-            user: {
-              deactivatedAt: null,
-              oauthConsents: {
-                some: {
-                  id: consentId,
-                  clientId,
-                  resources: { has: resource },
-                  scopes: { has: MCP_SCOPE },
-                  client: { OR: [{ disabled: false }, { disabled: null }] },
-                },
-              },
-            },
+            user: userWhere,
           },
           select: { user: { select: { email: true } } },
         });

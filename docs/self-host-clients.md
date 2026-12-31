@@ -243,10 +243,11 @@ for it to find the origins to add.
 
 ## Colors and fonts
 
-`RAKAZO_THEME` points the web service at a JSON file that overrides the web app's colors and fonts,
-including in desktop apps connected to the instance as an **Existing instance**. Leave it unset to
-keep the default look. The mobile apps, and the desktop app's **This computer** server, keep the
-default look either way.
+`RAKAZO_THEME` points the web service at a JSON file that overrides the web app's default colors,
+corners and fonts, including in desktop apps connected to the instance as an **Existing instance**.
+Users can still switch to a built-in theme preset in Settings, or switch back to **Default** to use
+the instance theme. Leave it unset to keep the default look. The mobile apps, and the desktop app's
+**This computer** server, keep the built-in themes either way.
 
 ```json
 {

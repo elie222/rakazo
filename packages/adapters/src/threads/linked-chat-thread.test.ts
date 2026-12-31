@@ -12,7 +12,7 @@ describe("isLinkedChat", () => {
           memberUserId: null,
         }),
       },
-      spaceMember: { findFirst: vi.fn() },
+      spaceMember: { findUnique: vi.fn() },
     };
 
     await expect(
@@ -37,7 +37,7 @@ describe("isLinkedChat", () => {
           memberBot: null,
         }),
       },
-      spaceMember: { findFirst: vi.fn() },
+      spaceMember: { findUnique: vi.fn() },
     };
     const target = { threadId: "thread-shared", botId: "bot-1", spaceId: "space-1" };
 
@@ -55,7 +55,7 @@ describe("isLinkedChat", () => {
           memberUserId: "bob",
         }),
       },
-      spaceMember: { findFirst: vi.fn().mockResolvedValue({ id: "member-bob" }) },
+      spaceMember: { findUnique: vi.fn().mockResolvedValue({ id: "member-bob", role: "member" }) },
     };
 
     await expect(

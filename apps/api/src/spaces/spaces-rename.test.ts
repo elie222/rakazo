@@ -56,9 +56,7 @@ function renameHarness(
     $transaction: transaction,
     // The router checks membership before scoping the database to the target Space.
     spaceMember: {
-      findFirst: vi.fn(async (args: { where: { spaceId: string } }) =>
-        tx.spaceMember.findUnique({ where: { spaceId_userId: { spaceId: args.where.spaceId } } }),
-      ),
+      findUnique: tx.spaceMember.findUnique,
     },
   } as unknown as PrismaClient;
   const deps = {

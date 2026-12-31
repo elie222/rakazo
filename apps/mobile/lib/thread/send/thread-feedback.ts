@@ -32,6 +32,7 @@ import {
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { RpcOptions, rpc } from "../../api/api";
+import type { AttachmentUpload } from "../../artifacts/artifact-upload";
 import type { PickedAttachment } from "../../composer/pick-attachments";
 
 export type ComposerSnapshot = {
@@ -114,6 +115,7 @@ export async function deliverSend(
   request: typeof rpc,
   foregroundCalendarDeviceKey?: () => string | undefined,
   seedImagePreview?: SeedUploadedImagePreview,
+  upload?: (file: AttachmentUpload) => Promise<{ id: string } | null>,
 ): Promise<number | undefined> {
   const { plan, groupTarget, botTarget, reroutedToGroup, attachments } = payload;
   const target = groupTarget
@@ -133,17 +135,16 @@ export async function deliverSend(
   for (const [index, pending] of attachments.entries()) {
     let id = attempt.artifactIds.get(pending.id);
     if (!id) {
-      const artifact = await request(
-        "artifacts/create",
-        {
-          ...target,
-          name: pending.name,
-          mimeType: pending.mimeType,
-          contentBase64: pending.contentBase64,
-          clientNonce: `${attempt.clientNonce}:${index}`,
-        },
-        { timeoutMs: UPLOAD_TIMEOUT_MS },
-      );
+      const file = {
+        ...target,
+        name: pending.name,
+        mimeType: pending.mimeType,
+        contentBase64: pending.contentBase64,
+        clientNonce: `${attempt.clientNonce}:${index}`,
+      };
+      const artifact =
+        (await upload?.(file)) ??
+        (await request("artifacts/create", file, { timeoutMs: UPLOAD_TIMEOUT_MS }));
       id = artifact.id;
       attempt.artifactIds.set(pending.id, id);
     }
@@ -214,6 +215,8 @@ type Config = {
     options: RpcOptions | undefined,
     spaceId: string | null,
   ): Promise<unknown>;
+  /** Streams an attachment too large for `artifacts/create`; null leaves it to that call. */
+  upload?(file: AttachmentUpload, spaceId: string | null): Promise<{ id: string } | null>;
   scope(): OutboxScope | null;
   foregroundCalendarDeviceKey?(): string | undefined;
   seedImagePreview?: SeedUploadedImagePreview;
@@ -558,10 +561,17 @@ function runDrain(initialForce: boolean): Promise<void> {
         if (!attempt) break;
         const { dispatchedScope } = deliverEffect;
         try {
-          const request = ((proc: RpcPath, body?: unknown, options?: RpcOptions) => {
+          const assertInScope = () => {
             if (!inScope(attempt)) throw new Error("Session changed");
+          };
+          const request = ((proc: RpcPath, body?: unknown, options?: RpcOptions) => {
+            assertInScope();
             return config!.request(proc, body, options, attempt.spaceId);
           }) as typeof rpc;
+          const upload = async (file: AttachmentUpload) => {
+            assertInScope();
+            return (await config!.upload?.(file, attempt.spaceId)) ?? null;
+          };
           if (!memoryOnly.has(attempt)) await config.disk.hydrate(attempt);
           const seq = await deliverSend(
             attempt.payload,
@@ -569,6 +579,7 @@ function runDrain(initialForce: boolean): Promise<void> {
             request,
             config.foregroundCalendarDeviceKey,
             config.seedImagePreview,
+            upload,
           );
           applyCoordinator({
             type: "dispatch-accepted",

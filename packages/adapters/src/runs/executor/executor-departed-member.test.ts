@@ -61,7 +61,9 @@ describe("a run whose sender has left the space", () => {
     await executor.continueRun(run.id, "worker-1");
 
     expect(prisma.spaceMember.findUnique).toHaveBeenCalledWith({
-      where: { spaceId_userId: { spaceId: "space-1", userId: "former-member" } },
+      where: {
+        spaceId_userId: { spaceId: "space-1", userId: "former-member" },
+      },
       select: { id: true },
     });
     // Never claimed, never ran.

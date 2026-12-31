@@ -1,6 +1,6 @@
 import type { OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { McpServerHealth } from "@rakazo/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED, MCP_OAUTH_METHOD_UNSUPPORTED } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
@@ -12,6 +12,14 @@ export const MCP_TOOL_AUTH_FAILURE = "The server rejected the connection credent
  * registration; only a client registered with it out of band can sign in. */
 export const MCP_DYNAMIC_REGISTRATION_UNSUPPORTED =
   "Incompatible auth server: does not support dynamic client registration";
+
+/** Why OAuth sign-in needs help. Methods Rakazo cannot perform are named instead of asking for
+ * a client, since one entered by hand could use none of them either. */
+export function mcpOAuthRequirementMessage(unsupportedAuthMethods?: readonly string[]): string {
+  return unsupportedAuthMethods?.length
+    ? `${MCP_OAUTH_METHOD_UNSUPPORTED} (${unsupportedAuthMethods.join(", ")}).`
+    : MCP_DYNAMIC_REGISTRATION_UNSUPPORTED;
+}
 
 /** Whether connecting failed because the server needs a pre-registered OAuth client. */
 export function needsMcpOAuthClient(error: unknown, depth = 0): boolean {
@@ -119,7 +127,7 @@ export function mcpServerHealthDto(
     healthToolCount: number | null;
     healthCheckedAt: Date | null;
   },
-  /** An operator default client can supply the client, so a recorded "needs a client" is out of date. */
+  /** An operator default client can sign in, so a recorded reason why none can is out of date. */
   defaultClient = false,
 ): McpServerHealth {
   const status = (["unknown", "installing", "ok", "error"] as const).find(
@@ -127,7 +135,9 @@ export function mcpServerHealthDto(
   );
   const needsClient =
     status === "error" && row.healthMessage?.includes(MCP_DYNAMIC_REGISTRATION_UNSUPPORTED);
-  if (needsClient && defaultClient)
+  const unsupported =
+    status === "error" && row.healthMessage?.startsWith(MCP_OAUTH_METHOD_UNSUPPORTED);
+  if ((needsClient || unsupported) && defaultClient)
     return { status: "unknown", message: null, code: null, toolCount: null, checkedAt: null };
   return {
     status: status ?? "unknown",

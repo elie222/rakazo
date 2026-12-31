@@ -1,7 +1,6 @@
 import type { Actor, ExternalConversation, ExternalConversationPolicy } from "@rakazo/contracts";
 import { AutomatedSenderPoliciesSchema, TeamChatAccessSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { isOwnerRole } from "../billing/billing.js";
 import { visibleBotWhere } from "../bots/bot-access.js";
 import { othersBusinessChatWhere } from "../bots/business-chats.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
@@ -10,6 +9,7 @@ import { IsolationError } from "../database/scope.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
 import { previewFromBlocks } from "../threads/thread-listing.js";
 import { readStateFor, unreadFor } from "../threads/thread-reads.js";
+import { partitionUserSpaceRoles } from "./space-roles.js";
 
 interface ExternalBotSenderRow {
   externalConversationId: string;
@@ -21,15 +21,12 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
   return {
     async listForSpaces(spaceIds: string[], userId: string): Promise<ExternalConversation[]> {
       if (spaceIds.length === 0) return [];
-      const memberships =
-        typeof prisma.spaceMember?.findMany === "function"
-          ? await prisma.spaceMember.findMany({
-              where: { spaceId: { in: spaceIds }, userId },
-              select: { spaceId: true, role: true },
-            })
-          : spaceIds.map((spaceId) => ({ spaceId, role: "owner" }));
-      const ownerSpaceIds = memberships.filter((m) => isOwnerRole(m.role)).map((m) => m.spaceId);
-      const memberSpaceIds = memberships.filter((m) => !isOwnerRole(m.role)).map((m) => m.spaceId);
+      const { ownerSpaceIds, memberSpaceIds } = await partitionUserSpaceRoles(
+        prisma,
+        spaceIds,
+        userId,
+        "owner",
+      );
       if (ownerSpaceIds.length === 0 && memberSpaceIds.length === 0) return [];
       const where: Prisma.ExternalConversationWhereInput = {
         thread: { isNot: null },

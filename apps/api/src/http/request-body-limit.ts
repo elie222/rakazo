@@ -1,4 +1,9 @@
-import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
+import {
+  ATTACHMENT_MAX_BYTES,
+  attachmentSizeLabel,
+  LEGACY_RPC_ATTACHMENT_MAX_BYTES,
+} from "@rakazo/contracts";
+import { readRequestBodyBytes } from "@rakazo/core";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { cancelBody } from "./http-body.js";
 
@@ -32,28 +37,16 @@ async function limitRequestBody(
     return undefined;
   }
 
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxSize) {
-        cancelBody(reader);
-        return c.json({ error: tooLargeMessage }, 413);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
+  const bytes = await readRequestBodyBytes(request, maxSize, {
+    ignoreContentLength: true,
+    preallocateFromContentLength: false,
+  });
+  if (bytes === null) return c.json({ error: tooLargeMessage }, 413);
 
   c.req.raw = new Request(request, {
     body: new ReadableStream({
       start(controller) {
-        for (const chunk of chunks) controller.enqueue(chunk);
+        if (bytes.byteLength) controller.enqueue(bytes);
         controller.close();
       },
     }),
@@ -62,9 +55,13 @@ async function limitRequestBody(
   return undefined;
 }
 
-/** Allow base64 expansion plus room for the RPC JSON envelope. */
+/**
+ * Bound JSON RPC payloads to the legacy 10 MiB base64 ceiling; larger attachments stream directly
+ * through `POST /api/artifacts` without buffering the whole file in API memory.
+ */
 export function rpcRequestMaxBytes(maxUploadSizeBytes = ATTACHMENT_MAX_BYTES): number {
-  return Math.max(MAX_RPC_REQUEST_BYTES, Math.ceil(maxUploadSizeBytes / 3) * 4 + 1024 * 1024);
+  const capped = Math.min(maxUploadSizeBytes, LEGACY_RPC_ATTACHMENT_MAX_BYTES);
+  return Math.max(MAX_RPC_REQUEST_BYTES, Math.ceil(capped / 3) * 4 + 1024 * 1024);
 }
 
 /** Install limits only on framework-parsed JSON surfaces with known payload contracts. */
@@ -78,7 +75,8 @@ export function mountApiRequestBodyLimits(app: Hono): void {
  */
 export function rpcBodyLimit(maxUploadSizeBytes = ATTACHMENT_MAX_BYTES) {
   const signedInLimit = rpcRequestMaxBytes(maxUploadSizeBytes);
-  const message = `Request body is too large. Upload limit: ${attachmentSizeLabel(maxUploadSizeBytes)} per file.`;
+  const rpcAttachmentLimit = Math.min(maxUploadSizeBytes, LEGACY_RPC_ATTACHMENT_MAX_BYTES);
+  const message = `Request body is too large. Upload limit: ${attachmentSizeLabel(rpcAttachmentLimit)} per file over JSON RPC; update the app for larger uploads.`;
   return async (c: Context, signedIn: boolean) => {
     if (signedIn) return limitRequestBody(c, signedInLimit, message);
     const request = c.req.raw;

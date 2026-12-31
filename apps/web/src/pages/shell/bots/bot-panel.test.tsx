@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { ORPCError } from "@orpc/client";
@@ -32,6 +32,7 @@ vi.mock("../../../lib/query/rpc", () => {
       claimEmailAddress: vi.fn(async () => ({ address: "ada@bots.test" })),
     },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
+    agentSkills: { list: vi.fn(async () => []) },
     voice: { voices: vi.fn().mockResolvedValue([]) },
     models: {
       credentials: vi.fn().mockResolvedValue([]),
@@ -110,6 +111,23 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
       variant: _variant,
       ...props
     }: ComponentProps<"button"> & { variant?: string }) => <button type="button" {...props} />,
+    DropdownMenuCheckboxItem: ({
+      checked,
+      onCheckedChange,
+      ...props
+    }: ComponentProps<"button"> & {
+      checked?: boolean;
+      onCheckedChange?: (checked: boolean) => void;
+    }) => (
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        aria-checked={checked}
+        onClick={() => onCheckedChange?.(!checked)}
+        {...props}
+      />
+    ),
+    DropdownMenuSeparator: () => <hr />,
     Popover: ({
       onOpenChange,
       children,
@@ -356,7 +374,7 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Notifications", "Own computer", "Reply in short texts"]);
+  ).toEqual(["Model", "Notifications", "Own computer", "Reply in short texts", "Skills"]);
   const permissionsCard = settings.children[1]!;
   expect(permissionsCard.textContent).toContain("Permissions");
   expect(
@@ -579,7 +597,7 @@ describe("BotSettings model autosave", () => {
     await renderWithModels();
     await selectThinking("High");
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({ modelId: "beta", thinkingLevel: "high" });
+    expect(onSave.mock.lastCall?.[0]).toEqual({ thinkingLevel: "high" });
     onSave.mockRejectedValueOnce(new Error("offline"));
     await selectThinking("Low");
     expect(onSave.mock.lastCall?.[0]).toMatchObject({ thinkingLevel: "low" });
@@ -1130,19 +1148,39 @@ describe("BotSettings cached data", () => {
     expect(rpc.voice.voices).toHaveBeenCalledTimes(1);
   });
 
-  it("follows a newer bot in fields not edited and keeps the ones that were", async () => {
+  it("follows a bot changed elsewhere in fields not edited and keeps the ones that were", async () => {
     await render("Billing", { computerMode: "team" });
     await setDescription("Invoices");
     await render("Remote edit", {
       name: "Grace",
       computerMode: "dedicated",
-      updatedAt: "2026-09-02T00:00:00.000Z",
     });
     expect(container.querySelector('[aria-label="Edit name"]')?.textContent).toBe("Grace");
     expect(descriptionField().value).toBe("Invoices");
+    expect(
+      container.querySelector('button[id$="-own-computer"]')?.getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("sends only what was changed, so a setting changed elsewhere is not put back", async () => {
+    await render("Billing");
+    await setDescription("Invoices");
+    await act(async () =>
+      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true })),
+    );
+    expect(onSave.mock.lastCall?.[0]).toEqual({ description: "Invoices" });
+  });
+
+  it("keeps a description put back while its save is still out", async () => {
+    await render("Billing");
+    const hold = deferred<undefined>();
+    onSave.mockReturnValueOnce(hold.promise);
+    await setDescription("Invoices");
     await saveProfile();
-    const patch = onSave.mock.lastCall?.[0];
-    expect(patch).toMatchObject({ description: "Invoices", computerMode: "dedicated" });
-    expect(patch).not.toHaveProperty("name");
+    await setDescription("Billing");
+    await render("Invoices");
+    hold.resolve(undefined);
+    await act(flush);
+    expect(descriptionField().value).toBe("Billing");
   });
 });

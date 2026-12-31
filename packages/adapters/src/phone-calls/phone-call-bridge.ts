@@ -11,10 +11,12 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { PhoneCallLine } from "@rakazo/contracts";
 import { abortableDelay, retry } from "@rakazo/core";
+import { tokenMatches } from "@rakazo/core/node/opaque-token";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import {
   LeaseHeldError,
   LeaseLostError,
+  lockRows,
   runAsSystem,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withLease,
@@ -30,7 +32,6 @@ import {
   callAgentUserMessage,
 } from "./call-agent.prompt.js";
 import { CALL_AGENT_TOOLS } from "./call-agent.tool-definition.js";
-import { phoneCallTokenMatches } from "./phone-call-identity.js";
 import { readPhoneCallFacts, readPhoneCallLines } from "./phone-call-readers.js";
 import {
   PHONE_CALL_LEASE_MS,
@@ -225,7 +226,7 @@ export class PhoneCallBridge {
     const callId = start.parameters.callId ?? "";
     const token = start.parameters.token ?? "";
     const call = await this.load(callId);
-    if (!call || !phoneCallTokenMatches(token, call.streamTokenHash)) {
+    if (!call || !tokenMatches(token, call.streamTokenHash)) {
       socket.close(1008, "unknown call");
       return;
     }
@@ -332,7 +333,7 @@ export class PhoneCallBridge {
       if (!lockThreadId) return read(this.deps.prisma);
       // Join any finish transaction that checked for a lease before this stream acquired it.
       return this.deps.prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${lockThreadId} FOR SHARE`;
+        await lockRows(tx, { threads: lockThreadId }, { mode: "share" });
         return read(tx);
       }, THREAD_LOCK_TRANSACTION_OPTIONS);
     });

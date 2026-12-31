@@ -6,7 +6,7 @@ import type {
   MessagingInboundEvent,
   MessagingInboundMessage,
 } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { Message } from "chat";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
@@ -1093,7 +1093,7 @@ describe("Lark inbound images", () => {
     ["an unsupported format", () => images.set("img-1", Buffer.from("not an image"))],
     [
       "an oversized image",
-      () => images.set("img-1", Buffer.concat([png, Buffer.alloc(ATTACHMENT_MAX_BYTES)])),
+      () => images.set("img-1", Buffer.concat([png, Buffer.alloc(10 * 1024 * 1024)])),
     ],
     ["a failed download", () => undefined],
   ])("still delivers the message when %s cannot be read", async (_label, arrange) => {

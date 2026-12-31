@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import type { Space } from "@rakazo/contracts";

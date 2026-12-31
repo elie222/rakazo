@@ -12,6 +12,7 @@ import {
   containsSecret,
   displayName,
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
+  MODEL_CREDITS_EXHAUSTED_ERROR,
   MODEL_SIGN_IN_EXPIRED_ERROR,
   normalizeRunError,
   parseModelFallbackFailure,
@@ -241,7 +242,7 @@ export async function failRun(
       { id: bot.id, name: bot.name },
       `Could not complete the delegated request: ${message}`,
       "status",
-      { forceUnread: true, failed: true },
+      { failed: true },
     ).catch((returnError) => getLogger().error("bot message failure return", returnError));
   }
   if (run.trigger === BACKGROUND_HELPER_TRIGGER) {
@@ -282,6 +283,7 @@ export async function failRun(
         error instanceof ModelAccountError ||
         error instanceof ModelOutputError)) ||
       error instanceof SandboxAllowanceUsedError ||
+      message === MODEL_CREDITS_EXHAUSTED_ERROR ||
       error instanceof SandboxDiskTooLargeError ||
       computerNeedsRecovery(error))
   ) {

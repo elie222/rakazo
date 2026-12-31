@@ -13,6 +13,7 @@ import {
   reserveCredits,
   settleCreditsTx,
 } from "../billing/model-credits.js";
+import { pendingTimedHoldsWhere } from "../billing/timed-holds.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import type { DbContext } from "../database/row-security.js";
 import { currentDbContext, runAsSystem } from "../database/row-security.js";
@@ -316,8 +317,7 @@ export async function recordLiveSpeechProgress(prisma: PrismaClient, id: string,
 
 /**
  * Charges `micros` of provider cost, or the holds in full when unknown, across a request's holds
- * in the order they were reserved; the last takes any overage. Speech the previous release
- * admitted against its separate allowance has no hold and is settled in `speech_costs` alone.
+ * in the order they were reserved; the last takes any overage.
  */
 async function settleSpeechHoldsTx(
   tx: Prisma.TransactionClient,
@@ -325,11 +325,11 @@ async function settleSpeechHoldsTx(
   micros: number | null,
   reconcile = false,
 ) {
+  const base = speechCallId(id);
   const entries = await tx.billingEntry.findMany({
-    where: {
-      OR: [{ id: speechCallId(id) }, { id: { startsWith: `${speechCallId(id)}:` } }],
-      ...(reconcile ? {} : { pending: true }),
-    },
+    where: reconcile
+      ? { OR: [{ id: base }, { id: { startsWith: `${base}:` } }] }
+      : pendingTimedHoldsWhere(base),
     select: { id: true, amountMicros: true, priceMultiple: true },
     orderBy: { createdAt: "asc" },
   });

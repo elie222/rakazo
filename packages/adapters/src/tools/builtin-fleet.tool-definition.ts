@@ -447,7 +447,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "message_group",
     description:
-      "Post a message in a group. Omit bot_id to post without waking anyone; pass bot_id (or confirm_name) to hand off a distinct next stage and wake that member asynchronously. In a group, omit group_id to stay in it; outside a group, pass group_id or group_name. Never hand back unfinished work.",
+      "Post a message in a group. Omit bot_id to post without waking anyone; pass bot_id (or confirm_name) to hand off a distinct next stage, with its files attached, and wake that member asynchronously. In a group, omit group_id to stay in it; outside a group, pass group_id or group_name. Never hand back unfinished work.",
     inputSchema: {
       type: "object",
       properties: {

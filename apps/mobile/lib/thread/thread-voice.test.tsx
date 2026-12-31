@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import * as SecureStore from "expo-secure-store";
 import { act, createElement, useEffect } from "react";

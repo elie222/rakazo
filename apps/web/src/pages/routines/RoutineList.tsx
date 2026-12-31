@@ -215,7 +215,10 @@ function RoutineListRow({
           <TriggerIcon size={16} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-body-lg font-medium text-foreground" dir="auto">
+          <span
+            className="block w-fit max-w-full truncate text-body-lg font-medium text-foreground"
+            dir="auto"
+          >
             {routine.name}
           </span>
           <span className="flex min-w-0 flex-wrap gap-x-2 text-body-sm text-muted-foreground/80">
