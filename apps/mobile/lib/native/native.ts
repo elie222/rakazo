@@ -1,10 +1,10 @@
-import { tokensForAppearance } from "@rakazo/ui-tokens";
 import { useMemo, useSyncExternalStore } from "react";
 import type { ColorValue } from "react-native";
 import { Platform, PlatformColor } from "react-native";
 import type { ResolvedAppearance } from "../appearance/appearance";
 import {
   getCachedAppearancePreference,
+  getCachedThemePreference,
   mobileTokens,
   resolveMobileAppearance,
   subscribeAppearance,
@@ -12,8 +12,12 @@ import {
 import { translucentColor } from "../appearance/color";
 
 function systemColor(iosName: string, fallback: string): ColorValue {
-  // PlatformColor follows the OS scheme, not an explicit app Light/Dark choice.
-  if (Platform.OS === "ios" && getCachedAppearancePreference() === "system") {
+  // PlatformColor follows the OS scheme and default palette, not an explicit Light/Dark or custom theme.
+  if (
+    Platform.OS === "ios" &&
+    getCachedAppearancePreference() === "system" &&
+    getCachedThemePreference() === "default"
+  ) {
     return PlatformColor(iosName);
   }
   return fallback;
@@ -69,13 +73,13 @@ export const native = {
 } as const;
 
 function appearanceSnapshot(): string {
-  return `${getCachedAppearancePreference()}:${resolveMobileAppearance()}`;
+  return `${getCachedAppearancePreference()}:${resolveMobileAppearance()}:${getCachedThemePreference()}`;
 }
 
 export function useResolvedAppearance(): ResolvedAppearance {
-  // Include the preference: System -> Light must replace iOS PlatformColor
-  // objects even when both currently resolve to light.
-  useSyncExternalStore(subscribeAppearance, appearanceSnapshot, () => "system:dark");
+  // Include preference and theme: switching System -> Light or changing theme must
+  // replace iOS PlatformColor objects and rebuild palettes even when scheme stays the same.
+  useSyncExternalStore(subscribeAppearance, appearanceSnapshot, () => "system:dark:default");
   return resolveMobileAppearance();
 }
 
@@ -83,10 +87,12 @@ export function useResolvedAppearance(): ResolvedAppearance {
 export function useThemedStyles<T>(factory: () => T): T {
   const resolved = useResolvedAppearance();
   const preference = getCachedAppearancePreference();
-  return useMemo(factory, [resolved, preference]);
+  const theme = getCachedThemePreference();
+  return useMemo(factory, [resolved, preference, theme]);
 }
 
-/** Subscribe custom surfaces to the same appearance as native navigation. */
+/** Subscribe custom surfaces to the same appearance and theme as native navigation. */
 export function useMobileTokens() {
-  return tokensForAppearance(useResolvedAppearance());
+  useResolvedAppearance();
+  return mobileTokens();
 }

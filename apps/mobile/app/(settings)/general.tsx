@@ -20,6 +20,7 @@ import {
   SettingsSwitch,
 } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { ThemePicker } from "../../components/settings/theme-picker";
 import { currentApiBase, selectedSpaceId, subscribeSpaceSelection } from "../../lib/api/api";
 import type { MobileMe } from "../../lib/api/mobile-types";
 import { useLiveStream } from "../../lib/api/roster-signals";
@@ -28,7 +29,9 @@ import { errorText } from "../../lib/api/user-error";
 import { appIconRead } from "../../lib/appearance/app-icon";
 import {
   getCachedAppearancePreference,
+  getCachedThemePreference,
   setAppearancePreference,
+  setThemePreference,
 } from "../../lib/appearance/appearance";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import {
@@ -142,6 +145,7 @@ export default function General() {
   });
   const { data: appIcon } = useScreenQuery(appIconRead);
   const appearance = getCachedAppearancePreference();
+  const theme = getCachedThemePreference();
   const enterToSend = useComposerHardwareEnterPreference();
   const chatSaveDisabled = loadingAccount || chatSave.pending;
   const deviceStreamReplies = useSyncExternalStore(
@@ -297,8 +301,15 @@ export default function General() {
         />
       </View>
 
-      {me ? (
-        <SettingsGroup>
+      <SettingsGroup>
+        <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+          <ThemePicker
+            label={t`Theme`}
+            value={theme}
+            onChange={(next) => void setThemePreference(next)}
+          />
+        </View>
+        {me ? (
           <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
             <AvatarPackPicker
               label={t`Bot style`}
@@ -310,8 +321,8 @@ export default function General() {
               value={botStyle.pending ? botStyle.input : me.botAvatarSet}
             />
           </View>
-        </SettingsGroup>
-      ) : null}
+        ) : null}
+      </SettingsGroup>
 
       {admin ? (
         <SettingsGroup>

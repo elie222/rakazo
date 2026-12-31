@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { completeOnboarding, rpc, signup } from "../helpers/helpers";
+import { completeOnboarding, openUserSettings, rpc, signup } from "../helpers/helpers";
 
 test("sidebar list fades above the transparent footer and keeps the last row reachable", async ({
   page,
@@ -55,4 +55,63 @@ test("sidebar list fades above the transparent footer and keeps the last row rea
     const rowBox = await lastRow.boundingBox();
     expect(rowBox!.y + rowBox!.height).toBeLessThan(avatarBox!.y);
   }
+});
+
+test("switching built-in themes updates colors and corner radius and persists across reload", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await signup(page, `ui-theme-${Date.now()}@rakazo.test`, "password12", "Demo User");
+  await completeOnboarding(page);
+
+  await openUserSettings(page);
+  await expect(page.getByTestId("ui-theme-select")).toBeVisible();
+
+  await page.getByTestId("ui-appearance-dark").click();
+  await page.getByTestId("ui-theme-paper").click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        theme: document.documentElement.dataset.uiTheme,
+        bg: getComputedStyle(document.documentElement).getPropertyValue("--background").trim(),
+        radius: getComputedStyle(document.documentElement).getPropertyValue("--radius").trim(),
+      })),
+    )
+    .toEqual({ theme: "paper", bg: "#141210", radius: "0.875rem" });
+
+  const darkShot = testInfo.outputPath("theme-picker-dark-paper.png");
+  await page.screenshot({ path: darkShot });
+  await testInfo.attach("theme-picker-dark-paper", {
+    contentType: "image/png",
+    path: darkShot,
+  });
+
+  await page.getByTestId("ui-appearance-light").click();
+  await page.getByTestId("ui-theme-nord").click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        theme: document.documentElement.dataset.uiTheme,
+        bg: getComputedStyle(document.documentElement).getPropertyValue("--background").trim(),
+        radius: getComputedStyle(document.documentElement).getPropertyValue("--radius").trim(),
+      })),
+    )
+    .toEqual({ theme: "nord", bg: "#f7f9fc", radius: "0.625rem" });
+
+  const lightShot = testInfo.outputPath("theme-picker-light-nord.png");
+  await page.screenshot({ path: lightShot });
+  await testInfo.attach("theme-picker-light-nord", {
+    contentType: "image/png",
+    path: lightShot,
+  });
+
+  await page.reload();
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        appearance: document.documentElement.dataset.theme,
+        theme: document.documentElement.dataset.uiTheme,
+      })),
+    )
+    .toEqual({ appearance: "light", theme: "nord" });
 });

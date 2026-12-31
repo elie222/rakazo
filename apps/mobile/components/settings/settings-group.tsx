@@ -1,4 +1,4 @@
-import { mobileRadius, typeScale } from "@rakazo/ui-tokens";
+import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { Children, Fragment, isValidElement } from "react";
 import type { PressableProps, TextInputProps } from "react-native";
@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { mobileTokens } from "../../lib/appearance/appearance";
+import { getMobileRadius, mobileTokens } from "../../lib/appearance/appearance";
 import { androidRipple } from "../../lib/appearance/ripple";
 import { stacksAtTextScale } from "../../lib/appearance/text-scale";
 import { native, useThemedStyles } from "../../lib/native/native";
@@ -251,7 +251,7 @@ function createSettingsStyles() {
       paddingHorizontal: 16,
     },
     card: {
-      borderRadius: mobileRadius.group,
+      borderRadius: getMobileRadius().group,
       borderCurve: "continuous",
       overflow: "hidden",
       backgroundColor: native.groupedCell,
