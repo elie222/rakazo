@@ -50,6 +50,7 @@ const IMAGE_MICROS = new Map([
   ["openai/gpt-image-1", 250_000],
   ["openai/gpt-image-1-mini", 52_000],
   ["google/gemini-2.5-flash-image", 40_000],
+  ["meta/muse-image-2", 10_000],
 ]);
 const VIDEO_MICROS = new Map([
   ["meta/muse-video-2", 320_000],
