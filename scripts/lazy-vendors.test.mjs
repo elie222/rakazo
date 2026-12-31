@@ -49,11 +49,13 @@ const ON_DEMAND = ["jsdom", "esbuild"];
 
 // Vendor SDKs statically imported by each emitted bundle: Map<entry, Set<vendor>>.
 const staticVendors = new Map();
+// Characters outside ASCII left in each bundle: Map<entry, number>.
+const nonAscii = new Map();
 // Every package a bundle loads through import(), across all entries.
 const dynamicPackages = new Set();
 for (const entry of ENTRIES) {
   const options = serverBuildOptions(path.join(root, entry), path.join(root, "dist/check.js"));
-  const { metafile } = await build({
+  const { metafile, outputFiles } = await build({
     ...options,
     absWorkingDir: root,
     write: false,
@@ -74,6 +76,7 @@ for (const entry of ENTRIES) {
     }
   }
   staticVendors.set(entry, found);
+  nonAscii.set(entry, outputFiles[0].text.match(/[^\0-\x7f]/g)?.length ?? 0);
 }
 
 for (const [entry, found] of staticVendors) {
@@ -84,6 +87,13 @@ for (const [entry, found] of staticVendors) {
     );
   });
 }
+
+test("server bundles are plain ASCII, which V8 keeps in half the memory", () => {
+  assert.deepEqual(
+    [...nonAscii].filter(([, count]) => count > 0),
+    [],
+  );
+});
 
 test("every pending vendor SDK is still statically imported somewhere", () => {
   // Narrower entry points (the supervisor and updater never load the messaging SDKs), so

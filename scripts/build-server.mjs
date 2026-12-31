@@ -6,6 +6,7 @@
 // node_modules stays external, but a bare specifier only resolves from the package that
 // declares it (pnpm keeps dependencies strict), not from dist/. Each one is therefore
 // rewritten to the relative path of the file it resolves to from its importer.
+import { readFileSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -22,6 +23,33 @@ const skipViewerRuntimes = isCli && cliArgs.includes("--no-viewer-runtimes");
 const [pageRuntime, chartRuntime] = skipViewerRuntimes
   ? [null, null]
   : await Promise.all([buildPageRuntime(), buildChartRuntime()]);
+
+/**
+ * V8 keeps a script's source for as long as the process runs, at two bytes a character once any
+ * is outside ASCII. esbuild escapes those in strings but leaves them in regular expressions and
+ * comments, where the escape means the same.
+ */
+const asciiOutput = {
+  name: "ascii-output",
+  setup(builder) {
+    const { outfile } = builder.initialOptions;
+    const toAscii = (code) =>
+      code.replace(
+        /[^\0-\x7f]/g,
+        (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`,
+      );
+    builder.onEnd((result) => {
+      if (result.errors.length > 0) return;
+      if (!result.outputFiles) {
+        writeFileSync(outfile, toAscii(readFileSync(outfile, "utf8")));
+        return;
+      }
+      for (const file of result.outputFiles) {
+        if (file.path.endsWith(".js")) file.contents = Buffer.from(toAscii(file.text));
+      }
+    });
+  },
+};
 
 /** esbuild options for bundling `entry` into `outfile`, shared with the lazy-vendor check. */
 export function serverBuildOptions(entry, outfile) {
@@ -44,6 +72,7 @@ export function serverBuildOptions(entry, outfile) {
     conditions: ["node"],
     logLevel: "warning",
     plugins: [
+      asciiOutput,
       {
         name: "external-node-modules",
         setup(builder) {
