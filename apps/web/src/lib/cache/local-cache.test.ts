@@ -241,4 +241,31 @@ describe("localCache", () => {
       [...store.keys()].some((key) => key.endsWith(`thread:bot:bot-${MAX_CACHED_THREADS + 4}`)),
     ).toBe(true);
   });
+
+  it("does not scan all user threads on every persistThread write when below the cap", async () => {
+    const { backend } = memoryBackend();
+    const getByUserScope = vi.spyOn(backend, "getByUserScope");
+    const cache = createLocalCache(backend, { origin: () => "https://app.test" });
+    await cache.setUser("user-a");
+
+    // First write seeds the in-memory index once; subsequent writes below MAX_CACHED_THREADS
+    // never re-scan IndexedDB.
+    for (let i = 0; i < 10; i++) {
+      await cache.persistThread("user-a", "space-1", { botId: `bot-${i}` }, thread(`bot-${i}`));
+    }
+    await vi.waitFor(() => {
+      expect(getByUserScope).toHaveBeenCalledTimes(1);
+    });
+
+    // When hydrated via hydrateSpace(client, userId, null), the index is already seeded so
+    // persistThread performs zero additional user-scope scans.
+    getByUserScope.mockClear();
+    const restarted = createLocalCache(backend, { origin: () => "https://app.test" });
+    await restarted.setUser("user-a");
+    await restarted.hydrateSpace(new QueryClient(), "user-a", null);
+    expect(getByUserScope).toHaveBeenCalledTimes(1);
+    await restarted.persistThread("user-a", "space-1", { botId: "bot-10" }, thread("bot-10"));
+    await restarted.persistThread("user-a", "space-1", { botId: "bot-11" }, thread("bot-11"));
+    expect(getByUserScope).toHaveBeenCalledTimes(1);
+  });
 });

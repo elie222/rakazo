@@ -676,6 +676,13 @@ function Home({
     },
     [openChat, me?.spaceId],
   );
+  const organizeScope = {
+    currentSpaceId: me?.spaceId,
+    current: { bots, groups, botSections },
+    spaces,
+  };
+  const organizeScopeRef = useRef(organizeScope);
+  organizeScopeRef.current = organizeScope;
   const organize = useCallback(
     async (kind: "bot" | "group", chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup) => {
       const requestId = ++organizeRequestId.current;
@@ -687,12 +694,7 @@ function Home({
         apiBase === currentApiBase();
       let target: OrganizeTarget | null;
       try {
-        target = await findOrganizeTarget(
-          kind,
-          chat,
-          { currentSpaceId: me?.spaceId, current: { bots, groups, botSections }, spaces },
-          isCurrent,
-        );
+        target = await findOrganizeTarget(kind, chat, organizeScopeRef.current, isCurrent);
       } catch (err) {
         if (isCurrent()) Alert.alert(t`Could not load bots`, errorText(err, t`Try again.`));
         return;
@@ -702,18 +704,14 @@ function Home({
       setOrganizeTarget(target);
       void loadBots();
     },
-    [bots, groups, botSections, spaces, me?.spaceId, loadBots, t],
+    [loadBots, t],
   );
   const organizeBot = useCallback(
-    (bot: MobileBot | SpaceBot) => {
-      void organize("bot", bot);
-    },
+    (bot: MobileBot | SpaceBot) => void organize("bot", bot),
     [organize],
   );
   const organizeGroup = useCallback(
-    (group: MobileGroup | SpaceGroup) => {
-      void organize("group", group);
-    },
+    (group: MobileGroup | SpaceGroup) => void organize("group", group),
     [organize],
   );
 
@@ -748,6 +746,13 @@ function Home({
     userId,
     enabled: Boolean(ready && hasSession && !onShareSelect && !creatingFirstBot),
   });
+  const refreshInbox = useCallback(
+    () =>
+      Promise.all([refreshBots(), loadActivity(), checklist.refresh(), accounts.refresh()]).then(
+        () => undefined,
+      ),
+    [refreshBots, loadActivity, checklist.refresh, accounts.refresh],
+  );
 
   if (!ready) {
     return (
@@ -877,37 +882,35 @@ function Home({
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );
-  const renderItem = ({ item }: { item: ListRow }) =>
-    item.type === "accountHeader" ||
-    item.type === "accountEnd" ||
-    item.type === "accountTitle" ||
-    item.type === "accountPinned" ||
-    item.type === "accountChat" ? (
-      <AccountInboxRow
-        item={item}
-        accounts={accounts}
-        appearance={appearance}
-        day={day}
-        now={snoozeNow}
-        canOpen={() => !spaceActionRef.current.busy && !spaceActionRef.current.recoveryId}
-        onOpenBot={openBot}
-        onOpenGroup={openGroup}
-        onSelectParkedOrganize={setParkedOrganizeTarget}
-        activeHeader={listHeader}
-        activeEnd={
-          <>
-            {!activeRows.length ? listEmpty : null}
-            {listFooter}
-          </>
-        }
-      />
-    ) : (
-      renderActiveItem({ item })
-    );
-  const refreshInbox = () =>
-    Promise.all([refreshBots(), loadActivity(), checklist.refresh(), accounts.refresh()]).then(
-      () => undefined,
-    );
+  const renderItem = !accounts.multiAccount
+    ? (renderActiveItem as ({ item }: { item: ListRow }) => ReturnType<typeof renderActiveItem>)
+    : ({ item }: { item: ListRow }) =>
+        item.type === "accountHeader" ||
+        item.type === "accountEnd" ||
+        item.type === "accountTitle" ||
+        item.type === "accountPinned" ||
+        item.type === "accountChat" ? (
+          <AccountInboxRow
+            item={item}
+            accounts={accounts}
+            appearance={appearance}
+            day={day}
+            now={snoozeNow}
+            canOpen={() => !spaceActionRef.current.busy && !spaceActionRef.current.recoveryId}
+            onOpenBot={openBot}
+            onOpenGroup={openGroup}
+            onSelectParkedOrganize={setParkedOrganizeTarget}
+            activeHeader={listHeader}
+            activeEnd={
+              <>
+                {!activeRows.length ? listEmpty : null}
+                {listFooter}
+              </>
+            }
+          />
+        ) : (
+          renderActiveItem({ item })
+        );
   return (
     <View style={styles.screen}>
       {showToolbar ? <InboxToolbar /> : null}

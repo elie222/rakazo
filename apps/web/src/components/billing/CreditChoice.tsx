@@ -23,6 +23,7 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { rpc } from "../../lib/query/rpc";
 import { AccountMenu } from "../account/AccountMenu";
 import { InfoTooltip } from "../InfoTooltip";
+import { Notice } from "../Notice";
 import { ByokIntervalToggle } from "./PlanControls";
 
 /** A checked line on a plan, with more about it behind an info button when it needs it. */
@@ -289,6 +290,15 @@ export function CreditChoice({
           />
         ) : null}
       </div>
+
+      {status.trialCardBlocked ? (
+        <Notice tone="warning">
+          <Trans>
+            That card isn’t eligible for a free trial, so your trial was cancelled at $0. Choose a
+            plan below to subscribe immediately.
+          </Trans>
+        </Notice>
+      ) : null}
 
       {cardsLayout ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

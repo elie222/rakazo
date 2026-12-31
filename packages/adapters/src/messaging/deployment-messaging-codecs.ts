@@ -1,5 +1,5 @@
 import type { DeploymentMessagingField } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
+import { ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES } from "@rakazo/contracts";
 import { z } from "zod";
 import { larkMessaging } from "../providers/messaging/lark/lark-messaging.js";
 import { linqDeploymentCodec } from "../providers/messaging/linq/linq-messaging.js";
@@ -162,7 +162,7 @@ const whatsappDeploymentCodec: DeploymentMessagingProviderCodec<
         whatsappVerifyToken: config.verifyToken,
         whatsappBotUsername: config.botUsername,
         whatsappApiUrl: undefined,
-        whatsappMediaMaxBytes: ATTACHMENT_MAX_BYTES,
+        whatsappMediaMaxBytes: ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES,
       },
       context,
     ),

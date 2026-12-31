@@ -1,4 +1,5 @@
 import type { MessagingOutboundStatus } from "@rakazo/adapter-kit";
+import { asRecord } from "@rakazo/core";
 import type { SendblueAdapterConfig, SendblueThreadId } from "chat-adapter-sendblue";
 import { isPermanentHttpSendError } from "../../../messaging/http-send-error.js";
 import {
@@ -7,7 +8,6 @@ import {
 } from "../../../messaging/imessage-platform.js";
 import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
 import {
-  asRecord,
   defineMessagingPlatform,
   MESSAGING_SEND_TIMEOUT_MS,
   stringField,

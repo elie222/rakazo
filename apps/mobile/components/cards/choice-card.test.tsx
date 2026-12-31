@@ -138,14 +138,16 @@ describe("ChoiceCard", () => {
     container = undefined;
   });
 
-  function render(block: ChoiceBlock = choice, onDismissed?: () => void) {
+  function render(block: ChoiceBlock = choice, onDismissed?: () => void, onDone?: () => void) {
     if (!container) {
       container = document.createElement("div");
       document.body.append(container);
       root = createRoot(container);
     }
     act(() => {
-      root?.render(<ChoiceCard botId="bot-1" block={block} onDismissed={onDismissed} />);
+      root?.render(
+        <ChoiceCard botId="bot-1" block={block} onDismissed={onDismissed} onDone={onDone} />,
+      );
     });
     return container;
   }
@@ -171,7 +173,9 @@ describe("ChoiceCard", () => {
 
   it("chooses through onboarding/choose and keeps only that option", async () => {
     rpc.mockResolvedValue({});
-    const view = render();
+    const onDismissed = vi.fn();
+    const onDone = vi.fn();
+    const view = render(choice, onDismissed, onDone);
 
     await act(async () => {
       button(view, "Inbox & email").click();
@@ -189,12 +193,16 @@ describe("ChoiceCard", () => {
     expect(button(view, "Inbox & email").disabled).toBe(true);
     expect(button(view, "Inbox & email").getAttribute("aria-selected")).toBe("true");
     expect(view.querySelector("[data-testid='choice-card-dismiss']")).toBeNull();
+    // An answer finishes the card for its owner, without hiding it as a dismissal does.
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDismissed).not.toHaveBeenCalled();
   });
 
   it("dismisses through onboarding/dismissFocus and hides the card", async () => {
     rpc.mockResolvedValue({});
     const onDismissed = vi.fn();
-    const view = render(choice, onDismissed);
+    const onDone = vi.fn();
+    const view = render(choice, onDismissed, onDone);
 
     await act(async () => {
       button(view, "Dismiss").click();
@@ -203,6 +211,7 @@ describe("ChoiceCard", () => {
 
     expect(rpc).toHaveBeenCalledWith("onboarding/dismissFocus", { botId: "bot-1" }, pinned);
     expect(onDismissed).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledTimes(1);
     expect(view.querySelector("[data-testid='choice-card']")).toBeNull();
   });
 

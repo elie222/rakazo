@@ -5,6 +5,7 @@ import { ClientError, messageProductItems, productBuyTarget } from "@rakazo/core
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   eligibleWaitingTextQuestion,
+  lockRows,
   readJsonColumn,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -102,7 +103,7 @@ export async function addThreadCartItem(
   input: { messageId: string; index: number },
 ) {
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
+    await lockRows(tx, { threads: threadId }, { mode: "noKeyUpdate" });
     const now = Date.now();
     const after = now - retentionMs;
     const where = { id: input.messageId, threadId };
@@ -125,7 +126,7 @@ export async function addThreadCartItem(
 
 export async function clearThreadCart(prisma: PrismaClient, threadId: string, only: string[]) {
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
+    await lockRows(tx, { threads: threadId }, { mode: "noKeyUpdate" });
     const after = Date.now() - retentionMs;
     const removed = new Set(only);
     const rows = await tx.message.findMany({

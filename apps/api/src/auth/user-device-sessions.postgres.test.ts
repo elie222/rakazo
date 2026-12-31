@@ -5,7 +5,6 @@ import {
   createUserDeviceToken,
   EmailEmulator,
   FakeSandboxProvider,
-  hashUserDeviceToken,
   USER_DEVICE_LIMIT,
 } from "@rakazo/adapters";
 import {
@@ -14,6 +13,7 @@ import {
   USER_DEVICE_SESSION_PATH,
   userDeviceListSchema,
 } from "@rakazo/contracts";
+import { hashToken } from "@rakazo/core/node/opaque-token";
 import { deferred } from "@rakazo/core/test-async";
 import { lockOwner, runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -123,7 +123,7 @@ describe.skipIf(!databaseUrl)("paired computers end with the sign-in that paired
           name: "Fixture",
           platform: "darwin",
           createdAt: new Date("2000-01-01T00:00:00Z"),
-          tokenHash: hashUserDeviceToken(token),
+          tokenHash: hashToken(token),
         },
         select: { id: true },
       }),

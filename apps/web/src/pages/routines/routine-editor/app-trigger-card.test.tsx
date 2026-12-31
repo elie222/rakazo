@@ -1,8 +1,9 @@
 // @vitest-environment ctrl-dom
-import { act } from "react";
+import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { AppTriggerDraft } from "../../../lib/routines/routine-draft";
 import { AppTriggerCard } from "./app-trigger-card";
 
 let container: HTMLDivElement;
@@ -180,4 +181,67 @@ it("renders configSchema fields for the selected dynamic trigger and updates con
   const repoInput = container.querySelector<HTMLInputElement>("#test-cfg-repo");
   expect(ownerInput?.value).toBe("acme");
   expect(repoInput?.placeholder).toBe("Repository name");
+});
+
+it("keeps a decimal as typed in a number setting and hands up a number", () => {
+  let saved: AppTriggerDraft | undefined;
+  function Editor() {
+    const [value, setValue] = useState<AppTriggerDraft>({
+      provider: "composio",
+      app: "github",
+      event: "GITHUB_COMMIT_EVENT",
+      accountId: "acc-1",
+    });
+    saved = value;
+    return (
+      <AppTriggerCard
+        idPrefix="test"
+        value={value}
+        catalog={{
+          providers: [],
+          accounts: [
+            {
+              id: "acc-1",
+              provider: "composio",
+              app: "github",
+              externalAccountId: "ca_gh",
+              label: "GitHub (acme)",
+            },
+          ],
+          dynamicTriggers: {
+            "composio:github": [
+              {
+                app: "github",
+                event: "GITHUB_COMMIT_EVENT",
+                label: "New Commit",
+                configSchema: { properties: { threshold: { type: "number" } } },
+              },
+            ],
+          },
+          loadingTriggers: {},
+          connecting: null,
+          error: null,
+          connect: vi.fn(async () => undefined),
+          loadTriggers: vi.fn(),
+        }}
+        onChange={setValue}
+        onRemove={vi.fn()}
+      />
+    );
+  }
+  act(() => root.render(<Editor />));
+
+  const input = container.querySelector<HTMLInputElement>("#test-cfg-threshold")!;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const type = (text: string) =>
+    act(() => {
+      setValue.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  // A test DOM drops a trailing dot, so typing starts at "1.0".
+  type("1.0");
+  type(`${input.value}5`);
+
+  expect(input.value).toBe("1.05");
+  expect(saved?.config).toEqual({ threshold: 1.05 });
 });

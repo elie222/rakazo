@@ -31,9 +31,10 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   toast,
+  WorkspaceAppIllustration,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, CheckCircle2, ChevronLeft, Inbox, LayoutDashboard } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, ChevronLeft, Inbox } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AskCard } from "../../components/messages/AskCard";
@@ -288,8 +289,8 @@ export function DashboardPage() {
             <div className="flex flex-1 items-center justify-center p-6">
               <Empty>
                 <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <LayoutDashboard />
+                  <EmptyMedia>
+                    <WorkspaceAppIllustration app="dashboard" />
                   </EmptyMedia>
                   <EmptyTitle>
                     {status === "pending" ? t`All caught up` : t`Select a card`}

@@ -201,6 +201,8 @@ export const StoredRoutineWatchStateSchema = RoutineWatchStateBase.extend({
   ...WatchBindingSchema.shape,
   /** Last remote retry delay. Successful observations replace this state. */
   retryMinutes: z.number().int().positive().optional(),
+  /** Consecutive watch checks that detected a change; resets to 0 on an unchanged check. */
+  consecutiveChanges: z.number().int().nonnegative().optional(),
   mcp: z
     .object({
       revision: z.number().int(),

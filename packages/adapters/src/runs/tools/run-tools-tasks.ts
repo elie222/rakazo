@@ -294,6 +294,7 @@ export const taskTools: ToolHandlers = {
         file: args.file ? String(args.file) : undefined,
       },
       ctx.computer.available ? (found) => installSkillOnComputer(ctx, call, found) : undefined,
+      ctx.bot,
     );
     if (skill.source !== "builtin" || skill.name !== "Rakazo") return skill;
     const kind = ctx.computer.kind;
@@ -331,6 +332,7 @@ export const taskTools: ToolHandlers = {
           file_content: args.file_content !== undefined ? String(args.file_content) : undefined,
         },
         deps.events,
+        ctx.bot,
       ),
     );
   },
@@ -348,6 +350,7 @@ export const taskTools: ToolHandlers = {
           name: args.name ? String(args.name) : undefined,
           skillId: args.skillId ? String(args.skillId) : undefined,
         },
+        ctx.bot,
       ),
     );
   },

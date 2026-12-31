@@ -133,6 +133,8 @@ export interface BotAvatarProps {
   motion?: AvatarMotionMode;
   composing?: boolean;
   pokeable?: boolean;
+  /** Skip live activity subscriptions and Reanimated worklets (e.g. context-menu previews). */
+  frozen?: boolean;
 }
 
 export function AvatarArtwork({ xml, size }: { xml: string; size: number }) {
@@ -189,7 +191,38 @@ function AvatarFace(props: BotAvatarProps) {
   return <LegacyBotAvatar {...props} />;
 }
 
-function RakazoBotAvatar({
+function RakazoBotAvatar(props: BotAvatarProps) {
+  if (props.frozen && !props.pokeable) {
+    const {
+      color,
+      identity,
+      size = 54,
+      status,
+      activity = "idle",
+      muted = false,
+      isPrimary,
+      motion = "static",
+    } = props;
+    const resolved = botAvatarActivity({ color, avatarSet: "rakazo" }, activity);
+    const working = isRunWorking(status) && resolved !== "writing" && motion !== "running";
+    return (
+      <View style={{ width: size, height: size }}>
+        <LogoAvatar
+          color={color}
+          identity={identity}
+          size={size}
+          activity={resolved}
+          motion={motion}
+          frozen
+        />
+        <AvatarBadges size={size} working={working} muted={muted} starred={!!isPrimary} />
+      </View>
+    );
+  }
+  return <LiveRakazoBotAvatar {...props} />;
+}
+
+function LiveRakazoBotAvatar({
   color,
   identity,
   size = 54,
@@ -344,6 +377,8 @@ function LegacyBotAvatar({
   composing?: boolean;
   /** A tap plays a little reaction (the activity mark). */
   pokeable?: boolean;
+  /** Skip live activity subscriptions and Reanimated worklets (e.g. context-menu previews). */
+  frozen?: boolean;
 }) {
   const tokens = useMobileTokens();
   const state = avatarLifeState(status, composing);

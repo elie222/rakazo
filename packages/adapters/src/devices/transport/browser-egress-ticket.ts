@@ -1,5 +1,5 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { BrowserEgressApproval, Id } from "@rakazo/contracts";
+import { deriveKey, signedToken } from "@rakazo/core/node/signed-token";
 import { z } from "zod";
 
 const browserTicket = BrowserEgressApproval.extend({
@@ -25,29 +25,16 @@ export const BROWSER_EGRESS_INTERNAL_PATH = "/internal/user-devices/browser-egre
 export const BROWSER_EGRESS_SETUP_MS = 12_000;
 
 export function browserEgressTickets(secret: string) {
-  const key = createHmac("sha256", secret).update("rakazo:paired-browser-egress:v1").digest();
-  const mac = (payload: string) => createHmac("sha256", key).update(payload).digest();
+  const tickets = signedToken(
+    deriveKey(secret, "rakazo:paired-browser-egress:v1"),
+    ticketSchema,
+    (ticket) => (ticket.kind === "desktop" ? ticket.expiresAt : undefined),
+  );
   return {
-    sign(ticket: BrowserEgressTicket) {
-      const encoded = Buffer.from(JSON.stringify(ticket)).toString("base64url");
-      return `${encoded}.${mac(encoded).toString("base64url")}`;
-    },
+    sign: tickets.sign,
     verify(header: string | undefined, now = Date.now()) {
-      const match = /^Bearer ([\w-]{1,7500})\.([\w-]{43})$/.exec(header ?? "");
-      if (!match) return undefined;
-      const encoded = match[1]!;
-      const signature = match[2]!;
-      const supplied = Buffer.from(signature, "base64url");
-      if (supplied.length !== 32 || !timingSafeEqual(supplied, mac(encoded))) return undefined;
-      try {
-        const { data } = ticketSchema.safeParse(
-          JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")),
-        );
-        if (data && (data.kind === "browser" || data.expiresAt > now)) return data;
-      } catch {
-        // A malformed credential never authorizes an upgrade.
-      }
-      return undefined;
+      const match = /^Bearer ([\w-]{1,7500}\.[\w-]{43})$/.exec(header ?? "");
+      return (match && tickets.verify(match[1]!, now)) ?? undefined;
     },
   };
 }

@@ -1,11 +1,16 @@
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CATALOGS } from "../email.js";
+import { welcomeEmail } from "../welcome-email.js";
 import type { EmailCopyReport } from "./deployment-copy.js";
 import { emailCopyReader } from "./deployment-copy.js";
-import { fakeEmailStrings, writeEmailCopyDir } from "./email-copy.test-support.js";
+import {
+  fakeEmailStrings,
+  previousWelcomeCopy,
+  writeEmailCopyDir,
+} from "./email-copy.test-support.js";
 import { EMAIL_COPY_KEYS, EMAIL_LOCALES } from "./email-keys.js";
 import { readCopyFile } from "./validate.js";
 
@@ -60,6 +65,28 @@ describe("deployment email copy", () => {
       { email: "referral", problems: [] },
       { email: "welcome", off: "missing", problems: [expect.any(String)] },
     ]);
+  });
+
+  it("renders the previous welcome file without the services paragraph", async () => {
+    const { en } = previousWelcomeCopy;
+    const available = (strings: Record<string, string>) =>
+      reader(copyDir({ welcome: { en: strings } })).copy.available("welcome");
+    expect(available(en)).toBe(true);
+    expect(available({ ...en, services: "{services} {booking}" })).toBe(false);
+    expect(available({ ...en, apps: "missing placeholder" })).toBe(false);
+
+    const render = () =>
+      welcomeEmail(
+        { email: "owner@example.test", name: "Owner" },
+        "https://example.test/unsubscribe",
+      );
+    vi.stubEnv("EMAIL_COPY_DIR", copyDir({ welcome: { en } }));
+    const previous = await render();
+    expect(previous.text).toContain("Test closing");
+    expect(previous.html).not.toContain("https://rakazo.com/services/");
+
+    vi.stubEnv("EMAIL_COPY_DIR", copyDir({ welcome: true }));
+    expect((await render()).html).toContain("https://rakazo.com/services/");
   });
 
   it("falls back to the file's English string by string and names each problem", () => {

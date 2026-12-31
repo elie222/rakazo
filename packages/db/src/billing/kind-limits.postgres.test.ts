@@ -6,6 +6,7 @@ import { billingConfiguration } from "./billing-configuration.js";
 import { storedCreditAllocations } from "./model-credit-lots.js";
 import {
   creditAccount,
+  fundableCreditMicros,
   reconcileCreditPurchase,
   reserveCredits,
   settleCredits,
@@ -83,6 +84,35 @@ dbTests("kind limits", () => {
       .reduce((sum, { amountMicros }) => sum + BigInt(amountMicros), 0n);
     return { kind: entry.kind, included, total: -entry.amountMicros };
   };
+
+  it("keeps restricted grants separate from ordinary top-ups", async () => {
+    await reserveCredits(prisma, "model", organizationId, 1.5);
+    await reconcileCreditPurchase(prisma, organizationId, {
+      id: organizationId,
+      amountCents: 100,
+      allowedKinds: ["model", "computer"],
+    });
+    await expect(reserveCredits(prisma, "image", organizationId, 0.1)).rejects.toThrow();
+    await expect(reserveCredits(prisma, "video", organizationId, 0.1)).rejects.toBeInstanceOf(
+      BillingKindLimitError,
+    );
+    expect(await fundableCreditMicros(prisma, "meeting", organizationId, "")).toBe(0n);
+    await buy(20);
+    await expect(reserveCredits(prisma, "image", organizationId, 0.3)).rejects.toThrow();
+    const image = await reserveCredits(prisma, "image", organizationId, 0.1);
+    await settleCredits(prisma, image, 0.35);
+    expect((await creditAccount(prisma, organizationId)).balanceMicros).toBe(1_000_000n);
+    const correct = (cost: number) =>
+      prisma.$transaction((tx) => settleCreditsTx(tx, image, cost, true));
+    await correct(0.25);
+    expect((await creditAccount(prisma, organizationId)).balanceMicros).toBe(1_000_000n);
+    await correct(0.15);
+    expect((await creditAccount(prisma, organizationId)).balanceMicros).toBe(1_050_000n);
+    await correct(0.35);
+    await reserveCredits(prisma, "computer", organizationId, 0.4);
+    await reserveCredits(prisma, "model", organizationId, 0.6);
+    expect((await creditAccount(prisma, organizationId)).balanceMicros).toBe(0n);
+  });
 
   it("pays from included credits up to the limit and from bought credits beyond it", async () => {
     await buy(100);

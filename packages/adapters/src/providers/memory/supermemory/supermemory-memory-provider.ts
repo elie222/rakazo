@@ -11,15 +11,13 @@ import type {
   SemanticMemorySaveRequest,
 } from "@rakazo/adapter-kit";
 import { memoryConnectionIdentity } from "../../../memory/memory-provider-descriptor.js";
+import type { LocalServicePrepareOptions } from "../../../network/local-service-endpoint.js";
 import {
-  assertLocalServiceBaseUrlSync,
   LocalServiceHost,
-  localServiceTrust,
   localServiceTrustSettings,
-  parseServiceBaseUrl,
-  pinLocalServiceHost,
+  parseLocalOrCloudBaseUrl,
+  preparePinnedLocalService,
 } from "../../../network/local-service-endpoint.js";
-import type { ResolveHostname } from "../../../network/network-address.js";
 import type { SupermemoryConnectionConfig } from "./supermemory-client.js";
 import {
   deleteSupermemoryContainer,
@@ -36,11 +34,6 @@ import {
 
 export const SUPERMEMORY_PROVIDER_ID = "supermemory";
 export { SUPERMEMORY_CLOUD_BASE_URL };
-
-/** A self-hosted server needs the operator's setting unless it was checked to be public. */
-export function supermemoryRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
-  return settings.mode === "local" && localServiceTrust(settings) === "private";
-}
 
 function isSupermemoryCloudBaseUrl(baseUrl: string): boolean {
   try {
@@ -60,48 +53,31 @@ function parseSupermemoryConnection(
   settings: Record<string, string>,
   credentials: Record<string, string>,
 ): SupermemoryConnectionConfig & { mode: "cloud" | "local" } {
-  if (settings.mode !== "cloud" && settings.mode !== "local") {
-    throw new Error("mode must be cloud or local");
-  }
-  const mode = settings.mode;
+  const { mode, baseUrl, trust } = parseLocalOrCloudBaseUrl(settings, {
+    cloudBaseUrl: SUPERMEMORY_CLOUD_BASE_URL,
+    cloudLabel: "Supermemory Cloud",
+  });
   const apiKey = requiredValue(credentials, "apiKey");
   if (apiKey.length < 8) throw new Error("apiKey must contain at least 8 characters");
-  const baseUrl =
-    mode === "cloud" ? SUPERMEMORY_CLOUD_BASE_URL : requiredValue(settings, "baseUrl");
-  if (mode === "local") {
-    // The cloud origin takes the unpinned cloud transport, so it cannot be a local endpoint.
-    if (isSupermemoryCloudBaseUrl(baseUrl)) {
-      throw new Error("Local mode cannot use the Supermemory Cloud URL.");
-    }
-    assertLocalServiceBaseUrlSync(baseUrl);
-  }
-  parseServiceBaseUrl(baseUrl);
   return {
     mode,
     baseUrl,
     apiKey,
-    ...(mode === "local" ? { trust: localServiceTrust(settings) } : {}),
+    ...(trust ? { trust } : {}),
   };
 }
 
 export async function prepareSupermemoryConnection(
   settings: Record<string, string>,
   credentials: Record<string, string>,
-  options?: {
-    allowPrivateEndpoint?: boolean;
-    resolveHostname?: ResolveHostname;
-    fetch?: typeof globalThis.fetch;
-  },
+  options?: Omit<LocalServicePrepareOptions, "signal">,
 ): Promise<{ settings: Record<string, string>; credentials: Record<string, string> }> {
   const { mode, baseUrl, apiKey } = parseSupermemoryConnection(settings, credentials);
-  const pin = mode === "local" ? await pinLocalServiceHost(baseUrl, options) : undefined;
-  const connection: SupermemoryConnectionConfig = {
-    baseUrl,
-    apiKey,
-    resolveHostname: options?.resolveHostname,
-    fetch: options?.fetch,
-    ...pin,
-  };
+  const { pin, probeConnection: connection } = await preparePinnedLocalService(
+    { baseUrl, apiKey },
+    mode === "local",
+    options,
+  );
   const probe = await probeSupermemory(connection);
   if (!probe.ok) throw new Error(probe.error);
   // Clearing a conversation deletes its memory, which only owner and admin keys may do.

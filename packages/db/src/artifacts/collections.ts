@@ -20,7 +20,7 @@ import {
   CollectionViewSchema,
   PageIconColorSchema,
 } from "@rakazo/contracts";
-import { ClientError, matchesSearchQuery, parseRecordValues } from "@rakazo/core";
+import { ClientError, parseRecordValues } from "@rakazo/core";
 import * as z from "zod";
 import { readJsonColumn } from "../database/json-column.js";
 import { isRecordNotFound, isUniqueViolation } from "../database/prisma-errors.js";
@@ -28,6 +28,7 @@ import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import { removeArchivedCollectionPins } from "../pages/sidebar-pins.js";
 import type { ThreadEvents } from "../threads/events.js";
+import { matchingChoices, recordMatchesQuery } from "./collection-search.js";
 
 const CollectionFieldsArraySchema = z.array(CollectionFieldSchema);
 const CollectionViewsArraySchema = z.array(CollectionViewSchema);
@@ -488,13 +489,6 @@ export async function ensureSystemCollection(
   }
 }
 
-function recordMatchesQuery(record: CollectionRecord, query: string): boolean {
-  const values = Object.values(record.values)
-    .flat()
-    .filter((value) => typeof value === "string");
-  return matchesSearchQuery(query, ...values, ...record.keys.map((key) => key.value));
-}
-
 const MAX_RECORD_SEARCH_SCAN = 2000;
 const RECORD_SEARCH_BATCH_SIZE = 200;
 
@@ -503,7 +497,7 @@ export async function listCollectionRecords(
   actor: CollectionActor,
   input: ListCollectionRecordsInput,
 ): Promise<CollectionRecord[]> {
-  await requireVisibleCollection(prisma, actor, input.collectionId);
+  const collection = await requireVisibleCollection(prisma, actor, input.collectionId);
   const limit = input.limit ?? 200;
   const rawQuery = input.query?.trim();
   const baseWhere: Prisma.CollectionRecordWhereInput = {
@@ -528,55 +522,81 @@ export async function listCollectionRecords(
     return rows.map(toCollectionRecordDto);
   }
 
+  const choices = matchingChoices(readCollectionFields(collection.id, collection.fields), rawQuery);
   const encryption = contentEncryptionOf(prisma);
-  const keyTokens = encryption
-    ? await encryption.messageSearchTokens(actor.spaceId, rawQuery, "prefix")
-    : [];
-  const tokenSets = keyTokens.filter((tokens) => tokens.length > 0);
-  const searchWhere: Prisma.CollectionRecordWhereInput =
-    tokenSets.length > 0
+  /** Finds encrypted records by the text's tokens. Empty when the text is too short to have any. */
+  const tokenFilters = async (text: string) => {
+    const keyTokens = encryption
+      ? await encryption.messageSearchTokens(actor.spaceId, text, "prefix")
+      : [];
+    return keyTokens
+      .filter((tokens) => tokens.length > 0)
+      .map((tokens) => ({ searchTokens: { hasEvery: tokens } }));
+  };
+  const textFilters = await tokenFilters(rawQuery);
+  const searches: Prisma.CollectionRecordWhereInput[] = [
+    textFilters.length > 0
       ? {
           ...baseWhere,
           OR: [
-            ...tokenSets.map((tokens) => ({ searchTokens: { hasEvery: tokens } })),
+            ...textFilters,
             { keys: { some: { value: { contains: rawQuery, mode: "insensitive" } } } },
           ],
         }
-      : baseWhere;
-
-  const matched: CollectionRecord[] = [];
-  let cursorId: string | undefined;
-  let scanned = 0;
-
-  while (matched.length < limit && scanned < MAX_RECORD_SEARCH_SCAN) {
-    const batchSize = Math.min(RECORD_SEARCH_BATCH_SIZE, MAX_RECORD_SEARCH_SCAN - scanned);
-    const rows = await prisma.collectionRecord.findMany({
-      where: searchWhere,
-      include: {
-        keys: {
-          select: { kind: true, value: true },
-          orderBy: [{ kind: "asc" }, { value: "asc" }],
-        },
-      },
-      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
-      take: batchSize,
-    });
-    if (rows.length === 0) break;
-    scanned += rows.length;
-    cursorId = rows[rows.length - 1]!.id;
-
-    for (const row of rows) {
-      const record = toCollectionRecordDto(row);
-      if (recordMatchesQuery(record, rawQuery)) {
-        matched.push(record);
-        if (matched.length >= limit) break;
-      }
-    }
-    if (rows.length < batchSize) break;
+      : baseWhere,
+  ];
+  if (textFilters.length > 0 && choices.length > 0) {
+    // Records hold a choice's id. Finding those is a scan of its own, so that a short id, which
+    // fits many records, cannot use up the scan for the text.
+    const choiceFilters = await Promise.all(
+      [...new Set(choices.map((choice) => choice.optionId))].map(tokenFilters),
+    );
+    searches.push(
+      choiceFilters.some((filters) => filters.length === 0)
+        ? baseWhere
+        : { ...baseWhere, OR: choiceFilters.flat() },
+    );
   }
 
-  return matched;
+  const scan = async (where: Prisma.CollectionRecordWhereInput) => {
+    const matched: CollectionRecord[] = [];
+    let cursorId: string | undefined;
+    let scanned = 0;
+
+    while (matched.length < limit && scanned < MAX_RECORD_SEARCH_SCAN) {
+      const batchSize = Math.min(RECORD_SEARCH_BATCH_SIZE, MAX_RECORD_SEARCH_SCAN - scanned);
+      const rows = await prisma.collectionRecord.findMany({
+        where,
+        include: {
+          keys: {
+            select: { kind: true, value: true },
+            orderBy: [{ kind: "asc" }, { value: "asc" }],
+          },
+        },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+        take: batchSize,
+      });
+      if (rows.length === 0) break;
+      scanned += rows.length;
+      cursorId = rows[rows.length - 1]!.id;
+
+      for (const row of rows) {
+        const record = toCollectionRecordDto(row);
+        if (recordMatchesQuery(record, rawQuery, choices)) {
+          matched.push(record);
+          if (matched.length >= limit) break;
+        }
+      }
+      if (rows.length < batchSize) break;
+    }
+    return matched;
+  };
+
+  const found = (await Promise.all(searches.map(scan))).flat();
+  return [...new Map(found.map((record) => [record.id, record])).values()]
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || (a.id < b.id ? 1 : -1))
+    .slice(0, limit);
 }
 
 export type CollectionRecordChange = {

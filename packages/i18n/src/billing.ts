@@ -240,8 +240,8 @@ export function countdownLabel(seconds: number): string {
   return t`${ph({ clock: transcriptTime(seconds * 1000) })} left`;
 }
 
-/** The countdown once it runs, else the time available before the action starts, else null. */
+/** The countdown once it runs, else the time available, else null, as once the time is over. */
 export function timeLimitLine(countdown: number | null, availableSeconds?: number): string | null {
   if (countdown !== null) return countdownLabel(countdown);
-  return availableSeconds === undefined ? null : timeAvailableLabel(availableSeconds);
+  return availableSeconds ? timeAvailableLabel(availableSeconds) : null;
 }

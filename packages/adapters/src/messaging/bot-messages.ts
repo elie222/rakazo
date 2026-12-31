@@ -25,6 +25,7 @@ import {
   ensureMemberThread,
   isPrivateBot,
   isUniqueViolation,
+  lockRows,
   privateMemberOfRun,
   readMessageBlocks,
   spaceTakesWork,
@@ -317,9 +318,7 @@ export async function messageBot(
       deps.prisma.$transaction(async (tx) => {
         if (!(await spaceTakesWork(tx, run.spaceId)))
           return { ok: false as const, error: "this Space is being deleted" };
-        for (const threadId of [run.threadId, targetThreadId].sort()) {
-          await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-        }
+        await lockRows(tx, { threads: [run.threadId, targetThreadId] });
         // Claim the delivery key inside the transaction so a concurrent retry
         // either sees the winner or loses on the unique (threadId, clientNonce).
         if (deliveryKey) {

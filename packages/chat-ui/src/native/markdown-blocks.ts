@@ -18,13 +18,15 @@ export function markdownCodeBlocks(markdown: string): string[] {
 }
 
 const NON_ASCII = /[\u0080-\uffff]/;
+const BARE_URL_TOUCHING_NON_ASCII =
+  /[\u0080-\uffff]https?:\/\/|https?:\/\/[^\s<>]*[\u0080-\uffff]/i;
 
 /**
  * Bare web links that touch or hold non-ASCII text, as `<link>`. The native parser would leave
  * them as plain text, so a link in CJK prose could not be opened.
  */
 export function wrapBareLinks(markdown: string): string {
-  if (!/https?:\/\//i.test(markdown) || !NON_ASCII.test(markdown)) return markdown;
+  if (!BARE_URL_TOUCHING_NON_ASCII.test(markdown)) return markdown;
   let result = "";
   let offset = 0;
   type Node =

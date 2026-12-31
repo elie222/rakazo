@@ -11,7 +11,7 @@ import type {
   ConnectorTool,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { isRecord, mcpApprovalProvider } from "@rakazo/core";
+import { isRecord, mcpApprovalProvider, requestDeadline, withAbort } from "@rakazo/core";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { loadUsableBotMcpServers } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -171,13 +171,17 @@ function discoveryErrorMessage(error: unknown, secrets: string[], endpoint?: str
 }
 
 /** Reject after `timeoutMs` without cancelling `promise`, which may finish in the background. */
-function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+async function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   if (timeoutMs <= 0) return promise;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new McpDiscoveryTimeoutError(timeoutMs)), timeoutMs);
-  });
-  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+  const deadline = requestDeadline(timeoutMs, "MCP discovery timed out");
+  try {
+    return await withAbort(promise, deadline.signal);
+  } catch (error) {
+    if (deadline.signal.aborted) throw new McpDiscoveryTimeoutError(timeoutMs);
+    throw error;
+  } finally {
+    deadline.dispose();
+  }
 }
 
 /** Whether a catalog id addresses this server. */

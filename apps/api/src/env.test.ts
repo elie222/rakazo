@@ -139,9 +139,9 @@ describe("loadEnv", () => {
     }
   });
 
-  it("defaults uploads to 10 MiB and parses a configured limit", () => {
-    expect(loadEnv(base).maxUploadSizeBytes).toBe(10 * 1024 * 1024);
-    expect(loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: "" }).maxUploadSizeBytes).toBe(10 * 1024 * 1024);
+  it("defaults uploads to 250 MiB and parses a configured limit", () => {
+    expect(loadEnv(base).maxUploadSizeBytes).toBe(250 * 1024 * 1024);
+    expect(loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: "" }).maxUploadSizeBytes).toBe(250 * 1024 * 1024);
     expect(loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: " 25 " }).maxUploadSizeBytes).toBe(
       25 * 1024 * 1024,
     );
@@ -150,13 +150,13 @@ describe("loadEnv", () => {
   it.each(["0", "1e3", "9007199254740991"])("rejects invalid upload limit %s", (value) => {
     expect(() => loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: value })).toThrow("MAX_UPLOAD_SIZE_MB");
   });
-  it("keeps the 5 GiB computer save limit unless configured", () => {
+  it("keeps the 20 GiB computer save limit unless configured", () => {
     expect(loadEnv(base).workspaceSaveLimits).toEqual({
-      maxBytes: 5 * 1024 ** 3,
+      maxBytes: 20 * 1024 ** 3,
       maxFiles: 1_000_000,
     });
-    expect(loadEnv({ ...base, WORKSPACE_SAVE_MAX_GB: "20" }).workspaceSaveLimits.maxBytes).toBe(
-      20 * 1024 ** 3,
+    expect(loadEnv({ ...base, WORKSPACE_SAVE_MAX_GB: "40" }).workspaceSaveLimits.maxBytes).toBe(
+      40 * 1024 ** 3,
     );
   });
 
@@ -226,14 +226,12 @@ describe("loadEnv", () => {
       ...base,
       SANDBOX_PROVIDER: "daytona",
       DAYTONA_API_KEY: "test-daytona-key",
-      DAYTONA_API_URL: "https://daytona.test/api",
       DAYTONA_TARGET: "test-target",
     });
     expect(env).toMatchObject({
       sandboxProvider: "daytona",
       sandboxOptions: {
         daytonaApiKey: "test-daytona-key",
-        daytonaApiUrl: "https://daytona.test/api",
         daytonaTarget: "test-target",
       },
     });

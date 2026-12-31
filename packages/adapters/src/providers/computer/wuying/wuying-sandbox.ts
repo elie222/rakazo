@@ -42,6 +42,7 @@ import {
 import { normalizeDesktopWorkspacePath } from "../../../computers/screens/desktop-sandbox-paths.js";
 import { McpSession } from "../../../mcp/mcp-transport.js";
 import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
+import { WUYING_MAX_FILE_BYTES } from "./wuying-computer.js";
 import type { WuyingControlPlane } from "./wuying-openapi.js";
 import { WuyingOpenApi } from "./wuying-openapi.js";
 
@@ -75,7 +76,6 @@ const POLL_MS = 3_000;
 // commands of at most one minute per call. A foreground command stops short of that minute, so
 // the gateway's own timeout answers before the MCP client's 60-second one closes the connection.
 const READ_CHUNK_BYTES = 32 * 1024;
-const MAX_FILE_BYTES = 16 * 1024 * 1024;
 const LIST_LIMIT = 1_000;
 // Windows command lines stop at 32,767 characters, including the program and other arguments.
 const MAX_ENCODED_COMMAND_CHARS = 30_000;
@@ -901,7 +901,7 @@ export class WuyingSandboxProvider implements SandboxProvider {
     options?: { maxBytes?: number },
   ) {
     const target = await this.target(computer, filePath, context.signal);
-    const limit = Math.min(options?.maxBytes ?? MAX_FILE_BYTES, MAX_FILE_BYTES);
+    const limit = Math.min(options?.maxBytes ?? WUYING_MAX_FILE_BYTES, WUYING_MAX_FILE_BYTES);
     const chunks: Buffer[] = [];
     let offset = 0;
     for (;;) {
@@ -927,8 +927,8 @@ export class WuyingSandboxProvider implements SandboxProvider {
   }
 
   async writeFile(computer: ComputerRef, file: PortableFile, context: AdapterContext) {
-    if (file.content.byteLength > MAX_FILE_BYTES)
-      throw new SandboxFileTooLargeError(MAX_FILE_BYTES);
+    if (file.content.byteLength > WUYING_MAX_FILE_BYTES)
+      throw new SandboxFileTooLargeError(WUYING_MAX_FILE_BYTES);
     const target = await this.target(computer, file.path, context.signal);
     await this.mkdirs(target.slice(0, target.lastIndexOf("\\")), context.signal);
     await this.tools.call(
@@ -998,7 +998,7 @@ export class WuyingSandboxProvider implements SandboxProvider {
           await walk(path);
           continue;
         }
-        if (size > MAX_FILE_BYTES) throw new WorkspaceTooLargeError("bytes");
+        if (size > WUYING_MAX_FILE_BYTES) throw new WorkspaceTooLargeError("bytes");
         bytes += size;
         files.push({ path, kind, size, ...(executables.has(path) ? { executable: true } : {}) });
         if (limits && bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");

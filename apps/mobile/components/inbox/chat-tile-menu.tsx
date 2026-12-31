@@ -5,7 +5,9 @@ import { useThemedStyles } from "../../lib/native/native";
 import { createInboxStyles, pinnedTileWidth } from "./inbox-styles";
 import type { InboxSwipeRowProps } from "./inbox-swipe-row";
 
-export type ChatTileMenuProps = Omit<InboxSwipeRowProps, "rowKey"> & {
+export type ChatTileMenuProps = Omit<InboxSwipeRowProps, "rowKey" | "preview"> & {
+  /** Opens the chat on tap; iOS binds it as the tile menu's primary action. */
+  onPress: () => void;
   children: ReactElement;
 };
 

@@ -29,9 +29,13 @@ const CSP_REPORT_GROUP = "csp";
 
 export const CSP_REPORTING_ENDPOINTS = `${CSP_REPORT_GROUP}="${CSP_REPORT_PATH}"`;
 
+const APP_SCRIPT_SRC = ["'self'", "'wasm-unsafe-eval'"] as const;
+// Same-origin API/RPC/proxies, plus Hugging Face for optional on-device TinyASR models.
+const APP_CONNECT_SRC = ["'self'", "https://huggingface.co", "https://*.hf.co"] as const;
+
 const APP_DIRECTIVES: Record<string, string[]> = {
   "default-src": ["'self'"],
-  "script-src": ["'self'"],
+  "script-src": [...APP_SCRIPT_SRC],
   // Mermaid SVGs and some UI libraries inject <style> elements and style attributes as markup.
   "style-src": ["'self'", "'unsafe-inline'"],
   // Markdown images, link favicons and attachment previews (object URLs).
@@ -39,7 +43,7 @@ const APP_DIRECTIVES: Record<string, string[]> = {
   "font-src": ["'self'", "data:"],
   // Voice replies and video attachments play from object URLs.
   "media-src": ["'self'", "blob:"],
-  "connect-src": ["'self'"],
+  "connect-src": [...APP_CONNECT_SRC],
   // The /novnc screen proxy, the HTML viewer shell and PDF object URLs.
   "frame-src": ["'self'", "blob:"],
   "object-src": ["'none'"],
@@ -119,8 +123,8 @@ export function parseContentSecuritySources(setting: string, value: string | und
 export function appContentSecurityPolicy(extensions: ContentSecurityPolicyExtensions = {}) {
   const directives: Record<string, string[]> = {
     ...APP_DIRECTIVES,
-    "script-src": ["'self'", ...(extensions.scriptSrc ?? [])],
-    "connect-src": ["'self'", ...(extensions.connectSrc ?? [])],
+    "script-src": [...APP_SCRIPT_SRC, ...(extensions.scriptSrc ?? [])],
+    "connect-src": [...APP_CONNECT_SRC, ...(extensions.connectSrc ?? [])],
   };
   if (extensions.crisp) {
     for (const [name, sources] of Object.entries(CRISP_DIRECTIVES)) {

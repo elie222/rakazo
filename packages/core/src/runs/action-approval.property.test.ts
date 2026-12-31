@@ -86,10 +86,10 @@ describe("action approval invariants", () => {
     fc.assert(
       fc.property(
         callArb,
-        fc.array(ruleArb, { maxLength: 12 }),
-        fc.infiniteStream(fc.integer()),
-        (call, rules, order) => {
-          const shuffled = [...rules].sort(() => (order.next().value % 3) - 1);
+        fc.array(fc.tuple(ruleArb, fc.integer()), { maxLength: 12 }),
+        (call, entries) => {
+          const rules = entries.map(([rule]) => rule);
+          const shuffled = [...entries].sort(([, a], [, b]) => a - b).map(([rule]) => rule);
           const first = resolveActionApprovalDetail({ ...call, rules });
           const second = resolveActionApprovalDetail({ ...call, rules: shuffled });
           expect(second.decision).toBe(first.decision);

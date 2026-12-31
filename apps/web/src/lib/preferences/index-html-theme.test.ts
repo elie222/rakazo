@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { webDarkTokens, webLightTokens } from "@rakazo/ui-tokens";
+import {
+  UI_THEME_PRESETS,
+  webDarkTokens,
+  webLightTokens,
+  webTokensForTheme,
+} from "@rakazo/ui-tokens";
 import { describe, expect, it } from "vitest";
 
 // index.html sets theme-color before any module loads, so it cannot import the
@@ -11,13 +16,47 @@ describe("index.html theme bootstrap", () => {
   const html = read("../../../index.html");
   const script = read("../../../public/theme.js");
 
-  it("uses the web background tokens for theme-color", () => {
+  it("uses the web background tokens for theme-color across all presets", () => {
     expect(html).toContain(
       `<meta name="theme-color" content="${webDarkTokens.background.toLowerCase()}" />`,
     );
-    expect(script).toContain(
-      `theme === "light" ? "${webLightTokens.background.toLowerCase()}" : "${webDarkTokens.background.toLowerCase()}"`,
-    );
+    for (const preset of UI_THEME_PRESETS) {
+      const light = webTokensForTheme(preset.id, "light").background.toLowerCase();
+      const dark = webTokensForTheme(preset.id, "dark").background.toLowerCase();
+      expect(script).toContain(`${preset.id}: { light: "${light}", dark: "${dark}" }`);
+    }
+    expect(script).toContain(webLightTokens.background.toLowerCase());
+  });
+
+  it("applies stored uiTheme and ignores unknown values before first paint", () => {
+    const runWith = (storage: Record<string, string>) => {
+      const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };
+      let themeColor: string | null = null;
+      const run = new Function("document", "navigator", "localStorage", "matchMedia", script);
+      run(
+        {
+          documentElement: root,
+          querySelector: () => ({
+            setAttribute: (_name: string, value: string) => {
+              themeColor = value;
+            },
+          }),
+        },
+        { platform: "Win32", maxTouchPoints: 0 },
+        { getItem: (key: string) => storage[key] ?? null },
+        () => ({ matches: false }),
+      );
+      return { root, themeColor };
+    };
+
+    const paper = runWith({ "rakazo.uiAppearance": "light", "rakazo.uiTheme": "paper" });
+    expect(paper.root.dataset.theme).toBe("light");
+    expect(paper.root.dataset.uiTheme).toBe("paper");
+    expect(paper.themeColor).toBe(webTokensForTheme("paper", "light").background.toLowerCase());
+
+    const invalid = runWith({ "rakazo.uiTheme": "not-a-theme" });
+    expect(invalid.root.dataset.uiTheme).toBeUndefined();
+    expect(invalid.themeColor).toBe(webDarkTokens.background.toLowerCase());
   });
 
   it("loads the bootstrap as a file so the CSP needs no inline scripts", () => {

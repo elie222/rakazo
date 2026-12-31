@@ -11,7 +11,7 @@ import {
   shapes,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactElement } from "react";
-import { useContext, useState } from "react";
+import { memo, useContext, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import type { InboxRowAction } from "../../lib/inbox/inbox-swipe";
 import { inboxRowActions } from "../../lib/inbox/inbox-swipe";
@@ -32,7 +32,7 @@ let lastRowHeight = 0;
  * A chat row with a native context menu, hosted in the inbox's SwiftUI list or in its own
  * one-row list when embedded in an activity section.
  */
-export function InboxSwipeRow({
+export const InboxSwipeRow = memo(function InboxSwipeRow({
   rowKey,
   unread,
   pinned,
@@ -158,4 +158,4 @@ export function InboxSwipeRow({
       </Host>
     </View>
   );
-}
+});

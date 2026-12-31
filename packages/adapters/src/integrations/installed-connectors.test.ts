@@ -230,7 +230,7 @@ describe("OpenAPI connector import", () => {
     const marker = "__rakazoCatalogTool";
     const approvedRequest = catalogApprovalRequest(
       execute.name,
-      { id: "api-approved:operation_20", arguments: {} },
+      { id: "api-approved:operation_20", arguments: { count: "3" } },
       marker,
     );
     const queue = createApprovedEffectReplayQueue([

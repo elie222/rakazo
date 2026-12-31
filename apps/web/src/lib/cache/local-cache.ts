@@ -226,6 +226,42 @@ export function createLocalCache(
   const liveKeys = new Set<string>();
   const diskHydratedKeys = new Set<string>();
   const hydratedSpaces = new Set<string>();
+  let threadSavedAt: Map<string, number> | null = null;
+  let threadIndexPromise: Promise<Map<string, number> | null> | null = null;
+
+  function seedThreadIndex(rows: readonly CachedRecord[]): Map<string, number> {
+    const index = threadSavedAt ?? new Map<string, number>();
+    for (const row of rows) {
+      if (row.kind !== "thread") continue;
+      const existing = index.get(row.key);
+      if (existing === undefined || row.savedAt > existing) index.set(row.key, row.savedAt);
+    }
+    threadSavedAt = index;
+    return index;
+  }
+
+  async function ensureThreadIndex(
+    epoch: number,
+    userId: string,
+  ): Promise<Map<string, number> | null> {
+    if (!isCurrent(epoch, userId)) return null;
+    if (threadSavedAt) return threadSavedAt;
+    if (!threadIndexPromise) {
+      const loadEpoch = epoch;
+      threadIndexPromise = bestEffort(
+        "read local cache for eviction",
+        backend.getByUserScope(userScopeKey(origin(), userId)),
+      )
+        .then((rows) => {
+          if (!isCurrent(loadEpoch, userId)) return null;
+          return seedThreadIndex(rows ?? []);
+        })
+        .finally(() => {
+          if (authEpoch === loadEpoch) threadIndexPromise = null;
+        });
+    }
+    return threadIndexPromise;
+  }
 
   function serializedKey(queryKey: readonly unknown[]): string {
     return JSON.stringify(queryKey);
@@ -244,6 +280,8 @@ export function createLocalCache(
       authEpoch += 1;
       liveKeys.clear();
       hydratedSpaces.clear();
+      threadSavedAt = null;
+      threadIndexPromise = null;
       return bestEffort("clear local cache on sign-out", backend.clearAll()).then(() => undefined);
     }
     if (activeUserId === userId) return Promise.resolve();
@@ -253,6 +291,8 @@ export function createLocalCache(
     liveKeys.clear();
     diskHydratedKeys.clear();
     hydratedSpaces.clear();
+    threadSavedAt = null;
+    threadIndexPromise = null;
     if (previousUserId) {
       return bestEffort(
         "clear departing user local cache",
@@ -273,19 +313,29 @@ export function createLocalCache(
     return diskHydratedKeys.has(serializedKey(queryKey));
   }
 
-  async function pruneUserThreads(epoch: number, userId: string): Promise<void> {
+  async function pruneUserThreads(
+    epoch: number,
+    userId: string,
+    written?: { key: string; savedAt: number },
+  ): Promise<void> {
     if (!isCurrent(epoch, userId)) return;
-    const rows =
-      (await bestEffort(
-        "read local cache for eviction",
-        backend.getByUserScope(userScopeKey(origin(), userId)),
-      )) ?? [];
-    if (!isCurrent(epoch, userId)) return;
-    const threads = rows
-      .filter((row) => row.kind === "thread")
-      .sort((a, b) => b.savedAt - a.savedAt);
-    if (threads.length <= MAX_CACHED_THREADS) return;
-    const staleKeys = threads.slice(MAX_CACHED_THREADS).map((row) => row.key);
+    let index = threadSavedAt;
+    if (!index) {
+      index = await ensureThreadIndex(epoch, userId);
+      if (!index || !isCurrent(epoch, userId)) return;
+    }
+    if (written) {
+      const existing = index.get(written.key);
+      if (existing === undefined || written.savedAt > existing) {
+        index.set(written.key, written.savedAt);
+      }
+    }
+    if (index.size <= MAX_CACHED_THREADS) return;
+    const staleKeys = [...index.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(MAX_CACHED_THREADS)
+      .map(([key]) => key);
+    for (const key of staleKeys) index.delete(key);
     if (!isCurrent(epoch, userId)) return;
     await bestEffort("evict old local cache threads", backend.deleteKeys(staleKeys));
   }
@@ -317,6 +367,7 @@ export function createLocalCache(
           backend.getByUserScope(userScopeKey(origin(), userId)),
         )) ?? [];
       if (!isCurrent(epoch, userId)) return null;
+      seedThreadIndex(all);
       const latestBootstrap = all
         .filter((row) => row.kind === "bootstrap" && row.schemaVersion === SCHEMA_VERSION)
         .sort((a, b) => b.savedAt - a.savedAt)[0];
@@ -379,7 +430,7 @@ export function createLocalCache(
     };
     if (!isCurrent(epoch, userId)) return;
     await bestEffort("persist thread snapshot to local cache", backend.put(record));
-    void pruneUserThreads(epoch, userId);
+    void pruneUserThreads(epoch, userId, { key: record.key, savedAt: record.savedAt });
   }
 
   /** Persists a live space bootstrap for the active user & space, gated by authEpoch. */
@@ -445,6 +496,8 @@ export function createLocalCache(
       }
     }
     if (!isCurrent(epoch, userId)) return;
+    const index = seedThreadIndex(rows);
+    for (const key of goneKeys) index.delete(key);
     await bestEffort("drop removed chats from local cache", backend.deleteKeys(goneKeys));
   }
 

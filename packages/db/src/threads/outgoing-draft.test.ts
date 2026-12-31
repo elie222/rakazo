@@ -52,6 +52,23 @@ describe("editOutgoingDraft", () => {
     });
   });
 
+  it("refuses another recipient when the tool always answers its own chat", () => {
+    const reply = {
+      source: "Telegram",
+      keys: { to: "to", body: "message" },
+      fixedRecipient: true,
+      values: { kind: "message", to: "example-chat", body: "Yes" },
+    } satisfies OutgoingDraft;
+    const answered = (to: string) =>
+      editOutgoingDraft(
+        { id: "effect", request: { to: "example-chat", message: "Yes" } },
+        reply,
+        outgoingDraftAnswer({ kind: "message", to, body: "Yes, 3pm" }),
+      )?.request;
+    expect(answered("example-chat")).toEqual({ to: "example-chat", message: "Yes, 3pm" });
+    expect(answered("other-chat")).toBeUndefined();
+  });
+
   it("edits a single action and refuses a batch with a different operation or more actions", () => {
     const batch = { items: "tools", action: "action", arguments: "arguments", operation: "send" };
     const item = { action: "send", arguments: args };

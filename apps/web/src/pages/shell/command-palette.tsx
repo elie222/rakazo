@@ -121,7 +121,10 @@ export function CommandPalette({
               <PageIcon className="h-[17px] w-[13px]" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium text-foreground" dir="auto">
+              <span
+                className="block w-fit max-w-full truncate font-medium text-foreground"
+                dir="auto"
+              >
                 {page.title}
               </span>
               <span className="mt-0.5 block truncate text-body-sm text-muted-foreground">
@@ -194,12 +197,15 @@ export function CommandPalette({
                     status={bot.status}
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium text-foreground" dir="auto">
+                    <div
+                      className="w-fit max-w-full truncate font-medium text-foreground"
+                      dir="auto"
+                    >
                       {bot.name}
                     </div>
                     {subtitle ? (
                       <div
-                        className="mt-0.5 truncate text-body-sm text-muted-foreground"
+                        className="mt-0.5 w-fit max-w-full truncate text-body-sm text-muted-foreground"
                         dir="auto"
                       >
                         {subtitle}

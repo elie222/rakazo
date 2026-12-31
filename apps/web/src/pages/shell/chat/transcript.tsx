@@ -13,18 +13,13 @@ import type { ChildBotBlock, FoldedTranscript } from "@rakazo/core";
 import {
   continuedSenderMessageIds,
   expandPeerReplies,
-  groupVoiceChats,
   isComposingProgress,
   isOwnMessage,
   isPeerReceiptBlocks,
   liveActivityLine,
   otherAuthor,
-  peerExchangeLines,
   projectBotMentions,
   projectMessageReactions,
-  separateAskAnswers,
-  timeSeparatorIds,
-  unreadDividerMessageId,
   voiceChatHoldsMessage,
 } from "@rakazo/core";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
@@ -53,7 +48,6 @@ import {
   lastSelectedText,
   quoteDraftForSelection,
 } from "../../../lib/chat/quote-selection";
-import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
 import {
   firstReplyRow,
@@ -72,7 +66,7 @@ import { TimeSeparator, UnreadDivider } from "./chat-context";
 import { helperRowKey } from "./helper-details";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
-import { isHandoff, messageFrame } from "./message-frame";
+import { isHandoff, messageFrame, stabilizeReactionMaps, useTranscriptRows } from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
@@ -209,6 +203,8 @@ export const Transcript = memo(function Transcript({
   const replySwipe = useReplySwipe(scrollRef, onReply);
   const [nearLatest, setAtEnd] = useState(true);
   const atEnd = nearLatest && !onLoadNewer;
+  const atEndRef = useRef(atEnd);
+  atEndRef.current = atEnd;
   const following = useRef(true);
   // The messages loaded when the reader last sent: following stops at the first reply row after them.
   const messagesBeforeReply = useRef<ReadonlySet<string> | null>(null);
@@ -278,15 +274,7 @@ export const Transcript = memo(function Transcript({
   const committedMentions = useRef(new Map<string, ChildBotBlock[]>());
   const mentionView = useMemo(() => {
     const view = projectBotMentions(messages);
-    for (const [id, mentions] of view.mentions) {
-      const previous = committedMentions.current.get(id);
-      if (
-        previous?.length === mentions.length &&
-        mentions.every((block, index) => block === previous[index])
-      ) {
-        view.mentions.set(id, previous);
-      }
-    }
+    reuseUnchangedLists(view.mentions, committedMentions.current);
     return view;
   }, [messages]);
   const committedPages = useRef<ReturnType<typeof projectPageCards> | null>(null);
@@ -294,18 +282,16 @@ export const Transcript = memo(function Transcript({
     const view = projectPageCards(mentionView.visibleMessages);
     const committed = committedPages.current;
     if (!committed) return view;
-    for (const [id, pages] of view.pages) {
-      const previous = committed.pages.get(id);
-      if (
-        previous?.length === pages.length &&
-        pages.every((block, index) => block === previous[index])
-      ) {
-        view.pages.set(id, previous);
-      }
-    }
+    reuseUnchangedLists(view.pages, committed.pages);
     if (committed.cardsKey === view.cardsKey) view.isSuperseded = committed.isSuperseded;
     return view;
   }, [mentionView]);
+  const committedReactions = useRef(new Map<string, Map<MessageReaction, number>>());
+  const reactionView = useMemo(() => {
+    const view = projectMessageReactions(pageView.visibleMessages);
+    stabilizeReactionMaps(view.reactions, committedReactions.current);
+    return view;
+  }, [pageView]);
   // A progress tick rebuilds these views. The jump still reads the latest folds, without a new
   // callback that would rerender every memoized message.
   const foldViews = useRef({ mentionView, pageView });
@@ -313,7 +299,8 @@ export const Transcript = memo(function Transcript({
     foldViews.current = { mentionView, pageView };
     committedMentions.current = mentionView.mentions;
     committedPages.current = pageView;
-  }, [mentionView, pageView]);
+    committedReactions.current = reactionView.reactions;
+  }, [mentionView, pageView, reactionView]);
   const jumpToMessage = useCallback(
     (messageId: string) => {
       const views = foldViews.current;
@@ -322,60 +309,67 @@ export const Transcript = memo(function Transcript({
     },
     [onJumpToMessage],
   );
-  const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
-  const committedSeparateAnswers = useRef<ReturnType<typeof separateAskAnswers>>(new Map());
-  const separateAnswers = useMemo(() => {
-    const next = separateAskAnswers(reactionView.visibleMessages);
-    const prev = committedSeparateAnswers.current;
-    for (const [id, blocks] of next) {
-      const prior = prev.get(id);
-      if (prior && prior.size === blocks.size && [...blocks].every((b) => prior.has(b))) {
-        next.set(id, prior);
-      }
-    }
-    return next;
-  }, [reactionView.visibleMessages]);
-  useLayoutEffect(() => {
-    committedSeparateAnswers.current = separateAnswers;
-  }, [separateAnswers]);
-  const { visibleReceipts, items } = useMemo(() => {
-    // A reply made only of quotes has no blocks of its own to show.
-    const shown = (message: ThreadMessage) =>
-      messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
-    const visibleReceipts = reactionView.visibleMessages.filter(shown);
-    const items = groupVoiceChats(reactionView.visibleMessages).filter(
-      (item) => item.kind === "voiceChat" || shown(item.message),
-    );
-    return { visibleReceipts, items };
-  }, [reactionView.visibleMessages, showToolActivity]);
-  const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
-  const inOwnRow = (message: ThreadMessage) =>
-    !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id);
-  const shownMessages = visibleReceipts.filter(inOwnRow);
   const pointPanel = use(PointPanelContext);
-  const separatorIds = pointPanel ? new Set<string>() : timeSeparatorIds(shownMessages);
-  const unreadDividerId = pointPanel
-    ? null
-    : unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
+  const { separateAnswers, items, exchanges, separatorIds, unreadDividerId } = useTranscriptRows({
+    visibleMessages: reactionView.visibleMessages,
+    showToolActivity,
+    transcript,
+    hideDividers: Boolean(pointPanel),
+    unreadAfterSeq,
+    olderCursor,
+    meId,
+  });
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
   const [tailOnly, setTailOnly] = useState(true);
   useEffect(() => startTransition(() => setTailOnly(false)), []);
   // A jump needs older rows, and must keep them after it clears its request.
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
-  const exchangeItems = pointPanel
-    ? items.filter((item) =>
-        (item.kind === "voiceChat" ? item.messages : [item.message]).some((message) =>
-          pointPanel.inExchange(message, pointPanel.since),
-        ),
-      )
-    : items.filter((item) => item.kind === "voiceChat" || inOwnRow(item.message));
-  const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
-  const continuedSenderIds = continuedSenderMessageIds(
-    shownItems,
-    separatorIds,
-    unreadDividerId,
-    (message) => !isHandoff(message),
+  const shownItems = useMemo(() => {
+    const exchangeItems = pointPanel
+      ? items.filter((item) =>
+          (item.kind === "voiceChat" ? item.messages : [item.message]).some((message) =>
+            pointPanel.inExchange(message, pointPanel.since),
+          ),
+        )
+      : items.filter(
+          (item) =>
+            item.kind === "voiceChat" ||
+            !exchanges.lineOf.has(item.message.id) ||
+            exchanges.lines.has(item.message.id),
+        );
+    return showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
+  }, [items, exchanges, pointPanel, showTail]);
+  const progressKeys = useRef(new Map<string, string>());
+  const rowKey = (message: ThreadMessage, index: number) => {
+    const base = helperRowKey(message);
+    const runId = message.runId;
+    if (base !== message.id || !runId || message.role !== "bot") return base;
+    const progressId = `progress:${runId}`;
+    const owner = progressKeys.current.get(runId);
+    if (message.id === progressId) {
+      if (owner === undefined) progressKeys.current.set(runId, "");
+      return owner ? `live:${progressId}` : progressId;
+    }
+    if (owner === message.id) return progressId;
+    if (owner !== "" || messageById.has(progressId)) return base;
+    for (let j = index + 1; j < shownItems.length; j += 1) {
+      const later = shownItems[j];
+      const m = later?.kind === "message" ? later.message : null;
+      if (m?.role === "bot" && m.runId === runId) return base;
+    }
+    progressKeys.current.set(runId, message.id);
+    return progressId;
+  };
+  const continuedSenderIds = useMemo(
+    () =>
+      continuedSenderMessageIds(
+        shownItems,
+        separatorIds,
+        unreadDividerId,
+        (message) => !isHandoff(message),
+      ),
+    [shownItems, separatorIds, unreadDividerId],
   );
   const activity = liveActivityLine(messages);
   const retrying = activity?.modelRetry;
@@ -667,7 +661,8 @@ export const Transcript = memo(function Transcript({
       if (replyRow && !running) messagesBeforeReply.current = null;
     }
     // Content can grow below a reader who is not following without any scroll event.
-    else if (element) {
+    // If the reader is already away from the end, growing content cannot move them closer.
+    else if (element && atEndRef.current) {
       setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
     }
   }, [messages, running, showTail, besideComputer, scrollRef, snapToEnd]);
@@ -814,22 +809,17 @@ export const Transcript = memo(function Transcript({
               {t`Load earlier messages`}
             </Button>
           ) : null}
-          {shownItems.map((item) => {
+          {shownItems.map((item, index) => {
             if (item.kind === "voiceChat") {
+              const first = item.messages[0];
+              const hasSep = Boolean(first && separatorIds.has(first.id));
               return (
                 <div key={item.key}>
-                  {item.messages[0] && separatorIds.has(item.messages[0].id) ? (
-                    <TimeSeparator
-                      createdAt={item.messages[0].createdAt}
-                      locale={i18n.locale || "en"}
-                    />
+                  {hasSep && first ? (
+                    <TimeSeparator createdAt={first.createdAt} locale={i18n.locale || "en"} />
                   ) : null}
                   {voiceChatHoldsMessage(item, unreadDividerId) ? (
-                    <UnreadDivider
-                      afterSeparator={Boolean(
-                        item.messages[0] && separatorIds.has(item.messages[0].id),
-                      )}
-                    />
+                    <UnreadDivider afterSeparator={hasSep} />
                   ) : null}
                   <LazyVoiceChatCard
                     group={item}
@@ -846,7 +836,7 @@ export const Transcript = memo(function Transcript({
             const own = isOwnMessage(message, meId);
             const messageReactions = reactionView.reactions.get(message.id);
             return (
-              <Fragment key={helperRowKey(message)}>
+              <Fragment key={rowKey(message, index)}>
                 {separatorIds.has(message.id) ? (
                   <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
                 ) : null}
@@ -997,4 +987,13 @@ export const Transcript = memo(function Transcript({
 
 function isHeld(element: HTMLElement, heldAt: number | null): boolean {
   return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
+}
+
+function reuseUnchangedLists<T>(next: Map<string, T[]>, previous?: Map<string, T[]>) {
+  if (!previous) return;
+  for (const [id, list] of next) {
+    const prior = previous.get(id);
+    if (prior?.length === list.length && list.every((item, i) => item === prior[i]))
+      next.set(id, prior);
+  }
 }

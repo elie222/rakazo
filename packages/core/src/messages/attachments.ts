@@ -9,6 +9,7 @@ import {
   ARTIFACT_NAME_MAX_LENGTH,
   ATTACHMENT_COUNT_CEILING,
   ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_PLAIN_TEXT_EXTENSIONS,
   attachmentSizeLabel,
   isAllowedAttachmentMimeType,
   isAttachmentImageMimeType,
@@ -16,6 +17,8 @@ import {
 } from "@rakazo/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
 import { positiveIntFromEnv } from "../deployment/env-flag.js";
+import { searchKey } from "../primitives/search.js";
+import { DAY_MS } from "../primitives/time.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { skippedImageMarker } from "./attachments.prompt.js";
@@ -375,8 +378,7 @@ export const ATTACHMENT_EXTENSION_MIME_TYPES: Readonly<Record<string, Attachment
   ".gif": "image/gif",
   ".pdf": "application/pdf",
   ".epub": "application/epub+zip",
-  ".txt": "text/plain",
-  ".log": "text/plain",
+  ...Object.fromEntries(ATTACHMENT_PLAIN_TEXT_EXTENSIONS.map((ext) => [ext, "text/plain"])),
   ".md": "text/markdown",
   ".markdown": "text/markdown",
   ".csv": "text/csv",
@@ -432,21 +434,15 @@ export function artifactTypeLabel(mimeType: string): string {
   return (slash === -1 ? mimeType : mimeType.slice(slash + 1)).toUpperCase().slice(0, 6);
 }
 
-function artifactSearchKey(value: string): string {
-  // Lowercasing can create new composable sequences, so normalize again afterward.
-  return value.normalize("NFC").toLowerCase().normalize("NFC");
-}
-
 /** Whether a saved file's name or description holds a search, as every client's file list searches. */
 export function matchesArtifactQuery(
   item: { name: string; description: string | null },
   query: string,
 ): boolean {
-  const needle = artifactSearchKey(query.trim());
+  const needle = searchKey(query.trim());
   if (!needle) return true;
   return (
-    artifactSearchKey(item.name).includes(needle) ||
-    artifactSearchKey(item.description ?? "").includes(needle)
+    searchKey(item.name).includes(needle) || searchKey(item.description ?? "").includes(needle)
   );
 }
 
@@ -460,8 +456,6 @@ export type CalendarDay = { year: number; month: number; date: number; weekday: 
 export function localCalendarDay(at: Date): CalendarDay {
   return { year: at.getFullYear(), month: at.getMonth(), date: at.getDate(), weekday: at.getDay() };
 }
-
-const DAY_MS = 86_400_000;
 
 function dayNumber(day: CalendarDay): number {
   return Date.UTC(day.year, day.month, day.date) / DAY_MS;

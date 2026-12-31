@@ -216,6 +216,16 @@ it("never acknowledges an unrepresentable latest reply as displayed", () => {
   expect(page.hasMore).toBe(false);
 });
 
+it.each<[ThreadMessage["blocks"][number], string]>([
+  [{ kind: "meta", text: "Stopped" }, "Stopped"],
+  [{ kind: "routine_event", change: "created", name: "Digest" }, 'Created routine "Digest"'],
+])("shows a notice, so the chat is read only once its reader could see it", (block, text) => {
+  const notice: ThreadMessage = { ...message(5), role: "system", blocks: [block] };
+  const page = miniTranscript(snapshot({ messages: [message(4), notice] }), target);
+  expect(page.messages.at(-1)).toEqual({ id: "m5", text, outgoing: false });
+  expect(page.displayedSeq).toBe(5);
+});
+
 it("keeps channel attribution and full visible question and streaming text without protected detail", () => {
   const text = `${"a".repeat(99_998)}🌍`;
   const channel = {

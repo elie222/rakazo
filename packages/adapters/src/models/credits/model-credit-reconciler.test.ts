@@ -247,6 +247,65 @@ describe("model credit reconciler", () => {
     );
   });
 
+  it("settles an aborted tariff call with counted tokens at its saved tariff rates without applying priceMultiple", async () => {
+    const abortedTariff = {
+      ...pendingTariff,
+      usageSource: "pi-normalized",
+      countedTokens: { inputTokens: 100_000, outputTokens: 2_000 },
+    };
+    const { prisma, updateMany } = harness({
+      ...baseCall,
+      usage: abortedTariff,
+      priceMultiple: 3,
+      reconciliationAttempts: 0,
+    });
+    await createModelCreditReconciler({ prisma, now: () => new Date(0) })();
+    // 100k input at $2/M (cacheRead is $0) + 2k output at $10/M = $0.22, not multiplied by 3.
+    expect(charged()).toMatchObject({
+      costUsd: 0.22,
+      costSource: "reconciled-estimate",
+      pricingVersion: pendingTariff.pricingVersion,
+      pricingSnapshot: pendingTariff.pricingSnapshot,
+    });
+    expect(recordCreditReceipt).toHaveBeenCalledWith(
+      prisma,
+      baseCall.id,
+      expect.objectContaining({ costUsd: 0.22, costSource: "reconciled-estimate" }),
+    );
+    expect(vi.mocked(recordCreditReceipt).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(recordUsage).mock.invocationCallOrder[0]!,
+    );
+    expect(updateMany).toHaveBeenLastCalledWith({
+      where: { id: "entry-1", reconciliationState: "pending" },
+      data: { reconciliationState: "complete", nextReconcileAt: null },
+    });
+  });
+
+  it("caps an aborted tariff call fallback settlement at the held amount", async () => {
+    const { prisma, updateMany } = harness({
+      ...baseCall,
+      amountMicros: -100_000n, // $0.10 hold
+      usage: {
+        ...pendingTariff,
+        usageSource: "pi-normalized",
+        countedTokens: { inputTokens: 100_000, outputTokens: 2_000 },
+      },
+      priceMultiple: 3,
+      reconciliationAttempts: 0,
+    });
+    await createModelCreditReconciler({ prisma, now: () => new Date(0) })();
+    expect(charged()).toMatchObject({ costUsd: 0.1, costSource: "reconciled-estimate" });
+    expect(recordCreditReceipt).toHaveBeenCalledWith(
+      prisma,
+      baseCall.id,
+      expect.objectContaining({ costUsd: 0.1 }),
+    );
+    expect(updateMany).toHaveBeenLastCalledWith({
+      where: { id: "entry-1", reconciliationState: "pending" },
+      data: { reconciliationState: "complete", nextReconcileAt: null },
+    });
+  });
+
   it("charges the provider's cost for a stopped call when its lookup finds one", async () => {
     await reconcile(
       { usage: stopped, providerRequestId: "gen-fixture" },
