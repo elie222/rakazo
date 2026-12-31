@@ -101,6 +101,7 @@ export * from "./computers/home-versions.js";
 export * from "./computers/page-lists.js";
 export * from "./computers/page-source-feed.js";
 export * from "./computers/private-surface.js";
+export * from "./computers/remote-browser-provider.js";
 export * from "./computers/screen-reconnect.js";
 export * from "./computers/table-document.js";
 export * from "./deployment/compose-update.js";
