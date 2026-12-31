@@ -115,26 +115,21 @@ export function useSubscriptionSignIn({
 
   async function startSubscriptionSignIn() {
     if (!selected) return;
-    return start((signal) =>
-      rpc(
-        "models/beginOAuth",
-        {
-          provider: selected.provider,
-          modelId: selected.id,
-          thinkingLevel: clampCatalogThinkingLevel(
-            thinkingLevel,
-            selected.thinkingLevels,
-          ) as ThinkingLevel | null,
-          makeDefault,
-          scope,
-          label: selected.providerName ?? selected.provider,
-          credentialId: credentialIdRef.current,
-          codePage: true,
-          ...analyticsClient(),
-        },
-        { signal },
-      ),
-    );
+    const input = {
+      provider: selected.provider,
+      modelId: selected.id,
+      thinkingLevel: clampCatalogThinkingLevel(
+        thinkingLevel,
+        selected.thinkingLevels,
+      ) as ThinkingLevel | null,
+      makeDefault,
+      scope,
+      label: selected.providerName ?? selected.provider,
+      credentialId: credentialIdRef.current,
+      codePage: true,
+      ...analyticsClient(),
+    } as const;
+    return start(JSON.stringify(input), (signal) => rpc("models/beginOAuth", input, { signal }));
   }
   async function openSignInSetup(url: string) {
     clearFeedback();

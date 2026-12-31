@@ -31,7 +31,7 @@ import {
 } from "./timed-holds.js";
 
 /** A computer starts only when this much of its time can be funded. */
-const START_MIN_SECONDS = 5 * 60;
+export const COMPUTER_START_MIN_SECONDS = 5 * 60;
 const LEGACY_RECHECK_MS = 15 * 60_000;
 const LEGACY_STOP_BEFORE_SECONDS = 60;
 const MICROS_PER_CENT = 10_000n;
@@ -193,7 +193,7 @@ export async function computerStartFunded(
   hourMicros: number,
 ): Promise<boolean> {
   const seconds = await computerFundedSeconds(prisma, scope, hourMicros);
-  return seconds === null || seconds >= START_MIN_SECONDS;
+  return seconds === null || seconds >= COMPUTER_START_MIN_SECONDS;
 }
 
 /** How many seconds of computer time the organization can fund now; null where none is charged. */

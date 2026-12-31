@@ -65,6 +65,7 @@ import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
 import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
 import { activateByokPlan } from "./activate-byok-plan.js";
+import { reportBillingCancellation, reportBillingPlanChange } from "./billing-analytics.js";
 import { notifyCreditsAdded, refreshOrganizationCredits } from "./billing-credits-refresh.js";
 import * as err from "./billing-errors.js";
 import type { BillingService } from "./billing-service.js";
@@ -75,7 +76,6 @@ import {
   byokTierOffers,
   byokTrialAvailable,
   planAtTier,
-  planTerms,
   renewedPlan,
   subscribedByokPrice,
   subscriptionStarted,
@@ -93,7 +93,6 @@ import { schedulePlanEndedEmail, schedulePlanStartEmails } from "./plan-start-em
 import { createReferrals } from "./referrals.js";
 import { createSeatReconciliation } from "./seat-count.js";
 import { createStoreBilling, departingAccounts, storeCheckoutOpen } from "./store-billing.js";
-import { trialOutcome } from "./trial-outcome.js";
 
 export { TRIAL_DAYS };
 export const INVITED_TRIAL_DAYS = INVITED_TRIAL_WEEKS * 7;
@@ -153,10 +152,7 @@ export function createBillingService(deps: {
   }
 
   async function organization(actor: Actor) {
-    const found = await organizationForMember(prisma, {
-      spaceId: actor.spaceId,
-      userId: actor.userId,
-    });
+    const found = await organizationForMember(prisma, actor);
     if (!found) throw new err.BillingAccessDeniedError();
     return found;
   }
@@ -234,7 +230,13 @@ export function createBillingService(deps: {
     const { previous, snapshot: live, applied } = result;
     if (applied && previous.seats !== (live?.seats ?? null))
       await publishOrganizationChange(prisma, deps.realtime, previous.organizationId);
-    if (live) await reportSync(previous, live, provider.firstPaymentAt?.bind(provider));
+    if (live)
+      await reportSync(
+        previous,
+        live,
+        provider.firstPaymentAt?.bind(provider),
+        provider.describe().id,
+      );
     if (live && hasBillingAccess(live.status)) {
       await activatePlan(previous, live);
       if (live.paidAt) await referrals.settle(previous.organizationId, live.cardFingerprint);
@@ -265,94 +267,20 @@ export function createBillingService(deps: {
     previous: BillingAccount,
     live: BillingSubscriptionSnapshot,
     paymentDate?: (subscriptionId: string) => Promise<Date | null>,
+    billingProvider?: string,
   ) {
+    const analyticsDeps = { analytics: deps.analytics, ownerUserId };
     await bestEffort(
       "billing analytics",
-      reportCancellation(previous, live).then(() => reportPlanChange(previous, live, paymentDate)),
+      reportBillingCancellation(analyticsDeps, previous, live, billingProvider).then(() =>
+        reportBillingPlanChange(analyticsDeps, previous, live, paymentDate, billingProvider),
+      ),
     );
     await schedulePlanEndedEmail(
       { schedule: deps.scheduleLifecycleEmail, ownerUserId },
       previous,
       live,
     );
-  }
-
-  async function reportCancellation(previous: BillingAccount, live: BillingSubscriptionSnapshot) {
-    const { analytics } = deps;
-    if (
-      !analytics ||
-      !(live.cancellationReason || live.cancellationComment) ||
-      (live.cancellationReason === (previous.cancellationReason ?? undefined) &&
-        live.cancellationComment === (previous.cancellationComment ?? undefined))
-    )
-      return;
-    const owner = await ownerUserId(previous.organizationId);
-    if (!owner) return;
-    analytics.capture(owner, {
-      name: "subscription_cancel_feedback",
-      billingCustomerId: previous.customerId,
-      ...(live.cancellationReason ? { reason: live.cancellationReason } : {}),
-      commented: Boolean(live.cancellationComment),
-    });
-    analytics.setPersonProperties(owner, { billingCustomerId: previous.customerId });
-  }
-
-  /**
-   * Reports a new subscription, how its trial ended, or a failed first charge paid later, when a
-   * sync records it. A trial's charge is collected after the subscription turns active, so the
-   * trial ends for reporting once that charge is paid or the subscription stops being active.
-   * Concurrent syncs can both see the change, so each event carries the subscription and a time
-   * from its snapshot, which the analytics provider deduplicates on.
-   */
-  async function reportPlanChange(
-    previous: BillingAccount,
-    live: BillingSubscriptionSnapshot,
-    paymentDate?: (subscriptionId: string) => Promise<Date | null>,
-  ) {
-    const { analytics } = deps;
-    const same = live.subscriptionId === previous.subscriptionId;
-    const started = subscriptionStarted(previous, live);
-    const outcome = same ? trialOutcome(previous, live) : null;
-    const firstPaidAt = previous.paidAt ? null : live.paidAt;
-    const terms = planTerms(live);
-    if (!analytics || !terms || !(started || outcome || firstPaidAt)) return;
-    const owner = await ownerUserId(previous.organizationId);
-    if (!owner) return;
-    const billing = { ...terms, billingCustomerId: previous.customerId };
-    const id = live.subscriptionId;
-    if (firstPaidAt) {
-      const firstPaymentAt = paymentDate
-        ? await bestEffort("first subscription payment date", paymentDate(id))
-        : firstPaidAt;
-      analytics.capture(
-        owner,
-        {
-          name: "subscription_first_paid",
-          ...billing,
-          ...(firstPaymentAt ? {} : { paymentDateEstimated: true }),
-        },
-        { id: previous.organizationId, at: firstPaymentAt ?? firstPaidAt },
-      );
-    }
-    if (started)
-      analytics.capture(
-        owner,
-        { name: "subscription_started", ...billing, trial: live.status === "trialing" },
-        { id, at: live.currentPeriodStartsAt ?? new Date() },
-      );
-    else if (outcome === "recovered")
-      analytics.capture(
-        owner,
-        { name: "payment_recovered", ...billing },
-        { id, at: live.paidAt ?? new Date() },
-      );
-    else if (outcome)
-      analytics.capture(
-        owner,
-        { name: "trial_ended", ...billing, converted: outcome === "paid", outcome },
-        { id, at: live.trialEndsAt ?? new Date() },
-      );
-    analytics.setPersonProperties(owner, { billingCustomerId: previous.customerId });
   }
 
   function ownerUserId(organizationId: string) {
@@ -517,6 +445,7 @@ export function createBillingService(deps: {
         tier,
         interval,
         amountCents,
+        billingProvider: provider.describe().id,
       });
       return session;
     } catch (error) {
@@ -614,6 +543,7 @@ export function createBillingService(deps: {
             plan: "credits",
             interval: "month",
             amountCents: input.amountCents,
+            billingProvider: provider.describe().id,
           });
         return checkout;
       } catch (error) {
@@ -762,6 +692,7 @@ export function createBillingService(deps: {
           ...(buyableStores.includes("google-play") && { storeBilling: "google-play" as const }),
           ...(buyableStores.includes("app-store") && { appStoreBilling: true as const }),
           ...(freePeriodEnded && { freePeriodEnded: true as const }),
+          ...(!access && account?.trialCardBlocked && { trialCardBlocked: true as const }),
           ...(unified && { unifiedPlan: true as const }),
           funding:
             credits.mode === "byok"
@@ -847,8 +778,10 @@ export function createBillingService(deps: {
         organizationOwnerHadTrial(prisma, organizationId, "managed"),
       ]);
       const status = account?.status ?? null;
+      const access = hasBillingAccess(status);
       return {
-        access: hasBillingAccess(status),
+        access,
+        ...(!access && account?.trialCardBlocked && { trialCardBlocked: true as const }),
         canManage: isOwner,
         ...(isOwner && provider.endTrial && { canEndTrial: true as const }),
         trialAvailable: !account?.subscribedAt && !hadTrial,

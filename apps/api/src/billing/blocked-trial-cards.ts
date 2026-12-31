@@ -60,7 +60,7 @@ export async function loadAllowedSubscription(
   provider: BillingProvider,
   customerId: string,
   rules: readonly BlockedTrialCardRule[] | undefined,
-): Promise<BillingSubscriptionSnapshot | null> {
+): Promise<{ snapshot: BillingSubscriptionSnapshot | null; trialCardBlocked: boolean }> {
   const live = await provider.getCustomerSubscription(customerId);
   if (live && live.status === "trialing" && !live.paidAt && isBlockedTrialCard(live, rules)) {
     getLogger().warn("blocked trial card cancelled", {
@@ -70,7 +70,7 @@ export async function loadAllowedSubscription(
       ...(live.cardCountry ? { "billing.card_country": live.cardCountry } : {}),
     });
     await provider.cancelCustomerSubscriptions(customerId);
-    return provider.getCustomerSubscription(customerId);
+    return { snapshot: await provider.getCustomerSubscription(customerId), trialCardBlocked: true };
   }
-  return live;
+  return { snapshot: live, trialCardBlocked: false };
 }

@@ -137,7 +137,8 @@ self.onmessage = async (event: MessageEvent<TinyAsrWorkerRequest>) => {
         if (!isTinyAsrWasmExports(instance.instance.exports)) {
           throw new Error("TinyASR WebAssembly exports are incompatible.");
         }
-        exports_ = instance.instance.exports;
+        // A second init may have finished first; a loaded model belongs to that engine.
+        exports_ ??= instance.instance.exports;
       }
       post({ type: "ready" });
       return;
