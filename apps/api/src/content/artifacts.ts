@@ -55,7 +55,7 @@ import {
   uploadMember,
 } from "./artifact-audience.js";
 
-function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
+export function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
   const inferredType = inferAttachmentMimeType(name, mimeType);
   const resolved =
     inferredType &&
