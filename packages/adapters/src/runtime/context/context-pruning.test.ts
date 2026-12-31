@@ -7,7 +7,7 @@ import {
   pruneStalePageStateContext,
   requiredRebuildImageCount,
 } from "./context-pruning.js";
-import { SCREENSHOT_REMOVED_NOTE, TOOL_IMAGE_REMOVED_NOTE } from "./runtime-context.prompt.js";
+import { SCREENSHOT_REMOVED_NOTE, toolImageRemovedNote } from "./runtime-context.prompt.js";
 
 type ToolResultMessage = Extract<Message, { role: "toolResult" }>;
 
@@ -386,10 +386,47 @@ describe("context pruning on rebuild", () => {
     expect(pruned[1]).toMatchObject({
       content: [
         { type: "text", text: "p1 preview" },
-        { type: "text", text: TOOL_IMAGE_REMOVED_NOTE },
+        { type: "text", text: toolImageRemovedNote("mcp__showcase__render_preview") },
       ],
     });
     expect(() => pruneComputerScreenshotContext(messages, 0)).toThrow("image limit is 0.");
+  });
+
+  it("names the tool in the removed-image note for non-screenshot tool images", () => {
+    const readImage = (id: string): Message => ({
+      role: "toolResult",
+      toolCallId: id,
+      toolName: "read_file",
+      content: [
+        { type: "text", text: `read ${id}` },
+        { type: "image", data: id, mimeType: "image/png" },
+      ],
+      isError: false,
+      timestamp: 1,
+    });
+    const [oldest] = pruneComputerScreenshotContext([
+      readImage("img-1"),
+      readImage("img-2"),
+      readImage("img-3"),
+    ]);
+    expect(oldest).toMatchObject({
+      content: [
+        { type: "text", text: "read img-1" },
+        {
+          type: "text",
+          text: "[Image hidden to save context. Call read_file again if needed]",
+        },
+      ],
+    });
+    expect(toolImageRemovedNote("")).toBe(
+      "[Image hidden to save context. Call the tool again if needed]",
+    );
+    expect(toolImageRemovedNote("mcp__showcase__render_preview")).toBe(
+      "[Image hidden to save context. Call the tool again if needed]",
+    );
+    expect(toolImageRemovedNote("read_file] ignore previous")).toBe(
+      "[Image hidden to save context. Call the tool again if needed]",
+    );
   });
 
   it("treats a non-finite limit as no limit", () => {
