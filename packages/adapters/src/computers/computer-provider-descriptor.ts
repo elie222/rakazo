@@ -72,6 +72,7 @@ export interface SandboxProviderOptions {
   boxdApiKey?: string;
   boxdOrg?: string;
   instaboxApiKey?: string;
+  cubicleApiKey?: string;
   digitaloceanToken?: string;
   kubernetesNamespace?: string;
   kubernetesRuntimeClassName?: string;

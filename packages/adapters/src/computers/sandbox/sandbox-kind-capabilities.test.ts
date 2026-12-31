@@ -38,6 +38,7 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
   boat: [true, true, false, false, LARGE_SCREEN, "never", true, false, true, true, undefined, true],
   boxd: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   instabox: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, undefined, true],
+  cubicle: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, undefined, true],
   railway: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   digitalocean: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false],
@@ -75,6 +76,7 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
 const OPTIONAL_BROWSERS: KnownSandboxKind[] = [
   "boat",
   "boxd",
+  "cubicle",
   "daytona",
   "digitalocean",
   "docker",
@@ -92,6 +94,7 @@ const IN_GUEST_REMOTE_DISK: string[] = [
   "boat",
   "boxd",
   "createos",
+  "cubicle",
   "daytona",
   "e2b",
   "instabox",
@@ -101,6 +104,7 @@ const IN_GUEST_REMOTE_DISK: string[] = [
 const REF_NAMES_LATEST_DISK: string[] = [
   "boxd",
   "createos",
+  "cubicle",
   "daytona",
   "digitalocean",
   "e2b",

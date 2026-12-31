@@ -1081,6 +1081,9 @@ importers:
       '@composio/core':
         specifier: 0.36.0
         version: 0.36.0(@aws-sdk/credential-provider-node@3.973.4)(@smithy/signature-v4@5.7.6)(effect@3.22.4)(google-auth-library@10.9.1(supports-color@8.1.1))(ws@8.23.4)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
+      '@cubicle-hq/sdk':
+        specifier: 0.5.4
+        version: 0.5.4
       '@darabonba/typescript':
         specifier: 1.0.7
         version: 1.0.7(supports-color@8.1.1)
@@ -3151,6 +3154,10 @@ packages:
         optional: true
       vitest:
         optional: true
+
+  '@cubicle-hq/sdk@0.5.4':
+    resolution: {integrity: sha512-MHUM0tuv34eFKSQCz6AsXPtB7Zk/9FBT6/ubYmhRzL1PBUe+N3mqSBzT3LOoHVuk/TwpIy72o9ujUJBWi+65Zg==}
+    engines: {node: '>=22'}
 
   '@darabonba/typescript@1.0.7':
     resolution: {integrity: sha512-HjWbfswEMY0LsXFCpHwD9BL0OFCHsqS4EWZmgjwetTKfaV+dLugQtNwtwinqCkgwPMpGw/susjiGmrXMh9PT8w==}
@@ -16169,6 +16176,8 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@31.3.0(@noble/hashes@2.4.0))(vite@8.4.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(tsx@4.23.18)(yaml@2.9.1))
     optional: true
+
+  '@cubicle-hq/sdk@0.5.4': {}
 
   '@darabonba/typescript@1.0.7(supports-color@8.1.1)':
     dependencies:

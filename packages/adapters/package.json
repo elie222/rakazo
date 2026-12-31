@@ -43,6 +43,7 @@
     "@chat-adapter/telegram": "4.49.0",
     "@chat-adapter/whatsapp": "4.49.0",
     "@composio/core": "0.36.0",
+    "@cubicle-hq/sdk": "0.5.4",
     "@darabonba/typescript": "1.0.7",
     "@daytona/sdk": "2.23.0",
     "@e2b/desktop": "2.5.1",
