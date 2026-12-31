@@ -422,6 +422,7 @@ describe("BotSettings model choices", () => {
     expect(rpc.bots.unlinkEmailAddress).not.toHaveBeenCalled();
     await click("Unlink email address");
     await click("Unlink");
+    await act(flush);
     expect(rpc.bots.unlinkEmailAddress).toHaveBeenCalledWith({ botId: "bot-1", address });
   });
 
@@ -446,6 +447,7 @@ describe("BotSettings model choices", () => {
     await act(async () =>
       document.querySelector<HTMLFormElement>('[data-testid="bot-email"] form')!.requestSubmit(),
     );
+    await act(flush);
     expect(recipient()).not.toBeNull();
 
     vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({

@@ -72,13 +72,16 @@ export async function unlinkBotEmailAddress(
   address: string,
 ) {
   const name = address.split("@")[0];
-  if (!domain || !name || address !== `${name}@${domain}`) throw new ORPCError("CONFLICT");
+  if (!domain || !name || address !== `${name}@${domain}`) {
+    throw new ClientError("CONFLICT", "The bot's email address changed.");
+  }
   const result = await prisma.botEmailAddress.updateMany({
     where: { botId, name },
     data: { botId: null },
   });
-  if (!result.count)
-    throw new ORPCError("CONFLICT", { message: "The bot's email address changed." });
+  if (!result.count) {
+    throw new ClientError("CONFLICT", "The bot's email address changed.");
+  }
 }
 
 /** An email trigger needs a server that receives mail and a bot with an address. */
@@ -126,7 +129,9 @@ export function botEmailRoutes({ authed, repos, deps }: RouterContext) {
     ),
     unlinkEmailAddress: authed.bots.unlinkEmailAddress.handler(async ({ context, input }) => {
       const bot = await repos.getBot(context.actor, input.botId);
-      if (bot.userId !== context.actor.userId) throw new ORPCError("FORBIDDEN");
+      if (bot.userId !== context.actor.userId) {
+        throw new ClientError("FORBIDDEN", "Only the bot's owner can unlink its email address.");
+      }
       await unlinkBotEmailAddress(deps.prisma, deps.env.inboundEmailDomain, bot.id, input.address);
       await deps.events.publishSpaceChange?.(context.actor.spaceId, "mail");
       return { ok: true as const };
