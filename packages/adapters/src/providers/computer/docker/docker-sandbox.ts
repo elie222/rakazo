@@ -1,5 +1,6 @@
 import type {
   AdapterContext,
+  BrowserEgressRoute,
   CommandRequest,
   ComputerActionRequest,
   ComputerFileEntry,
@@ -380,6 +381,28 @@ export class DockerSandboxProvider implements SandboxProvider {
       throw new Error(`page browser failed: ${res.status}`);
     }
     return readSandboxJson<PageBrowserResult>(res, context.signal, 512 * 1024);
+  }
+
+  async configureBrowserEgress(
+    computer: ComputerRef,
+    route: BrowserEgressRoute,
+    context: AdapterContext,
+  ): Promise<boolean> {
+    if (!context.screenLeaseId) return false;
+    const res = await fetch(this.url(`/computers/${computer.id}/browser-egress`), {
+      method: "POST",
+      headers: { ...this.headers(context, computer.botId), "content-type": "application/json" },
+      body: JSON.stringify(route),
+      redirect: "error",
+      signal: context.signal,
+    });
+    if (!res.ok) {
+      const detail = await safeBody(res, context.signal);
+      if (/no such container/i.test(detail)) throw sandboxGoneError(computer);
+      throw new Error(`sandbox browser egress failed: ${res.status} ${detail}`.trim());
+    }
+    const body = await readSandboxJson<{ installed?: unknown }>(res, context.signal, 4096);
+    return body.installed === true;
   }
 
   async connectScreen(

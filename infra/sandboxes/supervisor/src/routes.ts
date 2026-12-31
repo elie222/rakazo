@@ -99,10 +99,12 @@ import {
 import {
   assertRequestIdentity,
   attemptComputerControl,
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
   clearComputerScreenRegistry,
   completeWarmReleasedScreen,
   computerActionSchema,
   computerCommandEnv,
+  configureBrowserEgressCommand,
   controlHandlesActions,
   createComputerWithNameRetry,
   currentComputerScreens,
@@ -627,6 +629,62 @@ app.post("/computers/:id/browser", async (c) => {
           ? detail
           : "Page browser unavailable or interrupted. Inspect the screen before continuing.",
     });
+  }
+});
+
+app.post("/computers/:id/browser-egress", async (c) => {
+  const headers = identityHeaders(c);
+  const signal = c.req.raw.signal;
+  signal.throwIfAborted();
+  const parsed = z
+    .object({
+      relay: z.string().url(),
+      ticket: z.string().min(1),
+      hosts: z.array(z.string()),
+    })
+    .safeParse(await c.req.json());
+  if (!parsed.success) {
+    return c.json({ error: "Invalid browser egress request" }, 400);
+  }
+  const screenLeaseId = headers.screenLeaseId;
+  if (!screenLeaseId) return c.json({ installed: false });
+  const id = c.req.param("id");
+  const screenKey = headers.screenId || headers.botId || id;
+  try {
+    const { container } = await managedContainer(id, headers.botId, headers.spaceId);
+    const result = await withComputerScreenLock(id, () =>
+      runContainerCommand(
+        container,
+        ["bash", "-c", configureBrowserEgressCommand(screenKey, screenLeaseId)],
+        {
+          env: [
+            "HOME=/home/rakazo",
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            ...(computerBrowserProxyPacUrl
+              ? [`RAKAZO_BROWSER_PROXY_PAC_URL=${computerBrowserProxyPacUrl}`]
+              : []),
+          ],
+          fileInput: JSON.stringify({ ...parsed.data, lease: screenLeaseId }),
+          timeoutMs: 60_000,
+          signal,
+        },
+      ),
+    );
+    if (result.code === 78) return c.json({ installed: false });
+    if (result.code === BROWSER_EGRESS_PROXY_CONFIGURED_EXIT) {
+      getLogger().warn("computer.browser_routing_operator_proxy", { kind: "docker" });
+      return c.json({ installed: false });
+    }
+    if (result.code !== 0) {
+      throw new Error("Could not confirm the desktop browser route was installed.");
+    }
+    return c.json({ installed: true });
+  } catch (error) {
+    if (error instanceof ComputerIdentityError) {
+      return c.json({ error: "invalid computer identity" }, 403);
+    }
+    logRequestFailure(error);
+    return c.json({ error: "Could not confirm the desktop browser route was installed." }, 500);
   }
 });
 

@@ -1,5 +1,6 @@
 import type { DesktopEnvironment } from "@rakazo/core/node/desktop-runtime";
 import {
+  configureBrowserEgressCommand as coreConfigureBrowserEgressCommand,
   ensureScreenCommand as coreEnsureScreenCommand,
   interactiveScreenCommand as coreInteractiveScreenCommand,
   terminalCommand as coreTerminalCommand,
@@ -14,6 +15,7 @@ import {
 } from "@rakazo/core/node/desktop-runtime";
 
 export {
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
   browserProfilePathForScreen,
   prepareBrowserProfileCommand,
   quiesceBrowserProfilesCommand,
@@ -33,6 +35,14 @@ import { xdotoolCommand } from "./computer-spec.js";
 
 // Docker forwarding reaches the isolated container's bridge interface; loopback cannot serve it.
 const DOCKER_DESKTOP_ENV: DesktopEnvironment = { ...DEFAULT_DESKTOP_ENV, bindHost: "0.0.0.0" };
+
+export function configureBrowserEgressCommand(
+  screenId: string,
+  leaseId: string,
+  env = DOCKER_DESKTOP_ENV,
+) {
+  return coreConfigureBrowserEgressCommand(screenId, leaseId, env);
+}
 
 export function ensureScreenCommand(
   index: number,

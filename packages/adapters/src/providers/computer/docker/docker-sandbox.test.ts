@@ -1431,4 +1431,51 @@ describe("Docker sandbox stopped containers", () => {
       expect(reads(fetch)).toBe(0);
     });
   });
+
+  describe("configureBrowserEgress", () => {
+    const computer = { id: "computer", botId: "bot", kind: "docker", providerRef: "computer" };
+    const route = {
+      relay: "wss://relay.example.com/ws",
+      ticket: "ticket-1",
+      hosts: ["example.com"],
+    };
+
+    it("returns false without calling the supervisor when no screen lease is present", async () => {
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+      const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+      await expect(
+        provider.configureBrowserEgress(computer, route, { ...context, screenLeaseId: undefined }),
+      ).resolves.toBe(false);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("posts the route to the supervisor and returns the installed flag", async () => {
+      const fetch = vi.fn(async () => Response.json({ installed: true }));
+      vi.stubGlobal("fetch", fetch);
+      const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+      await expect(
+        provider.configureBrowserEgress(computer, route, { ...context, screenLeaseId: "lease-1" }),
+      ).resolves.toBe(true);
+      expect(fetch).toHaveBeenCalledWith(
+        "http://supervisor.test/computers/computer/browser-egress",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify(route),
+          redirect: "error",
+        }),
+      );
+    });
+
+    it("throws on supervisor failure responses", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("failed", { status: 500 })),
+      );
+      const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+      await expect(
+        provider.configureBrowserEgress(computer, route, { ...context, screenLeaseId: "lease-1" }),
+      ).rejects.toThrow(/sandbox browser egress failed: 500 failed/);
+    });
+  });
 });
