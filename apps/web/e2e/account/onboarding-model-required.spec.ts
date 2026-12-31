@@ -260,6 +260,7 @@ test("a pasted-code sign-in opens its page from a click and then takes the code"
     }),
   );
   await signup(page, `paste-code-${stamp}@rakazo.test`, "password12", "Paste Code Preview");
+  await page.getByRole("button", { name: "Claude subscription", exact: true }).click();
   await page.getByRole("button", { name: "Sign in with Claude", exact: true }).click();
   const open = page.getByRole("link", { name: "Open auth.example.test" });
   await expect(open).toHaveAttribute("href", "https://auth.example.test/oauth/authorize?state=e2e");

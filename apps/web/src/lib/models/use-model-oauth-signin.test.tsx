@@ -182,7 +182,7 @@ it("tells the server a sign-in the app gave up on was interrupted, not cancelled
   expect(models.cancelOAuth.mock.calls).toEqual([[{ loginId: "login", reason: "interrupted" }]]);
 });
 
-it("aborts a prior in-flight sign-in attempt when a new sign-in starts", async () => {
+it("keeps a repeated start in flight and aborts it for a different choice", async () => {
   const first = deferred<{ mode: "auth-url"; loginId: string; verificationUri: string }>();
   const second = deferred<{ mode: "auth-url"; loginId: string; verificationUri: string }>();
   models.beginOAuth.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
@@ -196,6 +196,11 @@ it("aborts a prior in-flight sign-in attempt when a new sign-in starts", async (
   act(() => {
     void latest.startSubscriptionSignIn({ provider: "subscription" });
   });
+  expect(models.beginOAuth).toHaveBeenCalledTimes(1);
+  expect(firstSignal?.aborted).toBe(false);
+  act(() => {
+    void latest.startSubscriptionSignIn({ provider: "another" });
+  });
   expect(firstSignal?.aborted).toBe(true);
 });
 
@@ -207,7 +212,9 @@ it("ignores a captured code arriving after another sign-in took over", async () 
       verificationUri,
       expiresInSeconds: 300,
     });
-    await act(async () => latest.startSubscriptionSignIn({ provider: "subscription" }));
+    await act(async () =>
+      latest.startSubscriptionSignIn({ provider: "subscription", credentialId: loginId }),
+    );
   }
   const callbacks = vi.mocked(onDesktopOAuthCallback).mock.calls;
   await act(async () => {

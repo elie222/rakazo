@@ -483,7 +483,7 @@ it("cleans up the account session before the browser globals are torn down", asy
   expect(removeListener).toHaveBeenCalledWith("storage", expect.any(Function));
 });
 
-it("starts a subscription sign-in from its own choice", async () => {
+it("starts browser sign-in only when requested after choosing a subscription", async () => {
   vi.mocked(rpc.models.list).mockResolvedValueOnce([
     {
       provider: "anthropic",
@@ -492,6 +492,7 @@ it("starts a subscription sign-in from its own choice", async () => {
       label: "Claude Haiku 5.5",
       billing: "",
       signIn: "auth-url",
+      subscriptionName: "Claude subscription",
       oauthLabel: "Sign in with Claude",
       recommended: true,
     },
@@ -510,6 +511,11 @@ it("starts a subscription sign-in from its own choice", async () => {
   await act(async () =>
     account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
   );
+  const choice = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Claude subscription",
+  )!;
+  await act(async () => choice.click());
+  expect(rpc.models.beginOAuth).not.toHaveBeenCalled();
   const signIn = [...host.querySelectorAll("button")].find(
     (button) => button.textContent === "Sign in with Claude",
   )!;
