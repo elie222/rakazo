@@ -558,7 +558,7 @@ func switchApp(_ name: String, bot: String) -> NSRunningApplication? {
       let command = URL(string: "raycast://extensions/raycast/raycast-notes/raycast-notes")
     else { return nil }
     _ = NSApplication.shared
-    guard allowForeground(bot: bot, target: name, valid: { !screenLocked() }) else { return nil }
+    guard allowForeground(bot: bot, target: name, valid: { !screenLocked() }) == "ok" else { return nil }
     return launch(app, opening: command)
   }
   let running = NSWorkspace.shared.runningApplications.filter {
