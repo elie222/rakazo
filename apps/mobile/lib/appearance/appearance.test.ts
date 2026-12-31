@@ -176,4 +176,26 @@ describe("mobile appearance", () => {
     expect(getCachedThemePreference()).toBe("sharp");
     expect(getMobileRadius()).toEqual(mobileRadiusForTheme("sharp"));
   });
+
+  it("persists and resolves a custom theme on mobile", async () => {
+    const { UI_THEME_STORAGE_KEY } = await import("@rakazo/ui-tokens");
+    const { UI_CUSTOM_THEME_STORAGE_KEY } = await import("@rakazo/ui-tokens/custom-theme");
+    const { loadAppearancePreference, mobileTokens } = await import("./appearance");
+    const { getCachedCustomTheme, getMobileRadius, setCustomTheme, setThemePreference } =
+      await import("./ui-theme");
+
+    await setCustomTheme({
+      dark: { background: "#0F1722", surface: "#1B2838", accent: "#66C0F4" },
+      light: { background: "#F8F6F0", surface: "#EBE5D8", accent: "#2B5B84" },
+      radius: "round",
+    });
+    await setThemePreference("custom");
+    expect(store.get(UI_THEME_STORAGE_KEY)).toBe("custom");
+    expect(store.get(UI_CUSTOM_THEME_STORAGE_KEY)).toContain("#0F1722");
+    expect(mobileTokens("dark").background).toBe("#0F1722");
+    expect(getMobileRadius().group).toBe(20);
+
+    await loadAppearancePreference();
+    expect(getCachedCustomTheme().dark.background).toBe("#0F1722");
+  });
 });

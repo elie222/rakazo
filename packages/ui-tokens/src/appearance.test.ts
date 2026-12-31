@@ -1,6 +1,18 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import {
+  customThemeCssVars,
+  defaultCustomTheme,
+  exportCustomThemeJson,
+  isUiThemeSelection,
+  mobileRadiusForSelection,
+  normalizeCustomTheme,
+  normalizeUiThemeSelection,
+  parseCustomThemeJson,
+  tokensForThemeSelection,
+  webTokensForThemeSelection,
+} from "./custom-theme.js";
 import type { ColorTokens } from "./index.js";
 import {
   botColors,
@@ -373,4 +385,56 @@ describe("ui theme presets", () => {
       });
     });
   }
+});
+
+describe("custom theme builder", () => {
+  it("recognizes custom as a valid theme selection", () => {
+    expect(isUiThemeSelection("custom")).toBe(true);
+    expect(isUiThemeSelection("nord")).toBe(true);
+    expect(isUiThemeSelection("invalid")).toBe(false);
+    expect(normalizeUiThemeSelection("custom")).toBe("custom");
+    expect(normalizeUiThemeSelection("nope")).toBe("default");
+  });
+
+  it("derives readable dark and light palettes and nudges low-contrast accents to WCAG AA", () => {
+    const custom = normalizeCustomTheme({
+      dark: { background: "#0E1621", surface: "#1A2636", accent: "#1F3044" },
+      light: { background: "#F8F6F2", surface: "#EAE4D8", accent: "#D8D2C5" },
+      radius: "round",
+    });
+    const dark = webTokensForThemeSelection("custom", "dark", custom);
+    const light = webTokensForThemeSelection("custom", "light", custom);
+
+    expect(dark.background).toBe("#0E1621");
+    expect(dark.card).toBe("#1A2636");
+    expect(contrastRatio(dark.foreground, dark.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark.link, dark.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark.link, dark.card)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(light.foreground, light.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(light.link, light.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(light.link, light.card)).toBeGreaterThanOrEqual(4.5);
+    expect(tokensForThemeSelection("custom", "dark", custom).background).toBe("#0E1621");
+    expect(mobileRadiusForSelection("custom", custom).group).toBe(20);
+    expect(customThemeCssVars(custom, "dark")["--radius"]).toBe("1rem");
+  });
+
+  it("exports and parses JSON compatible with RAKAZO_THEME and rejects invalid input", () => {
+    const seed = defaultCustomTheme("forest");
+    const json = exportCustomThemeJson(seed);
+    const parsed = parseCustomThemeJson(json);
+    expect(parsed).toEqual(seed);
+
+    const rakazoThemeJson = JSON.stringify({
+      dark: { background: "#1A1714", card: "#28221D", link: "#E8B26A" },
+      radius: "6px",
+    });
+    const fromInstance = parseCustomThemeJson(rakazoThemeJson);
+    expect(fromInstance?.dark.background).toBe("#1A1714");
+    expect(fromInstance?.dark.surface).toBe("#28221D");
+    expect(fromInstance?.radius).toBe("sharp");
+
+    expect(parseCustomThemeJson("not json")).toBeNull();
+    expect(parseCustomThemeJson("{}")).toBeNull();
+    expect(parseCustomThemeJson('{"dark":{"background":"red"}}')).toBeNull();
+  });
 });

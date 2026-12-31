@@ -9,7 +9,7 @@ import {
   subscribeAppearance,
 } from "../appearance/appearance";
 import { translucentColor } from "../appearance/color";
-import { getCachedThemePreference } from "../appearance/ui-theme";
+import { getCachedThemePreference, getThemeSnapshotVersion } from "../appearance/ui-theme";
 
 function systemColor(iosName: string, fallback: string): ColorValue {
   // PlatformColor follows the OS scheme and default palette, not an explicit Light/Dark or custom theme.
@@ -73,13 +73,13 @@ export const native = {
 } as const;
 
 function appearanceSnapshot(): string {
-  return `${getCachedAppearancePreference()}:${resolveMobileAppearance()}:${getCachedThemePreference()}`;
+  return `${getCachedAppearancePreference()}:${resolveMobileAppearance()}:${getCachedThemePreference()}:${getThemeSnapshotVersion()}`;
 }
 
 export function useResolvedAppearance(): ResolvedAppearance {
   // Include preference and theme: switching System -> Light or changing theme must
   // replace iOS PlatformColor objects and rebuild palettes even when scheme stays the same.
-  useSyncExternalStore(subscribeAppearance, appearanceSnapshot, () => "system:dark:default");
+  useSyncExternalStore(subscribeAppearance, appearanceSnapshot, () => "system:dark:default:0");
   return resolveMobileAppearance();
 }
 
@@ -88,7 +88,8 @@ export function useThemedStyles<T>(factory: () => T): T {
   const resolved = useResolvedAppearance();
   const preference = getCachedAppearancePreference();
   const theme = getCachedThemePreference();
-  return useMemo(factory, [resolved, preference, theme]);
+  const version = getThemeSnapshotVersion();
+  return useMemo(factory, [resolved, preference, theme, version]);
 }
 
 /** Subscribe custom surfaces to the same appearance and theme as native navigation. */

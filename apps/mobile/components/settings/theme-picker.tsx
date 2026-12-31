@@ -1,7 +1,8 @@
 import { uiThemeChoices, uiThemeLabel } from "@rakazo/i18n/ui-theme";
-import type { UiThemeId } from "@rakazo/ui-tokens";
-import { isUiThemeId, tokensForTheme } from "@rakazo/ui-tokens";
+import type { UiThemeSelection } from "@rakazo/ui-tokens/custom-theme";
+import { isUiThemeSelection, tokensForThemeSelection } from "@rakazo/ui-tokens/custom-theme";
 import { Text, View } from "react-native";
+import { getCachedCustomTheme } from "../../lib/appearance/ui-theme";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 import { MenuPickerMenu } from "../ui/menu-picker";
@@ -10,14 +11,16 @@ export function ThemePicker({
   label,
   value,
   onChange,
+  onCustom,
 }: {
   label: string;
-  value: UiThemeId;
-  onChange: (theme: UiThemeId) => void;
+  value: UiThemeSelection;
+  onChange: (theme: UiThemeSelection) => void;
+  onCustom?: () => void;
 }) {
   const tokens = useMobileTokens();
   const appearance = useResolvedAppearance();
-  const preview = tokensForTheme(value, appearance);
+  const preview = tokensForThemeSelection(value, appearance, getCachedCustomTheme());
   const choices = uiThemeChoices();
 
   return (
@@ -26,7 +29,11 @@ export function ThemePicker({
       choices={choices}
       value={value}
       onChange={(key) => {
-        if (isUiThemeId(key)) onChange(key);
+        if (key === "custom") {
+          onCustom?.();
+          return;
+        }
+        if (isUiThemeSelection(key)) onChange(key);
       }}
     >
       <View style={{ flexDirection: "row", gap: 8, alignItems: "center", paddingVertical: 8 }}>

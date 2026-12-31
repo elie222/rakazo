@@ -117,3 +117,52 @@ test("switching built-in themes updates colors and corner radius and persists ac
     )
     .toEqual({ appearance: "light", theme: "nord" });
 });
+
+test("creating a custom theme applies live colors and corners and persists across reload", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await signup(page, `custom-theme-${Date.now()}@rakazo.test`, "password12", "Demo User");
+  await completeOnboarding(page);
+
+  await openUserSettings(page);
+  await page.getByTestId("ui-appearance-dark").click();
+  await page.getByTestId("ui-theme-custom").click();
+  await expect(page.getByTestId("custom-theme-dialog")).toBeVisible();
+
+  await page.getByTestId("custom-theme-bg-hex").fill("#0F1722");
+  await page.getByTestId("custom-theme-surface-hex").fill("#1B2838");
+  await page.getByTestId("custom-theme-accent-hex").fill("#F59E0B");
+  await page.getByTestId("custom-theme-radius-round").click();
+
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        theme: document.documentElement.dataset.uiTheme,
+        bg: getComputedStyle(document.documentElement).getPropertyValue("--background").trim(),
+        radiusRem: Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--radius"),
+        ),
+      })),
+    )
+    .toEqual({ theme: "custom", bg: "#0f1722", radiusRem: 1 });
+
+  await captureScreenshot(page, testInfo, "custom-theme-editor");
+
+  await page.getByTestId("custom-theme-dialog").getByRole("button", { name: "Done" }).click();
+  await expect(page.getByTestId("custom-theme-dialog")).toBeHidden();
+  await captureScreenshot(page, testInfo, "custom-theme-applied");
+
+  await page.reload();
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        theme: document.documentElement.dataset.uiTheme,
+        bg: getComputedStyle(document.documentElement).getPropertyValue("--background").trim(),
+        radiusRem: Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--radius"),
+        ),
+      })),
+    )
+    .toEqual({ theme: "custom", bg: "#0f1722", radiusRem: 1 });
+});

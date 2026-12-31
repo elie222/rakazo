@@ -604,7 +604,7 @@ function buildPreset(spec: {
   };
 }
 
-function surfacePalette(colors: {
+export function surfacePalette(colors: {
   background: string;
   dialog: string;
   sidebar: string;
