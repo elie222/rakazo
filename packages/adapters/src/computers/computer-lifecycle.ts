@@ -4,6 +4,7 @@ import {
   computerControlExpireJobKey,
   machineCleanupJobKey,
   SandboxAllowanceUsedError,
+  SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxSizeUnavailableError,
   SandboxUnavailableError,
@@ -786,6 +787,9 @@ export async function provisionComputer(
       ...timings,
       provider: existing.kind,
       durationMs: Math.round(performance.now() - started),
+      // A refused provider account reads the same whether it is the deployment's or the
+      // person's own, and only one of the two is the operator's to fix.
+      ...(error instanceof SandboxProviderAccountError ? { ownAccount: error.ownAccount } : {}),
       error,
     });
     const restoreFailed = restoring && !context.signal.aborted;
