@@ -15,7 +15,7 @@
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
     "@rakazo/logging": "workspace:*",
-    "hono": "4.13.27",
+    "hono": "5.0.7",
     "tsx": "4.23.18"
   },
   "devDependencies": {
