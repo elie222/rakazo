@@ -12,7 +12,10 @@ export class DesktopSpeechRecognition {
   interimResults = true;
   lang = "";
   onresult:
-    | ((event: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void)
+    | ((event: {
+        resultIndex: number;
+        results: ArrayLike<ArrayLike<{ transcript: string }>>;
+      }) => void)
     | null = null;
   onerror: ((event: { error?: string }) => void) | null = null;
   onend: (() => void) | null = null;
