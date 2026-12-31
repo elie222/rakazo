@@ -77,18 +77,66 @@ export async function setServerKeepalive(client: {
 const QUERY_TIMEOUT_MS = WRAPPED_OPERATION_OPTIONS.timeout + 30_000;
 
 export function createPool(connectionString: string, options: DbClientOptions = {}): Pool {
-  const pool = connectionPool(connectionString, options);
-  installDbContext(pool);
+  const opening = new WeakMap<object, number>();
+  class TrackedClient extends Client {
+    constructor(config?: ClientConfig) {
+      super(config);
+      opening.set(this, performance.now());
+    }
+  }
+  const pool = connectionPool(connectionString, options, TrackedClient);
+  const instance = hostname();
+  const reportCheckout = saturationReporter(pool, options.applicationName, Date.now);
+  installDbContext(pool, (startedAt, result) => {
+    const finishedAt = performance.now();
+    const waitMs = finishedAt - startedAt;
+    if ("acquireError" in result) {
+      const { acquireError } = result;
+      const failure = isPoolCheckoutTimeout(acquireError)
+        ? "pool_timeout"
+        : acquireError instanceof Error &&
+            acquireError.message === "Connection terminated due to connection timeout"
+          ? "connect_timeout"
+          : "acquire";
+      return reportCheckout(waitMs, {
+        "db.pool.instance": instance,
+        "db.pool.acquire_ms": Math.round(waitMs),
+        "db.pool.failure": failure,
+      });
+    }
+
+    const { acquiredAt, client, sessionFailed } = result;
+    const acquireMs = acquiredAt - startedAt;
+    const openingStartedAt = opening.get(client);
+    opening.delete(client);
+    const connectMs = openingStartedAt === undefined ? 0 : acquiredAt - openingStartedAt;
+    reportCheckout(waitMs, {
+      "db.pool.instance": instance,
+      "db.pool.acquire_ms": Math.round(acquireMs),
+      "db.pool.connection": openingStartedAt === undefined ? "reused" : "new",
+      "db.pool.queue_ms": Math.round(Math.max(0, acquireMs - connectMs)),
+      "db.pool.connect_ms": Math.round(connectMs),
+      "db.pool.session_ms": Math.round(finishedAt - acquiredAt),
+      ...(sessionFailed && { "db.pool.failure": "session" }),
+    });
+  });
   return pool;
 }
 
 /** LISTEN uses a separate session whose credentials must never register as runtime RLS keys. */
 export function createListenerPool(connectionString: string, applicationName: string): Pool {
-  return connectionPool(connectionString, { poolMax: 1, applicationName });
+  const pool = connectionPool(connectionString, { poolMax: 1, applicationName });
+  installSaturationReport(pool, applicationName);
+  return pool;
 }
 
-function connectionPool(connectionString: string, options: DbClientOptions): Pool {
+function connectionPool(
+  connectionString: string,
+  options: DbClientOptions,
+  ClientCtor?: typeof Client,
+): Pool {
   const pool = new Pool({
+    ...(ClientCtor && { Client: ClientCtor }),
     connectionString,
     max: options.poolMax ?? DEFAULT_POOL_MAX,
     // Fail a checkout instead of queueing forever when Postgres is already at
@@ -111,7 +159,6 @@ function connectionPool(connectionString: string, options: DbClientOptions): Poo
     client.on("error", () => undefined);
   });
   installConnectRetry(pool);
-  installSaturationReport(pool, options.applicationName);
   return pool;
 }
 
@@ -133,65 +180,10 @@ export function createDb(
       "MASTER_KEY_PROVIDER needs createDb(url, { keyProvider }) from @rakazo/adapters",
     );
   const pool = createPool(connectionString, options);
-  const opening = new WeakMap<object, number>();
-  class KeyClient extends Client {
-    constructor(config?: ClientConfig) {
-      super(config);
-      opening.set(this, performance.now());
-    }
-  }
-  const keyPool = new Pool({
-    Client: KeyClient,
-    connectionString,
-    max: 2,
-    connectionTimeoutMillis: CHECKOUT_TIMEOUT_MS,
-    // Keep warm connections instead of evicting after 30s and cold-reconnecting on the next lookup,
-    // unless the deployment asks for idle connections to close (DB_POOL_IDLE_MS).
-    idleTimeoutMillis: options.idleTimeoutMillis ?? 0,
-    application_name: options.applicationName && `${options.applicationName}-keys`,
-    query_timeout: QUERY_TIMEOUT_MS,
-    ...DATABASE_KEEPALIVE,
-    onConnect: setServerKeepalive,
-  });
-  keyPool.on("error", () => undefined);
-  keyPool.on("connect", (client) => {
-    client.on("error", () => undefined);
-  });
-  installConnectRetry(keyPool);
-  const instance = hostname();
-  const reportKeyCheckout = saturationReporter(keyPool, keyPool.options.application_name, Date.now);
-  installDbContext(keyPool, (startedAt, result) => {
-    const finishedAt = performance.now();
-    const waitMs = finishedAt - startedAt;
-    if ("acquireError" in result) {
-      const { acquireError } = result;
-      const failure = isPoolCheckoutTimeout(acquireError)
-        ? "pool_timeout"
-        : acquireError instanceof Error &&
-            acquireError.message === "Connection terminated due to connection timeout"
-          ? "connect_timeout"
-          : "acquire";
-      return reportKeyCheckout(waitMs, {
-        "db.pool.instance": instance,
-        "db.pool.acquire_ms": Math.round(waitMs),
-        "db.pool.failure": failure,
-      });
-    }
-
-    const { acquiredAt, client, sessionFailed } = result;
-    const acquireMs = acquiredAt - startedAt;
-    const openingStartedAt = opening.get(client);
-    opening.delete(client);
-    const connectMs = openingStartedAt === undefined ? 0 : acquiredAt - openingStartedAt;
-    reportKeyCheckout(waitMs, {
-      "db.pool.instance": instance,
-      "db.pool.acquire_ms": Math.round(acquireMs),
-      "db.pool.connection": openingStartedAt === undefined ? "reused" : "new",
-      "db.pool.queue_ms": Math.round(Math.max(0, acquireMs - connectMs)),
-      "db.pool.connect_ms": Math.round(connectMs),
-      "db.pool.session_ms": Math.round(finishedAt - acquiredAt),
-      ...(sessionFailed && { "db.pool.failure": "session" }),
-    });
+  const keyPool = createPool(connectionString, {
+    poolMax: 2,
+    idleTimeoutMillis: options.idleTimeoutMillis,
+    applicationName: options.applicationName && `${options.applicationName}-keys`,
   });
   const end = pool.end.bind(pool) as () => Promise<void>;
   pool.end = (async () => {
