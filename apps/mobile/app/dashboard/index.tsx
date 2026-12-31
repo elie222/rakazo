@@ -40,6 +40,7 @@ import { AskBlock } from "../../components/thread/ask-block";
 import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import { WorkspaceAppIllustration } from "../../components/ui/workspace-app-illustration";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -176,6 +177,7 @@ export default function DashboardScreen() {
         />
       ) : items.length === 0 ? (
         <EmptyState
+          media={<WorkspaceAppIllustration app="dashboard" />}
           title={status === "pending" ? t`All caught up` : t`No resolved cards yet`}
           message={
             status === "pending"
