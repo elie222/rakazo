@@ -131,6 +131,7 @@ export * from "./mail/mailbox.js";
 export * from "./meetings/calendar-availability.js";
 export * from "./meetings/local-recording.js";
 export * from "./meetings/meeting-display.js";
+export * from "./messages/artifact-upload.js";
 export * from "./messages/attachments.js";
 export * from "./messages/dashboard.js";
 export * from "./messages/events.js";

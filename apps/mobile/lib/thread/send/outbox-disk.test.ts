@@ -102,6 +102,14 @@ it("rejects a full attachment budget without rewriting existing bytes", () => {
   expect(files.get("document/outbox/old/0")).toBe("x");
 });
 
+it("leaves a send larger than the whole outbox to memory", () => {
+  const large = attempt();
+  const contentBase64 = "x".repeat(Math.ceil((OUTBOX_MAX_BYTES * 4) / 3) + 4);
+  large.payload.attachments[0]!.contentBase64 = contentBase64;
+  expect(() => outboxDisk.admit(large)).toThrow("OUTBOX_STORAGE_UNAVAILABLE");
+  expect(large.payload.attachments[0]!.contentBase64).toBe(contentBase64);
+});
+
 it("does not reuse leftover bytes for a repeated nonce in another session", () => {
   files.set("document/outbox/nonce-a/0", "old-private-placeholder");
   const next = { ...attempt(), userId: "user-b", cacheSession: "namespace-b" };

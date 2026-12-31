@@ -4,6 +4,8 @@ export const ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
 export const ATTACHMENT_UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024;
 /** Largest single chunk accepted by `/api/artifacts/uploads/:id/parts/:partNumber`. */
 export const ATTACHMENT_UPLOAD_CHUNK_MAX_BYTES = 32 * 1024 * 1024;
+/** Legacy base64 JSON RPC uploads stay capped at 10 MiB; larger files stream via /api/artifacts. */
+export const LEGACY_RPC_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 /** Default max attachment size (served via chunked streaming above ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES). */
 export const ATTACHMENT_MAX_BYTES = 250 * 1024 * 1024;
 export const ATTACHMENT_MAX_COUNT = 4;
