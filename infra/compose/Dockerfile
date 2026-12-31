@@ -81,6 +81,9 @@ COPY --chmod=755 packages/ui-tokens packages/ui-tokens
 COPY --chmod=755 apps/api apps/api
 COPY --chmod=755 apps/worker apps/worker
 RUN RAKAZO_ALLOW_DEV_SECRETS=1 pnpm --parallel --filter @rakazo/api --filter @rakazo/worker build
+# After the API and worker, so supervisor edits reuse their build.
+COPY --chmod=755 infra/sandboxes/supervisor infra/sandboxes/supervisor
+RUN pnpm --filter @rakazo/sandbox-supervisor build
 # Build and test tooling stays here; the runtime takes its dependencies from the deps stage.
 RUN find . -name node_modules -type d -prune -exec rm -rf {} +
 
