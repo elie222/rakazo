@@ -5,7 +5,9 @@ const STRING_FIELD = /("([\w.-]+)"\s*:\s*)"(?:[^"\\]|\\.)*"/g;
 const ESCAPED_STRING_FIELD =
   /(\\"([\w.-]+)\\"\s*:\s*)\\"(?:[^"\\]|\\(?:[^"\\]|\\(?:\\["\\]|[^"\\])))*\\"/g;
 const CREDENTIAL_NAME = /api[._-]?key|token|password|passwd|secret|authorization|credential/i;
-const PAGINATION_TOKEN = /^(?:next[._-]?)?page[._-]?token$/i;
+// A bare continuation token stays hidden: Microsoft's sign-in uses that name.
+const PAGINATION_TOKEN =
+  /^(?:next|next[._-]?continuation|(?:next[._-]?)?(?:page|pagination))[._-]?token$/i;
 
 function isRedactedCredentialField(name: string): boolean {
   return CREDENTIAL_NAME.test(name) && !PAGINATION_TOKEN.test(name);

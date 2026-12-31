@@ -18,6 +18,7 @@ import {
   userVisibleMessages,
   withLiveStreamingProgress,
 } from "@rakazo/core";
+import { eventLine } from "@rakazo/core/thread-cards";
 import { t } from "../i18n.js";
 import type { MiniChatUpdate, MiniRequest } from "./protocol.js";
 import { miniImageMaxCount, miniTranscriptBytes, miniTranscriptRows } from "./protocol.js";
@@ -28,7 +29,6 @@ type Row = Extract<MiniChatUpdate, { type: "thread" }>["messages"][number];
 export type RowCache = WeakMap<ThreadMessage, { row: Row; bytes: number; ask: AskState }>;
 
 function miniRow(message: ThreadMessage, userId: string, ask: AskState): Row | undefined {
-  if (message.role === "system") return;
   const images = new Set<string>();
   const lines: string[] = [];
   let request: MiniRequest | undefined;
@@ -55,6 +55,8 @@ function miniRow(message: ThreadMessage, userId: string, ask: AskState): Row | u
       lines.push(block.question);
     } else if (block.kind === "card") {
       for (const line of block.lines) lines.push(`${line.k} → ${line.v}`);
+    } else if (block.kind === "routine_event") {
+      lines.push(eventLine(block, String));
     } else if (
       (block.kind === "image" || block.kind === "file") &&
       isAttachmentImageMimeType(block.mimeType) &&

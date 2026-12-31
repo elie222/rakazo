@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { hostMatchesPasskeyRpId } from "@rakazo/core";
+import { createListeners, hostMatchesPasskeyRpId } from "@rakazo/core";
 import { WebAuthnAbortService } from "@simplewebauthn/browser";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { RakazoDesktop } from "../platform/desktop";
@@ -75,23 +75,17 @@ export function usePasskeysSupported(): boolean {
 }
 
 let passkeysVersion = 0;
-const passkeyListeners = new Set<() => void>();
+const passkeyListeners = createListeners();
 
 /** Tells every passkey view on the page that the account's passkeys changed. */
 export function passkeysChanged() {
   passkeysVersion += 1;
-  for (const listener of passkeyListeners) listener();
+  passkeyListeners.emit();
 }
 
 /** Changes whenever this page adds or removes a passkey, so views can reload their list. */
 export function usePasskeysVersion(): number {
-  return useSyncExternalStore(
-    (listener) => {
-      passkeyListeners.add(listener);
-      return () => passkeyListeners.delete(listener);
-    },
-    () => passkeysVersion,
-  );
+  return useSyncExternalStore(passkeyListeners.subscribe, () => passkeysVersion);
 }
 
 /** Cancels a pending WebAuthn request, such as browser autofill, when its view goes away. */

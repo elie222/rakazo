@@ -5,6 +5,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
+  hasMentionToken,
   nextBotMessageHop,
   pageLink,
   pageLinksAsTitles,
@@ -19,6 +20,7 @@ import {
   crossSpaceCommunicationAllowed,
   isPrivateBot,
   JsonColumnMismatchError,
+  lockRows,
   readJsonColumn,
   readMessageBlocks,
   reportJsonColumnOnce,
@@ -495,7 +497,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           hop,
         };
         const clientNonce = `messaging-peer:${message.id}:${peerIdentity.botId}`;
-        const mentioned = new RegExp(`@${escapeRegExp(peerBot.name)}\\b`, "i").test(text);
+        const mentioned = hasMentionToken(text, peerBot.name);
         const stillLinked = async (tx: Prisma.TransactionClient, threadId: string) => {
           if (!(await isLinkedChat(tx, { ...linked, threadId }))) throw new OwnerChatMovedError();
         };
@@ -543,7 +545,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
             if (existing) return;
             const event = await prisma
               .$transaction(async (tx) => {
-                await tx.$queryRaw`SELECT id FROM threads WHERE id = ${peerThreadId} FOR UPDATE`;
+                await lockRows(tx, { threads: peerThreadId });
                 await stillLinked(tx, peerThreadId);
                 const created = await createThreadMessageInTransaction(tx, {
                   threadId: peerThreadId,
@@ -900,10 +902,6 @@ async function claimPreviousReleaseRelay(
   if (run.relayed) return false;
   await tx.$executeRaw`UPDATE runs SET "teamChatMirroredAt" = now() AT TIME ZONE 'UTC' WHERE id = ${runId}`;
   return true;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Artifacts of the message's image and file blocks, in block order. */

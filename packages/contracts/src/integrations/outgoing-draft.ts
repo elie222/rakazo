@@ -84,6 +84,8 @@ export const OutgoingDraft = z.object({
   }),
   /** True when the underlying tool only accepts a single address in `keys.to`. */
   singleRecipient: z.literal(true).optional(),
+  /** True when the tool always answers the chat it is in, so the card shows `to` as it is. */
+  fixedRecipient: z.literal(true).optional(),
   /** Extra sender limits enforced by clients and the server before approving. */
   limits: z
     .object({
@@ -108,11 +110,16 @@ export const OutgoingDraft = z.object({
 });
 export type OutgoingDraft = z.infer<typeof OutgoingDraft>;
 
+function recipient(values: OutgoingDraftValues): string | undefined {
+  return values.kind === "post" ? undefined : values.to;
+}
+
 export function isValidOutgoingDraftValues(
-  draft: Pick<OutgoingDraft, "keys" | "singleRecipient" | "limits">,
+  draft: Pick<OutgoingDraft, "values" | "keys" | "singleRecipient" | "fixedRecipient" | "limits">,
   values: OutgoingDraftValues,
 ): boolean {
   if (!OutgoingDraftValues.safeParse(values).success) return false;
+  if (draft.fixedRecipient && recipient(values) !== recipient(draft.values)) return false;
   if (values.kind === "email") {
     const to = parseEmailAddressList(values.to);
     const cc = parseOptionalEmailAddressList(values.cc);

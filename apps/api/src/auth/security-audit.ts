@@ -1,3 +1,4 @@
+import { isRecord } from "@rakazo/core";
 import type { SecurityEventInput, SecurityEventType } from "@rakazo/db";
 import { recordSecurityEvent } from "@rakazo/db";
 
@@ -279,8 +280,4 @@ async function errorCode(response: Response): Promise<string | null> {
   } catch {
     return null;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }

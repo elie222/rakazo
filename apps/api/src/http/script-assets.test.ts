@@ -24,12 +24,7 @@ describe("script asset routes", () => {
 
   it.each([
     // The IIFE build defines a global the WebView document reads.
-    [
-      DIAGRAM_SCRIPT_PATH,
-      "public, max-age=86400",
-      /^"mermaid-\d+\.\d+\.\d+"$/,
-      'globalThis["mermaid"]',
-    ],
+    [DIAGRAM_SCRIPT_PATH, "public, max-age=86400", /^"mermaid-\d+\.\d+\.\d+"$/, ".mermaid="],
     [PAGE_RUNTIME_PATH, "public, no-cache", /^"page-runtime-[\w-]{22}"$/, "RakazoPage"],
     [CHART_RUNTIME_PATH, "public, no-cache", /^"chart-runtime-[\w-]{22}"$/, "chart-data"],
   ])("serves %s as a cacheable public script", async (path, cacheControl, etag, global) => {

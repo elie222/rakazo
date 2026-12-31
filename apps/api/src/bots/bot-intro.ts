@@ -2,7 +2,7 @@ import { wakeRun } from "@rakazo/adapters";
 import type { Actor, Bot } from "@rakazo/contracts";
 import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
-import { THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
+import { lockRows, THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import { modelSetup } from "../routes/shared.js";
 import { botIntroPrompt } from "./hidden-turns.prompt.js";
@@ -44,7 +44,7 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
   });
   const run = await deps.prisma.$transaction(async (tx) => {
     // An idempotent create (spawnKey) returns the bot it already made; it gets one intro.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: threadId });
     if (await tx.run.findFirst({ where: { botId: bot.id }, select: { id: true } })) return null;
     return tx.run.create({
       data: {

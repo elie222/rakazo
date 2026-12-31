@@ -3,7 +3,7 @@ import {
   patchLegacySubscriptions,
   subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, it } from "vitest";
 import { routinesMatchingSubscription } from "./inbound-routine.js";
 

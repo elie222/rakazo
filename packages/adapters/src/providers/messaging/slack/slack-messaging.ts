@@ -6,13 +6,13 @@ import type {
   MessagingInboundMessage,
   MessagingOutbound,
 } from "@rakazo/adapter-kit";
+import { asRecord } from "@rakazo/core";
 import type { Adapter } from "chat";
 import { convertEmojiPlaceholders } from "chat";
 import { boundInboundMarkdown } from "../../../messaging/chat-sdk-surface.js";
 import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
 import { splitMarkdown } from "../../../messaging/markdown-split.js";
 import {
-  asRecord,
   defineMessagingPlatform,
   MESSAGING_SEND_TIMEOUT_MS,
   stringField,
@@ -119,6 +119,8 @@ export const slackMessaging = defineMessagingPlatform({
       adapter,
       fetchChannelName: slackChannelNames(adapter),
       enrichTeamRoom: enrichSlackTeamRoom,
+      // Slack's own file hosts want the bot's token. An outside file, such as a Drive one, does not.
+      privateFileUrl: (url) => /^https:\/\/files\.slack(-gov)?\.com\//.test(url),
       redeliveryKeys: slackRedeliveryKeys,
       isPermanentSendError: (error) =>
         error instanceof SlackRequestError ||

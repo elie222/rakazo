@@ -107,7 +107,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     .getByLabel("Instruction")
     .fill("write a file in your home called notes/result.txt that says routine-ok");
   await page.getByRole("button", { name: "Add trigger" }).click();
-  await page.getByRole("menuitem", { name: "On a schedule" }).hover();
+  await page.getByRole("menuitem", { name: "On a schedule" }).press("ArrowRight");
   await page.getByRole("menuitem", { name: "Every day", exact: true }).click();
   const savedRoutine = page.waitForResponse(
     (response) => response.url().includes("/rpc/routines/create") && response.ok(),
@@ -430,12 +430,14 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   page.on("requestfailed", (request) => {
     // Switching bots closes the previous thread stream. Leaving the page also closes
     // notification streams and can cancel a voice status read the shell starts again.
-    // Refetching can replace in-flight account and skill reads.
+    // Refetching can replace in-flight account and skill reads. Resizing across the mobile
+    // breakpoint remounts the sidebar, cancelling its pins, checklist and limits reads.
     const pathname = new URL(request.url()).pathname;
     // A replacement read of the same endpoint must succeed after navigation cancels a lookup.
     if (
       (pathname === "/rpc/messaging/installations/list" ||
         pathname === "/rpc/models/credentials" ||
+        pathname === "/rpc/models/list" ||
         pathname === "/rpc/routines/list" ||
         pathname === "/rpc/collections/list") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
@@ -450,7 +452,10 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
         pathname === "/rpc/me" ||
         pathname === "/rpc/agentSkills/list" ||
         pathname === "/rpc/skills/list" ||
-        pathname === "/rpc/voice/status") &&
+        pathname === "/rpc/voice/status" ||
+        pathname === "/rpc/pins/list" ||
+        pathname === "/rpc/onboarding/checklist" ||
+        pathname === "/rpc/usage/limits") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     )
       return;
@@ -505,6 +510,10 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   // until then, and Tab would skip it.
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await composer.press("Tab");
+  await expect(
+    page.getByTestId("composer-bar").getByRole("button", { name: /^Model/ }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(holdToTalk).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeFocused();

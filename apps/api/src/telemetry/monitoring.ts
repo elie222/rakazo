@@ -1,3 +1,4 @@
+import { cancelResponseBody } from "@rakazo/core";
 import { getLogger, monitoringUserId } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
 import type { MonitoringConfig } from "@rakazo/logging/monitoring";
@@ -208,7 +209,7 @@ async function forwardEnvelope(
       body: new Uint8Array(envelope),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    await upstream.body?.cancel();
+    cancelResponseBody(upstream);
     const headers = new Headers();
     for (const name of FORWARDED_RESPONSE_HEADERS) {
       const value = upstream.headers.get(name);

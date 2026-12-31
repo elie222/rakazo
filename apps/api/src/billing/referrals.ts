@@ -8,6 +8,7 @@ import {
   extendByokFreePeriod,
   FREE_MONTH_DAYS,
   hasBillingAccess,
+  isForeignKeyViolation,
   isUniqueViolation,
   needsBillingPortal,
   reconcileCreditPurchase,
@@ -32,7 +33,7 @@ export function createReferrals(deps: {
   const rewardCents = byokTierPriceCents("standard", "month");
   const enabled = rewardCents !== null && Boolean(provider.grantBalanceCredit);
 
-  async function codeFor(organizationId: string): Promise<string> {
+  async function codeFor(organizationId: string): Promise<string | null> {
     for (;;) {
       const existing = await prisma.referralCode.findUnique({ where: { organizationId } });
       if (existing) return existing.code;
@@ -42,6 +43,7 @@ export function createReferrals(deps: {
         });
         return created.code;
       } catch (error) {
+        if (isForeignKeyViolation(error)) return null;
         // A concurrent create for this organization, or a code collision; the next pass settles it.
         if (!isUniqueViolation(error)) throw error;
       }
@@ -91,6 +93,7 @@ export function createReferrals(deps: {
           where: { referrerOrganizationId: organizationId, rewardedAt: { not: null } },
         }),
       ]);
+      if (!code) return null;
       return { url: `${deps.webOrigin}/sign-up?ref=${code}`, rewards };
     },
 
@@ -122,7 +125,7 @@ export function createReferrals(deps: {
     },
 
     /**
-     * Called whenever the invited organization's subscription grants access. The outcome is saved
+     * Called once the invited organization's first paid invoice settles. The outcome is saved
      * before granting and every grant is idempotent, so the next sync finishes an interrupted
      * reward exactly as decided. A failure never blocks the sync.
      */
@@ -135,7 +138,12 @@ export function createReferrals(deps: {
             outcome: true,
             rewardedAt: true,
             referrerOrganizationId: true,
-            referrer: { select: { billing: true, modelCredits: { select: { mode: true } } } },
+            referrer: {
+              select: {
+                billing: true,
+                modelCredits: { select: { mode: true, balanceMicros: true } },
+              },
+            },
           },
         });
         if (!referral || referral.rewardedAt) return;
@@ -149,8 +157,11 @@ export function createReferrals(deps: {
             organizationId,
             referrerCard === cardFingerprint
               ? "declined"
-              : // Monthly credit invoices turn what is paid into credits, so a balance buys nothing.
-                modelCredits?.mode === "credits"
+              : // Monthly credit invoices turn what is paid into credits, so a balance buys nothing,
+                // and credits-funded trials (mode null, positive balance) spend credits rather than BYOK free days.
+                modelCredits &&
+                  modelCredits.mode !== "byok" &&
+                  (modelCredits.mode === "credits" || modelCredits.balanceMicros > 0n)
                 ? "credits"
                 : // A plan that owes a payment takes it off a later invoice: free days would restore access
                   // beside the unpaid one.

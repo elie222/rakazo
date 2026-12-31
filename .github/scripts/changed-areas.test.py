@@ -77,18 +77,23 @@ AREAS = (
     "all_packages",
     "computer_lifecycle",
     "database_models",
+    "postgres_full",
 )
 EVERY_SHARD = "[1,2,3,4]"
 
 
-def expect(*on, unit=EVERY_SHARD):
-    return {**{area: str(area in on).lower() for area in AREAS}, "unit_shards": unit}
+def expect(*on, unit=EVERY_SHARD, postgres_tests=""):
+    return {
+        **{area: str(area in on).lower() for area in AREAS},
+        "postgres_tests": postgres_tests,
+        "unit_shards": unit,
+    }
 
 
 PRODUCT = ("web", "e2e")
 DESKTOP_NATIVE = ("native", "windows_package")
 EVERY_BROWSER_AREA = (*PRODUCT, "www", "www_screenshots")
-CI_NON_NATIVE = ("web", "e2e", "www", "www_screenshots", "compose", "all_packages", "computer_lifecycle", "database_models")
+CI_NON_NATIVE = ("web", "e2e", "www", "www_screenshots", "compose", "all_packages", "computer_lifecycle", "database_models", "postgres_full")
 
 
 class ChangedAreasTests(unittest.TestCase):
@@ -104,22 +109,22 @@ class ChangedAreasTests(unittest.TestCase):
             ("apps/worker/src/index.ts", expect("web", "computer_lifecycle")),
             ("apps/worker/package.json", expect("web", "all_packages")),
             ("apps/api/src/account/ai-decisions.ts", expect(*PRODUCT, "database_models")),
-            ("packages/adapters/src/runs/wakeups/run-wakeup.postgres.test.ts", expect("database_models")),
+            ("packages/adapters/src/runs/wakeups/run-wakeup.postgres.test.ts", expect("database_models", postgres_tests="packages/adapters/src/runs/wakeups/run-wakeup.postgres.test.ts")),
             ("packages/db/src/threads/events.ts", expect(*PRODUCT, "database_models")),
             ("scripts/formal-models/run-lease.tla", expect("all_packages", "database_models")),
             ("apps/api/src/app.ts", expect(*PRODUCT, "computer_lifecycle")),
-            ("apps/api/src/http/run-drain.postgres.test.ts", expect("computer_lifecycle")),
-            ("packages/adapters/src/runs/lifecycle/run-drain.postgres.test.ts", expect("computer_lifecycle")),
+            ("apps/api/src/http/run-drain.postgres.test.ts", expect("computer_lifecycle", postgres_tests="apps/api/src/http/run-drain.postgres.test.ts")),
+            ("packages/adapters/src/runs/lifecycle/run-drain.postgres.test.ts", expect("computer_lifecycle", postgres_tests="packages/adapters/src/runs/lifecycle/run-drain.postgres.test.ts")),
             ("packages/adapters/src/runs/turn/run-model-turn.ts", expect(*PRODUCT, "desktop_smoke", "computer_lifecycle")),
             ("packages/adapters/src/slack.ts", expect(*PRODUCT, "desktop_smoke")),
             ("packages/adapters/src/runtime/scripted-runtime.ts", expect(*PRODUCT, "desktop_smoke")),
             ("packages/adapters/src/computers/host/host-computer-runner.ts", expect(*PRODUCT, *DESKTOP_NATIVE, "desktop_smoke")),
-            ("packages/db/prisma/migrations/20260101000000_update/migration.sql", expect(*PRODUCT, "computer_lifecycle")),
+            ("packages/db/prisma/migrations/20260101000000_update/migration.sql", expect(*PRODUCT, "computer_lifecycle", "postgres_full")),
             ("apps/api/src/routes/computer.ts", expect("web", "e2e", "computer_lifecycle")),
-            ("apps/api/src/computers/computer-stop.postgres.test.ts", expect("computer_lifecycle")),
-            ("packages/testkit/src/computers/computer-approval.postgres.test.ts", expect("computer_lifecycle")),
+            ("apps/api/src/computers/computer-stop.postgres.test.ts", expect("computer_lifecycle", postgres_tests="apps/api/src/computers/computer-stop.postgres.test.ts")),
+            ("packages/testkit/src/computers/computer-approval.postgres.test.ts", expect("computer_lifecycle", postgres_tests="packages/testkit/src/computers/computer-approval.postgres.test.ts")),
             ("packages/adapters/src/computers/computer-workspace.ts", expect(*PRODUCT, *DESKTOP_NATIVE, "desktop_smoke", "computer_lifecycle")),
-            ("packages/adapters/src/computers/computer-lifecycle.postgres.test.ts", expect("computer_lifecycle")),
+            ("packages/adapters/src/computers/computer-lifecycle.postgres.test.ts", expect("computer_lifecycle", postgres_tests="packages/adapters/src/computers/computer-lifecycle.postgres.test.ts")),
             ("packages/adapters/src/computers/computer-execution-lease.ts", expect(*PRODUCT, *DESKTOP_NATIVE, "desktop_smoke", "computer_lifecycle")),
             ("packages/adapters/src/providers/computer/boat/boat-restore.ts", expect(*PRODUCT, "desktop_smoke", "computer_lifecycle")),
             ("packages/adapters/src/providers/computer/e2b/e2b-sandbox.ts", expect(*PRODUCT, "desktop_smoke")),
@@ -151,7 +156,10 @@ class ChangedAreasTests(unittest.TestCase):
             ("tsconfig.base.json", expect(*EVERY_BROWSER_AREA, "desktop_smoke", "all_packages")),
             ("scripts/build-server.mjs", expect(*PRODUCT, *DESKTOP_NATIVE, "all_packages")),
             ("scripts/build-server-bundle.mjs", expect(*PRODUCT, *DESKTOP_NATIVE, "all_packages")),
-            ("packages/db/src/database/deferred-migrations.ts", expect(*PRODUCT, *DESKTOP_NATIVE)),
+            ("packages/db/src/database/deferred-migrations.ts", expect(*PRODUCT, *DESKTOP_NATIVE, "postgres_full")),
+            ("packages/db/src/database/row-locks.ts", expect(*PRODUCT, "postgres_full")),
+            ("packages/db/src/spaces/space-members.ts", expect(*PRODUCT, "postgres_full")),
+            ("packages/db/src/billing/computer-holds.postgres.test.ts", expect(postgres_tests="packages/db/src/billing/computer-holds.postgres.test.ts")),
             ("apps/api/src/cli/migrate-database.ts", expect(*PRODUCT, *DESKTOP_NATIVE)),
             ("scripts/feature-map/feature-map.mjs", expect("web", "all_packages")),
             ("scripts/setup-worktree.mjs", expect("native", "all_packages")),
@@ -292,7 +300,7 @@ class ChangedAreasTests(unittest.TestCase):
     def test_marketing_screenshots_follow_the_packages_the_site_imports(self):
         cases = [
             ("packages/contracts/src/clients/client-build.ts", expect(*PRODUCT, "www", "desktop_smoke")),
-            ("packages/db/src/database/client.ts", expect(*PRODUCT)),
+            ("packages/db/src/database/client.ts", expect(*PRODUCT, "postgres_full")),
             ("apps/api/src/server.ts", expect(*PRODUCT)),
         ]
         for path, expected in cases:

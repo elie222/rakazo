@@ -154,7 +154,7 @@ describe("ComposerModelPicker", () => {
     });
     act(() => smart.click());
 
-    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated, "acme::smart"));
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated));
     expect(rpc.bots.update).toHaveBeenCalledWith({
       botId: "bot-1",
       modelProvider: "acme",
@@ -420,14 +420,123 @@ describe("ComposerModelPicker", () => {
     });
     act(() => trigger.click());
     const connect = await vi.waitFor(() => {
-      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-        (row) => row.textContent === "Connect a model",
+      const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+        (el) => el.textContent === "Connect a model",
       );
-      if (!option) throw new Error("no connect row");
-      return option;
+      if (!button) throw new Error("no connect button");
+      return button;
     });
     act(() => connect.click());
     expect(onConnect).toHaveBeenCalledOnce();
+  });
+
+  it("offers Add provider when connected and toasts with Undo on warm-cache switch", async () => {
+    const { Toaster, toast } = await import("@rakazo/ui-web");
+    toast.dismiss();
+    const updated = { ...bot, modelProvider: "acme", modelId: "smart" } as unknown as Bot;
+    const restored = {
+      ...bot,
+      modelProvider: null,
+      modelId: null,
+      thinkingLevel: "low",
+    } as unknown as Bot;
+    vi.mocked(rpc.bots.update)
+      .mockResolvedValueOnce(updated as never)
+      .mockResolvedValueOnce(restored as never);
+    const onConnect = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const recent = new Date(Date.now() - 60_000).toISOString();
+    const botWithThinking = { ...bot, thinkingLevel: "low" } as unknown as Bot;
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Toaster />
+          <ComposerModelPicker
+            bot={botWithThinking}
+            lastReplyAt={recent}
+            onSaved={vi.fn()}
+            onConnect={onConnect}
+            open
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    const addProvider = await vi.waitFor(() => {
+      const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+        (el) => el.textContent === "Add provider",
+      );
+      if (!button) throw new Error("no add provider button");
+      return button;
+    });
+    const smart = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) =>
+      row.textContent?.includes("Smart"),
+    );
+    expect(smart).toBeDefined();
+    act(() => smart!.click());
+    const undo = await vi.waitFor(() => {
+      if (!document.body.textContent?.includes("Prompt cache reset"))
+        throw new Error("no cache reset toast");
+      const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+        (el) => el.textContent === "Undo",
+      );
+      if (!button) throw new Error("no undo button");
+      return button;
+    });
+    act(() => undo.click());
+    await vi.waitFor(() =>
+      expect(rpc.bots.update).toHaveBeenLastCalledWith({
+        botId: "bot-1",
+        modelProvider: null,
+        modelId: null,
+        modelCredentialId: null,
+        thinkingLevel: "low",
+      }),
+    );
+    act(() => addProvider.click());
+    expect(onConnect).toHaveBeenCalledOnce();
+    toast.dismiss();
+  });
+
+  it("does not toast when switching models on an idle thread", async () => {
+    const { Toaster, toast } = await import("@rakazo/ui-web");
+    toast.dismiss();
+    const updated = { ...bot, modelProvider: "acme", modelId: "smart" } as unknown as Bot;
+    vi.mocked(rpc.bots.update).mockResolvedValueOnce(updated as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const stale = new Date(Date.now() - 60 * 60_000).toISOString();
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Toaster />
+          <ComposerModelPicker
+            bot={bot}
+            lastReplyAt={stale}
+            onSaved={vi.fn()}
+            onConnect={vi.fn()}
+            open
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    const smart = await vi.waitFor(() => {
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) =>
+        row.textContent?.includes("Smart"),
+      );
+      if (!option) throw new Error("no smart option");
+      return option;
+    });
+    act(() => smart.click());
+    await vi.waitFor(() =>
+      expect(rpc.bots.update).toHaveBeenCalledWith({
+        botId: "bot-1",
+        modelProvider: "acme",
+        modelId: "smart",
+        modelCredentialId: null,
+        thinkingLevel: null,
+      }),
+    );
+    expect(document.body.textContent).not.toContain("Prompt cache reset");
+    toast.dismiss();
   });
 
   it("offers unconnected local CLI providers and jumps to their setup when picked", async () => {

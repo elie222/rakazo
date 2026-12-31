@@ -3,6 +3,7 @@ import type { RoutineWatch } from "@rakazo/contracts";
 import {
   abortableDelay,
   deadlineSignal,
+  errorMessage,
   isAbortError,
   isTimeoutError,
   redactSecrets,
@@ -50,10 +51,6 @@ const MAX_DETAIL = 1_500;
 export function clip(text: string): string {
   const trimmed = text.trim();
   return trimmed.length > MAX_DETAIL ? `${trimmed.slice(0, MAX_DETAIL)}…` : trimmed;
-}
-
-export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 // Lists every file under each path as "path<TAB>size<TAB>mtime". A path that
@@ -115,7 +112,7 @@ export async function readHeldComputer(
     if (error instanceof ComputerBusyError || isAbortError(error) || isTimeoutError(error)) {
       throw new RoutineWatchRetry();
     }
-    throw new RoutineWatchError(`Could not start the bot's computer: ${errorText(error)}`);
+    throw new RoutineWatchError(`Could not start the bot's computer: ${errorMessage(error)}`);
   }
   if (attempt) attempt.started = computer.started === true;
   // The check's own time budget starts once the computer is up.
@@ -319,7 +316,7 @@ async function run(
       else stderr += event.data;
     }
   } catch (error) {
-    throw new RoutineWatchError(`The check could not run on the computer: ${errorText(error)}`);
+    throw new RoutineWatchError(`The check could not run on the computer: ${errorMessage(error)}`);
   }
   if (remaining < 0) {
     throw new RoutineWatchError(

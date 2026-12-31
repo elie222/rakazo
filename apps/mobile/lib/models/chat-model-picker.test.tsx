@@ -114,7 +114,10 @@ const catalog = Array.from({ length: 11 }, (_, index) => ({
 }));
 
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
-vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../layout/side-insets", () => ({
+  useSideInsets: () => ({}),
+  useSheetPadding: () => ({}),
+}));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ bottom: 34 }),
   SafeAreaView: ({ children }: { children: ReactNode }) => createElement("div", {}, children),
@@ -674,6 +677,9 @@ vi.mock("../../components/ui/text-only-mark", () => ({
   TextOnlyMark: () => createElement("i", { "data-text-only": true }),
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../../components/native/native-segmented-control", () => ({
+  NativeSegmentedControl: () => null,
+}));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({
     ref,
@@ -807,7 +813,8 @@ describe("chat model list", () => {
   it("checks the current model, filters by name or id, and returns the pick", async () => {
     mocks.params = { botId: "bot-fixture", value: "openrouter::vendor/model-2b" };
     await act(async () => root.render(<BotModelScreen />));
-    expect(rows()).toHaveLength(11);
+    // Top 4 models visible up front; the rest wait behind Show more.
+    expect(rows()).toHaveLength(4);
     expect(mocks.setOptions.mock.lastCall![0].headerSearchBarOptions).toMatchObject({
       hideNavigationBar: false,
     });
@@ -825,7 +832,7 @@ describe("chat model list", () => {
     expect(checked[0]!.querySelector("[data-checkmark]")).not.toBeNull();
 
     search("MODEL 1");
-    expect(rows().map((row) => row.textContent)).toEqual(["Model 11", "Model 10", "Model 1"]);
+    expect(rows().map((row) => row.textContent)).toEqual(["Model 1", "Model 10", "Model 11"]);
     search("vendor/model-7g");
     expect(rows().map((row) => row.textContent)).toEqual(["Model 7"]);
 
@@ -857,7 +864,7 @@ describe("chat model list", () => {
     expect(nextList).not.toBe(emptyList);
     act(() => mocks.setOptions.mock.lastCall![0].headerSearchBarOptions.onCancelButtonPress());
     expect(container.querySelector("ul")).not.toBe(nextList);
-    expect(rows()).toHaveLength(11);
+    expect(rows()).toHaveLength(4);
   });
 
   it("says when nothing matches", async () => {
@@ -1365,7 +1372,7 @@ describe("model role lists", () => {
     await renderModels();
     act(() => rowButton("Main model", "Add fallback").click());
     expect(mocks.setOptions).toHaveBeenCalledWith({ title: "Add fallback" });
-    expect(pickerRows()).toHaveLength(10);
+    expect(pickerRows()).toHaveLength(4);
     expect(mocks.setOptions.mock.calls.some(([options]) => options.headerSearchBarOptions)).toBe(
       false,
     );

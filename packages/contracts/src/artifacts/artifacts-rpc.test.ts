@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { appContract } from "../index.js";
+import { appContract } from "../rpc/app-contract.js";
 
 const create = appContract.artifacts.create["~orpc"].inputSchema!;
 const upload = (name: string) => ({

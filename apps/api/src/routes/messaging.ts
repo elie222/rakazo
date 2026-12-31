@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { createAdapterContext, MessagingInstallRefusedError } from "@rakazo/adapter-kit";
 import { deploymentMessagingDescriptor } from "@rakazo/adapters";
 import { ClientError, displayName, messagingProviderName } from "@rakazo/core";
@@ -32,8 +31,32 @@ async function canManageMessaging(deps: RouterContext["deps"], userId: string) {
   );
 }
 
+class MessagingAccessDeniedError extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "Forbidden");
+  }
+}
+
+class MessagingFeatureUnavailableError extends ClientError {
+  constructor() {
+    super("BAD_REQUEST", "Bad Request");
+  }
+}
+
+class MessagingResourceNotFoundError extends ClientError {
+  constructor() {
+    super("NOT_FOUND", "Not Found");
+  }
+}
+
+class MessagingLinkRefusedError extends ClientError {
+  constructor(message: string) {
+    super("BAD_REQUEST", message);
+  }
+}
+
 async function requireMessagingAccess(deps: RouterContext["deps"], userId: string) {
-  if (!(await canManageMessaging(deps, userId))) throw new ORPCError("FORBIDDEN");
+  if (!(await canManageMessaging(deps, userId))) throw new MessagingAccessDeniedError();
 }
 
 export function messagingRoutes(ctx: RouterContext) {
@@ -51,11 +74,11 @@ export function messagingRoutes(ctx: RouterContext) {
           return { available: true, installations, bots, personalLinkAvailable };
         }),
         start: authed.messaging.installations.start.handler(async ({ context, input }) => {
-          if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          if (!deps.messagingInstallations) throw new MessagingFeatureUnavailableError();
           return { url: await deps.messagingInstallations.start(context.actor, input.botId) };
         }),
         complete: authed.messaging.installations.complete.handler(async ({ context, input }) => {
-          if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          if (!deps.messagingInstallations) throw new MessagingFeatureUnavailableError();
           try {
             await deps.messagingInstallations.complete(context.actor, input.state, input.code);
           } catch (error) {
@@ -66,12 +89,12 @@ export function messagingRoutes(ctx: RouterContext) {
           return { ok: true as const };
         }),
         remove: authed.messaging.installations.remove.handler(async ({ context, input }) => {
-          if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          if (!deps.messagingInstallations) throw new MessagingFeatureUnavailableError();
           await deps.messagingInstallations.remove(context.actor, input.id);
           return { ok: true as const };
         }),
         setBot: authed.messaging.installations.setBot.handler(async ({ context, input }) => {
-          if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          if (!deps.messagingInstallations) throw new MessagingFeatureUnavailableError();
           await deps.messagingInstallations.setBot(context.actor, input.id, input.botId);
           return { ok: true as const };
         }),
@@ -223,7 +246,7 @@ export function messagingRoutes(ctx: RouterContext) {
               select: { id: true, spaceId: true, conversationMode: true },
             }),
           );
-          if (!bot) throw new ORPCError("NOT_FOUND");
+          if (!bot) throw new MessagingResourceNotFoundError();
           const privateChats = isPrivateBot(bot);
           // One chat identity per chat: delivery mirrors a reply to exactly one
           // conversation. A private bot keeps one chat per member, so one each.
@@ -238,9 +261,9 @@ export function messagingRoutes(ctx: RouterContext) {
             }),
           );
           if (linked) {
-            throw new ORPCError("BAD_REQUEST", {
-              message: "That bot is already linked to a chat app; unlink it first.",
-            });
+            throw new MessagingLinkRefusedError(
+              "That bot is already linked to a chat app; unlink it first.",
+            );
           }
           const issued = await issueMessagingLinkCode(
             deps.prisma,
@@ -266,13 +289,13 @@ export function messagingRoutes(ctx: RouterContext) {
               where: { id: input.identityId, userId: context.actor.userId },
             }),
           );
-          if (!identity) throw new ORPCError("NOT_FOUND");
+          if (!identity) throw new MessagingResourceNotFoundError();
           // A workspace install delivers DMs only into its own space, so moving
           // the link elsewhere would silently drop them.
           if (identity.installationId && identity.spaceId !== context.actor.spaceId) {
-            throw new ORPCError("BAD_REQUEST", {
-              message: "Pick a bot in the space this Slack workspace is connected to.",
-            });
+            throw new MessagingLinkRefusedError(
+              "Pick a bot in the space this Slack workspace is connected to.",
+            );
           }
           const bot = await deps.prisma.bot.findFirst({
             where: {
@@ -282,7 +305,7 @@ export function messagingRoutes(ctx: RouterContext) {
             },
             select: { id: true },
           });
-          if (!bot) throw new ORPCError("NOT_FOUND");
+          if (!bot) throw new MessagingResourceNotFoundError();
           try {
             const updated = await acrossChatIdentities(() =>
               deps.prisma.$transaction(async (tx) => {
@@ -291,7 +314,8 @@ export function messagingRoutes(ctx: RouterContext) {
                   spaceId: context.actor.spaceId,
                   userId: context.actor.userId,
                 };
-                if (!(await lockLinkableBot(tx, target))) throw new ORPCError("NOT_FOUND");
+                if (!(await lockLinkableBot(tx, target)))
+                  throw new MessagingResourceNotFoundError();
                 return tx.messagingIdentity.update({
                   where: { id: identity.id },
                   // The identity must live in the bot's space: runs resolve
@@ -304,7 +328,7 @@ export function messagingRoutes(ctx: RouterContext) {
           } catch (error) {
             // The target chat is already linked elsewhere.
             if (isUniqueViolation(error)) {
-              throw new ClientError("BAD_REQUEST", "That bot is already linked to a chat app.");
+              throw new MessagingLinkRefusedError("That bot is already linked to a chat app.");
             }
             throw error;
           }
@@ -315,7 +339,7 @@ export function messagingRoutes(ctx: RouterContext) {
               where: { id: input.identityId, userId: context.actor.userId },
             }),
           );
-          if (count === 0) throw new ORPCError("NOT_FOUND");
+          if (count === 0) throw new MessagingResourceNotFoundError();
           return { ok: true as const };
         }),
       },
@@ -342,7 +366,7 @@ export function messagingRoutes(ctx: RouterContext) {
               })
             : null;
           if (membership?.status !== "invited") {
-            throw new ORPCError("NOT_FOUND");
+            throw new MessagingResourceNotFoundError();
           }
           const { count } = await deps.prisma.messagingChannelMember.updateMany({
             where: { id: membership.id, status: "invited" },
@@ -351,7 +375,7 @@ export function messagingRoutes(ctx: RouterContext) {
           if (count === 0) {
             // Lost a race with leave/sweep: approval must not resurrect a
             // departed member.
-            throw new ORPCError("NOT_FOUND");
+            throw new MessagingResourceNotFoundError();
           }
           const updated = await deps.prisma.messagingChannelMember.findUniqueOrThrow({
             where: { id: membership.id },
@@ -369,7 +393,7 @@ export function messagingRoutes(ctx: RouterContext) {
                 },
               })
             : null;
-          if (!membership) throw new ORPCError("NOT_FOUND");
+          if (!membership) throw new MessagingResourceNotFoundError();
           await deps.prisma.messagingChannelMember.update({
             where: { id: membership.id },
             data: { status: "left" },
@@ -405,7 +429,7 @@ export function messagingRoutes(ctx: RouterContext) {
                 },
               })
             : null;
-          if (!connection) throw new ORPCError("NOT_FOUND");
+          if (!connection) throw new MessagingResourceNotFoundError();
           // Resolve reply-only eligibility before acquiring the interactive transaction row lock.
           let preloadedRequesterProvider: string | null = null;
           let preloadedAllowsRequesterDm = true;
@@ -433,7 +457,7 @@ export function messagingRoutes(ctx: RouterContext) {
                   connection.targetBotId,
                 ))
               ) {
-                throw new ORPCError("FORBIDDEN");
+                throw new MessagingAccessDeniedError();
               }
               const { count } = await tx.agentConnection.updateMany({
                 where: { id: connection.id, status: "pending" },
@@ -441,7 +465,7 @@ export function messagingRoutes(ctx: RouterContext) {
               });
               if (count === 0) {
                 // Lost a race with revoke: approval must never overwrite it.
-                throw new ORPCError("NOT_FOUND");
+                throw new MessagingResourceNotFoundError();
               }
               const row = await tx.agentConnection.findUniqueOrThrow({
                 where: { id: connection.id },
@@ -495,7 +519,7 @@ export function messagingRoutes(ctx: RouterContext) {
                 },
               })
             : null;
-          if (!connection) throw new ORPCError("NOT_FOUND");
+          if (!connection) throw new MessagingResourceNotFoundError();
           // Claim + invite cancel in one transaction. The status update holds
           // the connection row lock through commit, so a concurrent reconnect
           // (FOR UPDATE) waits until both the revoke and the invite delete
@@ -508,7 +532,7 @@ export function messagingRoutes(ctx: RouterContext) {
                 where: { id: connection.id, status: connection.status },
                 data: { status: "revoked" },
               });
-              if (count === 0) throw new ORPCError("NOT_FOUND");
+              if (count === 0) throw new MessagingResourceNotFoundError();
               // Cancel undelivered invites, including one a sender already claimed.
               // Connect-invite delivery holds this connection row FOR UPDATE through
               // the send, so revoke either waits until the DM is sent or deletes the
@@ -536,15 +560,15 @@ export function messagingRoutes(ctx: RouterContext) {
           };
         }),
         prepare: authed.messaging.personal.prepare.handler(async ({ input }) => {
-          if (!deps.personalLinq) throw new ORPCError("BAD_REQUEST");
+          if (!deps.personalLinq) throw new MessagingFeatureUnavailableError();
           return deps.personalLinq.prepare(input.provider);
         }),
         save: authed.messaging.personal.save.handler(async ({ context, input }) => {
-          if (!deps.personalLinq) throw new ORPCError("BAD_REQUEST");
+          if (!deps.personalLinq) throw new MessagingFeatureUnavailableError();
           return deps.personalLinq.save(context.actor, input);
         }),
         remove: authed.messaging.personal.remove.handler(async ({ context, input }) => {
-          if (!deps.personalLinq) throw new ORPCError("BAD_REQUEST");
+          if (!deps.personalLinq) throw new MessagingFeatureUnavailableError();
           await deps.personalLinq.remove(context.actor, input.id);
           return { ok: true as const };
         }),
@@ -604,7 +628,7 @@ export function messagingRoutes(ctx: RouterContext) {
         }),
         save: authed.messaging.deployment.save.handler(async ({ context, input }) => {
           await requireMessagingAccess(deps, context.actor.userId);
-          if (!deps.deploymentMessagingSettings) throw new ORPCError("BAD_REQUEST");
+          if (!deps.deploymentMessagingSettings) throw new MessagingFeatureUnavailableError();
           if (
             !deps.deploymentMessagingSettings.has(input.provider) ||
             input.provider === deps.messagingInstallations?.provider.provider
@@ -652,7 +676,7 @@ export function messagingRoutes(ctx: RouterContext) {
         }),
         setEnabled: authed.messaging.deployment.setEnabled.handler(async ({ context, input }) => {
           await requireMessagingAccess(deps, context.actor.userId);
-          if (!deps.deploymentMessagingSettings) throw new ORPCError("BAD_REQUEST");
+          if (!deps.deploymentMessagingSettings) throw new MessagingFeatureUnavailableError();
           if (input.provider === deps.messagingInstallations?.provider.provider) {
             throw new ClientError("BAD_REQUEST", "Unknown messaging provider");
           }
@@ -680,7 +704,7 @@ export function messagingRoutes(ctx: RouterContext) {
         }),
         remove: authed.messaging.deployment.remove.handler(async ({ context, input }) => {
           await requireMessagingAccess(deps, context.actor.userId);
-          if (!deps.deploymentMessagingSettings) throw new ORPCError("BAD_REQUEST");
+          if (!deps.deploymentMessagingSettings) throw new MessagingFeatureUnavailableError();
           if (input.provider === deps.messagingInstallations?.provider.provider) {
             throw new ClientError("BAD_REQUEST", "Unknown messaging provider");
           }

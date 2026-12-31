@@ -1,3 +1,4 @@
+import { createListeners } from "@rakazo/core";
 import * as SecureStore from "expo-secure-store";
 import { useSyncExternalStore } from "react";
 import { I18nManager, useWindowDimensions } from "react-native";
@@ -12,11 +13,11 @@ const INBOX_WIDTH_KEY = "rakazo.inbox-width";
 
 type SplitState = { hidden: boolean; chosenWidth: number | null };
 let state: SplitState = { hidden: false, chosenWidth: null };
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
 function update(next: Partial<SplitState>) {
   state = { ...state, ...next };
-  for (const listener of listeners) listener();
+  listeners.emit();
 }
 
 /** A space heading must not leave a pane making requests in another space. */
@@ -85,11 +86,6 @@ export async function loadInboxWidth() {
   }
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
 const currentState = () => state;
 
 /**
@@ -102,7 +98,11 @@ export function useSplitView() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const folds = useFoldRegions();
-  const { hidden, chosenWidth } = useSyncExternalStore(subscribe, currentState, currentState);
+  const { hidden, chosenWidth } = useSyncExternalStore(
+    listeners.subscribe,
+    currentState,
+    currentState,
+  );
   const edgeInset = I18nManager.isRTL ? insets.right : insets.left;
   const split = splitsWindow(width, edgeInset);
   const { inboxWidth, gap, folded } = splitPaneLayout(width, height, chosenWidth, folds, edgeInset);

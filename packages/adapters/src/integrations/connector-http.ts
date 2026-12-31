@@ -1,4 +1,5 @@
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { readResponseTextPrefix } from "@rakazo/core";
 import { z } from "zod";
 
 /** Tab and printable Latin-1: what `Headers` accepts, without other control characters. */
@@ -102,44 +103,9 @@ export function sensitiveQueryParameter(url: URL): string | undefined {
   );
 }
 
-export async function readBoundedText(
+export function readBoundedText(
   response: Response,
   maximumBytes: number,
 ): Promise<{ text: string; truncated: boolean }> {
-  if (!response.body) return { text: "", truncated: false };
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) return { text: text + decoder.decode(), truncated: false };
-      const remaining = maximumBytes - bytes;
-      if (value.byteLength > remaining) {
-        if (remaining > 0) text += decoder.decode(value.subarray(0, remaining), { stream: true });
-        await reader.cancel().catch(() => undefined);
-        // Do not flush an incomplete sequence at the byte boundary: TextDecoder
-        // would turn it into U+FFFD instead of returning the valid UTF-8 prefix.
-        return { text, truncated: true };
-      }
-      bytes += value.byteLength;
-      text += decoder.decode(value, { stream: true });
-    }
-  } catch (error) {
-    try {
-      await reader.cancel();
-    } catch {
-      // Preserve the original stream read error.
-    }
-    throw error;
-  } finally {
-    reader.releaseLock();
-  }
-}
-
-export function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return readResponseTextPrefix(response, { maxBytes: maximumBytes });
 }

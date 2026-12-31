@@ -852,8 +852,13 @@ function requestApproval(ctx: RunContext, call: ToolCall, card: ApprovalCardOpti
   // its card; the others wait for that pause. Otherwise a later call's save could make
   // the turn resume a call other than the one the user approved.
   if (approval.request) return approval.request.then(() => pauseForApproval(ctx));
-  approval.request = showApprovalCard(ctx, call, card);
-  return approval.request;
+  // A card that failed to show paused nothing, so a later call may ask again.
+  const request = showApprovalCard(ctx, call, card).catch((error: unknown) => {
+    approval.request = undefined;
+    throw error;
+  });
+  approval.request = request;
+  return request;
 }
 
 async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {

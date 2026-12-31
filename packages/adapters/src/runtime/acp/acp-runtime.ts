@@ -13,7 +13,7 @@ import type {
   AgentRuntimeEvent,
 } from "@rakazo/adapter-kit";
 import { DEFAULT_THINKING_LEVEL } from "@rakazo/contracts";
-import { abortableDelay, clampCatalogThinkingLevel, pollUntil } from "@rakazo/core";
+import { abortableDelay, clampCatalogThinkingLevel, errorMessage, pollUntil } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
 import { cliEnv, privateFolder } from "../../cli-models/cli-process.js";
@@ -35,7 +35,12 @@ import {
 import { fallbackSystemPrompt } from "../runtime.prompt.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import type { AcpConnection } from "./acp-connection.js";
-import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
+import {
+  ACP_AUTH_REQUIRED,
+  AcpRequestError,
+  initializeAcpConnection,
+  startAcpAgent,
+} from "./acp-connection.js";
 import {
   extractAcpThinkingLevels,
   findAcpConfigOption,
@@ -67,10 +72,6 @@ export const ACP_TOOL_SERVER = "rakazo";
 const MODE_SWITCH_TOOLS = new Set(["enter_computer_mode", "leave_computer_mode"]);
 const SCREEN_TOOLS = new Set([...COMPUTER_MODE_TOOLS, ...MODE_SWITCH_TOOLS]);
 
-/** The Agent Client Protocol's error code for a request that needs the agent signed in. */
-const AUTH_REQUIRED = -32000;
-/** The ACP protocol version this client speaks. */
-const PROTOCOL_VERSION = 1;
 /** How many of its own replies a session remembers, to tell them from replies written elsewhere. */
 const MAX_REMEMBERED_REPLIES = 200;
 /** How long a turn that ends early waits for the CLI to settle its cancelled prompt. */
@@ -156,7 +157,7 @@ export function acpAgentRuntime(
       }
       getLogger().warn("The agent CLI failed; trying the backup model", {
         agent: descriptor.id,
-        error: failure instanceof Error ? failure.message : String(failure),
+        error: failure,
       });
       const model = await request.resolveFallbackModel(
         backup.provider,
@@ -310,9 +311,7 @@ async function runAcpTurn(
         }
         return toolResult(result, finished);
       } catch (error) {
-        return errorResult(
-          sanitizeSensitiveText(error instanceof Error ? error.message : String(error)),
-        );
+        return errorResult(sanitizeSensitiveText(errorMessage(error)));
       } finally {
         toolsRunning -= 1;
         quietSince = Date.now();
@@ -471,27 +470,9 @@ async function runAcpTurn(
         since: Math.max(quietSince, agent.lastHeardAt()),
       }));
 
-    const init = await step(
-      agent.request<Update>("initialize", {
-        protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: {
-          fs: { readTextFile: false, writeTextFile: false },
-          terminal: false,
-        },
-      }),
-    );
-    if (init.protocolVersion !== PROTOCOL_VERSION) {
-      throw new Error(
-        `${descriptor.label} speaks Agent Client Protocol version ${String(init.protocolVersion)}, not ${PROTOCOL_VERSION}.`,
-      );
-    }
-    const capabilities = (init.agentCapabilities ?? {}) as Update;
-    const sessionCapabilities = (capabilities.sessionCapabilities ?? {}) as Update;
-    endSession = sessionCapabilities.delete
-      ? "session/delete"
-      : sessionCapabilities.close
-        ? "session/close"
-        : undefined;
+    const initialized = await initializeAcpConnection(agent, descriptor.label, step);
+    const { capabilities, sessionCapabilities } = initialized;
+    endSession = initialized.endSession;
 
     const sessionMeta = descriptor.sessionMeta?.({
       instructions: request.instructions || fallbackSystemPrompt(false),
@@ -701,7 +682,7 @@ async function runAcpTurn(
     if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
       throw new Error(descriptor.notInstalled);
     }
-    if (error instanceof AcpRequestError && error.code === AUTH_REQUIRED) {
+    if (error instanceof AcpRequestError && error.code === ACP_AUTH_REQUIRED) {
       // Shaped like a provider's 401 so the run's error is shown as a sign-in problem.
       throw new Error(
         `${descriptor.label} API error (401): ${descriptor.label} on this server is not signed in.${descriptor.signIn ? ` ${descriptor.signIn}` : ""}`,

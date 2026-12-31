@@ -2,7 +2,13 @@ import type { OAuthCredential } from "@earendil-works/pi-ai";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ThinkingLevel } from "@rakazo/contracts";
 import { canonicalPiProviderId, ThinkingLevelSchema } from "@rakazo/contracts";
-import { ClientError, deadlineSignal, isTimeoutError, readResponseWithin } from "@rakazo/core";
+import {
+  ClientError,
+  cancelResponseBody,
+  deadlineSignal,
+  isTimeoutError,
+  readResponseWithin,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { CyberAccessProgram } from "../../../models/endpoints/codex-model-fields.js";
@@ -145,7 +151,7 @@ export async function fetchCodexCatalog(
     const contentType = response.headers.get("content-type") ?? "";
     const denied =
       response.status === 402 || (response.status === 403 && /\bjson\b/i.test(contentType));
-    await response.body?.cancel().catch(() => undefined);
+    cancelResponseBody(response);
     return {
       status: "error",
       reason: "http",

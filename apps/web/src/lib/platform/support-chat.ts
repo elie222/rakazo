@@ -24,7 +24,8 @@ export function showSupportChat(chat: SupportChat, target = window as CrispWindo
   crisp.push(["set", "user:email", [chat.email]]);
   if (chat.name) crisp.push(["set", "user:nickname", [chat.name]]);
   crisp.push(["do", "chat:show"]);
-  return () => crisp.push(["do", "chat:hide"]);
+  // Crisp's l.js replaces window.$crisp with its live API object after load, so read it fresh.
+  return () => target.$crisp?.push(["do", "chat:hide"]);
 }
 
 /** The desktop renderer's policy does not allow Crisp, so the chat is web only. */

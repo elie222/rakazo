@@ -19,7 +19,9 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   holdSession,
+  isSpaceMember,
   LeaseHeldError,
+  lockRows,
   minuteKindHourMicros,
   runAsSystem,
   runAsSystemInTransaction,
@@ -162,6 +164,7 @@ export class MeetingService {
     return {
       enabled,
       ...(funded !== null &&
+        funded >= START_MIN_SECONDS &&
         funded < MEETING_SESSION_DURATION / 1000 && { availableSeconds: funded }),
       setupRequired: enabled
         ? undefined
@@ -784,7 +787,7 @@ export class MeetingService {
     const { prisma, jobs } = this.deps;
     const actions = await runAsSystem("apply meeting provider observation", () =>
       prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${id} FOR UPDATE`;
+        await lockRows(tx, { meeting_sessions: id });
         const row = await tx.meetingSession.findUnique({ where: { id } });
         if (
           !row ||
@@ -904,14 +907,7 @@ export class MeetingService {
   }
 
   private async member(row: Pick<Session, "spaceId" | "userId">) {
-    return this.deps.prisma.spaceMember.findFirst({
-      where: {
-        spaceId: row.spaceId,
-        userId: row.userId,
-        member: { user: { deactivatedAt: null } },
-      },
-      select: { id: true },
-    });
+    return isSpaceMember(this.deps.prisma, row, { activeAccount: true });
   }
 
   private requireEnabled(spaceId: string) {

@@ -1,15 +1,14 @@
 // Operator control: model-credit-cap.js set <email> <total-usd> | clear|status <email>
-import { realpathSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { contentKeyProviderFromEnv, unwrapEnvFromKeyManager } from "@rakazo/adapters";
 import { createDb, modelCreditCapStatus, runAsSystem, setModelCreditCap } from "@rakazo/db";
 import { loadEnv } from "../env.js";
+import type { CliRunResult } from "./cli-main.js";
+import { runCliMain, runCliWithDb } from "./cli-main.js";
 
 export async function runModelCreditCap(
   args: readonly string[],
   sourceEnv: NodeJS.ProcessEnv = process.env,
-): Promise<{ status: number; stdout: string; stderr: string }> {
+): Promise<CliRunResult> {
   const [action, address, dollars, ...extra] = args;
   const validAmount = dollars !== undefined && /^(?:0|[1-9]\d{0,4})(?:\.\d{1,6})?$/.test(dollars);
   const [whole = "0", fraction = ""] = (dollars ?? "").split(".");
@@ -35,8 +34,8 @@ export async function runModelCreditCap(
   const { prisma, pool } = createDb(env.databaseUrl, {
     keyProvider: contentKeyProviderFromEnv(rawEnv),
   });
-  try {
-    const stdout = await runAsSystem("manage an account's model credit cap", async () => {
+  return runCliWithDb({ prisma, pool }, () =>
+    runAsSystem("manage an account's model credit cap", async () => {
       const email = address.trim().toLowerCase();
       const exact = await prisma.user.findUnique({ where: { email }, select: { id: true } });
       const matches = exact
@@ -54,33 +53,8 @@ export async function runModelCreditCap(
           : await setModelCreditCap(prisma, user.id, action === "clear" ? null : capMicros);
       const usd = (micros: bigint) => `$${(Number(micros) / 1_000_000).toFixed(6)}`;
       return `Cap: ${status.capMicros === null ? "none" : usd(status.capMicros)}\nRecorded committed (including holds): ${usd(status.committedMicros)}\nRemaining: ${status.remainingMicros === null ? "unlimited by cap" : usd(status.remainingMicros)}\nUsage before per-user credit journaling is excluded.\n`;
-    });
-    return { status: 0, stdout, stderr: "" };
-  } catch (error) {
-    return {
-      status: 1,
-      stdout: "",
-      stderr: `${error instanceof Error ? error.message : String(error)}\n`,
-    };
-  } finally {
-    await prisma.$disconnect();
-    await pool.end();
-  }
+    }),
+  );
 }
 
-function isMainModule(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return realpathSync(path.resolve(entry)) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
-}
-
-if (isMainModule()) {
-  const result = await runModelCreditCap(process.argv.slice(2), process.env);
-  if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(result.stderr);
-  if (result.status !== 0) process.exitCode = result.status;
-}
+await runCliMain(import.meta.url, runModelCreditCap);

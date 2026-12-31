@@ -9,7 +9,7 @@ import {
   writeBotsSidebarCollapsed,
 } from "../../../lib/preferences/bots-sidebar-pref";
 import type { SnoozedChat } from "./snoozed-chats";
-import { countUnreadChats, sidebarGroupsForSpaces, unifiedSidebarGroups } from "./space-sidebar";
+import { sidebarGroupsForSpaces, unifiedSidebarGroups } from "./space-sidebar";
 import { useDesktopRecentBots } from "./use-desktop-recent-bots";
 import type { SpaceRoster } from "./use-space-roster";
 
@@ -112,20 +112,32 @@ export function useSidebarView({
     );
   }, [inbox, searchQuery, mini, t, now]);
   // The Dock badge ignores the roster search box: a filter must not hide unread chats.
-  const unreadChatCount = useMemo(
-    () => countUnreadChats(sidebarGroupsForSpaces(sidebarSpaces, "", undefined, now)),
-    [sidebarSpaces, now],
-  );
+  const unreadChatCount = useMemo(() => {
+    let count = 0;
+    for (const space of sidebarSpaces) {
+      for (const bot of space.bots) {
+        if (bot.unread && !chatSnoozed(bot, now)) count += 1;
+      }
+      for (const group of space.groups) {
+        if (group.unread && !chatSnoozed(group, now)) count += 1;
+      }
+    }
+    return count;
+  }, [sidebarSpaces, now]);
   useDesktopBadge(userId ? unreadChatCount : 0);
   useDesktopRecentBots(sidebarSpaces, userId, now, openSpaceChat, retryTray);
-  const snoozed: SnoozedChat[] = inbox.spaces.flatMap((space) => [
-    ...space.bots
-      .filter((chat) => chatSnoozed(chat, now))
-      .map((chat) => ({ kind: "bot" as const, chat, origin: inbox.labels.get(space.id) })),
-    ...space.groups
-      .filter((chat) => chatSnoozed(chat, now))
-      .map((chat) => ({ kind: "group" as const, chat, origin: inbox.labels.get(space.id) })),
-  ]);
+  const snoozed: SnoozedChat[] = useMemo(
+    () =>
+      inbox.spaces.flatMap((space) => [
+        ...space.bots
+          .filter((chat) => chatSnoozed(chat, now))
+          .map((chat) => ({ kind: "bot" as const, chat, origin: inbox.labels.get(space.id) })),
+        ...space.groups
+          .filter((chat) => chatSnoozed(chat, now))
+          .map((chat) => ({ kind: "group" as const, chat, origin: inbox.labels.get(space.id) })),
+      ]),
+    [inbox, now],
+  );
 
   return {
     collapsed,

@@ -9,7 +9,6 @@
   "apps/mobile/lib/thread/use-leave-deleted-chat.ts": 1,
   "apps/mobile/lib/voice/dictation.ts": 1,
   "apps/mobile/lib/voice/voice.ts": 1,
-  "apps/web/src/lib/calls/desktop-speech.ts": 1,
   "apps/web/src/lib/query/query.ts": 1,
   "packages/adapters/src/mcp/mcp-elicitation.ts": 1,
   "packages/adapters/src/messaging/chat-sdk-surface.ts": 1,

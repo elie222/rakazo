@@ -1,7 +1,7 @@
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { errorMessage } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import { stopProcessTree } from "../../cli-models/cli-process.js";
+import { spawnDetachedPiped, stopProcessTree } from "../../cli-models/cli-process.js";
 import { sanitizeSensitiveText } from "../pi/pi-runtime-errors.js";
 
 /** A JSON-RPC error the agent answered a request with. */
@@ -46,6 +46,46 @@ export interface AcpHandlers {
 
 const STDERR_TAIL_CHARS = 2_000;
 const METHOD_NOT_FOUND = -32601;
+/** The Agent Client Protocol's error code for a request that needs the agent signed in. */
+export const ACP_AUTH_REQUIRED = -32000;
+/** The ACP protocol version this client speaks. */
+const ACP_PROTOCOL_VERSION = 1;
+
+interface AcpInitialization {
+  capabilities: Record<string, unknown>;
+  sessionCapabilities: Record<string, unknown>;
+  endSession?: "session/delete" | "session/close";
+}
+
+/** Performs the ACP `initialize` handshake and extracts the agent's session capabilities. */
+export async function initializeAcpConnection(
+  agent: AcpConnection,
+  label: string,
+  step: <T>(work: Promise<T>) => Promise<T>,
+): Promise<AcpInitialization> {
+  const init = await step(
+    agent.request<Record<string, unknown>>("initialize", {
+      protocolVersion: ACP_PROTOCOL_VERSION,
+      clientCapabilities: {
+        fs: { readTextFile: false, writeTextFile: false },
+        terminal: false,
+      },
+    }),
+  );
+  if (init.protocolVersion !== ACP_PROTOCOL_VERSION) {
+    throw new Error(
+      `${label} speaks Agent Client Protocol version ${String(init.protocolVersion)}, not ${ACP_PROTOCOL_VERSION}.`,
+    );
+  }
+  const capabilities = record(init.agentCapabilities);
+  const sessionCapabilities = record(capabilities.sessionCapabilities);
+  const endSession = sessionCapabilities.delete
+    ? "session/delete"
+    : sessionCapabilities.close
+      ? "session/close"
+      : undefined;
+  return { capabilities, sessionCapabilities, endSession };
+}
 
 /**
  * Starts an agent that speaks the Agent Client Protocol over stdio: newline-delimited JSON-RPC
@@ -58,18 +98,7 @@ export function startAcpAgent(
   options: { cwd: string; env: Record<string, string> },
   handlers: AcpHandlers,
 ): AcpConnection {
-  const child = spawn(command, [...args], {
-    cwd: options.cwd,
-    env: options.env,
-    stdio: ["pipe", "pipe", "pipe"],
-    detached: process.platform !== "win32",
-    windowsHide: true,
-  });
-  let stderr = "";
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (chunk: string) => {
-    stderr = (stderr + chunk).slice(-STDERR_TAIL_CHARS);
-  });
+  const { child, stderrTail } = spawnDetachedPiped(command, args, options, STDERR_TAIL_CHARS);
   let heardAt = Date.now();
   let nextId = 1;
   const pending = new Map<
@@ -117,7 +146,7 @@ export function startAcpAgent(
       const code = error instanceof AcpRequestError ? error.code : METHOD_NOT_FOUND;
       write({
         id: message.id,
-        error: { code, message: error instanceof Error ? error.message : String(error) },
+        error: { code, message: errorMessage(error) },
       });
     }
   };
@@ -194,7 +223,7 @@ export function startAcpAgent(
     },
     lastHeardAt: () => heardAt,
     exited,
-    stderrTail: () => stderr.trim(),
+    stderrTail,
     stop() {
       stopProcessTree(child);
       endConnection(new Error("stopped"));

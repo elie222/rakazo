@@ -4,7 +4,7 @@ import type { AccountSecurity, SignInProvider } from "@rakazo/contracts";
 import { accountDisplay, displayName } from "@rakazo/core";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Platform, ScrollView, Text } from "react-native";
+import { ActivityIndicator, Alert, Platform, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAccountDeletion } from "../../components/settings/account-deletion";
 import {
@@ -12,6 +12,7 @@ import {
   SettingsRow,
   useStackedSettings,
 } from "../../components/settings/settings-group";
+import { ErrorText } from "../../components/ui/error-text";
 import { NameDialog } from "../../components/ui/name-dialog";
 import { createAccountNameEditor } from "../../lib/account/account-name-editor";
 import { errorText } from "../../lib/api/user-error";
@@ -284,9 +285,7 @@ export default function Profile() {
             />
             {passkeyLoadError ? (
               <>
-                <Text accessibilityRole="alert" style={styles.error}>
-                  {passkeyLoadError}
-                </Text>
+                <ErrorText style={styles.error}>{passkeyLoadError}</ErrorText>
                 <SettingsRow
                   accessibilityRole="button"
                   onPress={() => void loadPasskeys()}
@@ -294,11 +293,7 @@ export default function Profile() {
                 />
               </>
             ) : null}
-            {passkeyError ? (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {passkeyError}
-              </Text>
-            ) : null}
+            {passkeyError ? <ErrorText style={styles.error}>{passkeyError}</ErrorText> : null}
           </SettingsGroup>
         ) : null}
 
@@ -344,11 +339,7 @@ export default function Profile() {
               pending ? <ActivityIndicator color={mobileTokens().destructive} /> : undefined
             }
           />
-          {deletion.error ? (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {deletion.error}
-            </Text>
-          ) : null}
+          {deletion.error ? <ErrorText style={styles.error}>{deletion.error}</ErrorText> : null}
         </SettingsGroup>
       </ScrollView>
       {nameDialogOpen ? (

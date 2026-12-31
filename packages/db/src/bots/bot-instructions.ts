@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { BOT_INSTRUCTIONS_MAX_LENGTH, InstructionVersionSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 
 export class InstructionConflictError extends ClientError {
   constructor(message: string) {
@@ -22,7 +23,7 @@ export async function writeBotInstructions(
     undo?: boolean;
   },
 ) {
-  await tx.$queryRaw`SELECT id FROM bots WHERE id = ${input.botId} FOR UPDATE`;
+  await lockRows(tx, { bots: input.botId });
   const bot = await tx.bot.findUniqueOrThrow({ where: { id: input.botId } });
   if (input.versionId && input.expectedInstructions === undefined) {
     throw new InstructionConflictError("Review the current instructions before restoring.");

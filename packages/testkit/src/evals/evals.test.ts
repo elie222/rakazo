@@ -13,6 +13,7 @@ import {
 import { isUnknownModelNotice, regradeTrial } from "./grading.js";
 import { HISTORY_JUDGE_VERSION } from "./history-fixtures.js";
 import type { EvalJudge } from "./judge.js";
+import type { FailureCategory } from "./report.js";
 import {
   emptyTrial,
   holdBackJudged,
@@ -573,7 +574,12 @@ describe("eval run controls and reporting", () => {
   });
 
   it("keeps not-run trials separate from failures and first attempt from later success", () => {
-    const a = { ...emptyTrial("one", 1), status: "failed" as const, latencyMs: 100 };
+    const a = {
+      ...emptyTrial("one", 1),
+      status: "failed" as const,
+      category: "agent" as const,
+      latencyMs: 100,
+    };
     const b = { ...emptyTrial("one", 2), status: "passed" as const, latencyMs: 300 };
     expect(summarize([a, b, emptyTrial("one", 3), emptyTrial("two", 1)])).toMatchObject([
       {
@@ -596,6 +602,7 @@ describe("eval run controls and reporting", () => {
         passed: 1,
         failed: 1,
         notRun: 1,
+        scored: 2,
         firstAttemptPassed: false,
         autonomousSuccessRate: 0.5,
         meanLatencyMs: 200,
@@ -625,6 +632,7 @@ describe("eval run controls and reporting", () => {
         passed: 0,
         failed: 0,
         notRun: 1,
+        scored: 0,
         firstAttemptPassed: false,
         autonomousSuccessRate: null,
         meanLatencyMs: null,
@@ -636,6 +644,31 @@ describe("eval run controls and reporting", () => {
       },
     ]);
   });
+  it("takes the success rate over trials whose outcome is the bot's", () => {
+    const trial = (n: number, status: "passed" | "failed", category: FailureCategory | null) => ({
+      ...emptyTrial("one", n),
+      status,
+      category,
+    });
+    const outages = [
+      trial(4, "failed", "provider"),
+      trial(5, "failed", "harness"),
+      trial(6, "failed", "incomplete"),
+      { ...trial(7, "passed", null), cleanupFailed: true },
+    ];
+    const bot = [
+      trial(1, "passed", null),
+      trial(2, "failed", "agent"),
+      trial(3, "failed", "product"),
+    ];
+    expect(summarize([...bot, ...outages])).toMatchObject([
+      { attempted: 7, passed: 2, failed: 5, scored: 3, autonomousSuccessRate: 1 / 3 },
+    ]);
+    expect(summarize(outages)).toMatchObject([
+      { attempted: 4, scored: 0, autonomousSuccessRate: null },
+    ]);
+  });
+
   it("rejects zero, fractional, unlimited and non-finite budgets", () => {
     for (const value of [0, -1, 1.5, NaN, Infinity, 1000])
       expect(() =>

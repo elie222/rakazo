@@ -48,7 +48,7 @@
     "@react-native-vector-icons/material-design-icons": "13.1.4",
     "@ronradtke/react-native-markdown-display": "9.0.3",
     "@sentry/react-native": "8.28.1",
-    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-query": "5.109.0",
     "expo": "58.1.2",
     "expo-apple-authentication": "58.0.3",
     "expo-application": "58.1.2",
@@ -109,8 +109,8 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "cross-env": "10.1.0",
-    "eas-cli": "27.5.0",
-    "typescript": "6.0.3",
+    "eas-cli": "28.5.0",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

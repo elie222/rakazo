@@ -17,7 +17,7 @@ vi.mock("../api/api", () => ({
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => state.foreground }));
 
-type Options = { enabled?: boolean; onForeground?: boolean };
+type Options = { enabled?: boolean; onForeground?: boolean; focusStaleTime?: number };
 function Screen({ focused, ...options }: { focused: boolean } & Options) {
   return focused ? <Focused {...options} /> : null;
 }
@@ -93,6 +93,19 @@ it("joins a read already in flight instead of restarting it", async () => {
   await render({ focused: false });
   await queryClient.invalidateQueries({ refetchType: "none" });
   await render({ focused: true });
+  expect(state.rpc).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toBe("second");
+});
+
+it("skips focus refetch while fresh when focusStaleTime is set, and refetches once invalidated", async () => {
+  await render({ focused: true, focusStaleTime: 30_000 });
+  expect(state.rpc).toHaveBeenCalledTimes(1);
+  await render({ focused: false, focusStaleTime: 30_000 });
+  await render({ focused: true, focusStaleTime: 30_000 });
+  expect(state.rpc).toHaveBeenCalledTimes(1);
+  await queryClient.invalidateQueries({ refetchType: "none" });
+  await render({ focused: false, focusStaleTime: 30_000 });
+  await render({ focused: true, focusStaleTime: 30_000 });
   expect(state.rpc).toHaveBeenCalledTimes(2);
   expect(container.textContent).toBe("second");
 });

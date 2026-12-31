@@ -1,19 +1,21 @@
-import type { AppearancePreference, ResolvedAppearance } from "@rakazo/ui-tokens";
+import { createListeners } from "@rakazo/core";
+import type { AppearancePreference, ResolvedAppearance, UiThemeId } from "@rakazo/ui-tokens";
 import {
   normalizeAppearancePreference,
   resolveAppearance,
-  tokensForAppearance,
+  tokensForTheme,
   UI_APPEARANCE_STORAGE_KEY,
 } from "@rakazo/ui-tokens";
 import * as SecureStore from "expo-secure-store";
 import type { ColorSchemeName } from "react-native";
 import { Appearance } from "react-native";
+import { getCachedThemePreference, loadThemePreference, subscribeTheme } from "./ui-theme";
 
 export type { AppearancePreference, ResolvedAppearance };
 
 let memoryPreference: AppearancePreference | null = null;
 let writeGeneration = 0;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
 function systemAppearance(scheme?: ColorSchemeName | null): ResolvedAppearance {
   return (scheme ?? Appearance.getColorScheme()) === "light" ? "light" : "dark";
@@ -24,15 +26,25 @@ export function getCachedAppearancePreference(): AppearancePreference {
 }
 
 export async function loadAppearancePreference(): Promise<AppearancePreference> {
-  try {
-    const stored = await SecureStore.getItemAsync(UI_APPEARANCE_STORAGE_KEY);
-    memoryPreference = normalizeAppearancePreference(stored);
-  } catch {
-    memoryPreference = memoryPreference ?? "system";
-  }
+  const [storedAppearance] = await Promise.all([
+    readStoredAppearance(),
+    loadThemePreference({ emit: false }),
+  ]);
+  memoryPreference =
+    storedAppearance !== null
+      ? normalizeAppearancePreference(storedAppearance)
+      : (memoryPreference ?? "system");
   applyNativeColorScheme(memoryPreference);
-  notify();
+  listeners.emit();
   return memoryPreference;
+}
+
+async function readStoredAppearance(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(UI_APPEARANCE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export async function setAppearancePreference(
@@ -41,7 +53,7 @@ export async function setAppearancePreference(
   memoryPreference = preference;
   const generation = ++writeGeneration;
   applyNativeColorScheme(preference);
-  notify();
+  listeners.emit();
   await persistAppearancePreference(preference, generation);
   return preference;
 }
@@ -56,19 +68,18 @@ export function resolveMobileAppearance(
 export function mobileTokens(
   preference: AppearancePreference = getCachedAppearancePreference(),
   scheme?: ColorSchemeName | null,
+  theme: UiThemeId = getCachedThemePreference(),
 ) {
-  return tokensForAppearance(resolveMobileAppearance(preference, scheme));
+  return tokensForTheme(theme, resolveMobileAppearance(preference, scheme));
 }
 
 export function subscribeAppearance(listener: () => void): () => void {
-  listeners.add(listener);
+  const unsubAppearance = listeners.subscribe(listener);
+  const unsubTheme = subscribeTheme(listener);
   return () => {
-    listeners.delete(listener);
+    unsubAppearance();
+    unsubTheme();
   };
-}
-
-function notify() {
-  for (const listener of listeners) listener();
 }
 
 async function persistAppearancePreference(
@@ -94,5 +105,5 @@ function applyNativeColorScheme(preference: AppearancePreference) {
 }
 
 Appearance.addChangeListener(() => {
-  if (getCachedAppearancePreference() === "system") notify();
+  if (getCachedAppearancePreference() === "system") listeners.emit();
 });
