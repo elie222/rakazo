@@ -509,6 +509,10 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   // until then, and Tab would skip it.
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await composer.press("Tab");
+  await expect(
+    page.getByTestId("composer-bar").getByRole("button", { name: /^Model/ }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(holdToTalk).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeFocused();
