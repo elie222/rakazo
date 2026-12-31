@@ -14,6 +14,7 @@ test("keyboard shortcuts list and focus the composer", async ({ page }, testInfo
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Command menu")).toBeVisible();
   // The browser keeps these chords, so only the desktop app lists them.
+  await expect(dialog.getByText("New", { exact: true })).toHaveCount(0);
   await expect(dialog.getByText("New group chat")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "keyboard-shortcuts");
 

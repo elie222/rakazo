@@ -16,9 +16,12 @@ const skipHeavy = process.env.E2E_SKIP_HEAVY === "1";
 const heavySpecs = ["page-browser", "pages"];
 export const PR_SMOKE_SPECS = [
   "golden.spec.ts",
+  "account/account-deletion.spec.ts",
   "account/desktop-checkout.spec.ts",
   "account/first-account-setup.spec.ts",
+  "account/model-oauth-emulator.spec.ts",
   "account/onboarding-model-required.spec.ts",
+  "account/ui-appearance.spec.ts",
   "approvals/consequential-approval.spec.ts",
   "bots/bot-crud.spec.ts",
   "bots/routine-execution.spec.ts",
@@ -94,7 +97,10 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: process.env.E2E_PREVIEW === "1" ? "pnpm preview --strictPort" : "pnpm dev",
+    command:
+      process.env.E2E_PREVIEW === "1"
+        ? "./node_modules/.bin/vite preview --strictPort"
+        : "pnpm dev",
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

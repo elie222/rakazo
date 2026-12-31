@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type {
   AdapterContext,
   AppTriggerDescriptor,
@@ -12,13 +12,28 @@ import {
   RoutineSubscriptionsSchema,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { deriveKey, signedToken } from "@rakazo/core/node/signed-token";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { readJsonColumn, runAsSystem, runAsTenant } from "@rakazo/db";
+import { isSpaceMember, readJsonColumn, runAsSystem, runAsTenant } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { z } from "zod";
 import type { AppTriggerRegistry } from "../providers/triggers/configured.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
 
 const OAUTH_STATE_TTL_MS = 15 * 60 * 1000;
+const OAuthState = z.object({
+  spaceId: z.string().min(1),
+  userId: z.string().min(1),
+  provider: z.string().min(1),
+  exp: z.number(),
+  nonce: z.string(),
+});
+const oauthStates = (encryptionKey: string) =>
+  signedToken(
+    deriveKey(encryptionKey, "rakazo:app-trigger-oauth-state:v1"),
+    OAuthState,
+    (state) => state.exp,
+  );
 const RENEW_BEFORE_MS = 24 * 60 * 60 * 1000;
 
 function secretContext(spaceId: string, userId: string): AdapterContext {
@@ -41,7 +56,7 @@ function isGreaterCursor(next: string, current: string | null): boolean {
 
 export class AppTriggerService {
   private readonly encryption: EncryptedSecretStore;
-  private readonly oauthStateKey: Buffer;
+  private readonly oauthState: ReturnType<typeof oauthStates>;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -53,9 +68,7 @@ export class AppTriggerService {
     },
   ) {
     this.encryption = new EncryptedSecretStore(options.encryptionKey);
-    this.oauthStateKey = createHmac("sha256", options.encryptionKey)
-      .update("rakazo:app-trigger-oauth-state:v1")
-      .digest();
+    this.oauthState = oauthStates(options.encryptionKey);
   }
 
   private now(): number {
@@ -208,56 +221,12 @@ export class AppTriggerService {
     });
   }
 
-  private signOAuthState(payload: {
-    spaceId: string;
-    userId: string;
-    provider: string;
-    exp: number;
-  }): string {
-    const encoded = Buffer.from(
-      JSON.stringify({ ...payload, nonce: randomBytes(12).toString("base64url") }),
-      "utf8",
-    ).toString("base64url");
-    const sig = createHmac("sha256", this.oauthStateKey).update(encoded).digest("base64url");
-    return `${encoded}.${sig}`;
+  private signOAuthState(payload: Omit<z.infer<typeof OAuthState>, "nonce">): string {
+    return this.oauthState.sign({ ...payload, nonce: randomBytes(12).toString("base64url") });
   }
 
-  private verifyOAuthState(
-    state: string,
-  ): { spaceId: string; userId: string; provider: string; exp: number } | null {
-    const parts = state.split(".");
-    if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
-    const [encoded, sig] = parts;
-    const expected = createHmac("sha256", this.oauthStateKey).update(encoded).digest("base64url");
-    const sigBuf = Buffer.from(sig, "utf8");
-    const expBuf = Buffer.from(expected, "utf8");
-    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) return null;
-    try {
-      const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as Record<
-        string,
-        unknown
-      >;
-      if (
-        typeof parsed.spaceId !== "string" ||
-        !parsed.spaceId ||
-        typeof parsed.userId !== "string" ||
-        !parsed.userId ||
-        typeof parsed.provider !== "string" ||
-        !parsed.provider ||
-        typeof parsed.exp !== "number" ||
-        parsed.exp < this.now()
-      ) {
-        return null;
-      }
-      return {
-        spaceId: parsed.spaceId,
-        userId: parsed.userId,
-        provider: parsed.provider,
-        exp: parsed.exp,
-      };
-    } catch {
-      return null;
-    }
+  private verifyOAuthState(state: string) {
+    return this.oauthState.verify(state, this.now());
   }
 
   async beginOAuth(
@@ -366,10 +335,7 @@ export class AppTriggerService {
       throw new ClientError("BAD_REQUEST", "Invalid or expired authorization state.");
     }
     const membership = await runAsSystem("app trigger browser oauth membership", () =>
-      this.prisma.spaceMember.findFirst({
-        where: { spaceId: verified.spaceId, userId },
-        select: { id: true },
-      }),
+      isSpaceMember(this.prisma, { spaceId: verified.spaceId, userId }),
     );
     if (!membership) {
       throw new ClientError("FORBIDDEN", "You no longer have access to this Space.");
@@ -548,7 +514,7 @@ export class AppTriggerService {
         getLogger().warn("app trigger renewal failed", {
           triggerId: trigger.id,
           provider: trigger.provider,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
     }

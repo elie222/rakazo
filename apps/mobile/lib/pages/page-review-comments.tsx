@@ -13,6 +13,7 @@ import {
   SettingsInputRow,
   SettingsRow,
 } from "../../components/settings/settings-group";
+import { ErrorText } from "../../components/ui/error-text";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
 import { useDateLocale } from "../i18n/i18n";
@@ -135,11 +136,7 @@ export function PageReviewComments({
           <SettingsRow title={t`Back to latest`} onPress={onLatest} />
         </SettingsGroup>
       )}
-      {failure ? (
-        <Text accessibilityRole="alert" style={[styles.notice, { color: tokens.destructive }]}>
-          {errorText(failure)}
-        </Text>
-      ) : null}
+      {failure ? <ErrorText style={styles.notice}>{errorText(failure)}</ErrorText> : null}
       {!comments.isPending && !failure && rows.length === 0 ? (
         <Text
           style={[styles.notice, { color: tokens.mutedForeground }]}

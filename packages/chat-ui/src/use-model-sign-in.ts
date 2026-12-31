@@ -30,10 +30,12 @@ type SignIn = {
 export function useModelSignIn(options: SignIn) {
   const [oauth, setOauth] = useState<ModelOAuthBegin | null>(null);
   const [oauthPending, setOauthPending] = useState(false);
+  const [submittingCode, setSubmittingCode] = useState(false);
   const [pasteCode, setPasteCode] = useState("");
   const ui = useRef(options);
   ui.current = options;
   const controllerRef = useRef<AbortController | null>(null);
+  const pendingChoice = useRef<string | null>(null);
   const active = useRef<{
     loginId: string;
     cancel: SignIn["cancel"];
@@ -59,6 +61,7 @@ export function useModelSignIn(options: SignIn) {
           setOauth(null);
           setPasteCode("");
           setOauthPending(false);
+          setSubmittingCode(false);
         }
       });
       if (attempt) void bestEffort("cancel model sign-in", attempt.cancel(attempt.loginId, reason));
@@ -67,12 +70,15 @@ export function useModelSignIn(options: SignIn) {
   );
   useEffect(() => () => cancelOAuthAttempt("left", false), [cancelOAuthAttempt]);
 
-  async function start(begin: (signal: AbortSignal) => Promise<ModelOAuthBegin>) {
+  async function start(choice: string, begin: (signal: AbortSignal) => Promise<ModelOAuthBegin>) {
+    // Explicit restarts cancel first. A repeated click must keep the original code valid.
+    if (controllerRef.current && pendingChoice.current === choice) return;
     cancelOAuthAttempt("replaced");
     options.clearError?.();
     setOauthPending(true);
     const controller = new AbortController();
     controllerRef.current = controller;
+    pendingChoice.current = choice;
     const { signal } = controller;
     const current = () => controllerRef.current === controller && !signal.aborted;
     function close() {
@@ -80,9 +86,14 @@ export function useModelSignIn(options: SignIn) {
       active.current?.release?.();
       active.current = null;
       setOauth(null);
+      setPasteCode("");
+      setSubmittingCode(false);
     }
     function settle() {
-      finishModelOAuthAttempt(controllerRef, controller, () => setOauthPending(false));
+      finishModelOAuthAttempt(controllerRef, controller, () => {
+        setOauthPending(false);
+        setSubmittingCode(false);
+      });
     }
     async function finish(login: ModelOAuthBegin) {
       const saved = await options.finish(login, signal);
@@ -122,14 +133,14 @@ export function useModelSignIn(options: SignIn) {
           )
             return;
           attempt.submitting = true;
-          setPasteCode("");
+          setSubmittingCode(true);
           ui.current.clearError?.();
           try {
             await options.submit(loginId, code, signal);
           } catch (error) {
             if (!current()) return;
             attempt.submitting = false;
-            setPasteCode(code);
+            setSubmittingCode(false);
             ui.current.onError(error, "finish");
             return;
           }
@@ -175,6 +186,7 @@ export function useModelSignIn(options: SignIn) {
   return {
     oauth,
     oauthPending,
+    submittingCode,
     pasteCode,
     setPasteCode,
     start,

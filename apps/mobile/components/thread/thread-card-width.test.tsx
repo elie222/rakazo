@@ -514,7 +514,7 @@ describe("thread cards", () => {
     renderBlocks([block]);
     expect(container.children).toHaveLength(1);
     expect(styleOf(container.firstElementChild)).toMatchObject({
-      width: "90%",
+      width: "100%",
       borderRadius: 18,
     });
     if (block.kind === "subagent") {
@@ -1219,6 +1219,54 @@ describe("thread cards", () => {
     expect(container.textContent).toContain("Stopped");
     expect(container.textContent).not.toContain("Failed");
     expect(stopButton()).toBeUndefined();
+  });
+
+  it.each([
+    {
+      label: "Decline",
+      procedure: "threads/answerToolQuestion",
+      block: {
+        kind: "tool_question",
+        status: "pending",
+        question: { source: "Calendar", message: "Add this event?", fields: [] },
+      },
+    },
+    {
+      label: "Discard",
+      procedure: "threads/answer",
+      block: {
+        kind: "ask",
+        text: "Send this email?",
+        status: "pending",
+        actions: [{ id: "allow", label: "Allow" }],
+        outgoingDraft: {
+          source: "Gmail",
+          values: { kind: "email", to: "ada@example.com", subject: "Notes", body: "Hello" },
+          keys: { to: "to", subject: "subject", body: "body" },
+        },
+      },
+    },
+  ])("sends $label from a side chat's card to that chat", async ({ label, procedure, block }) => {
+    const message = {
+      id: "card-1",
+      role: "bot",
+      botId: "bot-1",
+      runId: "run-1",
+      blocks: [block],
+    } as unknown as MobileMessage;
+    act(() =>
+      root.render(<Bubble sideThreadId="side" canAnswer message={message} actionProps={{}} />),
+    );
+    act(() =>
+      [...container.querySelectorAll("button")].find((node) => node.textContent === label)?.click(),
+    );
+    await vi.waitFor(() =>
+      expect(rpc).toHaveBeenCalledExactlyOnceWith(
+        procedure,
+        expect.objectContaining({ botId: "bot-1", sideThreadId: "side", messageId: "card-1" }),
+        expect.anything(),
+      ),
+    );
   });
 
   it("folds a helper card to one line of the task until it is pressed, across its saved message", () => {

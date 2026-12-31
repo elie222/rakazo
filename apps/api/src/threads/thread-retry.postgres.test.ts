@@ -332,7 +332,7 @@ describe.skipIf(!enabled)("threads.retry (PostgreSQL)", () => {
           SELECT count(*)::int AS count
           FROM pg_stat_activity
           WHERE datname = current_database() AND wait_event_type = 'Lock'
-            AND query LIKE 'SELECT id FROM threads WHERE id = % FOR UPDATE'
+            AND query LIKE '%FROM "threads"%FOR UPDATE'
         `;
           expect(waiting?.count).toBe(2);
         },

@@ -48,6 +48,7 @@ export * from "./bots/teaching-recordings.js";
 export { botEventsVisibleWhere } from "./bots/viewer-threads.js";
 export * from "./computers/computer-runs.js";
 export * from "./computers/computers.js";
+export * from "./database/advisory-locks.js";
 export * from "./database/client.js";
 export * from "./database/database-access.js";
 export * from "./database/database-outage.js";
@@ -62,6 +63,7 @@ export {
 } from "./database/query-timing.js";
 export * from "./database/read-cache.js";
 export * from "./database/row-id.js";
+export * from "./database/row-locks.js";
 export * from "./database/row-security.js";
 export * from "./database/scope.js";
 export * from "./database/transaction-retry.js";

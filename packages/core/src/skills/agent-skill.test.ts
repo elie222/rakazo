@@ -6,6 +6,7 @@ import {
   expandSkillReferencesInPrompt,
   extractForcedSkillName,
   extractRoutineSkillMentions,
+  filterSkillsForBot,
   findSkillByName,
   mergeBuiltinSkills,
   parseSkillMd,
@@ -556,6 +557,8 @@ describe("skill prompt helpers", () => {
     ["@garden tools then @garden", ["garden tools", "garden"]],
     ["(@GARDEN TOOLS), @garden tools. @GARDEN", ["garden tools", "garden"]],
     ["Email@garden tools and @gardener", []],
+    ["@garden tools: water @garden!", ["garden tools", "garden"]],
+    ["@garden's shed, @garden’s gate, @garden:8080 and Table1[@garden]", []],
   ])("matches the longest catalog name at each mention in %j", (prompt, expected) => {
     expect(extractRoutineSkillMentions(prompt, ["garden", "garden tools"])).toEqual(expected);
   });
@@ -568,7 +571,7 @@ describe("skill prompt helpers", () => {
     expect(extractRoutineSkillMentions("@garden", [" ", ""])).toEqual([]);
   });
 
-  it.each(["，", "。", "、", "；", "：", "！", "？", "）", "】", "」", "』", "》"])(
+  it.each([..."，。、；：！？）】」』》:;!?]\"'”’"])(
     "loads a Chinese skill before %s without leaving its mention behind",
     (punctuation) => {
       const prompt = `@日报${punctuation}发送结果`;
@@ -865,4 +868,26 @@ describe("renameRoutineSkills", () => {
       expect(renameRoutineSkills(prompt, renames)).toBe(prompt);
     },
   );
+});
+
+describe("filterSkillsForBot", () => {
+  const skills = [
+    { id: "builtin:Rakazo", name: "Rakazo" },
+    { id: "skill-1", name: "Triage" },
+    { id: "skill-2", name: "Digest" },
+  ];
+
+  it("returns all skills when allSkills is true or unset", () => {
+    expect(filterSkillsForBot(skills, undefined)).toEqual(skills);
+    expect(filterSkillsForBot(skills, { allSkills: true, allowedSkillIds: ["skill-1"] })).toEqual(
+      skills,
+    );
+  });
+
+  it("filters to allowedSkillIds when allSkills is false, including empty (none)", () => {
+    expect(filterSkillsForBot(skills, { allSkills: false, allowedSkillIds: ["skill-2"] })).toEqual([
+      skills[2],
+    ]);
+    expect(filterSkillsForBot(skills, { allSkills: false, allowedSkillIds: [] })).toEqual([]);
+  });
 });

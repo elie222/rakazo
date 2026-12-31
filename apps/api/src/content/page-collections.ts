@@ -9,7 +9,7 @@ import type {
   ReadPageCollectionInput,
   WritePageCollectionInput,
 } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, MINUTE_MS } from "@rakazo/core";
 import type { CollectionPageRecord, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   archiveCollectionRecord,
@@ -37,7 +37,6 @@ type Viewer = { userId: string; spaceId: string };
 /** Per person and page. A page reads a long list in several batches, again after each change. */
 const READS_PER_MINUTE = 600;
 const WRITES_PER_MINUTE = 120;
-const MINUTE_MS = 60_000;
 
 /** A page's connected list as one reader may use it, always from the page's current version. */
 async function connected(

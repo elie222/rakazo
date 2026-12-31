@@ -68,13 +68,21 @@ RUN pnpm --filter @rakazo/db generate
 # leave the copied tree unreadable to USER node at runtime. Copy only what the server build uses.
 COPY --chmod=755 tsconfig.base.json ./
 COPY --chmod=755 scripts/build-server.mjs scripts/
-COPY --chmod=755 packages packages
+COPY --chmod=755 packages/adapter-kit packages/adapter-kit
+COPY --chmod=755 packages/adapters packages/adapters
+COPY --chmod=755 packages/auth packages/auth
+COPY --chmod=755 packages/contracts packages/contracts
+COPY --chmod=755 packages/core packages/core
+COPY --chmod=755 packages/db packages/db
+COPY --chmod=755 packages/logging packages/logging
+COPY --chmod=755 packages/memory packages/memory
+COPY --chmod=755 packages/page-kit packages/page-kit
+COPY --chmod=755 packages/ui-tokens packages/ui-tokens
 COPY --chmod=755 apps/api apps/api
 COPY --chmod=755 apps/worker apps/worker
 RUN RAKAZO_ALLOW_DEV_SECRETS=1 pnpm --parallel --filter @rakazo/api --filter @rakazo/worker build
 # Build and test tooling stays here; the runtime takes its dependencies from the deps stage.
-RUN find . -name node_modules -type d -prune -exec rm -rf {} + \
-  && rm -rf packages/testkit
+RUN find . -name node_modules -type d -prune -exec rm -rf {} +
 
 FROM build-base AS build-web
 # Copy only the packages apps/web imports (and the single adapters file lingui extracts from)
@@ -113,6 +121,9 @@ RUN corepack enable
 WORKDIR /app
 # --link keeps each layer independent of the ones below, so an unchanged one is reused as is.
 COPY --link --from=deps /app /app
+# Probe native addons right after deps so app edits and GIT_SHA reuse this cached check.
+COPY --chmod=755 infra/compose/check-native-addons.sh /tmp/check-native-addons.sh
+RUN su -s /bin/bash node -c 'bash /tmp/check-native-addons.sh' && rm -f /tmp/check-native-addons.sh
 COPY --link --from=build-server /app /app
 COPY --link --from=build-web /app/apps/web /app/apps/web
 COPY --link --from=build-web /app/lingui.config.ts /app/lingui.config.ts
@@ -127,14 +138,13 @@ RUN install -d -m 750 -o node -g node /data /app/apps/web/node_modules/.vite-tem
 # Last root step, so a cached earlier layer cannot be the filesystem that ships. Also checks
 # the final rootfs for credentials before any layer is pushed to a registry.
 RUN /tmp/apt-security.sh --check && rm -f /tmp/apt-security.sh && bash infra/compose/check-image.sh /
-ARG GIT_SHA
 ENV NODE_ENV=production
 ENV EMAIL_COPY_DIR=/app/email-copy
-ENV GIT_SHA=$GIT_SHA
 EXPOSE 3100 5173 7091
 # The signal on which a replaced API lets its chat turns end before it exits (apps/api/src/http/drain.ts).
 # deploy-main.sh sends it only to an API whose image names one.
 LABEL org.rakazo.run-drain-signal=SIGUSR2
 USER node
-RUN bash infra/compose/check-native-addons.sh
+ARG GIT_SHA
+ENV GIT_SHA=$GIT_SHA
 CMD ["pnpm", "--filter", "@rakazo/api", "start"]

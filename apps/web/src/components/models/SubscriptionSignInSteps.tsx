@@ -21,6 +21,7 @@ export function SubscriptionSignInSteps({
   codeCopied,
   onCopyCode,
   pasteCode,
+  submittingCode = false,
   onPasteCodeChange,
   onSubmitCode,
   onPageOpened,
@@ -38,6 +39,7 @@ export function SubscriptionSignInSteps({
   codeCopied: boolean;
   onCopyCode: (code: string) => void;
   pasteCode: string;
+  submittingCode?: boolean;
   onPasteCodeChange: (code: string) => void;
   onSubmitCode: () => void;
   onPageOpened: () => void;
@@ -136,7 +138,7 @@ export function SubscriptionSignInSteps({
       ...setupStep,
       {
         id: "open",
-        status: "current",
+        status: submittingCode ? "complete" : "current",
         title: <Trans>Sign in at {host}</Trans>,
         description: (
           <a
@@ -153,21 +155,27 @@ export function SubscriptionSignInSteps({
       },
       {
         id: "paste",
-        status: "upcoming",
+        status: submittingCode ? "current" : "upcoming",
+        busy: submittingCode,
         title: t`Paste the code it shows you`,
         description: (
           <>
             <span className="mt-2 flex items-center gap-2">
               <Input
                 value={pasteCode}
+                disabled={submittingCode}
                 onChange={(e) => onPasteCodeChange(e.target.value)}
                 aria-label={t`Code from ${host}`}
                 placeholder={t`Paste code`}
                 autoComplete="off"
                 spellCheck={false}
               />
-              <Button variant="secondary" disabled={!pasteCode.trim()} onClick={onSubmitCode}>
-                <Trans>Submit</Trans>
+              <Button
+                variant="secondary"
+                disabled={submittingCode || !pasteCode.trim()}
+                onClick={onSubmitCode}
+              >
+                {submittingCode ? <Trans>Connecting…</Trans> : <Trans>Submit</Trans>}
               </Button>
             </span>
             <Button variant="text" size="sm" className="mt-2" onClick={onRestart}>

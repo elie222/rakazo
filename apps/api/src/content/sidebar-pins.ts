@@ -2,8 +2,13 @@ import type { Actor, SidebarPin, SidebarPinTarget } from "@rakazo/contracts";
 import { PageIconColorSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { orderSidebarPins, setSidebarPin, sidebarPinOrder, signalSidebarChange } from "@rakazo/db";
-import { requireSpaceMembership } from "./space-membership.js";
+import {
+  orderSidebarPins,
+  requireSpaceMember,
+  setSidebarPin,
+  sidebarPinOrder,
+  signalSidebarChange,
+} from "@rakazo/db";
 
 const pinSelect = {
   id: true,
@@ -79,7 +84,7 @@ export async function listSidebarPins(
   actor: Actor,
   options?: { includeCollections?: boolean },
 ): Promise<SidebarPin[]> {
-  await requireSpaceMembership(prisma, actor);
+  await requireSpaceMember(prisma, actor);
   const includeCollections = options?.includeCollections ?? false;
   const rows = await prisma.sidebarPin.findMany({
     where: {

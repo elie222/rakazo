@@ -150,9 +150,7 @@ export function zipStream(
               getLogger().error(`${event}.failed`, error);
             throw error;
           }
-          getLogger().warn(`${event}.aborted`, {
-            error: error instanceof Error ? error.message : String(error),
-          });
+          getLogger().warn(`${event}.aborted`, { error });
           if (cancelled) return;
           throw error;
         }
@@ -229,7 +227,7 @@ export async function* accountArchiveFiles(
         getLogger().warn("account.export.artifact_unreadable", {
           "artifact.id": artifact.id,
           "space.id": space.id,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
         if (error instanceof ObjectStorageUnavailableError) throw error;
         continue;

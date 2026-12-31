@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/contracts";
 import { preserveIdentitySource } from "../bots/identity-source.js";
 import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
+import { asRecord } from "../primitives/records.js";
 import { sliceWellFormed } from "../primitives/slice-well-formed.js";
 import {
   isPausedModelEndpoint,
@@ -89,7 +90,7 @@ export function projectMessages(
         if (block?.kind === "subagent") liveSubagents.set(block.agentId, message);
       }
     }
-    const payload = asRecord(event.payload);
+    const payload = asRecord(event.payload) ?? {};
     const createdAt =
       typeof event.createdAt === "string" ? event.createdAt : event.createdAt.toISOString();
     if (event.type === "thread.message.created") {
@@ -239,7 +240,7 @@ export function settleRunSubagents<T extends { runId?: string; blocks: readonly 
     if (message.runId !== runId) return message;
     let settled = false;
     const blocks = message.blocks.map((value) => {
-      const block = asRecord(value);
+      const block = asRecord(value) ?? {};
       if (block.kind !== "subagent" || block.status !== "running") return value;
       settled = true;
       return { ...block, status: "failed", result: "stopped" };
@@ -990,10 +991,4 @@ export function createStreamingRedactor(secrets: string[]) {
       covered = buffer.length;
     },
   };
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }

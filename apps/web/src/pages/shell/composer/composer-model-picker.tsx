@@ -1,6 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, ThinkingLevel } from "@rakazo/contracts";
-import { botModelKey, botModelPick, botModelState, fallbackModelOffer } from "@rakazo/core";
+import {
+  botModelKey,
+  botModelPick,
+  botModelState,
+  fallbackModelOffer,
+  hasWarmPromptCache,
+} from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
@@ -35,6 +41,7 @@ export type ComposerModelKeys = {
 export function ComposerModelPicker({
   bot,
   disabled,
+  lastReplyAt,
   onSaved,
   onConnect,
   onConnectProvider,
@@ -44,6 +51,8 @@ export function ComposerModelPicker({
 }: {
   bot: Bot;
   disabled?: boolean;
+  /** Latest assistant reply timestamp in the active thread, used to note warm prompt caches. */
+  lastReplyAt?: string | null;
   onSaved: (bot: Bot) => void;
   /** Opens the model connections, offered when no provider is connected yet. */
   onConnect: () => void;
@@ -65,11 +74,39 @@ export function ComposerModelPicker({
   // A model the Space locks is not the chat's to change.
   const locked = Boolean(useMemberLimits().model);
   const onFailed = (error: Error) => toast.error(errorText(error, t`Could not change the model`));
+  const pendingUndo = useRef<{ key: string; thinkingLevel: ThinkingLevel | null } | null>(null);
+  const restoreModel = useSave({
+    save: (prev: { key: string; thinkingLevel: ThinkingLevel | null }, client) =>
+      client.bots.update({
+        botId: bot.id,
+        ...botModelPick(prev.key),
+        thinkingLevel: prev.thinkingLevel,
+      }),
+    stale: [queries.bots.list.key()],
+    onSaved: (updated) => onSaved(updated),
+    onFailed,
+  });
   const saveModel = useSave({
     save: (key: string, client) => client.bots.update({ botId: bot.id, ...botModelPick(key) }),
     stale: [queries.bots.list.key()],
-    onSaved,
-    onFailed,
+    onSaved: (updated) => {
+      onSaved(updated);
+      const restore = pendingUndo.current;
+      pendingUndo.current = null;
+      if (restore) {
+        toast(t`Prompt cache reset`, {
+          description: t`Switching models means the next reply may take longer and use more tokens.`,
+          action: {
+            label: t`Undo`,
+            onClick: () => restoreModel.run(restore),
+          },
+        });
+      }
+    },
+    onFailed: (error) => {
+      pendingUndo.current = null;
+      onFailed(error);
+    },
   });
   const saveThinking = useSave({
     save: (level: ThinkingLevel | null, client) =>
@@ -97,10 +134,15 @@ export function ComposerModelPicker({
     return null;
   }
   const savedKey = botModelKey(bot);
-  const pendingModel = saveModel.pending ? saveModel.input : undefined;
+  const pendingModel = saveModel.pending
+    ? saveModel.input
+    : restoreModel.pending
+      ? restoreModel.input?.key
+      : undefined;
   const modelPending = pendingModel !== undefined;
   const {
     shownKey,
+    selectedProvider,
     selectedName,
     selectedMark,
     choices,
@@ -125,7 +167,7 @@ export function ComposerModelPicker({
   // The level in use: the saved one, or the model's default while none is saved.
   const level = thinking ?? defaultThinkingLevel;
   const shownThinking = thinkingLevels.length ? thinkingLevelLabel(level) : undefined;
-  const busy = disabled || saveModel.pending || saveThinking.pending;
+  const busy = disabled || saveModel.pending || restoreModel.pending || saveThinking.pending;
   // A pick made mid-save would be dropped, so the key opens the list only when a click could.
   saving.current = busy;
   // Steps from the level in use (the default's when none is saved) to the next, wrapping. Landing
@@ -146,6 +188,7 @@ export function ComposerModelPicker({
   const apple = isApplePlatform();
   const modelKeys = chordKeys({ apple }, "M", true);
   const thinkingKeys = chordKeys({ apple }, "E", true);
+  const cacheWarm = hasWarmPromptCache(lastReplyAt, selectedProvider);
   return (
     <ChatModelPicker
       compact
@@ -173,11 +216,16 @@ export function ComposerModelPicker({
       }
       onChange={(key) => {
         const saved = pickedModelKey(key);
-        if (saved !== undefined) saveModel.run(saved);
+        if (saved !== undefined) {
+          pendingUndo.current = cacheWarm
+            ? { key: savedKey, thinkingLevel: bot.thinkingLevel }
+            : null;
+          saveModel.run(saved);
+        }
       }}
       // A model with thinking levels keeps the panel open, so its level can be set next.
-      // With no provider connected there is nothing to switch to, so the list offers a connection.
-      onConnect={nothingConnected ? onConnect : undefined}
+      onConnect={onConnect}
+      connectLabel={nothingConnected ? undefined : t`Add provider`}
       connectProviders={connectableCliProviders}
       onConnectProvider={onConnectProvider}
       staysOpen={(key) =>

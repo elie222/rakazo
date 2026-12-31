@@ -23,6 +23,7 @@ vi.mock("../../../components/billing/SubscriptionGate", () => ({
 
 import { dictation } from "../../../lib/calls/dictation";
 import {
+  clearComposerDrafts,
   composerHoldsUnsavedWork,
   forgetUnsavedDrafts,
   readComposerDraft,
@@ -53,6 +54,7 @@ afterEach(() => {
   container?.remove();
   root = null;
   container = null;
+  clearComposerDrafts();
   localStorage.clear();
   billing.status = null;
   vi.unstubAllGlobals();
@@ -66,6 +68,19 @@ const summarize: AgentSkillCatalogEntry = {
   source: "user",
   readOnly: false,
 };
+const translate = { ...summarize, id: "skill-2", name: "translate" };
+
+function pickSkill(textarea: HTMLTextAreaElement, name = "summarize") {
+  type(textarea, `/${name}`);
+  act(() =>
+    container?.querySelector<HTMLButtonElement>(`button[aria-label='Skill ${name}']`)?.click(),
+  );
+}
+
+const skillChips = () =>
+  [...(container?.querySelectorAll("[data-testid='skill-chip']") ?? [])].map(
+    (chip) => chip.textContent,
+  );
 
 function renderComposer(
   onSend: ComponentProps<typeof Composer>["onSend"],
@@ -335,13 +350,19 @@ it("names the expired sign-in, then offers the reply again once it is renewed", 
 });
 
 it.each([
-  ["active", false, "This month's computer hours are used up.", "Upgrade"],
-  ["trialing", false, "Your trial's computer hours are used up.", "Start plan now"],
-  ["trialing", true, "Cancelled trials have no computer hours.", "Renew plan"],
+  ["active", false, false, "This month's computer hours are used up.", "Upgrade"],
+  ["active", false, true, "This month's computer hours are used up.", "Add extra credits"],
+  ["trialing", false, true, "Your trial's computer hours are used up.", "Start plan now"],
+  ["trialing", true, true, "Cancelled trials have no computer hours.", "Renew plan"],
 ] as const)(
-  "says why computer hours ran out on a %s plan (cancelling: %s) and opens billing",
-  (state, cancelAtPeriodEnd, summary, label) => {
-    billing.status = { state, cancelAtPeriodEnd, canManage: true } as BillingStatus;
+  "says why computer hours ran out on a %s plan (cancelling: %s, top-up: %s) and opens billing",
+  (state, cancelAtPeriodEnd, creditPurchasesEnabled, summary, label) => {
+    billing.status = {
+      state,
+      cancelAtPeriodEnd,
+      canManage: true,
+      creditPurchasesEnabled,
+    } as BillingStatus;
     const onOpenBilling = vi.fn();
     renderComposer(async () => true, {
       runError: "No computer hours left.",
@@ -946,6 +967,54 @@ describe("Composer", () => {
     await act(async () => finishSend?.resolve(false));
     expect(textarea.value).toBe("the notes");
     expect(skillChip()).toBe("summarize");
+  });
+
+  function leaveAndReturn(onSend: ComponentProps<typeof Composer>["onSend"]) {
+    act(() => root?.unmount());
+    container?.remove();
+    return renderComposer(onSend, { agentSkills: [summarize, translate] });
+  }
+
+  it.each([true, false])(
+    "keeps a picked skill with its chat until a send is accepted (accepted: %s)",
+    async (accepted) => {
+      const finishSend = deferred<boolean>();
+      const onSend = vi.fn(() => finishSend.promise);
+      pickSkill(renderComposer(onSend));
+      const textarea = leaveAndReturn(onSend);
+      expect(skillChips()).toEqual(["summarize"]);
+      expect(composerHoldsUnsavedWork()).toBe(true);
+      type(textarea, "the notes");
+      pressEnter(textarea);
+      leaveAndReturn(onSend);
+      await act(async () => finishSend.resolve(accepted));
+      expect(skillChips()).toEqual(accepted ? [] : ["summarize"]);
+      leaveAndReturn(onSend);
+      expect(skillChips()).toEqual(accepted ? [] : ["summarize"]);
+      expect(composerHoldsUnsavedWork()).toBe(!accepted);
+    },
+  );
+
+  it("keeps only the skill picked after leaving a send that is then accepted", async () => {
+    const finishSend = deferred<boolean>();
+    const onSend = vi.fn(() => finishSend.promise);
+    const textarea = renderComposer(onSend);
+    pickSkill(textarea);
+    pressEnter(textarea);
+    pickSkill(leaveAndReturn(onSend), "translate");
+    expect(skillChips()).toEqual(["summarize", "translate"]);
+    await act(async () => finishSend.resolve(true));
+    expect(skillChips()).toEqual(["translate"]);
+  });
+
+  it("leaves a sent skill off the newer words typed while it is on its way", () => {
+    const onSend = vi.fn(() => deferred<boolean>().promise);
+    const textarea = renderComposer(onSend);
+    pickSkill(textarea);
+    pressEnter(textarea);
+    type(textarea, "newer");
+    expect(leaveAndReturn(onSend).value).toBe("newer");
+    expect(skillChips()).toEqual([]);
   });
 
   it("keeps a newer draft when an earlier send fails", async () => {
@@ -2329,11 +2398,12 @@ it("recovers a queued dictation's failed send for a chat that was left and not e
     onFinal = options.onFinal;
   });
   try {
-    renderComposer(onSend, { phoneCallsEnabled: true });
+    const sent = renderComposer(onSend, { phoneCallsEnabled: true });
+    pickSkill(sent);
     const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
     act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
     act(() => onFinal("please book the flight"));
-    await act(async () => {});
+    pressEnter(sent);
     rerenderComposer({ sending: true });
     act(() => onFinal("and a hotel"));
     await act(async () => {});
@@ -2343,10 +2413,12 @@ it("recovers a queued dictation's failed send for a chat that was left and not e
     const returned = container?.querySelector("textarea");
     if (!returned) throw new Error("composer textarea not found");
     expect(returned.value).toBe("and a hotel");
+    expect(skillChips()).toEqual([]);
     await act(async () => finish.resolve(false));
 
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(returned.value).toBe("please book the flight and a hotel");
+    expect(skillChips()).toEqual(["summarize"]);
     type(returned, "please book the flight and a hotel tonight");
     expect(localStorage.getItem("rakazo.composerDraft.bot:bot-1")).toBe(
       "please book the flight and a hotel tonight",
@@ -3338,4 +3410,24 @@ it("renews the nonce on reopening a draft quoted while its send was pending", as
   expect(send.mock.calls[0]?.[0]).toBe("Revise this");
   expect(send.mock.calls[1]?.[0]).toContain("Monday");
   expect(send.mock.calls[1]?.[2]).not.toBe(send.mock.calls[0]?.[2]);
+});
+
+it("fires onMentionOpen once when a mention query opens or restores from draft", () => {
+  const onMentionOpen = vi.fn();
+  const textarea = renderComposer(async () => true, { onMentionOpen });
+  type(textarea, "hello ");
+  expect(onMentionOpen).not.toHaveBeenCalled();
+  type(textarea, "hello @");
+  expect(onMentionOpen).toHaveBeenCalledTimes(1);
+  type(textarea, "hello @bo");
+  type(textarea, "hello");
+  type(textarea, "hello @b");
+  expect(onMentionOpen).toHaveBeenCalledTimes(1);
+
+  act(() => root?.unmount());
+  container?.remove();
+  replaceComposerDraft("bot:bot-1", "hi @bo", []);
+  const onMentionOpenRestored = vi.fn();
+  renderComposer(async () => true, { onMentionOpen: onMentionOpenRestored });
+  expect(onMentionOpenRestored).toHaveBeenCalledTimes(1);
 });

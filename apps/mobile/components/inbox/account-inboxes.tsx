@@ -4,7 +4,7 @@ import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useQueries } from "@tanstack/react-query";
 import type { ReactElement } from "react";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Platform, Text } from "react-native";
 import { currentApiBase, readSessionInbox } from "../../lib/api/api";
 import type { MobileBot, MobileBotSection, MobileGroup } from "../../lib/api/mobile-types";
@@ -144,6 +144,8 @@ async function loadInbox(account: ParkedAccount, signal?: AbortSignal) {
   }
 }
 
+const EMPTY_OTHER_ACCOUNTS: ParkedAccount[] = [];
+
 export function useAccountInboxes(
   enabled: boolean,
   visible: boolean,
@@ -162,7 +164,21 @@ export function useAccountInboxes(
   const collapsed = useCollapsedAccounts();
   const chatOverrides = useParkedChatOverrides();
   const cachedInboxes = useInboxCacheSnapshot();
-  const others = enabled && showAll ? otherAccounts(current, active, parked) : [];
+  const activeUserIdKey = active?.userId;
+  const activeEmailKey = active?.email;
+  const others = useMemo(
+    () =>
+      enabled && showAll
+        ? otherAccounts(
+            current,
+            activeUserIdKey !== undefined
+              ? { userId: activeUserIdKey, email: activeEmailKey ?? "" }
+              : undefined,
+            parked,
+          )
+        : EMPTY_OTHER_ACCOUNTS,
+    [enabled, showAll, current, activeUserIdKey, activeEmailKey, parked],
+  );
   const foreground = useAppForeground();
   const switching = useAccountSwitching(current, active);
   const parkedActions = useParkedAccountActions(switching.canAct);

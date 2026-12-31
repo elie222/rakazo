@@ -58,6 +58,14 @@ export async function purgeClearedConversationMemory(
     return null;
   });
   if (!configuredMemory) return;
+  if (
+    target.kind === "bot" &&
+    target.botDeleted &&
+    !configuredMemory.provider.describe().capabilities.deletesBotStore
+  )
+    getLogger().warn("A deleted bot's saved facts stay with the memory provider", {
+      "memory.provider": configuredMemory.provider.describe().id,
+    });
   // Group chats only feed memory through learned turns, which are keyed by thread. Providers that
   // purge by thread are purged even with learning off now, since earlier turns may be stored;
   // others key history by bot and generation alone, so purging a group's generations there would

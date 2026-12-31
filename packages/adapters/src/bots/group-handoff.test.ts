@@ -506,7 +506,9 @@ describe("explicit group destinations", () => {
       }),
     ).resolves.toMatchObject({ error: "group is no longer available" });
     expect(h.messageCreate).not.toHaveBeenCalled();
-    expect(h.tx.$queryRaw.mock.calls[0]?.slice(1)).toEqual(["group-1", run.spaceId]);
+    expect(h.tx.$queryRaw.mock.calls[0]).toEqual(
+      expect.arrayContaining([["group-1"], expect.objectContaining({ values: [run.spaceId] })]),
+    );
   });
 
   it("requires both bots to be active members of the destination", async () => {

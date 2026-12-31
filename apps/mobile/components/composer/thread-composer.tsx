@@ -172,6 +172,7 @@ export function ThreadComposer({
     setSelectedMention(start);
   }
   function updateBindings(next: ComposerMentionBinding[]) {
+    if (bindingsRef.current.length === 0 && next.length === 0) return;
     bindingsRef.current = next;
     setMentionBindings(next);
   }
@@ -253,62 +254,66 @@ export function ThreadComposer({
     const current = draftRef.current.trimEnd();
     return current ? `${current} ${text}` : text;
   }
-  useImperativeHandle(ref, () => ({
-    dictationPending: recording || sendAfterDictation,
-    focus: () => inputRef.current?.focus(),
-    snapshot: (appendReply) => {
-      const text = appendReply === undefined ? draftRef.current : withReply(appendReply);
-      return {
-        promptText: serializeComposerPrompt(text, selectedSkills),
-        mentions: composerMentionsForPrompt(text, selectedSkills, bindingsRef.current),
-        skills: selectedSkills,
-        replyTargetId,
-        replyQuotes,
-        attachmentIds,
-      };
-    },
-    reset: () => {
-      dictation.cancel();
-      // Empty the native field as well. It measures its height from the text it last reported,
-      // so clearing only the draft would leave it as tall as the message just sent.
-      inputRef.current?.clear();
-      draftRef.current = "";
-      setDraft("");
-      setWrapped(false);
-      nativeSelection.current = { start: 0, end: 0 };
-      completedSelection.current = null;
-      setSelection({ start: 0, end: 0 });
-      setMentionQuery(null);
-      setSlashQuery(null);
-      setSelectedSkills([]);
-      updateBindings([]);
-      selectMention(null);
-      selectionHistory.current = [];
-      pendingNativeEdit.current = null;
-    },
-    insert: (text) => {
-      setSlashQuery(null);
-      setMentionQuery(null);
-      // A delayed selection must not replay the edit from before the share.
-      pendingNativeEdit.current = null;
-      const current = draftRef.current;
-      draftRef.current = current ? `${current}\n${text}` : text;
-      setDraft(draftRef.current);
-    },
-    addReply: (text) => {
-      setSlashQuery(null);
-      setMentionQuery(null);
-      draftRef.current = withReply(text);
-      setDraft(draftRef.current);
-      // Typing continues after the reply, not where the caret was left earlier.
-      const end = draftRef.current.length;
-      pendingNativeEdit.current = null;
-      nativeSelection.current = { start: end, end };
-      selectionHistory.current = [nativeSelection.current];
-      completedSelection.current = null;
-      setSelection(nativeSelection.current);
-    },
-  }));
+  useImperativeHandle(
+    ref,
+    () => ({
+      dictationPending: recording || sendAfterDictation,
+      focus: () => inputRef.current?.focus(),
+      snapshot: (appendReply) => {
+        const text = appendReply === undefined ? draftRef.current : withReply(appendReply);
+        return {
+          promptText: serializeComposerPrompt(text, selectedSkills),
+          mentions: composerMentionsForPrompt(text, selectedSkills, bindingsRef.current),
+          skills: selectedSkills,
+          replyTargetId,
+          replyQuotes,
+          attachmentIds,
+        };
+      },
+      reset: () => {
+        dictation.cancel();
+        // Empty the native field as well. It measures its height from the text it last reported,
+        // so clearing only the draft would leave it as tall as the message just sent.
+        inputRef.current?.clear();
+        draftRef.current = "";
+        setDraft("");
+        setWrapped(false);
+        nativeSelection.current = { start: 0, end: 0 };
+        completedSelection.current = null;
+        setSelection({ start: 0, end: 0 });
+        setMentionQuery(null);
+        setSlashQuery(null);
+        setSelectedSkills([]);
+        updateBindings([]);
+        selectMention(null);
+        selectionHistory.current = [];
+        pendingNativeEdit.current = null;
+      },
+      insert: (text) => {
+        setSlashQuery(null);
+        setMentionQuery(null);
+        // A delayed selection must not replay the edit from before the share.
+        pendingNativeEdit.current = null;
+        const current = draftRef.current;
+        draftRef.current = current ? `${current}\n${text}` : text;
+        setDraft(draftRef.current);
+      },
+      addReply: (text) => {
+        setSlashQuery(null);
+        setMentionQuery(null);
+        draftRef.current = withReply(text);
+        setDraft(draftRef.current);
+        // Typing continues after the reply, not where the caret was left earlier.
+        const end = draftRef.current.length;
+        pendingNativeEdit.current = null;
+        nativeSelection.current = { start: end, end };
+        selectionHistory.current = [nativeSelection.current];
+        completedSelection.current = null;
+        setSelection(nativeSelection.current);
+      },
+    }),
+    [recording, sendAfterDictation, selectedSkills, replyTargetId, replyQuotes, attachmentIds],
+  );
   const mentionOptions = useMemo(() => {
     if (mentionQuery === null || composerMentionTargets.length === 0) return [];
     return filterComposerMentionTargets(composerMentionTargets, mentionQuery.query);
@@ -357,12 +362,12 @@ export function ThreadComposer({
             [...composerMentionTargets, ...composerSelectedMentions(bindingsRef.current)],
             bindingsRef.current,
           );
-    if (!samePickerQuery(mentionQuery, nextMention) || !samePickerQuery(slashQuery, nextSlash)) {
-      setPickerIndex(null);
-    }
+    const slashChanged = !samePickerQuery(slashQuery, nextSlash);
+    const mentionChanged = !samePickerQuery(mentionQuery, nextMention);
+    if (slashChanged || mentionChanged) setPickerIndex(null);
+    if (slashChanged) setSlashQuery(nextSlash);
+    if (mentionChanged) setMentionQuery(nextMention);
     if (nextMention) onMentionRequested?.();
-    setSlashQuery(nextSlash);
-    setMentionQuery(nextMention);
   }
 
   function updateDraft(nativeValue: string) {
@@ -395,7 +400,9 @@ export function ThreadComposer({
       beforeSelections: [nativeSelection.current, ...selectionHistory.current.toReversed()],
       selectedMention: selectedMentionRef.current,
     };
-    pendingNativeEdit.current = edit;
+    if (bindingsRef.current.length > 0 || selectedMentionRef.current !== null) {
+      pendingNativeEdit.current = edit;
+    }
     selectionHistory.current = [];
     const { text: value, caret: widenedCaret } = applyNativeEdit(edit, nativeSelection.current);
     const caret = widenedCaret ?? nativeValue.length - suffix;

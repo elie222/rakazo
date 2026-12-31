@@ -175,11 +175,9 @@ export function SidebarRoster({
     }
   }
   const unreadPreloadTargets = [...currentSpaceUnreadTargets, ...crossSpaceUnreadTargets];
-  // Warm current-Space unread chats first, then remaining sidebar chats in rendered order.
-  const preloadTargets: ChatTarget[] = [
-    ...currentSpaceUnreadTargets.map((entry) => entry.target),
-    ...otherPreloadTargets,
-  ];
+  // Unread chats are warmed by the dedicated unread queue; only warm non-unread chats here so
+  // current-Space unread threads are not fetched twice on startup.
+  const preloadTargets: ChatTarget[] = otherPreloadTargets;
   const onPrefetchChat = useChatPreload({
     ready: Boolean(activeSnapshot),
     userId: userId ?? undefined,
@@ -195,12 +193,16 @@ export function SidebarRoster({
         const title = group.showLock ? group.subtitle : group.title;
         const collapsed = !searching && Boolean(title) && collapsedSidebarSections.has(group.key);
         const canReorderGroup = !inbox.labels.size || group.key !== "recent";
-        const spaceGroupBotIds = (spaceId: string) =>
-          canReorderGroup
-            ? group.bots.flatMap((entry) =>
-                entry.kind === "bot" && entry.chat.spaceId === spaceId ? [entry.chat.id] : [],
-              )
-            : [];
+        const botIdsBySpace = new Map<string, string[]>();
+        if (canReorderGroup) {
+          for (const entry of group.bots) {
+            if (entry.kind !== "bot") continue;
+            const list = botIdsBySpace.get(entry.chat.spaceId);
+            if (list) list.push(entry.chat.id);
+            else botIdsBySpace.set(entry.chat.spaceId, [entry.chat.id]);
+          }
+        }
+        const spaceGroupBotIds = (spaceId: string) => botIdsBySpace.get(spaceId) ?? [];
         const settingsLabel =
           !group.showLock && group.canOpenSpaceSettings ? t`Settings for ${group.spaceName}` : null;
         const chatCount = collapsed ? group.bots.length : 0;
@@ -541,7 +543,7 @@ export function SidebarRoster({
                         : mini
                           ? "mx-auto size-12 justify-center rounded-xl"
                           : compact
-                            ? "w-full min-h-11 gap-2 rounded-xl px-2.5 py-1.5"
+                            ? "w-full min-h-11 gap-2 rounded-xl px-2.5 py-1"
                             : "w-full gap-3 rounded-xl px-2.5 py-[10px]"
                     } text-start ${
                       selected || rosterDropKey === rowDropKey
@@ -681,7 +683,7 @@ export function SidebarRoster({
                           <div
                             dir="auto"
                             data-roster-preview="true"
-                            className={`mt-1 truncate text-label ${
+                            className={`mt-1 w-fit max-w-full truncate text-label ${
                               item.chat.unread
                                 ? "font-medium text-foreground/75"
                                 : "text-muted-foreground"

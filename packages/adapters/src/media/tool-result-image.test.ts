@@ -2,7 +2,12 @@ import type { AgentToolExecutionResult } from "@rakazo/adapter-kit";
 import { createLogger, getLogger, installLogger } from "@rakazo/logging";
 import sharp from "sharp";
 import { afterEach, describe, expect, it } from "vitest";
-import { imageToolResult, TOOL_IMAGE_MAX_EDGE } from "./tool-result-image.js";
+import {
+  imageToolResult,
+  MODEL_IMAGE_MAX_DIMENSION,
+  prepareImageForModel,
+  TOOL_IMAGE_MAX_EDGE,
+} from "./tool-result-image.js";
 import { IMAGE_MODEL_CANNOT_SEE, IMAGE_UNREADABLE } from "./tool-result-image.prompt.js";
 
 function picture(
@@ -102,5 +107,13 @@ describe("imageToolResult", () => {
     expect(await imageToolResult(new TextEncoder().encode("hello"), {}, true)).toMatchObject({
       error: IMAGE_UNREADABLE,
     });
+  });
+
+  it("scales down images whose pixel dimensions exceed the provider ceiling even when small in bytes", async () => {
+    const tall = await picture(64, MODEL_IMAGE_MAX_DIMENSION + 200, "png");
+    const prepared = await prepareImageForModel(tall, "image/png");
+    expect(prepared).toBeDefined();
+    const metadata = await sharp(prepared!.data).metadata();
+    expect(metadata.height).toBeLessThanOrEqual(TOOL_IMAGE_MAX_EDGE);
   });
 });

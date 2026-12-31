@@ -1,12 +1,9 @@
+import type { ArtifactTarget, ArtifactUploadMeta } from "@rakazo/core";
+import { uploadArtifactBytes } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { recheckSessionOnUnauthorized, withSpaceHeaders } from "../query/rpc";
 
-// A stalled upload fails rather than holding its send open; the deadline grows with the file, so
-// a slow connection that is still moving finishes.
-const UPLOAD_BASE_TIMEOUT_MS = 60_000;
-const UPLOAD_MIN_BYTES_PER_MS = 32;
-
-export type ArtifactTarget = { botId: string } | { groupId: string };
+export type { ArtifactTarget };
 
 export function decodeArtifactBase64(contentBase64: string) {
   const binary = atob(contentBase64);
@@ -17,37 +14,23 @@ export function decodeArtifactBase64(contentBase64: string) {
   return bytes;
 }
 
-/** Sends the file's bytes as the request body, so a large file is never held as base64. */
-export async function uploadArtifactFile(
+/** Sends the file's bytes as a stream (single request <= 50 MiB, chunked above that). */
+export function uploadArtifactFile(
   target: ArtifactTarget,
   file: Blob,
-  meta: {
-    name: string;
-    mimeType: string;
-    clientNonce: string;
-    expectedThreadId?: string;
-    pointSource?: "1";
-  },
+  meta: ArtifactUploadMeta,
   spaceId: string | null,
 ): Promise<{ id: string; replayed?: boolean }> {
-  const { name, ...rest } = meta;
-  const params = new URLSearchParams({ ...target, ...rest });
-  return readArtifactResponse(
-    await fetch(`/api/artifacts?${params}`, {
-      method: "POST",
-      headers: withSpaceHeaders(
-        {
-          "content-type": "application/octet-stream",
-          "x-rakazo-file-name": encodeURIComponent(name),
-        },
-        spaceId,
-      ),
-      body: file,
-      signal: AbortSignal.timeout(
-        UPLOAD_BASE_TIMEOUT_MS + Math.ceil(file.size / UPLOAD_MIN_BYTES_PER_MS),
-      ),
-    }),
-  ).then((response) => response.json());
+  return uploadArtifactBytes(target, file, meta, {
+    send: (path, init, timeoutMs) =>
+      fetch(path, {
+        ...init,
+        headers: withSpaceHeaders(init.headers, spaceId),
+        signal: timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs),
+      }),
+    read: async (response) => (await readArtifactResponse(response)).json(),
+    bestEffort,
+  });
 }
 
 export async function fetchArtifactBlob(target: ArtifactTarget, artifactId: string): Promise<Blob> {

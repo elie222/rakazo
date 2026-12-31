@@ -1,13 +1,12 @@
 import { BillingEmulator } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { DAY_MS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBillingService } from "../billing/billing.js";
 import type { CreditCode } from "../billing/credit-codes.js";
 import { createAccessGrant, listCreditCodes, revokeAccessGrant } from "./access-grants.js";
-
-const DAY_MS = 86_400_000;
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 dbTests("access grants", () => {

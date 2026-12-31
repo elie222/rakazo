@@ -4,6 +4,7 @@ import { canonicalPiProviderId } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { CHATGPT_OAUTH_PROVIDER } from "../../runtime/pi/models/pi-oauth.js";
 import type { CyberAccessProgram } from "./codex-model-fields.js";
+import { withMergedPayloadField } from "./payload-options.js";
 
 const CYBER_ACCESS_APIS = new Set(["openai-codex-responses", "openai-responses"]);
 
@@ -52,23 +53,5 @@ export function withCyberAccessProgramPayload<O extends SimpleStreamOptions>(
   const program = (model.compat as { cyberAccessProgram?: CyberAccessProgram } | undefined)
     ?.cyberAccessProgram;
   if (!program) return options;
-  const previous = options.onPayload;
-  return {
-    ...options,
-    async onPayload(payload, requestModel) {
-      const replaced = await previous?.(payload, requestModel);
-      const body = replaced ?? payload;
-      if (typeof body !== "object" || body === null || Array.isArray(body)) return replaced;
-      const existing = (body as { access_programs?: unknown }).access_programs;
-      return {
-        ...body,
-        access_programs: {
-          ...(typeof existing === "object" && existing !== null && !Array.isArray(existing)
-            ? existing
-            : {}),
-          cyber: program,
-        },
-      };
-    },
-  };
+  return withMergedPayloadField(options, "access_programs", { cyber: program });
 }
