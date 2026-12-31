@@ -39,7 +39,7 @@
     "@rakazo/ui-tokens": "workspace:*",
     "fflate": "0.8.3",
     "hono": "5.0.7",
-    "mermaid": "11.17.2",
+    "mermaid": "13.0.0",
     "sharp": "0.35.6",
     "tsx": "4.23.18",
     "zod": "4.6.7"
