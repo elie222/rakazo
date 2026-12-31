@@ -31,6 +31,8 @@ test("sidebar list fades above the transparent footer and keeps the last row rea
     await page.evaluate((theme) => localStorage.setItem("rakazo.uiAppearance", theme), theme);
     await page.reload();
     await expect(lastRow).toHaveCount(1);
+    // This card loads after the list and shortens it, which would move a list scrolled to its end.
+    await expect(sidebar.getByTestId("onboarding-checklist")).toBeVisible();
     await expect(footer).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(footer).toHaveCSS("background-image", "none");
     await list.evaluate((el) => (el.scrollTop = (el.scrollHeight - el.clientHeight) / 2));
