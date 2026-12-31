@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reportMobileError } from "../platform/monitoring";
+import { getAppleSpeechRecognizer } from "./apple-speech-recognizer";
 import type { SpeechRecognizer } from "./dictation";
 import {
   END_OF_SPEECH_GRACE_MS,
@@ -10,9 +11,22 @@ import {
   setSpeechRecognizer,
   stop,
 } from "./dictation";
+import { getTinyAsrRecognizer } from "./tinyasr-recognizer";
 
 vi.mock("../platform/monitoring", () => ({ reportMobileError: vi.fn() }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
+const models = vi.hoisted(() => ({ downloaded: true, download: vi.fn(async () => {}) }));
+vi.mock("expo-file-system", () => ({
+  Paths: { document: "" },
+  Directory: class {
+    exists = true;
+  },
+  File: class {
+    static downloadFileAsync = models.download;
+    exists = models.downloaded;
+    uri = "";
+  },
+}));
 
 type Listener = (payload: never) => void;
 
@@ -654,5 +668,157 @@ describe("mobile dictation", () => {
     fake.hear("hello");
     vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
     expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+  });
+});
+
+type Payload = Record<string, unknown>;
+
+function fakeNative(onStart = () => {}) {
+  const listeners = new Map<string, (payload: Payload) => void>();
+  return {
+    emit: (event: string, payload: Payload) => listeners.get(event)?.(payload),
+    module: {
+      isNativeAvailable: true,
+      decompressGzip: async () => {},
+      loadModel: async () => {},
+      start: async () => onStart(),
+      stop: () => {},
+      abort: () => {},
+      addListener: (event: string, listener: (payload: Payload) => void) => {
+        listeners.set(event, listener);
+        return { remove: () => listeners.delete(event) };
+      },
+    },
+  };
+}
+
+/** Like the Swift module, every result carries all the words of the running session. */
+function appleSpeech() {
+  let finals = "";
+  const native = fakeNative(() => {
+    finals = "";
+  });
+  vi.stubGlobal("expo", { modules: { RakazoAppleSpeech: native.module } });
+  return {
+    recognizer: getAppleSpeechRecognizer(),
+    hear: (words: string, isFinal = false) => {
+      const text = `${finals} ${words}`.trim();
+      if (isFinal) finals = text;
+      native.emit("onResult", { text, isFinal });
+    },
+  };
+}
+
+/** The TinyASR module reports words that are settled apart from words that may still change. */
+function tinyAsr() {
+  const native = fakeNative();
+  vi.stubGlobal("expo", { modules: { RakazoTinyAsr: native.module } });
+  const send = (...events: Payload[]) => native.emit("onEvents", { json: JSON.stringify(events) });
+  return {
+    recognizer: getTinyAsrRecognizer(),
+    send,
+    hear: (words: string, isFinal = false) =>
+      send(
+        isFinal
+          ? { type: "commit", words: [{ text: words }] }
+          : { type: "partial", open: [{ text: words }] },
+      ),
+  };
+}
+
+describe.each([
+  ["Apple speech", appleSpeech],
+  ["TinyASR", tinyAsr],
+])("mobile dictation with %s", (_name, engine) => {
+  it("writes each finalised sentence once", async () => {
+    const { recognizer, hear } = engine();
+    setSpeechRecognizer(recognizer);
+    const onFinal = vi.fn();
+    await listen({ onFinal, endpointMs: 30_000 });
+    hear("Book a table for to");
+    hear("Book a table for two.", true);
+    hear("");
+    hear("Friday at");
+    hear("Friday at eight.", true);
+    // Live words that the recognizer takes back.
+    hear("Um");
+    hear("");
+    finishListening();
+    expect(onFinal).toHaveBeenCalledWith("Book a table for two. Friday at eight.");
+  });
+
+  it("keeps hearing after a quiet restart", async () => {
+    const { recognizer, hear } = engine();
+    setSpeechRecognizer(recognizer);
+    const onFinal = vi.fn();
+    await listen({ onFinal, endpointMs: 30_000 });
+    hear("Book a table for two.", true);
+    await vi.advanceTimersByTimeAsync(QUIET_RESTART_MS + 1_000);
+    hear("Friday at eight.", true);
+    finishListening();
+    expect(onFinal).toHaveBeenCalledWith("Book a table for two. Friday at eight.");
+  });
+
+  it("ends an aborted session once, and never a newer one", async () => {
+    const { recognizer } = engine();
+    const onEnd = vi.fn();
+    const sub = recognizer.addListener("end", onEnd);
+    const options = { lang: "en-US", interimResults: true, continuous: true };
+    recognizer.start(options);
+    recognizer.abort();
+    expect(onEnd).not.toHaveBeenCalled();
+    await Promise.resolve();
+    recognizer.abort();
+    await Promise.resolve();
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    recognizer.start(options);
+    recognizer.abort();
+    recognizer.start(options);
+    await Promise.resolve();
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    sub.remove();
+    recognizer.abort();
+  });
+});
+
+describe("mobile dictation with TinyASR", () => {
+  it("downloads its files once when a restart comes before they are there", async () => {
+    const { recognizer } = tinyAsr();
+    const options = { lang: "en-US", interimResults: true, continuous: true };
+    models.downloaded = false;
+    recognizer.start(options);
+    recognizer.abort();
+    recognizer.start(options);
+    await vi.dynamicImportSettled();
+    recognizer.abort();
+    models.downloaded = true;
+    // The model and the voice detector.
+    expect(models.download).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves words that may still change out of the final", async () => {
+    const { recognizer, send, hear } = tinyAsr();
+    setSpeechRecognizer(recognizer);
+    const onFinal = vi.fn();
+    await listen({ onFinal, endpointMs: 30_000 });
+    send(
+      { type: "commit", words: [{ text: "Book it." }] },
+      { type: "partial", open: [{ text: "Fry" }] },
+    );
+    hear("Friday.");
+    finishListening();
+    expect(onFinal).toHaveBeenCalledWith("Book it. Friday.");
+  });
+
+  it("keeps the new words of a result that also revises earlier ones", async () => {
+    const { recognizer, send, hear } = tinyAsr();
+    setSpeechRecognizer(recognizer);
+    const onFinal = vi.fn();
+    await listen({ onFinal, endpointMs: 30_000 });
+    hear("book", true);
+    hear("friday");
+    send({ type: "replace", words: [{ text: "Book" }, { text: "Friday." }] });
+    finishListening();
+    expect(onFinal).toHaveBeenCalledWith("book Friday.");
   });
 });
