@@ -236,15 +236,12 @@ async function world(options: WorldOptions = {}) {
       loadApprovalRules: async () => [],
       loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
       loadApprovalModel: async () => null,
-      loadTrustedSites: async () => new Set<string>(),
-      loadTrustedConnectors: async () => new Set<string>(),
       receivedOutsideMessage: async () => false,
     },
     providers: { browser },
     secrets,
     state: {
-      tainted: false,
-      earlierAttempt: Promise.resolve(false),
+      outsideText: "",
       walletHosts: new Set<string>(),
       screen: {
         unchangedVisualStreak: { count: 0 },
@@ -284,8 +281,6 @@ function toolRequest(args: Record<string, unknown>, extra: Partial<ToolRequest> 
     purchase: undefined,
     cardUse: undefined,
     loginUse: undefined,
-    settingsChange: false,
-    ignoresAllowRules: false,
     ...extra,
   };
 }
@@ -742,14 +737,19 @@ describe("the fill", () => {
     for (const w of [gone, unpaired, removed]) expect(w.acts).toEqual([]);
   });
 
-  it("fails closed when the provider does not answer in 10 seconds", {
-    timeout: 20_000,
-  }, async () => {
+  it("fails closed when the provider does not answer in 10 seconds", async () => {
     const w = await world();
     w.provider.control.behavior = "hang";
-    const { result } = await signInCall(w);
-    expect(seen(result)).toContain(PROVIDER_FILL_FAILED);
-    expect(w.acts).toEqual([]);
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(50));
+    try {
+      const { result } = await signInCall(w);
+      expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+      expect(seen(result)).toContain(PROVIDER_FILL_FAILED);
+      expect(w.acts).toEqual([]);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
 });
 

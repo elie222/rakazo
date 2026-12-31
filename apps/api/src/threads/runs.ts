@@ -15,10 +15,13 @@ import {
   HELPER_RESULT_TRIGGER,
   isRunWaitingOnUser,
   plainTextFromMarkdown,
+  recordedSpeech,
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  businessVisibleSql,
+  businessVisibleWhere,
   chatMutedByDefault,
   memberVisibleWhere,
   Prisma,
@@ -57,7 +60,10 @@ export function activityPreview(
   if (SYSTEM_PROMPT_TRIGGERS.includes(input.trigger))
     return { promptSnippet: "", agentMessage: null };
   if (input.trigger !== "bot_message")
-    return { promptSnippet: promptSnippet(input.prompt, max), agentMessage: null };
+    return {
+      promptSnippet: promptSnippet(recordedSpeech(input.prompt) ?? input.prompt, max),
+      agentMessage: null,
+    };
   const parsed = MessageBlock.array().safeParse(input.sourceBlocks);
   const message = parsed.success ? botMessageContext(parsed.data) : undefined;
   if (!message) {
@@ -148,9 +154,9 @@ export async function listSpaceRuns(
     where: {
       spaceId: actor.spaceId,
       bot: { archivedAt: null, AND: [visibleBotWhere(actor.userId, spaceOwner)] },
-      // Another member's private chat never shows up in anyone else's activity, nor a direct
-      // chat the bot's current mode hides.
-      thread: memberVisibleWhere(actor.userId),
+      // Another member's private or Business chat never shows up in anyone else's activity, nor a
+      // direct chat the bot's current mode hides.
+      thread: { ...memberVisibleWhere(actor.userId), ...businessVisibleWhere(actor.userId) },
       AND: [
         {
           OR: [
@@ -173,6 +179,7 @@ export async function listSpaceRuns(
             }
           : {}),
     },
+    omit: { prompt: false },
     include: {
       bot: {
         select: {
@@ -192,7 +199,6 @@ export async function listSpaceRuns(
           },
         },
       },
-      task: { select: { prompt: true } },
       // Scalars come back with an include; only relations go here.
       routine: { select: { notify: true } },
       sourceMessage: { select: { blocks: true } },
@@ -243,7 +249,7 @@ export async function listSpaceRuns(
     notificationsEnabled: activityAlertsEnabled(row, actor.userId),
     ...activityPreview({
       trigger: row.trigger,
-      prompt: row.task.prompt,
+      prompt: row.prompt,
       sourceBlocks: row.sourceMessage?.blocks,
     }),
     updatedAt: (filter === "recent" && row.completedAt
@@ -270,6 +276,7 @@ async function latestFinishedRunPerChat(
       WHERE r."spaceId" = ${actor.spaceId}
         AND b."archivedAt" IS NULL
         AND ${visibleBotSql(actor.userId, spaceOwner, "b")}
+        AND ${businessVisibleSql(actor.userId)}
         AND (
           t."groupId" IS NOT NULL
           OR (t."memberUserId" IS NULL AND b."conversationMode" <> 'private')

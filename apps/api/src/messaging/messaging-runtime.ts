@@ -15,6 +15,7 @@ import {
   messagingAddresses,
   toTeamChatInbound,
 } from "@rakazo/adapters";
+import { ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   accountDeactivated,
@@ -232,6 +233,20 @@ export async function startMessagingRuntime({
       workspaceId: `${event.workspaceId ?? "biz"}:${ownerIdentity.botId}`,
     });
     if (!mapped) return;
+    // A redelivery after the owner linked another bot stays with the bot that recorded it.
+    const taken = await prisma.externalMessage.findFirst({
+      where: {
+        providerEventId: mapped.eventId,
+        externalConversation: {
+          provider: event.provider,
+          externalKey: mapped.conversationKey,
+          conversationId: mapped.conversationId,
+          botId: { not: ownerIdentity.botId },
+        },
+      },
+      select: { id: true },
+    });
+    if (taken) return;
     const bridge = bridgeFor(ownerIdentity.botId, undefined, event.provider);
     if (await bridge.paused()) return;
     await bridge.receive(mapped);
@@ -339,12 +354,13 @@ export function createInboundAttachmentStores(deps: {
   artifacts: ArtifactStore;
   maxUploadSizeBytes: number;
 }): { direct: InboundAttachmentStore; teamChat: InboundAttachmentStore } {
-  const downloadBudget = createDownloadBudget(DOWNLOAD_BUDGET_FILES * deps.maxUploadSizeBytes);
+  const maxUploadSizeBytes = Math.min(deps.maxUploadSizeBytes, ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES);
+  const downloadBudget = createDownloadBudget(DOWNLOAD_BUDGET_FILES * maxUploadSizeBytes);
   const store =
     (budget?: typeof downloadBudget): InboundAttachmentStore =>
     ({ spaceId, userId, ...input }) =>
       storeInboundAttachment(
-        { ...deps, ...(budget ? { downloadBudget: budget } : {}) },
+        { ...deps, maxUploadSizeBytes, ...(budget ? { downloadBudget: budget } : {}) },
         { spaceId, userId },
         input,
       );

@@ -265,22 +265,12 @@ describePostgres("organizations (PostgreSQL)", () => {
       const thread = await system.thread.create({
         data: { spaceId, userId: ada.userId, botId: bot.id },
       });
-      const task = await system.task.create({
-        data: {
-          spaceId,
-          botId: bot.id,
-          threadId: thread.id,
-          userId: ada.userId,
-          prompt: trigger,
-          status: "completed",
-        },
-      });
       await system.run.create({
         data: {
           spaceId,
           botId: bot.id,
           threadId: thread.id,
-          taskId: task.id,
+          prompt: trigger,
           userId: ada.userId,
           status: "completed",
           trigger,

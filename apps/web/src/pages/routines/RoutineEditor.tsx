@@ -24,6 +24,7 @@ import { useSpaceQueries } from "../../lib/query/query";
 import type { RoutineDraftState } from "../../lib/routines/routine-draft";
 import {
   draftEventTriggers,
+  routineDraftArmsOneShot,
   routineDraftDirty,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
@@ -74,6 +75,7 @@ export function RoutineEditor({
   onRotateWebhook,
   onRevealWebhook,
   onHideWebhook,
+  onConnectApps,
 }: {
   bot: { id: string; name: string };
   draft: RoutineDraftState;
@@ -100,6 +102,7 @@ export function RoutineEditor({
   onRotateWebhook: () => Promise<void>;
   onRevealWebhook: () => Promise<void>;
   onHideWebhook: () => void;
+  onConnectApps?: () => void;
 }) {
   const { t } = useLingui();
   const fieldId = useId();
@@ -401,6 +404,7 @@ export function RoutineEditor({
                 idPrefix={`${fieldId}-app-${index}`}
                 value={appSub}
                 catalog={appTriggerCatalog}
+                onConnectApps={onConnectApps}
                 onChange={(next) =>
                   onChange({
                     ...draft,
@@ -444,7 +448,7 @@ export function RoutineEditor({
               </Field>
             ) : null}
 
-            {needsOneShotArm ? (
+            {editing && routineDraftArmsOneShot(draft, editing) ? (
               <Field>
                 <FieldLabel
                   htmlFor={`${fieldId}-run-at`}

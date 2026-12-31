@@ -225,7 +225,7 @@ it("retains direct self-hosted checker usage in the customer usage view", async 
     ),
   );
   const createMany = vi.fn();
-  const tx = { usageRecord: { createMany }, modelCreditEntry: { findUnique: async () => null } };
+  const tx = { usageRecord: { createMany }, billingEntry: { findUnique: async () => null } };
   const deps = {
     billingEnabled: false,
     prisma: { $transaction: async (work: (value: unknown) => unknown) => work(tx) },
@@ -335,7 +335,7 @@ it.each([
         $transaction: async (work: (tx: unknown) => unknown) =>
           work({
             usageRecord: { createMany: createUsage, updateMany: vi.fn() },
-            modelCreditEntry: { findUnique: async () => null },
+            billingEntry: { findUnique: async () => null },
           }),
       },
       secretStore: {},
@@ -444,7 +444,7 @@ it("gives a member with no connection and no credits a decision from the include
       $transaction: async (work: (tx: unknown) => unknown) =>
         work({
           usageRecord: { createMany: vi.fn(), updateMany: vi.fn() },
-          modelCreditEntry: { findUnique: async () => null },
+          billingEntry: { findUnique: async () => null },
         }),
     },
     secretStore: {},

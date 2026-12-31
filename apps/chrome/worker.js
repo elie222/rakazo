@@ -46,6 +46,8 @@ const MAX_SINGLE_SITE_BYTES = 580 * 1024;
 
 let syncing = false;
 let lastError = "";
+// Opening the popup reads the status, so that read's own error is kept apart from a sync error.
+let statusError = "";
 let cachedStatus = null;
 let flushTimer = null;
 let activeFlushPromise = null;
@@ -75,7 +77,7 @@ async function saveConfig(config) {
 }
 
 function updateBadge(config) {
-  return renderBadge(config, lastError);
+  return renderBadge(config, lastError || statusError);
 }
 
 async function tryCompletePendingDisconnect(config) {
@@ -106,6 +108,7 @@ async function tryCompletePendingDisconnect(config) {
 }
 
 async function refreshServerStatus(config) {
+  statusError = "";
   if (!config?.token) return null;
   if (config.pendingDisconnect) {
     const finished = await tryCompletePendingDisconnect(config);
@@ -114,7 +117,6 @@ async function refreshServerStatus(config) {
   try {
     const status = await apiRequest(config, "/api/browser-sync/status");
     cachedStatus = status;
-    lastError = "";
     const conn = status.connection;
     if (conn) {
       const merged = reconcileServerNarrowing(config, conn, status.spaceName);
@@ -140,7 +142,7 @@ async function refreshServerStatus(config) {
       cachedStatus = null;
       return null;
     }
-    lastError = error.message;
+    statusError = error.message;
     await updateBadge(config);
     throw error;
   }
@@ -338,6 +340,7 @@ async function pushSites(config, payloads, { force = false } = {}) {
         await savePayloadHashes(committedHashes);
       }
       cachedStatus = latest;
+      statusError = "";
       lastError =
         oversized.length > 0
           ? `Skipped ${oversized.join(", ")}: session data exceeds 600 KiB limit.`
@@ -760,7 +763,7 @@ async function handleMessage(message) {
           }
         : null,
       syncing,
-      lastError,
+      lastError: lastError || (config?.token ? statusError : ""),
     };
   }
 

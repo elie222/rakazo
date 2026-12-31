@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
+
 import type { AvatarEyes, AvatarMotionMode, LogoAvatarActivity } from "@rakazo/core";
 import {
   AVATAR_LID_CLOSE,
@@ -27,6 +28,7 @@ import {
   usesLogoAvatar,
 } from "@rakazo/core";
 import { illustratedAvatar } from "@rakazo/core/illustrated-avatar";
+import { proactiveStar } from "@rakazo/ui-tokens";
 import { memo, useSyncExternalStore } from "react";
 import { Image, Pressable, View } from "react-native";
 import Animated, {
@@ -120,6 +122,7 @@ function eyeState(life: AvatarLife) {
 }
 
 export interface BotAvatarProps {
+  isPrimary?: boolean;
   color: string;
   size?: number;
   status?: string;
@@ -130,6 +133,8 @@ export interface BotAvatarProps {
   motion?: AvatarMotionMode;
   composing?: boolean;
   pokeable?: boolean;
+  /** Skip live activity subscriptions and Reanimated worklets (e.g. context-menu previews). */
+  frozen?: boolean;
 }
 
 export function AvatarArtwork({ xml, size }: { xml: string; size: number }) {
@@ -138,6 +143,31 @@ export function AvatarArtwork({ xml, size }: { xml: string; size: number }) {
 
 /** Missing set metadata deliberately preserves every existing avatar. */
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
+  if (!props.isPrimary) return <AvatarFace {...props} />;
+  const size = proactiveStar.size(props.size ?? 54);
+  return (
+    <View>
+      <AvatarFace {...props} />
+      <Svg
+        pointerEvents="none"
+        width={size}
+        height={size}
+        viewBox={proactiveStar.viewBox}
+        style={{ position: "absolute", bottom: -1, right: -1 }}
+      >
+        <Path
+          d={proactiveStar.path}
+          fill={proactiveStar.fill}
+          stroke={proactiveStar.stroke}
+          strokeWidth={1.5}
+          strokeLinejoin="round"
+        />
+      </Svg>
+    </View>
+  );
+});
+
+function AvatarFace(props: BotAvatarProps) {
   const portrait = illustratedAvatar(props.avatarSet, props.color, props.identity || props.color);
   if (portrait) {
     const { size = 54, muted = false, status } = props;
@@ -146,8 +176,12 @@ export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
     return (
       <View style={{ width: size, height: size }}>
         <AvatarArtwork xml={portrait} size={size} />
-        {isRunWorking(status) && !writing ? <WorkingDot size={size} muted={muted} /> : null}
-        {muted ? <MutedBadge size={size} /> : null}
+        <AvatarBadges
+          size={size}
+          working={isRunWorking(status) && !writing}
+          muted={muted}
+          starred={!!props.isPrimary}
+        />
       </View>
     );
   }
@@ -155,9 +189,40 @@ export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
     return <RakazoBotAvatar {...props} />;
   }
   return <LegacyBotAvatar {...props} />;
-});
+}
 
-function RakazoBotAvatar({
+function RakazoBotAvatar(props: BotAvatarProps) {
+  if (props.frozen && !props.pokeable) {
+    const {
+      color,
+      identity,
+      size = 54,
+      status,
+      activity = "idle",
+      muted = false,
+      isPrimary,
+      motion = "static",
+    } = props;
+    const resolved = botAvatarActivity({ color, avatarSet: "rakazo" }, activity);
+    const working = isRunWorking(status) && resolved !== "writing" && motion !== "running";
+    return (
+      <View style={{ width: size, height: size }}>
+        <LogoAvatar
+          color={color}
+          identity={identity}
+          size={size}
+          activity={resolved}
+          motion={motion}
+          frozen
+        />
+        <AvatarBadges size={size} working={working} muted={muted} starred={!!isPrimary} />
+      </View>
+    );
+  }
+  return <LiveRakazoBotAvatar {...props} />;
+}
+
+function LiveRakazoBotAvatar({
   color,
   identity,
   size = 54,
@@ -165,6 +230,7 @@ function RakazoBotAvatar({
   activity,
   composing = false,
   muted = false,
+  isPrimary,
   motion = "static",
   pokeable = false,
 }: BotAvatarProps) {
@@ -191,13 +257,31 @@ function RakazoBotAvatar({
         motion={motion}
         pokeable={pokeable}
       />
-      {working ? <WorkingDot size={size} muted={muted} /> : null}
-      {muted ? <MutedBadge size={size} /> : null}
+      <AvatarBadges size={size} working={working} muted={muted} starred={!!isPrimary} />
     </View>
   );
 }
 
-function WorkingDot({ size, muted }: { size: number; muted: boolean }) {
+function AvatarBadges({
+  size,
+  working,
+  muted,
+  starred,
+}: {
+  size: number;
+  working: boolean;
+  muted: boolean;
+  starred: boolean;
+}) {
+  return (
+    <>
+      {working ? <WorkingDot size={size} left={muted || starred} /> : null}
+      {muted ? <MutedBadge size={size} top={starred} /> : null}
+    </>
+  );
+}
+
+function WorkingDot({ size, left }: { size: number; left: boolean }) {
   const tokens = useMobileTokens();
   const { t } = useLingui();
   const dot = avatarWorkingDot(size);
@@ -206,8 +290,8 @@ function WorkingDot({ size, muted }: { size: number; muted: boolean }) {
       accessibilityLabel={t`Working`}
       style={{
         position: "absolute",
-        right: muted ? undefined : dot.inset - dot.ring,
-        left: muted ? dot.inset - dot.ring : undefined,
+        right: left ? undefined : dot.inset - dot.ring,
+        left: left ? dot.inset - dot.ring : undefined,
         bottom: dot.inset - dot.ring,
         width: dot.diameter + dot.ring * 2,
         height: dot.diameter + dot.ring * 2,
@@ -220,7 +304,7 @@ function WorkingDot({ size, muted }: { size: number; muted: boolean }) {
   );
 }
 
-function MutedBadge({ size }: { size: number }) {
+function MutedBadge({ size, top }: { size: number; top: boolean }) {
   const tokens = useMobileTokens();
   const { t } = useLingui();
   return (
@@ -230,7 +314,7 @@ function MutedBadge({ size }: { size: number }) {
       style={{
         position: "absolute",
         right: -2,
-        bottom: -2,
+        ...(top ? { top: -2 } : { bottom: -2 }),
         width: Math.max(14, Math.round(size * 0.34)),
         height: Math.max(14, Math.round(size * 0.34)),
         borderRadius: size,
@@ -269,6 +353,7 @@ function LegacyBotAvatar({
   status,
   identity,
   muted = false,
+  isPrimary,
   motion = "static",
   composing = false,
   pokeable = false,
@@ -278,6 +363,7 @@ function LegacyBotAvatar({
   status?: string;
   identity?: string;
   muted?: boolean;
+  isPrimary?: boolean;
   /**
    * How the avatar may move: still (the default), lazy (inbox rows, pinned chats and the chat
    * header: still at rest, moving while the bot is busy), live (the call card: also blinks at rest) or
@@ -291,6 +377,8 @@ function LegacyBotAvatar({
   composing?: boolean;
   /** A tap plays a little reaction (the activity mark). */
   pokeable?: boolean;
+  /** Skip live activity subscriptions and Reanimated worklets (e.g. context-menu previews). */
+  frozen?: boolean;
 }) {
   const tokens = useMobileTokens();
   const state = avatarLifeState(status, composing);
@@ -354,8 +442,7 @@ function LegacyBotAvatar({
       {parsed.kind !== "image" && clock !== "still" ? (
         <ThinkingDots color={fillColor} size={size} life={life} />
       ) : null}
-      {isWorking ? <WorkingDot size={size} muted={muted} /> : null}
-      {muted ? <MutedBadge size={size} /> : null}
+      <AvatarBadges size={size} working={isWorking} muted={muted} starred={!!isPrimary} />
     </View>
   );
   // A tap is a little toy, not an action, so it stays out of the accessibility tree.

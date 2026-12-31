@@ -12,6 +12,7 @@ import type {
   UnreferencedMachineRecords,
 } from "@rakazo/adapter-kit";
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { getLogger } from "@rakazo/logging";
 import { Agent, request as httpRequest } from "undici";
@@ -476,7 +477,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
       method,
       withProject(path, this.project),
       body,
-      AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+      deadlineSignal(timeoutMs, signal),
     );
   }
 

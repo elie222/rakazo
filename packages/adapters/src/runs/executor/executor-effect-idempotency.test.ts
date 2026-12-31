@@ -167,7 +167,9 @@ function fixture(runId = "run-1") {
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt ? { id: run.taskId, prompt: "Update shared state" } : run,
+      ),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(run, data);
         return { count: 1 };
@@ -207,9 +209,7 @@ function fixture(runId = "run-1") {
           artifactRows.find((row) => row.id === where.id) ?? null,
       ),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: "Update shared state" })),
-    },
+
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
     userModelRoleChoice: { findMany: vi.fn(async () => []) },

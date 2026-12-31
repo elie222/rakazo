@@ -35,11 +35,12 @@ const SECRET_NAMES = [
 ].join("|");
 const SECRET_KEY = new RegExp(SECRET_NAMES);
 const SECRET_WORD = new RegExp(`${SECRET_NAMES}|email`, "i");
-const TOKEN_BUDGET_KEYS = new Set([
+const TOKEN_COUNT_KEYS = new Set([
   "configuredmaxtokens",
   "requestedmaxtokens",
   "effectivemaxtokens",
   "fixedtokens",
+  "outputtokens",
   "protectedtokens",
   "protectedtoolsteptokens",
 ]);
@@ -360,7 +361,7 @@ function shouldRedactKey(key: string, value: unknown): boolean {
   const normalized = key.toLowerCase().replace(/[^a-z0-9_]/g, "");
   // Only known numeric counters bypass token redaction; strings and containers may be secrets.
   if (
-    TOKEN_BUDGET_KEYS.has(normalized.replaceAll("_", "")) &&
+    TOKEN_COUNT_KEYS.has(normalized.replaceAll("_", "")) &&
     typeof value === "number" &&
     Number.isSafeInteger(value) &&
     value >= 0

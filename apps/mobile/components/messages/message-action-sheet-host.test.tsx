@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { tokensForAppearance } from "@rakazo/ui-tokens";
 import type { ReactNode, Ref } from "react";

@@ -26,20 +26,8 @@ import {
   modelTargetKey,
   resolveRuntimeModel,
   sameModelTarget,
+  targetAcceptsImages,
 } from "./pi-runtime-models.js";
-
-/**
- * Same rule as the primary model (modelAcceptsImageInput): the catalog's input
- * modalities decide for native providers, and the connection's acceptsImages flag
- * only applies to OpenAI-compatible models, whose runtime model is built from it.
- */
-function fallbackSeesImages(candidate: RuntimeModelTarget): boolean {
-  return (
-    candidate.model.input.includes("image") &&
-    (candidate.config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID ||
-      candidate.config.acceptsImages !== false)
-  );
-}
 
 function unreadText(messages: TranscriptContext["messages"]) {
   return unreadToolResults(messages).map((message) => ({
@@ -88,7 +76,7 @@ function backupFit(
     (state.requiresImageInput() ||
       hasImages ||
       state.request.tools.some((tool) => IMAGE_RETURNING_COMPUTER_TOOLS.has(tool.name))) &&
-    !fallbackSeesImages(candidate)
+    !targetAcceptsImages(candidate)
   ) {
     return { reason: "The backup model cannot use the images required by this request." };
   }

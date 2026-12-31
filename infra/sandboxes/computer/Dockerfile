@@ -211,6 +211,9 @@ RUN set -eux; \
 COPY --chmod=755 install-agent-browser.sh /tmp/install-agent-browser.sh
 RUN /tmp/install-agent-browser.sh /usr/local/bin && rm /tmp/install-agent-browser.sh \
   && mkdir -p /usr/local/lib/rakazo
+# Pre-install Playwright Python client (no browser binaries) for browser_run CDP Code Mode.
+RUN uv venv /opt/rakazo-pw && uv pip install --python /opt/rakazo-pw/bin/python playwright \
+  && /opt/rakazo-pw/bin/python -c 'import playwright.sync_api'
 ENV DISPLAY=:1
 ENV HOME=/home/rakazo
 # Keep UTF-8 explicit (an empty LANG broke non-ASCII file handling in the

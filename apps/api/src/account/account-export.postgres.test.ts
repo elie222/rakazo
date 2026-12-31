@@ -253,7 +253,14 @@ describePostgres("account export (PostgreSQL)", () => {
       });
       await prisma.agentSkill.createMany({
         data: [
-          { spaceId: ownedSpace, userId: exporter, name: "Mine", description: "", content: "x" },
+          {
+            id: `skill-${suffix}`,
+            spaceId: ownedSpace,
+            userId: exporter,
+            name: "Mine",
+            description: "",
+            content: "x",
+          },
           {
             spaceId: ownedSpace,
             userId: exporter,
@@ -264,23 +271,10 @@ describePostgres("account export (PostgreSQL)", () => {
           },
         ],
       });
-      for (const spaceId of [ownedSpace, sharedSpace]) {
-        const board = await prisma.board.create({ data: { spaceId, name: `Board ${spaceId}` } });
-        const ticket = await prisma.ticket.create({
-          data: {
-            boardId: board.id,
-            spaceId,
-            number: 1,
-            title: `Ticket in ${spaceId}`,
-            assigneeBotId: spaceId === ownedSpace ? `mine-${suffix}` : `theirs-${suffix}`,
-            createdByUserId: spaceId === ownedSpace ? exporter : other,
-            archivedAt: spaceId === ownedSpace ? new Date("2026-06-01T00:00:00.000Z") : null,
-          },
-        });
-        await prisma.ticketComment.create({
-          data: { ticketId: ticket.id, spaceId, authorUserId: exporter, body: "Looks good" },
-        });
-      }
+      await prisma.bot.update({
+        where: { id: `mine-${suffix}` },
+        data: { allSkills: false, allowedSkillIds: [`skill-${suffix}`, "builtin:Rakazo"] },
+      });
     }),
   );
 
@@ -425,9 +419,6 @@ describePostgres("account export (PostgreSQL)", () => {
       "memory_document",
       "memory_revision",
       "agent_skill",
-      "board",
-      "ticket",
-      "ticket_comment",
     ]);
     const owns = <T extends AccountExportRecord["type"]>(type: T) =>
       owned.filter(
@@ -460,10 +451,6 @@ describePostgres("account export (PostgreSQL)", () => {
     expect(owns("memory_document")[0]!.content).toBe("Remember TANGERINE");
     expect(owns("memory_revision")[0]!.content).toBe("Remember TANGERINE");
     expect(owns("artifact").map((artifact) => artifact.version)).toEqual([1, 2]);
-    expect(owns("ticket")[0]).toMatchObject({
-      assigneeBotId: `mine-${suffix}`,
-      createdByExporter: true,
-    });
     for (const artifact of owns("artifact"))
       expect(entries[accountExportPaths.artifact(ownedSpace, artifact.id)]).toBeDefined();
     const rawBlocks = await db.pool.query<{ blocks: string }>(
@@ -651,10 +638,18 @@ describePostgres("account export (PostgreSQL)", () => {
         );
         const named = (text: string) =>
           pages.reduce((out, [id, title]) => out.replaceAll(id, `<${title}>`), text);
+        const skills = new Map(
+          list.flatMap((record) =>
+            record.type === "agent_skill" ? [[record.id, record.name] as const] : [],
+          ),
+        );
         return list.flatMap((record) => {
           switch (record.type) {
             case "bot":
-              return [`bot ${record.name} ${record.instructions} ${record.conversationMode}`];
+              return [
+                `bot ${record.name} ${record.instructions} ${record.conversationMode}`,
+                `skills ${record.allSkills} ${record.allowedSkillIds?.map((id) => skills.get(id) ?? id)}`,
+              ];
             case "thread":
               // Every imported bot gets its thread; the fixture's bots were inserted without one.
               return record.historyCompactionSummary
@@ -703,6 +698,7 @@ describePostgres("account export (PostgreSQL)", () => {
           record.type === "bot" ? [record.conversationMode] : [],
         ),
       ).toEqual(["private"]);
+      expect(content(records(archive, ownedSpace))).toContain("skills false Mine,builtin:Rakazo");
       const again = await download(importer);
       const imported = new Map(result.spaces.map((space) => [space.name, space.id]));
       expect(content(records(again, imported.get("Mine")!))).toEqual(

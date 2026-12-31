@@ -7,8 +7,8 @@ import {
 } from "@rakazo/contracts";
 import { spendingPeriodStart } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import { advisoryLock, spendingLock } from "../database/advisory-locks.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
 
 type SpendingClient = Pick<
@@ -283,7 +283,5 @@ export async function saveSpendingLimit(
 
 /** One user's payments and limit changes are decided one at a time. */
 async function lockSpending(tx: Pick<Prisma.TransactionClient, "$queryRaw">, userId: string) {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`spending:${userId}`}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, spendingLock(userId));
 }

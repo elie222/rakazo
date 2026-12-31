@@ -16,8 +16,9 @@
     "verify:web": "node scripts/verify-web.mjs",
     "build": "turbo build",
     "check": "turbo check",
-    "lint": "biome check . && node scripts/checks/client-duplicates.mjs",
+    "lint": "biome check . && node scripts/checks/client-duplicates.mjs && node scripts/checks/repo-duplicates.mjs",
     "duplicates": "node scripts/checks/client-duplicates.mjs",
+    "duplicates:repo": "node scripts/checks/repo-duplicates.mjs",
     "checks": "node --test scripts/checks/*.test.mjs",
     "format": "biome check --write .",
     "db:generate": "pnpm --filter @rakazo/db generate",
@@ -52,6 +53,9 @@
     "compose:down": "docker compose --env-file .env -f infra/compose/docker-compose.yml down",
     "intl:extract": "lingui extract --clean",
     "intl:compile": "lingui compile"
+  },
+  "optionalDependencies": {
+    "@ctrl/dom": "0.5.10"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",

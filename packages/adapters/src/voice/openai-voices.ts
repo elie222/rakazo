@@ -89,7 +89,11 @@ export const OPENAI_LIVE_1_1_VOICES = OPENAI_LIVE_VOICES.filter(
   ({ id }) => !SINCE_LIVE_1_2.has(id),
 );
 
-/** Voices of GPT Live on a ChatGPT sign-in, the default one first. */
+/**
+ * Voices of GPT Live on a ChatGPT sign-in, the default one first. OpenAI does not document them, so
+ * these are the ones ChatGPT offers an account for voice mode, without the seasonal one:
+ * `GET https://chatgpt.com/backend-api/settings/voices?voice_mode=wingman`
+ */
 export const CHATGPT_LIVE_VOICES: VoiceInfo[] = [
   { id: "cove", label: "Cove", description: "Direct" },
   { id: "arbor", label: "Arbor", description: "Easygoing" },
@@ -100,7 +104,52 @@ export const CHATGPT_LIVE_VOICES: VoiceInfo[] = [
   { id: "sol", label: "Sol", description: "Relaxed" },
   { id: "spruce", label: "Spruce", description: "Calm" },
   { id: "vale", label: "Vale", description: "Bright" },
+  { id: "bubbie", label: "Bubbie" },
+  { id: "flint", label: "Flint", description: "British" },
+  { id: "ivy", label: "Ivy", description: "British" },
+  { id: "opal", label: "Opal", description: "Australian" },
+  { id: "reef2", label: "Reef", description: "Australian" },
+  { id: "fern", label: "Fern", description: "Irish" },
+  { id: "rowan", label: "Rowan", description: "Irish" },
+  { id: "avani", label: "Avani", description: "Indian English" },
+  { id: "kavi", label: "Kavi", description: "Indian English" },
+  { id: "viola", label: "Viola", description: "Brazilian Portuguese" },
+  { id: "rio", label: "Rio", description: "Brazilian Portuguese" },
+  { id: "tonada", label: "Tonada", description: "Argentine Spanish" },
+  { id: "faro", label: "Faro", description: "Argentine Spanish" },
+  { id: "tinta", label: "Tinta", description: "Mexican Spanish" },
+  { id: "arrullo", label: "Arrullo", description: "Mexican Spanish" },
+  { id: "malva", label: "Malva", description: "European Spanish" },
+  { id: "ambar", label: "Ámbar", description: "European Spanish" },
+  { id: "sonna", label: "Sonna", description: "German" },
+  { id: "miko", label: "Miko", description: "German" },
+  { id: "aube", label: "Aube", description: "French" },
+  { id: "rivage", label: "Rivage", description: "French" },
+  { id: "leher", label: "Leher", description: "Hindi" },
+  { id: "neer", label: "Neer", description: "Hindi" },
+  { id: "himari", label: "Himari", description: "Japanese" },
+  { id: "rindo", label: "Rindō", description: "Japanese" },
+  { id: "haetsal", label: "Haetsal", description: "Korean" },
+  { id: "hanul", label: "Hanul", description: "Korean" },
+  { id: "yulan", label: "Yulan", description: "Mandarin Chinese" },
+  { id: "wutong", label: "Wutong", description: "Mandarin Chinese" },
+  { id: "duru", label: "Duru", description: "Turkish" },
+  { id: "demir", label: "Demir", description: "Turkish" },
+  { id: "noor", label: "Noor", description: "Egyptian Arabic" },
 ];
+
+/** ChatGPT now lists these under other ids; the ones people saved stay ours. */
+const CHATGPT_VOICE_IDS: Record<string, string> = {
+  arbor: "fathom",
+  sol: "glimmer",
+  spruce: "orbit",
+};
+
+/** The id ChatGPT knows the wanted voice by, or its default voice's when it has no such voice. */
+export function chatGptVoiceId(wanted: string | undefined): string {
+  const voice = openAIVoice(wanted, CHATGPT_LIVE_VOICES, "cove");
+  return CHATGPT_VOICE_IDS[voice] ?? voice;
+}
 
 /** The wanted voice when `voices` has it, else the model's default one. */
 export function openAIVoice(

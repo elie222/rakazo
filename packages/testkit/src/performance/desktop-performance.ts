@@ -9,6 +9,7 @@ import { serve } from "@hono/node-server";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { _electron as electron, expect } from "@playwright/test";
 import type { createApp } from "@rakazo/api/app";
+import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import { abortableDelay } from "@rakazo/core";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import type { PrismaClient } from "@rakazo/db";
@@ -235,7 +236,7 @@ async function prepareAuthenticatedProfile(benchmark: BenchmarkContext, profile:
         );
       });
     const connectHeading = page.getByRole("heading", { name: "Connect a model" });
-    const composer = page.getByRole("combobox", { name: "Message Chief" });
+    const composer = page.getByRole("combobox", { name: "Message Rakazo" });
     await connectHeading.or(composer).waitFor({ timeout: 20_000 });
     if (await connectHeading.isVisible().catch(() => false)) {
       throw new Error(
@@ -251,7 +252,7 @@ async function prepareAuthenticatedProfile(benchmark: BenchmarkContext, profile:
 
 async function seedBenchmarkThread(prisma: PrismaClient) {
   const bot = await prisma.bot.findFirst({
-    where: { name: "Chief" },
+    where: { spawnKey: FIRST_BOT_SPAWN_KEY },
     select: { thread: { select: { id: true } } },
   });
   const threadId = bot?.thread?.id;
@@ -465,7 +466,7 @@ async function measureInteractions(app: ElectronApplication, page: Page) {
   await page.waitForTimeout(200);
 
   const typingBefore = await cdpMetrics(session);
-  const composer = page.getByPlaceholder(/Message Chief/);
+  const composer = page.getByPlaceholder(/Message Rakazo/);
   await composer.fill("");
   await composer.focus();
   const characterCount = 40;

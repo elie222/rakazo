@@ -211,7 +211,7 @@ function fakeDatabase() {
   return { prisma, runs, events, cards, phones, sessions };
 }
 
-function setup(reply: "sent" | "invalid" | "unavailable" = "sent", windowMs = 20) {
+function setup(reply: "sent" | "invalid" | "unavailable" = "sent", windowMs = 20, previews = true) {
   const db = fakeDatabase();
   const send = vi.fn<WorkActivityPushProvider["send"]>().mockResolvedValue(reply);
   const start = vi.fn<WorkActivityPushProvider["start"]>().mockResolvedValue("sent");
@@ -220,6 +220,7 @@ function setup(reply: "sent" | "invalid" | "unavailable" = "sent", windowMs = 20
     "offline-activity-key",
     { send, start },
     windowMs,
+    previews,
   );
   const run = (id: string, more: Partial<Run> = {}) =>
     db.runs.push({
@@ -290,6 +291,21 @@ describe("live status card of the user's bots at work", () => {
     });
     await activities.sync("user-1");
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("names no bot and no step when previews are off", async () => {
+    const { activities, events, send } = setup("sent", 20, false);
+    events.push({
+      runId: "1",
+      type: "thread.progress",
+      seq: 1,
+      payload: { text: "Reading the brief", activity: true },
+    });
+    await activities.register("user-1", "session-1", TOKEN);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.lastCall![1].state.rows).toEqual([
+      { status: "working", title: "Bot", line: "", spaceId: "space-1", botId: "bot-1" },
+    ]);
   });
 
   it("finds the latest step behind a long stream of text", async () => {

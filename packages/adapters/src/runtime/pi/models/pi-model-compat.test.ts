@@ -114,17 +114,16 @@ describe("provider compatibility boundaries", () => {
   });
 });
 
-// Observed: "Unsupported Google thinking level mapping for google/gemini-4-neon: xhigh -> xhigh".
 it.each([
   ["google", "gemini-4-neon"],
   ["google-vertex", "gemini-4-hydrogen"],
   ["opencode", "gemini-4-neon"],
-])("sends Extra high to %s/%s as Google's highest level", async (provider, id) => {
+])("sends Extra high to %s/%s as XHIGH", async (provider, id) => {
   const models = applyPiModelCompatibility(builtinModels());
   const model = models.getModel(provider, id);
   expect(model).toBeDefined();
   if (!model) return;
-  expect(getSupportedThinkingLevels(model)).not.toContain("xhigh");
+  expect(getSupportedThinkingLevels(model)).toContain("xhigh");
   let thinkingLevel: unknown;
   const result = await models
     .streamSimple(
@@ -148,7 +147,7 @@ it.each([
     )
     .result();
   expect(result.errorMessage).toBeUndefined();
-  expect(thinkingLevel).toBe("HIGH");
+  expect(thinkingLevel).toBe("XHIGH");
 });
 
 describe("Gemini Helium compatibility models", () => {
@@ -192,7 +191,7 @@ describe("Gemini Helium compatibility models", () => {
     ["low", "LOW"],
     ["medium", "MEDIUM"],
     ["high", "HIGH"],
-    ["xhigh", "HIGH"],
+    ["xhigh", "XHIGH"],
   ] as const)(
     "sends thinkingLevel instead of thinkingBudget for google/gemini-helium (%s)",
     async (reasoning, expected) => {

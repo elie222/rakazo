@@ -6,6 +6,9 @@ import {
 } from "@rakazo/adapter-kit";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
+  BILLING_KIND_LIMIT_ERROR,
+  MODEL_ACCESS_REQUIRED_RUN_ERROR,
+  MODEL_CREDIT_CAP_REACHED_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
   modelFallbackFailure,
   normalizeRunError,
@@ -92,14 +95,17 @@ export function sanitizeSensitiveText(message: string) {
     message
       .replace(/sk-or-v1-[a-zA-Z0-9]+/g, "[redacted]")
       .replace(/(?<![A-Za-z0-9])sk-[a-zA-Z0-9_-]+/g, "[redacted]")
-      .replace(/Bearer\s+[^\s"',;&]+/gi, "Bearer [redacted]"),
+      .replace(/Bearer\s+(?:[^\s"',;&\\]|\\(?!"))+/gi, "Bearer [redacted]"),
   )
     .replace(/COMPOSIO_API_KEY[=:]?\s*\S+/gi, "COMPOSIO_API_KEY=[redacted]")
     .replace(
-      /((?:api[_-]?key|access[_-]?token|password|secret)\s*[=:]\s*)[^\s"',;&]+/gi,
+      /((?:api[_-]?key|access[_-]?token|password|secret)\s*[=:]\s*)(?:[^\s"',;&\\]|\\(?!"))+/gi,
       "$1[redacted]",
     )
-    .replace(/((?:auth|authorization)\s*[=:]\s*)(?!Bearer\b)[^\s"',;&]+/gi, "$1[redacted]");
+    .replace(
+      /((?:auth|authorization)\s*[=:]\s*)(?!Bearer\b)(?:[^\s"',;&\\]|\\(?!"))+/gi,
+      "$1[redacted]",
+    );
 }
 
 export function sanitizeError(message: string) {
@@ -168,12 +174,21 @@ export function modelFailure(
 /** Least to most severe; a server fault (plain Error) is last. */
 const MODEL_FAILURE_RANK = [TransientModelError, ModelOutputError, ModelAccountError, Error];
 
+/** Account-level billing refusals that carry no recovery link in `normalizeRunError`. */
+const ACCOUNT_LIMIT_ERRORS = new Set([
+  MODEL_CREDIT_CAP_REACHED_ERROR,
+  MODEL_ACCESS_REQUIRED_RUN_ERROR,
+  BILLING_KIND_LIMIT_ERROR,
+]);
+
 function modelFailureClass(
   error: string,
   message: string,
   provider: string,
   failedAfterAccepting = false,
 ): number {
+  if (ACCOUNT_LIMIT_ERRORS.has(message.trim()))
+    return MODEL_FAILURE_RANK.indexOf(ModelAccountError);
   const { kind, recovery, status, resetAt } = normalizeRunError(message);
   // A model cooling down for hours outlasts the call but needs no account change.
   if (kind === "rate" && resetAt !== undefined)

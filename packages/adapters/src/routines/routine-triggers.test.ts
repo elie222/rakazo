@@ -1,6 +1,7 @@
 import {
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_PHRASE_MAX_LENGTH,
+  ROUTINE_EVENT_WHERE_MAX,
   RoutineWatchSchema,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -9,12 +10,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   canonicalToolEvents,
   EMAIL_NOT_RECEIVED,
-  eventFiltersAfterUpdate,
   resolveRoutineEvents,
   routineEventsView,
   storeBotWebhookKey,
   storedRoutineEvents,
   storedRoutinesStartedBy,
+  storedWatchFilter,
   toolEventsFromArg,
   toolWatchFilter,
 } from "./routine-triggers.js";
@@ -83,6 +84,18 @@ describe("toolEventsFromArg", () => {
         ],
       },
     });
+  });
+
+  it("preserves app config through approval and tool readback", () => {
+    const app = {
+      provider: "example",
+      app: "calendar",
+      event: "created",
+      accountId: "account",
+      config: { folder: "team", includeArchived: false },
+    };
+    const on = routineEventsView([{ kind: "app", ...app }]);
+    expect(canonicalToolEvents(on)).toEqual({ ok: true, on: { app } });
   });
 
   it("refuses unknown fields and senders the editor does not offer", () => {
@@ -157,7 +170,7 @@ describe("canonicalToolEvents", () => {
       error: "on.email.where takes from, subject, reply, authenticated, attachments, not to.",
     });
     expect(canonicalToolEvents({ webhook: { where: ["status"] } })).toEqual({
-      error: expect.stringContaining("on.webhook.where is up to 5 fields"),
+      error: expect.stringContaining(`on.webhook.where is up to ${ROUTINE_EVENT_WHERE_MAX} fields`),
     });
   });
 
@@ -167,7 +180,7 @@ describe("canonicalToolEvents", () => {
       on: { webhook: { where: { constructor: ["x"] } } },
     });
     expect(canonicalToolEvents({ webhook: JSON.parse('{"where":{"__proto__":["x"]}}') })).toEqual({
-      error: expect.stringContaining("on.webhook.where is up to 5 fields"),
+      error: expect.stringContaining(`on.webhook.where is up to ${ROUTINE_EVENT_WHERE_MAX} fields`),
     });
   });
 
@@ -204,13 +217,7 @@ describe("resolveRoutineEvents", () => {
       await resolveRoutineEvents(connected, bot, "owner-1", { ...none, chat: "Slack" }),
     ).toEqual({
       ok: true,
-      events: {
-        webhookEnabled: false,
-        githubEnabled: false,
-        messageProvider: "slack",
-        emailSenders: null,
-        eventFilters: {},
-      },
+      events: [{ kind: "chat", provider: "slack" }],
     });
     expect(
       await resolveRoutineEvents(connected, bot, "owner-1", { ...none, chat: "Telegram" }),
@@ -248,20 +255,18 @@ describe("resolveRoutineEvents", () => {
         "owner-1",
         email,
       ),
-    ).toMatchObject({ ok: true, events: { emailSenders: "owner" } });
+    ).toMatchObject({ ok: true, events: [{ kind: "email", senders: "owner" }] });
   });
 });
 
 describe("routineEventsView", () => {
   it("names the chat app, puts each condition beside its trigger and leaves out events that are off", () => {
     expect(
-      routineEventsView({
-        webhookEnabled: true,
-        githubEnabled: false,
-        messageProvider: "slack",
-        emailSenders: "domain",
-        eventFilters: { chat: { contains: ["invoice"] } },
-      }),
+      routineEventsView([
+        { kind: "webhook" },
+        { kind: "chat", provider: "slack", contains: ["invoice"] },
+        { kind: "email", senders: "domain" },
+      ]),
     ).toEqual({ webhook: true, chat: { app: "Slack", contains: ["invoice"] }, email: "domain" });
   });
 });
@@ -273,82 +278,22 @@ it("normalizes the words of a watch condition", () => {
   });
 });
 
-describe("storedRoutineEvents", () => {
-  it("stops on stored email senders or a watch it cannot read, never saving them back as none", () => {
-    const row = {
+it("refuses to rewrite unreadable subscriptions or watch conditions as unrestricted", () => {
+  expect(() =>
+    storedRoutineEvents({
       id: "routine-1",
-      webhookEnabled: true,
-      githubEnabled: false,
-      messageProvider: null,
-      emailSenders: null,
-      eventFilters: { webhook: { contains: ["deploy"] } },
-      watch: null,
-    };
-    expect(() => storedRoutineEvents({ ...row, emailSenders: "everyone" })).toThrow(
-      JsonColumnMismatchError,
-    );
-    // Removing the webhook rewrites the conditions, which an unreadable watch must not decide.
-    expect(() =>
-      eventFiltersAfterUpdate({ ...row, watch: { kind: "teleport" } }, undefined, {
-        ...row,
-        webhookEnabled: false,
-      }),
-    ).toThrow(JsonColumnMismatchError);
-  });
-});
-
-describe("eventFiltersAfterUpdate", () => {
-  // A change trigger whose stored settings no longer read, as the watch tick pauses it.
-  const broken = {
-    id: "routine-1",
-    webhookEnabled: true,
-    githubEnabled: false,
-    messageProvider: null,
-    emailSenders: null,
-    eventFilters: { webhook: { contains: ["deploy"] }, watch: { contains: ["refund"] } },
-    watch: { kind: "teleport" },
-  };
-  const tracked = { kind: "tool", tool: "mail_search", track: ["id"] };
-
-  it("leaves the conditions alone on an edit that keeps an unreadable watch", () => {
-    expect(eventFiltersAfterUpdate(broken, undefined, { ...broken, watch: null })).toBeUndefined();
-  });
-
-  it("drops an unreadable watch's condition when the update replaces the watch", () => {
-    const replaced = (watch: typeof tracked | null) =>
-      eventFiltersAfterUpdate(broken, undefined, { ...broken, watch }, true);
-    expect(replaced(null)).toEqual({ webhook: { contains: ["deploy"] } });
-    expect(replaced({ kind: "files" } as never)).toEqual({ webhook: { contains: ["deploy"] } });
-    expect(replaced(tracked)).toBeUndefined();
-  });
-
-  it("drops a chat condition when the routine switches chat apps, unless one is sent", () => {
-    const chatted = {
-      ...broken,
-      webhookEnabled: false,
-      messageProvider: "slack",
-      eventFilters: { chat: { where: { from: ["U123"] } } },
-      watch: null,
-    };
-    const switched = { ...chatted, messageProvider: "teams" };
-    expect(eventFiltersAfterUpdate(chatted, undefined, switched)).toEqual({});
-    expect(eventFiltersAfterUpdate(chatted, undefined, chatted)).toBeUndefined();
-    const requested = { chat: { contains: ["standup"] } };
-    expect(eventFiltersAfterUpdate(chatted, requested, switched)).toEqual(requested);
-  });
-
-  it("saves the conditions sent with a watch that replaces an unreadable one", () => {
-    const requested = { watch: { contains: ["invoice"] } };
-    expect(eventFiltersAfterUpdate(broken, requested, { ...broken, watch: tracked }, true)).toEqual(
-      requested,
-    );
-  });
+      subscriptions: [{ kind: "email", senders: "everyone" }],
+    }),
+  ).toThrow(JsonColumnMismatchError);
+  expect(() => storedWatchFilter({ id: "routine-1", watch: { filter: { contains: 42 } } })).toThrow(
+    JsonColumnMismatchError,
+  );
 });
 
 describe("storedRoutinesStartedBy", () => {
   it("starts no routine whose stored condition cannot be read, rather than one with none", () => {
-    const every = { id: "every", eventFilters: {} };
-    const damaged = { id: "damaged", eventFilters: { webhook: { contains: "invoice" } } };
+    const every = { id: "every", subscriptions: [{ kind: "webhook" }] };
+    const damaged = { id: "damaged", subscriptions: [{ kind: "webhook", contains: "invoice" }] };
     expect(storedRoutinesStartedBy([every, damaged], "webhook", { text: "lunch" })).toEqual([
       every,
     ]);

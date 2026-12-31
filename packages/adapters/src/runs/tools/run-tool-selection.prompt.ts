@@ -24,12 +24,12 @@ export function disabledBuiltinToolUnavailableReason(name: string): string {
   return `${name} is turned off for this bot.`;
 }
 
-export function routineRunToolUnavailableReason(name: string): string {
-  return `${name} is not available in routine runs.`;
-}
-
 export function computerUnavailableToolReason(name: string): string {
   return `${name} is not available because no computer is configured for this bot.`;
+}
+
+export function computerModeToolUnavailableReason(name: string): string {
+  return `${name} is only available in computer mode. Call enter_computer_mode first.`;
 }
 
 export function devSandboxUnavailableReason(provider: string): string {

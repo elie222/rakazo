@@ -1,4 +1,5 @@
 import type { MessagingCapabilities } from "@rakazo/adapter-kit";
+import { asRecord } from "@rakazo/core";
 import type { Message, PostableMarkdown } from "chat";
 import { z } from "zod";
 import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
@@ -8,7 +9,6 @@ import { IMESSAGE_BASE_CAPABILITIES } from "../../../messaging/imessage-platform
 import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
 import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
 import {
-  asRecord,
   defineMessagingPlatform,
   MESSAGING_SEND_TIMEOUT_MS,
 } from "../../../messaging/messaging-platform-descriptor.js";

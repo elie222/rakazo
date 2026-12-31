@@ -105,10 +105,28 @@ function setup(
       create: saveEmail,
     },
     routine: {
-      findMany: vi.fn(async ({ where }: { where: { emailSenders: { in: string[] } } }) =>
-        routines
-          .filter((routine) => where.emailSenders.in.includes(String(routine.emailSenders)))
-          .map((routine) => ({ eventFilters: {}, ...routine })),
+      findMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { AND: [{ OR: { subscriptions: { array_contains: [{ senders: string }] } }[] }] };
+        }) =>
+          routines
+            .filter((routine) =>
+              where.AND[0].OR.some(
+                (item) => item.subscriptions.array_contains[0].senders === routine.emailSenders,
+              ),
+            )
+            .map((routine) => ({
+              ...routine,
+              subscriptions: [
+                {
+                  kind: "email",
+                  senders: routine.emailSenders,
+                  ...(routine as { eventFilters?: { email?: object } }).eventFilters?.email,
+                },
+              ],
+            })),
       ),
     },
     user: {

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isModelImageBlock, MessageBlock } from "@rakazo/contracts";
 import type { Prisma } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { currentDbContext } from "../database/row-security.js";
 import { readMessageBlocks } from "../threads/message-blocks.js";
 
@@ -36,15 +37,19 @@ export async function readRunSourceImage(
   ) {
     return null;
   }
-  // Match send and steering lock order: thread first, then run.
-  const thread = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM threads
-      WHERE id = ${run.threadId} AND "spaceId" = ${run.spaceId}
-        AND "userId" = ${run.userId} AND "botId" = ${run.botId}
-        AND "groupId" IS NULL AND "helperBotId" IS NULL AND "externalConversationId" IS NULL
-      FOR UPDATE
-    `;
-  if (!thread.length) return null;
+  await lockRows(tx, { threads: run.threadId, runs: run.id });
+  const thread = await tx.thread.count({
+    where: {
+      id: run.threadId,
+      spaceId: run.spaceId,
+      userId: run.userId,
+      botId: run.botId,
+      groupId: null,
+      helperBotId: null,
+      externalConversationId: null,
+    },
+  });
+  if (!thread) return null;
   // Run lease timestamps are UTC without a zone. Do not let the session infer one.
   const [locked] = await tx.$queryRaw<Array<{ sourceMessageId: string }>>`
       SELECT r."sourceMessageId"
@@ -59,7 +64,6 @@ export async function readRunSourceImage(
         AND r."modelId" = ${run.model.id}
         AND r."leaseOwner" = ${run.lease.owner} AND r."leaseFence" = ${run.lease.fence}
         AND r."sourceMessageId" IS NOT NULL AND r."leaseExpiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
-      FOR UPDATE OF r
     `;
   if (!locked) return null;
   // Do not admit any mixed source in the first image path. Includes rows pending assignment.

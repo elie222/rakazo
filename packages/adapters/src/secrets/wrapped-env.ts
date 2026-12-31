@@ -1,9 +1,8 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { KeyProvider, KeyWrapContext } from "@rakazo/adapter-kit";
+import { AES_GCM_OVERHEAD_BYTES, openAesGcm, sealAesGcm } from "@rakazo/core/node/aes-gcm";
 
 const PREFIX = "wrapped:v1:";
-const IV_BYTES = 12;
-const TAG_BYTES = 16;
 
 /**
  * The variable name is part of the wrap context and the value's associated data, so a
@@ -21,15 +20,9 @@ export async function wrapEnvValue(
   value: string,
 ): Promise<string> {
   const dataKey = randomBytes(32);
-  const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv("aes-256-gcm", dataKey, iv);
-  cipher.setAAD(Buffer.from(name));
-  const sealed = Buffer.concat([
-    iv,
-    cipher.update(value, "utf8"),
-    cipher.final(),
-    cipher.getAuthTag(),
-  ]);
+  const sealed = sealAesGcm(Buffer.from(value, "utf8"), dataKey, Buffer.from(name), {
+    layout: "nonce-ciphertext-tag",
+  });
   const { masterKeyId, wrappedKey } = await provider.wrap(dataKey, wrapContext(name));
   return `${PREFIX}${Buffer.from(masterKeyId).toString("base64url")}.${wrappedKey}.${sealed.toString("base64url")}`;
 }
@@ -37,23 +30,20 @@ export async function wrapEnvValue(
 async function unwrapEnvValue(provider: KeyProvider, name: string, wrapped: string) {
   const [masterKeyId, wrappedKey, sealed, ...rest] = wrapped.slice(PREFIX.length).split(".");
   const bytes = Buffer.from(sealed ?? "", "base64url");
-  if (!masterKeyId || !wrappedKey || rest.length || bytes.length < IV_BYTES + TAG_BYTES)
+  if (!masterKeyId || !wrappedKey || rest.length || bytes.length < AES_GCM_OVERHEAD_BYTES)
     throw new Error(`${name} is not a valid wrapped value`);
+  let plaintext: Buffer | null;
   try {
     const dataKey = await provider.unwrap(
       { masterKeyId: Buffer.from(masterKeyId, "base64url").toString(), wrappedKey },
       wrapContext(name),
     );
-    const decipher = createDecipheriv("aes-256-gcm", dataKey, bytes.subarray(0, IV_BYTES));
-    decipher.setAAD(Buffer.from(name));
-    decipher.setAuthTag(bytes.subarray(-TAG_BYTES));
-    return Buffer.concat([
-      decipher.update(bytes.subarray(IV_BYTES, -TAG_BYTES)),
-      decipher.final(),
-    ]).toString("utf8");
+    plaintext = openAesGcm(bytes, dataKey, Buffer.from(name), { layout: "nonce-ciphertext-tag" });
   } catch (error) {
     throw new Error(`${name} could not be unwrapped`, { cause: error });
   }
+  if (!plaintext) throw new Error(`${name} could not be unwrapped`);
+  return plaintext.toString("utf8");
 }
 
 /**

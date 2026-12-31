@@ -38,6 +38,23 @@ describe("current model compatibility", () => {
   });
 
   it.each([
+    ["openrouter", "anthropic/claude-opus-5.6", "Anthropic: Claude Opus 5.6"],
+    ["openrouter", "anthropic/claude-sonnet-5.6", "Anthropic: Claude Sonnet 5.6"],
+    ["openrouter", "openai/gpt-6.3-astra", "OpenAI: GPT-6.3 Astra"],
+    ["vercel-ai-gateway", "anthropic/claude-opus-5.6", "Claude Opus 5.6"],
+    ["vercel-ai-gateway", "anthropic/claude-sonnet-5.6", "Claude Sonnet 5.6"],
+  ] as const)("offers %s/%s ahead of Pi's catalog", (provider, id, label) => {
+    const entries = listPiCatalog().filter(
+      (entry) => entry.provider === provider && entry.id === id,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ label, images: true, recommended: false });
+    expect(modelsForRequest({ model: { provider, id } }, provider).getModel(provider, id)).toEqual(
+      expect.objectContaining({ id, name: label }),
+    );
+  });
+
+  it.each([
     ["claude-opus-5-6", "Claude Opus 5.6", { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }],
     [
       "claude-sonnet-5-6",
@@ -119,7 +136,7 @@ describe("current model compatibility", () => {
       "gemini-helium",
       "Gemini Helium",
       "google-generative-ai",
-      ["minimal", "low", "medium", "high"],
+      ["minimal", "low", "medium", "high", "xhigh"],
       65_536,
       { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
     ],
@@ -128,7 +145,7 @@ describe("current model compatibility", () => {
       "gemini-helium",
       "Gemini Helium",
       "google-vertex",
-      ["minimal", "low", "medium", "high"],
+      ["minimal", "low", "medium", "high", "xhigh"],
       65_536,
       { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
     ],

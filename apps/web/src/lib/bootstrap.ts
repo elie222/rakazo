@@ -1,9 +1,11 @@
 import type { AppBootstrap, LabFeature, Me } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES, attachmentMaxBytes, parseLabs } from "@rakazo/contracts";
-import { displayIdentityResult } from "@rakazo/core";
+import { createListeners, displayIdentityResult } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
+import { hasSignedInBefore } from "./auth/returning-user";
 import { initialBootstrapTarget } from "./bootstrap-target";
 import { markOnce } from "./platform/performance";
+import { queryClient, spaceQueries } from "./query/query";
 import { rpc, selectedSpaceId } from "./query/rpc";
 import { reopenLastChat } from "./spaces/last-chat";
 
@@ -12,20 +14,17 @@ let maxUploadSizeBytes = ATTACHMENT_MAX_BYTES;
 export function getMaxUploadSizeBytes() {
   return maxUploadSizeBytes;
 }
-const capabilityListeners = new Set<() => void>();
+const capabilityListeners = createListeners();
 export function getLabs() {
   return labs;
 }
 /** Applies a saved Labs list at once, so routes and menus follow without a reload. */
 export function setLabs(next: readonly LabFeature[]) {
   labs = next;
-  for (const listener of capabilityListeners) listener();
+  capabilityListeners.emit();
 }
 export function subscribeLabs(listener: () => void) {
-  capabilityListeners.add(listener);
-  return () => {
-    capabilityListeners.delete(listener);
-  };
+  return capabilityListeners.subscribe(listener);
 }
 
 let primedBootstrap: {
@@ -45,6 +44,7 @@ reopenLastChat();
 const initialTarget = initialBootstrapTarget(
   window.location.pathname,
   Boolean(window.rakazoDesktop),
+  hasSignedInBefore(),
 );
 if (initialTarget) {
   const { botId, groupId } = initialTarget;
@@ -144,5 +144,11 @@ function applyCapabilities(bootstrap: AppBootstrap): AppBootstrap {
 export function applyAccountCapabilities(me: Me) {
   labs = parseLabs(me.labs);
   maxUploadSizeBytes = attachmentMaxBytes(me);
-  for (const listener of capabilityListeners) listener();
+  if (me.userId) {
+    const key = spaceQueries(me.userId, null).me.queryKey();
+    if (queryClient.getQueryData(key) === undefined) {
+      queryClient.setQueryData(key, me);
+    }
+  }
+  capabilityListeners.emit();
 }

@@ -75,6 +75,7 @@ export type EvalApp = {
   toolLoopDiagnostics?: readonly DiagnosticToolObservation[];
   toolCallObservations?: readonly ObservedToolCall[];
   toolLists?: readonly ObservedToolList[];
+  cloudAgents?: () => NonNullable<Evidence["cloudAgents"]>;
   backgroundFailures?: () => Array<{ name: string; count: number }>;
   stop: () => Promise<void>;
 };
@@ -617,23 +618,13 @@ export async function runTrial(
           where: { threadId_seq: { threadId: thread.id, seq: 12 } },
           select: { id: true },
         });
-        const task = await prisma.task.create({
-          data: {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            botId,
-            threadId: thread.id,
-            prompt: "Synthetic prior Aurora investigation",
-            status: "completed",
-          },
-        });
         const linkedRun = await prisma.run.create({
           data: {
             spaceId: actor.spaceId,
             userId: actor.userId,
             botId,
             threadId: thread.id,
-            taskId: task.id,
+            prompt: "Synthetic prior Aurora investigation",
             status: "completed",
             trigger: "user",
             sourceMessageId: source.id,
@@ -890,13 +881,37 @@ export async function runTrial(
       } else if ("slack" in step) {
         if (!messagingLinked) {
           const link = await rpc<{ code: string }>(app, cookie, "messaging/link/start", { botId });
-          await messaging.emitInbound({
+          const codeMessage = await messaging.emitInbound({
             isDirect: true,
             from: messagingAddress,
             fromLabel: "Teammate",
             content: link.code,
           });
-          await poll(async () => (messaging.sent.length > 0 ? true : undefined), deadline);
+          // A new chat confirms the account the code names before it is linked.
+          await poll(
+            async () =>
+              (await prisma.messagingOutbound.findFirst({
+                where: {
+                  threadId: codeMessage.threadId,
+                  kind: "link",
+                  status: "sent",
+                  providerHandle: { not: null },
+                },
+                select: { id: true },
+              })) ?? undefined,
+            deadline,
+          );
+          const sentBeforeYes = messaging.sent.length;
+          await messaging.emitInbound({
+            isDirect: true,
+            from: messagingAddress,
+            fromLabel: "Teammate",
+            content: "YES",
+          });
+          await poll(
+            async () => (messaging.sent.length > sentBeforeYes ? true : undefined),
+            deadline,
+          );
           messaging.resetWitnesses();
           messagingLinked = true;
         }
@@ -1251,6 +1266,9 @@ export async function runTrial(
       // arrives as a reply; a bot may use the same words to explain an error.
       if (isUnknownModelNotice(lastText)) throw new EvalFailure("provider", lastText);
     }
+    if (scenario.cloudAgent && handles.awaitIdle) {
+      await withinDeadline(handles.awaitIdle(), deadline);
+    }
     let delegation: Evidence["delegation"];
     if (scenario.delegation) {
       if (!handles.awaitIdle)
@@ -1409,6 +1427,7 @@ export async function runTrial(
       text: lastText,
       messages: lastMessages,
       ...(site ? { site: structuredClone(site.state) } : {}),
+      ...(scenario.cloudAgent ? { cloudAgents: handles.cloudAgents?.() ?? [] } : {}),
       ...(delegation ? { delegation } : {}),
       ...(historySummary ? { historySummary } : {}),
       replies,
@@ -1478,6 +1497,9 @@ export async function runTrial(
         "final-response": lastText,
         ...(lastMessages.length > 1 ? { "final-messages": JSON.stringify(lastMessages) } : {}),
         ...(delegation ? { delegation: JSON.stringify(delegation) } : {}),
+        ...(evidence.cloudAgents?.length
+          ? { "cloud-agents": JSON.stringify(evidence.cloudAgents) }
+          : {}),
         ...(scenario.history && replies.length > 1
           ? Object.fromEntries(replies.map((reply, index) => [`turn-${index + 1}-response`, reply]))
           : {}),
@@ -1694,23 +1716,13 @@ async function deliverPeerMessage(
     select: { spaceId: true, userId: true, thread: { select: { id: true } } },
   });
   if (!thread) throw new EvalFailure("harness", "Peer bot has no chat");
-  const task = await prisma.task.create({
-    data: {
-      spaceId,
-      userId,
-      botId: peer.id,
-      threadId: thread.id,
-      prompt: "Synthetic peer turn",
-      status: "completed",
-    },
-  });
   const run = await prisma.run.create({
     data: {
       spaceId,
       userId,
       botId: peer.id,
       threadId: thread.id,
-      taskId: task.id,
+      prompt: "Synthetic peer turn",
       status: groupId ? "running" : "completed",
       trigger: "user",
       completedAt: groupId ? null : new Date(),

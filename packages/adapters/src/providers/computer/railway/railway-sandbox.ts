@@ -16,7 +16,7 @@ import {
   SandboxRateLimitError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
-import { anySignal, cancelResponseBody, parseRetryAfter } from "@rakazo/core";
+import { anySignal, cancelResponseBody, deadlineSignal, parseRetryAfter } from "@rakazo/core";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import type * as Railway from "railway";
@@ -666,8 +666,7 @@ async function railwayFetch(
   onCreated?: (id: string) => void,
 ): Promise<Response> {
   if (String(input) !== RAILWAY_API) throw new Error("Invalid Railway API endpoint");
-  const deadline = AbortSignal.timeout(30_000);
-  const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+  const signal = deadlineSignal(30_000, init?.signal ?? undefined);
   const response = await fetch(input, { ...init, signal, redirect: "error" });
   // Railway's own rate limit is a computer limit, not a server failure. It is checked before the
   // body, so a plain-text 429 is classified too, and it is thrown so the SDK never sees a reply.

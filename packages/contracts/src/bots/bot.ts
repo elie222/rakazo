@@ -6,7 +6,7 @@ import { BotAvatarSetSchema, BotAvatarValueSchema } from "./bot-avatar.js";
 import { MemoryScopeSchema } from "./bot-memory.js";
 
 /** The spawn key of the bot a new account starts with. */
-export const FIRST_BOT_SPAWN_KEY = "onboarding:first";
+export const FIRST_BOT_SPAWN_KEY = "onboarding:rakazo";
 
 export const AgentSecretSchema = z.object({
   id: Id,
@@ -137,6 +137,9 @@ export const BotSchema = z.object({
   teamChatRules: z.string(),
   crossSpaceCommunication: z.boolean().optional(),
   dailyCheckIns: z.boolean().optional(),
+  isPrimary: z.boolean().optional(),
+  proactiveEnabled: z.boolean().optional(),
+  canBePrimary: z.boolean().optional(),
   fleetManagement: z.boolean().default(true),
   replyMode: ReplyModeSchema.default("chat"),
   conversationMode: ConversationModeSchema.default("shared"),
@@ -149,6 +152,9 @@ export const BotSchema = z.object({
   /** The viewer may manage sharing, archive, or delete the bot (bot owner or Space owner). */
   canManageAccess: z.boolean().optional(),
   disabledBuiltinTools: z.array(z.string()).default([]),
+  /** When true (default), the bot sees every visible skill in the Space. When false, only `allowedSkillIds`. */
+  allSkills: z.boolean().optional(),
+  allowedSkillIds: z.array(z.string()).optional(),
   webhookConfigured: z.boolean(),
   /** Present when created with an idempotency key (e.g. onboarding:first). */
   spawnKey: z.string().nullable(),
@@ -206,6 +212,7 @@ export type BotSection = z.infer<typeof BotSectionSchema>;
 export const BOT_NAME_MAX_LENGTH = 80;
 export const BOT_DESCRIPTION_MAX_LENGTH = 4000;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 20000;
+export const AllowedSkillIdsSchema = z.array(z.string().trim().min(1).max(120)).max(200);
 
 export const AVATAR_DESIGNER_PREFIX = "avatar-designer:";
 
@@ -235,7 +242,7 @@ export const CreateBotInput = z.object({
     .trim()
     .min(1)
     .max(120)
-    .refine((key) => !key.startsWith(AVATAR_DESIGNER_PREFIX))
+    .refine((key) => key !== FIRST_BOT_SPAWN_KEY && !key.startsWith(AVATAR_DESIGNER_PREFIX))
     .optional(),
   conversationMode: ConversationModeSchema.optional(),
 });

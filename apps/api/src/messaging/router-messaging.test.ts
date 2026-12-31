@@ -1,4 +1,5 @@
 import type { InferRouterInitialContext } from "@orpc/server";
+import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { Actor } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -9,6 +10,7 @@ import type { AdminContext } from "../cli/admin/admin-command.js";
 import { parseAdminArgs } from "../cli/admin/commands.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { handleRpcError } from "../rpc-errors.js";
 
 type MembershipWhere = { id?: string; identityId?: { in: string[] } };
 
@@ -366,7 +368,9 @@ function messagingDeps(
     outboundRows,
     enqueue,
     messagingDelivery,
-    handler: new RPCHandler(createRouter(deps)),
+    handler: new RPCHandler(createRouter(deps), {
+      clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
+    }),
   };
 }
 

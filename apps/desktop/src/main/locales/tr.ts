@@ -10,6 +10,17 @@ export const TR_MESSAGES: Record<string, string> = {
   "Hide {name}": "{name} Uygulamasını Gizle",
   "Hide Others": "Diğerlerini Gizle",
   "Show All": "Tümünü Göster",
+  "Menu bar chat": "Menü çubuğunda sohbet",
+  "Show message previews in menu bar": "Menü çubuğunda mesaj önizlemelerini göster",
+  Expand: "Genişlet",
+  "No messages yet": "Henüz mesaj yok",
+  Reply: "Yanıtla",
+  "Loading…": "Yükleniyor…",
+  "Load more": "Daha fazla yükle",
+  Unread: "Okunmamış",
+  "Working…": "Çalışıyor…",
+  "Could not send the message": "Mesaj gönderilemedi",
+  "Couldn't load conversation": "Konuşma yüklenemedi",
   "Quick Ask": "Hızlı soru",
   "Open Rakazo": "Rakazo’yu aç",
   "Recent Bots": "Son Botlar",
@@ -309,4 +320,35 @@ export const TR_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "{host} adresine ulaşılamıyor",
   "Reconnecting…": "Yeniden bağlanılıyor…",
   "Switch server": "Sunucuyu değiştir",
+  "Let bots on {host} use Calendar?":
+    "{host} üzerindeki botların Takvim’i kullanmasına izin verilsin mi?",
+  "They can read your events and add new ones.":
+    "Etkinliklerinizi okuyabilir ve yenilerini ekleyebilirler.",
+  "Let bots on {host} use Reminders?":
+    "{host} üzerindeki botların Anımsatıcılar’ı kullanmasına izin verilsin mi?",
+  "They can read your reminders, add new ones and mark them done.":
+    "Anımsatıcılarınızı okuyabilir, yenilerini ekleyebilir ve tamamlandı olarak işaretleyebilirler.",
+  "Let bots on {host} use Notes?":
+    "{host} üzerindeki botların Notlar’ı kullanmasına izin verilsin mi?",
+  "They can read your notes and create new ones.":
+    "Notlarınızı okuyabilir ve yenilerini oluşturabilirler.",
+  "Let bots on {host} use Messages?":
+    "{host} üzerindeki botların Mesajlar’ı kullanmasına izin verilsin mi?",
+  "They can read your texts. You approve each text before it is sent.":
+    "Mesajlarınızı okuyabilirler. Her mesajı gönderilmeden önce siz onaylarsınız.",
+  "Let bots on {host} use Contacts?":
+    "{host} üzerindeki botların Kişiler’i kullanmasına izin verilsin mi?",
+  "They can search your contacts.": "Kişilerinizde arama yapabilirler.",
+  "Let bots on {host} use Mail?":
+    "{host} üzerindeki botların Mail’i kullanmasına izin verilsin mi?",
+  "They can search and read your email and save drafts.":
+    "E-postalarınızda arama yapıp okuyabilir ve taslak kaydedebilirler.",
+  "Let bots on {host} see this Mac’s location?":
+    "{host} üzerindeki botların bu Mac’in konumunu görmesine izin verilsin mi?",
+  "They can see where this Mac is.": "Bu Mac’in nerede olduğunu görebilirler.",
+  "You can revoke access from the app menu.": "Erişimi uygulama menüsünden iptal edebilirsiniz.",
+  "Send this text to {recipient}?": "Bu mesaj {recipient} kişisine gönderilsin mi?",
+  "From a bot on {host}": "{host} üzerindeki bir bottan",
+  Send: "Gönder",
+  "Revoke Mac App Access": "Mac Uygulamalarına Erişimi İptal Et",
 };

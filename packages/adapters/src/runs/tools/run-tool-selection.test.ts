@@ -4,6 +4,8 @@ import {
   BUILTIN_AGENT_TOOL_NAMES,
   COMPUTER_TOOL_NAMES,
   devSandboxAvailability,
+  NON_OWNER_CHAT_ALLOWED_TOOLS,
+  NON_OWNER_CHAT_KNOWLEDGE_TOOLS,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
 } from "./run-tool-selection.js";
@@ -83,25 +85,19 @@ describe("unavailableBuiltinToolReasons", () => {
   });
 
   it("does not point to ticket_comment when the background run was not offered it", () => {
-    const reasons = unavailableBuiltinToolReasons(
-      { groupId: null, trigger: "tickets", disabledBuiltinTools: ["ticket_comment"] },
-      none,
-    );
+    const reasons = unavailableBuiltinToolReasons({ groupId: null, trigger: "tickets" }, none);
 
     expect(reasons.message_bot).toBe("message_bot is not available in a background run.");
     expect(reasons.message_agent).toBe("message_agent is not available in a background run.");
-    expect(reasons.ticket_comment).toBe("ticket_comment is turned off for this bot.");
   });
 
-  it("explains routine-hidden schedule_update without masking disabled or offered tools", () => {
+  it("does not report schedule_update as unavailable in routine runs unless disabled", () => {
     const routineReasons = unavailableBuiltinToolReasons(
       { groupId: null, trigger: "routine" },
       none,
     );
 
-    expect(routineReasons.schedule_update).toBe(
-      "schedule_update is not available in routine runs.",
-    );
+    expect(routineReasons).not.toHaveProperty("schedule_update");
     expect(routineReasons).not.toHaveProperty("schedule_create");
     expect(routineReasons).not.toHaveProperty("schedule_list");
     expect(routineReasons).not.toHaveProperty("schedule_cancel");
@@ -111,11 +107,6 @@ describe("unavailableBuiltinToolReasons", () => {
       none,
     );
     expect(disabledInRoutine.schedule_update).toBe("schedule_update is turned off for this bot.");
-
-    const offeredInRoutine = unavailableBuiltinToolReasons({ groupId: null, trigger: "routine" }, [
-      { name: "schedule_update" },
-    ]);
-    expect(offeredInRoutine).not.toHaveProperty("schedule_update");
   });
 
   it("explains a tool the bot turned off", () => {
@@ -265,5 +256,112 @@ describe("selectBuiltinToolsForRun", () => {
     expect(offered).toContain("web_search");
     expect(offered).toContain("save_page");
     expect(offered).toContain("user_computer_shell");
+  });
+
+  it("restricts non-owner shared-channel runs to the explicit safe allowlist", () => {
+    const offered = selectBuiltinToolsForRun({
+      computerAvailable: true,
+      devSandboxesAvailable: true,
+      graphicalToolsAllowed: true,
+      computerScreenshotAllowed: true,
+      pageBrowserAllowed: true,
+      calendarEnabled: true,
+      historyRetrievalEnabled: true,
+      meetingTranscriptsAvailable: true,
+      teamChatCapabilities: {
+        broadcastReply: true,
+        businessReply: true,
+        messageLinks: true,
+        deleteOwnMessage: true,
+      },
+      nativeMemoryEnabled: true,
+      semanticMemoryEnabled: true,
+      semanticMemoryForgets: true,
+      semanticMemoryReflects: true,
+      cloudAgentEnabled: true,
+      cloudAgentCleanupEnabled: true,
+      paymentWalletEnabled: true,
+      mediaImagesEnabled: true,
+      mediaVideoEnabled: true,
+      paidServicesEnabled: true,
+      credentialProxy: "Proxy",
+      fleetManagement: true,
+      createBotsAllowed: true,
+      hasTeammates: true,
+      hasGroups: true,
+      userComputer: true,
+      userComputerScreen: true,
+      macApps: true,
+      phoneAppUsage: true,
+      emailInbox: true,
+      emailClaimable: true,
+      emailSend: true,
+      groupId: null,
+      trigger: "messaging",
+      messagingChannelRun: true,
+    }).map((tool) => tool.name);
+
+    for (const name of offered) expect(NON_OWNER_CHAT_ALLOWED_TOOLS.has(name)).toBe(true);
+    expect(offered.sort()).toEqual([...NON_OWNER_CHAT_ALLOWED_TOOLS].sort());
+    for (const blocked of [
+      "read_file",
+      "list_files",
+      "shell",
+      "browser_navigate",
+      "save_page",
+      "update_bot",
+      "archive_bot",
+      "spawn_bot",
+      "list_secrets",
+      "list_calendars",
+      "cloud_agent_status",
+      "purchase_status",
+      "connect_app",
+      "add_mcp_server",
+      "stop_subagent",
+    ]) {
+      expect(offered).not.toContain(blocked);
+    }
+
+    const withKnowledge = selectBuiltinToolsForRun({
+      computerAvailable: true,
+      graphicalToolsAllowed: true,
+      pageBrowserAllowed: true,
+      historyRetrievalEnabled: true,
+      nativeMemoryEnabled: true,
+      semanticMemoryEnabled: true,
+      semanticMemoryReflects: true,
+      groupId: null,
+      trigger: "messaging",
+      messagingChannelRun: true,
+      teamChatAccess: "knowledge",
+    }).map((tool) => tool.name);
+
+    for (const allowed of NON_OWNER_CHAT_KNOWLEDGE_TOOLS) expect(withKnowledge).toContain(allowed);
+    for (const stillBlocked of ["read_file", "shell", "update_bot", "list_secrets", "remember"]) {
+      expect(withKnowledge).not.toContain(stillBlocked);
+    }
+  });
+
+  it("omits browser_run when shell is disabled", () => {
+    const offered = selectBuiltinToolsForRun({
+      groupId: null,
+      trigger: "user",
+      messagingChannelRun: false,
+      graphicalToolsAllowed: true,
+      semanticMemoryEnabled: false,
+      pageBrowserAllowed: true,
+      disabledBuiltinTools: ["shell"],
+    });
+    const names = offered.map((tool) => tool.name);
+    expect(names).not.toContain("shell");
+    expect(names).not.toContain("browser_run");
+    expect(names).toContain("browser_navigate");
+    expect(
+      unavailableBuiltinToolReasons(
+        { groupId: null, trigger: "user", disabledBuiltinTools: ["shell"] },
+        offered,
+      ).browser_run,
+    ).toContain("shell");
   });
 });

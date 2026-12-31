@@ -38,7 +38,8 @@ export function publishedDay(value: unknown): string | undefined {
 
 /** JSON search uses a fixed service URL. Only the deployment operator can set a custom URL. */
 export function webWithJsonSearch(
-  descriptor: { id: string; keyless: boolean },
+  /** `searchCostUsd`: what one search costs the deployment, absent when it is free. */
+  descriptor: { id: string; keyless: boolean; searchCostUsd?: number },
   local: WebProvider,
   load: () => Promise<JsonWebSearch>,
   options?: { fetch?: typeof fetch; searchTimeoutMs?: number },
@@ -50,7 +51,11 @@ export function webWithJsonSearch(
       return {
         ...description,
         id: descriptor.id,
-        capabilities: { ...description.capabilities, keyless: descriptor.keyless },
+        capabilities: {
+          ...description.capabilities,
+          keyless: descriptor.keyless,
+          ...(descriptor.searchCostUsd ? { searchCostUsd: descriptor.searchCostUsd } : {}),
+        },
       };
     },
     fetch: local.fetch.bind(local),
@@ -107,6 +112,7 @@ export function webWithJsonSearch(
           new Error(`Web search returned HTTP ${error.status}`)
         );
       });
+      if (descriptor.searchCostUsd) request.reportCostUsd?.(descriptor.searchCostUsd);
       return hits
         .flatMap((hit) => {
           const url = URL.parse(hit.url);

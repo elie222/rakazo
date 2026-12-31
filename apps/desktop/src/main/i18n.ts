@@ -1,3 +1,4 @@
+import { createListeners } from "@rakazo/core/listeners";
 import type { TextDirection } from "@rakazo/core/text-direction";
 import { textDirectionForLocale } from "@rakazo/core/text-direction";
 import { translate } from "@rakazo/core/translate";
@@ -63,14 +64,11 @@ export function resolveDesktopLocale(
   return matchUiLocale(reported ?? systemLanguage, desktopCatalogTags);
 }
 
-const localeListeners = new Set<() => void>();
+const localeListeners = createListeners();
 
 /** Subscribes to desktop language changes triggered by `desktop.locale.set`. */
 export function onDesktopLocaleChange(listener: () => void): () => void {
-  localeListeners.add(listener);
-  return () => {
-    localeListeners.delete(listener);
-  };
+  return localeListeners.subscribe(listener);
 }
 
 /** Before any server page loads: the last language the app reported, else the system's. */
@@ -97,7 +95,7 @@ export function createLocaleHandler(save: (locale: string) => Promise<void>, onC
     activateLocale(resolveDesktopLocale(locale, undefined));
     if (activeLocale !== previous) {
       onChange();
-      for (const listener of localeListeners) listener();
+      localeListeners.emit();
     }
     // One write at a time, and only of the latest report not on disk yet: a relaunch reads the
     // last language reported, and the next report retries a failed write.

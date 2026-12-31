@@ -649,3 +649,66 @@ it("defines the mode switches the model sees", () => {
     parameters: text("summary"),
   });
 });
+
+it("explains enter_computer_mode in find_tool outside computer mode and finds offered tools inside it", async () => {
+  const input = request();
+  input.tools = builtinAgentTools.filter((t) =>
+    [
+      "user_computer_list",
+      "user_computer_observe",
+      "user_computer_act",
+      "computer_observe",
+    ].includes(t.name),
+  );
+  input.unavailableToolReasons = { browser_act: "browser_act is turned off for this bot." };
+  script([
+    [
+      "find_tool",
+      {
+        names: [
+          "user_computer_observe",
+          "user_computer_act",
+          "computer_observe",
+          "browser_act",
+          "launch_app",
+        ],
+      },
+    ],
+    ["enter_computer_mode", { goal: "Inspect screen" }],
+    ["find_tool", { names: ["user_computer_observe", "user_computer_act"] }],
+    ["leave_computer_mode", { summary: "Inspected" }],
+    [undefined],
+  ]);
+
+  await run(input);
+
+  const toolResultAtCall = (callIndex: number) => {
+    const context = fake.stream.mock.calls[callIndex]?.[1] as TranscriptContext;
+    const message = [...context.messages].reverse().find((entry) => entry.role === "toolResult");
+    const text = message?.content.find((part) => part.type === "text");
+    return JSON.parse(text?.type === "text" ? text.text : "{}") as Record<string, unknown>;
+  };
+
+  expect(toolResultAtCall(1)).toEqual({
+    tools: [],
+    unavailable: {
+      user_computer_observe:
+        "user_computer_observe is only available in computer mode. Call enter_computer_mode first.",
+      user_computer_act:
+        "user_computer_act is only available in computer mode. Call enter_computer_mode first.",
+      computer_observe:
+        "computer_observe is only available in computer mode. Call enter_computer_mode first.",
+      browser_act: "browser_act is turned off for this bot.",
+    },
+    unknown: ["launch_app"],
+    hint: "Pass names from this tool's list or other words.",
+  });
+
+  const insideResult = toolResultAtCall(3);
+  expect((insideResult.tools as Array<{ name: string }>).map((tool) => tool.name)).toEqual([
+    "user_computer_observe",
+    "user_computer_act",
+  ]);
+  expect(insideResult.unavailable).toBeUndefined();
+  expect(insideResult.unknown).toBeUndefined();
+});

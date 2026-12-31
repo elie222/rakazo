@@ -57,7 +57,7 @@ function groupRun() {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
-    eventFilters: {},
+    subscriptions: [],
   });
   const findMany = vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
     matches(where).map(saved),
@@ -279,7 +279,7 @@ describe("routine tools on a bot this bot manages", () => {
         ctx,
         call("schedule_cancel", { bot_id: "elsewhere", routineId: "routine-peer" }),
       ),
-    ).resolves.toEqual({ error: 'No bot with id "elsewhere". Call list_fleet for ids.' });
+    ).resolves.toEqual({ error: 'No bot with id "elsewhere". Call list_bots for ids.' });
     await expect(
       taskTools.schedule_cancel!(
         ctx,

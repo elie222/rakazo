@@ -118,7 +118,6 @@ export function fakePurchasePrisma(fixture: {
 }) {
   const purchases: Purchase[] = [];
   const runs: Row[] = [];
-  const tasks: Row[] = [];
   const live = { thread: true, member: true, bot: true, threadGeneration: 0 };
   let clock = 0;
   const stamp = () => new Date(Date.UTC(2026, 0, 1) + ++clock);
@@ -185,25 +184,16 @@ export function fakePurchasePrisma(fixture: {
     ...spending.client,
     purchase,
     thread: {
-      updateMany: async ({ where }: { where: Row }) => ({
-        count:
-          live.thread &&
-          where.id === fixture.threadId &&
-          where.historyCompactionGeneration === live.threadGeneration
-            ? 1
-            : 0,
-      }),
+      count: async ({ where }: { where: Row }) =>
+        live.thread &&
+        where.id === fixture.threadId &&
+        where.historyCompactionGeneration === live.threadGeneration
+          ? 1
+          : 0,
       findUniqueOrThrow: async () => ({ historyCompactionGeneration: live.threadGeneration }),
     },
     spaceMember: { findUnique: async () => (live.member ? { id: "member" } : null) },
     bot: { findFirst: async () => (live.bot ? { id: fixture.botId } : null) },
-    task: {
-      create: async ({ data }: { data: Row }) => {
-        const row = { id: `task-${tasks.length + 1}`, ...data };
-        tasks.push(row);
-        return row;
-      },
-    },
     run: {
       findFirst: async ({ where }: { where: Row }) =>
         runs.find((row) => matches(row, where)) ?? null,
@@ -218,7 +208,7 @@ export function fakePurchasePrisma(fixture: {
     ...tx,
     $transaction: async <T>(fn: (client: typeof tx) => Promise<T>) => fn(tx),
   } as unknown as PrismaClient;
-  return { prisma, purchases, runs, tasks, live, spending: spending.state };
+  return { prisma, purchases, runs, live, spending: spending.state };
 }
 
 export function fakeJobs() {

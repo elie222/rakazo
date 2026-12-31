@@ -1,5 +1,4 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { GENERATED_VIDEO_MAX_BYTES } from "../../../media/media-generation-provider.js";
 import { OpenRouterMediaGenerationProvider } from "./openrouter-media.js";
@@ -151,8 +150,8 @@ describe("OpenRouter media generation", () => {
     });
     expect(fetch.mock.calls[0]![0]).toBe("https://openrouter.ai/api/v1/videos/job-1");
   });
-  it("downloads a 30-second clip larger than a chat upload", async () => {
-    const bytes = new Uint8Array(ATTACHMENT_MAX_BYTES + 1);
+  it("downloads a 30-second clip up to the generated video limit", async () => {
+    const bytes = new Uint8Array(GENERATED_VIDEO_MAX_BYTES);
     const { provider } = setup(
       both,
       json({ id: "clip", status: "pending" }),

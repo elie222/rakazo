@@ -11,7 +11,7 @@ import {
   sandboxKindCapabilities,
   selectConfiguredModel,
 } from "@rakazo/adapters";
-import type { Actor, Me } from "@rakazo/contracts";
+import type { Actor, Me, SettingsScope } from "@rakazo/contracts";
 import {
   AccountChatPreferencesSchema,
   attachmentMaxBytes,
@@ -71,7 +71,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
   return {
     labs,
     labsAvailable: LAB_FEATURES.filter((feature) => !deploymentLabs.includes(feature)),
-    ticketBoardEnabled: labs.includes("board"),
+    ticketBoardEnabled: false,
     meetingsEnabled,
     inboundOrigin: deps.env.publishedInboundOrigin,
     phoneCallsEnabled: deps.env.phoneCallsEnabled === true,
@@ -440,4 +440,13 @@ export async function* userChanges(
     await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
     throw error;
   }
+}
+
+export function vaultScope(actor: Actor, vault?: SettingsScope, everySpace?: boolean) {
+  return {
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    vault,
+    ...(everySpace ? { everySpace } : {}),
+  };
 }

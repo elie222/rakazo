@@ -35,6 +35,15 @@ export class LiveCatalogCache<T> {
     }
   }
 
+  seed(key: string, models: T[]): void {
+    if (!models.length) return;
+    if (!this.entries.has(key) && this.entries.size >= this.options.maxEntries) {
+      this.entries.delete(this.entries.keys().next().value!);
+    }
+    const now = this.now();
+    this.entries.set(key, { models, fetchedAt: now, expiresAt: now + this.options.ttlMs });
+  }
+
   async read(
     key: string,
     fetchModels: (signal: AbortSignal) => Promise<CatalogFetch<T>>,

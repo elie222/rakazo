@@ -1,13 +1,13 @@
 import { computerControlExpireJobKey } from "@rakazo/adapter-kit";
 import {
-  assertComputerStartAllowance,
+  assertComputerStartFunded,
   ComputerBusyError,
   EXECUTION_LEASE_MS,
   endTeachingWithLease,
   hasLiveForeignRunLease,
   isAbandonedLifecycleClaim,
   isSandboxGoneError,
-  needsOriginalDisk,
+  lostComputerDiskUpdate,
   rateLimitEnds,
   scheduleComputerSleep,
   toComputerRef,
@@ -135,8 +135,8 @@ export async function restartComputer(
         : await hasLiveForeignRunLease(deps.prisma, computer);
     if (provisionStillLive) throw new ClientError("CONFLICT", "Computer is busy");
   }
-  // Check before interrupting the guest. Boot checks again in case the allowance changed.
-  await assertComputerStartAllowance(deps, computer);
+  // Check before interrupting the guest. Boot checks again in case the credits changed.
+  await assertComputerStartFunded(deps, computer, computer.size);
   // Advance past the observed stamp so a second claim from the same read cannot also match,
   // even when the clock is still in that millisecond or behind the stored stamp.
   const claimStamp = new Date(Math.max(Date.now(), previousStamp.getTime() + 1));
@@ -245,19 +245,29 @@ export async function restartComputer(
         stopConfirmed = true;
       }
     }
-    const stopped = await deps.prisma.computer.updateMany({
-      where: ownClaim,
-      // Only a provider-confirmed loss clears the reference: a normal stop keeps the machine
-      // (paused, or archived by the provider), and the boot below resumes it with its latest disk
-      // instead of restoring the older saved home over files the stop just archived.
-      data: {
-        ...stoppedComputer({
-          machine: gone && !needsOriginalDisk(computer) ? "gone" : "kept",
-          control: "release",
-        }),
-        updatedAt: claimStamp,
-      },
-    });
+    const stopped = await (gone
+      ? deps.prisma.$transaction(async (tx) =>
+          tx.computer.updateMany({
+            where: ownClaim,
+            data: {
+              ...(await lostComputerDiskUpdate(tx, computer, { control: "release" })),
+              updatedAt: claimStamp,
+            },
+          }),
+        )
+      : deps.prisma.computer.updateMany({
+          where: ownClaim,
+          // Only a provider-confirmed loss clears the reference: a normal stop keeps the machine
+          // (paused, or archived by the provider), and the boot below resumes it with its latest disk
+          // instead of restoring the older saved home over files the stop just archived.
+          data: {
+            ...stoppedComputer({
+              machine: "kept",
+              control: "release",
+            }),
+            updatedAt: claimStamp,
+          },
+        }));
     if (stopped.count !== 1) {
       // Lost the claim to another owner while stopping: never overwrite it, report success, or boot.
       throw new ClientError("CONFLICT", "Computer is busy");

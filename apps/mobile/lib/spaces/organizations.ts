@@ -3,6 +3,7 @@ import { t } from "@lingui/core/macro";
 import type { OrganizationList } from "@rakazo/contracts";
 import {
   activeOrganizationForSpace,
+  createListeners,
   errorStatus,
   hasMultipleOrganizations,
   organizationLandingSpaceId,
@@ -30,7 +31,7 @@ export type Organization = OrganizationList["organizations"][number];
 const ORGANIZATION_ACTION_PREFIX = "organization:";
 
 let switchEpoch = 0;
-const switchListeners = new Set<() => void>();
+const switchListeners = createListeners();
 
 /** Bumped after the selection moves to another organization, so the inbox remounts. */
 export function organizationSwitchEpoch(): number {
@@ -38,15 +39,12 @@ export function organizationSwitchEpoch(): number {
 }
 
 export function subscribeOrganizationSwitch(listener: () => void): () => void {
-  switchListeners.add(listener);
-  return () => {
-    switchListeners.delete(listener);
-  };
+  return switchListeners.subscribe(listener);
 }
 
 function noteOrganizationSwitch(): void {
   switchEpoch += 1;
-  for (const listener of [...switchListeners]) listener();
+  switchListeners.emit();
 }
 
 /** A server without organizations refuses the list, so it is not asked again. */

@@ -344,30 +344,6 @@ describePostgres("row-level security (PostgreSQL)", () => {
     );
   });
 
-  it("keeps operator computer allowance grants out of tenant reach", async () => {
-    const id = `rls-allowance-grant-${suffix}`;
-    await runAsSystem("row-level security test", () =>
-      db.computerAllowanceGrant.create({ data: { id, organizationId, amountCents: 500 } }),
-    );
-    await expect(
-      runAsTenant(a, () =>
-        db.computerAllowanceGrant.create({ data: { organizationId, amountCents: 500 } }),
-      ),
-    ).rejects.toThrow(/row-level security/);
-    await runAsTenant(a, async () => {
-      expect(await db.computerAllowanceGrant.count({ where: { id } })).toBe(0);
-      expect(
-        await db.$executeRaw`UPDATE computer_allowance_grants SET "amountCents" = 1 WHERE id = ${id}`,
-      ).toBe(0);
-      expect(await db.$executeRaw`DELETE FROM computer_allowance_grants WHERE id = ${id}`).toBe(0);
-    });
-    expect(
-      await runAsSystem("row-level security test", () =>
-        db.computerAllowanceGrant.delete({ where: { id }, select: { amountCents: true } }),
-      ),
-    ).toEqual({ amountCents: 500 });
-  });
-
   it("applies the same rules to the remaining Space-owned tables", async () => {
     const created = new Map<string, Record<string, string[]>>();
     const seed = async (t: (typeof tenants)[0]) => {
@@ -378,17 +354,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
         ids[model] = [...(ids[model] ?? []), row.id];
         return row;
       };
-      const task = await o.task.create({
-        data: {
-          spaceId: t.spaceId,
-          botId: t.botId,
-          threadId: t.threadId,
-          userId: t.userId,
-          prompt: "p",
-          status: "queued",
-        },
-      });
-      keep("task", task);
+
       keep(
         "run",
         await o.run.create({
@@ -396,10 +362,29 @@ describePostgres("row-level security (PostgreSQL)", () => {
             spaceId: t.spaceId,
             botId: t.botId,
             threadId: t.threadId,
-            taskId: task.id,
+            prompt: "p",
             userId: t.userId,
             status: "queued",
             trigger: "created",
+          },
+        }),
+      );
+      keep(
+        "attempt",
+        await o.attempt.create({
+          data: { runId: ids.run![0]!, fence: 1, status: "setup_failed", error: tag },
+        }),
+      );
+      keep(
+        "externalEffect",
+        await o.externalEffect.create({
+          data: {
+            spaceId: t.spaceId,
+            runId: ids.run![0]!,
+            kind: "media_generation_job",
+            idempotencyKey: `rls-effect-${tag}`,
+            status: "media_submitting",
+            request: {},
           },
         }),
       );
@@ -471,19 +456,6 @@ describePostgres("row-level security (PostgreSQL)", () => {
             homeKey: `rls-${tag}`,
             kind: "fake",
           },
-        }),
-      );
-      const board = keep("board", await o.board.create({ data: { spaceId: t.spaceId } }));
-      const ticket = keep(
-        "ticket",
-        await o.ticket.create({
-          data: { spaceId: t.spaceId, boardId: board.id, number: 1, title: "t" },
-        }),
-      );
-      keep(
-        "ticketComment",
-        await o.ticketComment.create({
-          data: { spaceId: t.spaceId, ticketId: ticket.id, body: "b" },
         }),
       );
       const identity = keep(

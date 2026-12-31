@@ -32,7 +32,12 @@ import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, normalizeApiBase } from "./endpoint";
 import { ensureMobileRequestConsent } from "./request-consent";
 import { fetchServer } from "./server-headers";
-import { forgetServerSession, noteSessionAccount } from "./server-sessions";
+import {
+  currentSessionAccount,
+  forgetServerSession,
+  invalidateAccountCache,
+  noteSessionAccount,
+} from "./server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -543,7 +548,11 @@ export async function sendAsSession(
 }
 
 /** A parked read must never recover, expire or populate the active session. */
-export function readSessionInbox(record: SessionRequest, spaceId: string) {
+export function readSessionInbox(
+  record: SessionRequest,
+  spaceId: string,
+  options?: { onUnauthorized?: () => void },
+) {
   return requestAsSession(
     {
       ...record,
@@ -552,6 +561,10 @@ export function readSessionInbox(record: SessionRequest, spaceId: string) {
     "/rpc/spaces/list",
     JSON.stringify({ json: { inbox: true } }),
     async (response, signal) => {
+      if (response.status === 401) {
+        options?.onUnauthorized?.();
+        return null;
+      }
       if (!response.ok) return null;
       const result = await readBoundedJsonResponse<{ json: unknown }>(
         response,
@@ -652,6 +665,8 @@ async function rejectSession() {
   // The server ended the session; the user never asked to leave. Keep the unsent
   // queue, so the app can report those messages before a sign-in deletes them.
   const apiBase = currentApiBase();
+  const account = currentSessionAccount(apiBase);
+  invalidateAccountCache(apiBase, account?.userId);
   await clearSessionToken({ keepUnsent: true });
   await forgetServerSession(apiBase);
   for (const listener of sessionRejectedListeners) listener();
@@ -783,12 +798,14 @@ async function request(
         | undefined;
       const message = errorText(typeof error?.message === "string" ? error.message : "");
       const unauthorized = res.status === 401;
-      // A pinned chat can recover the current selection, never a later one or another Space.
-      const canRecover =
+      // A pinned request can recover only while it still targets the active session (and Space).
+      const canRecoverSession =
         !options.requestContext ||
-        ((proc === "threads/get" || proc === "threads/head") &&
-          requestApiBase === currentApiBase() &&
-          options.requestContext.sessionGeneration === currentSessionGeneration() &&
+        (requestApiBase === currentApiBase() &&
+          options.requestContext.sessionGeneration === currentSessionGeneration());
+      const canRecoverSpace =
+        !options.requestContext ||
+        (canRecoverSession &&
           options.requestContext.selectionGeneration === spaceSelectionGeneration &&
           (requestSpaceId ?? null) === selectedSpaceId());
       // Without a Space header a 401 means the server no longer accepts the
@@ -802,7 +819,7 @@ async function request(
         !controller.signal.aborted &&
         requestApiBase === currentApiBase() &&
         requestHeaders.authorization &&
-        canRecover &&
+        canRecoverSession &&
         !passwordChangesInFlight &&
         requestSessionGeneration === currentSessionGeneration()
       ) {
@@ -837,7 +854,7 @@ async function request(
         requestSpaceId &&
         selectedSpaceId() === requestSpaceId &&
         spaceSelectionGeneration === requestSpaceGeneration &&
-        canRecover &&
+        canRecoverSpace &&
         !options.skipSpaceAuthRecovery
       ) {
         cachedSpaceId = "";

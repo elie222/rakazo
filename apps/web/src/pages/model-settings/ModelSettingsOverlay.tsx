@@ -514,6 +514,7 @@ export function ModelSettingsOverlay({
               onManage={(_id, credentialId) => openProvider(credentialId)}
               onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
               panel={connectionAt === "approval" ? panelFor(true) : null}
+              thinking
             />
           ) : null}
           {!firstConnection && promoteComputerModel ? computerModelSection : null}

@@ -1336,20 +1336,26 @@ describe("openai-compatible provider", () => {
   });
 
   it("clarifies probe timeouts with hand-fill hint", async () => {
-    const fetchImpl: typeof fetch = async (_input, init) =>
-      new Promise((_, reject) => {
-        init?.signal?.addEventListener("abort", () => {
-          reject(new DOMException("The operation was aborted.", "AbortError"));
+    vi.useFakeTimers();
+    try {
+      const fetchImpl: typeof fetch = async (_input, init) =>
+        new Promise((_, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("The operation was aborted.", "AbortError"));
+          });
         });
-      });
-    await expect(
-      probeOpenAiCompatibleModels(
+      const probe = probeOpenAiCompatibleModels(
         { baseUrl: "http://127.0.0.1:8000/v1" },
         fetchImpl,
         undefined,
         OWNER,
-      ),
-    ).rejects.toThrow(/timed out.*explicit model id/is);
+      );
+      const assertion = expect(probe).rejects.toThrow(/timed out.*explicit model id/is);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("preserves caller AbortError without rewriting as timeout", async () => {

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -1520,7 +1520,7 @@ it("does not inherit saved header rows or placeholders at another origin", async
     const value = view.container.querySelector<HTMLInputElement>(
       'input[aria-label="Header value"]',
     )!;
-    expect(value.placeholder).toBe("");
+    expect(value.placeholder).toBe("Header value");
   } finally {
     await view.unmount();
   }
