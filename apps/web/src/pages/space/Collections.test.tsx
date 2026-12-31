@@ -1,5 +1,6 @@
 // @vitest-environment ctrl-dom
 
+import { i18n } from "@lingui/core";
 import type { Collection } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -37,6 +38,7 @@ vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
 import { CollectionsPage } from "./Collections";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+i18n.loadAndActivate({ locale: "en", messages: {} });
 
 const collection: Collection = {
   id: "col-1",
@@ -556,6 +558,28 @@ it("shows a date saved with a time in the record edit form as the viewer's day",
   expect(due.value).toBe("2026-12-02");
   view.unmount();
   vi.unstubAllEnvs();
+});
+
+it("shows an all-day record's days instead of a time", async () => {
+  api.collections.records.list.mockResolvedValue([
+    {
+      ...record,
+      startsAt: new Date(2026, 11, 24).toISOString(),
+      // All-day ends are exclusive: midnight after the last day.
+      endsAt: new Date(2026, 11, 27).toISOString(),
+      allDay: true,
+    },
+  ]);
+  const view = mount();
+  const card = await waitForElement(() =>
+    view.container.querySelector<HTMLButtonElement>("[data-testid='collection-board-card-rec-1']"),
+  );
+  act(() => card.click());
+
+  const sheet = await waitForElement(() => document.querySelector("[role=dialog]"));
+  expect(sheet.textContent).toContain("Thu, Dec 24, 2026 - Sat, Dec 26, 2026");
+  expect(sheet.textContent).toContain("All day");
+  expect(sheet.textContent).not.toContain("12:00");
 });
 
 it("holds the list name while creation is pending", async () => {
