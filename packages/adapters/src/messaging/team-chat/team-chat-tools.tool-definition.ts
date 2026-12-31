@@ -1,4 +1,4 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorTool, OutgoingDraftDescriptor } from "@rakazo/adapter-kit";
 import { z } from "zod";
 
 export const BROADCAST_TEAM_CHAT_REPLY = "broadcast_team_chat_reply";
@@ -29,17 +29,20 @@ const broadcastTeamChatReplyTool: ConnectorTool = {
   inputSchema: z.toJSONSchema(broadcastTeamChatReplyArgs, { io: "input" }),
 };
 
+export const REPLY_BUSINESS_CHAT_DRAFT: OutgoingDraftDescriptor = {
+  kind: "message",
+  source: "Telegram",
+  keys: { to: "to", body: "message" },
+  fixedRecipient: true,
+  limits: { requireBody: true },
+};
+
 const replyBusinessChatTool: ConnectorTool = {
   name: REPLY_BUSINESS_CHAT,
   description:
     "Send a reply to the external contact in this Telegram Business chat. Use this tool for every reply to the contact, then reply NO_RESPONSE.",
   inputSchema: z.toJSONSchema(replyBusinessChatArgs, { io: "input" }),
-  outgoingDraft: {
-    kind: "message",
-    source: "Telegram",
-    keys: { to: "to", body: "message" },
-    limits: { requireBody: true },
-  },
+  outgoingDraft: REPLY_BUSINESS_CHAT_DRAFT,
 };
 
 const getTeamChatMessageLinkTool: ConnectorTool = {
