@@ -337,6 +337,13 @@ describe("ui theme presets", () => {
       expect(css).toContain(`--background: ${preset.webDark.background.toLowerCase()};`);
       expect(css).toContain(`--background: ${preset.webLight.background.toLowerCase()};`);
       expect(css).toContain(`--radius: ${preset.radius};`);
+      // Interactive fills must use a hue-matched tint rather than translucent foreground ink.
+      for (const palette of [preset.webDark, preset.webLight]) {
+        const fgBase = palette.foreground.slice(0, 7).toLowerCase();
+        expect(palette.secondary.slice(0, 7).toLowerCase()).not.toBe(fgBase);
+        expect(palette.accent.slice(0, 7).toLowerCase()).not.toBe(fgBase);
+        expect(palette.sidebarAccent.slice(0, 7).toLowerCase()).not.toBe(fgBase);
+      }
     }
   });
 

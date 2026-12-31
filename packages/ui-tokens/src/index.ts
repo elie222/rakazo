@@ -611,6 +611,8 @@ function surfacePalette(colors: {
   card: string;
   popover: string;
   foreground: string;
+  /** Hue-matched tint used for translucent fills, borders, inputs and scrollbars so tinted themes never desaturate to gray. */
+  tint: string;
   primaryForeground: string;
   primaryHover: string;
   chatUser: string;
@@ -620,6 +622,7 @@ function surfacePalette(colors: {
   mode: ResolvedAppearance;
 }): { mobile: Partial<ColorTokens>; web: Partial<WebColorTokens> } {
   const fg = colors.foreground;
+  const tint = colors.tint;
   const isDark = colors.mode === "dark";
   const shared: Partial<ColorTokens> = {
     background: colors.background,
@@ -630,30 +633,30 @@ function surfacePalette(colors: {
     popover: colors.popover,
     popoverForeground: fg,
     glassFill: isDark ? colors.card : colors.popover,
-    glassStroke: `${fg}${isDark ? "26" : "18"}`,
+    glassStroke: `${tint}${isDark ? "33" : "22"}`,
     primary: fg,
     primaryForeground: colors.primaryForeground,
-    secondary: `${fg}${isDark ? "14" : "0F"}`,
+    secondary: `${tint}${isDark ? "24" : "16"}`,
     secondaryForeground: fg,
     chatUser: colors.chatUser,
     chatUserForeground: colors.chatUserForeground,
     muted: colors.card,
     mutedForeground: `${fg}${isDark ? "A8" : "B3"}`,
     faintForeground: `${fg}${isDark ? "8A" : "94"}`,
-    accent: `${fg}${isDark ? "1A" : "12"}`,
+    accent: `${tint}${isDark ? "2B" : "1C"}`,
     accentForeground: fg,
-    border: `${fg}${isDark ? "1A" : "1C"}`,
-    input: `${fg}38`,
+    border: `${tint}${isDark ? "26" : "24"}`,
+    input: `${tint}${isDark ? "4D" : "42"}`,
     ring: colors.ring,
     sidebar: colors.sidebar,
     sidebarForeground: fg,
-    sidebarBorder: `${fg}${isDark ? "12" : "1C"}`,
-    sidebarAccent: `${fg}14`,
+    sidebarBorder: `${tint}${isDark ? "1C" : "24"}`,
+    sidebarAccent: `${tint}${isDark ? "24" : "1A"}`,
     sidebarAccentForeground: fg,
     link: colors.link,
     statusWorking: colors.link,
-    scrollbar: `${fg}38`,
-    scrollbarHover: `${fg}${isDark ? "80" : "7A"}`,
+    scrollbar: `${tint}${isDark ? "47" : "42"}`,
+    scrollbarHover: `${tint}${isDark ? "85" : "7A"}`,
   };
   return {
     mobile: shared,
@@ -673,6 +676,7 @@ const paperDark = surfacePalette({
   card: "#24201C",
   popover: "#24201C",
   foreground: "#F4EFE8",
+  tint: "#B89D7E",
   primaryForeground: "#161310",
   primaryHover: "#DDD5CA",
   chatUser: "#4A4239",
@@ -689,6 +693,7 @@ const paperLight = surfacePalette({
   card: "#EAE2D6",
   popover: "#FFFDF9",
   foreground: "#1F1A14",
+  tint: "#5C4730",
   primaryForeground: "#FAF6F0",
   primaryHover: "#3A3127",
   chatUser: "#2B241C",
@@ -705,6 +710,7 @@ const nordDark = surfacePalette({
   card: "#222936",
   popover: "#222936",
   foreground: "#ECEFF4",
+  tint: "#7C9BC4",
   primaryForeground: "#141820",
   primaryHover: "#D2D9E5",
   chatUser: "#38455C",
@@ -721,6 +727,7 @@ const nordLight = surfacePalette({
   card: "#E4EBF3",
   popover: "#FFFFFF",
   foreground: "#1C2432",
+  tint: "#3B5578",
   primaryForeground: "#F7F9FC",
   primaryHover: "#323F54",
   chatUser: "#273449",
@@ -737,6 +744,7 @@ const forestDark = surfacePalette({
   card: "#1E2822",
   popover: "#1E2822",
   foreground: "#ECF2EE",
+  tint: "#7CB08F",
   primaryForeground: "#101512",
   primaryHover: "#D0DDD4",
   chatUser: "#31463A",
@@ -753,6 +761,7 @@ const forestLight = surfacePalette({
   card: "#E2EAE3",
   popover: "#FCFDFC",
   foreground: "#16211A",
+  tint: "#2E573D",
   primaryForeground: "#F5F8F5",
   primaryHover: "#293C30",
   chatUser: "#1F3327",
@@ -769,6 +778,7 @@ const duskDark = surfacePalette({
   card: "#28212A",
   popover: "#28212A",
   foreground: "#F5EEF3",
+  tint: "#B38AB8",
   primaryForeground: "#161217",
   primaryHover: "#DFD2DC",
   chatUser: "#4C3A4F",
@@ -785,6 +795,7 @@ const duskLight = surfacePalette({
   card: "#EAE0E6",
   popover: "#FFFDFE",
   foreground: "#241921",
+  tint: "#5E3856",
   primaryForeground: "#FBF7F9",
   primaryHover: "#3D2B38",
   chatUser: "#362432",
@@ -801,6 +812,7 @@ const sharpDark = surfacePalette({
   card: "#1D2027",
   popover: "#1D2027",
   foreground: "#F4F5F7",
+  tint: "#8B95AB",
   primaryForeground: "#0C0D10",
   primaryHover: "#D8DBE2",
   chatUser: "#373C47",
@@ -817,6 +829,7 @@ const sharpLight = surfacePalette({
   card: "#EAECEF",
   popover: "#FFFFFF",
   foreground: "#111318",
+  tint: "#363D4D",
   primaryForeground: "#FFFFFF",
   primaryHover: "#2B2F3A",
   chatUser: "#181B22",
