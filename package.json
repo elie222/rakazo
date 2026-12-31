@@ -68,10 +68,10 @@
     "esbuild": "0.28.2",
     "jscpd": "5.4.4",
     "tla-ts": "0.0.24",
-    "tsrs": "7.1.0-beta.tsrs4",
-    "tsx": "4.23.16",
-    "turbo": "2.11.16",
-    "typescript": "7.0.2",
+    "tsrs": "7.1.0",
+    "tsx": "4.23.18",
+    "turbo": "2.11.18",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }
