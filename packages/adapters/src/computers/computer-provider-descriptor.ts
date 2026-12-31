@@ -56,7 +56,6 @@ export interface SandboxProviderOptions {
   /** Keeps a durable record of machines a provider created that no computer stores yet. */
   unreferencedMachines?: UnreferencedMachineRecords;
   daytonaApiKey?: string;
-  daytonaApiUrl?: string;
   daytonaTarget?: string;
   createosApiKey?: string;
   createosBaseUrl?: string;
