@@ -98,7 +98,7 @@ overrides:
   tar@>=7 <8.2.2: 8.2.3
 
 patchedDependencies:
-  "eas-cli@27.5.0": patches/eas-cli@27.5.0.patch
+  "eas-cli@28.5.0": patches/eas-cli@28.5.0.patch
   "@electron/asar@3.4.1": patches/@electron__asar@3.4.1.patch
   "rimraf@2.6.3": patches/rimraf@2.6.3.patch
   "@expo/ui@58.1.1": patches/@expo__ui@58.1.1.patch
