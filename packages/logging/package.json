@@ -43,7 +43,7 @@
   "dependencies": {
     "@axiomhq/js": "2.0.0",
     "@sentry/node": "11.30.0",
-    "hono": "4.13.27"
+    "hono": "5.0.7"
   },
   "devDependencies": {
     "fast-check": "4.10.2",

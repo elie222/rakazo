@@ -304,7 +304,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 2.2.0
-        version: 2.2.0(hono@4.13.27)
+        version: 2.2.0(hono@5.0.7)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.3
         version: 1.32.3(@cfworker/json-schema@4.1.8)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
@@ -345,8 +345,8 @@ importers:
         specifier: 0.8.3
         version: 0.8.3(patch_hash=714376135bb621edb5604ee53e6831513d435a7f1e01bc481fac77a61ac4e14d)
       hono:
-        specifier: 4.13.27
-        version: 4.13.27
+        specifier: 5.0.7
+        version: 5.0.7
       mermaid:
         specifier: 13.0.0
         version: 13.0.0
@@ -941,7 +941,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 2.2.0
-        version: 2.2.0(hono@4.13.27)
+        version: 2.2.0(hono@5.0.7)
       '@rakazo/core':
         specifier: workspace:*
         version: link:../../../packages/core
@@ -952,8 +952,8 @@ importers:
         specifier: 5.0.1
         version: 5.0.1(patch_hash=403e430f65af44de0d8ed7b581ae29cdd3430136633fc357769a9d8a0ce50810)(supports-color@8.1.1)
       hono:
-        specifier: 4.13.27
-        version: 4.13.27
+        specifier: 5.0.7
+        version: 5.0.7
       tsx:
         specifier: 4.23.18
         version: 4.23.18
@@ -975,7 +975,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 2.2.0
-        version: 2.2.0(hono@4.13.27)
+        version: 2.2.0(hono@5.0.7)
       '@rakazo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -986,8 +986,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/logging
       hono:
-        specifier: 4.13.27
-        version: 4.13.27
+        specifier: 5.0.7
+        version: 5.0.7
       tsx:
         specifier: 4.23.18
         version: 4.23.18
@@ -1589,8 +1589,8 @@ importers:
         specifier: 11.30.0
         version: 11.30.0
       hono:
-        specifier: 4.13.27
-        version: 4.13.27
+        specifier: 5.0.7
+        version: 5.0.7
     devDependencies:
       fast-check:
         specifier: 4.10.2
@@ -1668,7 +1668,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 2.2.0
-        version: 2.2.0(hono@4.13.27)
+        version: 2.2.0(hono@5.0.7)
       '@lingui/core':
         specifier: 6.13.0
         version: 6.13.0(@babel/core@7.29.13(supports-color@8.1.1))
@@ -10167,6 +10167,10 @@ packages:
     resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
     engines: {node: '>=16.9.0'}
 
+  hono@5.0.7:
+    resolution: {integrity: sha512-YZ0M/t5liB3gN9ik2qzVucEixBVRT/Yv3RL4WrQH+LHD1Bkxk3GKaHJ+eAj+4LtLq+2rA1Ce2tsaO2pNW3e5nQ==}
+    engines: {node: '>=22.12.0'}
+
   hosted-git-info@4.1.0:
     resolution: {integrity: sha512-kyCuEOWjJqZuDbRHzL8V93NzQhwIB71oFWSyzVo+KPZI+pnQPPxucdkrOZvkLRnrf5URsQM+IJ09Dw29cRALIA==}
     engines: {node: '>=10'}
@@ -17389,6 +17393,10 @@ snapshots:
     dependencies:
       hono: 4.13.27
 
+  '@hono/node-server@2.2.0(hono@5.0.7)':
+    dependencies:
+      hono: 5.0.7
+
   '@iarna/toml@2.2.5': {}
 
   '@img/colour@1.1.0': {}
@@ -24141,6 +24149,8 @@ snapshots:
       parse-passwd: 1.0.0
 
   hono@4.13.27: {}
+
+  hono@5.0.7: {}
 
   hosted-git-info@4.1.0:
     dependencies:
