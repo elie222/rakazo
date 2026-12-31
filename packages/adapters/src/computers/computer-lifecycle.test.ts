@@ -3456,12 +3456,15 @@ describe("computer execution leases", () => {
     });
     expect(prisma.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
-          computerId: "computer-1",
-          botId: "bot-1",
-          runId: "run-1",
-          fence: 1,
-        }),
+        data: [
+          expect.objectContaining({
+            computerId: "computer-1",
+            botId: "bot-1",
+            runId: "run-1",
+            fence: 1,
+          }),
+        ],
+        skipDuplicates: true,
         select: { fence: true },
       }),
     );
@@ -3511,7 +3514,7 @@ describe("computer execution leases", () => {
       computer: {
         findUniqueOrThrow: vi.fn().mockResolvedValue({ scope: "team", state: "running" }),
       },
-      computerExecutionLease: { create, updateMany, updateManyAndReturn },
+      computerExecutionLease: { createManyAndReturn: create, updateMany, updateManyAndReturn },
     };
     const prisma = {
       ...client,
@@ -4103,9 +4106,9 @@ function leasePrisma(options: {
     .mockResolvedValue(options.reclaim ? [{ fence: options.fence ?? 1 }] : []);
   const create = vi.fn().mockImplementation(async () => {
     if (options.uniqueConflict) {
-      throw Object.assign(new Error("unique"), { code: "P2002" });
+      return [];
     }
-    return { fence: 1 };
+    return [{ fence: 1 }];
   });
   const findUniqueOrThrow = vi.fn().mockResolvedValue({
     scope: options.scope,
@@ -4118,7 +4121,12 @@ function leasePrisma(options: {
     bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot-1" }) },
     run: { update: vi.fn().mockResolvedValue({}) },
     computer: { findUniqueOrThrow, findFirst: computerFindFirst },
-    computerExecutionLease: { updateManyAndReturn, create, updateMany, deleteMany },
+    computerExecutionLease: {
+      updateManyAndReturn,
+      createManyAndReturn: create,
+      updateMany,
+      deleteMany,
+    },
   };
   return {
     client: {
