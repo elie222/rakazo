@@ -325,7 +325,6 @@ export function GeneralSettingsPanels({
 
       <SettingsGroup title={<Trans>Preferences</Trans>}>
         <SettingsRow label={<Trans>Appearance</Trans>} control={<AppearancePicker />} />
-        <SettingsRow label={<Trans>Theme</Trans>} control={<ThemePicker />} />
         {onBotAvatarSetChange ? (
           <SettingsRow
             label={<Trans>Bot style</Trans>}
@@ -341,6 +340,7 @@ export function GeneralSettingsPanels({
             }
           />
         ) : null}
+        <SettingsRow label={<Trans>Theme</Trans>} control={<ThemePicker />} />
         <AppIconPicker />
         <SettingsRow
           label={

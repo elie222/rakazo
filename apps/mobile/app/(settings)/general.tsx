@@ -301,13 +301,6 @@ export default function General() {
       </View>
 
       <SettingsGroup>
-        <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
-          <ThemePicker
-            label={t`Theme`}
-            value={theme}
-            onChange={(next) => void setThemePreference(next)}
-          />
-        </View>
         {me ? (
           <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
             <AvatarPackPicker
@@ -321,6 +314,13 @@ export default function General() {
             />
           </View>
         ) : null}
+        <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+          <ThemePicker
+            label={t`Theme`}
+            value={theme}
+            onChange={(next) => void setThemePreference(next)}
+          />
+        </View>
       </SettingsGroup>
 
       {admin ? (
