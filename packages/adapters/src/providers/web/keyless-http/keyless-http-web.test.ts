@@ -510,6 +510,22 @@ describe("keyless HTTP web provider", () => {
     }).join("");
     expect(await parseDuckDuckGoResults(html, 3)).toHaveLength(3);
   });
+
+  it("leaves out ads, which do not count toward the cap", async () => {
+    const html = `
+      <div class="result results_links results_links_deep result--ad ">
+        <a class="result__a" href="https://duckduckgo.com/y.js?ad_domain=shop.example&amp;u3=https%3A%2F%2Fshop.example%2F">Buy now</a>
+        <a class="result__snippet">Sponsored</a>
+      </div>
+      <div class="result results_links results_links_deep web-result ">
+        <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.test%2Fa">Alpha</a>
+        <a class="result__snippet">Snippet A</a>
+      </div>
+    `;
+    expect(await parseDuckDuckGoResults(html, 1)).toEqual([
+      { title: "Alpha", url: "https://example.test/a", snippet: "Snippet A" },
+    ]);
+  });
 });
 
 describe("keyless HTTP image fetch", () => {
