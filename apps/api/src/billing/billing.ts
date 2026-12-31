@@ -237,7 +237,7 @@ export function createBillingService(deps: {
     if (live) await reportSync(previous, live, provider.firstPaymentAt?.bind(provider));
     if (live && hasBillingAccess(live.status)) {
       await activatePlan(previous, live);
-      await referrals.settle(previous.organizationId, live.cardFingerprint);
+      if (live.paidAt) await referrals.settle(previous.organizationId, live.cardFingerprint);
     }
     if (!modelCredits || !live) return;
     // Monthly credits include the own-key plan, even when they will not renew, and a free plan

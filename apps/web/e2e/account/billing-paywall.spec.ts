@@ -139,9 +139,10 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
   });
-  await page.route("**/rpc/me", (route) => enableBilling(route, "me", { needsSignupSurvey: true }));
+  let needsSignupSurvey = true;
+  await page.route("**/rpc/me", (route) => enableBilling(route, "me", { needsSignupSurvey }));
   await page.route("**/rpc/bootstrap", (route) =>
-    enableBilling(route, "bootstrap", { needsSignupSurvey: true }),
+    enableBilling(route, "bootstrap", { needsSignupSurvey }),
   );
   let status = billingStatus({
     creditPurchasesEnabled: true,
@@ -276,6 +277,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     balanceUsd: 0,
     monthlyAmountCents: null,
   });
+  needsSignupSurvey = false;
   await page.reload();
   await page.route("**/rpc/billing/selectFunding", async (route) => {
     status = billingStatus({

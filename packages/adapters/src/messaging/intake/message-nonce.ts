@@ -13,7 +13,7 @@ export function messagingMessageClientNonce(
 }
 
 /**
- * compat-shim(after v0.48.0): verified messages used the plain key before this change.
+ * compat-shim(after v0.50.0): v0.50.0 still writes the plain key for verified messages.
  * A retry across the deploy must still find them without granting old messages owner access.
  */
 export function messagingMessageReplayNonces(

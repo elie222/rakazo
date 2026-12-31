@@ -161,7 +161,7 @@ export async function parseDuckDuckGoResults(
   const document = dom.window.document;
   const results: WebSearchHit[] = [];
 
-  for (const node of Array.from(document.querySelectorAll(".result"))) {
+  for (const node of Array.from(document.querySelectorAll(".result:not(.result--ad)"))) {
     const link = node.querySelector("a.result__a");
     if (!link) continue;
     const title = normalizeWhitespace(link.textContent ?? "");

@@ -1042,6 +1042,7 @@ model Space {
   agentHomes                  AgentHome[]
   browserProfiles             BrowserProfile[]
   artifacts                   Artifact[]
+  artifactUploadParts         ArtifactUploadPart[]
   pages                       Page[]
   sidebarPins                 SidebarPin[]
   collections                 Collection[]
@@ -2826,6 +2827,24 @@ model Artifact {
   @@index([rootArtifactId])
   // artifacts_family_version_key is raw SQL: Prisma cannot express COALESCE indexes.
   @@map("artifacts")
+}
+
+model ArtifactUploadPart {
+  id         String   @id @default(cuid())
+  uploadId   String
+  spaceId    String
+  space      Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId     String
+  partNumber Int
+  storageKey String
+  size       Int
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  @@unique([uploadId, partNumber])
+  @@index([expiresAt])
+  @@index([spaceId])
+  @@map("artifact_upload_parts")
 }
 
 model Page {

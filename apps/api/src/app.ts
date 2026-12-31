@@ -110,6 +110,7 @@ import { mountBrowserSync } from "./computers/browser-sync-http.js";
 import { startHomeCleanup } from "./computers/home-cleanup.js";
 import { localSignupAdmitter, mountLocalComputerHost } from "./computers/local-settings.js";
 import { mountScreenTarget } from "./computers/screen-proxy.js";
+import { sweepExpiredArtifactUploadParts } from "./content/artifact-chunked-uploads.js";
 import { mountArtifactHttpRoutes } from "./content/artifact-routes.js";
 import { storeInboundAttachment } from "./content/artifacts.js";
 import { mountPageAppRoutes } from "./content/page-app-routes.js";
@@ -633,6 +634,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     notifyExpiringModelSignIns({ prisma, secretStore: secrets, events, notifications }),
     (error) => getLogger().error("expiring model sign-in notice sweep failed", error),
   );
+  const stopExpiredUploadPartCleanup = startPeriodicSweep(
+    async (signal) => {
+      await sweepExpiredArtifactUploadParts({ prisma, artifacts })(signal);
+    },
+    (error) => getLogger().error("expired artifact upload part sweep failed", error),
+  );
   const meetingMedia =
     meetingMediaConfig &&
     meetingProvider &&
@@ -956,7 +963,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
         const cacheCleanup = await stoppingHomeCleanup;
-        await Promise.all([stopOrganizationDeletions(), stopExpiringSignInNotices()]);
+        await Promise.all([
+          stopOrganizationDeletions(),
+          stopExpiringSignInNotices(),
+          stopExpiredUploadPartCleanup(),
+        ]);
         await reconciler?.stop();
         await oauthTokenUpgrade;
         await mcpArgsMove;

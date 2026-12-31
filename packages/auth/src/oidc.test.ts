@@ -2,6 +2,7 @@ import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { DESKTOP_SSO_RETURN_URL, EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
 import type * as Db from "@rakazo/db";
 import { recordSecurityEvent, securityEventMetadata } from "@rakazo/db";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Auth, AuthEnv } from "./index.js";
@@ -849,6 +850,84 @@ describe("OIDC callbacks", () => {
       name: "Owner",
     });
     expect(owner.status).toBe(200);
+  });
+  it("hands a challenge-free mobile callback to Expo with a valid bearer session", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    try {
+      setup();
+      const callback = await start(undefined, false, "rakazo://sign-in");
+      const authorize = `${issuer}/authorize?state=${new URL(`${origin}${callback}`).searchParams.get("state")}`;
+      const proxy = await request(
+        `/expo-authorization-proxy?${new URLSearchParams({ authorizationURL: authorize })}`,
+      );
+      expect(proxy.headers.get("location")).toBe(authorize);
+      const returned = await request(callback);
+      const destination = new URL(returned.headers.get("location")!);
+      expect(destination.protocol).toBe("rakazo:");
+      const signed = destination.searchParams
+        .get("cookie")!
+        .match(/(?:__Secure-)?better-auth\.session_token=([^;]+)/)![1]!;
+      cookies = "";
+      const session = await request("/get-session", undefined, decodeURIComponent(signed));
+      expect(session.status).toBe(200);
+      expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+      expect(
+        sink.events.some(
+          (event) =>
+            event.message === "auth.mobile_sso.legacy_cookie_fallback" && event.host === "sign-in",
+        ),
+      ).toBe(true);
+    } finally {
+      installLogger(previous);
+    }
+  });
+  it("logs warnings when an app SSO redirect omits a code or an exchange fails verification", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    try {
+      setup();
+      const desktopCallback = await start(undefined, false, DESKTOP_SSO_RETURN_URL);
+      const desktopReturned = new URL((await request(desktopCallback)).headers.get("location")!);
+      expect(desktopReturned.searchParams.has("code")).toBe(false);
+      expect(desktopReturned.searchParams.has("cookie")).toBe(false);
+      expect(
+        sink.events.some(
+          (event) =>
+            event.level === "warn" &&
+            event.message === "auth.app_sso.missing_code" &&
+            event.hasChallenge === false &&
+            event.hasSession === true,
+        ),
+      ).toBe(true);
+
+      cookies = "";
+      const started = await request("/exact-sign-in/start", {});
+      const { challenge } = (await started.json()) as { challenge: string };
+      const mobileCallback = await start(
+        undefined,
+        false,
+        `rakazo://sign-in?${new URLSearchParams({ challenge })}`,
+      );
+      const mobileReturned = new URL((await request(mobileCallback)).headers.get("location")!);
+      const rejected = await request("/exact-sign-in/exchange", {
+        code: mobileReturned.searchParams.get("code"),
+        verifier: "wrong-verifier",
+      });
+      expect(rejected.status).toBe(400);
+      expect(
+        sink.events.some(
+          (event) =>
+            event.level === "warn" &&
+            event.message === "auth.sign_in_code.rejected" &&
+            event.reason === "challenge_mismatch",
+        ),
+      ).toBe(true);
+    } finally {
+      installLogger(previous);
+    }
   });
   describe("Exact alpha sign-in", () => {
     const verifier = "exact-verifier-with-enough-entropy-for-the-test";

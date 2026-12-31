@@ -57,6 +57,7 @@ import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { isComposingKey } from "../shell/shell-shortcuts";
+import { TinyAsrSettingsRow } from "./TinyAsrSettingsRow";
 import { VoiceIdLookupRow } from "./VoiceIdLookupRow";
 import { VoiceSpeechModelRow } from "./VoiceSpeechModelRow";
 import { VoiceCallModelRow } from "./voice-call-model-row";
@@ -909,11 +910,14 @@ export function VoiceSettingsOverlay({
             </SettingsRow>
           ) : null}
           {scope === "account" ? (
-            <SettingsSwitchRow
-              label={t`Detect call language automatically`}
-              checked={autoLanguage}
-              onCheckedChange={(checked) => callAutoLanguage.set(checked)}
-            />
+            <>
+              <TinyAsrSettingsRow />
+              <SettingsSwitchRow
+                label={t`Detect call language automatically`}
+                checked={autoLanguage}
+                onCheckedChange={(checked) => callAutoLanguage.set(checked)}
+              />
+            </>
           ) : null}
         </SettingsGroup>
       ) : null}

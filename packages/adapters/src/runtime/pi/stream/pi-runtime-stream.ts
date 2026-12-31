@@ -46,6 +46,18 @@ export function isCodexModel(model: Pick<Model<Api>, "api" | "provider">): boole
   return model.provider === "openai-codex" || model.api === "openai-codex-responses";
 }
 
+/**
+ * Only DeepSeek models (on any provider, including self-hosted or compatible
+ * endpoints) leak raw DeepSeek DSML markup instead of structured tool calls.
+ * Scoping recovery avoids promoting quoted untrusted DSML text into tool calls
+ * on models that never emit DSML.
+ */
+export function mayEmitDsmlToolCalls(
+  model: Pick<Model<Api>, "api" | "provider"> & Partial<Pick<Model<Api>, "id">>,
+): boolean {
+  return model.provider === "deepseek" || Boolean(model.id?.toLowerCase().includes("deepseek"));
+}
+
 /** Abort reason recorded when a model stream goes silent past the idle bound. */
 export const MODEL_STREAM_IDLE_TIMEOUT_MESSAGE = "Model stream idle timeout";
 
@@ -378,6 +390,7 @@ export function reliableModelStream(
       ? runStream(preparedOptions)
       : models.streamSimple(model, context, preparedOptions);
     const guarded = watchdog.wrap(stream);
+    if (!mayEmitDsmlToolCalls(model)) return guarded;
     const tools = context.tools?.length ? context.tools : getCurrentTools(context.messages);
     return tools.length > 0 ? parseDsmlToolCalls(guarded, tools) : guarded;
   } catch (error) {
