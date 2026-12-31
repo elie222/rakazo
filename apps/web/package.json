@@ -12,7 +12,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@babel/core": "7.29.13",
+    "@babel/core": "8.1.9",
     "@better-auth/passkey": "1.7.30",
     "@lingui/babel-plugin-lingui-macro": "6.13.0",
     "@lingui/conf": "6.13.0",
