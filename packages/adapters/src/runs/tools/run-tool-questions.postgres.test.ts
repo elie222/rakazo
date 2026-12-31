@@ -144,7 +144,9 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
     });
 
   it("waits in the call for an answer given through another instance", async () => {
-    const ask = toolAskFor(runContext({ ownerStartedRun: true, messagingChannelRun: false }))!;
+    const context = runContext({ ownerStartedRun: true, messagingChannelRun: false });
+    const published = vi.spyOn(context.deps.events, "publishSpaceChange");
+    const ask = toolAskFor(context)!;
     const answer = runAsSystem("agent run tool call", () =>
       ask(QUESTION, new AbortController().signal),
     );
@@ -153,6 +155,8 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
       if (!message) throw new Error("no card yet");
       return message;
     });
+    // An open Dashboard lists the question now: the run stays running, so nothing else says so.
+    await vi.waitFor(() => expect(published).toHaveBeenCalledExactlyOnceWith(spaceId, "runs"));
     // A task's caller hears about the question now, not at its callback's next check.
     await vi.waitFor(() =>
       expect(jobs.enqueue).toHaveBeenCalledWith(
@@ -174,11 +178,15 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
     expect(await answer).toEqual({ action: "accept", values: { approve: true } });
     expect(await card(posted.id)).toMatchObject({ status: "accepted" });
     expect(await card(posted.id)).not.toHaveProperty("sealedValues");
+    // The API signals the answer it takes; the waiting call adds no second signal.
+    expect(published).toHaveBeenCalledOnce();
   });
 
   it("closes the card as expired when the call stops waiting", async () => {
     const stop = new AbortController();
-    const ask = toolAskFor(runContext({ ownerStartedRun: true, messagingChannelRun: false }))!;
+    const context = runContext({ ownerStartedRun: true, messagingChannelRun: false });
+    const published = vi.spyOn(context.deps.events, "publishSpaceChange");
+    const ask = toolAskFor(context)!;
     const answer = runAsSystem("agent run tool call", () => ask(QUESTION, stop.signal));
     const posted = await vi.waitFor(async () => {
       const message = await pendingCard();
@@ -189,6 +197,11 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
     stop.abort();
     expect(await answer).toEqual({ action: "cancel" });
     expect(await card(posted.id)).toMatchObject({ status: "expired" });
+    // Once for the card and once for its closing.
+    expect(published.mock.calls).toEqual([
+      [spaceId, "runs"],
+      [spaceId, "runs"],
+    ]);
   });
 
   it("asks in routines and background helpers, and declines non-owner or messaging runs", () => {
