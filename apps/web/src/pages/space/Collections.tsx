@@ -23,6 +23,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   toast,
+  WorkspaceAppIllustration,
 } from "@rakazo/ui-web";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -460,8 +461,8 @@ export function CollectionsPage() {
         ) : !activeCollection ? (
           <Empty className="py-16">
             <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Table2 aria-hidden="true" />
+              <EmptyMedia>
+                <WorkspaceAppIllustration app="collections" />
               </EmptyMedia>
               <EmptyTitle>
                 <Trans>No lists yet</Trans>
