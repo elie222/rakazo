@@ -1,5 +1,6 @@
 import type { DesktopEnvironment } from "@rakazo/core/node/desktop-runtime";
 import {
+  clearStaleBrowserEgressCommand,
   ensureScreenCommand as coreEnsureScreenCommand,
   interactiveScreenCommand as coreInteractiveScreenCommand,
   terminalCommand as coreTerminalCommand,
@@ -14,9 +15,12 @@ import {
 } from "@rakazo/core/node/desktop-runtime";
 
 export {
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
   browserProfilePathForScreen,
+  installBrowserEgressCommand,
   prepareBrowserProfileCommand,
   quiesceBrowserProfilesCommand,
+  retireBrowserEgressCommand,
   stopBrowserCommand,
   stopExtraScreenCommand,
 } from "@rakazo/core/node/desktop-runtime";
@@ -39,8 +43,11 @@ export function ensureScreenCommand(
   screenId: string,
   viewToken: string,
   env = DOCKER_DESKTOP_ENV,
+  leaseId?: string,
 ) {
-  return coreEnsureScreenCommand(index, screenId, viewToken, env);
+  const ensure = coreEnsureScreenCommand(index, screenId, viewToken, env);
+  if (!leaseId) return ensure;
+  return [clearStaleBrowserEgressCommand(screenId, leaseId, env), ensure].join("\n");
 }
 
 export function interactiveScreenCommand(
