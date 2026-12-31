@@ -2,7 +2,12 @@ import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ContractRouterClient } from "@orpc/contract";
 import type { AppContract, ProductEvent } from "@rakazo/contracts";
-import { displayIdentityEvent, displayIdentityResult } from "@rakazo/core";
+import {
+  createListeners,
+  displayIdentityEvent,
+  displayIdentityResult,
+  spaceRequestHeaders,
+} from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import { clientCorrelationHeaders, responseCorrelation } from "@rakazo/logging/monitoring";
 import { authClient } from "../auth/auth";
@@ -12,6 +17,7 @@ import { reportClientError } from "../platform/monitoring";
 
 const SPACE_STORAGE_KEY = "rakazo:space-id";
 export const ORGANIZATION_SPACES_STORAGE_KEY = "rakazo:org-spaces";
+export const LAST_CHAT_STORAGE_KEY = "rakazo:last-chat";
 
 type RpcClientContext = {
   expectedUserId?: string;
@@ -53,6 +59,7 @@ export function clearSpaceSelection(): void {
   try {
     window.localStorage.removeItem(SPACE_STORAGE_KEY);
     window.localStorage.removeItem(ORGANIZATION_SPACES_STORAGE_KEY);
+    window.localStorage.removeItem(LAST_CHAT_STORAGE_KEY);
   } catch {
     // Ignore storage failures on sign-out / reset paths.
   }
@@ -64,21 +71,14 @@ export function withSpaceHeaders(
   spaceId: string | null = selectedSpaceId(),
   expectedUserId?: string,
 ): Headers {
-  const headers = new Headers(init);
-  if (expectedUserId !== undefined) headers.set("x-rakazo-expected-user-id", expectedUserId);
-  if (spaceId) headers.set("x-rakazo-space-id", spaceId);
-  else headers.delete("x-rakazo-space-id");
-  return headers;
+  return spaceRequestHeaders(new Headers(init), spaceId, expectedUserId);
 }
 
-const responseListeners = new Set<(response: Response) => void>();
+const responseListeners = createListeners<Response>();
 
 /** Every API reply, for the build handshake; RPC callers still get their own result. */
 export function onRpcResponse(listener: (response: Response) => void): () => void {
-  responseListeners.add(listener);
-  return () => {
-    responseListeners.delete(listener);
-  };
+  return responseListeners.subscribe(listener);
 }
 
 const link = new RPCLink<RpcClientContext>({
@@ -114,7 +114,7 @@ const link = new RPCLink<RpcClientContext>({
       if (selection === spaceId || (selection === null && path.join("/") === "spaces/list"))
         void leaveUnavailableSpace(spaceId, selection);
     }
-    for (const listener of responseListeners) listener(response);
+    responseListeners.emit(response);
     return response;
   },
 });

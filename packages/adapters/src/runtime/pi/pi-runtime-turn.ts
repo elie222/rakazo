@@ -2,12 +2,14 @@ import type { Agent, AgentTool, AgentToolResult } from "@earendil-works/pi-agent
 import type { JsonValue, Message } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { AgentSteeringMessage } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import {
   isTerminatingReplyResult,
   terminatingReplyText,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
+import { isRunningShellCommand } from "../../computers/sandbox/shell-command-stream.js";
 import {
   midTaskMessageFromPrompt,
   midTaskMessagePrompt,
@@ -17,17 +19,27 @@ import {
   isAnsweredOnResumeResult,
 } from "../../runs/turn/answered-on-resume.js";
 import { runToolCallIds } from "../../runs/turn/tool-call-ids.js";
+import { toolCompletionOutcome } from "../../runs/turn/tool-completion-audit.js";
+import { toolResultRequiresFreshRead } from "../../runs/turn/tool-step-calls.js";
 import {
   restoreTurnCheckpoint,
   unresolvedTurnCheckpointCalls,
   withoutSavedToolEvidence,
 } from "../../runs/turn/turn-checkpoint.js";
+import { deferredToolsNameIndex } from "../../tools/builtin-tool-bridge.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
-import { fallbackSystemPrompt, withInitialSteering } from "../runtime.prompt.js";
+import {
+  deferredToolsSection,
+  fallbackSystemPrompt,
+  resumedRequestNote,
+  withInitialSteering,
+} from "../runtime.prompt.js";
 import { sanitizeError } from "./pi-runtime-errors.js";
 import {
   HISTORY_ASSISTANT,
+  isEmptySystemNotice,
   isHistoryReply,
+  isTurnInterim,
   NO_USAGE,
   speakerText,
   toHistory,
@@ -46,10 +58,12 @@ export async function preparePiTurn(
   host: ToolHost,
   allTools: AgentTool[],
   sessionRecorder?: PiSessionRecorder,
+  toolsByAgentName = agentToolDefinitions(host.request.tools, host.request.botId),
+  initialSteeringPromise?: Promise<AgentSteeringMessage[]>,
 ) {
   const { request, signal, context } = host;
   const toolDefs = request.tools;
-  const toolsByAgentName = agentToolDefinitions(toolDefs, request.botId);
+
   // Replayed calls to tools the model no longer has say so in their results.
   const offeredToolNames = new Set(allTools.map((tool) => tool.name));
   // Tools the run can call but does not list are reached through use_tool, and replay so.
@@ -57,23 +71,35 @@ export async function preparePiTurn(
     [...toolsByAgentName.keys()].filter((name) => !offeredToolNames.has(name)),
   );
   const seenSteeringIds: string[] = [];
-  const initialSteering = request.claimSteering ? await request.claimSteering([]) : [];
+  let initialSteering: AgentSteeringMessage[];
+  if (initialSteeringPromise) {
+    initialSteering = await initialSteeringPromise;
+  } else {
+    request.onResponseStage?.("steering_start");
+    initialSteering = request.claimSteering ? await request.claimSteering([]) : [];
+    request.onResponseStage?.("steering_done");
+  }
   let hasCurrentImages = Boolean(
     request.currentRunRequiresImageInput ||
       (request.currentTurnImages?.length && !request.currentTurnImageFileFallback) ||
       initialSteering.some((item) => item.images?.length && !item.imageFileFallback),
   );
   seenSteeringIds.push(...initialSteering.map((item) => item.id));
-  // The history messages this turn's transcript stands for: its prompt and its steering.
-  // A steering continuation's source is also one of its steering messages.
-  const turnMessageIds = new Set([
-    ...(request.sourceMessageId ? [request.sourceMessageId] : []),
-    ...initialSteering.map((item) => item.messageId),
-  ]);
   // A computer-mode checkpoint was written by the computer model; keep its thinking.
   const restored = request.turnCheckpoint
     ? restoreTurnCheckpoint(request.turnCheckpoint, host.activeModel.model)
     : undefined;
+  // The history messages this turn's transcript stands for: its prompt and its steering.
+  // A steering continuation's source is also one of its steering messages.
+  let turnMessageIds =
+    request.sourceMessageId &&
+    (!restored || restored.turnMessageIds?.[0] === request.sourceMessageId)
+      ? new Set([
+          request.sourceMessageId,
+          ...(restored?.turnMessageIds ?? []),
+          ...initialSteering.map((item) => item.messageId),
+        ])
+      : undefined;
   if (restored?.foundConnectorTools)
     host.foundConnectorTools = new Map(restored.foundConnectorTools);
   const history =
@@ -84,6 +110,8 @@ export async function preparePiTurn(
       request.sourceMessageId,
       offeredToolNames,
       deferredToolNames,
+      request.visibleTurnCache,
+      Boolean(request.onVisibleTurnCache || request.visibleTurnCache),
     );
   const representedHistoryIds = new Set(
     restored
@@ -111,10 +139,19 @@ export async function preparePiTurn(
     prompt = request.prompt,
   ) => withInitialSteering(prompt, initialSteering.map(text));
   const initialPrompt = promptWithSteering((item) => item.text);
-  const systemPrompt =
+  const deferredIndex =
+    !restored && deferredToolNames.size > 0
+      ? deferredToolsNameIndex(
+          [...toolsByAgentName.values()].filter((tool) => deferredToolNames.has(tool.name)),
+        )
+      : "";
+  const basePrompt =
     restored?.systemPrompt ??
     (request.instructions ||
       fallbackSystemPrompt(toolDefs.some((tool) => tool.name === "computer_observe")));
+  const systemPrompt = restored
+    ? basePrompt
+    : [basePrompt, deferredToolsSection(deferredIndex)].filter(Boolean).join("\n\n");
   let piSession: PiSessionHandle | undefined;
   // Never write an unscoped transcript. Production requests carry userId;
   // callers without an authenticated context simply skip optional recording.
@@ -154,7 +191,7 @@ export async function preparePiTurn(
     seenSteeringIds.push(...steering.map((item) => item.id));
     for (const item of steering) {
       representedHistoryIds.add(item.messageId);
-      turnMessageIds.add(item.messageId);
+      turnMessageIds?.add(item.messageId);
     }
     if (steering.some((item) => item.images?.length && !item.imageFileFallback))
       hasCurrentImages = true;
@@ -182,6 +219,7 @@ export async function preparePiTurn(
     return messages;
   }
 
+  let currentPrompt: string | undefined;
   async function start(agent: Agent, output: TurnOutput, getTools: () => AgentTool[]) {
     // No "working…" progress push here: the shell already renders its own
     // placeholder while a run is active, and emitting one here shows two.
@@ -198,16 +236,33 @@ export async function preparePiTurn(
             : midTaskMessageFromPrompt(steeringText(item), item.origin),
         request.promptSpeaker ? speakerText(request.promptSpeaker, request.prompt) : request.prompt,
       );
-      if (initialSteering.length || images?.length) request.routineScript = undefined;
+      if (request.routineScript) {
+        const interrupted = Boolean(initialSteering.length || images?.length);
+        getLogger().info("routine.script_offer", {
+          available: offeredToolNames.has("code_mode"),
+          interrupted,
+          cached: Boolean(request.routineScript.code),
+        });
+        if (interrupted) request.routineScript = undefined;
+      }
       const script = request.routineScript;
       const tool = script?.code && getTools().find((t) => t.name === "code_mode");
       if (!tool || !script?.code) {
+        currentPrompt = prompt;
         await agent.prompt(prompt, images?.length ? images : undefined);
         return;
       }
-      const args = { code: script.code, save: true };
+      const args = { code: script.code };
+      const savedConnectors = script.connectorTools;
       // Consume before dispatch. A model retry must never repeat a partially executed script.
       script.code = undefined;
+      script.connectorTools = undefined;
+      if (savedConnectors) {
+        host.foundConnectorTools ??= new Map();
+        for (const [name, connectorId] of Object.entries(savedConnectors)) {
+          host.foundConnectorTools.set(name, connectorId);
+        }
+      }
       const id = `routine_${request.runId}`;
       toolCallIds.used.add(id);
       // Keep connector data in a tool result, separate from the owner's instructions.
@@ -216,7 +271,7 @@ export async function preparePiTurn(
         { role: "user", content: prompt, timestamp },
         {
           role: "assistant",
-          content: [{ type: "toolCall", id, name: tool.name, arguments: args }],
+          content: [{ type: "toolCall", id, name: tool.name, arguments: { saved: true } }],
           ...HISTORY_ASSISTANT,
           usage: NO_USAGE,
           stopReason: "toolUse",
@@ -327,7 +382,7 @@ export async function preparePiTurn(
             content: [
               {
                 type: "text",
-                text: sanitizeError(error instanceof Error ? error.message : String(error)),
+                text: sanitizeError(errorMessage(error)),
               },
             ],
             details: {},
@@ -359,14 +414,28 @@ export async function preparePiTurn(
       if (host.pausePending || replayTerminated) break;
     }
     restoringCalls = false;
-    for (const id of request.resumeToolResult?.historyMessageIds ?? [])
+    for (const id of request.resumeToolResult?.historyMessageIds ?? []) {
       representedHistoryIds.add(id);
+      turnMessageIds?.add(id);
+    }
 
     if (host.pausePending || replayTerminated) return;
     const addedHistory = withoutSteeringMessages(request.history, initialSteering).filter(
-      (message) => message.id && !representedHistoryIds.has(message.id),
+      (message) =>
+        message.id && !representedHistoryIds.has(message.id) && !isEmptySystemNotice(message),
     );
-    const replayed = toHistory(addedHistory, "", undefined, offeredToolNames, deferredToolNames);
+    // Interleaved history belongs to other turns. Never claim it or save just the suffix
+    // after it, even if the run checkpoints again.
+    const interleaved = addedHistory.some((message) => !isTurnInterim(message, request.runId));
+    if (interleaved && turnMessageIds) {
+      getLogger().info("model.turn_transcript_skipped", { reason: "interleaved" });
+      turnMessageIds = undefined;
+    }
+    // Our own updates travel with the final reply. Inserting them before steering
+    // would mark the preceding tool calls as history and cut them out of the saved turn.
+    const replayed = interleaved
+      ? toHistory(addedHistory, "", undefined, offeredToolNames, deferredToolNames)
+      : [];
     for (const id of runToolCallIds(replayed as Message[]).used) toolCallIds.used.add(id);
     // A checkpoint saved by a run that loaded no thread history (for
     // example a routine strategic-initiative check-in) owns only its
@@ -384,6 +453,16 @@ export async function preparePiTurn(
       agent.state.messages.unshift(...replayed);
     } else {
       agent.state.messages.push(...replayed);
+      // Other turns answered these while this one waited; without a pointer back, the model
+      // answers the newest of them. An answered card carries its own below.
+      if (replayed.length > 0 && !resumedAnsweredInteraction) {
+        const source = request.history.find((message) => message.id === request.sourceMessageId);
+        agent.state.messages.push({
+          role: "user",
+          content: resumedRequestNote(source?.content),
+          timestamp: Date.now(),
+        });
+      }
     }
     for (const message of addedHistory) if (message.id) representedHistoryIds.add(message.id);
     for (const item of initialSteering) {
@@ -439,11 +518,15 @@ export async function preparePiTurn(
     start,
     toolsByAgentName,
     claimSteering,
+    get currentPrompt() {
+      return currentPrompt;
+    },
     get hasCurrentImages() {
       return hasCurrentImages;
     },
-    turnMessageIds,
-    restored,
+    get turnMessageIds() {
+      return turnMessageIds;
+    },
     history,
     representedHistoryIds,
     systemPrompt,
@@ -453,4 +536,40 @@ export async function preparePiTurn(
       return restoringCalls;
     },
   };
+}
+
+export function appendLiveMemory(
+  host: ToolHost,
+  results: Extract<Message, { role: "toolResult" }>[],
+) {
+  const live = host.request.liveMemory;
+  if (live) {
+    live.afterTools(
+      results.flatMap((result) => {
+        const name = host.liveToolNames?.get(result.toolCallId);
+        if (
+          !name ||
+          isRunningShellCommand(result.details) ||
+          toolResultRequiresFreshRead(name, result)
+        )
+          return [];
+        return [
+          {
+            id: result.toolCallId,
+            name,
+            failed: result.isError || toolCompletionOutcome({ result }) === "failed",
+            text: () =>
+              result.content
+                .flatMap((part) => (part.type === "text" ? [part.text] : []))
+                .join("\n"),
+          },
+        ];
+      }),
+    );
+    host.liveToolNames?.clear();
+    // Append only to the new result, before it becomes part of signed history.
+    const last = results.at(-1);
+    const note = live.take();
+    if (last && note) last.content = [...last.content, { type: "text", text: note }];
+  }
 }

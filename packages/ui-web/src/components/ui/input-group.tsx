@@ -3,7 +3,7 @@
 import { Button } from "@rakazo/ui-web/components/ui/button";
 import { Input } from "@rakazo/ui-web/components/ui/input";
 import { Textarea } from "@rakazo/ui-web/components/ui/textarea";
-import { cn } from "@rakazo/ui-web/lib/utils";
+import { cn, stateClassName } from "@rakazo/ui-web/lib/utils";
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import * as React from "react";
@@ -108,7 +108,7 @@ function InputGroupButton({
       type={type}
       data-size={size}
       variant={variant}
-      className={cn(inputGroupButtonVariants({ size }), className)}
+      className={stateClassName(inputGroupButtonVariants({ size }), className)}
       {...props}
     />
   );

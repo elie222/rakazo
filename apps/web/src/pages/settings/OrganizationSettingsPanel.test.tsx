@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ComponentProps, ReactNode } from "react";
@@ -23,6 +23,7 @@ const { organizations, wrote, toast, copy } = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/query/rpc", async (original) => {
   const clientFor = (spaceId: string | null) => ({
+    billing: { status: async () => ({}) },
     organizations: {
       list: organizations.list,
       integrations: () => organizations.integrations(spaceId),
@@ -127,19 +128,22 @@ it("enables Delete only once the organization's exact name is typed", async () =
   const onConfirm = vi.fn(async () => undefined);
   await act(async () =>
     root.render(
-      <DeleteOrganizationDialog
-        organization={{
-          id: "org-work",
-          name: "Work",
-          defaultSpaceId: "s2",
-          spaceIds: ["s2"],
-          canManage: true,
-          role: "owner",
-          memberCount: 1,
-        }}
-        onCancel={() => undefined}
-        onConfirm={onConfirm}
-      />,
+      <QueryClientProvider client={queryClient}>
+        {" "}
+        <DeleteOrganizationDialog
+          organization={{
+            id: "org-work",
+            name: "Work",
+            defaultSpaceId: "s2",
+            spaceIds: ["s2"],
+            canManage: true,
+            role: "owner",
+            memberCount: 1,
+          }}
+          onCancel={() => undefined}
+          onConfirm={onConfirm}
+        />
+      </QueryClientProvider>,
     ),
   );
   const label = container.querySelector("label")!;
@@ -281,6 +285,32 @@ describe("renaming the organization", () => {
     await act(async () => commit());
     expect(nameInput().value).toBe("Work");
     expect(organizations.rename).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not save an old name over a rename made elsewhere", async () => {
+    async function renamedElsewhere(name: string) {
+      organizations.list.mockResolvedValue(listed(name));
+      await act(() => queryClient.invalidateQueries());
+      await settle();
+    }
+    await render();
+    await renamedElsewhere("Theirs");
+    await act(async () => {
+      nameInput().focus();
+      nameInput().blur();
+    });
+    expect(organizations.rename).not.toHaveBeenCalled();
+    expect(nameInput().value).toBe("Theirs");
+
+    // A name saved here gives way to a later rename too.
+    organizations.list.mockResolvedValue(listed("Team"));
+    await type(nameInput(), "Team");
+    await act(async () => commit());
+    await settle();
+    await renamedElsewhere("Other");
+    await act(async () => commit());
+    expect(organizations.rename).toHaveBeenCalledTimes(1);
+    expect(nameInput().value).toBe("Other");
   });
 
   it("still shows the new name elsewhere when the panel has gone before the rename ends", async () => {

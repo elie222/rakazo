@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
-import { appContract } from "@rakazo/contracts";
+import { appContract } from "@rakazo/contracts/app-contract";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -31,6 +31,26 @@ describe("rosterChangeFor", () => {
       spaceIds: ["space-1"],
     });
     expect(rosterChangeFor(["threads", "markRead"], actor, { botId: "bot-1" }, undefined)).toEqual({
+      userIds: ["user-1"],
+    });
+    // A bot's notify switch alone is the member's own mute; any other change is the Space's.
+    expect(
+      rosterChangeFor(
+        ["bots", "update"],
+        actor,
+        { botId: "bot-1", notifyOnFinish: false },
+        undefined,
+      ),
+    ).toEqual({ userIds: ["user-1"] });
+    expect(
+      rosterChangeFor(
+        ["bots", "update"],
+        actor,
+        { botId: "bot-1", notifyOnFinish: false, name: "Scout" },
+        undefined,
+      ),
+    ).toEqual({ spaceIds: ["space-1"], userIds: ["user-1"] });
+    expect(rosterChangeFor(["threads", "mute"], actor, { botId: "bot-1" }, undefined)).toEqual({
       userIds: ["user-1"],
     });
   });

@@ -128,7 +128,7 @@ async function readUriAsBase64(
     return { contentBase64: "", size: knownSize };
   }
   const contentBase64 = await file.base64();
-  const size = knownSize ?? Math.floor((contentBase64.length * 3) / 4);
+  const size = knownSize ?? Math.floor((contentBase64.replace(/={1,2}$/, "").length * 3) / 4);
   return { contentBase64, size };
 }
 

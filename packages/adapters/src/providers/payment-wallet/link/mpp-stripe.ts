@@ -1,4 +1,4 @@
-import type { HttpPaymentChallenge } from "@rakazo/adapter-kit";
+import type { HttpPaymentAuthorization, HttpPaymentChallenge } from "@rakazo/adapter-kit";
 import { PaymentWalletRequestRejected } from "@rakazo/adapter-kit";
 import type * as Mppx from "mppx";
 
@@ -20,6 +20,28 @@ export async function readStripeChargeChallenge(
   if (!challenge) return null;
   const terms = chargeTerms(challenge.request);
   return terms ? { challenge: Challenge.serialize(challenge), ...terms } : null;
+}
+
+export async function readStripeHttpPaymentChallenge(
+  wwwAuthenticate: string,
+): Promise<HttpPaymentChallenge | null> {
+  const charge = await readStripeChargeChallenge(wwwAuthenticate);
+  return (
+    charge && { challenge: charge.challenge, amount: charge.amount, currency: charge.currency }
+  );
+}
+
+export async function authorizeStripeHttpPayment(
+  approved: string,
+  wwwAuthenticate: string,
+  sharedPaymentToken: string,
+): Promise<HttpPaymentAuthorization> {
+  return {
+    headers: {
+      authorization: await stripeChargeAuthorization(approved, wwwAuthenticate, sharedPaymentToken),
+    },
+    secrets: [sharedPaymentToken],
+  };
 }
 
 export async function stripeChargeTerms(serialized: string): Promise<StripeChargeChallenge> {

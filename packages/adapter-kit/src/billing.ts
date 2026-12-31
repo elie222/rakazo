@@ -107,6 +107,12 @@ export interface BillingSubscriptionSnapshot {
   byokTier?: ByokTier;
   /** Stable identity of the subscription's card across customers, when the provider has one. */
   cardFingerprint?: string;
+  /** Lowercase card network brand (e.g. `visa`, `mastercard`), when the provider reports one. */
+  cardBrand?: string;
+  /** Lowercase card funding type (e.g. `credit`, `debit`, `prepaid`), when reported. */
+  cardFunding?: string;
+  /** Two-letter uppercase ISO card issuer country code, when reported. */
+  cardCountry?: string;
   cancellationReason?: BillingCancellationReason;
   cancellationComment?: string;
 }
@@ -144,13 +150,18 @@ export interface StorePurchase {
  * purchase token here. Sync is pull-based: a notification only names the purchase to re-read.
  */
 export interface StoreBillingProvider {
-  describe(): AdapterDescriptor<{ store: "google-play" }>;
+  describe(): AdapterDescriptor<{ store: "google-play" | "app-store" }>;
+  /** Whether this store issued the token. */
+  ownsToken(purchaseToken: string): boolean;
   /** Null when the store does not know the token. */
   readPurchase(purchaseToken: string): Promise<StorePurchase | null>;
   /** Keeps the purchase; idempotent. */
   acknowledge(purchaseToken: string): Promise<void>;
-  /** Stops renewal; access lasts to the end of the paid period. */
-  cancel(purchaseToken: string): Promise<void>;
+  /**
+   * Stops renewal; access lasts to the end of the paid period. Absent when only the subscriber
+   * can cancel, in the store.
+   */
+  cancel?(purchaseToken: string): Promise<void>;
   /** The store's own page for managing the subscription. */
   manageUrl(): string;
   /**

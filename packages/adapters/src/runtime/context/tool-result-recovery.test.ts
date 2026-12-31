@@ -1,7 +1,7 @@
 import type { Context } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { projectReplayedToolResults } from "./replayed-tool-results.js";
-import { ToolResultRecovery } from "./tool-result-recovery.js";
+import { shortenToolResultPage, ToolResultRecovery } from "./tool-result-recovery.js";
 
 describe("connector result retention limits", () => {
   it("counts the per-result limit in UTF-8 bytes", () => {
@@ -86,4 +86,126 @@ it("bounds replayed JSON while leaving live results and stored history intact", 
     expect(next.nextOffset).toBe(rebuilt.length);
   }
   expect(rebuilt).toBe(source);
+});
+
+const recoveryPage = (text: string) =>
+  JSON.stringify({ untrusted: true, text, offset: 0, nextOffset: text.length });
+
+const escapes = [
+  [String.raw`\"`, 1],
+  [String.raw`\\`, 1],
+  [String.raw`\u00e4`, 3],
+  [String.raw`\ud83d\ude00`, 6],
+] as const;
+
+it.each(escapes)("shortens a page before the complete escape %s", (sequence, cut) => {
+  const prefix = '{"text":"' + "a".repeat(150);
+  const source = recoveryPage(prefix + sequence + 'after"}');
+  const budget = Buffer.byteLength(recoveryPage(prefix + sequence.slice(0, cut)));
+  const page = JSON.parse(shortenToolResultPage(source, budget)!);
+  expect(page.text).toBe(prefix);
+  expect(page.nextOffset).toBe(prefix.length);
+});
+
+it.each(escapes)("reads the rest of the result from the complete escape %s", (sequence, cut) => {
+  const recovery = new ToolResultRecovery();
+  const head = '{"text":"' + "a".repeat(4_000);
+  const padding = 4_096 - Buffer.byteLength(recoveryPage(head + sequence.slice(0, cut)));
+  const prefix = head + "a".repeat(padding);
+  const source = prefix + sequence + 'tail"}';
+  expect(() => JSON.parse(source)).not.toThrow();
+  recovery.offer("call", source);
+  const id = /id "([^"]+)"/.exec(recovery.notice("call", source) ?? "")?.[1];
+  const first = JSON.parse(recovery.read({ id }));
+  expect(first.text).toBe(prefix);
+  expect(first.nextOffset).toBe(prefix.length);
+  const next = JSON.parse(recovery.read({ id, offset: first.nextOffset }));
+  expect(next.nextOffset).toBeUndefined();
+  expect(first.text + next.text).toBe(source);
+  expect(JSON.parse(recovery.read({ id, offset: prefix.length + cut })).error).toContain(
+    "Invalid offset",
+  );
+});
+
+it("distinguishes literal backslashes from Unicode escapes across the lookback boundary", () => {
+  const recovery = new ToolResultRecovery();
+  const prefix = "a".repeat(150);
+  const text = prefix + "\\".repeat(20) + "u1234" + "\\".repeat(21) + "u1234";
+  recovery.offer("call", text);
+  const id = /id "([^"]+)"/.exec(recovery.notice("call", text) ?? "")?.[1];
+  const read = (offset: number) => JSON.parse(recovery.read({ id, offset }));
+  expect(read(prefix.length + 18).text).toBe(text.slice(prefix.length + 18));
+  expect(read(prefix.length + 19).error).toContain("Invalid offset");
+  expect(read(prefix.length + 21).text).toBe(text.slice(prefix.length + 21));
+  expect(read(text.length - 4).error).toContain("Invalid offset");
+});
+
+it("bounds replayed tool-turn transcripts and oversized tool-call arguments while keeping plain replies, live turns, and exempt tools intact", () => {
+  const longTranscript = "Working through historical output. ".repeat(1_000);
+  const longArgs = { payload: "x".repeat(20_000) };
+  const oldToolTurn = {
+    role: "assistant",
+    content: [
+      { type: "text", text: longTranscript },
+      { type: "toolCall", id: "call-1", name: "connector", arguments: longArgs },
+      { type: "toolCall", id: "call-exempt", name: "read_history", arguments: longArgs },
+    ],
+    timestamp: 0,
+    rakazoHistory: true,
+  } as unknown as Context["messages"][number];
+  const plainReply = {
+    role: "assistant",
+    content: [{ type: "text", text: longTranscript }],
+    timestamp: 0,
+    rakazoHistory: true,
+  } as unknown as Context["messages"][number];
+  const liveToolTurn = {
+    role: "assistant",
+    content: [
+      { type: "text", text: longTranscript },
+      { type: "toolCall", id: "call-live", name: "connector", arguments: longArgs },
+    ],
+    timestamp: 0,
+    rakazoHistory: false,
+  } as unknown as Context["messages"][number];
+  const recentToolTurn = {
+    role: "assistant",
+    content: [
+      { type: "text", text: "Short step" },
+      { type: "toolCall", id: "call-recent", name: "connector", arguments: { q: "ok" } },
+    ],
+    timestamp: 0,
+    rakazoHistory: true,
+  } as unknown as Context["messages"][number];
+
+  const context = { messages: [oldToolTurn, plainReply, recentToolTurn, liveToolTurn] };
+  const recovery = new ToolResultRecovery();
+  const projected = projectReplayedToolResults(context, recovery, 1024, undefined);
+
+  // Plain replies, recent tool turns, and live turns stay untouched.
+  expect(projected.messages.slice(1)).toEqual(context.messages.slice(1));
+  expect(context.messages[0]).toBe(oldToolTurn);
+
+  const older = projected.messages[0];
+  if (older?.role !== "assistant") throw new Error("Expected assistant message");
+  const textPart = older.content[0];
+  const truncatedCall = older.content[1];
+  const exemptCall = older.content[2];
+  if (textPart?.type !== "text") throw new Error("Expected text part");
+  if (truncatedCall?.type !== "toolCall") throw new Error("Expected toolCall part");
+  if (exemptCall?.type !== "toolCall") throw new Error("Expected exempt toolCall part");
+
+  expect(Buffer.byteLength(textPart.text, "utf8")).toBeLessThan(200);
+  const transcriptId = /id "([^"]+)"/.exec(textPart.text)?.[1];
+  expect(transcriptId).toBeDefined();
+  expect(JSON.parse(recovery.read({ id: transcriptId })).text).toContain(
+    "Working through historical output.",
+  );
+
+  expect(truncatedCall.arguments).toHaveProperty("_rakazoTruncated");
+  expect(typeof truncatedCall.arguments._rakazoTruncated).toBe("string");
+  expect(exemptCall.arguments).toEqual(longArgs);
+
+  // Deterministic across repeated projections.
+  expect(projectReplayedToolResults(context, recovery, 1024, undefined)).toEqual(projected);
 });

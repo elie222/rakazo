@@ -16,8 +16,9 @@ import {
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { cachedRead } from "../database/read-cache.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
-import { withTransactionRetry } from "../database/transaction-retry.js";
+import { transaction } from "../database/transaction-retry.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
 import { personalModelIn } from "./model-credentials.js";
 
@@ -45,7 +46,7 @@ type RoleOwner = { userId: string; spaceId?: string };
 /** The columns both copies share; the Space's rows are also keyed by its id. */
 type RoleRows = {
   findMany(args: {
-    where: RoleOwner & { role?: string };
+    where: RoleOwner & { role?: string | { in: string[] } };
     orderBy: Array<{ role: "asc" } | { position: "asc" }>;
     select: Record<keyof StoredChoice, true>;
   }): Promise<StoredChoice[]>;
@@ -108,19 +109,47 @@ export async function appliedModelRole(
   role: StoredRole,
   requested?: SettingsScope,
 ): Promise<ModelRoleSettings> {
-  const target = await modelRoleTarget(prisma, scope, requested);
-  return visibleModelRole(prisma, target, role);
+  return cachedRead(
+    prisma,
+    `appliedModelRole:${scope.spaceId}:${scope.userId}:${role}:${requested ?? ""}`,
+    async () => {
+      const target = await modelRoleTarget(prisma, scope, requested);
+      return visibleModelRole(prisma, target, role);
+    },
+  );
+}
+
+function visibleChoices(target: ModelRoleTarget) {
+  // Keep account settings intact for other organizations. Managed choices have no personal key.
+  return { OR: [{ credentialId: null }, { credential: personalModelIn(target) }] };
 }
 
 function visibleModelRole(prisma: RoleClient, target: ModelRoleTarget, role: StoredRole) {
   const { table, owner } = roleRows(prisma, target);
-  // Keep account settings intact for other organizations. Managed choices have no personal key.
+  return readModelRole(table, { ...owner, role, ...visibleChoices(target) });
+}
+
+/** Read the member's saved destinations for media routing. */
+export async function mediaModelPrimaries(
+  prisma: RoleClient & Pick<PrismaClient, "spaceSettingOverride">,
+  scope: Scope,
+) {
+  const target = await modelRoleTarget(prisma, scope);
+  const { table, owner } = roleRows(prisma, target);
   const where = {
     ...owner,
-    role,
-    OR: [{ credentialId: null }, { credential: personalModelIn(target) }],
+    // Keep a blocked image choice so routing can refuse a hosted fallback. The adapter
+    // checks which connections are allowed separately before loading any credential.
+    OR: [{ role: "image" }, ...visibleChoices(target).OR],
+    position: 0,
+    role: { in: ["main", "image", "video"] },
   };
-  return readModelRole(table, where);
+  const rows = await table.findMany({ where, orderBy: [{ role: "asc" }], select: storedChoice });
+  const primary = (role: string) => {
+    const row = rows.find((choice) => choice.role === role);
+    return row ? roleChoice(row) : null;
+  };
+  return { main: primary("main"), image: primary("image"), video: primary("video") };
 }
 
 /** The member's own ordered models for a purpose; empty when the deployment's defaults apply. */
@@ -173,58 +202,57 @@ export async function updateModelRole(
   role: StoredRole,
   patch: ModelRoleUpdate,
 ): Promise<ModelRoleSettings> {
-  return withTransactionRetry(() =>
-    prisma.$transaction(
-      async (tx) => {
-        await lockSpaceSettings(tx, target);
-        const resolved = await modelRoleTarget(
-          tx,
-          { userId: target.userId, spaceId: target.spaceId },
-          target.scope,
+  return transaction(
+    prisma,
+    async (tx) => {
+      await lockSpaceSettings(tx, target);
+      const resolved = await modelRoleTarget(
+        tx,
+        { userId: target.userId, spaceId: target.spaceId },
+        target.scope,
+      );
+      if (
+        resolved.scope === "space" &&
+        target.requireActiveOverride &&
+        (await settingsTarget(tx, target, "models")) !== "space"
+      )
+        throw new ClientError(
+          "CONFLICT",
+          "Turn on model customization for this Space before saving.",
         );
-        if (
-          resolved.scope === "space" &&
-          target.requireActiveOverride &&
-          (await settingsTarget(tx, target, "models")) !== "space"
-        )
-          throw new ClientError(
-            "CONFLICT",
-            "Turn on model customization for this Space before saving.",
-          );
-        // The account's list is shared by every Space, so its saves also queue on the user.
-        // At ReadCommitted, the rewrite after these locks observes the previous writer's list.
-        if (resolved.scope === "account") {
-          const users = await tx.$queryRaw<Array<{ locked: number }>>`
+      // The account's list is shared by every Space, so its saves also queue on the user.
+      // At ReadCommitted, the rewrite after these locks observes the previous writer's list.
+      if (resolved.scope === "account") {
+        const users = await tx.$queryRaw<Array<{ locked: number }>>`
             SELECT 1 AS locked FROM "user" WHERE "id" = ${target.userId} FOR UPDATE
           `;
-          if (users.length !== 1) throw new Error("Model settings owner not found");
-        }
-        const saved = await writeModelRole(tx, resolved, role, patch);
-        // A main model chosen for the list this Space runs replaces its organization model.
-        if (
-          role === "main" &&
-          patch.primary !== undefined &&
-          (target.scope === undefined ||
-            (await settingsTarget(tx, target, "models")) === resolved.scope)
-        )
-          await runAsSystemInTransaction(tx, "replace a Space's organization model", () =>
-            tx.spaceMember.updateMany({
-              where: {
-                spaceId: target.spaceId,
-                userId: target.userId,
-                organizationModelConnectionId: { not: null },
-              },
-              data: {
-                organizationModelConnectionId: null,
-                organizationModelProvider: null,
-                organizationModelId: null,
-              },
-            }),
-          );
-        return saved;
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
-    ),
+        if (users.length !== 1) throw new Error("Model settings owner not found");
+      }
+      const saved = await writeModelRole(tx, resolved, role, patch);
+      // A main model chosen for the list this Space runs replaces its organization model.
+      if (
+        role === "main" &&
+        patch.primary !== undefined &&
+        (target.scope === undefined ||
+          (await settingsTarget(tx, target, "models")) === resolved.scope)
+      )
+        await runAsSystemInTransaction(tx, "replace a Space's organization model", () =>
+          tx.spaceMember.updateMany({
+            where: {
+              spaceId: target.spaceId,
+              userId: target.userId,
+              organizationModelConnectionId: { not: null },
+            },
+            data: {
+              organizationModelConnectionId: null,
+              organizationModelProvider: null,
+              organizationModelId: null,
+            },
+          }),
+        );
+      return saved;
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
   );
 }
 

@@ -17,6 +17,7 @@ import {
   catalogEntries,
   catalogGroupLabel,
   DIRECT_TOOL_LIMIT,
+  deferredCatalogTools,
   executeLazyCatalogControl,
   isLazyCatalogControlRoute,
   lazyCatalogTools,
@@ -141,8 +142,17 @@ export function composioAccountTools(
     context: AdapterContext,
   ) => Promise<Record<string, unknown>>,
 ) {
+  // Keep app definitions stable from discovery through execution. Account routes
+  // and permissions still come from the current call, never from the snapshot.
+  const catalogsByRun = new WeakMap<AbortSignal, Map<string, Promise<ConnectorTool[]>>>();
+
   async function tools(context: AdapterContext) {
-    const catalogs = new Map<string, Promise<ConnectorTool[]>>();
+    context.signal.throwIfAborted();
+    let catalogs = catalogsByRun.get(context.signal);
+    if (!catalogs) {
+      catalogs = new Map();
+      catalogsByRun.set(context.signal, catalogs);
+    }
     const groups = await Promise.all(
       scopedAccounts(context).map(async (account) => {
         if (!accountRef(account)) {
@@ -155,6 +165,7 @@ export function composioAccountTools(
         let catalog = catalogs.get(app);
         if (!catalog) {
           catalog = list(context, account.externalId).catch((error) => {
+            catalogs.delete(app);
             getLogger().warn("Connected account tools unavailable", {
               error: sanitizeIntegrationError(error),
             });
@@ -230,14 +241,26 @@ export function composioAccountTools(
   }
 
   async function discoverTools(context: AdapterContext) {
+    if (context.mcpDiscovery && !context.pinnedWatch) {
+      if (!scopedAccounts(context).length) return [];
+      return accountSearchNames(
+        deferredCatalogTools(
+          catalogToolPrefix("composio"),
+          "composio",
+          "app",
+          context.mcpDiscovery === "resume" ? await tools(context) : undefined,
+        ),
+      );
+    }
     const available = await tools(context);
     if (available.length <= DIRECT_TOOL_LIMIT) return available;
-    return lazyCatalogTools(
-      catalogToolPrefix("composio"),
-      "composio",
-      "app",
-      catalogEntries(available),
-    ).map((tool) =>
+    return accountSearchNames(
+      lazyCatalogTools(catalogToolPrefix("composio"), "composio", "app", catalogEntries(available)),
+    );
+  }
+
+  function accountSearchNames(catalog: ConnectorTool[]) {
+    return catalog.map((tool) =>
       tool.route?.toolName === CATALOG_SEARCH
         ? {
             ...tool,

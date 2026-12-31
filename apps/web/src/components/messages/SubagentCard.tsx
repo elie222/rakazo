@@ -1,148 +1,131 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/web";
+import { ChatMarkdown, LinkifiedText } from "@rakazo/chat-ui/web";
 import type { ThreadMessage } from "@rakazo/contracts";
 import { helperCardState } from "@rakazo/core";
-import {
-  Badge,
-  Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  Spinner,
-} from "@rakazo/ui-web";
-import { ChevronRight, Square } from "lucide-react";
-import { useState } from "react";
+import { Button, Spinner } from "@rakazo/ui-web";
+import { ChevronRight, GitBranch, Square } from "lucide-react";
+import { createContext, use, useState } from "react";
+import { toolActivityPreference } from "../../lib/chat/tool-activity-preference";
+import { toolStepCount } from "../../lib/chat/tool-activity-view";
 import { IconTooltip } from "../IconTooltip";
+import { ChatBubble } from "./ChatBubble";
+import { StandaloneToolActivity } from "./ToolActivityDisclosure";
 
-type SubagentBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
+export type SubagentBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
 
-// A running helper's live row and the saved message that replaces it have different ids, so
-// its row mounts again when the helper finishes. Remember open rows by agent id across that.
-const openHelpers = new Set<string>();
+export const HelperDetailsContext = createContext<{
+  selected?: SubagentBlock;
+  toggle: (message: ThreadMessage, block: SubagentBlock) => void;
+} | null>(null);
 
-/**
- * A subagent's inline disclosure row. Stays as a quiet single line (name + status) like tool
- * activity, expanding on click to show the task and progress or result.
- */
+export function HelperStatus({ block }: { block: SubagentBlock }) {
+  const { stopped, failed } = helperCardState(block);
+  return (
+    <span className="shrink-0 text-body-sm text-muted-foreground">
+      {block.status === "running" ? (
+        <Trans>Running</Trans>
+      ) : stopped ? (
+        <Trans>Stopped</Trans>
+      ) : failed ? (
+        <Trans>Failed</Trans>
+      ) : (
+        <Trans>Completed</Trans>
+      )}
+    </span>
+  );
+}
+
+export function HelperDetails({ block }: { block: SubagentBlock }) {
+  const { body } = helperCardState(block);
+  const showActivity = toolActivityPreference.use();
+  return (
+    <div className="flex flex-col gap-2">
+      <div data-testid="subagent-task" className="w-fit max-w-[84%] self-end">
+        <ChatBubble speaker="user">
+          <LinkifiedText>{block.task}</LinkifiedText>
+        </ChatBubble>
+      </div>
+      {showActivity && block.activity?.length ? (
+        <StandaloneToolActivity
+          live={false}
+          steps={block.activity}
+          stepCount={toolStepCount(block.activity)}
+        />
+      ) : null}
+      {body ? (
+        <div data-testid="subagent-body" className="w-fit max-w-[88%] self-start wrap-anywhere">
+          <ChatBubble speaker="bot">
+            <ChatMarkdown streaming={block.status === "running"}>{body}</ChatMarkdown>
+          </ChatBubble>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// A side chat already occupies the panel. Keep its disclosure inside that conversation.
 export function SubagentCard({
   block,
+  message,
   onStop,
 }: {
   block: SubagentBlock;
-  /** Stops this background subagent; absent for a subagent inside a turn. */
+  message?: ThreadMessage;
   onStop?: () => Promise<unknown>;
 }) {
   const { t } = useLingui();
-  const [open, setOpen] = useState(() => openHelpers.has(block.agentId));
+  const context = use(HelperDetailsContext);
+  const panel = message && context;
+  const [expanded, setExpanded] = useState(false);
+  const open = panel ? panel.selected === block : expanded;
   const [stopping, setStopping] = useState(false);
   const running = block.status === "running";
-  const { stopped, failed, body } = helperCardState(block);
-
   return (
-    <div data-testid="subagent-card" className="w-[420px] max-w-full ps-1">
-      <Collapsible
-        open={open}
-        onOpenChange={(next) => {
-          if (next) openHelpers.add(block.agentId);
-          else openHelpers.delete(block.agentId);
-          setOpen(next);
-        }}
-      >
-        <div className="flex items-center gap-1.5">
-          <CollapsibleTrigger className="flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-0.5 pe-1 text-start outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
-            {running ? (
-              <Spinner
-                className="size-3.5 shrink-0 text-muted-foreground motion-reduce:animate-none"
-                aria-hidden
-              />
-            ) : (
-              <ChevronRight
-                data-testid="subagent-chevron"
-                aria-hidden
-                size={14}
-                strokeWidth={1.8}
-                className={`shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none ${
-                  open ? "rotate-90" : ""
-                }`}
-              />
-            )}
-            <span
-              className={`min-w-0 truncate text-body-sm font-medium ${
-                running ? "text-foreground" : "text-muted-foreground"
-              }`}
-              dir="auto"
-            >
-              {block.name}
-            </span>
-            <Badge
-              variant="secondary"
-              className={
-                failed
-                  ? "shrink-0 bg-destructive/15 text-destructive"
-                  : "shrink-0 bg-transparent px-0 font-normal text-muted-foreground"
-              }
-            >
-              {running ? (
-                <Trans>Running</Trans>
-              ) : stopped ? (
-                <Trans>Stopped</Trans>
-              ) : failed ? (
-                <Trans>Failed</Trans>
-              ) : (
-                <Trans>Completed</Trans>
-              )}
-            </Badge>
-            {running ? (
-              <ChevronRight
-                data-testid="subagent-chevron"
-                aria-hidden
-                size={14}
-                strokeWidth={1.8}
-                className={`ms-auto shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none ${
-                  open ? "rotate-90" : ""
-                }`}
-              />
-            ) : null}
-          </CollapsibleTrigger>
-          {running && onStop ? (
-            <IconTooltip label={t`Stop`}>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="shrink-0 text-muted-foreground hover:text-foreground"
-                aria-label={t`Stop`}
-                disabled={stopping}
-                onClick={() => {
-                  setStopping(true);
-                  // The row settles from the chat's events once the helper stops.
-                  onStop().catch(() => setStopping(false));
-                }}
-              >
-                <Square className="size-3 fill-current" aria-hidden />
-              </Button>
-            </IconTooltip>
+    <div data-testid="subagent-card" className="w-[420px] max-w-full">
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panel && open ? "helper-panel" : undefined}
+          onClick={() => (panel && message ? panel.toggle(message, block) : setExpanded(!expanded))}
+          className="flex min-h-9 min-w-0 cursor-pointer items-center gap-2 rounded-xl px-2 text-start text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-muted"
+        >
+          <GitBranch aria-hidden className="size-4 shrink-0" strokeWidth={1.75} />
+          <span dir="auto" className="min-w-0 truncate text-body-sm font-medium text-foreground">
+            {block.name}
+          </span>
+          {running ? (
+            <Spinner aria-hidden className="size-3 shrink-0 motion-reduce:animate-none" />
           ) : null}
-        </div>
-        <CollapsibleContent>
-          <div className="ms-[7px] mt-1 space-y-2 border-s border-border ps-3 pb-1">
-            <div
-              data-testid="subagent-task"
-              className="text-body-sm text-muted-foreground wrap-anywhere"
-              dir="auto"
+          <HelperStatus block={block} />
+          <ChevronRight
+            aria-hidden
+            className={`size-3.5 shrink-0 rtl:rotate-180 ${open && !panel ? "rotate-90" : ""}`}
+          />
+        </button>
+        {running && onStop ? (
+          <IconTooltip label={t`Stop`}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="shrink-0 text-muted-foreground hover:text-foreground"
+              aria-label={t`Stop`}
+              disabled={stopping}
+              onClick={() => {
+                setStopping(true);
+                onStop().catch(() => setStopping(false));
+              }}
             >
-              {block.task}
-            </div>
-            {body ? (
-              <div
-                data-testid="subagent-body"
-                className="text-body-sm leading-[1.5] text-foreground/80"
-              >
-                <ChatMarkdown streaming={running}>{body}</ChatMarkdown>
-              </div>
-            ) : null}
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
+              <Square className="size-3 fill-current" aria-hidden />
+            </Button>
+          </IconTooltip>
+        ) : null}
+      </div>
+      {!panel && open ? (
+        <div className="ms-4 border-s ps-4 py-2">
+          <HelperDetails block={block} />
+        </div>
+      ) : null}
     </div>
   );
 }

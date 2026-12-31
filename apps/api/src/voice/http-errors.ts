@@ -66,6 +66,8 @@ export function voiceHttpError(c: Context, error: unknown) {
     return c.json({ error: error.message, code: error.code }, voiceAccountErrorStatus(error.code));
   }
   const message = "Voice request failed. Try again.";
+  // The client stopped listening, such as by ending playback, so no one gets this answer.
+  if (c.req.raw.signal.aborted) return c.json({ error: message }, 502);
   // Log only the error kind; provider response text can contain credentials.
   getLogger().warn("voice request failed", {
     route: c.req.path,

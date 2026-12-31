@@ -8,13 +8,16 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import {
   attachWorkspaceFileToThread,
   createEarlierFileQueue,
+  listCurrentTurnFiles,
   listRecentThreadFiles,
   materializeCurrentTurnFiles,
   materializeEarlierFiles,
   materializeRecentThreadFiles,
+  turnMediaLoader,
 } from "./thread-artifacts.js";
 import {
   currentTurnFilesInstruction,
@@ -22,6 +25,60 @@ import {
 } from "./thread-artifacts.prompt.js";
 
 describe("current-turn thread files", () => {
+  it("reads only matching originals in this space, bounded by the stored size and the turn limit", async () => {
+    const audio = {
+      kind: "file",
+      name: "note.mp3",
+      artifactId: "a",
+      mimeType: "audio/mpeg",
+      size: 1,
+    } as const;
+    const video = { ...audio, name: "clip.mp4", artifactId: "b", mimeType: "video/mp4" };
+    const findMany = vi.fn().mockResolvedValue([
+      { id: "a", userId: "user", storageKey: "original", size: 3, mimeType: audio.mimeType },
+      { id: "b", userId: "user", storageKey: "clip", size: 2, mimeType: video.mimeType },
+    ]);
+    const data = new Uint8Array([1, 2, 3]);
+    const getBounded = vi.fn().mockResolvedValue(data);
+    const context = {
+      spaceId: "space",
+      userId: "user",
+      operationId: "op",
+      traceId: "trace",
+      signal: new AbortController().signal,
+    };
+    const load = turnMediaLoader(
+      {
+        prisma: { artifact: { findMany } } as unknown as PrismaClient,
+        artifacts: { getBounded } as unknown as ArtifactStore,
+        maxUploadSizeBytes: 4,
+      },
+      [audio, video],
+      context,
+    );
+    expect(findMany).not.toHaveBeenCalled();
+    expect(await load?.([audio.mimeType])).toEqual([{ mimeType: audio.mimeType, data }]);
+    expect(findMany).toHaveBeenCalledWith({ where: { spaceId: "space", id: { in: ["a"] } } });
+    expect(getBounded).toHaveBeenCalledWith("original", context, 3);
+    expect(await load?.([audio.mimeType, video.mimeType])).toEqual([]);
+    expect(getBounded).not.toHaveBeenCalledWith("clip", context, expect.anything());
+    findMany.mockResolvedValue([
+      { id: "a", userId: "user", storageKey: "wrong", size: 3, mimeType: "text/plain" },
+    ]);
+    getBounded.mockResolvedValueOnce(data.subarray(0, 1));
+    findMany.mockResolvedValueOnce([
+      { id: "a", userId: "user", storageKey: "truncated", size: 3, mimeType: audio.mimeType },
+    ]);
+    expect(await load?.([audio.mimeType])).toEqual([]);
+    getBounded.mockClear();
+    findMany.mockResolvedValueOnce([
+      { id: "a", userId: "other", storageKey: "private", size: 3, mimeType: audio.mimeType },
+    ]);
+    expect(await load?.([audio.mimeType])).toEqual([]);
+    expect(await load?.([audio.mimeType])).toEqual([]);
+    expect(getBounded).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["reports\\draft.pdf", undefined, "draft.pdf"],
     ["reports/nested\\draft.pdf", undefined, "draft.pdf"],
@@ -62,8 +119,11 @@ describe("current-turn thread files", () => {
       expect.anything(),
     );
     const versionLookup = tx.$queryRaw.mock.calls
-      .map(([sql]) => sql as { strings: string[]; values: unknown[] })
-      .find((sql) => sql.strings.join(" ").includes('lower("name") = lower('));
+      .map(([sql]) => sql as TemplateStringsArray | { strings: string[]; values: unknown[] })
+      .find(
+        (sql): sql is { strings: string[]; values: unknown[] } =>
+          "strings" in sql && sql.strings.join(" ").includes('lower("name") = lower('),
+      );
     expect(versionLookup?.values).toContain(expectedName);
     expect(artifact.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ name: expectedName }) }),
@@ -197,6 +257,54 @@ describe("current-turn thread files", () => {
       materializeCurrentTurnFiles({ ...deps, maxUploadSizeBytes: 2 * 1024 * 1024 }, blocks, input),
     ).rejects.toThrow("2 MiB limit");
     expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("leaves out a file too large for the computer, says so, and copies the rest", async () => {
+    const rows = [
+      { id: "big", name: "talk.mp4", mimeType: "video/mp4", size: 20 * 1024 * 1024 },
+      { id: "small", name: "notes.txt", mimeType: "text/plain", size: 4 },
+    ].map((row) => ({ ...row, storageKey: row.id }));
+    const blocks: MessageBlock[] = rows.map(({ id, name, mimeType, size }) => ({
+      kind: "file",
+      artifactId: id,
+      name,
+      mimeType,
+      size,
+    }));
+    const get = vi.fn().mockResolvedValue(new Uint8Array(4));
+    const writeFile = vi.fn();
+    const deps = {
+      prisma: {
+        artifact: { findMany: vi.fn().mockResolvedValue(rows) },
+      } as unknown as PrismaClient,
+      artifacts: { get } as unknown as ArtifactStore,
+      sandbox: { writeFile } as unknown as SandboxProvider,
+    };
+    const context = {
+      operationId: "run-1",
+      traceId: "run-1",
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+    };
+
+    const copied = await materializeCurrentTurnFiles(deps, blocks, {
+      context,
+      computer: async () => ({ id: "computer-1", kind: "desktop" }) as ComputerRef,
+      computerMode: "dedicated",
+    });
+
+    expect(copied.map((file) => file.name)).toEqual(["notes.txt"]);
+    expect(get).toHaveBeenCalledExactlyOnceWith("small", context);
+    expect(writeFile).toHaveBeenCalledOnce();
+    const instruction = currentTurnFilesInstruction(
+      await listCurrentTurnFiles(deps, blocks, context),
+      sandboxKindCapabilities("desktop").maxFileBytes,
+    );
+    expect(instruction).toContain("talk.mp4");
+    expect(instruction).not.toContain("attachments/big.mp4");
+    expect(instruction).toContain('"attachments/small.txt"');
   });
 
   it.each(["none", "checkpoint", "commit"])(

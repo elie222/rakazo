@@ -14,11 +14,11 @@ import {
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
-import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import type { PluggableList } from "unified";
 import { unified } from "unified";
 import type { HastNode } from "./table-utils";
+import type { LinkifiedTextProps, UserPart } from "./user-markdown";
 import "./markdown.web.css";
 import "./markdown-table.css";
 import { droppedTableHtmlText, linkLabel } from "@rakazo/contracts";
@@ -36,9 +36,11 @@ import {
   useCopyText,
 } from "@rakazo/ui-web";
 import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
-import type { ChatMarkdownProps } from "./markdown";
+import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
+  chatGfm,
   closeUnterminatedFence,
+  hasDocumentDefinition,
   inlineMarkdownImageSrc,
   isProseFence,
   LinkFaviconsPausedContext,
@@ -59,6 +61,7 @@ import {
   useLinkFavicon,
 } from "./markdown";
 import { useMarkdownCopy } from "./markdown-copy";
+import { InReplyAnchor } from "./markdown-in-reply-link.web";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
 import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
 import { MarkdownMath } from "./markdown-math.web";
@@ -228,10 +231,9 @@ function MarkdownPre({
 }: React.ComponentPropsWithoutRef<"pre"> & { node?: MarkdownHast }) {
   const streamingSource = useContext(StreamingSourceContext);
   const diagram = mermaidFenceSource(node);
-  const prose = diagram === undefined && isProseFence(fenceLanguage(node));
-  const codeBlock = (
-    <CodeBlock {...props} copyable={/\S/.test(codeText(codeElement(node)))} prose={prose} />
-  );
+  const code = codeText(codeElement(node));
+  const prose = isProseFence(fenceLanguage(node), code);
+  const codeBlock = <CodeBlock {...props} copyable={/\S/.test(code)} prose={prose} />;
   if (diagram === undefined) return codeBlock;
   // Parser offsets identify the fence inside quotes and lists too. Inspect the original source,
   // since a display-only closing fence must never trigger a diagram render.
@@ -270,7 +272,7 @@ function pageOrigin() {
 function holdExternalLink(
   event: MouseEvent<HTMLAnchorElement>,
   request: (url: string) => void,
-  trustedSites: readonly string[],
+  trustedSites: TrustedLinkSites,
 ) {
   if (event.button !== 0 && event.button !== 1) return;
   const destination = event.currentTarget.href;
@@ -645,6 +647,8 @@ function MarkdownAnchor({
       <WebsiteLink {...props} href={href}>
         {plainLinkLabel(node, href) ?? props.children}
       </WebsiteLink>
+    ) : href.startsWith("#") ? (
+      <InReplyAnchor {...props} href={href} />
     ) : opens ? (
       <ConfirmableAnchor {...props} />
     ) : (
@@ -772,30 +776,39 @@ class PlainTextOnFailure extends Component<{ text: string; children: ReactNode }
   }
 }
 
-export function LinkifiedText({
-  children,
-  onOpenPage,
-}: {
-  children: string;
-  onOpenPage?: (pageId: string) => void;
-}) {
+function userText(part: UserPart, renderText?: (text: string) => ReactNode) {
+  if (part.literal) return part.value;
+  if (part.code) return <code>{part.value}</code>;
+  let content =
+    part.type === "link"
+      ? linkLabel(part.value, part.href)
+      : renderText
+        ? renderText(part.value)
+        : part.value;
+  if (part.bold) content = <strong>{content}</strong>;
+  if (part.italic) content = <em>{content}</em>;
+  if (part.strike) content = <s>{content}</s>;
+  return content;
+}
+
+export function LinkifiedText({ parts, renderText, children, onOpenPage }: LinkifiedTextProps) {
   const { request, dialog } = useExternalLinkConfirm();
   return (
     <ConfirmLinkContext.Provider value={request}>
-      {plainTextLinkParts(children).map((part, index) =>
+      {(parts ?? plainTextLinkParts(children)).map((part, index) =>
         part.type === "text" ? (
-          part.value
+          <Fragment key={index}>{userText(part, renderText)}</Fragment>
         ) : part.type === "page" ? (
           <PageChip key={index} pageId={part.pageId} openPage={onOpenPage}>
-            {part.value}
+            {userText(part)}
           </PageChip>
         ) : linkFaviconOrigin(part.href) ? (
           <WebsiteLink key={index} href={part.href} className="rk-chat-link-in-bubble">
-            {linkLabel(part.value, part.href)}
+            {userText(part)}
           </WebsiteLink>
         ) : (
           <ConfirmableAnchor key={index} href={part.href} className="underline">
-            {part.value}
+            {userText(part)}
           </ConfirmableAnchor>
         ),
       )}
@@ -804,7 +817,7 @@ export function LinkifiedText({
   );
 }
 
-const remarkPlugins: PluggableList = [remarkGfm, ...chatMathSyntax, remarkBreaks];
+const remarkPlugins: PluggableList = [chatGfm, ...chatMathSyntax, remarkBreaks];
 const blockParser = unified().use(remarkParse).use(remarkPlugins);
 
 export function withBlockMentions(
@@ -882,16 +895,13 @@ const MarkdownBlock = memo(function MarkdownBlock({
 type SourceBlock = { start: number; source: string; type: string; key: string };
 type SplitSource = { text: string; blocks: SourceBlock[] };
 
-// Link and footnote definitions apply to the whole document, so such text is never split.
-const definition = /\]:/;
-
 /**
  * Top-level blocks of streamed text. Appended text can still change the last block, or join the
  * one before it (a list continued after a blank line), so only those two are parsed again.
  */
 function splitSource(text: string, previous: SplitSource | undefined): SplitSource {
   const whole = { text, blocks: [{ start: 0, source: text, type: "root", key: "root-0" }] };
-  if (definition.test(text)) return whole;
+  if (hasDocumentDefinition(text)) return whole;
   const kept = previous && text.startsWith(previous.text) ? previous.blocks.slice(0, -2) : [];
   const from = previous?.blocks[kept.length]?.start ?? 0;
   const tail = text.slice(from);

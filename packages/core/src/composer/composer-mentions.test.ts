@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   appendConnectorIntent,
   buildComposerMentionOptions,
+  canMentionTeammates,
+  composerMentionGroup,
   connectorIntentLine,
   filterComposerMentionTargets,
   mentionChipKey,
@@ -16,7 +18,36 @@ import {
 } from "./composer-mentions.js";
 import { mentionedGroupBotIds } from "./group-mentions.js";
 
+import { userMentionTargets } from "./user-mentions.js";
+
 describe("buildComposerMentionOptions", () => {
+  it("offers other people in shared chats and keeps their names and IDs on send", () => {
+    const roster = {
+      query: "",
+      bots: [],
+      groups: [],
+      routines: [],
+      connectors: [],
+      myUserId: "me",
+      people: [
+        { userId: "me", name: "Pat", email: "pat@example.test" },
+        { userId: "bea", name: "Bea Lee", email: "bea@example.test" },
+      ],
+    };
+    expect(canMentionTeammates({ conversationMode: "private" })).toBe(false);
+    expect(canMentionTeammates({ conversationMode: "shared", access: "selected" })).toBe(false);
+    expect(canMentionTeammates({ conversationMode: "shared" })).toBe(true);
+    const mentions = buildComposerMentionOptions(roster);
+    expect(mentions).toEqual(buildComposerMentionOptions({ ...roster, currentGroupId: "group" }));
+    const plan = resolveComposerSendPlan({
+      text: "@Bea Lee hello",
+      mentions,
+      hasAttachments: false,
+    });
+    expect(plan.trimmed).toBe("@Bea Lee hello");
+    expect(plan.mentionPayload).toEqual([{ kind: "person", id: "bea" }]);
+  });
+
   it("lists bots groups routines connectors and everyone", () => {
     const options = buildComposerMentionOptions({
       query: "",
@@ -52,9 +83,10 @@ describe("buildComposerMentionOptions", () => {
     }));
     const options = buildComposerMentionOptions({
       query: "",
-      currentGroupId: "g1",
-      includeEveryone: true,
-      groupMemberBotIds: ["b11", "b10"],
+      ...composerMentionGroup("g1", [
+        { botId: "b11", name: "Eleven" },
+        { botId: "b10", name: "Ten" },
+      ]),
       bots,
       groups: [],
       routines: [],
@@ -466,6 +498,22 @@ describe("splitMentionText", () => {
       { text: ", " },
       { text: "@everyone", target: targets[2] },
       { text: "!" },
+    ]);
+  });
+
+  it("keeps a shared longer name plain without linking its unique prefix", () => {
+    const text = "ask @Research Writer and @Research";
+    const roster = userMentionTargets(
+      [
+        { botId: "short", name: "Research", color: "orange" },
+        { botId: "long", name: "Research Writer", color: "green" },
+      ],
+      text,
+      [{ id: "other", name: "research writer", color: "blue" }],
+    );
+    expect(splitMentionText(text, roster)).toEqual([
+      { text: "ask @Research Writer and " },
+      { text: "@Research", target: expect.objectContaining({ id: "short" }) },
     ]);
   });
 

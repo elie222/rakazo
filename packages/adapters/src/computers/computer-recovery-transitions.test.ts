@@ -1,3 +1,4 @@
+import { SandboxMemoryFullError } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
 import { damageRecovery, failedProvision, failedReplacementState } from "./computer-recovery.js";
 
@@ -11,7 +12,6 @@ const reconnect = {
   damaged: false,
   unsafeStop: false,
   rollbackFailed: false,
-  reclaimed: false,
 };
 
 describe("computer recovery transitions", () => {
@@ -52,13 +52,41 @@ describe("computer recovery transitions", () => {
       {
         ...reconnect,
         reconnecting: false,
-        reclaimed: true,
+        incomplete: true,
         rollbackFailed: true,
       },
     );
     expect(failure.kept).toBe(ref);
     expect(failure.data).toMatchObject({ state: "error", restorePending: true });
   });
+
+  it.each(["machine", "replacement"])(
+    "never adopts a fresh guest at %s when cleanup fails before the first save",
+    (providerRef) => {
+      const original = { ...existing, state: "suspended", homeRevision: "empty" };
+      const failure = failedProvision(original, {
+        ...reconnect,
+        provisioned: { ...ref, providerRef, fresh: true },
+        reconnecting: false,
+        rollbackFailed: true,
+      });
+      expect(failure.kept).toBeUndefined();
+      expect(failure.data).toEqual({ state: "quarantined" });
+    },
+  );
+
+  it.each(["stopped", "suspended"])(
+    "keeps a %s computer as it was when there is no memory to start it",
+    (state) => {
+      const failure = failedProvision(
+        { ...existing, state },
+        { ...reconnect, reconnecting: false, error: new SandboxMemoryFullError() },
+      );
+      expect(failure.data).toEqual({ state });
+      expect(failure.releaseControl).toBe(false);
+      expect(failure.kept).toBeUndefined();
+    },
+  );
 
   it("preserves isolation across replacement failures only until the stop commits", () => {
     expect(failedReplacementState("quarantined", "recreating", false)).toBe("quarantined");

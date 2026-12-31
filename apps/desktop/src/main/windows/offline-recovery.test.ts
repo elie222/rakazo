@@ -54,6 +54,22 @@ afterEach(() => {
 });
 
 describe("offline recovery", () => {
+  it("releases the window close listener on replacement and cancellation", () => {
+    const { win } = createFakeWindow();
+    const deps = {
+      probe: async () => null,
+      load: async () => undefined,
+      onRecovered: vi.fn(),
+      isQuitting: () => false,
+    };
+    const initial = win.listenerCount("closed");
+    enterOfflineRecovery(win, RAKAZO_CLOUD_URL, "Offline", deps);
+    enterOfflineRecovery(win, RAKAZO_CLOUD_URL, "Offline", deps);
+    expect(win.listenerCount("closed")).toBe(initial + 1);
+    cancelOfflineRecovery(win);
+    expect(win.listenerCount("closed")).toBe(initial);
+  });
+
   it("keeps the window on the offline page and auto-reconnects with backoff until the server answers", async () => {
     const { win, webContents, sent } = createFakeWindow();
     const probe = vi

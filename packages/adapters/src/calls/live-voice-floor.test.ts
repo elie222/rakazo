@@ -89,3 +89,26 @@ it("waits for missed audio to finish replaying before answering on reconnect", (
   vi.advanceTimersByTime(1);
   expect(said).toEqual(["answer"]);
 });
+
+it("releases a queued reply when the caller finishes without another enqueue", () => {
+  floor.callerStarted();
+  speak("answer", false);
+  vi.advanceTimersByTime(500);
+  expect(said).toEqual([]);
+  floor.callerFinished();
+  vi.advanceTimersByTime(0);
+  expect(said).toEqual(["answer"]);
+});
+
+it.each(["speech", "replay"])("uses the caller pause after interrupting %s", (source) => {
+  if (source === "speech") floor.callerStarted();
+  else floor.hold();
+  speak("answer", false);
+  if (source === "replay") floor.release({ catchUpMs: 0, replayMs: 5_000 });
+  floor.callerSpoke();
+  floor.stopReplay();
+  vi.advanceTimersByTime(999);
+  expect(said).toEqual([]);
+  vi.advanceTimersByTime(1);
+  expect(said).toEqual(["answer"]);
+});

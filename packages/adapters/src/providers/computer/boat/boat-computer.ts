@@ -52,6 +52,7 @@ export const boatComputer: ComputerProviderDefinition = {
     runsOnUserMachine: false,
     screen: { width: 1920, height: 1080 },
     serverHomeMount: "never",
+    streamedWorkspaceArchive: true,
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     readStoppedFiles: true,

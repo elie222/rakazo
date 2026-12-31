@@ -3,7 +3,9 @@ import { t } from "@lingui/core/macro";
 import type { OrganizationList } from "@rakazo/contracts";
 import {
   activeOrganizationForSpace,
+  createListeners,
   errorStatus,
+  hasMultipleOrganizations,
   organizationLandingSpaceId,
   organizationOfSpace,
   refreshQueriesAfterSignal,
@@ -29,7 +31,7 @@ export type Organization = OrganizationList["organizations"][number];
 const ORGANIZATION_ACTION_PREFIX = "organization:";
 
 let switchEpoch = 0;
-const switchListeners = new Set<() => void>();
+const switchListeners = createListeners();
 
 /** Bumped after the selection moves to another organization, so the inbox remounts. */
 export function organizationSwitchEpoch(): number {
@@ -37,15 +39,12 @@ export function organizationSwitchEpoch(): number {
 }
 
 export function subscribeOrganizationSwitch(listener: () => void): () => void {
-  switchListeners.add(listener);
-  return () => {
-    switchListeners.delete(listener);
-  };
+  return switchListeners.subscribe(listener);
 }
 
 function noteOrganizationSwitch(): void {
   switchEpoch += 1;
-  for (const listener of [...switchListeners]) listener();
+  switchListeners.emit();
 }
 
 /** A server without organizations refuses the list, so it is not asked again. */
@@ -105,13 +104,13 @@ export function refreshOrganizationUnread(): Promise<void> {
   return queryClient.invalidateQueries({
     predicate: ({ queryKey, state }) =>
       queryKey.includes("organizations/list") &&
-      ((state.data as OrganizationList | undefined)?.organizations.length ?? 0) > 1,
+      hasMultipleOrganizations(state.data as OrganizationList | undefined),
   });
 }
 
 /** Organization rows with a check on the active one; none until there is a second. */
 export function organizationSwitchActions(list: OrganizationList | undefined): MenuAction[] {
-  if (!list || list.organizations.length < 2) return [];
+  if (!hasMultipleOrganizations(list)) return [];
   return organizationActions(list);
 }
 

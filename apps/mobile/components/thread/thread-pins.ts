@@ -15,7 +15,7 @@ export function useThreadPins({
   readOnly,
   jump,
 }: {
-  target: { botId?: string; groupId?: string };
+  target: { botId?: string; groupId?: string; sideThreadId?: string };
   enabled: boolean;
   focused: boolean;
   readOnly: boolean;
@@ -23,8 +23,13 @@ export function useThreadPins({
 }) {
   const { t } = useLingui();
   const colorScheme = useResolvedAppearance();
+  const showPages = enabled && !target.sideThreadId;
+  const { data: pages } = useScreenQuery(
+    rpcQuery("pages/chatPins", { botId: target.botId, groupId: target.groupId }),
+    { enabled: showPages, focusStaleTime: 30_000 },
+  );
   const read = rpcQuery("threads/pins", target);
-  const { data } = useScreenQuery(read, { enabled });
+  const { data } = useScreenQuery(read, { enabled, focusStaleTime: 30_000 });
   useSpaceChanges("messagePins", () => refreshRpcQueries("threads/pins"), enabled && focused);
   const save = useSave<{ messageId: string; pinned: boolean }>({
     save: (input, send) => send("threads/setPin", { ...target, ...input }),
@@ -46,6 +51,7 @@ export function useThreadPins({
     });
   }, [colorScheme, data, jump, t]);
   return {
+    pages: showPages ? pages : undefined,
     ids: enabled && !readOnly && !save.pending ? ids : undefined,
     set: save.run,
     show: enabled && data?.length ? show : undefined,

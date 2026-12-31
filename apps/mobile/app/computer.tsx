@@ -13,7 +13,7 @@ import {
   screenProbeUrl,
   waitForScreenPage,
 } from "@rakazo/core";
-import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
+import { backupNotice, computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { RefObject } from "react";
@@ -38,12 +38,13 @@ import {
 import { WebView } from "react-native-webview";
 import { ComputerKeyboardBar } from "../components/computers/computer-keyboard-bar";
 import { ComputerModePicker } from "../components/computers/computer-mode-picker";
+import { ComputerTimeLimit } from "../components/computers/computer-time-limit";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { currentApiBase, rpc } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { stacksAtTextScale } from "../lib/appearance/text-scale";
-import { allowsWebCheckout } from "../lib/billing/store-billing";
+import { useWebCheckout } from "../lib/billing/store-billing";
 import {
   COMPUTER_LIFECYCLE_TIMEOUT_MS,
   controlLabel,
@@ -78,7 +79,7 @@ export default function Computer() {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const router = useRouter();
-  const webCheckout = allowsWebCheckout();
+  const webCheckout = useWebCheckout();
   const windowSize = useWindowDimensions();
   const stacked = stacksAtTextScale(windowSize.fontScale);
   const folds = useFoldRegions();
@@ -102,6 +103,7 @@ export default function Computer() {
     bootComputer,
   } = useComputerBoot(botId);
   const [cleaningUp, setCleaningUp] = useState(false);
+  const [cleaningUpBackup, setCleaningUpBackup] = useState(false);
   const [screenError, setScreenError] = useState<string | null>(null);
   const [screenOriginError, setScreenOriginError] = useState(false);
   const [switchingCount, setSwitchingCount] = useState(0);
@@ -370,24 +372,35 @@ export default function Computer() {
     }
   }
 
+  const backup = backupNotice(computer);
+
   function dismissDiskWarning() {
     setComputer((current) => current && { ...current, diskFullPercent: undefined });
     void rpc("computer/dismissDiskWarning", { botId: botId ?? "" }).catch(() => undefined);
   }
 
-  async function cleanUpDisk() {
-    setCleaningUp(true);
+  async function sendCleanup(
+    text: string,
+    setPending: (pending: boolean) => void,
+    onSent?: () => void,
+  ) {
+    setPending(true);
     try {
-      await rpc("threads/send", {
-        botId: botId ?? "",
-        text: t`Your computer's disk is nearly full. Free up space by removing build output and caches you no longer need.`,
-      });
-      dismissDiskWarning();
+      await rpc("threads/send", { botId: botId ?? "", text });
+      onSent?.();
     } catch (err) {
       setError(errorText(err));
     } finally {
-      setCleaningUp(false);
+      setPending(false);
     }
+  }
+
+  function cleanUpDisk() {
+    return sendCleanup(
+      t`Your computer's disk is nearly full. Free up space by removing build output and caches you no longer need.`,
+      setCleaningUp,
+      dismissDiskWarning,
+    );
   }
 
   async function releaseComputer(reason?: ComputerReleaseReason) {
@@ -600,7 +613,7 @@ export default function Computer() {
             onRelease={releaseComputer}
             disabled={releasing}
           />
-        ) : (
+        ) : computer?.canControl === false ? null : (
           <NativeActionButton
             label={t`Take control`}
             prominence="secondary"
@@ -610,6 +623,21 @@ export default function Computer() {
           />
         )}
       </View>
+      <ComputerTimeLimit status={computer} refresh={refresh} />
+      {backup ? (
+        <View style={{ marginTop: 16, alignItems: "flex-start", gap: 8 }}>
+          <Text style={{ color: tokens.warning }}>{backup.summary}</Text>
+          <Text style={{ color: tokens.mutedForeground }}>{backup.start}</Text>
+          <NativeActionButton
+            label={
+              computer?.backupUnreadable ? t`Ask bot to check permissions` : t`Ask bot to clean up`
+            }
+            prominence="secondary"
+            busy={cleaningUpBackup}
+            onPress={() => void sendCleanup(backup.prompt, setCleaningUpBackup)}
+          />
+        </View>
+      ) : null}
       {computer?.diskFullPercent !== undefined ? (
         <View
           style={{
@@ -695,7 +723,7 @@ export default function Computer() {
                     onRelease={releaseComputer}
                     disabled={releasing}
                   />
-                ) : (
+                ) : computer?.canControl === false ? null : (
                   <NativeActionButton
                     label={t`Take control`}
                     prominence="secondary"

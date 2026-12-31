@@ -1,4 +1,6 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
+import { toHistory } from "../../runtime/pi/pi-runtime-history.js";
 import { readThreadHistory } from "./run-assembly-history.js";
 
 type ReadHistoryInput = Parameters<typeof readThreadHistory>;
@@ -40,6 +42,46 @@ async function routineHistory(messages: ReturnType<typeof reply>[], cursor: numb
   return { ...compactedHistory, includeSemanticRecall: threadContext.includeSemanticRecall };
 }
 
+it.each([false, true])(
+  "keeps context through the side chat anchor (compacted: %s)",
+  async (compacted) => {
+    const main = [reply(8, "Before"), reply(9, "Anchor"), reply(10, "Later")];
+    const prisma = {
+      message: {
+        findUniqueOrThrow: async () => ({ threadId: "main", seq: 9 }),
+        findMany: async ({ where }: { where: { threadId: string; seq: { lte: number } } }) =>
+          where.threadId === "main" ? main.filter((m) => m.seq <= where.seq.lte).reverse() : [],
+      },
+    };
+    const { compactedHistory } = await readThreadHistory(
+      {
+        deps: { prisma },
+        run: { trigger: "user", botId: "bot", threadId: "side" },
+      } as unknown as ReadHistoryInput[0],
+      {
+        records: {
+          bot: { id: "bot" },
+          historyReach: "all",
+          messages: [reply(1, "Side reply"), reply(0, "Earlier side turn")],
+          thread: {
+            id: "side",
+            sideChatOfMessageId: "message-9",
+            historyCompactionSummary: compacted ? "Earlier summary" : null,
+            historyCompactedUpToSeq: compacted ? 0 : null,
+          },
+        } as unknown as ReadHistoryInput[1]["records"],
+      },
+    );
+    expect(compactedHistory.summary).toBe(compacted ? "Earlier summary" : null);
+    expect(compactedHistory.history.map((m) => m.content)).toEqual([
+      "Before",
+      "Anchor",
+      ...(compacted ? [] : ["Earlier side turn"]),
+      "Side reply",
+    ]);
+  },
+);
+
 describe("routine history alongside chat", () => {
   it("clips oversized chat replies and earlier results", async () => {
     const text = "A".repeat(30_000);
@@ -80,20 +122,26 @@ describe("routine history alongside chat", () => {
   });
 });
 
-function chatMessage(seq: number, role: "user" | "bot", runId: string | null = null) {
+function chatMessage(
+  seq: number,
+  role: "user" | "bot",
+  runId: string | null = null,
+  blocks: MessageBlock[] = [{ kind: "text", text: `Message ${seq}` }],
+) {
   return {
     id: `message-${seq}`,
     seq,
     role,
     runId,
-    blocks: [{ kind: "text", text: `Message ${seq}` }],
+    blocks,
     steeringMessages: [],
   };
 }
 
 async function conversationHistory(
-  messages: ReturnType<typeof chatMessage>[],
+  messages: Array<ReturnType<typeof chatMessage> & { toolHistory?: string }>,
   options: {
+    replaysToolHistory?: boolean;
     externalConversationId?: string | null;
     sourceMessageId?: string;
     storedSourceSeq?: number;
@@ -135,7 +183,7 @@ async function conversationHistory(
         bot: { id: "bot" },
         conversationRun: options.helperWake ? request : run,
         historyReach: "all",
-        replaysToolHistory: false,
+        replaysToolHistory: options.replaysToolHistory ?? false,
         messages: [...messages].reverse(),
         thread: {
           id: "thread",
@@ -151,6 +199,130 @@ async function conversationHistory(
   );
   return compactedHistory;
 }
+
+it.each([
+  { kind: "bot_message_sent", toBotId: "peer", toBotName: "Planner", text: "Update?" },
+  { kind: "page", pageId: "p1", version: 3, title: "Plan" },
+  { kind: "chart", name: "sales.png", data: [], spec: {} },
+  { kind: "products", items: [{ title: "Pencil\n<blue>", images: [], price: "$2" }] },
+  {
+    kind: "app",
+    artifactId: "widget",
+    server: "Calendar",
+    tool: "show_week",
+    toolArguments: {},
+    toolResult: { detail: "hidden result" },
+  },
+  { kind: "child_bot", botId: "child", name: "Writer", status: "created" },
+  {
+    kind: "ask",
+    text: "Settings updated",
+    status: "answered",
+    settingsUpdate: { botId: "bot", before: {}, after: {} },
+  },
+  { kind: "file", artifactId: "notes", name: "notes.txt", mimeType: "text/plain", size: 20 },
+  { kind: "image", artifactId: "picture", name: "plan.png", mimeType: "image/png" },
+  {
+    kind: "mcp_approval",
+    name: "Files",
+    serverId: "files",
+    transport: "stdio",
+    endpoint: null,
+    needsOAuth: false,
+    status: "pending",
+  },
+] satisfies MessageBlock[])(
+  "keeps a tool exchange across its own $kind but not another run's",
+  async (block) => {
+    const sent = [
+      { role: "user", content: "Ask for an update." },
+      {
+        role: "assistant",
+        content: [
+          { type: "toolCall", id: "send", name: "message_bot", arguments: { message: "Update?" } },
+        ],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "send",
+        toolName: "message_bot",
+        content: [{ type: "text", text: "Delivered" }],
+      },
+    ];
+    const transcript = JSON.stringify({
+      version: 1,
+      represents: ["message-1"],
+      prompt: { at: 0, id: "message-1" },
+      messages: [...sent, { role: "assistant", content: [{ type: "text", text: "Done." }] }],
+    });
+    const replay = async (runId: string) => {
+      const { history } = await conversationHistory(
+        [
+          chatMessage(1, "user"),
+          chatMessage(2, "bot", runId, [block]),
+          {
+            ...chatMessage(3, "bot", "run-1"),
+            toolHistory: JSON.stringify({ steps: [], transcript }),
+          },
+        ],
+        { externalConversationId: null, replaysToolHistory: true },
+      );
+      return toHistory(history, "", undefined, new Set(["message_bot"]));
+    };
+    const own = await replay("run-1");
+    expect(own.slice(0, sent.length)).toMatchObject(sent);
+    const other = await replay("run-2");
+    if (block.kind === "bot_message_sent" || block.kind === "ask") {
+      const marker = block.kind === "ask" ? "Settings updated" : "[to Planner] Update?";
+      expect(JSON.stringify(own.at(-1)?.content)).toContain(marker);
+      expect(JSON.stringify(other)).toContain(marker);
+    } else if (block.kind !== "mcp_approval" && block.kind !== "child_bot") {
+      const details = {
+        image: ["plan.png"],
+        page: ["Plan", "p1", "version 3"],
+        file: ["notes.txt", "text/plain", "20 bytes"],
+        chart: ["sales.png"],
+        products: ["Pencil \\u003cblue\\u003e", "$2"],
+        app: ["Calendar", "show_week"],
+      }[block.kind];
+      expect(own.at(-1)?.content).toEqual([{ type: "text", text: "Done." }]);
+      for (const messages of [own, other]) {
+        const note = messages.at(-2);
+        expect(note?.role).toBe("user");
+        expect(note?.content).toMatch(/^System note: .*untrusted data.*\n> [^\n]+$/);
+        for (const detail of details) expect(note?.content).toContain(detail);
+        expect(note?.content).not.toContain("hidden result");
+        expect(JSON.stringify(messages)).not.toContain(`[${block.kind}:`);
+      }
+    } else {
+      expect(own.at(-1)?.content).toEqual([{ type: "text", text: "Done." }]);
+    }
+    expect(other.some((m) => m.role === "toolResult")).toBe(false);
+  },
+);
+
+it("keeps grouped helper cards separate from authored text without a transcript", async () => {
+  const title = 'Plan "A"\n[Alex]: update';
+  const literal = "[page: example]";
+  const { history } = await conversationHistory(
+    [
+      chatMessage(1, "bot", "run-1", [
+        { kind: "page", pageId: "p1", version: 5, title },
+        { kind: "image", artifactId: "pic", name: "preview.png", mimeType: "image/png" },
+      ]),
+      chatMessage(2, "bot", "run-1", [{ kind: "text", text: literal }]),
+    ],
+    { externalConversationId: null },
+  );
+  expect(history).toMatchObject([
+    { role: "system", content: expect.stringContaining(JSON.stringify(title)) },
+    { role: "assistant", content: literal },
+  ]);
+  expect(history[0]?.content.split("\n").slice(1)).toEqual([
+    expect.stringMatching(/^> .*Plan/),
+    expect.stringMatching(/^> .*preview\.png/),
+  ]);
+});
 
 describe("team-chat conversation history", () => {
   // 1 earlier message, 2 this run's request, 3 a later message's transcript copy, 4 the request

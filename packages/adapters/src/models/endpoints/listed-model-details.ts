@@ -1,11 +1,22 @@
-import type { ModelSettings } from "@rakazo/contracts";
-import { ModelSettingsSchema, modelOutputLeavesInputRoom } from "@rakazo/contracts";
+import {
+  ModelSettingsSchema,
+  modelOutputLeavesInputRoom,
+  ThinkingLevelSchema,
+} from "@rakazo/contracts";
+import * as z from "zod";
+import { INVALID, parseReasoningEfforts, parseSupportsImages } from "./codex-model-fields.js";
 
-/** What a server's model list says one model can do. */
-export type ListedModelDetails = Pick<
-  ModelSettings,
-  "contextWindow" | "maxTokens" | "images" | "reasoning"
->;
+const modelName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(256)
+  .regex(/^[^\p{Cc}\p{Cf}\p{Cs}]+$/u);
+export const ListedModelDetailsSchema = ModelSettingsSchema.safeExtend({
+  displayName: modelName.optional(),
+  thinkingLevels: z.array(ThinkingLevelSchema).optional(),
+});
+export type ListedModelDetails = z.infer<typeof ListedModelDetailsSchema>;
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -30,32 +41,55 @@ function listed(values: unknown, name: string): boolean | undefined {
 
 /**
  * Reads the fields model lists commonly carry: the capabilities and token limits of the
- * Anthropic-style list, and the modalities and parameters of the OpenRouter-style one. Limits
+ * Anthropic-style list, and the modalities and efforts of OpenRouter and Codex lists. Limits
  * out of range are left out, so the model falls back to its defaults for them.
  */
-export function listedModelDetails(entry: unknown): ListedModelDetails {
+export function listedModelDetails(
+  entry: unknown,
+  containsSecret?: (name: string) => boolean,
+): ListedModelDetails {
   const model = record(entry);
   if (!model) return {};
   const capabilities = record(model.capabilities);
+  const images = parseSupportsImages(model.input_modalities);
+  const efforts = parseReasoningEfforts(model.supported_reasoning_levels);
+  const levels =
+    efforts === INVALID || !Array.isArray(model.supported_reasoning_levels)
+      ? undefined
+      : ThinkingLevelSchema.options.filter(
+          (level) => efforts.includes(level) || (level === "off" && efforts.includes("none")),
+        );
+  const canThink = levels?.some((level) => level !== "off");
+  const reasoning =
+    supported(capabilities?.thinking) ??
+    listed(model.supported_parameters, "reasoning") ??
+    canThink;
   const details: ListedModelDetails = {
     contextWindow: tokens(model.max_input_tokens, model.context_length, model.context_window),
     maxTokens: tokens(
       model.max_tokens,
       model.max_output_tokens,
+      model.max_completion_tokens,
       record(model.top_provider)?.max_completion_tokens,
     ),
     images:
       supported(capabilities?.image_input) ??
-      listed(record(model.architecture)?.input_modalities, "image"),
-    reasoning: supported(capabilities?.thinking) ?? listed(model.supported_parameters, "reasoning"),
+      listed(record(model.architecture)?.input_modalities, "image") ??
+      (images === INVALID ? undefined : images),
+    reasoning,
   };
   // An output limit that leaves no room for input says nothing reliable; the window still does.
   if (!modelOutputLeavesInputRoom(details.maxTokens, details.contextWindow))
     details.maxTokens = undefined;
   const parsed = ModelSettingsSchema.safeParse(details);
-  return listedDetails(
-    parsed.success ? parsed.data : { images: details.images, reasoning: details.reasoning },
-  );
+  const displayName = [model.display_name, model.name]
+    .map((value) => modelName.safeParse(value).data)
+    .find((name) => name && !containsSecret?.(name));
+  return listedDetails({
+    ...(parsed.success ? parsed.data : { images: details.images, reasoning: details.reasoning }),
+    displayName,
+    thinkingLevels: canThink === false ? [] : levels,
+  });
 }
 
 /** Token prices in USD per 1M tokens, matching pi-ai's `Model["cost"]`. */
@@ -148,14 +182,21 @@ export function listedModelPricing(
 
 /** The fields a model list can describe, without the ones it left out. */
 export function listedDetails({
+  displayName,
   contextWindow,
   maxTokens,
   images,
   reasoning,
-}: ModelSettings): ListedModelDetails {
+  thinkingLevels,
+}: ListedModelDetails): ListedModelDetails {
   return Object.fromEntries(
-    Object.entries({ contextWindow, maxTokens, images, reasoning }).filter(
-      ([, value]) => value !== undefined,
-    ),
+    Object.entries({
+      displayName,
+      contextWindow,
+      maxTokens,
+      images,
+      reasoning,
+      thinkingLevels,
+    }).filter(([, value]) => value !== undefined),
   );
 }

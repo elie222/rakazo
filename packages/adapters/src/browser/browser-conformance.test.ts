@@ -101,3 +101,14 @@ describe("browser provider conformance", () => {
     expect(result.error).toMatch(/unavailable/i);
   });
 });
+
+it.each(["<head></head>", "<head><title>Old</title></head>"])(
+  "keeps dollar signs literal when seeding a title in %s",
+  async (html) => {
+    const url = "https://example.test/prices";
+    const title = "Prices in $$ & cents";
+    const provider = new FakeBrowserProvider({ pages: { [url]: { title, html } } });
+    const result = await provider.navigate(computer, { url }, context);
+    expect(result.title).toBe(title);
+  },
+);

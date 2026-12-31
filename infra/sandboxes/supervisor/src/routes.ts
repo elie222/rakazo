@@ -8,6 +8,8 @@ import type Docker from "dockerode";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
+import { mountComputerFileWriteRoutes } from "./binary-file-write.js";
+import { mountBrowserEgressRoutes } from "./browser-egress-routes.js";
 import { computerControlEndpoint, controlDesktop } from "./computer-control.js";
 import { computerGpuMatches, resolveComputerGpu } from "./computer-gpu.js";
 import {
@@ -50,6 +52,7 @@ import {
   dataDir,
   docker,
   inspectSupervisorContainer,
+  maxUploadSizeBytes,
   screenNetworkMode,
   supervisorToken,
 } from "./context.js";
@@ -57,7 +60,9 @@ import { computerEgressMode, computerEgressReport, ensureComputerEgress } from "
 import {
   applyContainerActions,
   observeContainer,
+  readContainerFile,
   runContainerCommand,
+  runFileHelper,
   writeContainerFile,
 } from "./exec.js";
 import { assertComputerHomeWritable } from "./home-ownership.js";
@@ -79,15 +84,17 @@ import {
   removeBotNetwork,
   removeUnusedComputerNetwork,
 } from "./networks.js";
+import { pageBrowserRequestSchema, pageBrowserTimeoutMs } from "./page-browser-schema.js";
 import { publishedScreenUrl } from "./readiness.js";
 import { logRequestFailure } from "./request-failures.js";
-import { limitSupervisorRequestBody, supervisorFileWriteSchema } from "./request-limits.js";
+import { limitSupervisorRequestBody } from "./request-limits.js";
 import {
   computerScreenBoots,
   computerScreens,
   ensureManagedScreen,
   forgetRemovedComputerScreens,
   managedScreen,
+  releaseManagedScreen,
   setInteractiveScreen,
   withComputerScreenLock,
 } from "./screens.js";
@@ -95,25 +102,18 @@ import {
   assertRequestIdentity,
   attemptComputerControl,
   clearComputerScreenRegistry,
-  completeWarmReleasedScreen,
   computerActionSchema,
   computerCommandEnv,
   controlHandlesActions,
   createComputerWithNameRetry,
-  currentComputerScreens,
   hasValidBearerToken,
-  interactiveScreenCommand,
   normalizeWorkspaceRelative,
   pageBrowserNotReady,
   preferComputerControl,
   quiesceBrowserProfilesCommand,
   refusedCommand,
-  releaseAssignedScreen,
   removeOwnedComputer,
-  screenReleaseStopCommand,
   shouldReplayComputerActions,
-  stopExtraScreenCommand,
-  teardownReleasedScreen,
   terminalCommand,
   toSandboxInput,
   workspaceTarget,
@@ -523,113 +523,12 @@ app.post("/computers/:id/exec", async (c) => {
   });
 });
 
-// The bot's folder in the computer's home that files its page downloads, and PDFs its tabs show, are saved to.
-const downloadFolder = z.string().min(1).max(1024).optional();
-
 app.post("/computers/:id/browser", async (c) => {
   const headers = identityHeaders(c);
   // Read eagerly so the Node HTTP adapter observes disconnects during screen setup too.
   const signal = c.req.raw.signal;
   signal.throwIfAborted();
-  const parsed = z
-    .discriminatedUnion("command", [
-      z.object({
-        command: z.literal("navigate"),
-        url: z
-          .string()
-          .url()
-          .max(8192)
-          .refine((value) => {
-            if (!URL.canParse(value)) return false;
-            const url = new URL(value);
-            return /^https?:$/.test(url.protocol) && !url.username && !url.password;
-          }),
-        downloads: downloadFolder,
-      }),
-      z.object({
-        command: z.literal("snapshot"),
-        query: z.string().max(200).optional(),
-        downloads: downloadFolder,
-      }),
-      z.object({
-        command: z.literal("purchase_check"),
-        // Only clicks are looked at; `desktop` asks about a click or key on the screen instead.
-        actions: z
-          .array(z.object({ kind: z.string().max(40), ref: z.string().max(200).optional() }))
-          .max(24)
-          .optional(),
-        desktop: z.boolean().optional(),
-        enter: z.boolean().optional(),
-        unplaced: z.boolean().optional(),
-        points: z
-          .array(z.object({ x: z.number().finite(), y: z.number().finite() }))
-          .max(24)
-          .optional(),
-      }),
-      z.object({
-        command: z.literal("act"),
-        downloads: downloadFolder,
-        actions: z
-          .array(
-            z.discriminatedUnion("kind", [
-              z.object({
-                kind: z.literal("click"),
-                ref: z.string().min(1).max(200),
-                // The user approved a purchase click on this site (see rakazo-page-browser).
-                approved: z.boolean().optional(),
-                // Empty for a page without a host (about:blank, data:, file:).
-                site: z.string().max(253).optional(),
-                label: z.string().max(200).optional(),
-                amount: z.string().max(100).optional(),
-              }),
-              z.object({
-                kind: z.literal("upload"),
-                ref: z.string().min(1).max(200),
-                paths: z.array(z.string().min(1).max(1024)).min(1).max(10),
-                roots: z.array(z.string().min(1).max(1024)).max(2).optional(),
-              }),
-              z.object({
-                kind: z.literal("pay_token"),
-                text: z.string().min(1).max(4096),
-                origin: z.string().url().max(2048),
-                merchantAccountId: z.string().min(1).max(128),
-              }),
-              z
-                .object({
-                  kind: z.enum(["fill", "type"]),
-                  ref: z.string().min(1).max(200).optional(),
-                  text: z.string().max(32_000),
-                  origin: z.string().url().max(2048).optional(),
-                  field: z.enum(["username", "password", "card", "code"]).optional(),
-                  cardField: z.enum(["number", "expiry", "cvc", "postal_code"]).optional(),
-                })
-                // The field decides which input types the helper accepts for a saved login or card.
-                .refine((step) => !step.origin || step.field, "A saved login fill needs its field")
-                // A card detail is hidden and checked only when bound to the merchant's origin.
-                .refine(
-                  (step) => step.field !== "card" || step.origin,
-                  "A card fill needs its origin",
-                )
-                // A one-time code goes into one field of the site that asked for it.
-                .refine(
-                  (step) =>
-                    step.field !== "code" || (step.kind === "fill" && step.ref && step.origin),
-                  "A code fill needs its ref and origin",
-                )
-                .refine(
-                  (step) =>
-                    step.cardField
-                      ? step.kind === "fill" && step.field === "card" && !step.ref
-                      : Boolean(step.ref),
-                  "A fill needs either its ref or, for a card, its card field",
-                ),
-            ]),
-          )
-          .min(1)
-          .max(24),
-      }),
-    ])
-    .safeParse(await c.req.json());
+  const parsed = pageBrowserRequestSchema.safeParse(await c.req.json());
   // Refused here, before anything reaches the computer: the caller learns by this code alone that
   // nothing ran, and may keep a one-time code for another try.
   if (!parsed.success) {
@@ -640,7 +539,8 @@ app.post("/computers/:id/browser", async (c) => {
   }
   const body = parsed.data;
   const carriesSavedLogin =
-    body.command === "act" && body.actions.some((step) => "origin" in step && step.origin);
+    body.command === "hydrate_session" ||
+    (body.command === "act" && body.actions.some((step) => "origin" in step && step.origin));
   const screen = (reuseRecent: boolean) =>
     managedScreen(
       c.req.param("id"),
@@ -651,7 +551,7 @@ app.post("/computers/:id/browser", async (c) => {
       true,
       reuseRecent,
     );
-  const runHelper = ({ container, layout }: Awaited<ReturnType<typeof screen>>) =>
+  const runHelper = ({ container, layout, browserProfile }: Awaited<ReturnType<typeof screen>>) =>
     runContainerCommand(
       container,
       // Arguments go over stdin: origin-bound fills carry saved logins and cards, and argv is
@@ -667,6 +567,9 @@ app.post("/computers/:id/browser", async (c) => {
         env: [
           `DISPLAY=${layout.display}`,
           `RAKAZO_CDP_PORT=${layout.debugPort}`,
+          ...(body.command === "hydrate_session" && browserProfile
+            ? [`RAKAZO_BROWSER_PROFILE=${browserProfile}`]
+            : []),
           "HOME=/home/rakazo",
           "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
           "RAKAZO_BROWSER_WATCH_STDIN=1",
@@ -675,7 +578,7 @@ app.post("/computers/:id/browser", async (c) => {
             ? [`RAKAZO_BROWSER_UPLOAD_MAX_BYTES=${process.env.RAKAZO_BROWSER_UPLOAD_MAX_BYTES}`]
             : []),
         ],
-        timeoutMs: 25_000,
+        timeoutMs: pageBrowserTimeoutMs(body),
         signal,
         stdin: `${JSON.stringify(body)}\n`,
       },
@@ -825,23 +728,12 @@ app.get("/computers/:id/files", async (c) => {
       if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
         return c.json({ error: "invalid maxBytes" }, 400);
       }
-      const script = [
-        "import base64, sys",
-        "target, limit = sys.argv[1], int(sys.argv[2])",
-        "with open(target, 'rb') as source:",
-        "  content = source.read() if limit < 0 else source.read(limit + 1)",
-        "if limit >= 0 and len(content) > limit: sys.exit(42)",
-        "sys.stdout.write(base64.b64encode(content).decode())",
-      ].join("\n");
-      const result = await runContainerCommand(container, [
-        "python3",
-        "-c",
-        script,
-        target,
-        String(maxBytes ?? -1),
-      ]);
+      // The default adapter budget holds 12 MiB of file data before base64 encoding.
+      const defaultLimit = 12 * 1024 * 1024;
+      const limit = Math.min(maxBytes ?? defaultLimit, Math.max(defaultLimit, maxUploadSizeBytes));
+      const result = await readContainerFile(container, target, limit, c.req.raw.signal);
       if (result.code === 42) {
-        return c.json({ error: `computer file exceeds ${maxBytes} bytes` }, 413);
+        return c.json({ error: `computer file exceeds ${limit} bytes` }, 413);
       }
       if (result.code !== 0) return c.json({ error: result.stderr || "file not found" }, 404);
       return c.json({ content: result.stdout.trim() });
@@ -857,13 +749,7 @@ app.get("/computers/:id/files", async (c) => {
       "  out.append({'path': child, 'kind': 'dir' if item.is_dir(follow_symlinks=False) else 'file', 'size': info.st_size, **({'executable': True} if item.is_file(follow_symlinks=False) and bool(info.st_mode & stat.S_IXUSR) else {})})",
       "print(json.dumps(sorted(out, key=lambda x: x['path'])))",
     ].join("\n");
-    const result = await runContainerCommand(container, [
-      "python3",
-      "-c",
-      script,
-      target,
-      relative,
-    ]);
+    const result = await runFileHelper(container, script, [target, relative], c.req.raw.signal);
     if (result.code !== 0) return c.json({ error: result.stderr || "directory not found" }, 404);
     return c.json(JSON.parse(result.stdout));
   } catch (error) {
@@ -873,24 +759,11 @@ app.get("/computers/:id/files", async (c) => {
   }
 });
 
-app.post("/computers/:id/files", async (c) => {
-  const headers = identityHeaders(c);
-  const body = supervisorFileWriteSchema().parse(await c.req.json());
-  try {
-    const { container } = await managedContainer(c.req.param("id"), headers.botId, headers.spaceId);
-    const target = workspaceTarget(normalizeWorkspaceRelative(body.path));
-    await writeContainerFile(
-      container,
-      target,
-      Buffer.from(body.content, "base64"),
-      body.executable,
-    );
-    return c.json({ ok: true });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logRequestFailure(error);
-    return c.json({ error: message }, 400);
-  }
+mountComputerFileWriteRoutes(app, {
+  managedContainer,
+  writeContainerFile,
+  identityHeaders,
+  logRequestFailure,
 });
 
 app.get("/computers/:id/screen", async (c) => {
@@ -1068,6 +941,8 @@ app.post("/computers/:id/input", async (c) => {
   }
 });
 
+mountBrowserEgressRoutes(app, { identityHeaders });
+
 app.delete("/computers/:id/screen", async (c) => {
   const headers = identityHeaders(c);
   // A later exec 404 ("no such exec") is a failed stop, not a missing computer.
@@ -1078,66 +953,11 @@ app.delete("/computers/:id/screen", async (c) => {
     containerFound = true;
     const screenId = headers.screenId || headers.botId || id;
     const cancelRunWork = c.req.header("x-rakazo-cancel-run-work") === "1";
-    const keepScreenWarm = c.req.header("x-rakazo-preserve-screen") === "1" && !cancelRunWork;
-    const screenLeaseId = headers.screenLeaseId;
-    await withComputerScreenLock(id, async () => {
-      const info = await container.inspect();
-      const assigned = currentComputerScreens(
-        computerScreens,
-        computerScreenBoots,
-        id,
-        info.State?.StartedAt,
-      );
-      const index = assigned ? releaseAssignedScreen(assigned, screenId, screenLeaseId) : undefined;
-      if (keepScreenWarm) {
-        if (assigned && index !== undefined) {
-          let controlReleased = false;
-          try {
-            const control = await runContainerCommand(container, [
-              "bash",
-              "-c",
-              interactiveScreenCommand(false, undefined, screenPorts(index)),
-            ]);
-            controlReleased = control.code === 0;
-          } catch {
-            // If revocation is uncertain, full teardown is safer than retaining control.
-          }
-          if (controlReleased) {
-            completeWarmReleasedScreen(assigned, screenId, index, Date.now());
-          } else {
-            await teardownReleasedScreen(assigned, screenId, index, () =>
-              runContainerCommand(container, [
-                "bash",
-                "-c",
-                stopExtraScreenCommand(index, screenId),
-              ]),
-            );
-          }
-        }
-      } else {
-        const stop = screenReleaseStopCommand(index, {
-          hasRegistry: Boolean(assigned),
-          cancelRunWork,
-          screenId,
-        });
-        if (assigned && index !== undefined) {
-          await teardownReleasedScreen(
-            assigned,
-            screenId,
-            index,
-            () => runContainerCommand(container, ["bash", "-c", stop]),
-            { retainBrowser: !cancelRunWork },
-          );
-        } else if (stop) {
-          const result = await runContainerCommand(container, ["bash", "-c", stop]);
-          if (result.code !== 0) {
-            throw new Error(result.stderr || "computer screen failed to stop");
-          }
-        }
-      }
-      // Ordinary release retains the browser's slot; cancellation can empty the registry.
-      // Keep an emptied registry. A missing one means the supervisor lost track of the
-      // container, and the next screen request then resets every desktop process in it.
+    await releaseManagedScreen(id, container, screenId, {
+      screenLeaseId: headers.screenLeaseId,
+      keepScreenWarm: c.req.header("x-rakazo-preserve-screen") === "1" && !cancelRunWork,
+      cancelRunWork,
+      browserEgressActive: c.req.header("x-rakazo-browser-egress-active") === "1",
     });
     return c.json({ ok: true });
   } catch (error) {

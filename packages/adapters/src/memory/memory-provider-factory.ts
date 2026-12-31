@@ -34,7 +34,10 @@ export interface ConfiguredMemoryProvider {
 }
 
 export interface MemoryProviderResolver {
-  resolve(spaceId: string): Promise<ConfiguredMemoryProvider | null>;
+  resolve(
+    spaceId: string,
+    options?: { retryOnFailure: boolean },
+  ): Promise<ConfiguredMemoryProvider | null>;
 }
 
 function memoryProviderAdapter(provider: string): MemoryProviderDefinition {
@@ -219,11 +222,17 @@ export async function findEffectiveMemoryProvider(
 ): Promise<EffectiveMemoryProvider | null> {
   const own = await prisma.spaceMemoryConfig.findUnique({
     where: { spaceId },
-    include: { secret: true },
   });
   if (own) {
+    const inlineSecret = (own as { secret?: { id: string; ciphertext: string } }).secret;
+    const secret =
+      inlineSecret ??
+      (await prisma.secret.findUniqueOrThrow({
+        where: { id: own.secretId },
+        select: { id: true, ciphertext: true },
+      }));
     return {
-      ...spaceMemoryConnection(own, secrets),
+      ...spaceMemoryConnection({ ...own, secret }, secrets),
       // Memory connection saves create a new secret ID when credentials change.
       connectionVersion: JSON.stringify([own.id, own.secretId, own.provider]),
     };
@@ -242,9 +251,7 @@ export async function findEffectiveMemoryProvider(
     // A record that opens but no longer reads as a connection counts as none, as Settings shows
     // it, so the owner can connect again. Any other failure is one to retry.
     if (!isUnreadableAccountMemoryProvider(error)) throw error;
-    getLogger().warn("Account memory provider could not be read", {
-      "error.message": error instanceof Error ? error.message : String(error),
-    });
+    getLogger().warn("Account memory provider could not be read", { error });
     return null;
   });
   if (!account) return null;
@@ -267,21 +274,26 @@ export async function findEffectiveMemoryProvider(
 export class SpaceMemoryProviderResolver implements MemoryProviderResolver {
   constructor(
     private readonly prisma: EffectiveMemoryClient,
-    private readonly secrets: SecretStore,
+    private readonly secrets: Pick<SecretStore, "load">,
+    private readonly allowPrivateEndpoint: boolean,
   ) {}
 
-  async resolve(spaceId: string): Promise<ConfiguredMemoryProvider | null> {
+  async resolve(
+    spaceId: string,
+    options?: { retryOnFailure: boolean },
+  ): Promise<ConfiguredMemoryProvider | null> {
     const config = await findEffectiveMemoryProvider(this.prisma, this.secrets, spaceId);
     if (!config) return null;
     const { settings } = config;
     if (memoryProviderRequiresPrivateEndpoint(config.provider, settings)) {
       // Saved configurations cannot bypass an operator's current network policy.
-      if (process.env.MCP_ALLOW_PRIVATE_ENDPOINT !== "true") return null;
+      if (!this.allowPrivateEndpoint) return null;
     }
     const adapter = memoryProviderAdapter(config.provider);
     try {
       await adapter.revalidate?.(settings);
     } catch {
+      if (options?.retryOnFailure) throw new Error("Memory endpoint revalidation failed");
       getLogger().warn("Semantic memory disabled: endpoint revalidation failed");
       return null;
     }

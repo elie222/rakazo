@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { PressableProps } from "react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { native, useMobileTokens } from "../../lib/native/native";
+import { NativeSymbol } from "../native/native-symbol";
 
 const styles = StyleSheet.create({
   row: {
@@ -32,7 +33,7 @@ const styles = StyleSheet.create({
 });
 
 type AskOptionRowProps = {
-  letter: string;
+  letter?: string;
   label?: string;
   selected?: boolean;
   muted?: boolean;
@@ -47,7 +48,7 @@ type AskOptionRowProps = {
   children?: ReactNode;
 };
 
-/** Consistent letter-badge option row shared by ChoiceCard and AskActions. */
+/** Multi-select rows show a checkbox in place of the option letter. */
 export function AskOptionRow({
   letter,
   label,
@@ -66,23 +67,32 @@ export function AskOptionRow({
   const tokens = useMobileTokens();
   const content = (
     <>
-      <View
-        style={[
-          styles.badge,
-          selected
-            ? { backgroundColor: tokens.foreground }
-            : { borderWidth: 1, borderColor: tokens.border },
-        ]}
-      >
-        <Text
+      {letter === undefined ? (
+        <NativeSymbol
+          ios={selected ? "checkmark.square.fill" : "square"}
+          android={selected ? "checkbox" : "square-outline"}
+          size={24}
+          color={selected ? tokens.foreground : tokens.mutedForeground}
+        />
+      ) : (
+        <View
           style={[
-            styles.badgeText,
-            { color: selected ? tokens.background : tokens.mutedForeground },
+            styles.badge,
+            selected
+              ? { backgroundColor: tokens.foreground }
+              : { borderWidth: 1, borderColor: tokens.border },
           ]}
         >
-          {letter}
-        </Text>
-      </View>
+          <Text
+            style={[
+              styles.badgeText,
+              { color: selected ? tokens.background : tokens.mutedForeground },
+            ]}
+          >
+            {letter}
+          </Text>
+        </View>
+      )}
       {children ?? (
         <Text style={[styles.label, { color: muted ? tokens.mutedForeground : tokens.foreground }]}>
           {label}
@@ -105,7 +115,7 @@ export function AskOptionRow({
 
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={letter === undefined ? "checkbox" : "button"}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={accessibilityState}
       accessibilityActions={accessibilityActions}

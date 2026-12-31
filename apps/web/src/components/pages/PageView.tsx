@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { PageIcon } from "@rakazo/chat-ui/web";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
 import { PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
+import type { PageSelection } from "@rakazo/core";
 import {
   Button,
   cn,
@@ -14,11 +15,8 @@ import {
 import { Pencil, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { useRef, useState } from "react";
-import {
-  DARWIN_WINDOW_CONTROLS_WIDTH_PX,
-  desktopBridge,
-  windowChromeKind,
-} from "../../lib/platform/desktop";
+import { pageHeader } from "../../lib/pages/page-header";
+import { DARWIN_WINDOW_CONTROLS_WIDTH_PX } from "../../lib/platform/desktop";
 import { IconTooltip } from "../IconTooltip";
 import { DownloadPdfButton } from "./DownloadPdfButton";
 import { PageDrawing, usePageDrawing } from "./PageDrawing";
@@ -42,6 +40,8 @@ export function PageView({
   onRunRoutine,
   routineVersion,
   onSource,
+  lists,
+  onComment,
   onSections,
   onSaveState,
   returnFocus,
@@ -65,6 +65,9 @@ export function PageView({
   onRunRoutine?: (id: string) => void;
   /** Reads one of the page's live sources as the person viewing it. */
   onSource?: ComponentProps<typeof PageDrawing>["onSource"];
+  /** Reads and changes the page's lists as the person viewing it. */
+  lists?: ComponentProps<typeof PageDrawing>["lists"];
+  onComment?: (selection: PageSelection) => void;
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   /** Puts focus back on close; false tells the dialog it is done. */
@@ -79,11 +82,10 @@ export function PageView({
   const drawing = usePageDrawing(document, notice === null, routineVersion);
   // In the macOS app the window controls sit in the top-left corner over a full-window page, so
   // its top row starts below them, as the main window's rows do.
-  const macChrome = !compact && windowChromeKind(desktopBridge()) === "darwin";
+  const { macChrome, height, topOffsetClass } = pageHeader(compact);
   // The browser close control sits 11px in. On macOS that inset starts after the traffic-light
   // strip. The sum is a style because Tailwind only emits `left-[…]` from a complete literal.
   const closeLeadingInsetPx = 11;
-  const topOffsetClass = compact ? "top-[6px]" : macChrome ? "top-[42px]" : "top-2";
   const closeButtonClass = cn(
     "app-no-drag absolute z-10 print:hidden",
     topOffsetClass,
@@ -128,7 +130,7 @@ export function PageView({
         finalFocus={returnFocus}
         data-testid="page-view"
         data-page-print
-        className={`app-no-drag print:static print:h-auto print:overflow-visible print:bg-transparent print:animate-none top-0 left-0 block h-dvh w-screen max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none bg-card p-0 ring-0 sm:max-w-none ease-[cubic-bezier(0.16,1,0.3,1)] data-open:duration-[260ms] data-open:zoom-in-[0.98] data-open:slide-in-from-bottom-3 data-closed:duration-150 data-closed:zoom-out-100 data-closed:fill-mode-forwards motion-reduce:data-open:zoom-in-100 motion-reduce:data-open:slide-in-from-bottom-0 ${
+        className={`app-no-drag print:static print:h-auto print:overflow-visible print:bg-transparent print:animate-none top-0 left-0 block h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none bg-card p-0 ring-0 sm:max-w-none ease-[cubic-bezier(0.16,1,0.3,1)] data-open:duration-[260ms] data-open:zoom-in-[0.98] data-open:slide-in-from-bottom-3 data-closed:duration-150 data-closed:zoom-out-100 data-closed:fill-mode-forwards motion-reduce:data-open:zoom-in-100 motion-reduce:data-open:slide-in-from-bottom-0 ${
           compact ? "min-[900px]:bg-transparent" : ""
         }`}
       >
@@ -146,9 +148,19 @@ export function PageView({
                 clicks: Electron honors them through anything drawn on top. */}
             <div
               aria-hidden="true"
-              className={`app-drag absolute inset-x-0 top-0 print:hidden ${compact ? "h-[50px]" : macChrome ? "h-[78px]" : "h-12"}`}
+              className="app-drag pointer-events-none absolute inset-x-0 top-0 z-10 print:hidden"
+              style={{ height }}
             />
-            <IconTooltip label={t`Close page`}>
+            {/* Extend the fade through the page’s top padding, as in chat. */}
+            <div
+              aria-hidden="true"
+              className={cn(
+                "header-fade pointer-events-none absolute inset-x-0 top-0 z-[5] [--fade-surface:var(--card)] print:hidden",
+                compact && "min-[900px]:[--fade-surface:var(--background)]",
+              )}
+              style={{ height: height + 32 }}
+            />
+            <IconTooltip label={t`Close page`} openOnFocus={false}>
               <DialogClose
                 ref={closeButton}
                 aria-label={t`Close page`}
@@ -196,10 +208,7 @@ export function PageView({
               {share}
             </div>
             {/* After the controls, so Tab reaches Close, Download PDF and Share before the page's stops. */}
-            <section
-              aria-label={title || undefined}
-              className={`absolute inset-x-0 bottom-0 print:static ${compact ? "top-[50px]" : macChrome ? "top-[78px]" : "top-12"}`}
-            >
+            <section aria-label={title || undefined} className="absolute inset-0 print:static">
               {notice ?? (
                 <PageDrawing
                   drawing={drawing}
@@ -209,6 +218,8 @@ export function PageView({
                   onRunRoutine={onRunRoutine}
                   routineVersion={routineVersion}
                   onSource={onSource}
+                  lists={lists}
+                  onComment={onComment}
                   onSections={onSections}
                   onSaveState={onSaveState}
                   onClose={() => onOpenChange(false)}

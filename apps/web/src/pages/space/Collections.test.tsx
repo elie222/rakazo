@@ -1,12 +1,13 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
+import { i18n } from "@lingui/core";
 import type { Collection } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   notifications: { subscribe: vi.fn() },
@@ -37,6 +38,7 @@ vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
 import { CollectionsPage } from "./Collections";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+i18n.loadAndActivate({ locale: "en", messages: {} });
 
 const collection: Collection = {
   id: "col-1",
@@ -101,11 +103,13 @@ function mount(initialEntry = "/app/collections/col-1") {
     defaultOptions: { queries: { retry: false } },
   });
   let currentPath = initialEntry;
+  let back = () => {};
   let goTo: (to: string) => void = () => {};
   function RouterProbe() {
     const location = useLocation();
     const navigate = useNavigate();
     currentPath = location.pathname;
+    back = () => void navigate(-1);
     goTo = (to) => navigate(to);
     return null;
   }
@@ -123,14 +127,18 @@ function mount(initialEntry = "/app/collections/col-1") {
       </QueryClientProvider>,
     );
   });
+  const unmount = () => {
+    act(() => root.unmount());
+    container.remove();
+  };
+  // A test that fails early must not leave its page behind for the next test to find.
+  onTestFinished(unmount);
   return {
     container,
+    back: () => act(back),
     pathname: () => currentPath,
     navigate: (to: string) => act(() => goTo(to)),
-    unmount: () => {
-      act(() => root.unmount());
-      container.remove();
-    },
+    unmount,
   };
 }
 
@@ -180,7 +188,7 @@ beforeEach(() => {
   });
 });
 
-it("opens the first CRM list directly on /app/collections and switches via the header menu", async () => {
+it("opens the first list directly on /app/collections and switches via the header menu", async () => {
   api.collections.list.mockResolvedValue([collection, secondCollection]);
   const view = mount("/app/collections");
   await act(async () => {
@@ -190,7 +198,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   });
 
   const switcher = view.container.querySelector(
-    'h2 button[aria-label="CRM list: Deals"]',
+    'h2 button[aria-label="List: Deals"]',
   ) as HTMLButtonElement | null;
   expect(switcher?.textContent).toContain("Deals");
 
@@ -213,7 +221,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   await act(async () => {
     await vi.waitFor(() => {
       const afterBackSwitcher = view.container.querySelector(
-        'h2 button[aria-label="CRM list: Contacts"]',
+        'h2 button[aria-label="List: Contacts"]',
       );
       expect(afterBackSwitcher?.textContent).toContain("Contacts");
     });
@@ -224,7 +232,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   await act(async () => {
     await vi.waitFor(() => {
       const revisitedSwitcher = revisited.container.querySelector(
-        'h2 button[aria-label="CRM list: Contacts"]',
+        'h2 button[aria-label="List: Contacts"]',
       );
       expect(revisitedSwitcher?.textContent).toContain("Contacts");
     });
@@ -232,7 +240,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   revisited.unmount();
 });
 
-it("deletes a CRM list after confirmation and redirects to the CRM index", async () => {
+it("deletes a list after confirmation and redirects to the lists index", async () => {
   const view = mount();
   await act(flush);
 
@@ -261,7 +269,7 @@ it("deletes a CRM list after confirmation and redirects to the CRM index", async
     archived: true,
   });
   expect(view.pathname()).toBe("/app/collections");
-  expect(view.container.textContent).toContain("No CRM lists yet");
+  await act(() => vi.waitFor(() => expect(view.container.textContent).toContain("No lists yet")));
   view.unmount();
 });
 
@@ -311,18 +319,33 @@ it("omits Delete list from the menu for the system Calendar collection", async (
   view.unmount();
 });
 
-it("deletes a CRM record from the record detail sheet after confirmation", async () => {
+it("closes the linked record when Back returns to the plain list URL", async () => {
   const view = mount();
-  await act(flush);
-  await act(flush);
+  try {
+    await waitForElement(() =>
+      view.container.querySelector("[data-testid='collection-board-card-rec-1']"),
+    );
+    view.navigate("/app/collections/col-1?record=rec-1");
+    await waitForElement(() => document.querySelector("[role=dialog]"));
+    view.back();
+    await act(async () => {
+      await vi.waitFor(() => expect(document.querySelector("[role=dialog]")).toBeNull());
+    });
+  } finally {
+    view.unmount();
+  }
+});
 
-  const card = Array.from(view.container.querySelectorAll("button")).find((el) =>
-    el.textContent?.includes("Follow up with Acme"),
+it("deletes a record from the record detail sheet after confirmation", async () => {
+  const view = mount();
+  const card = await waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    ),
   );
-  expect(card).toBeTruthy();
 
   await act(async () => {
-    card!.click();
+    card.click();
     await flush();
   });
 
@@ -360,7 +383,8 @@ it("keeps commas and spaces while a list without set options is typed", async ()
     fields: [...collection.fields, { id: "tags", name: "Tags", type: "multi_select" as const }],
   };
   api.collections.list.mockResolvedValue([tagged]);
-  api.collections.records.save.mockResolvedValue(record);
+  const saving = deferred<typeof record>();
+  api.collections.records.save.mockReturnValue(saving.promise);
   const view = mount();
   const card = await waitForElement(() =>
     Array.from(view.container.querySelectorAll("button")).find((el) =>
@@ -397,6 +421,57 @@ it("keeps commas and spaces while a list without set options is typed", async ()
   expect(api.collections.records.save).toHaveBeenCalledWith(
     expect.objectContaining({ values: { tags: ["Key account", "EU"] } }),
   );
+  expect(input.matches(":disabled")).toBe(true);
+  await act(async () => {
+    saving.resolve(record);
+    await flush();
+  });
+  view.unmount();
+});
+
+it("keeps a decimal as typed in a number field and saves it", async () => {
+  api.collections.list.mockResolvedValue([
+    {
+      ...collection,
+      fields: [...collection.fields, { id: "amount", name: "Amount", type: "number" as const }],
+    },
+  ]);
+  api.collections.records.save.mockResolvedValue(record);
+  const view = mount();
+  const card = await waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    ),
+  );
+  act(() => card.click());
+  const edit = await waitForElement(() =>
+    Array.from(document.body.querySelectorAll("button")).find(
+      (el) => el.textContent?.trim() === "Edit",
+    ),
+  );
+  act(() => edit.click());
+
+  const input = await waitForElement(() =>
+    document.body.querySelector<HTMLInputElement>("#rec-field-amount"),
+  );
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const type = (value: string) =>
+    act(() => {
+      setValue.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  // A test DOM drops a trailing dot, so typing starts at "1.0".
+  type("1.0");
+  type(`${input.value}5`);
+  expect(input.value).toBe("1.05");
+
+  await act(async () => {
+    input.form!.requestSubmit();
+    await flush();
+  });
+  expect(api.collections.records.save).toHaveBeenCalledWith(
+    expect.objectContaining({ values: { amount: "1.05" } }),
+  );
   view.unmount();
 });
 
@@ -408,7 +483,8 @@ it("starts a new record empty after another list's record was cancelled", async 
     },
     secondCollection,
   ]);
-  api.collections.records.save.mockResolvedValue(record);
+  const saving = deferred<typeof record>();
+  api.collections.records.save.mockReturnValue(saving.promise);
   const view = mount();
   const press = async (label: string) => {
     const button = await waitForElement(() =>
@@ -442,6 +518,8 @@ it("starts a new record empty after another list's record was cancelled", async 
 
   await type("title", "Jane");
   await press("Save");
+  expect((await field("title")).matches(":disabled")).toBe(true);
+  await act(async () => saving.resolve(record));
   expect(api.collections.records.save).toHaveBeenCalledWith({
     collectionId: "col-2",
     values: { title: "Jane" },
@@ -480,4 +558,148 @@ it("shows a date saved with a time in the record edit form as the viewer's day",
   expect(due.value).toBe("2026-12-02");
   view.unmount();
   vi.unstubAllEnvs();
+});
+
+it("shows an all-day record's days instead of a time", async () => {
+  api.collections.records.list.mockResolvedValue([
+    {
+      ...record,
+      startsAt: new Date(2026, 11, 24).toISOString(),
+      // All-day ends are exclusive: midnight after the last day.
+      endsAt: new Date(2026, 11, 27).toISOString(),
+      allDay: true,
+    },
+  ]);
+  const view = mount();
+  const card = await waitForElement(() =>
+    view.container.querySelector<HTMLButtonElement>("[data-testid='collection-board-card-rec-1']"),
+  );
+  act(() => card.click());
+
+  const sheet = await waitForElement(() => document.querySelector("[role=dialog]"));
+  expect(sheet.textContent).toContain("Thu, Dec 24, 2026 - Sat, Dec 26, 2026");
+  expect(sheet.textContent).toContain("All day");
+  expect(sheet.textContent).not.toContain("12:00");
+});
+
+it("holds the list name while creation is pending", async () => {
+  api.collections.list.mockResolvedValue([]);
+  const creating = deferred<typeof collection>();
+  api.collections.create.mockReturnValue(creating.promise);
+  const view = mount();
+  try {
+    const add = await waitForElement(() =>
+      Array.from(view.container.querySelectorAll("button")).find(
+        (button) => button.textContent?.trim() === "New list",
+      ),
+    );
+    act(() => add.click());
+    const name = await waitForElement(() =>
+      document.querySelector<HTMLInputElement>("#col-new-name"),
+    );
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        name,
+        "Deals",
+      );
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      name.form!.requestSubmit();
+      await flush();
+    });
+    expect(name.matches(":disabled")).toBe(true);
+    await act(async () => creating.resolve(collection));
+  } finally {
+    view.unmount();
+  }
+});
+
+it("opens a linked record outside the current list search", async () => {
+  const other = { ...record, id: "rec-2", values: { title: "Other", status: "open" } };
+  api.collections.list.mockResolvedValue([
+    {
+      ...collection,
+      fields: [...collection.fields, { id: "related", name: "Related", type: "relation" }],
+    },
+  ]);
+  api.collections.records.list.mockImplementation(async ({ query }) =>
+    query ? [record] : [record, other],
+  );
+  api.collections.records.relations.mockResolvedValue([
+    {
+      direction: "outgoing",
+      fieldId: "related",
+      collectionId: collection.id,
+      collectionName: collection.name,
+      recordId: other.id,
+      title: other.values.title,
+    },
+  ]);
+  const view = mount();
+  try {
+    const search = await waitForElement(() =>
+      view.container.querySelector<HTMLInputElement>('input[placeholder="Search records"]'),
+    );
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search,
+        "Acme",
+      );
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      await vi.waitFor(() =>
+        expect(api.collections.records.list.mock.lastCall?.[0].query).toBe("Acme"),
+      );
+    });
+    const card = await waitForElement(() =>
+      view.container.querySelector<HTMLButtonElement>(
+        "[data-testid='collection-board-card-rec-1']",
+      ),
+    );
+    act(() => card.click());
+    const link = await waitForElement(() =>
+      Array.from(document.querySelectorAll("button")).find((el) => el.textContent === "OtherDeals"),
+    );
+    act(() => link.click());
+    await waitForElement(() =>
+      Array.from(document.querySelectorAll("dd")).find((el) => el.textContent === "Other"),
+    );
+  } finally {
+    view.unmount();
+  }
+});
+
+it("keeps an opened record on screen when the search it was opened during leaves it out", async () => {
+  const found = deferred<(typeof record)[]>();
+  api.collections.records.list.mockImplementation(({ query }) =>
+    query ? found.promise : Promise.resolve([record]),
+  );
+  const view = mount();
+  const search = await waitForElement(() =>
+    view.container.querySelector<HTMLInputElement>('input[placeholder="Search records"]'),
+  );
+  const card = () =>
+    view.container.querySelector<HTMLButtonElement>("[data-testid='collection-board-card-rec-1']");
+  await waitForElement(card);
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Zed");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() =>
+    vi.waitFor(() => expect(api.collections.records.list.mock.lastCall?.[0].query).toBe("Zed")),
+  );
+  act(() => card()!.click());
+  const title = () =>
+    Array.from(document.querySelectorAll("dd")).find(
+      (el) => el.textContent === "Follow up with Acme",
+    );
+  await waitForElement(title);
+  await act(async () => {
+    found.resolve([]);
+    await flush();
+  });
+  await act(() => vi.waitFor(() => expect(card()).toBeNull()));
+  expect(title()).toBeTruthy();
 });

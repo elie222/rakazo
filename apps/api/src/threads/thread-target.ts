@@ -1,4 +1,4 @@
-import type { Actor, GroupMember } from "@rakazo/contracts";
+import type { Actor, GroupMember, MentionTargetInput } from "@rakazo/contracts";
 import { GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
 import { resolveGroupTargets } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -27,11 +27,8 @@ export type ThreadTarget =
       memberBotIds: string[];
     };
 
-export type MentionTargetInput =
-  | string
-  | { kind: "bot" | "group" | "routine" | "connector"; id: string };
-
 export function splitMentionTargets(mentions: MentionTargetInput[] | undefined) {
+  const personMentionIds = new Set<string>();
   const botMentionIds = new Set<string>();
   const groupMentionIds = new Set<string>();
   const routineMentionIds = new Set<string>();
@@ -41,6 +38,7 @@ export function splitMentionTargets(mentions: MentionTargetInput[] | undefined) 
       botMentionIds.add(mention);
       continue;
     }
+    if (mention.kind === "person") personMentionIds.add(mention.id);
     if (mention.kind === "bot") botMentionIds.add(mention.id);
     if (mention.kind === "group") groupMentionIds.add(mention.id);
     if (mention.kind === "routine") routineMentionIds.add(mention.id);
@@ -48,6 +46,7 @@ export function splitMentionTargets(mentions: MentionTargetInput[] | undefined) 
   }
   return {
     botMentionIds: [...botMentionIds],
+    personMentionIds: [...personMentionIds],
     groupMentionIds: [...groupMentionIds],
     routineMentionIds: [...routineMentionIds],
     connectorMentionIds: [...connectorMentionIds],
@@ -103,16 +102,39 @@ export async function lockAndLoadGroupMembers(
   }));
 }
 
+export async function groupMentionPeople(
+  db: Pick<Prisma.TransactionClient, "spaceMember">,
+  actor: Actor,
+  input: { text?: string; mentions?: MentionTargetInput[] },
+) {
+  if (
+    !input.text?.includes("@") &&
+    !input.mentions?.some((m) => typeof m !== "string" && m.kind === "person")
+  )
+    return [];
+  const rows = await db.spaceMember.findMany({
+    where: { spaceId: actor.spaceId },
+    select: { userId: true, member: { select: { user: { select: { name: true } } } } },
+  });
+  return rows.map((row) => ({ userId: row.userId, name: row.member.user.name }));
+}
+
 export function groupSendTargets(
   members: Array<{ botId: string; name: string }>,
   input: { text?: string; mentions?: MentionTargetInput[] },
   replied: string | undefined,
+  people: { userId: string; name: string }[] = [],
 ) {
+  const { botMentionIds, personMentionIds } = splitMentionTargets(input.mentions);
+  if (personMentionIds.some((id) => !people.some((person) => person.userId === id)))
+    throw new IsolationError();
   return resolveGroupTargets(
     {
       text: input.text ?? "",
       members: members.map((member) => ({ id: member.botId, name: member.name })),
-      explicitMentions: splitMentionTargets(input.mentions).botMentionIds,
+      people: people.map((person) => ({ id: person.userId, name: person.name })),
+      explicitMentions: botMentionIds,
+      explicitPeople: personMentionIds,
     },
     replied,
   );
@@ -133,22 +155,51 @@ export async function replyParentBotId(
   return reply?.botId ?? undefined;
 }
 
-/** The bots a send wakes: the bot itself, or the group members it names (else every member). */
+// In a single-bot chat only a picked teammate redirects a send. Plain text can
+// refer to a person while asking the bot a question.
+export function botChatRecipients(
+  botId: string,
+  { personMentionIds, botMentionIds }: ReturnType<typeof splitMentionTargets>,
+) {
+  return {
+    alertUserIds: personMentionIds.length ? personMentionIds : undefined,
+    wakeBot: !personMentionIds.length || botMentionIds.includes(botId),
+  };
+}
+
+export async function assertBotChatRecipients(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  target: Extract<ThreadTarget, { kind: "bot" }>,
+  alertUserIds: string[],
+) {
+  if (target.bot.thread?.memberUserId !== null || target.bot.access === "selected")
+    throw new IsolationError();
+  const members = await tx.spaceMember.count({
+    where: { spaceId: actor.spaceId, userId: { in: alertUserIds } },
+  });
+  if (members !== alertUserIds.length) throw new IsolationError();
+}
+
 export function sendTargetBotIds(
   target:
     | { kind: "bot"; botId: string }
     | { kind: "group"; members: Array<{ botId: string; name: string }> },
   input: { text?: string; mentions?: MentionTargetInput[] },
   replied?: string,
+  people: { userId: string; name: string }[] = [],
 ): string[] {
-  if (target.kind === "bot") return [target.botId];
-  return groupSendTargets(target.members, input, replied).botIds;
+  if (target.kind === "bot")
+    return botChatRecipients(target.botId, splitMentionTargets(input.mentions)).wakeBot
+      ? [target.botId]
+      : [];
+  return groupSendTargets(target.members, input, replied, people).botIds;
 }
 
 export async function resolveThreadTarget(
   prisma: PrismaClient,
   actor: Actor,
-  input: { botId?: string; groupId?: string },
+  input: { botId?: string; groupId?: string; sideThreadId?: string },
   options: { includeArchived?: boolean } = {},
 ): Promise<ThreadTarget> {
   const repos = createRepos(prisma);
@@ -156,6 +207,18 @@ export async function resolveThreadTarget(
   if (input.botId) {
     const bot = await repos.getBot(actor, input.botId, options);
     if (!bot.thread) throw new IsolationError();
+    if (input.sideThreadId) {
+      const thread = await prisma.thread.findFirst({
+        where: {
+          id: input.sideThreadId,
+          spaceId: actor.spaceId,
+          memberUserId: actor.userId,
+          sideChatOfMessage: { threadId: bot.thread.id },
+        },
+      });
+      if (!thread) throw new IsolationError();
+      return { kind: "bot", botId: bot.id, threadId: thread.id, bot: { ...bot, thread } };
+    }
     return {
       kind: "bot",
       botId: bot.id,

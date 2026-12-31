@@ -10,7 +10,7 @@
    them in one place. Tailwind's default sizes are switched off; use these. A size off the scale
    needs an `off-scale:` comment saying why (see type-scale.test.ts). Mobile sets its own type. */
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
     monospace;
@@ -210,20 +210,14 @@
   0%,
   100% {
     transform: scale(1);
-    filter: brightness(1);
   }
   50% {
     transform: scale(1.07);
-    filter: brightness(1.12);
   }
 }
 
 .rakazo-bot-avatar-picture {
   box-shadow: 0 2px 5px rgb(0 0 0 / 0.5);
-}
-
-.rakazo-bot-avatar-ring-working {
-  filter: drop-shadow(0 0 4px var(--status-working));
 }
 
 .rakazo-bot-avatar[data-working="true"] .rakazo-bot-avatar-picture {

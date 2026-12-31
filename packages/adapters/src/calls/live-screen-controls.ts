@@ -1,5 +1,6 @@
 import { looksLikeCredential } from "@rakazo/core/credentials";
 import { z } from "zod";
+import { controlRows } from "../computers/screens/control-rows.js";
 import type { ScreenDestination } from "../computers/screens/host-screen.js";
 import {
   HOST_SCREEN_MAX_TREE_CHARS,
@@ -30,6 +31,17 @@ export function liveDestination(text: string): ScreenDestination | undefined {
   return name;
 }
 
+export const liveView = z.object({
+  tree: z.string().max(HOST_SCREEN_MAX_TREE_CHARS),
+  snapshot: z.string().min(1).max(512),
+  treeComplete: z.boolean().optional(),
+  canWatch: z.boolean().optional(),
+  canPressKey: z.boolean().optional(),
+  backgroundPressElements: z.array(z.number().int()).optional(),
+  canFill: z.boolean().optional(),
+  guideWindow: z.string().max(4096).optional(),
+});
+
 const element = z.number().int().min(0).max(100_000);
 export const observe = z.strictObject({
   kind: z.literal("observe"),
@@ -45,32 +57,6 @@ export const screenCommand = z.discriminatedUnion("kind", [
     direction: z.enum(["up", "down", "left", "right"]),
   }),
 ]);
-
-export function controlRows(tree: string) {
-  return tree.split("\n").flatMap((line) => {
-    const row = line.match(/^\s*- \[(\d+)\] (\S+)(.*)$/);
-    if (!row) return [];
-    const [, number, role, rest] = row;
-    // Editable values are user content. Only the description after the value names the field.
-    const field = /^(AXComboBox|AXTextField|AXSearchField|AXCheckBox)$/.test(role!);
-    const raw = rest?.trimStart();
-    const quoted = field ? raw?.replace(/^=\s*"(?:[^"\\]|\\.)*"\s+/, "") : raw;
-    let label: string | undefined;
-    // macOS exposes some controls by accessibility description instead of title.
-    if ((role === "AXButton" || field) && quoted?.startsWith("(")) {
-      label = quoted.match(/^\(([^()[\]]+)\)(?=\s*\[|$)/)?.[1];
-    } else if (quoted?.startsWith('"')) {
-      const literal = quoted.match(/^"(?:[^"\\]|\\.)*"(?=\s|$)/)?.[0];
-      if (!literal) return [];
-      try {
-        label = JSON.parse(literal) as string;
-      } catch {
-        return [];
-      }
-    }
-    return [{ element: Number(number), role: role!.replace(/^AX/, ""), label }];
-  });
-}
 
 // Dictation can insert commas between words. Normalize both sides so two
 // labels that differ only in punctuation still require the caller to choose.

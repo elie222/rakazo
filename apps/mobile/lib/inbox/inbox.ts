@@ -1,13 +1,6 @@
 import { t } from "@lingui/core/macro";
-import { formatShortHistoryDate, snoozeWakeDay } from "@rakazo/core";
+import { DAY_MS, formatShortHistoryDate, searchKey, snoozeWakeDay } from "@rakazo/core";
 import { dateLocaleForUi } from "../i18n/i18n";
-
-const DAY_MS = 86_400_000;
-
-// Lowercase then compose, so "é" typed as one character or as "e" plus an accent compare equal.
-function searchKey(text: string): string {
-  return text.toLowerCase().normalize("NFC");
-}
 
 export function filterBots<T extends { name: string; preview: string }>(
   bots: T[],

@@ -89,6 +89,14 @@ describe("find_tool by name", () => {
 });
 
 describe("app catalog source", () => {
+  it("reports incomplete results when only the preset catalog fails", async () => {
+    const source = appCatalogSource([], context, undefined, async () => {
+      throw new Error("Catalog unavailable");
+    });
+    const result = await searchToolSources([source], { ids: ["notes"] });
+    expect(result.unavailableSources).toEqual(["apps"]);
+  });
+
   const apps = catalogOf([
     app("Pagesnap"),
     app("Userback"),
@@ -127,6 +135,37 @@ describe("app catalog source", () => {
       "PAGESNAP",
       "GOOGLE_SHEETS",
     ]);
+  });
+
+  it("finds an app by capability words in its description and returns its summary", async () => {
+    const catalog = catalogOf([
+      { ...app("Postiz"), description: "Schedule and publish social media posts" },
+      { ...app("Postman"), description: "Test and document HTTP APIs" },
+      { ...app("Linear"), description: "Manage issues, projects, and cycles" },
+    ]);
+    const { hits: byCapability } = await catalog.search("publish social media", 5);
+    expect(byCapability).toEqual([
+      {
+        id: "POSTIZ",
+        name: "Postiz",
+        description: "An app the user can connect. Schedule and publish social media posts",
+        next: "connect_app",
+      },
+    ]);
+
+    // Description matches break ties between name-prefix matches (Postiz vs Postman).
+    const { hits: tieBroken } = await catalog.search("post social media", 5);
+    expect(tieBroken.map((hit) => hit.name)).toEqual(["Postiz", "Postman"]);
+
+    const { hits: nameOverDescription } = await catalog.search("linear social media", 5);
+    expect(nameOverDescription.map((hit) => hit.name)).toEqual(["Linear", "Postiz"]);
+  });
+
+  it("ignores stop words in description search", async () => {
+    const catalog = catalogOf([
+      { ...app("Postiz"), description: "A tool to schedule and publish social media posts" },
+    ]);
+    expect((await catalog.search("tool with your apps", 5)).hits).toEqual([]);
   });
 });
 

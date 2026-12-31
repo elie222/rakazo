@@ -19,7 +19,10 @@ export function cutReplyAtLimitPrompt(cut: string): string {
   const words = /(?:\S+\s+){0,5}\S+$/.exec(end)?.[0] ?? end;
   // Escaped so a quote mark in the reply can't end the quote early; line breaks stay as they
   // are, for the model to repeat them.
-  const quoted = words.slice(-80).replace(/["\\]/g, "\\$&");
+  const suffix = words.slice(-80);
+  const first = suffix.charCodeAt(0);
+  const intact = first >= 0xdc00 && first <= 0xdfff ? suffix.slice(1) : suffix;
+  const quoted = intact.replace(/["\\]/g, "\\$&");
   return automated(
     `Your previous reply hit the output limit. It ended with: "${quoted}" Continue it: start by repeating those last words exactly, then carry on without repeating anything else.`,
   );

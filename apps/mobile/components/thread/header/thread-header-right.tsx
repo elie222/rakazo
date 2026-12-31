@@ -67,7 +67,8 @@ export function threadHeaderRight({
   color,
   onGroupSettings,
   onShowPins,
-  menu,
+  menu: chatActions,
+  pinnedPages,
   cart,
   restore,
 }: {
@@ -76,12 +77,32 @@ export function threadHeaderRight({
   color: string;
   onGroupSettings: () => void;
   onShowPins?: () => void;
+  pinnedPages?: readonly BotProfileAction[];
   menu?: readonly BotProfileAction[];
   cart?: { count: number; onPress: () => void };
   restore?: { onPress: () => void; pending?: boolean };
 }): NativeStackNavigationOptions {
+  const menu: readonly BotProfileAction[] | undefined = pinnedPages?.length
+    ? [
+        ...pinnedPages,
+        ...(chatActions ?? []),
+        ...(inGroup && !readOnly
+          ? [
+              {
+                id: "settings",
+                text: t`Group settings`,
+                icon: "gearshape" as const,
+                onPress: onGroupSettings,
+              },
+            ]
+          : []),
+        ...(!chatActions && onShowPins
+          ? [{ id: "pins", text: t`Pinned messages`, icon: "pin" as const, onPress: onShowPins }]
+          : []),
+      ]
+    : chatActions;
   const groupAction =
-    inGroup && !readOnly
+    inGroup && !readOnly && !menu
       ? ({
           title: t`Group settings`,
           ios: "gearshape",

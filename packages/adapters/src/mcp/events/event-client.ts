@@ -13,9 +13,15 @@ import {
   McpEventArgumentFieldSchema,
   McpRoutineEventTypeSchema,
 } from "@rakazo/contracts";
-import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
+import {
+  cancelResponseBody,
+  DAY_MS,
+  deadlineSignal,
+  isConnectionFailure,
+  withAbort,
+} from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
+import { lockRows, mcpServerIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import type { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { isEgressRefused } from "../../network/network-address.js";
@@ -48,7 +54,6 @@ type ServerDb = Pick<Prisma.TransactionClient, "bot" | "mcpServer" | "spacePolic
 type EventType = z.infer<typeof eventList>["events"][number];
 type EventState = { revision: number; cursor: string | null };
 const TIMEOUT_MS = 20_000;
-const DAY_MS = 24 * 60 * 60_000;
 const MAX_REPLAY_AGE_MS = 2 * DAY_MS;
 
 async function availableServers(
@@ -60,9 +65,7 @@ async function availableServers(
   return {
     transport: "streamable_http",
     AND: [
-      checkPolicy
-        ? await usableMcpServerIn(db, scope)
-        : { enabled: true, ...personalOrOrganizationItemIn(scope) },
+      checkPolicy ? await usableMcpServerIn(db, scope) : { enabled: true, ...mcpServerIn(scope) },
       { OR: [{ allBots: true }, { assignments: { some: assignment } }] },
     ],
   };
@@ -134,7 +137,7 @@ export async function validateMcpRoutineEvent(
   scope: Scope,
   watch: RoutineWatch,
 ): Promise<void> {
-  if (!watch.mcpEvent || !deps.mcpEvents) {
+  if (watch.kind !== "mcp" || !deps.mcpEvents) {
     throw new McpEventRequestError("MCP events are unavailable.");
   }
   return deps.mcpEvents.validate(scope, watch.mcpEvent);
@@ -243,11 +246,11 @@ export class McpEventClient {
     serverId: string,
     revision: number,
   ) {
-    const [server] = await tx.$queryRaw<Array<Pick<McpServer, "allBots" | "organizationId">>>`
-      SELECT "allBots", "organizationId" FROM "mcp_servers"
-      WHERE id = ${serverId} AND revision = ${revision}
-      FOR SHARE
-    `;
+    await lockRows(tx, { mcp_servers: serverId }, { mode: "share" });
+    const server = await tx.mcpServer.findFirst({
+      where: { id: serverId, revision },
+      select: { allBots: true, organizationId: true },
+    });
     if (!server) return false;
     if (!server.allBots) {
       const [assignment] = await tx.$queryRaw<Array<{ id: string }>>`

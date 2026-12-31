@@ -5,10 +5,7 @@ import { AppState } from "react-native";
 import { selectedSpaceId } from "../api/api";
 import { saveLastBotId } from "../inbox/last-bot";
 import { cancelFocusPrompt, focusPromptThreadActive } from "../notifications/focus-prompt";
-import {
-  dismissThreadNotifications,
-  setOpenNotificationThread,
-} from "../notifications/live-notifications";
+import { dismissThreadNotifications } from "../notifications/live-notifications";
 import { useOpenNotificationThread } from "../notifications/use-open-notification-thread";
 
 /**
@@ -35,11 +32,8 @@ export function useThreadFocus({
   useEffect(() => {
     if (!notificationThreadId || AppState.currentState !== "active" || !navigation.isFocused())
       return;
-    void setOpenNotificationThread({ botId, threadId: notificationThreadId }).catch(
-      () => undefined,
-    );
     void dismissThreadNotifications({ threadId: notificationThreadId }).catch(() => undefined);
-  }, [botId, navigation, notificationThreadId]);
+  }, [navigation, notificationThreadId]);
 
   // Cancel delayed setup only when leaving this bot's thread (unmount or botId
   // change). Blur alone is not leave — settings/computer push must keep the timer.

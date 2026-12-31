@@ -1,6 +1,11 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import type { IncomingHttpHeaders } from "node:http";
 import { createServer, Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
 import type * as S3Sdk from "@aws-sdk/client-s3";
 import { S3Client } from "@aws-sdk/client-s3";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -13,6 +18,7 @@ import {
   runCorrelatedJob,
 } from "@rakazo/logging";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { backupObjects, restoreObjects } from "../../../storage/backup-objects.js";
 import {
   MemoryObjectStorage,
   objectStorageConformance,
@@ -88,9 +94,11 @@ function fakeS3() {
       partsSending.count += 1;
       await partsSending.hold?.promise;
       partsSending.count -= 1;
-      uploads.get(query.get("uploadId")!)!.parts.set(Number(query.get("partNumber")), body);
+      uploads.get(query.get("uploadId")!)?.parts.set(Number(query.get("partNumber")), body);
       return send(200, "", { ETag: `"part-${query.get("partNumber")}"` });
     }
+    if (req.headers["if-none-match"] === "*" && objects.has(key))
+      return send(412, "<Error><Code>PreconditionFailed</Code></Error>");
     if (req.method === "PUT") {
       objects.set(key, { body, lastModified: new Date() });
       return send(200, "", { ETag: '"object"' });
@@ -187,6 +195,49 @@ let run = 0;
 describe("S3ObjectStorage", () => {
   objectStorageConformance(async () => storage(`run-${++run}/`));
 
+  it("preflights every file and conflict, then restores into the target prefix only", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "object-backup-"));
+    try {
+      const from = storage("source/");
+      const to = storage("target/");
+      const home = "homes/example/revision";
+      const file = "artifacts/example/content";
+      await from.put(home, Readable.from([Buffer.from("home")]));
+      await from.put(file, Readable.from([Buffer.from("file")]));
+      const checksum = await backupObjects(from, new Set([home, file]), directory);
+      const restore = () => restoreObjects(to, directory, checksum);
+      await writeFile(join(directory, "1"), "oops");
+      await expect(restore()).rejects.toThrow("Invalid object backup");
+      expect(fake.objects.has(`target/${home}`)).toBe(false);
+      await writeFile(join(directory, "1"), "file");
+      await to.put(file, Readable.from([Buffer.from("keep")]));
+      await expect(restore()).rejects.toThrow("Refusing to replace");
+      expect(fake.objects.has(`target/${home}`)).toBe(false);
+      expect(fake.objects.get(`target/${file}`)?.body.toString()).toBe("keep");
+      await to.delete([file]);
+      await restore();
+      await restore();
+      expect(fake.objects.get(`target/${home}`)?.body.toString()).toBe("home");
+      expect(fake.objects.get(`target/${file}`)?.body.toString()).toBe("file");
+      await writeFile(join(directory, "manifest.json"), "[]");
+      await expect(restore()).rejects.toThrow("manifest does not match");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.each([1, 17 * 1024 * 1024])(
+    "rejects a concurrent create when restoring %i bytes",
+    async (size) => {
+      const target = storage("race/");
+      await target.put("existing", Readable.from([Buffer.from("keep")]));
+      await expect(
+        target.putIfAbsent("existing", Readable.from([Buffer.alloc(size)])),
+      ).rejects.toThrow();
+      expect(fake.objects.get("race/existing")?.body.toString()).toBe("keep");
+    },
+  );
+
   it("does not start another deletion batch after shutdown", async () => {
     const stop = new AbortController();
     fake.requests.length = 0;
@@ -261,6 +312,40 @@ describe("S3ObjectStorage", () => {
         .get("parallel/home")!
         .body.equals(Buffer.concat(sizes.map((_, index) => body(index)))),
     ).toBe(true);
+  });
+
+  it("cancels stalled parts and discards the upload without replacing the saved home", async () => {
+    const store = storage("drain/");
+    const stop = new AbortController();
+    const previous = Buffer.from("previous");
+    await store.put(
+      "home",
+      (async function* () {
+        yield previous;
+      })(),
+    );
+    fake.requests.length = 0;
+    fake.partsSending.hold = deferred();
+    const result = store
+      .put(
+        "home",
+        (async function* () {
+          yield Buffer.alloc(17 * 1024 * 1024);
+        })(),
+        stop.signal,
+      )
+      .catch((error: unknown) => error);
+    try {
+      await vi.waitFor(() => expect(fake.partsSending.count).toBe(2));
+      stop.abort();
+      await vi.waitFor(() => expect(fake.requests.at(-1)).toBe("DELETE object?uploadId"));
+    } finally {
+      fake.partsSending.hold.resolve();
+      fake.partsSending.hold = undefined;
+      await result;
+    }
+    expect(await result).toBe(stop.signal.reason);
+    expect(fake.objects.get("drain/home")?.body).toEqual(previous);
   });
 
   it("aborts a multipart upload when the source fails", async () => {
@@ -376,7 +461,8 @@ describe("S3ObjectStorage outages", () => {
 });
 
 describe("S3ObjectStorage timeouts", () => {
-  const IDLE_MS = 1000;
+  const IDLE_MS = 150;
+  const BUSY_BYTES = 18;
   const slow = createServer((req, res) => {
     req.resume();
     const key = new URL(req.url ?? "/", "http://fake").pathname.split("/").slice(2).join("/");
@@ -392,26 +478,25 @@ describe("S3ObjectStorage timeouts", () => {
       return;
     }
     if (key === "large" || key === "late-headers") {
-      // The SDK arms its own socket timeout when headers take longer than 3 s.
       setTimeout(
         () => {
           res.writeHead(200, { "content-length": String(LARGE_BYTES) });
           res.end(Buffer.alloc(LARGE_BYTES, 1));
         },
-        key === "large" ? 0 : 3_500,
+        key === "large" ? 0 : 100,
       );
       return;
     }
-    // Busy but healthy: a byte every 100 ms, longer than the idle limit in total.
-    res.writeHead(200, { "content-length": "35" });
+    // Busy but healthy: a byte every 30 ms, longer than 3x the idle limit in total.
+    res.writeHead(200, { "content-length": String(BUSY_BYTES) });
     let sent = 0;
     const tick = setInterval(() => {
       res.write("x");
-      if (++sent === 35) {
+      if (++sent === BUSY_BYTES) {
         clearInterval(tick);
         res.end();
       }
-    }, 100);
+    }, 30);
     res.on("close", () => clearInterval(tick));
   });
   const LARGE_BYTES = 8 * 1024 * 1024;
@@ -499,17 +584,17 @@ describe("S3ObjectStorage timeouts", () => {
   });
 
   it("keeps a read whose headers were slow and whose reader then pauses", async () => {
-    // Headers after 3.5 s make the SDK arm a socket timeout of its own (here 6 s, armed for the
-    // 3 s left); the idle limit is longer than the wait for headers and shorter than the pause.
-    const late = slowClient({ ...objectStorageRequestHandler(4_000), socketTimeout: 6_000 });
-    await expect(read("late-headers", 5_000, late)).resolves.toBe(LARGE_BYTES);
+    // socketTimeout < 6 s makes @smithy/node-http-handler arm its own socket timeout immediately;
+    // the idle limit is longer than the wait for headers and shorter than the reader pause.
+    const late = slowClient({ ...objectStorageRequestHandler(250), socketTimeout: 400 });
+    await expect(read("late-headers", 600, late)).resolves.toBe(LARGE_BYTES);
   }, 20_000);
 
   it("does not fail a request for waiting on a busy socket pool", async () => {
-    // Fifty reads take every pooled socket for 3.5 s, over three idle periods; the next waits.
+    // Fifty reads take every pooled socket for ~540 ms, over three idle periods; the next waits.
     const busy = Array.from({ length: 50 }, (_, index) => read(`busy-${index}`));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await expect(read("queued")).resolves.toBe(35);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await expect(read("queued")).resolves.toBe(BUSY_BYTES);
     await expect(Promise.all(busy)).resolves.toHaveLength(50);
   });
 });
@@ -527,6 +612,55 @@ describe("objectStorageConfigFromEnv", () => {
     expect(() =>
       objectStorageConfigFromEnv({ OBJECT_STORAGE_BUCKET: "b", AWS_ACCESS_KEY_ID: "x" }),
     ).toThrow(/OBJECT_STORAGE_ACCESS_KEY_ID/);
+  });
+
+  it("signs with the named role, not credentials found in the environment", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "s3-role-"));
+    const calls: { headers: IncomingHttpHeaders; body: string }[] = [];
+    // Answers the token exchange (POST /) and then the listing.
+    const server = createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      calls.push({ headers: req.headers, body });
+      res.end(
+        req.method === "POST"
+          ? `<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>temporary-id</AccessKeyId><SecretAccessKey>temporary-secret</SecretAccessKey><SessionToken>temporary-session</SessionToken><Expiration>${new Date(Date.now() + 3_600_000).toISOString()}</Expiration></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>`
+          : "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
+      );
+    });
+    try {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const tokenFile = join(directory, "token");
+      await writeFile(tokenFile, "platform-token");
+      vi.stubEnv("AWS_ENDPOINT_URL_STS", address);
+      vi.stubEnv("AWS_ACCESS_KEY_ID", "someone-else");
+      vi.stubEnv("AWS_SECRET_ACCESS_KEY", "someone-else");
+      vi.stubEnv("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/someone-else");
+      const env = {
+        OBJECT_STORAGE_BUCKET: "homes",
+        OBJECT_STORAGE_ENDPOINT: address,
+        OBJECT_STORAGE_PATH_STYLE: "true",
+        OBJECT_STORAGE_AUTH: "federated-identity",
+        OBJECT_STORAGE_CLIENT_ID: "arn:aws:iam::123456789012:role/storage",
+        OBJECT_STORAGE_FEDERATED_TOKEN_FILE: tokenFile,
+      };
+      const store = new S3ObjectStorage(objectStorageConfigFromEnv(env)!);
+      for await (const _ of store.list("")) void _;
+      for await (const _ of store.list("")) void _;
+
+      // One exchange serves both listings.
+      expect(calls).toHaveLength(3);
+      const exchange = new URLSearchParams(calls[0]!.body);
+      expect(exchange.get("RoleArn")).toBe(env.OBJECT_STORAGE_CLIENT_ID);
+      expect(exchange.get("WebIdentityToken")).toBe("platform-token");
+      expect(calls[1]!.headers.authorization).toContain("Credential=temporary-id/");
+      expect(calls[1]!.headers["x-amz-security-token"]).toBe("temporary-session");
+    } finally {
+      vi.unstubAllEnvs();
+      await new Promise((resolve) => server.close(resolve));
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("reads a generic S3-compatible connection", () => {

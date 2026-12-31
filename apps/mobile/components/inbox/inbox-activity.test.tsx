@@ -55,7 +55,7 @@ vi.mock("./inbox-rows", () => ({
 
 import { ActivitySection } from "./inbox-activity";
 
-it("opens Needs attention and folds Working and Unread until the user opens them", () => {
+it("opens Needs attention and Unread by default and folds Working until the user opens it", () => {
   const markup = renderToStaticMarkup(
     createElement(ActivitySection, {
       activity: {
@@ -78,7 +78,7 @@ it("opens Needs attention and folds Working and Unread until the user opens them
         { id: "writer", name: "Writer", status: "idle", unread: true },
       ] as never,
       groups: [{ id: "studio", name: "Studio", unread: true }] as never,
-      toggledSections: new Set(["activity:unread"]),
+      toggledSections: new Set<string>(),
       onToggleSection: () => undefined,
       openChat: () => undefined,
     }),
@@ -113,7 +113,7 @@ it("tracks the chat’s unread state as a bot moves to Recent and a group keeps 
         status="loaded"
         bots={[{ id: "writer", name: "Writer", unread: botUnread }] as never}
         groups={[{ id: "team", name: "Team", unread: groupUnread }] as never}
-        toggledSections={new Set(["activity:unread", "activity:working"])}
+        toggledSections={new Set(["activity:working"])}
         onToggleSection={() => undefined}
         openChat={() => undefined}
       />,

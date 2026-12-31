@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
@@ -217,6 +217,7 @@ beforeEach(() => {
         { id: "bot-2", name: "Scout", archivedAt: null },
         { id: "bot-old", name: "Retired", archivedAt: "2026-10-01T00:00:00.000Z" },
       ];
+    if (path === "mcp/servers/spaceAccess") return { spaces: [], servers: [] };
     if (path === "mcp/assignments/all") return [];
     if (path === "mcp/servers/tools")
       return [
@@ -279,6 +280,7 @@ const writes = () =>
         ![
           "mcp/servers/list",
           "bots/list",
+          "mcp/servers/spaceAccess",
           "mcp/assignments/all",
           "approvalRules/effective",
         ].includes(path),

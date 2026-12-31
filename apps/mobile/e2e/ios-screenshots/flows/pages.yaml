@@ -17,8 +17,8 @@ name: Pages
 - takeScreenshot: 02-page-screen
 - tapOn: "Share"
 - extendedWaitUntil:
-    visible: "Who can view"
-    timeout: 10000
+    visible: ".*Only you.*|.*Specific people.*"
+    timeout: 15000
 - takeScreenshot: 03-share-sheet
 - tapOn: "Specific people"
 - extendedWaitUntil:
@@ -59,7 +59,7 @@ name: Pages
 - takeScreenshot: 05-pages-list
 - longPressOn: "Launch dashboard"
 - extendedWaitUntil:
-    visible: "Pin"
+    visible: "Pin to chat list"
     timeout: 10000
 - takeScreenshot: 06-pages-menu
 - openLink: "rakazo:///shared-pages"

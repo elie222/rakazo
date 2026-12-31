@@ -6,7 +6,7 @@ const files = vi.hoisted(() => new Map<string, string>());
  * Copies pass over the `skip` directory without an error while it is set, as Android does
  * with a directory it cannot list.
  */
-const failing = vi.hoisted(() => ({ copy: false, create: false, skip: "" }));
+const failing = vi.hoisted(() => ({ remove: "", copy: false, create: false, skip: "" }));
 vi.mock("expo-file-system", () => {
   class Directory {
     uri: string;
@@ -58,6 +58,7 @@ vi.mock("expo-file-system", () => {
       files.set(this.uri, "");
     }
     override delete() {
+      if (this.uri === failing.remove) throw new Error("Delete failed");
       files.delete(this.uri);
     }
     writeSync(text: string) {

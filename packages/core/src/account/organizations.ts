@@ -7,6 +7,11 @@ import type {
 
 type Organization = OrganizationList["organizations"][number];
 
+/** Only multi-organization accounts show unread badges for other organizations. */
+export function hasMultipleOrganizations(list: OrganizationList | undefined): boolean {
+  return (list?.organizations.length ?? 0) > 1;
+}
+
 export function organizationInventoryAvailable(organization: Organization) {
   return (
     organization.spaceIds.includes(organization.defaultSpaceId) &&

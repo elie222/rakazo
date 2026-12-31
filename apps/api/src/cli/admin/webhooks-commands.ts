@@ -1,7 +1,7 @@
 import type { IngressProvider } from "@rakazo/adapter-kit";
 import { createIngressProvider } from "@rakazo/adapters";
 import { botInboundUrl } from "@rakazo/contracts";
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal, errorMessage } from "@rakazo/core";
 import type { AdminCommand, AdminResult } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
 
@@ -56,7 +56,7 @@ export async function webhooksCheck(
     .status(deadlineSignal(PROBE_TIMEOUT_MS, signal))
     .catch((error: unknown) => ({
       published: false as const,
-      reason: error instanceof Error ? error.message : String(error),
+      reason: errorMessage(error),
     }));
   const probe = async (url: string, method: string) => {
     try {
@@ -67,7 +67,7 @@ export async function webhooksCheck(
       });
       return response.status;
     } catch (error) {
-      return error instanceof Error ? error.message : String(error);
+      return errorMessage(error);
     }
   };
   const [webhook, other] = await Promise.all([

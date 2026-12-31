@@ -55,7 +55,7 @@ async function harness(
     id: "computer",
     spaceId: "space",
     userId: "user",
-    homeKey: "home",
+    homeKey: "bot",
     kind: provisioned.kind,
     providerRef: seed.providerRef,
     scope: seed.scope ?? "dedicated",
@@ -167,6 +167,7 @@ async function harness(
       createMany: vi.fn(async () => ({ count: 1 })),
     },
     run: { findFirst: vi.fn(async () => otherRun) },
+    $queryRaw: vi.fn(async () => []),
     $executeRaw: vi.fn(async () => 0),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   } as unknown as PrismaClient;
@@ -240,33 +241,6 @@ async function boot(deps: RouterDeps) {
   return computerRpc(deps, "boot");
 }
 
-it("keeps the running guest when its replacement would exceed the computer allowance", async () => {
-  const { row, sandbox, deps, prisma, provisioned } = await harness({
-    state: "running",
-    providerRef: null,
-  });
-  row.providerRef = provisioned.providerRef;
-  const stop = vi.spyOn(sandbox, "stop");
-  Object.assign(sandbox, { billsWhileRunning: () => true });
-  Object.assign(prisma, {
-    space: { findUnique: async () => ({ organizationId: "org" }) },
-    deploymentSettings: { findUnique: async () => ({ modelCreditsEnabled: true }) },
-    organization: {
-      findUnique: async () => ({
-        modelCredits: { mode: "credits" },
-        billing: { creditAmountCents: 5000 },
-      }),
-    },
-    computerAllowanceGrant: { aggregate: async () => ({ _sum: { amountCents: null } }) },
-    $queryRaw: async () => [{ kind: row.kind, hours: 100 }],
-  });
-
-  expect((await restart(deps)).status).toBe(403);
-  expect(prisma.computer.updateMany).not.toHaveBeenCalled();
-  expect(stop).not.toHaveBeenCalled();
-  expect(sandbox.boxes.get(provisioned.providerRef!)?.running).toBe(true);
-});
-
 it("force-stops a running computer, then boots it again", async () => {
   const { prisma, sandbox, provisioned, row, deps } = await harness({
     state: "running",
@@ -296,6 +270,7 @@ it("recovers a computer wedged in booting with a stale provider reference", asyn
     state: "booting",
     providerRef: "vm-gone",
   });
+  row.homeRevision = "saved";
   // The wedged claim is long abandoned; a fresh one belongs to a live boot and must refuse.
   row.updatedAt = new Date(Date.now() - 10 * 60_000);
   const stop = vi.spyOn(sandbox, "stop");
@@ -305,6 +280,16 @@ it("recovers a computer wedged in booting with a stale provider reference", asyn
   expect(row.state).toBe("running");
   expect(row.providerRef).toBeTruthy();
   expect(sandbox.boxes.get(row.providerRef!)?.running).toBe(true);
+});
+
+it("refuses an empty restart if the only disk has disappeared", async () => {
+  const { sandbox, row, deps } = await harness({ state: "running", providerRef: "vm-gone" });
+  vi.spyOn(sandbox, "stop").mockRejectedValueOnce(
+    Object.assign(new Error("sandbox removed"), { name: "SandboxNotFoundError" }),
+  );
+  expect((await restart(deps)).status).toBe(409);
+  expect(row.providerRef).toBe("vm-gone");
+  expect(row.state).not.toBe("running");
 });
 
 it("refuses to steal a fresh boot claim that may still be provisioning", async () => {

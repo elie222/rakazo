@@ -1,10 +1,8 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { promisify } from "node:util";
 import { asSystem, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runModelCreditCap } from "./model-credit-cap.js";
 
-const run = promisify(execFile);
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const dbTests = databaseUrl ? describe : describe.skip;
 dbTests("operator model credit cap command", { timeout: 120_000 }, () => {
@@ -16,10 +14,17 @@ dbTests("operator model credit cap command", { timeout: 120_000 }, () => {
     await db.prisma.$disconnect();
     await db.pool.end();
   });
-  const command = (...args: string[]) =>
-    run(process.execPath, ["--import", "tsx", "apps/api/src/cli/model-credit-cap.ts", ...args], {
-      env: process.env,
-    });
+  async function command(...args: string[]) {
+    const result = await runModelCreditCap(args, process.env);
+    if (result.status !== 0) {
+      throw Object.assign(new Error(result.stderr || `Exited with ${result.status}`), {
+        code: result.status,
+        stdout: result.stdout,
+        stderr: result.stderr,
+      });
+    }
+    return result;
+  }
 
   it("sets an exact dollar amount, reports it, and clears it without reactivating the account", async () => {
     const prisma = asSystem(db.prisma);

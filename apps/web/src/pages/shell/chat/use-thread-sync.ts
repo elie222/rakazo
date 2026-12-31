@@ -31,6 +31,8 @@ import {
   openLogoAvatarActivityFeed,
   webLogoAvatarActivity,
 } from "../../../lib/bots/logo-avatar-activity.js";
+import { localCache } from "../../../lib/cache/local-cache";
+import { firstFrameThread } from "../../../lib/chat/first-frame";
 import { noteThreadCached, takeInflightThread } from "../../../lib/chat/preload-chats";
 import {
   firstVisibleTranscriptRow,
@@ -39,8 +41,9 @@ import {
 } from "../../../lib/chat/transcript-scroll";
 import { relistPagesForBlocks } from "../../../lib/pages/page-actions";
 import { markOnce } from "../../../lib/platform/performance";
+import { endReply } from "../../../lib/platform/reply-timing";
 import type { SpaceQueries } from "../../../lib/query/query";
-import { queryClient } from "../../../lib/query/query";
+import { queryClient, scopeIdsFromQueryKey } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import {
   isComputerStatusEvent,
@@ -198,6 +201,13 @@ export function useThreadSync({
     if (pinnedAroundRef.current?.threadId === value.threadId) return;
     queryClient.setQueryData(threadKey, value);
     noteThreadCached(threadKey);
+    const { userId, spaceId } = scopeIdsFromQueryKey(threadKey);
+    const target = value.groupId
+      ? { groupId: value.groupId }
+      : value.botId
+        ? { botId: value.botId }
+        : null;
+    if (target) void localCache.persistThread(userId, spaceId, target, value);
   }
 
   function snapTranscriptToEndAfterFrame() {
@@ -228,6 +238,18 @@ export function useThreadSync({
       }
     });
     pendingSnaps.current.add(frame);
+  }
+
+  /** The first load brings everything the chat shows but these, which say if a skill is being recorded. */
+  function loadTaughtSkills(id: string) {
+    void bestEffort(
+      "load bot skills",
+      fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } })),
+    ).then((skills) => {
+      if (!skills || activeBotId.current !== id) return;
+      setTaughtSkills(skills);
+      setTaughtSkillsBotId(id);
+    });
   }
 
   function loadBotSideData(
@@ -308,7 +330,7 @@ export function useThreadSync({
     markOnce("rk:renderer:thread-response");
     if (
       (group ? activeGroupId : activeBotId).current !== id ||
-      (!group && epoch !== historyEpoch.current) ||
+      epoch !== historyEpoch.current ||
       request !== generation.current
     ) {
       return snap;
@@ -487,20 +509,9 @@ export function useThreadSync({
     expandedHistoryThread.current = null;
     historyEpoch.current += 1;
     const threadKey = cachedThreadKey({ botId: active.id });
-    const cachedThread = pendingJump
-      ? undefined
-      : (queryClient.getQueryData(threadKey) ??
-        (seed?.thread?.botId === active.id ? seed.thread : undefined));
+    const cachedThread = pendingJump ? undefined : firstFrameThread(queries, seed, active);
     let paintedCached: ThreadSnapshot | undefined;
-    if (
-      cachedThread &&
-      // A bot switched between shared and private chats opens the viewer's other chat.
-      cachedThread.threadId === active.threadId &&
-      snapshotRef.current?.botId !== active.id &&
-      (active.threadStatus === undefined ||
-        activeThreadRuns(cachedThread).some((run) => isRunWorking(run.status)) ===
-          isRunWorking(active.threadStatus))
-    ) {
+    if (cachedThread && snapshotRef.current?.botId !== active.id) {
       paintedCached = cachedThread;
       commitSnapshot(cachedThread);
     }
@@ -513,10 +524,27 @@ export function useThreadSync({
       loadInitial: async () => {
         const primed = bootstrappedThread.current;
         bootstrappedThread.current = null;
-        if (primed?.botId === active.id) return primed;
+        if (primed?.botId === active.id) {
+          loadTaughtSkills(active.id);
+          return primed;
+        }
         // Pending search jumps load the around-page separately; avoid replacing it with latest.
         if (pendingJump) return rpc.threads.get({ botId: active.id }, { signal: abort.signal });
-        if (paintedCached && typeof rpc.threads.head === "function") {
+        const cachedStatusMatches =
+          !paintedCached ||
+          active.threadStatus === undefined ||
+          activeThreadRuns(paintedCached).some((run) => isRunWorking(run.status)) ===
+            isRunWorking(active.threadStatus);
+        // Disk-hydrated snapshots always revalidate once via threads.get (matching web-thread-cache.tla:
+        // memSource="cached" -> "live") so member statuses, runs, and computer state catch up.
+        // Once live in this session, skip threads.head when unread or working status changed.
+        if (
+          paintedCached &&
+          !localCache.isDiskHydrated(threadKey) &&
+          !active.unread &&
+          cachedStatusMatches &&
+          typeof rpc.threads.head === "function"
+        ) {
           const head = await bestEffort(
             "check bot thread head",
             rpc.threads.head({ botId: active.id }, { signal: abort.signal }),
@@ -567,6 +595,8 @@ export function useThreadSync({
           computerRef,
         ),
       onEvent: (event, initial) => {
+        if (event.runId && isRunTerminalEvent(event))
+          endReply(event.runId, event.type === "run.completed");
         const currentBot = botsRef.current.find((bot) => bot.id === active.id);
         notifyBrowserForEvent(
           event,
@@ -641,6 +671,9 @@ export function useThreadSync({
     };
   }, [active?.id, active?.threadId, notifyBrowserForEvent, rpc]);
 
+  // The subscription outlives a mute change, so its callback reads the latest value.
+  const groupMutedRef = useRef(activeGroup?.muted ?? false);
+  groupMutedRef.current = activeGroup?.muted ?? false;
   useEffect(() => {
     if (!groupId || !activeGroup) return;
     const pendingJump = searchParamsRef.current.get("m");
@@ -664,7 +697,12 @@ export function useThreadSync({
       signal: abort.signal,
       loadInitial: async () => {
         if (pendingJump) return rpc.threads.get({ groupId }, { signal: abort.signal });
-        if (paintedCached && typeof rpc.threads.head === "function") {
+        if (
+          paintedCached &&
+          !localCache.isDiskHydrated(threadKey) &&
+          !activeGroup.unread &&
+          typeof rpc.threads.head === "function"
+        ) {
           const head = await bestEffort(
             "check group thread head",
             rpc.threads.head({ groupId }, { signal: abort.signal }),
@@ -707,7 +745,8 @@ export function useThreadSync({
           initial.cursor,
           true,
           eventBot?.name ?? activeGroup.name,
-          true,
+          // A member who muted the group hears nothing from it in this browser either.
+          !groupMutedRef.current,
           groupId,
         );
         if (event.type === "thread.message.created") {

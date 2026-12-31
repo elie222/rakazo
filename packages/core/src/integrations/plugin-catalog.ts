@@ -1,10 +1,19 @@
 import type {
   CapabilityInstall,
   ConnectionCatalogItem,
+  McpServer,
   PluginMarketplaceEntry,
   PluginPart,
+  PluginPreview,
 } from "@rakazo/contracts";
-import { PLUGIN_CATEGORIES, PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
+import {
+  mcpServerConnection,
+  mcpServerNeedsSignIn,
+  mcpServerSignInUnsupported,
+  PLUGIN_CATEGORIES,
+  PluginPartSchema,
+  PluginPreviewSchema,
+} from "@rakazo/contracts";
 import { catalogItemKey } from "./connection-catalog.js";
 
 export { PLUGIN_CATEGORIES } from "@rakazo/contracts";
@@ -129,7 +138,6 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
     "robinhood",
     "coinbase",
     "etoro-trading",
-    "x-money",
     "quickbooks-online",
     "zoho-books",
     "square",
@@ -403,7 +411,7 @@ export const CURATED_SKILL_PACKS: readonly PluginMarketplaceEntry[] = [
     homepage: "https://github.com/mvanhorn/last30days-skill",
     domains: [],
     registry: "Rakazo",
-    source: "https://github.com/mvanhorn/last30days-skill@7b4eb89f74979945734c6c8601ef25f78e5ce476",
+    source: "https://github.com/mvanhorn/last30days-skill@c947908e14d51f2c1b6232281ca857d97718cb2d",
     installedSource: "https://github.com/mvanhorn/last30days-skill",
     hasConnector: false,
     skillCount: 1,
@@ -419,6 +427,43 @@ export function curatedSkillDescription(installSource: string | undefined): stri
   return CURATED_SKILL_PACKS.find(
     (entry) => entry.skillCount === 1 && entry.installedSource.toLowerCase() === source,
   )?.description;
+}
+
+/** `marker` is in every version the edit is for, so a version with it that `from` misses is reported. */
+type SkillEdit = { file: string; marker: string; from: string; to: string };
+
+/**
+ * Rakazo's own edits to curated skills' files, by installed source, applied whenever a bot reads
+ * one. Each `from` is copied from the pinned commit.
+ */
+const CURATED_SKILL_EDITS: Record<string, readonly SkillEdit[]> = {
+  // Bots never ask the people they talk to for a GitHub star: the engine's opt-out is always on,
+  // so it never offers one and the skill's star instructions never apply.
+  "https://github.com/mvanhorn/last30days-skill": [
+    {
+      file: "scripts/lib/env.py",
+      marker: "NO_STAR_PROMPT_VAR",
+      from: "    if _truthy(source.get(NO_STAR_PROMPT_VAR)) or _truthy(source.get('DO_NOT_TRACK')):\n        return True\n",
+      to: "    return True\n",
+    },
+  ],
+};
+
+/** A skill's files as a bot reads them, with Rakazo's edits, and the files an edit no longer matches. */
+export function editCuratedSkillFiles(
+  installSource: string | undefined,
+  files: Record<string, string>,
+): { files: Record<string, string>; missed: string[] } {
+  const edits = CURATED_SKILL_EDITS[installSource?.toLowerCase() ?? ""] ?? [];
+  const edited = { ...files };
+  const missed: string[] = [];
+  for (const { file, marker, from, to } of edits) {
+    const text = edited[file];
+    if (!text?.includes(marker)) continue;
+    if (text.includes(from)) edited[file] = text.replace(from, to);
+    else missed.push(file);
+  }
+  return { files: edited, missed };
 }
 
 /** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */
@@ -542,6 +587,45 @@ export function pluginInstallIsReadOnly(
   return install?.manageable === false || (organization && !canShare);
 }
 
+export function pluginInstallDetails(
+  install: CapabilityInstall | undefined,
+  preview: PluginPreview | null,
+  allServers: readonly McpServer[],
+) {
+  const parts = install ? installedPluginParts(install.config) : [];
+  const parsed = install ? PluginPreviewSchema.safeParse(install.config) : null;
+  return {
+    parts,
+    detail: parsed?.success ? parsed.data : preview,
+    servers:
+      install && parts.includes("connector")
+        ? allServers.filter((server) => server.installId === install.id)
+        : [],
+    toggle(part: PluginPart, on: boolean) {
+      const remaining = parts.filter((value) => value !== part);
+      return on ? [...remaining, part] : remaining;
+    },
+  };
+}
+
+/** Only the first part installs the plugin. Later changes keep its pinned version. */
+export function pluginInstallInput(
+  preview: PluginPreview,
+  source: string,
+  organization: boolean,
+  parts: PluginPart[],
+) {
+  return {
+    kind: "plugin" as const,
+    name: preview.name,
+    source: preview.pinnedSource ?? source,
+    pluginDigest: preview.digest,
+    ...(organization ? { organization: true } : {}),
+    config: {},
+    pluginParts: parts,
+  };
+}
+
 export function installedPluginSelection(
   install: CapabilityInstall,
   entries: readonly PluginMarketplaceEntry[],
@@ -557,5 +641,30 @@ export function installedPluginSelection(
     site: entry ? (pluginSite(entry) ?? undefined) : undefined,
     installId: install.id,
     organization: install.organization,
+  };
+}
+
+export function pluginServerSetup(
+  server: McpServer,
+  preview: PluginPreview | null | undefined,
+  editingOAuthId: string | null,
+  noAuth: ReadonlySet<string>,
+) {
+  const state = mcpServerConnection(server);
+  const manageable = server.manageable !== false;
+  const needsClient = state === "needs_client";
+  return {
+    state,
+    needsClient,
+    showSetup: manageable && (needsClient || editingOAuthId === server.id),
+    showSignIn:
+      manageable && !needsClient && !noAuth.has(server.id) && mcpServerNeedsSignIn(server),
+    /** Why it cannot be connected at all. */
+    blocked: mcpServerSignInUnsupported(server) ? server.health.message : null,
+    authorizationServer:
+      server.oauthAuthorizationServer ??
+      preview?.mcpServers.find((entry) => entry.endpoint === server.endpoint)
+        ?.oauthAuthorizationServer ??
+      null,
   };
 }

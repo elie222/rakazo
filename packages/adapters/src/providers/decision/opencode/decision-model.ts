@@ -1,6 +1,6 @@
 import type { DecisionModelSpec } from "../../../approvals/model-descriptor.js";
 
-const PRICING_VERSION = "decision-pricing-2026-12-11";
+const PRICING_VERSION = "decision-pricing-2026-12-22";
 const CALIBRATION = { confidenceScale: "linear", minPassProbability: 0.75 } as const;
 const noDeploymentKey = () => undefined;
 
@@ -31,6 +31,16 @@ const OPENCODE_MODELS = [
   {
     id: "gpt-6-luna-decision",
     label: "GPT-6 Luna Decision",
+    inputUsdPerMillion: 0.1,
+  },
+  {
+    id: "jev-1.16",
+    label: "Jev 1.16",
+    inputUsdPerMillion: 0.042,
+  },
+  {
+    id: "gemini-decision-2",
+    label: "Gemini Decision 2",
     inputUsdPerMillion: 0.1,
   },
 ] as const;

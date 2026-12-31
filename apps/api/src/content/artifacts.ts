@@ -11,14 +11,18 @@ import {
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
   isStepScreenshotMimeType,
+  LEGACY_RPC_ATTACHMENT_MAX_BYTES,
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@rakazo/contracts";
 import {
   AttachmentValidationError,
   attachmentStoredName,
   ClientError,
+  cursorCodec,
   decodeAttachmentBase64,
   inferAttachmentMimeType,
+  keysetPage,
+  keysetTake,
   messageBlockForArtifact,
   promptTextForAttachments,
   requestDeadline,
@@ -34,18 +38,24 @@ import {
   ChatMovedError,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
-  isPrivateBot,
   isRecordNotFound,
   memberVisibleWhere,
   Prisma,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
+import { z } from "zod";
 import { matchesIfNoneMatch } from "../http/conditional-request.js";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 import { lockPointUpload } from "../threads/point-chat.js";
+import {
+  lockedPrivateMember,
+  privateMemberFor,
+  sideUpload,
+  uploadMember,
+} from "./artifact-audience.js";
 
-function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
+export function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
   const inferredType = inferAttachmentMimeType(name, mimeType);
   const resolved =
     inferredType &&
@@ -76,11 +86,15 @@ export async function createOwnedArtifact(
   },
 ) {
   const replayed = await findReplayedArtifact(deps.prisma, actor, input, () =>
-    input.groupId ? Promise.resolve(null) : privateMemberFor(deps.prisma, actor, input.botId),
+    input.groupId ? Promise.resolve(null) : uploadMember(deps.prisma, actor, input),
   );
   if (replayed) return createdArtifact(replayed);
   const mimeType = resolveOwnedAttachmentMimeType(input.name, input.mimeType);
-  const bytes = decodeAttachmentBase64(input.contentBase64, deps.maxUploadSizeBytes);
+  const rpcMaxBytes = Math.min(
+    deps.maxUploadSizeBytes ?? LEGACY_RPC_ATTACHMENT_MAX_BYTES,
+    LEGACY_RPC_ATTACHMENT_MAX_BYTES,
+  );
+  const bytes = decodeAttachmentBase64(input.contentBase64, rpcMaxBytes);
   return storeOwnedArtifact(deps, actor, { ...input, mimeType, bytes });
 }
 
@@ -100,9 +114,7 @@ export async function createOwnedArtifactStream(
     signal: AbortSignal;
   },
 ) {
-  const memberUserId = input.groupId
-    ? null
-    : await privateMemberFor(deps.prisma, actor, input.botId);
+  const memberUserId = input.groupId ? null : await uploadMember(deps.prisma, actor, input);
   const replayed = await findReplayedArtifact(deps.prisma, actor, input, memberUserId);
   if (replayed) return { ...createdArtifact(replayed), replayed: true };
   const mimeType = resolveOwnedAttachmentMimeType(input.name, input.mimeType);
@@ -168,10 +180,15 @@ export async function storeInboundAttachment(
     attempts?: number;
     /** Stored as a file of its own, never as the next version of one with the same name. */
     standalone?: boolean;
+    /** The member a file from their Business chat is private to, whatever the bot's mode. */
+    memberUserId?: string;
   },
 ): Promise<StoredInboundAttachment> {
-  const replayed = await findReplayedArtifact(deps.prisma, owner, input, () =>
-    privateMemberFor(deps.prisma, owner, input.botId),
+  const replayed = await findReplayedArtifact(
+    deps.prisma,
+    owner,
+    input,
+    input.memberUserId ?? (() => privateMemberFor(deps.prisma, owner, input.botId)),
   );
   if (replayed) return createdArtifact(replayed);
   const { attachment } = input;
@@ -255,6 +272,7 @@ export async function storeInboundAttachment(
     bytes,
     clientNonce: input.clientNonce,
     standalone: input.standalone,
+    memberUserId: input.memberUserId,
   });
   // The replay return above carries no bytes; callers treat them as optional.
   return { ...stored, bytes };
@@ -276,6 +294,7 @@ export async function storeOwnedArtifact(
     expectedThreadId?: string;
     expectedMemberUserId?: string | null;
     standalone?: boolean;
+    memberUserId?: string;
   },
 ) {
   const { mimeType, bytes } = input;
@@ -284,11 +303,12 @@ export async function storeOwnedArtifact(
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   // A file sent to a private bot belongs to the sender's own chat with it.
   const memberUserId =
-    input.expectedMemberUserId !== undefined
+    input.memberUserId ??
+    (input.expectedMemberUserId !== undefined
       ? input.expectedMemberUserId
       : input.groupId
         ? null
-        : await privateMemberFor(deps.prisma, actor, input.botId);
+        : await uploadMember(deps.prisma, actor, input));
   const stored = await deps.artifacts.put({ name: storedName, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");
   return persistOwnedArtifactRow(
@@ -314,6 +334,7 @@ async function persistOwnedArtifactRow(
     expectedThreadId?: string;
     pointSource?: boolean;
     standalone?: boolean;
+    memberUserId?: string;
   },
   stored: { storageKey: string; size: number; hash: string },
   context: ReturnType<typeof createAdapterContext>,
@@ -332,14 +353,20 @@ async function persistOwnedArtifactRow(
     },
     async (tx, { rootArtifactId, version }) => {
       if (input.pointSource) await lockPointUpload(tx, actor, input, memberUserId);
-      if (!input.groupId && (await lockedPrivateMember(tx, actor, input.botId)) !== memberUserId)
+      const side = await sideUpload(tx, actor, input);
+      if (
+        !input.groupId &&
+        !input.memberUserId &&
+        !side &&
+        (await lockedPrivateMember(tx, actor, input.botId)) !== memberUserId
+      )
         throw new ChatMovedError();
       if (!input.pointSource && input.expectedThreadId) {
         const shown = await tx.thread.findUnique({
           where: { id: input.expectedThreadId },
           select: { memberUserId: true },
         });
-        if ((shown?.memberUserId ?? null) !== memberUserId) throw new ChatMovedError();
+        if (!shown || shown.memberUserId !== memberUserId) throw new ChatMovedError();
       }
       // A retry of the same upload has the same name and target, so it waits on the same lock.
       const raced = await findReplayedArtifact(tx, actor, input, memberUserId);
@@ -373,30 +400,6 @@ async function persistOwnedArtifactRow(
   });
   if (replay) await deps.artifacts.remove(stored.storageKey, context).catch(() => undefined);
   return replay ? { ...createdArtifact(row), replayed: true } : createdArtifact(row);
-}
-
-export async function privateMemberFor(
-  prisma: Pick<PrismaClient, "bot">,
-  actor: ArtifactOwner,
-  botId: string,
-): Promise<string | null> {
-  const bot = await prisma.bot.findFirst({
-    where: { id: botId, spaceId: actor.spaceId },
-    select: { conversationMode: true },
-  });
-  return bot && isPrivateBot(bot) ? actor.userId : null;
-}
-
-/** As privateMemberFor, holding the bot row so a mode switch waits for the upload to commit. */
-async function lockedPrivateMember(
-  tx: Prisma.TransactionClient,
-  actor: ArtifactOwner,
-  botId: string,
-): Promise<string | null> {
-  const [bot] = await tx.$queryRaw<Array<{ conversationMode: string }>>`
-    SELECT "conversationMode" FROM bots WHERE id = ${botId} AND "spaceId" = ${actor.spaceId}
-    FOR SHARE`;
-  return bot && isPrivateBot(bot) ? actor.userId : null;
 }
 
 /** The artifact an earlier upload with this nonce created; a nonce reused for another chat is refused. */
@@ -588,65 +591,28 @@ export class ArtifactListCursorError extends ClientError {
   }
 }
 
-type ArtifactListCursor = {
-  createdAt: string;
-  id: string;
-  botId: string | null;
-  madeByBots: boolean;
-  // Freezes the version set for this page sequence.
-  asOf: string;
-};
-
 const ARTIFACT_LIST_CURSOR_PREFIX = "v1.";
+const cursorIsoDate = z
+  .string()
+  .refine((value) => !Number.isNaN(Date.parse(value)))
+  .transform((value) => new Date(value).toISOString());
+const cursorText = z.string().refine((value) => !value.includes("\u0000"));
+const ArtifactListCursorSchema = z.object({
+  createdAt: cursorIsoDate,
+  id: z
+    .string()
+    .min(1)
+    .refine((value) => !value.includes("\u0000")),
+  botId: cursorText.nullable(),
+  madeByBots: z.boolean().default(false),
+  // Freezes the version set for this page sequence.
+  asOf: cursorIsoDate,
+});
 
-function encodeArtifactListCursor(cursor: ArtifactListCursor): string {
-  return (
-    ARTIFACT_LIST_CURSOR_PREFIX + Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url")
-  );
-}
-
-function decodeArtifactListCursor(value: string): ArtifactListCursor {
-  if (!value.startsWith(ARTIFACT_LIST_CURSOR_PREFIX)) throw new ArtifactListCursorError();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(
-      Buffer.from(value.slice(ARTIFACT_LIST_CURSOR_PREFIX.length), "base64url").toString("utf8"),
-    );
-  } catch {
-    throw new ArtifactListCursorError();
-  }
-  if (typeof parsed !== "object" || parsed === null) throw new ArtifactListCursorError();
-  const record = parsed as Record<string, unknown>;
-  if (
-    typeof record.createdAt !== "string" ||
-    typeof record.id !== "string" ||
-    !record.id ||
-    record.id.includes("\u0000") ||
-    typeof record.asOf !== "string"
-  ) {
-    throw new ArtifactListCursorError();
-  }
-  const botId = cursorBotId(record.botId);
-  const madeByBots = record.madeByBots ?? false;
-  if (typeof madeByBots !== "boolean") throw new ArtifactListCursorError();
-  const createdAt = new Date(record.createdAt);
-  const asOf = new Date(record.asOf);
-  if (Number.isNaN(createdAt.getTime()) || Number.isNaN(asOf.getTime())) {
-    throw new ArtifactListCursorError();
-  }
-  return {
-    createdAt: createdAt.toISOString(),
-    id: record.id,
-    botId,
-    madeByBots,
-    asOf: asOf.toISOString(),
-  };
-}
-
-function cursorBotId(value: unknown): string | null {
-  if (value === null || (typeof value === "string" && !value.includes("\u0000"))) return value;
-  throw new ArtifactListCursorError();
-}
+const artifactListCursor = cursorCodec(ArtifactListCursorSchema, {
+  prefix: ARTIFACT_LIST_CURSOR_PREFIX,
+  invalid: () => new ArtifactListCursorError(),
+});
 
 export async function listSpaceArtifacts(
   deps: {
@@ -668,7 +634,7 @@ export async function listSpaceArtifacts(
   let cursorFilter = Prisma.empty;
   if (input.cursor) {
     // Position is stored on the cursor so a deleted row cannot replay the first page.
-    const cursor = decodeArtifactListCursor(input.cursor);
+    const cursor = artifactListCursor.decode(input.cursor);
     if (cursor.botId !== scopeBotId || cursor.madeByBots !== madeByBots)
       throw new ArtifactListCursorError();
     asOf = new Date(cursor.asOf);
@@ -704,12 +670,18 @@ export async function listSpaceArtifacts(
     JOIN counts ON counts."familyId" = COALESCE(latest."rootArtifactId", latest.id)
     WHERE true ${madeByBotsFilter} ${cursorFilter}
     ORDER BY latest."createdAt" DESC, latest.id DESC
-    LIMIT ${take + 1}
+    LIMIT ${keysetTake(take)}
   `);
 
-  const hasMore = rows.length > take;
-  const page = hasMore ? rows.slice(0, take) : rows;
-  const last = page.at(-1);
+  const { items: page, nextCursor } = keysetPage(rows, take, (last) =>
+    artifactListCursor.encode({
+      createdAt: last.createdAt.toISOString(),
+      id: last.id,
+      botId: scopeBotId,
+      madeByBots,
+      asOf: asOf.toISOString(),
+    }),
+  );
 
   return {
     // id is the family root so the card URL stays stable across versions.
@@ -726,16 +698,7 @@ export async function listSpaceArtifacts(
       versionCount: Number(row.versionCount),
       createdAt: row.createdAt.toISOString(),
     })),
-    nextCursor:
-      hasMore && last
-        ? encodeArtifactListCursor({
-            createdAt: last.createdAt.toISOString(),
-            id: last.id,
-            botId: scopeBotId,
-            madeByBots,
-            asOf: asOf.toISOString(),
-          })
-        : null,
+    nextCursor,
   };
 }
 

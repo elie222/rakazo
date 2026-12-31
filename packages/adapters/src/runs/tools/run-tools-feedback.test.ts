@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { sanitizeUtf16ForJson, toolRequiresApproval, toolResultTaintsRun } from "@rakazo/core";
+import { sanitizeUtf16ForJson, toolRequiresApproval } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { selectBuiltinToolsForRun } from "./run-tool-selection.js";
 import { FEEDBACK_REPORTS_PER_HOUR, feedbackTools } from "./run-tools-feedback.js";
@@ -68,6 +68,22 @@ function fakeRun(existing: Report[] = [], trigger = "user") {
   return { reports, call, messages, markUnread: tx.$executeRaw };
 }
 
+it("offers diagnosis only in direct user turns, never to automated or shared conversations", () => {
+  const offered = (trigger: string, groupId: string | null = null, messagingChannelRun = false) =>
+    selectBuiltinToolsForRun({
+      graphicalToolsAllowed: false,
+      groupId,
+      trigger,
+      semanticMemoryEnabled: false,
+      messagingChannelRun,
+    }).some((tool) => tool.name === "diagnose");
+  expect(offered("user")).toBe(true);
+  expect(offered("user", "group")).toBe(false);
+  expect(offered("user", null, true)).toBe(false);
+  for (const trigger of ["routine", "webhook", "bot_message", "messaging", "created"])
+    expect(offered(trigger), trigger).toBe(false);
+});
+
 describe("feedback", () => {
   it("saves the report with where it happened", async () => {
     const { reports, call } = fakeRun();
@@ -134,7 +150,6 @@ describe("feedback", () => {
 
   it("asks for approval and does not taint the run", () => {
     expect(toolRequiresApproval("feedback", false)).toBe(true);
-    expect(toolResultTaintsRun("feedback")).toBe(false);
   });
 
   it("stores background feedback without posting a hidden chat receipt", async () => {

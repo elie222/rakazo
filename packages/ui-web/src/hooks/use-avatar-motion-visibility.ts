@@ -43,12 +43,19 @@ function watch(element: Element, notify: Watcher["notify"]) {
   };
 }
 
+const paused = { visible: false, reduced: false };
+
 /** One observer and one visibility listener serve every moving avatar on the page. */
 export function useAvatarMotionVisibility<T extends Element = SVGSVGElement>(enabled: boolean) {
   const ref = useRef<T>(null);
-  const [state, setState] = useState({ visible: true, reduced: false });
+  const [state, setState] = useState(enabled ? { visible: true, reduced: false } : paused);
   useEffect(() => {
-    if (enabled && ref.current)
+    // Keep the first re-enabled commit still until watch reads current preferences.
+    if (!enabled) {
+      setState(paused);
+      return;
+    }
+    if (ref.current)
       return watch(ref.current, (visible, reduced) =>
         setState((previous) =>
           previous.visible === visible && previous.reduced === reduced

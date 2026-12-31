@@ -1,9 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { translate } from "@rakazo/core";
+import { errorMessage, isRecord, translate } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { EmailCopyId } from "./email-keys.js";
-import { EMAIL_COPY_KEYS, EMAIL_LOCALES } from "./email-keys.js";
+import {
+  EMAIL_COPY_KEYS,
+  EMAIL_LOCALES,
+  WELCOME_BASE_KEYS,
+  WELCOME_SERVICES_KEYS,
+} from "./email-keys.js";
 import type { CopyByLocale } from "./validate.js";
 import { readCopyFile } from "./validate.js";
 
@@ -48,11 +53,18 @@ export function emailCopyReader(
       report({ email: id, off: "missing", problems: [file ? `no ${file}` : "no EMAIL_COPY_DIR"] });
     else {
       try {
+        const contents: unknown = JSON.parse(readFileSync(file, "utf8"));
+        // A deployment can upgrade the server before its welcome file. Never render half a paragraph.
+        const english = isRecord(contents) ? contents.en : undefined;
+        const previousWelcome =
+          id === "welcome" &&
+          isRecord(english) &&
+          !Object.keys(WELCOME_SERVICES_KEYS).some((key) => Object.hasOwn(english, key));
         const read = readCopyFile(
-          EMAIL_COPY_KEYS,
+          previousWelcome ? { welcome: WELCOME_BASE_KEYS } : EMAIL_COPY_KEYS,
           EMAIL_LOCALES,
           id,
-          JSON.parse(readFileSync(file, "utf8")),
+          contents,
         );
         if (read.complete) copy = read.copy;
         report(
@@ -64,7 +76,7 @@ export function emailCopyReader(
         report({
           email: id,
           off: "invalid",
-          problems: [`${id}: ${error instanceof Error ? error.message : String(error)}`],
+          problems: [`${id}: ${errorMessage(error)}`],
         });
       }
     }
@@ -72,6 +84,7 @@ export function emailCopyReader(
     return copy;
   };
   return {
+    hasWelcomeServices: () => Boolean(load("welcome")?.en?.services),
     available: (id: EmailCopyId): boolean => load(id) !== null,
     copy:
       <Id extends EmailCopyId>(id: Id, locale: string): SayCopy<Id> =>
@@ -104,4 +117,8 @@ export function emailCopyAvailable(id: EmailCopyId): boolean {
 /** The deployment's copy of one email in `locale`; only for an email that is available. */
 export function emailCopy<Id extends EmailCopyId>(id: Id, locale: string): SayCopy<Id> {
   return deploymentCopy().copy(id, locale);
+}
+
+export function hasWelcomeServices(): boolean {
+  return deploymentCopy().hasWelcomeServices();
 }

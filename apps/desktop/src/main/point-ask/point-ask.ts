@@ -14,10 +14,11 @@ import {
   screen,
   systemPreferences,
 } from "electron";
+import { desktopBot } from "../desktop-bot.js";
 import { appWindowTargets, desktop, pointAskTarget, pointAskWindow } from "../desktop-state.js";
 import { t } from "../i18n.js";
 import { handleIpc, sentFrom } from "../ipc/ipc.js";
-import { desktopBot, registerDesktopTrayQuickAsk } from "../system/tray-quick-ask.js";
+import { registerDesktopTrayQuickAsk } from "../system/tray-quick-ask.js";
 import type { ScreenPermissionApi } from "../this-computer/host-screen.js";
 import { sessionLoading } from "../windows/app-window.js";
 import { navigateWindowToDeepLink } from "../windows/deep-link.js";
@@ -106,10 +107,10 @@ function registerPointAsk(deps: {
 
   function liveDeviceId(url: string | undefined) {
     if (!url || (platform !== "darwin" && platform !== "win32")) return;
-    if (desktop.currentSetup?.mode === "new")
-      return desktop.hostComputer?.isEnabled() && url === desktop.localStack.webUrl()
-        ? "this-computer"
-        : undefined;
+    if (desktop.currentSetup?.mode === "new") {
+      if (url !== desktop.localStack.webUrl()) return;
+      if (desktop.hostComputer?.isEnabled()) return "this-computer";
+    }
     const device = desktop.userDevices?.state(new URL(url).origin);
     return device?.allowed ? device.deviceId : undefined;
   }

@@ -17,6 +17,8 @@ const REALTIME_URL =
 const DEFAULT_VOICE = "Aoede";
 const GEMINI_INPUT_RATE = 16_000;
 const GEMINI_OUTPUT_RATE = 24_000;
+// Current Live models ignore deprecated mediaChunks and need the dedicated audio field.
+const DEDICATED_AUDIO_MODELS = new Set(["models/gemini-4-live", "models/gemini-3.8-live"]);
 
 interface GeminiLiveServerMessage {
   usageMetadata?: unknown;
@@ -83,7 +85,9 @@ export function openGoogleRealtimeSession(
     );
   }
   const meter =
-    model === GOOGLE_REALTIME_MODEL ? googleLiveMeter(request.model || model) : undefined;
+    model === GOOGLE_REALTIME_MODEL || DEDICATED_AUDIO_MODELS.has(model)
+      ? googleLiveMeter(request.model || model)
+      : undefined;
   const url = new URL(options.url ?? REALTIME_URL);
   const format: RealtimeAudioFormat = request.audioFormat ?? "pcmu_8k";
   const log = getLogger();
@@ -92,6 +96,8 @@ export function openGoogleRealtimeSession(
   let partyTranscript = "";
   let interrupted = false;
   let awaitingCorrection = false;
+  // Gemini can answer the history turn itself. Microphone frames alone can be silence.
+  let awaitingCaller = !!request.initialHistory;
   let agentTranscript = "";
   let turn = 0;
 
@@ -124,6 +130,9 @@ export function openGoogleRealtimeSession(
       onOpen: (handle) => {
         const setup: Record<string, unknown> = {
           model,
+          ...(request.initialHistory
+            ? { historyConfig: { initialHistoryInClientContent: true } }
+            : {}),
           realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 350 } },
           generationConfig: {
             responseModalities: ["AUDIO"],
@@ -169,6 +178,14 @@ export function openGoogleRealtimeSession(
           meter?.started(turn);
         if (msg.usageMetadata !== undefined) meter?.record(msg.usageMetadata);
         if (msg.setupComplete !== undefined) {
+          if (request.initialHistory) {
+            handle.send({
+              clientContent: {
+                turns: [{ role: "user", parts: [{ text: request.initialHistory }] }],
+                turnComplete: true,
+              },
+            });
+          }
           handle.markOpened();
           return;
         }
@@ -189,6 +206,12 @@ export function openGoogleRealtimeSession(
           calls.get(id)?.controller?.abort();
           calls.delete(id);
         }
+        const content = msg.serverContent;
+        if (awaitingCaller && !content?.inputTranscription?.text?.trim()) {
+          if (content?.turnComplete) turn++;
+          return;
+        }
+        awaitingCaller = false;
         if (!awaitingCorrection && msg.toolCall?.functionCalls) {
           flushTranscript("party");
           for (const call of msg.toolCall.functionCalls) {
@@ -206,7 +229,6 @@ export function openGoogleRealtimeSession(
           }
         }
 
-        const content = msg.serverContent;
         if (!content) return;
 
         if (content.interrupted) {
@@ -254,18 +276,16 @@ export function openGoogleRealtimeSession(
     },
     context,
     (handle) => ({
+      historySeeded: !!request.initialHistory,
       liveUsage: meter?.read,
       appendAudio: (payload, boundedReplay) => {
+        const audio = {
+          mimeType: `audio/pcm;rate=${GEMINI_INPUT_RATE}`,
+          data: encodeInboundForGemini(payload, format),
+        };
         return handle.send(
           {
-            realtimeInput: {
-              mediaChunks: [
-                {
-                  mimeType: `audio/pcm;rate=${GEMINI_INPUT_RATE}`,
-                  data: encodeInboundForGemini(payload, format),
-                },
-              ],
-            },
+            realtimeInput: DEDICATED_AUDIO_MODELS.has(model) ? { audio } : { mediaChunks: [audio] },
           },
           { dropIfBackedUp: !boundedReplay },
         );
@@ -281,12 +301,16 @@ export function openGoogleRealtimeSession(
         agentTranscript = "";
       },
       appendText: (text, respond) => {
-        if (respond) awaitingCorrection = false;
+        if (respond) {
+          awaitingCaller = false;
+          awaitingCorrection = false;
+        }
         return handle.send({
           clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: respond },
         });
       },
       instruct: (text) => {
+        awaitingCaller = false;
         handle.send({
           clientContent: {
             turns: [{ role: "user", parts: [{ text }] }],

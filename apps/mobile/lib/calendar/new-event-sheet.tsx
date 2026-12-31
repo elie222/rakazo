@@ -13,6 +13,7 @@ import {
 } from "../../components/settings/settings-group";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
+import { useDateLocale } from "../i18n/i18n";
 import { rpcQuery, useSave } from "../query/query";
 import { buildStartsAtIso, defaultEventSlot } from "./calendar-event-draft";
 
@@ -26,6 +27,7 @@ export function NewCalendarEventSheet({
   onCreated: (startsAt: string) => void;
 }) {
   const { t } = useLingui();
+  const dateLocale = useDateLocale();
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [day, setDay] = useState(() => defaultEventSlot().day);
@@ -51,12 +53,12 @@ export function NewCalendarEventSheet({
         const sample = new Date(2026, 0, 1, hour, minute);
         items.push({
           key,
-          label: sample.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }),
+          label: sample.toLocaleTimeString(dateLocale, { hour: "numeric", minute: "2-digit" }),
         });
       }
     }
     return items;
-  }, []);
+  }, [dateLocale]);
 
   const create = useSave({
     save: async (

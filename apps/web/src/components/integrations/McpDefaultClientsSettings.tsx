@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { tryParseUrl } from "@rakazo/contracts";
 import {
   Button,
   Field,
@@ -40,7 +41,8 @@ const EMPTY: Draft = {
 };
 
 function host(url: string): string {
-  return URL.canParse(url) ? new URL(url).host : url;
+  const parsed = tryParseUrl(url);
+  return parsed ? parsed.host : url;
 }
 
 /**
@@ -87,12 +89,13 @@ export function McpDefaultClientsSettings() {
       </Notice>
     ) : null;
   }
+  const draftIssuerHref = draft ? tryParseUrl(draft.issuer.trim())?.href : undefined;
   const secretSaved = settings.clients.some(
     (client) =>
       client.secretSaved &&
       client.clientId === draft?.clientId.trim() &&
-      URL.canParse(draft.issuer.trim()) &&
-      client.issuer === new URL(draft.issuer.trim()).href,
+      draftIssuerHref !== undefined &&
+      client.issuer === draftIssuerHref,
   );
   const set = (patch: Partial<Draft>) =>
     setDraft((current) => ({ ...(current ?? EMPTY), ...patch }));

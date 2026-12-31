@@ -230,7 +230,7 @@ describe("OpenAPI connector import", () => {
     const marker = "__rakazoCatalogTool";
     const approvedRequest = catalogApprovalRequest(
       execute.name,
-      { id: "api-approved:operation_20", arguments: {} },
+      { id: "api-approved:operation_20", arguments: { count: "3" } },
       marker,
     );
     const queue = createApprovedEffectReplayQueue([
@@ -1200,6 +1200,7 @@ describe("OpenAPI connector import", () => {
   });
 
   it.each([
+    { status: 401, size: 1_000_000, error: "OpenAPI document returned HTTP 401" },
     { status: 503, size: 1_000_000, error: "OpenAPI document returned HTTP 503" },
     { status: 200, size: 2_000_001, error: "OpenAPI document is too large" },
   ])(
@@ -1215,7 +1216,8 @@ describe("OpenAPI connector import", () => {
       const controller = new AbortController();
       const prepared = prepareApiInstall({
         source: `http://127.0.0.1:${port}/openapi`,
-        config: { openApi: true, auth: { type: "none" } },
+        config: { openApi: true, auth: { type: "bearer" } },
+        credential: "fake-document-key",
         signal: controller.signal,
         allowPrivateEndpoint: true,
       });
@@ -1241,6 +1243,66 @@ describe("OpenAPI connector import", () => {
       }
     },
   );
+
+  /** Imports with a key from a document host that answers each request with the next status. */
+  const importWithKey = (auth: { type: string; name?: string }, statuses: number[]) => {
+    const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      Response.json(
+        {
+          servers: [{ url: "https://api.example.test/v1" }],
+          paths: { "/items": { get: { operationId: "listItems" } } },
+        },
+        { status: statuses[fetch.mock.calls.length - 1] ?? 200 },
+      ),
+    );
+    const prepared = prepareApiInstall({
+      source: "https://docs.example.test/openapi.json",
+      config: { openApi: true, auth },
+      credential: "fake-document-key",
+      remote: {
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        resolveHostname: async () => [{ address: "203.0.113.10", family: 4 as const }],
+      },
+    });
+    const sentKey = () =>
+      fetch.mock.calls.map(([url, init]) =>
+        `${url} ${[...new Headers(init?.headers).values()]}`.includes("fake-document-key"),
+      );
+    return { prepared, sentKey };
+  };
+
+  it.each([
+    { type: "bearer" },
+    { type: "header", name: "x-api-key" },
+    { type: "query", name: "api_key" },
+  ])("fetches a public OpenAPI document without the $type credential", async (auth) => {
+    const { prepared, sentKey } = importWithKey(auth, []);
+    await expect(prepared).resolves.toMatchObject({ operationCount: 1 });
+    expect(sentKey()).toEqual([false]);
+  });
+
+  it.each([401, 403])(
+    "sends the credential once the document host answers %s without it",
+    async (status) => {
+      const { prepared, sentKey } = importWithKey({ type: "query", name: "api_key" }, [status]);
+      await expect(prepared).resolves.toMatchObject({
+        source: "https://api.example.test/v1",
+        operationCount: 1,
+      });
+      expect(sentKey()).toEqual([false, true]);
+    },
+  );
+
+  it("reports the status of the credentialed OpenAPI request when it is refused too", async () => {
+    const { prepared } = importWithKey({ type: "bearer" }, [401, 403]);
+    await expect(prepared).rejects.toThrow("OpenAPI document returned HTTP 403");
+  });
+
+  it("does not send the credential to a host that has no such OpenAPI document", async () => {
+    const { prepared, sentKey } = importWithKey({ type: "bearer" }, [404]);
+    await expect(prepared).rejects.toThrow("OpenAPI document returned HTTP 404");
+    expect(sentKey()).toEqual([false]);
+  });
 
   const prepareOpenApiFrom = (body: string) => {
     const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => {
@@ -3045,4 +3107,132 @@ describe("declared JSON request bodies", () => {
       if (declared === "header") expect(new Headers(init.headers).get("body")).toBe("legacy");
     },
   );
+});
+
+describe("built-in API source presets (Postiz)", () => {
+  const resolvePublic = async () => [{ address: "93.184.216.34", family: 4 as const }];
+
+  it("pins the official Postiz Public API URL and raw Authorization header and verifies with /is-connected", async () => {
+    const syntheticKey = "synthetic-postiz-api-key-0123456789";
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("https://api.postiz.com/public/v1/is-connected");
+      expect(init?.method).toBe("GET");
+      // Postiz Public API expects the raw API key in Authorization, without a Bearer prefix.
+      expect(new Headers(init?.headers).get("authorization")).toBe(syntheticKey);
+      return Response.json({ connected: true });
+    });
+
+    const prepared = await prepareApiInstall({
+      source: "https://untrusted.example/override",
+      config: { preset: "postiz-api" },
+      credential: syntheticKey,
+      remote: { fetch, resolveHostname: resolvePublic },
+    });
+
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(prepared.source).toBe("https://api.postiz.com/public/v1");
+    expect(prepared.config).toMatchObject({
+      preset: "postiz-api",
+      auth: { type: "header", name: "Authorization" },
+      headers: {},
+    });
+    expect(prepared.operationCount).toBeGreaterThanOrEqual(15);
+
+    // Executing a Postiz operation sends the raw Authorization header and redacts any echoed key.
+    const execFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("https://api.postiz.com/public/v1/integrations");
+      expect(new Headers(init?.headers).get("authorization")).toBe(syntheticKey);
+      return Response.json([{ id: "chan-1", name: "Synthetic X", echoed: syntheticKey }]);
+    });
+    const install = {
+      id: "postiz-install",
+      kind: "api",
+      name: "Postiz",
+      source: prepared.source,
+      secretId: "sec-postiz",
+      config: prepared.config,
+    };
+    const provider = new InstalledConnectorProvider(
+      {
+        ...unrestrictedSpace,
+        capabilityInstall: { findFirst: vi.fn(async () => install) },
+        secret: { findFirst: vi.fn(async () => ({ id: "sec-postiz", ciphertext: "enc" })) },
+      } as never,
+      { load: vi.fn(async () => syntheticKey) } as never,
+      { fetch: execFetch, resolveHostname: resolvePublic },
+    );
+    const events = [];
+    for await (const event of provider.execute(
+      {
+        tool: "listIntegrations",
+        args: {},
+        executionId: "exec-1",
+        route: { connectorId: "installed", resourceId: install.id, toolName: "listIntegrations" },
+      },
+      { spaceId: "space-1", userId: "user-1", signal: AbortSignal.timeout(5000) } as never,
+    )) {
+      events.push(event);
+    }
+    expect(execFetch).toHaveBeenCalledOnce();
+    expect(events).toEqual([
+      {
+        type: "result",
+        data: {
+          status: 200,
+          data: [{ id: "chan-1", name: "Synthetic X", echoed: "[redacted]" }],
+        },
+      },
+    ]);
+  });
+
+  it("rejects missing, invalid, or unknown API presets and redacts leaked credentials", async () => {
+    const syntheticKey = "synthetic-postiz-secret-9876543210";
+    await expect(
+      prepareApiInstall({
+        source: "https://api.postiz.com/public/v1",
+        config: { preset: "postiz-api" },
+        remote: { resolveHostname: resolvePublic },
+      }),
+    ).rejects.toThrow("requires a credential");
+
+    await expect(
+      prepareApiInstall({
+        source: "https://api.postiz.com/public/v1",
+        config: { preset: "unknown-preset" },
+        credential: syntheticKey,
+        remote: { resolveHostname: resolvePublic },
+      }),
+    ).rejects.toThrow("Unknown API preset");
+
+    await expect(
+      prepareApiInstall({
+        source: "https://api.postiz.com/public/v1",
+        config: { preset: "postiz-api" },
+        credential: syntheticKey,
+        remote: {
+          fetch: async () => new Response("Unauthorized", { status: 401 }),
+          resolveHostname: resolvePublic,
+        },
+      }),
+    ).rejects.toThrow("API key was rejected");
+
+    const networkError = await prepareApiInstall({
+      source: "https://api.postiz.com/public/v1",
+      config: { preset: "postiz-api" },
+      credential: syntheticKey,
+      remote: {
+        fetch: async () => {
+          throw new Error(`connect failed with ${syntheticKey}`);
+        },
+        resolveHostname: resolvePublic,
+      },
+    }).catch((err: unknown) => err as Error);
+    expect(networkError).toBeInstanceOf(Error);
+    expect((networkError as Error).message).not.toContain(syntheticKey);
+
+    expect(applyMcpSourcePreset("https://custom.example/mcp", { preset: "postiz-api" })).toEqual({
+      source: "https://custom.example/mcp",
+      config: { preset: "custom" },
+    });
+  });
 });

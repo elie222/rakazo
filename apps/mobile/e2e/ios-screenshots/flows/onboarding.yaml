@@ -5,8 +5,13 @@ name: Onboarding
     file: ../subflows/sign-in.yaml
     env:
       RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_EMPTY_EMAIL}
+- runFlow:
+    when:
+      visible: "No runs yet"
+    commands:
+      - tapOn: "Activity"
 - extendedWaitUntil:
-    visible: "Personal|Tap \\+ to create a bot"
+    visible: ".*Chief.*|Personal|Tap \\+ to create a bot"
     timeout: 20000
 - waitForAnimationToEnd:
     timeout: 3000

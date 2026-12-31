@@ -32,12 +32,13 @@ describe("OpenRouter media model catalogs", () => {
 
   it("lists video models that make the clip length generation asks for", async () => {
     const fetcher = catalog([
-      { id: "lab/clip", name: "Lab: Clip", supported_durations: [4, 6, 8] },
+      { id: "lab/clip", name: "Lab: Clip", supported_durations: [-1, 8, 4, 6, 4] },
       { id: "lab/long", name: "Lab: Long", supported_durations: [5, 10] },
+      { id: "lab/auto-only", name: "Lab: Auto", supported_durations: [-1] },
       { id: "lab/upscale", name: "Lab: Upscale", supported_durations: null },
     ]);
     expect(await openRouterMediaModels("video", fetcher)).toEqual([
-      { id: "lab/clip", label: "Lab: Clip" },
+      { id: "lab/clip", label: "Lab: Clip", durations: [4, 6, 8] },
     ]);
   });
 

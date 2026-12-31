@@ -104,3 +104,28 @@ it("does not rediscover a finished helper on a later parent update", async () =>
   ended.abort();
   expect(discoveries).toBe(1);
 });
+
+it("reports a shared subscription failure only to the latest delegation for a run", async () => {
+  const told: string[] = [];
+  const runs = new LiveVoiceRuns(
+    {
+      prisma: {} as PrismaClient,
+      realtime: {
+        subscribe: async () => {
+          throw new Error("offline");
+        },
+      },
+    },
+    { userId: "user", spaceId: "space" } as Actor,
+    { threadId: "chat", botId: "bot", voiceCallId: "call" },
+    (id, news) => told.push(`${id}:${news.kind}`),
+    () => {},
+    new AbortController().signal,
+  );
+  await Promise.all([
+    runs.follow({ callId: "first", text: "one", messageId: "a", runId: "run", joined: false }),
+    runs.follow({ callId: "next", text: "two", messageId: "b", runId: "run", joined: true }),
+  ]);
+  expect(told).toEqual(["first:joined", "next:unreachable"]);
+  expect(runs.working).toBe(false);
+});

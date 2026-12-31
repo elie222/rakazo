@@ -1,6 +1,6 @@
 import type { MessagingOutboundStatus } from "@rakazo/adapter-kit";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { isUniqueViolation } from "@rakazo/db";
+import { advisoryLock, isUniqueViolation, messagingDeliveryLock } from "@rakazo/db";
 
 /**
  * Distinct delivery lifecycle states stored separately from outbox queue status:
@@ -81,8 +81,8 @@ export async function lockDeliveryHandle(
   provider: string,
   handle: string,
 ): Promise<void> {
-  if (typeof tx.$executeRaw !== "function") return;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`messaging_delivery:${provider}:${handle}`}, 0))`;
+  if (typeof tx.$queryRaw !== "function") return;
+  await advisoryLock(tx, messagingDeliveryLock(provider, handle));
 }
 
 /**

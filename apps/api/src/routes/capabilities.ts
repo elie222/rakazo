@@ -20,6 +20,7 @@ import {
   CURATED_SKILL_PACKS,
   comparePlugins,
   containsSecret,
+  filterCatalogResultsForOrigin,
   mapConcurrent,
   matchesPluginQuery,
   mcpSourcePresetsFor,
@@ -328,12 +329,15 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           deps.env.integrationsCatalogUrl ??
           (input.usePublicCatalog ? PUBLIC_INTEGRATION_CATALOG_URL : undefined);
         if (!baseUrl) return { enabled: false, results: [] };
-        const results = await searchIntegrationCatalog({
-          baseUrl,
-          query: input.query,
-          signal: context.signal ?? new AbortController().signal,
-          fetch: deps.remoteConnectors?.fetch,
-        });
+        const results = filterCatalogResultsForOrigin(
+          await searchIntegrationCatalog({
+            baseUrl,
+            query: input.query,
+            signal: context.signal ?? new AbortController().signal,
+            fetch: deps.remoteConnectors?.fetch,
+          }),
+          deps.env.webOrigin,
+        );
         return { enabled: true, results };
       }),
       install: authed.capabilities.install.handler(async ({ context, input }) => {

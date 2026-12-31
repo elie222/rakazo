@@ -14,7 +14,7 @@ import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "../settings/Setti
 
 type ThisComputer = { allowed: boolean; setAllowed: (allowed: boolean) => Promise<unknown> };
 
-/** A remote server pairs this computer; the app-managed local stack runs bots on it directly. */
+/** Only the explicit host chooser can enable direct execution. Settings can still revoke it. */
 async function thisComputerAccess(
   desktop: RakazoDesktop | undefined,
 ): Promise<ThisComputer | null> {
@@ -24,11 +24,8 @@ async function thisComputerAccess(
   const computer = desktop?.computer;
   if (!computer?.managesHostChoice) return null;
   const me = await rpc.me();
-  if (!me.canChooseHostComputer) return null;
-  return {
-    allowed: me.computerHost === "this-mac",
-    setAllowed: (allowed) => (allowed ? computer.requestAccess() : computer.revokeAccess()),
-  };
+  if (!me.canChooseHostComputer || me.computerHost !== "this-mac") return null;
+  return { allowed: true, setAllowed: () => computer.revokeAccess() };
 }
 
 /**
@@ -48,7 +45,7 @@ export function userDevicesQuery(userId: string | null) {
   });
 }
 
-function thisComputerQuery(userId: string | null) {
+export function thisComputerQuery(userId: string | null) {
   const desktop = desktopBridge();
   return queryOptions({
     queryKey: [`user:${userId ?? ""}`, "thisComputer"],
@@ -131,7 +128,8 @@ export function ComputerDeviceSettings() {
   const { t } = useLingui();
   const access = useDeviceChange();
   const { thisComputer, thisComputerPending, plainHttp, devicesQuery, change } = access;
-  const devicesRead = useQuery(devicesQuery);
+  // A computer can drop off while Settings stays open.
+  const devicesRead = useQuery({ ...devicesQuery, refetchOnWindowFocus: "always" });
   const devices = devicesRead.data?.devices ?? [];
   const phones = devicesRead.data?.phones ?? [];
   const devicesFailed = !devicesRead.data && devicesRead.isError;

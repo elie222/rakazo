@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { ComputerStatus, ComputerUpdate } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { ComponentProps } from "react";
@@ -129,6 +129,19 @@ it("keeps the confirmation open with the reason when the reset fails", async () 
   await click("Restore last save");
   await click("Confirm");
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Computer is busy");
+  expect(host.querySelector<HTMLButtonElement>('[data-testid="confirm"] button')?.disabled).toBe(
+    false,
+  );
+});
+
+it("blocks confirmation when the computer becomes busy after opening restore", async () => {
+  computer.recover.mockClear();
+  await render(status("bot-settings", { state: "error" }));
+  await click("Restore last save");
+  await render(status("bot-settings", { state: "error", repairBlocked: true }));
+  await click("Confirm");
+  expect(computer.recover).not.toHaveBeenCalled();
+  await render(status("bot-settings", { state: "error", repairBlocked: false }));
   expect(host.querySelector<HTMLButtonElement>('[data-testid="confirm"] button')?.disabled).toBe(
     false,
   );

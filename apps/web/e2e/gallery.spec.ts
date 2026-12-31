@@ -16,6 +16,30 @@ test("gallery keeps a paginated call closed and its follow-up visible", async ({
   await captureScreenshot(page, testInfo, "paginated-call-marker");
 });
 
+test("a call transcript keeps each speaker's side when the app reads right to left", async ({
+  page,
+}) => {
+  await page.goto("/e2e/fixtures/gallery.html?scenario=calls&theme=light");
+  const call = page.getByTestId("voice-chat-card").last();
+  await call.getByRole("button", { name: "Show transcript" }).click();
+  await page.evaluate(() => {
+    document.documentElement.dir = "rtl";
+  });
+  const textBox = (text: string) =>
+    call.getByText(text, { exact: true }).evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const { left, right } = range.getBoundingClientRect();
+      return { left, right };
+    });
+  const card = (await call.boundingBox())!;
+  // The user's messages sit on the left here, the bot's on the right.
+  const user = await textBox("Can we go over the offsite?");
+  expect(user.left - card.x).toBeLessThan(30);
+  const bot = await textBox("Sure. The Loft is booked for Tuesday.");
+  expect(card.x + card.width - bot.right).toBeLessThan(30);
+});
+
 test("gallery shows a tool's question as plain text with its form", async ({ page }, testInfo) => {
   await page.goto("/e2e/fixtures/gallery.html?scenario=approvals&theme=light");
   const questions = page.getByTestId("tool-question-card");
@@ -78,6 +102,8 @@ test("gallery renders every chat scenario in both themes", async ({ page }, test
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/e2e/fixtures/gallery.html?theme=light");
   const nav = page.getByRole("navigation");
+  // The gallery draws after its translations load, and `all()` does not wait.
+  await expect(nav).toBeVisible();
   const scenarios = await nav.locator("button:not([aria-pressed])").all();
   expect(scenarios.length).toBeGreaterThan(5);
 

@@ -16,6 +16,7 @@ import { announceToScreenReader } from "../../lib/native/announce";
 import { useThemedStyles } from "../../lib/native/native";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { NativeActionButton } from "../native/native-action-button";
+import { ErrorText } from "../ui/error-text";
 import { ConnectorIcon } from "./connector-icon";
 import { createIntegrationsStyles, LOGO_SIZE } from "./integrations-styles";
 
@@ -130,11 +131,7 @@ export function IntegrationCatalogSearch({
           )}
         </View>
       ))}
-      {failure ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {errorText(failure, t`Could not connect`)}
-        </Text>
-      ) : null}
+      {failure ? <ErrorText>{errorText(failure, t`Could not connect`)}</ErrorText> : null}
     </View>
   );
 }

@@ -38,12 +38,13 @@ server. Choosing a server that already has a window brings it to the front.
 The desktop app can give bots access to the computer it runs on, to run commands and work with your
 files.
 
-- With **This computer**, the app asks **Where should bots run?** Choose **Docker** to keep bots in
+- With **This computer**, the app asks **Where should bots run?** Choose **Sandbox** to keep bots in
   their own isolated computers, or **Use this Mac** (**Use this computer** on Windows and Linux) to
   let them work directly on yours. **Computer Access…** in the app menu changes this later, and
   **Revoke Local Computer Access** turns it off.
-- With any HTTPS server, or a loopback server, turn on **Let bots use this computer**
-  in **Settings → Computers** under **Your devices**. Your computer then shows as **Connected** or
+- With **Sandbox**, Rakazo Cloud, or another HTTPS or loopback server, turn on **Let bots use this computer**
+  in **Settings → Computers** under **Your devices**. Bots keep their own computers and can also use
+  yours. Your computer then shows as **Connected** or
   **Offline** there. Access belongs to the account that turned it on and ends when that account
   signs out, resets its password or signs out everywhere. Signing back in to the same account
   restores it without asking again.

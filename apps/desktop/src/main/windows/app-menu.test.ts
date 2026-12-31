@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({
   app: { name: "Rakazo", getPath: () => "unused" },
+  BrowserWindow: { getAllWindows: () => [] },
   dialog: { showMessageBox: mocks.showMessageBox },
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => {
@@ -40,7 +41,6 @@ vi.mock("../this-computer/stop-local-stack.js", () => ({
   quitAndStopBotsItem: () => ({ visible: false }),
 }));
 vi.mock("../updates/auto-update.js", () => ({ updaterSupport: () => ({ supported: true }) }));
-vi.mock("./app-window.js", () => ({ remoteServerOrigin: () => null }));
 
 function item(label: string, items = mocks.template): MenuItemConstructorOptions | undefined {
   for (const entry of items) {
@@ -59,7 +59,12 @@ function windowStub(options: { visible?: boolean; minimized?: boolean } = {}) {
     isMinimized: () => minimized,
     show: vi.fn(),
     focus: vi.fn(),
-    webContents: { send: vi.fn() },
+    webContents: {
+      send: vi.fn(),
+      isDestroyed: () => false,
+      isCrashed: () => false,
+      executeJavaScript: (_script: string): Promise<string> => Promise.resolve("ready"),
+    },
   };
 }
 
@@ -85,6 +90,8 @@ describe("the server menu", () => {
     const activatePointAsk = vi.fn();
     const rebuild = applicationMenuInstaller({
       activatePointAsk,
+      isOpening: () => false,
+      reopen: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     });
@@ -110,6 +117,8 @@ describe("the server menu", () => {
     });
     applicationMenuInstaller({
       activatePointAsk: vi.fn(),
+      isOpening: () => false,
+      reopen: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     })();
@@ -131,6 +140,8 @@ describe("the server menu", () => {
     mocks.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false });
     applicationMenuInstaller({
       activatePointAsk: vi.fn(),
+      isOpening: () => false,
+      reopen: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     })();
@@ -205,16 +216,19 @@ describe("the Settings menu item", () => {
     desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
     applicationMenuInstaller({
       activatePointAsk: vi.fn(),
+      isOpening: () => false,
+      reopen: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     })();
     item("Settings…")!.click!(undefined as never, undefined, {} as never);
   }
 
-  it("brings a closed app window back before opening Settings in it", () => {
+  it("brings a closed app window back before opening Settings in it", async () => {
     const win = windowStub();
     choose(win);
     expect(win.show).toHaveBeenCalledOnce();
+    await flush();
     expect(win.webContents.send).toHaveBeenCalledWith("desktop.settings.open");
   });
 
@@ -222,6 +236,100 @@ describe("the Settings menu item", () => {
     desktop.setupWindow = { isDestroyed: () => false } as unknown as BrowserWindow;
     const win = windowStub();
     choose(win);
+    expect(win.show).not.toHaveBeenCalled();
+  });
+});
+
+describe("a menu command with the app window closed", () => {
+  function install(isOpening = false) {
+    const reopen = vi.fn<(focus: boolean, afterOpen?: (win: BrowserWindow) => void) => void>();
+    desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
+    applicationMenuInstaller({
+      activatePointAsk: vi.fn(),
+      isOpening: () => isOpening,
+      reopen,
+      revokeLocalComputerAccess: async () => {},
+      updaterEnvironment: {} as never,
+    })();
+    return reopen;
+  }
+  const choose = (label: string, focused?: unknown) =>
+    item(label)!.click!(undefined as never, focused as never, {} as never);
+
+  it("brings the hidden window back and runs the command once its page listens", async () => {
+    const win = windowStub();
+    const mounted = deferred<string>();
+    win.webContents.executeJavaScript = () => mounted.promise;
+    desktop.mainWindow = win as unknown as BrowserWindow;
+    const reopen = install();
+    choose("New…");
+    expect(win.show).toHaveBeenCalledOnce();
+    await flush();
+    expect(win.webContents.send).not.toHaveBeenCalled();
+    mounted.resolve("ready");
+    await flush();
+    expect(win.webContents.send).toHaveBeenCalledExactlyOnceWith("desktop.menu.command", "new");
+    expect(reopen).not.toHaveBeenCalled();
+  });
+
+  it("does nothing while setup has the screen", () => {
+    const win = windowStub();
+    const setup = windowStub({ visible: true });
+    desktop.mainWindow = win as unknown as BrowserWindow;
+    desktop.setupWindow = setup as unknown as BrowserWindow;
+    const reopen = install();
+    choose("New…", setup);
+    choose("New…");
+    expect(win.show).not.toHaveBeenCalled();
+    expect(win.webContents.send).not.toHaveBeenCalled();
+    desktop.mainWindow = null;
+    choose("Settings…");
+    expect(reopen).not.toHaveBeenCalled();
+  });
+
+  function mountingWindow() {
+    const mounted = deferred<string>();
+    const win = windowStub();
+    win.webContents.executeJavaScript = () => mounted.promise;
+    return { mounted, send: win.webContents.send, win: win as unknown as BrowserWindow };
+  }
+
+  it.each([
+    ["New…", ["desktop.menu.command", "new"]],
+    ["Settings…", ["desktop.settings.open"]],
+  ])("opens a destroyed window again, then sends %s once its page is up", async (label, sent) => {
+    const reopen = install();
+    choose(label);
+    expect(reopen).toHaveBeenCalledOnce();
+    const { mounted, send, win } = mountingWindow();
+    desktop.mainWindow = win;
+    reopen.mock.calls[0]![1]!(win);
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+    mounted.resolve("ready");
+    await vi.waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith(...sent));
+  });
+
+  it("waits for a window that is still opening, and drops the command if another replaced it", async () => {
+    const { mounted, send, win } = mountingWindow();
+    desktop.mainWindow = win;
+    const reopen = install(true);
+    choose("New…");
+    expect(reopen).toHaveBeenCalledOnce();
+    reopen.mock.calls[0]![1]!(win);
+    desktop.mainWindow = windowStub() as unknown as BrowserWindow;
+    mounted.resolve("ready");
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("only passes the command on when the app window has focus", () => {
+    const win = windowStub({ visible: true });
+    desktop.mainWindow = win as unknown as BrowserWindow;
+    install();
+    choose("New…", win);
+    choose("New…", windowStub({ visible: true }));
+    expect(win.webContents.send).toHaveBeenCalledExactlyOnceWith("desktop.menu.command", "new");
     expect(win.show).not.toHaveBeenCalled();
   });
 });
@@ -244,6 +352,8 @@ describe("the Check for Updates menu item", () => {
     mocks.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false });
     applicationMenuInstaller({
       activatePointAsk: vi.fn(),
+      isOpening: () => false,
+      reopen: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     })();
@@ -303,7 +413,7 @@ it("waits for a pending stack stop before installing an update", async () => {
     percent: null,
     message: null,
   } as const;
-  const install = vi.fn(async () => ready);
+  const install = vi.fn(async () => ({ ...ready, phase: "installing" as const }));
   desktop.desktopUpdater = {
     state: () => ready,
     installedElsewhere: () => false,
@@ -315,6 +425,7 @@ it("waits for a pending stack stop before installing an update", async () => {
   stopped.resolve();
   await installing;
   expect(install).toHaveBeenCalledOnce();
+  expect(desktop.quitting).toBe(true);
 });
 
 it("clears the download progress from a window that stops being the app window", () => {
@@ -336,4 +447,6 @@ it("clears the download progress from a window that stops being the app window",
   publish({ phase: "downloading", percent: 60 });
   expect(first.setProgressBar).toHaveBeenLastCalledWith(-1);
   expect(second.setProgressBar).toHaveBeenLastCalledWith(0.6);
+  publish({ phase: "installing", percent: 100 });
+  expect(second.setProgressBar).toHaveBeenLastCalledWith(2);
 });

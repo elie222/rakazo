@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AccessibilityInfo, ScrollView, Text, TextInput, View } from "react-native";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
+import { ErrorText } from "../components/ui/error-text";
 import { MenuPicker } from "../components/ui/menu-picker";
 import { errorText } from "../lib/api/user-error";
 import { useCreationSpace } from "../lib/inbox/use-creation-space";
@@ -58,10 +59,11 @@ export default function NewSection() {
         contentContainerStyle={{ padding: 24 }}
         keyboardShouldPersistTaps="handled"
       >
-        {spaces.length > 1 ? (
+        {spaces.length > 1 || (targetMissing && spaces.length === 1) ? (
           <View style={{ marginBottom: 20 }}>
             <MenuPicker
               label={t`Space`}
+              placeholder={t`Select`}
               choices={spaces.map((space) => ({ key: space.id, label: space.name }))}
               value={spaceId ?? ""}
               onChange={setSpaceId}
@@ -87,11 +89,7 @@ export default function NewSection() {
             fontSize: 16,
           }}
         />
-        {error ? (
-          <Text accessibilityRole="alert" style={{ color: tokens.destructive, marginTop: 14 }}>
-            {error}
-          </Text>
-        ) : null}
+        {error ? <ErrorText style={{ marginTop: 14 }}>{error}</ErrorText> : null}
         <NativeActionButton
           disabled={!name.trim() || pending || !spacesReady}
           label={pending ? t`Creating…` : t`Create section`}

@@ -19,6 +19,13 @@ its connection.
 
 Introduced in #2703.
 
+## `expo-audio@58.0.12.patch`
+
+On iOS, switching to playback with mixing enabled preserves the previous
+call’s voice chat mode. Reset that mode when entering playback and keep the
+requested options. Drop once expo-audio restores default mode itself. Verify
+by switching from voice chat to mixed playback and checking the session mode.
+
 ## `expo-speech@58.0.4.patch`
 
 Mobile speech: `Speech.speak` started the native call and dropped its promise,
@@ -28,6 +35,11 @@ for `onDone` or `onError` never finished. The patch passes that rejection to the
 utterance's `onError` and clears its callbacks. Drop once expo-speech reports a
 rejected `speak` through `onError` itself — check a speak with an unknown voice
 identifier calls `onError`.
+
+On Android, the voice list includes voices whose data was never downloaded and
+does not say which. The patch adds `installed` to each voice. It changes Kotlin,
+so `apps/mobile/package.json` builds expo-speech from source instead of using
+its prebuilt AAR. Drop both once expo-speech reports whether a voice is installed.
 
 ## `expo-sharing@58.0.23.patch`
 
@@ -86,13 +98,27 @@ SwiftUI bottom sheets request horizontal bars on the iPhone Duo outer display.
 Drop when Expo UI exposes the vertical bar behavior on the presented sheet
 content.
 
-## `@daytona__sdk@0.231.0.patch`
-
-Tar 8 creates archives as Web streams. Convert the stream to a Node readable
-for object-storage uploads. Drop when the SDK version supports tar 8.
-
 ## `node-gyp@12.4.0.patch`
 
 Tar 8 extracts from an input or a file. Save the downloaded headers to a temporary
 file while calculating their checksum, extract the file, and remove it before
 installing the headers. Drop when node-gyp supports tar 8.
+
+## `zod@4.6.7.patch`
+
+MCP tool arguments: `z.fromJSONSchema` compiled `pattern` and `patternProperties`
+without the `u` flag, so `\p{L}` or an emoji class meant literal characters and
+valid arguments for a Zod-based server's tool were refused. The patch compiles
+each pattern with `u`, as JSON Schema specifies, and falls back to no flags for
+sources only valid without it (`[\w-.]`). Upstream colinhacks/zod#6751. Drop once
+Zod compiles Unicode patterns itself — check that a `^\p{L}+$` pattern accepts
+`José`.
+
+## `domutils@4.1.2.patch`
+
+`domutils` 4 dropped the `domhandler` node-type guard re-exports (`isTag`,
+`isText`, `isComment`, `isCDATA`, `isDirective`, `isDocument`, `hasChildren`).
+Transitive consumers still on `css-select` 5 / `cheerio-select` 2 pass the
+`domutils` namespace as a `css-select` adapter and call `adapter.isTag`. The
+patch restores those re-exports from `domhandler`. Drop once all consumers
+upgrade to `css-select` 6+ / `domutils` 4.
