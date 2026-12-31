@@ -12,6 +12,7 @@ import {
   containsSecret,
   displayName,
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
+  MODEL_CREDITS_EXHAUSTED_ERROR,
   MODEL_SIGN_IN_EXPIRED_ERROR,
   normalizeRunError,
   parseModelFallbackFailure,
@@ -282,6 +283,7 @@ export async function failRun(
         error instanceof ModelAccountError ||
         error instanceof ModelOutputError)) ||
       error instanceof SandboxAllowanceUsedError ||
+      message === MODEL_CREDITS_EXHAUSTED_ERROR ||
       error instanceof SandboxDiskTooLargeError ||
       computerNeedsRecovery(error))
   ) {

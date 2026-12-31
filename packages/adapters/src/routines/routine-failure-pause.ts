@@ -4,6 +4,7 @@ import { isComputerAllowanceUsed } from "@rakazo/contracts";
 import {
   isOneShotRoutineCrons,
   isServerRunError,
+  MODEL_CREDITS_EXHAUSTED_ERROR,
   nextCronDateAcross,
   normalizeRunError,
 } from "@rakazo/core";
@@ -83,7 +84,7 @@ async function failingStreak(
 }
 
 function pauseThreshold(error: string): number {
-  if (normalizeRunError(error).recovery === "signIn" || isComputerAllowanceUsed(error)) {
+  if (normalizeRunError(error).recovery === "signIn" || isExhaustedAllowance(error)) {
     return 1;
   }
   return ROUTINE_FAILURE_PAUSE_AFTER;
@@ -188,8 +189,12 @@ export async function failurePausedRunErrors(
   return errors;
 }
 
+function isExhaustedAllowance(error: string): boolean {
+  return error === MODEL_CREDITS_EXHAUSTED_ERROR || isComputerAllowanceUsed(error);
+}
+
 function isCreditOrComputerPauseError(error: string): boolean {
-  return isComputerAllowanceUsed(error) || normalizeRunError(error).kind === "credit";
+  return isExhaustedAllowance(error) || normalizeRunError(error).kind === "credit";
 }
 
 /**
