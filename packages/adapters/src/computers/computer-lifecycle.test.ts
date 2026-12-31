@@ -2915,6 +2915,57 @@ describe("Team Computer wake", () => {
     },
   );
 
+  it("leaves control columns untouched on activation when control was active at boot start", async () => {
+    const harness = wakeHarness(
+      "stopped",
+      undefined,
+      {},
+      {
+        controlLeaseId: "lease-1",
+        controlBotId: "bot-1",
+        controlHolder: "user",
+        controlLeaseExpiresAt: new Date(Date.now() + 60_000),
+      },
+    );
+    await boot(harness);
+    const data = activation(harness);
+    expect(data).toBeDefined();
+    expect(data).not.toHaveProperty("controlHolder");
+    expect(data).not.toHaveProperty("controlLeaseId");
+  });
+
+  it("keeps a control lease renewed mid-boot instead of clearing it on activation", async () => {
+    const initialExpiry = new Date(Date.now() + 25);
+    const renewedExpiry = new Date(Date.now() + 60_000);
+    const harness = wakeHarness(
+      "stopped",
+      undefined,
+      {},
+      {
+        controlLeaseId: "lease-1",
+        controlBotId: "bot-1",
+        controlHolder: "user",
+        controlLeaseExpiresAt: initialExpiry,
+      },
+    );
+    Object.assign(harness.prisma.computer, {
+      findUnique: vi.fn().mockResolvedValue({
+        controlHolder: "user",
+        controlLeaseId: "lease-1",
+        controlLeaseExpiresAt: renewedExpiry,
+      }),
+    });
+    vi.mocked(harness.sandbox.provision).mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return { id: "sb-1", botId: "home-1", kind: "e2b", providerRef: "sb-1", fresh: false };
+    });
+    await boot(harness);
+    const data = activation(harness);
+    expect(data).toBeDefined();
+    expect(data).not.toHaveProperty("controlHolder");
+    expect(data).not.toHaveProperty("controlLeaseId");
+  });
+
   /** The organization's credits fund no more computer time, until the returned top-up. */
   function spentAllowance() {
     vi.mocked(computerStartFunded).mockResolvedValue(false);
