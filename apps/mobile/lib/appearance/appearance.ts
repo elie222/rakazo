@@ -1,15 +1,21 @@
 import { createListeners } from "@rakazo/core";
-import type { AppearancePreference, ResolvedAppearance, UiThemeId } from "@rakazo/ui-tokens";
+import type { AppearancePreference, ResolvedAppearance } from "@rakazo/ui-tokens";
 import {
   normalizeAppearancePreference,
   resolveAppearance,
-  tokensForTheme,
   UI_APPEARANCE_STORAGE_KEY,
 } from "@rakazo/ui-tokens";
+import type { CustomThemeDefinition, UiThemeSelection } from "@rakazo/ui-tokens/custom-theme";
+import { tokensForThemeSelection } from "@rakazo/ui-tokens/custom-theme";
 import * as SecureStore from "expo-secure-store";
 import type { ColorSchemeName } from "react-native";
 import { Appearance } from "react-native";
-import { getCachedThemePreference, loadThemePreference, subscribeTheme } from "./ui-theme";
+import {
+  getCachedCustomTheme,
+  getCachedThemePreference,
+  loadThemePreference,
+  subscribeTheme,
+} from "./ui-theme";
 
 export type { AppearancePreference, ResolvedAppearance };
 
@@ -68,9 +74,10 @@ export function resolveMobileAppearance(
 export function mobileTokens(
   preference: AppearancePreference = getCachedAppearancePreference(),
   scheme?: ColorSchemeName | null,
-  theme: UiThemeId = getCachedThemePreference(),
+  theme: UiThemeSelection = getCachedThemePreference(),
+  custom: CustomThemeDefinition = getCachedCustomTheme(),
 ) {
-  return tokensForTheme(theme, resolveMobileAppearance(preference, scheme));
+  return tokensForThemeSelection(theme, resolveMobileAppearance(preference, scheme), custom);
 }
 
 export function subscribeAppearance(listener: () => void): () => void {

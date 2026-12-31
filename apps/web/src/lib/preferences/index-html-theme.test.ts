@@ -57,6 +57,50 @@ describe("index.html theme bootstrap", () => {
     const invalid = runWith({ "rakazo.uiTheme": "not-a-theme" });
     expect(invalid.root.dataset.uiTheme).toBeUndefined();
     expect(invalid.themeColor).toBe(webDarkTokens.background.toLowerCase());
+
+    const props: Record<string, string> = {};
+    const customRoot = {
+      dataset: {} as Record<string, string>,
+      style: {
+        colorScheme: "",
+        setProperty: (k: string, v: string) => {
+          props[k] = v;
+        },
+      },
+    };
+    let customMeta: string | null = null;
+    const runCustom = new Function("document", "navigator", "localStorage", "matchMedia", script);
+    runCustom(
+      {
+        documentElement: customRoot,
+        querySelector: () => ({
+          setAttribute: (_name: string, value: string) => {
+            customMeta = value;
+          },
+        }),
+      },
+      { platform: "Win32", maxTouchPoints: 0 },
+      {
+        getItem: (key: string) =>
+          ({
+            "rakazo.uiAppearance": "dark",
+            "rakazo.uiTheme": "custom",
+            "rakazo.uiCustomThemeCss": JSON.stringify({
+              dark: {
+                "--background": "#101824",
+                "--radius": "1rem",
+                "--unsafe": "url(javascript:alert(1))",
+              },
+            }),
+          })[key] ?? null,
+      },
+      () => ({ matches: false }),
+    );
+    expect(customRoot.dataset.uiTheme).toBe("custom");
+    expect(props["--background"]).toBe("#101824");
+    expect(props["--radius"]).toBe("1rem");
+    expect(props["--unsafe"]).toBeUndefined();
+    expect(customMeta).toBe("#101824");
   });
 
   it("loads the bootstrap as a file so the CSP needs no inline scripts", () => {
