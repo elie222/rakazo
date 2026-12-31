@@ -18,6 +18,7 @@ const swift = vi.hoisted(() => ({
   scheme: "light",
   appearanceChanged: () => {},
   geometry: [] as Array<(frame: { width: number }) => void>,
+  layout: null as null | ((event: { nativeEvent: { layout: { width: number } } }) => void),
   safeArea: { bottom: 0, left: 0, right: 0 },
   openSwipe: null as { current: OpenSwipe | null } | null,
   scrolls: [] as Array<[number | null, number]>,
@@ -127,15 +128,20 @@ vi.mock("react-native", () => ({
     children,
     style,
     pointerEvents,
+    onLayout,
   }: {
     children?: ReactNode;
-    style?: { width?: number };
+    style?: { width?: number; flex?: number };
     pointerEvents?: string;
-  }) => (
-    <div data-ui="View" data-width={style?.width} data-pointer-events={pointerEvents}>
-      {children}
-    </div>
-  ),
+    onLayout?: (event: { nativeEvent: { layout: { width: number } } }) => void;
+  }) => {
+    if (onLayout) swift.layout = onLayout;
+    return (
+      <div data-ui="View" data-width={style?.width} data-pointer-events={pointerEvents}>
+        {children}
+      </div>
+    );
+  },
 }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => swift.safeArea,
@@ -188,6 +194,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   swift.geometry = [];
+  swift.layout = null;
   swift.safeArea = { bottom: 0, left: 0, right: 0 };
   container = document.createElement("div");
 });
@@ -399,6 +406,120 @@ it.each([
   act(() => root.unmount());
 });
 
+it.each([
+  { resize: "narrows", before: 678, after: 412 },
+  { resize: "widens", before: 412, after: 678 },
+])(
+  "keeps rows at the laid-out width when the list $resize before React and the spacer stays offscreen",
+  ({ before, after }) => {
+    const props = {
+      data: [{ key: "bot:1", swipe: true }],
+      keyExtractor: (item: Item) => item.key,
+      renderItem: ({ item }: { item: Item }) => <Row item={item} />,
+      isNativeRow: (item: Item) => item.swipe,
+      sideInsets: { left: 0, right: 0 },
+      avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
+      onRefresh: async () => undefined,
+      signals: [],
+      showJumpPills: false,
+    };
+    const root = createRoot(container);
+    const row = () => container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset;
+    act(() => root.render(<NativeInboxList<Item> {...props} width={before} />));
+    act(() => swift.geometry.at(-1)?.({ width: before }));
+    expect(row()?.width).toBe(String(before));
+
+    // The native list reports its new row width before React's pane width catches up.
+    act(() => swift.geometry.at(-1)?.({ width: after }));
+    expect(row()?.width).toBe(String(after));
+
+    // React learns the new width; the remounted spacer is offscreen, so it does not measure again.
+    act(() => root.render(<NativeInboxList<Item> {...props} width={after} />));
+    expect(row()?.width).toBe(String(after));
+    act(() => root.unmount());
+  },
+);
+
+it("does not keep a wide row width after a fold back to the cover display", () => {
+  const props = {
+    data: [{ key: "bot:1", swipe: true }],
+    keyExtractor: (item: Item) => item.key,
+    renderItem: ({ item }: { item: Item }) => <Row item={item} />,
+    isNativeRow: (item: Item) => item.swipe,
+    sideInsets: { left: 0, right: 0 },
+    avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
+    onRefresh: async () => undefined,
+    signals: [],
+    showJumpPills: false,
+  };
+  const root = createRoot(container);
+  const row = () => container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset;
+  act(() => root.render(<NativeInboxList<Item> {...props} width={412} />));
+  act(() => swift.geometry.at(-1)?.({ width: 412 }));
+
+  act(() => swift.geometry.at(-1)?.({ width: 678 }));
+  act(() => root.render(<NativeInboxList<Item> {...props} width={678} />));
+  act(() => root.render(<NativeInboxList<Item> {...props} width={412} />));
+  expect(row()?.width).toBe("412");
+  act(() => root.unmount());
+});
+
+it("shrinks rows after a guttered widen when both spacers are later offscreen", () => {
+  const props = {
+    data: [{ key: "bot:1", swipe: true }],
+    keyExtractor: (item: Item) => item.key,
+    renderItem: ({ item }: { item: Item }) => <Row item={item} />,
+    isNativeRow: (item: Item) => item.swipe,
+    sideInsets: { left: 0, right: 0 },
+    avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
+    onRefresh: async () => undefined,
+    signals: [],
+    showJumpPills: false,
+  };
+  const root = createRoot(container);
+  const row = () => container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset;
+  act(() => root.render(<NativeInboxList<Item> {...props} width={678} />));
+  act(() => swift.geometry.at(-1)?.({ width: 678 }));
+  expect(row()?.width).toBe("678");
+
+  // Native layout widens before React, then React centres a 720-point column.
+  act(() => swift.geometry.at(-1)?.({ width: 1000 }));
+  act(() => root.render(<NativeInboxList<Item> {...props} width={1000} />));
+  expect(row()?.width).toBe("720");
+
+  // Gutters then settle the native row at the readable width.
+  act(() => swift.geometry.at(-1)?.({ width: 720 }));
+  expect(row()?.width).toBe("720");
+
+  // Both spacers are offscreen, so the later narrow has to follow the room change.
+  act(() => root.render(<NativeInboxList<Item> {...props} width={600} />));
+  expect(row()?.width).toBe("600");
+  act(() => root.unmount());
+});
+
+it("follows the list's laid-out width when the window width React was given is stale", () => {
+  const props = {
+    data: [{ key: "bot:1", swipe: true }],
+    keyExtractor: (item: Item) => item.key,
+    renderItem: ({ item }: { item: Item }) => <Row item={item} />,
+    isNativeRow: (item: Item) => item.swipe,
+    sideInsets: { left: 0, right: 0 },
+    avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
+    onRefresh: async () => undefined,
+    signals: [],
+    showJumpPills: false,
+  };
+  const root = createRoot(container);
+  const row = () => container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset;
+  act(() => root.render(<NativeInboxList<Item> {...props} width={678} />));
+  act(() => swift.geometry.at(-1)?.({ width: 678 }));
+  expect(row()?.width).toBe("678");
+
+  act(() => swift.layout?.({ nativeEvent: { layout: { width: 412 } } }));
+  expect(row()?.width).toBe("412");
+  act(() => root.unmount());
+});
+
 it("shows the empty state only while there are no rows", () => {
   const root = render([], { empty: <span data-empty /> });
   expect(container.querySelector("[data-empty]")).not.toBeNull();
@@ -497,5 +618,26 @@ it("keeps the same native list when the pills hide, as during a refresh", () => 
   const host = container.querySelector('[data-ui="Host"]');
   act(() => root.render(<NativeInboxList<Item> {...props} showJumpPills={false} />));
   expect(container.querySelector('[data-ui="Host"]')).toBe(host);
+  act(() => root.unmount());
+});
+
+it("keeps cover-display rows inside the usable column when native reports a slightly wider row", () => {
+  const props = {
+    data: [{ key: "bot:1", swipe: true }],
+    keyExtractor: (item: Item) => item.key,
+    renderItem: ({ item }: { item: Item }) => <Row item={item} />,
+    isNativeRow: (item: Item) => item.swipe,
+    sideInsets: { left: 0, right: 24 },
+    avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
+    onRefresh: async () => undefined,
+    signals: [],
+    showJumpPills: false,
+  };
+  const root = createRoot(container);
+  const row = () => container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset;
+  act(() => root.render(<NativeInboxList<Item> {...props} width={402} />));
+  // The Duo cover list can report a few points past the pane. The status column is 24.
+  act(() => swift.geometry.at(-1)?.({ width: 390 }));
+  expect(row()?.width).toBe("378");
   act(() => root.unmount());
 });
