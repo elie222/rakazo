@@ -766,7 +766,7 @@ export async function selectRunTools(
     // Groups use their own roster.
     parts.preloaded
       ? parts.preloaded.teammates
-      : loadRunTeammates(deps.prisma, run.spaceId, bot.id, conversationThread.groupId),
+      : loadRunTeammates(deps.prisma, run.spaceId, bot, conversationThread.groupId),
     // Another group the bot belongs to, which message_group can post into.
     parts.preloaded
       ? parts.preloaded.otherGroups
