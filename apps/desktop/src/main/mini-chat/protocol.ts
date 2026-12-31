@@ -1,7 +1,7 @@
 import {
   ARTIFACT_NAME_MAX_LENGTH,
-  ATTACHMENT_MAX_BASE64_LENGTH,
   BOT_AVATAR_VALUE_MAX_LENGTH,
+  LEGACY_RPC_ATTACHMENT_MAX_BYTES,
 } from "@rakazo/contracts";
 import * as z from "zod";
 
@@ -144,7 +144,10 @@ export const miniChatAction = z.discriminatedUnion("type", [
     ...thread,
     nonce: id.max(200),
     name: z.string().min(1).max(ARTIFACT_NAME_MAX_LENGTH),
-    data: z.string().min(1).max(ATTACHMENT_MAX_BASE64_LENGTH),
+    data: z
+      .string()
+      .min(1)
+      .max(Math.ceil(LEGACY_RPC_ATTACHMENT_MAX_BYTES / 3) * 4),
   }),
   z.object({
     type: z.literal("send"),

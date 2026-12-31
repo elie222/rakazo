@@ -4,9 +4,9 @@ import type { ListedBot, Me } from "@rakazo/contracts";
 import {
   ATTACHMENT_IMAGE_MAX_EDGE,
   ATTACHMENT_IMAGE_QUALITY,
-  ATTACHMENT_MAX_BYTES,
   attachmentMaxBytes,
   attachmentMaxCount,
+  LEGACY_RPC_ATTACHMENT_MAX_BYTES,
 } from "@rakazo/contracts";
 import {
   ATTACHMENT_EXTENSION_MIME_TYPES,
@@ -46,11 +46,11 @@ type Options = {
   start: (receive: (value: unknown) => void, failed: () => void) => MiniChatPipe;
 };
 
-/** The panel reads files into memory and passes them over a pipe, so it stops at the default size. */
+/** The panel passes files over a pipe and uploads them in one RPC, which has its own limit. */
 function attachmentRules(me: Me): MiniAttachments {
   return {
     types: ATTACHMENT_EXTENSION_MIME_TYPES,
-    maxBytes: Math.min(attachmentMaxBytes(me), ATTACHMENT_MAX_BYTES),
+    maxBytes: Math.min(attachmentMaxBytes(me), LEGACY_RPC_ATTACHMENT_MAX_BYTES),
     maxCount: Math.min(attachmentMaxCount(me), miniAttachmentMaxCount),
     imageEdge: ATTACHMENT_IMAGE_MAX_EDGE,
     imageQuality: ATTACHMENT_IMAGE_QUALITY,

@@ -296,6 +296,7 @@ it("sends attachments with their message and offers a refused picture as a file"
   const f = await readyPanel();
   expect(f.updates("roster")[0]?.attachments).toMatchObject({
     types: { ".png": "image/png" },
+    maxBytes: 10 * 1024 * 1024,
     maxCount: 4,
   });
   f.action({ type: "select", ...studio });
