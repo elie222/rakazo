@@ -255,15 +255,14 @@ describe("supervisor browser egress route", () => {
     expect(mock.exec.mock.calls[2]?.[0]?.Cmd.join(" ")).toContain("browser-launch-1");
   });
 
-  it("does not tear down a newer browser egress route when a stale lease exits 75 during screen setup", async () => {
+  it("does not tear down a newer browser egress route when a stale lease tries to set up a screen", async () => {
     const id = "egress-stale-ensure-75";
     await supervisorApp.request(`/computers/${id}/browser-egress`, {
       method: "POST",
       headers: authHeaders("bot-a", "run:2"),
       body: JSON.stringify(route),
     });
-    mock.exec.mockReset();
-    mock.exec.mockResolvedValueOnce(makeExecResult(75));
+    mock.exec.mockClear();
 
     const stale = await supervisorApp.request(`/computers/${id}/browser`, {
       method: "POST",
@@ -274,7 +273,31 @@ describe("supervisor browser egress route", () => {
       ok: false,
       error: expect.stringContaining("newer execution"),
     });
-    // Must not run stopExtraScreenCommand or clear the newer lease's browser egress.
-    expect(mock.exec).toHaveBeenCalledTimes(1);
+    // Refused before running any container command or tearing down the newer lease's route.
+    expect(mock.exec).not.toHaveBeenCalled();
+  });
+
+  it("clears a stale browser egress route when a newer cloud lease takes over the screen", async () => {
+    const id = "egress-newer-cloud-clears";
+    await supervisorApp.request(`/computers/${id}/browser-egress`, {
+      method: "POST",
+      headers: authHeaders("bot-a", "run:1"),
+      body: JSON.stringify(route),
+    });
+    await supervisorApp.request(`/computers/${id}/browser`, {
+      method: "POST",
+      headers: authHeaders("bot-a", "run:1"),
+      body: JSON.stringify({ command: "snapshot" }),
+    });
+    mock.exec.mockClear();
+
+    const cloudRun = await supervisorApp.request(`/computers/${id}/browser`, {
+      method: "POST",
+      headers: authHeaders("bot-a", "run:2"),
+      body: JSON.stringify({ command: "snapshot" }),
+    });
+    expect(cloudRun.status).toBe(200);
+    const scripts = mock.exec.mock.calls.map((call) => call[0]?.Cmd.join(" ") ?? "");
+    expect(scripts.some((script) => script.includes("rakazo-browser-egress --stop"))).toBe(true);
   });
 });
