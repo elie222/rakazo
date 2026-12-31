@@ -3,6 +3,7 @@ import {
   AiConsentBlocked,
   recognitionLocaleTag,
   requestDeadline,
+  resolveTinyAsrTarget,
   VOICE_RESPONSE_TIMEOUT_MS,
 } from "@rakazo/core";
 import { useNavigation, useRouter } from "expo-router";
@@ -15,6 +16,13 @@ import { resolveVoiceCallPlan } from "../calls/voice-call-entry";
 import { deviceLanguage, getActiveUiLocale } from "../i18n/i18n";
 import { loadDeviceVoiceEnabled } from "../voice/device-voice";
 import * as dictation from "../voice/dictation";
+import { ensureTinyAsrPackDownloaded, isTinyAsrNativeAvailable } from "../voice/tinyasr-models";
+import {
+  loadTinyAsrEnabled,
+  loadTinyAsrPrompted,
+  saveTinyAsrEnabled,
+  saveTinyAsrPrompted,
+} from "../voice/tinyasr-preference";
 import { ensureVoiceConsent } from "../voice/voice";
 import { microphonePermission, recordClip, transcribeClip } from "../voice/voice-clip";
 
@@ -158,6 +166,7 @@ export function useComposerDictation({
     const plan = await resolveVoiceCallPlan(
       {
         loadDeviceVoiceEnabled,
+        loadTinyAsrEnabled: async () => isTinyAsrNativeAvailable() && (await loadTinyAsrEnabled()),
         dictationAvailable: dictation.available,
         loadVoiceStatus: () => rpc("voice/status"),
       },
@@ -229,6 +238,53 @@ export function useComposerDictation({
       return;
     }
     const lang = recognitionLocaleTag(getActiveUiLocale(), await deviceLanguage());
+    if (
+      isTinyAsrNativeAvailable() &&
+      !(await loadTinyAsrEnabled()) &&
+      !(await loadTinyAsrPrompted())
+    ) {
+      const target = resolveTinyAsrTarget(lang);
+      if (target) {
+        const sizeMb = Math.round(target.pack.mb);
+        const choice = await new Promise<"tinyasr" | "system" | "cancel">((resolve) => {
+          Alert.alert(
+            t`Offline dictation`,
+            t`Download an offline speech model (~${sizeMb} MB) to transcribe on this device without Apple or Google speech. You can change this anytime in Voice settings.`,
+            [
+              { text: t`Cancel`, style: "cancel", onPress: () => resolve("cancel") },
+              { text: t`Use system speech`, onPress: () => resolve("system") },
+              { text: t`Download`, onPress: () => resolve("tinyasr") },
+            ],
+            { cancelable: true, onDismiss: () => resolve("cancel") },
+          );
+        });
+        if (session.current !== mine || choice === "cancel") {
+          end(mine);
+          return;
+        }
+        if (choice === "system") {
+          await saveTinyAsrPrompted(true);
+        } else {
+          markTranscribing(mine);
+          try {
+            await ensureTinyAsrPackDownloaded(target.pack.file);
+            await saveTinyAsrEnabled(true);
+            await saveTinyAsrPrompted(true);
+            if (session.current !== mine) return;
+            mine.transcribing = false;
+            setStatus("listening");
+          } catch (error) {
+            if (end(mine)) {
+              Alert.alert(
+                t`Could not download the offline speech model`,
+                errorText(error, t`Try again later.`),
+              );
+            }
+            return;
+          }
+        }
+      }
+    }
     // The plan above already asked for speech recognition, so the microphone is next.
     if (!(await goLive(mine))) return;
     // A stop tap while the recognizer is still loading lands once it has started.
