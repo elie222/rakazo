@@ -45,3 +45,29 @@ test("card actions sit beside the card without scrolling the chat sideways", asy
     }
   }
 });
+
+test("a reply taller than two screens can be answered from its last line", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1024, height: 340 });
+  await page.goto("/e2e/fixtures/gallery.html?embed&scenario=text-styles");
+  const row = page
+    .locator("[data-message-id]")
+    .filter({ has: page.getByTestId("message-bot-bubble") });
+  const bubble = row.getByTestId("message-bot-bubble");
+  const reply = row.getByRole("button", { name: "Reply", exact: true });
+  expect((await bubble.boundingBox())!.height).toBeGreaterThan(680);
+  await page.getByTestId("transcript").evaluate((node) => node.scrollTo(0, node.scrollHeight));
+  await expect(async () => {
+    await bubble.hover({ position: { x: 8, y: (await bubble.boundingBox())!.height - 8 } });
+    await expect(row.getByTestId("message-hover-rail")).toHaveCSS("opacity", "1", {
+      timeout: 1_000,
+    });
+  }).toPass();
+  await expect(reply).toBeInViewport({ ratio: 1 });
+  const bubbleBox = (await bubble.boundingBox())!;
+  const replyBox = (await reply.boundingBox())!;
+  expect(replyBox.x).toBeGreaterThanOrEqual(bubbleBox.x + bubbleBox.width);
+  expect(bubbleBox.y + bubbleBox.height - replyBox.y - replyBox.height).toBeLessThan(12);
+  await captureScreenshot(page, testInfo, "long-reply-actions-last-line");
+});
