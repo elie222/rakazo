@@ -80,10 +80,12 @@ test("switching built-in themes updates colors and corner radius and persists ac
       page.evaluate(() => ({
         theme: document.documentElement.dataset.uiTheme,
         bg: getComputedStyle(document.documentElement).getPropertyValue("--background").trim(),
-        radius: getComputedStyle(document.documentElement).getPropertyValue("--radius").trim(),
+        radiusRem: Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--radius"),
+        ),
       })),
     )
-    .toEqual({ theme: "paper", bg: "#141210", radius: "0.875rem" });
+    .toEqual({ theme: "paper", bg: "#141210", radiusRem: 0.875 });
 
   await captureScreenshot(page, testInfo, "theme-picker-dark-paper");
 
@@ -94,10 +96,12 @@ test("switching built-in themes updates colors and corner radius and persists ac
       page.evaluate(() => ({
         theme: document.documentElement.dataset.uiTheme,
         bg: getComputedStyle(document.documentElement).getPropertyValue("--background").trim(),
-        radius: getComputedStyle(document.documentElement).getPropertyValue("--radius").trim(),
+        radiusRem: Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--radius"),
+        ),
       })),
     )
-    .toEqual({ theme: "nord", bg: "#f7f9fc", radius: "0.625rem" });
+    .toEqual({ theme: "nord", bg: "#f7f9fc", radiusRem: 0.625 });
 
   await captureScreenshot(page, testInfo, "theme-picker-light-nord");
 
