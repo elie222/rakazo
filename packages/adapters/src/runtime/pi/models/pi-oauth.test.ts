@@ -10,6 +10,7 @@ import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/
 import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  isTokenExpiredAuthRejection,
   kickModelCredentialRefresh,
   refreshExpiredModelCredential,
   refreshStoredModelCredential,
@@ -3049,5 +3050,52 @@ describe("PiOAuthLogins across API processes", () => {
       name: "ClientError",
       kind: "BAD_REQUEST",
     });
+  });
+
+  it("detects early 401 token_expired rejections and supports forceRefresh before expiry", async () => {
+    expect(isTokenExpiredAuthRejection({ status: 401, code: "token_expired" })).toBe(true);
+    expect(
+      isTokenExpiredAuthRejection(
+        new Error("Your authentication token has expired. Please try refreshing it."),
+      ),
+    ).toBe(true);
+    expect(isTokenExpiredAuthRejection({ status: 500, code: "token_expired" })).toBe(false);
+
+    const now = 1_700_000_000_000;
+    const futureExpiry = now + 24 * 60 * 60 * 1000;
+    const initial = serializeModelSecret({
+      kind: "oauth",
+      credential: {
+        access: "old-access",
+        refresh: "valid-refresh",
+        expires: futureExpiry,
+      },
+    });
+    const persisted: string[] = [];
+    const refresh = vi.fn(async () => ({
+      access: "new-access",
+      refresh: "new-refresh",
+      expires: futureExpiry + 3_600_000,
+    }));
+    const oauth = {
+      refresh,
+      toAuth: (cred: OAuthCredential) => ({ apiKey: cred.access }),
+    };
+
+    const skipped = await resolveModelAuth(initial, "openai-codex", { now, oauth });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(skipped.apiKey).toBe("old-access");
+
+    const forced = await resolveModelAuth(initial, "openai-codex", {
+      now,
+      forceRefresh: true,
+      oauth,
+      persist: async (next) => {
+        persisted.push(next);
+      },
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(forced.apiKey).toBe("new-access");
+    expect(persisted).toHaveLength(1);
   });
 });

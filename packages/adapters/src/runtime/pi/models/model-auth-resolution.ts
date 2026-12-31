@@ -343,6 +343,8 @@ export type ResolveModelOpts = {
   persist?: (next: string) => Promise<void>;
   retire?: RetireModelCredential;
   now?: number;
+  /** Refresh even when the recorded expiry is still in the future (e.g. after a 401 token_expired). */
+  forceRefresh?: boolean;
   /** When the current sign-in was created, for logging refresh-refusal age. */
   signedInAt?: Date;
   oauth?: Pick<OAuthAuth, "refresh" | "toAuth">;
@@ -372,7 +374,7 @@ export async function resolveModelAuth(
   const now = opts?.now ?? Date.now();
   let credential = parsed.credential;
   const kept = keptModelSettings(parsed);
-  if (credential.expires - now < MIN_OAUTH_VALIDITY_MS) {
+  if (opts?.forceRefresh || credential.expires - now < MIN_OAUTH_VALIDITY_MS) {
     const ageMs =
       opts?.signedInAt !== undefined ? Math.max(0, now - opts.signedInAt.getTime()) : undefined;
     try {
