@@ -238,6 +238,7 @@ export default function ModelConnection() {
   const modelsForProvider = catalog.filter((entry) => entry.provider === provider);
   const selected = modelsForProvider.find((entry) => entry.id === modelId) ?? modelsForProvider[0];
   const signInSetup = selected?.signInSetup;
+  const setupNoteUrl = signInSetup?.noteUrl;
   const {
     oauth,
     pasteCode,
@@ -660,7 +661,7 @@ export default function ModelConnection() {
             <SettingsRow
               accessibilityRole="link"
               title={`1. ${signInSetup.label}`}
-              detail={signInSetup.note}
+              detail={setupNoteUrl ? undefined : signInSetup.note}
               trailing={
                 <NativeSymbol
                   ios="arrow.up.right"
@@ -671,6 +672,13 @@ export default function ModelConnection() {
               }
               onPress={() => void openSignInSetup(signInSetup.url)}
             />
+            {signInSetup.note && setupNoteUrl ? (
+              <SettingsRow
+                accessibilityRole="link"
+                title={signInSetup.note}
+                onPress={() => void openSignInSetup(setupNoteUrl)}
+              />
+            ) : null}
           </SettingsGroup>
         ) : null}
         {subscriptionSignIn ? (

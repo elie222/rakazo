@@ -208,6 +208,7 @@ export const modelProviders = {
         label: "Turn on device code sign-in in ChatGPT security settings",
         url: "https://chatgpt.com/#settings/Security",
         note: "Workspace accounts need an admin to turn this on.",
+        noteUrl: "https://chatgpt.com/admin/permissions",
       },
     },
     planLimits: chatGptPlanLimitsProvider,

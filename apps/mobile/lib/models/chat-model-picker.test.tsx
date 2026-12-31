@@ -287,6 +287,7 @@ vi.mock("../api/api", () => ({
                         label: "Turn on device code sign-in in security settings",
                         url: "https://example.com/security",
                         note: "Workspace accounts need an admin to turn this on.",
+                        noteUrl: "https://example.com/permissions",
                       },
                     }
                   : {}),
@@ -1196,7 +1197,10 @@ describe("provider connection screen", () => {
     mocks.completeOAuth.mockReturnValueOnce(completeSignIn.promise);
     mocks.copyCode.mockReturnValueOnce(copied.promise);
     await renderConnection();
-    expect(container.textContent).toContain("Workspace accounts need an admin to turn this on.");
+    await act(async () =>
+      buttonWithText("Workspace accounts need an admin to turn this on.")!.click(),
+    );
+    expect(mocks.openBrowser).toHaveBeenCalledWith("https://example.com/permissions");
     const setupLink = container.querySelector<HTMLButtonElement>(
       'button[aria-label="1. Turn on device code sign-in in security settings"]',
     );
