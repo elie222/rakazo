@@ -51,6 +51,7 @@ import {
   inspectOAuthRequirements,
   oauthFetch,
   startRemoteAuthorization,
+  tokenRequestMaterial,
   withoutRequestCredentials,
 } from "./mcp-oauth-network.js";
 import type { ProviderOptions } from "./mcp-oauth-provider.js";
@@ -553,9 +554,11 @@ export class McpOAuthBroker {
     const networkFetch = oauthFetch(
       pending.endpoint,
       this.network,
-      // Only for redacting errors: the exchange sends the client secret, but none of
-      // the server's static headers.
-      { oauth: { clientInformation: pending.provider.clientInformation() } },
+      tokenRequestMaterial(
+        !pending.stdio && current.endpoint === pending.endpoint,
+        stored.material.headers,
+        pending.provider.clientInformation(),
+      ),
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
     );
@@ -739,15 +742,8 @@ export class McpOAuthBroker {
     held: string,
     onPersisted?: ProviderOptions["onPersisted"],
   ): Promise<TokenGrant> {
-    // Resolve the network and the defaults before taking a connection for the lock.
+    // Resolve the defaults before taking a connection for the lock.
     const defaultClients = await this.defaultClients.load();
-    const network = oauthFetch(
-      target,
-      this.network,
-      {},
-      this.allowPrivateEndpoint,
-      this.defaultClientSecrets(),
-    );
     let stored: { id: string; ciphertext: string } | undefined;
     let rotated: { material: OAuthMaterial; grant: TokenGrant; spent: string | null } | undefined;
     try {
@@ -773,6 +769,13 @@ export class McpOAuthBroker {
                     ? { id: snapshot.secret.id, ref: snapshot.secret.ciphertext, material }
                     : undefined,
                 };
+              const network = oauthFetch(
+                target,
+                this.network,
+                tokenRequestMaterial(Boolean(endpoint), material.headers),
+                this.allowPrivateEndpoint,
+                this.defaultClientSecrets(),
+              );
               let grant: TokenGrant;
               try {
                 grant = {
@@ -792,6 +795,8 @@ export class McpOAuthBroker {
                 // means the grant is revoked, not rotated by another process.
                 if (!(error instanceof InvalidGrantError)) throw error;
                 grant = {};
+              } finally {
+                await network.close();
               }
               const spent = grantKey(oauth.tokens);
               applyGrant(oauth, grant);
@@ -831,8 +836,6 @@ export class McpOAuthBroker {
         if (isCredentialRefusal(fallbackError)) throw fallbackError;
         return observed ?? rotated.grant;
       }
-    } finally {
-      await network.close();
     }
   }
 

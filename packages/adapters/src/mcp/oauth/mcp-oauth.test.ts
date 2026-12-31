@@ -5086,6 +5086,208 @@ describe("MCP OAuth", () => {
     );
     expect(requests).not.toContain("POST https://mcp.example.test/register");
   });
+
+  it.each([
+    {
+      name: "forwards custom server headers (excluding Authorization) on same-origin token exchange and refresh",
+      authOrigin: "https://mcp.example.test",
+      expectCustomHeaders: true,
+    },
+    {
+      name: "withholds custom server headers from cross-origin token endpoints on exchange and refresh",
+      authOrigin: "https://auth.example.test",
+      expectCustomHeaders: false,
+    },
+  ])("$name", async ({ authOrigin, expectCustomHeaders }) => {
+    const tokenRequests: Array<{
+      grantType: string | null;
+      cfClientId: string | null;
+      cfClientSecret: string | null;
+      authorization: string | null;
+    }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const url = new URL(logicalHref(input, init));
+
+        if (url.href === "https://mcp.example.test/mcp" && request.method === "POST") {
+          return new Response(null, {
+            status: 401,
+            headers: {
+              "WWW-Authenticate":
+                'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+            },
+          });
+        }
+        if (url.href === "https://mcp.example.test/.well-known/oauth-protected-resource/mcp") {
+          return Response.json({
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: [authOrigin],
+          });
+        }
+        if (url.href === `${authOrigin}/.well-known/oauth-authorization-server`) {
+          return Response.json({
+            issuer: authOrigin,
+            authorization_endpoint: `${authOrigin}/authorize`,
+            token_endpoint: `${authOrigin}/token`,
+            registration_endpoint: `${authOrigin}/register`,
+            response_types_supported: ["code"],
+            grant_types_supported: ["authorization_code", "refresh_token"],
+          });
+        }
+        if (url.href === `${authOrigin}/register` && request.method === "POST") {
+          return Response.json(
+            {
+              client_id: "proxy-client-id",
+              client_secret: "proxy-client-secret",
+              redirect_uris: ["http://127.0.0.1:5173/mcp/oauth/callback"],
+            },
+            { status: 201 },
+          );
+        }
+        if (url.href === `${authOrigin}/token` && request.method === "POST") {
+          const body = new URLSearchParams(await request.text());
+          const grantType = body.get("grant_type");
+          tokenRequests.push({
+            grantType,
+            cfClientId: request.headers.get("cf-access-client-id"),
+            cfClientSecret: request.headers.get("cf-access-client-secret"),
+            authorization: request.headers.get("authorization"),
+          });
+          return Response.json(
+            grantType === "refresh_token"
+              ? {
+                  access_token: "refreshed-access",
+                  refresh_token: "refreshed-refresh",
+                  token_type: "bearer",
+                  expires_in: 3600,
+                }
+              : {
+                  access_token: "initial-access",
+                  refresh_token: "initial-refresh",
+                  token_type: "bearer",
+                  // Already inside TOKEN_REFRESH_SKEW_MS so provider.tokens() triggers refresh.
+                  expires_in: 1,
+                },
+          );
+        }
+        throw new Error(`Unexpected request: ${request.method} ${url}`);
+      }),
+    );
+
+    const server = {
+      id: "server-1",
+      endpoint: "https://mcp.example.test/mcp",
+      secretId: "secret-0" as string | null,
+      revision: 1,
+    };
+    const storedSecrets = new Map<string, string>([
+      [
+        "secret-0",
+        JSON.stringify({
+          secret: "static-bearer-token",
+          headers: {
+            "CF-Access-Client-Id": "cf-id",
+            "CF-Access-Client-Secret": "cf-secret",
+            Authorization: "Bearer static-header-token",
+          },
+        }),
+      ],
+    ]);
+    let secretCounter = 0;
+    const secrets = {
+      load: vi.fn(async (_ciphertext: string, recordId: string) => {
+        const value = storedSecrets.get(recordId);
+        if (!value) throw new Error(`Missing secret ${recordId}`);
+        return value;
+      }),
+      put: vi.fn(async (plaintext: string, _ctx: unknown, opts?: { recordId?: string }) => {
+        const id = opts?.recordId ?? `secret-${++secretCounter}`;
+        storedSecrets.set(id, plaintext);
+        return { id, ciphertext: `encrypted-${id}` };
+      }),
+    };
+    const findSecret = vi.fn(async ({ where }: { where: { id: string } }) =>
+      storedSecrets.has(where.id) ? { id: where.id, ciphertext: `encrypted-${where.id}` } : null,
+    );
+    const updateServer = vi.fn(
+      async ({
+        data,
+      }: {
+        data: { secretId?: string | null; revision?: { increment: number } };
+      }) => {
+        if ("secretId" in data) server.secretId = data.secretId ?? null;
+        if (data.revision) server.revision += data.revision.increment;
+        return server;
+      },
+    );
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      mcpServer: {
+        findFirst: vi.fn(async () => ({ ...server })),
+        update: updateServer,
+      },
+      secret: {
+        findFirst: findSecret,
+        create: vi.fn().mockResolvedValue({}),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const prisma = {
+      mcpServer: {
+        findFirst: vi.fn(async () => ({ ...server })),
+        update: updateServer,
+      },
+      secret: {
+        findFirst: findSecret,
+        create: vi.fn().mockResolvedValue({}),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      mcpOAuthSession: oauthSessionStore(),
+      deploymentSettings: deploymentOwner("user-1"),
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    };
+    const context = { spaceId: "workspace-1", userId: "user-1" };
+    const broker = new McpOAuthBroker(prisma as never, secrets as never, TEST_NETWORK, true);
+
+    const started = await broker.begin({
+      serverId: "server-1",
+      ...context,
+      redirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
+    });
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+
+    await broker.complete({
+      sessionId: started.sessionId,
+      code: "authorization-code",
+      state: started.sessionId,
+      ...context,
+    });
+
+    const provider = await broker.providerFor(server, context);
+    expect(provider).toBeDefined();
+    const refreshed = await provider!.tokens();
+    expect(refreshed?.access_token).toBe("refreshed-access");
+
+    const expectedBasic = `Basic ${Buffer.from("proxy-client-id:proxy-client-secret").toString("base64")}`;
+    expect(tokenRequests).toEqual([
+      {
+        grantType: "authorization_code",
+        cfClientId: expectCustomHeaders ? "cf-id" : null,
+        cfClientSecret: expectCustomHeaders ? "cf-secret" : null,
+        authorization: expectedBasic,
+      },
+      {
+        grantType: "refresh_token",
+        cfClientId: expectCustomHeaders ? "cf-id" : null,
+        cfClientSecret: expectCustomHeaders ? "cf-secret" : null,
+        authorization: expectedBasic,
+      },
+    ]);
+  });
 });
 
 describe("MCP setup with an existing access token", () => {

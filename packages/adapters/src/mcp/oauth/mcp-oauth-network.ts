@@ -10,6 +10,7 @@ import {
   StreamableHTTPError,
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import type { OAuthClientInformationMixed } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
 import { mcpOAuthIssuerHint } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -279,6 +280,28 @@ export async function startRemoteAuthorization(
 export function withoutRequestCredentials(material: OAuthMaterial): OAuthMaterial {
   const { secret: _secret, headers: _headers, ...rest } = material;
   return rest;
+}
+
+/**
+ * Material for an OAuth token exchange or refresh: keeps custom headers for a remote server
+ * (except `Authorization`, so a static header never overrides OAuth client auth) while omitting
+ * `secret`. `secureFetch` withholds configured headers from any origin other than the MCP server.
+ */
+export function tokenRequestMaterial(
+  remote: boolean,
+  headers: Record<string, string> | undefined,
+  clientInformation?: OAuthClientInformationMixed,
+): OAuthMaterial {
+  const filtered =
+    remote && headers
+      ? Object.fromEntries(
+          Object.entries(headers).filter(([name]) => name.toLowerCase() !== "authorization"),
+        )
+      : undefined;
+  return {
+    ...(clientInformation ? { oauth: { clientInformation } } : {}),
+    ...(filtered && Object.keys(filtered).length > 0 ? { headers: filtered } : {}),
+  };
 }
 
 /**
