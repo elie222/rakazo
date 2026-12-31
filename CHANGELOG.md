@@ -53,6 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tool calls such as `shell` and `web_fetch` no longer sometimes fail with a database deadlock, and one failed approval card no longer makes later approvals in the same run fail.
 - Legacy own-key plans and free own-key periods get their monthly computer hours again.
 - Web search falls back to your configured free providers when a paid search can't be funded.
+- The built-in DuckDuckGo web search no longer gives bots DuckDuckGo's ads as if they were results.
 - Telegram messages that start with a slash, such as `/help`, reach the bot, and Telegram round video messages are accepted.
 - Decimals such as 1.05 are kept as typed in list number fields and a routine's app event settings.
 - A bot mentioned by a non-English name in an outside group chat, such as "@Zoë", wakes up.
