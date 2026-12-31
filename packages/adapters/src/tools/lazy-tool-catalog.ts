@@ -488,7 +488,7 @@ export function parseConnectorToolArgs(
     );
   }
   const hoisted = hoistPointerRefs(expandRequiredOnlyUnions(inputSchema));
-  const relaxed = relaxNot(hoisted);
+  const relaxed = relaxForZod(hoisted);
   const parsed = z.fromJSONSchema(stripSchemaDefaults(relaxed ?? hoisted) as never).safeParse(args);
   if (!parsed.success) throw invalidToolArgs(parsed.error);
   if (relaxed && !Check(inputSchema, parsed.data)) {
@@ -549,18 +549,40 @@ function stripSchemaDefaults(root: JsonObject): JsonObject {
   return walk(root) as JsonObject;
 }
 
-/** Zod cannot express `not` (except `{}`). When a schema uses it, return a looser copy Zod can
- * parse, or undefined when there is nothing to relax. Branches told apart only by `not` overlap
- * without it, so `oneOf` becomes `anyOf`. The caller must check the original schema too. */
-function relaxNot(root: JsonObject): JsonObject | undefined {
+/** Zod rejects `not` (except `{}`), `if`/`then`/`else`, `dependentSchemas`/`dependentRequired`,
+ * and `unevaluatedProperties`/`unevaluatedItems`. When a schema uses any of them, return a looser
+ * copy Zod can parse, or undefined when there is nothing to relax. Branches told apart only by
+ * relaxed keywords overlap without them, so `oneOf` becomes `anyOf`. The caller must check the
+ * original schema too. */
+function relaxForZod(root: JsonObject): JsonObject | undefined {
   let found = false;
   const walk = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(walk);
     if (!isRecord(node)) return node;
-    const { not, oneOf, ...rest } = mapSubschemas(node, walk);
-    if (not !== undefined && !(isRecord(node.not) && Object.keys(node.not).length === 0)) {
+    const {
+      not,
+      if: ifSchema,
+      then: thenSchema,
+      else: elseSchema,
+      dependentSchemas,
+      dependentRequired,
+      unevaluatedProperties,
+      unevaluatedItems,
+      ...kept
+    } = node;
+    if (
+      (not !== undefined && !(isRecord(not) && Object.keys(not).length === 0)) ||
+      ifSchema !== undefined ||
+      thenSchema !== undefined ||
+      elseSchema !== undefined ||
+      dependentSchemas !== undefined ||
+      dependentRequired !== undefined ||
+      unevaluatedProperties !== undefined ||
+      unevaluatedItems !== undefined
+    ) {
       found = true;
     }
+    const { oneOf, ...rest } = mapSubschemas(kept, walk);
     if (oneOf === undefined) return rest;
     if (rest.anyOf === undefined) return { ...rest, anyOf: oneOf };
     const allOf = Array.isArray(rest.allOf) ? rest.allOf : [];
