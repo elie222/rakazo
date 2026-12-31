@@ -148,7 +148,11 @@ export default function CalendarScreen() {
       buttons.push({
         text: t`Delete`,
         style: "destructive",
-        onPress: () => remove.run(recordId),
+        onPress: () =>
+          Alert.alert(t`Delete calendar entry?`, t`This removes the entry from your calendar.`, [
+            { text: t`Cancel`, style: "cancel" },
+            { text: t`Delete`, style: "destructive", onPress: () => remove.run(recordId) },
+          ]),
       });
     }
     if (entry.collectionId && collectionsEnabled) {
