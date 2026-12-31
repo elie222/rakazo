@@ -15,6 +15,7 @@ import {
   SandboxAllowanceUsedError,
   SandboxDamagedError,
   SandboxMemoryFullError,
+  SandboxProviderAccountError,
   SandboxSizeUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
@@ -2496,6 +2497,28 @@ describe("Team Computer wake", () => {
       await rm(dataDir, { recursive: true, force: true });
     }
   }
+
+  it.each([
+    ["the deployment's account", new SandboxProviderAccountError(), false],
+    ["the person's own account", new SandboxProviderAccountError({ ownAccount: true }), true],
+  ])(
+    "says whose account refused when a start is refused for billing (%s)",
+    async (_, error, ownAccount) => {
+      const harness = wakeHarness("stopped");
+      harness.sandbox.provision = vi.fn().mockRejectedValue(error);
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", sinks: [sink] }));
+      try {
+        await expect(boot(harness)).rejects.toBeInstanceOf(SandboxProviderAccountError);
+      } finally {
+        installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
+      }
+
+      expect(sink.events).toContainEqual(
+        expect.objectContaining({ message: "computer.provision_failed", ownAccount }),
+      );
+    },
+  );
 
   it.each([false, true])(
     "renews a running guest only within allowance or on its own connection (own: %s)",
