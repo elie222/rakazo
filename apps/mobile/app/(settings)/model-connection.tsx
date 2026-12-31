@@ -243,6 +243,7 @@ export default function ModelConnection() {
     openSignInSetup,
     startSubscriptionSignIn,
     submitOAuthCode,
+    submittingCode,
   } = useSubscriptionSignIn({
     rpc,
     selected,
@@ -710,15 +711,16 @@ export default function ModelConnection() {
                     placeholder={t`Paste code`}
                     placeholderTextColor={native.tertiaryLabel}
                     value={pasteCode}
+                    editable={!submittingCode}
                     onChangeText={setPasteCode}
                     autoCapitalize="none"
                     autoCorrect={false}
                     style={[styles.keyInput, styles.nestedInput]}
                   />
                   <NativeActionButton
-                    disabled={!pasteCode.trim()}
+                    disabled={submittingCode || !pasteCode.trim()}
                     fill
-                    label={t`Submit`}
+                    label={submittingCode ? t`Connecting…` : t`Submit`}
                     onPress={() => void submitOAuthCode()}
                     prominence="secondary"
                   />

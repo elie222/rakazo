@@ -30,6 +30,7 @@ type SignIn = {
 export function useModelSignIn(options: SignIn) {
   const [oauth, setOauth] = useState<ModelOAuthBegin | null>(null);
   const [oauthPending, setOauthPending] = useState(false);
+  const [submittingCode, setSubmittingCode] = useState(false);
   const [pasteCode, setPasteCode] = useState("");
   const ui = useRef(options);
   ui.current = options;
@@ -60,6 +61,7 @@ export function useModelSignIn(options: SignIn) {
           setOauth(null);
           setPasteCode("");
           setOauthPending(false);
+          setSubmittingCode(false);
         }
       });
       if (attempt) void bestEffort("cancel model sign-in", attempt.cancel(attempt.loginId, reason));
@@ -84,9 +86,14 @@ export function useModelSignIn(options: SignIn) {
       active.current?.release?.();
       active.current = null;
       setOauth(null);
+      setPasteCode("");
+      setSubmittingCode(false);
     }
     function settle() {
-      finishModelOAuthAttempt(controllerRef, controller, () => setOauthPending(false));
+      finishModelOAuthAttempt(controllerRef, controller, () => {
+        setOauthPending(false);
+        setSubmittingCode(false);
+      });
     }
     async function finish(login: ModelOAuthBegin) {
       const saved = await options.finish(login, signal);
@@ -126,14 +133,14 @@ export function useModelSignIn(options: SignIn) {
           )
             return;
           attempt.submitting = true;
-          setPasteCode("");
+          setSubmittingCode(true);
           ui.current.clearError?.();
           try {
             await options.submit(loginId, code, signal);
           } catch (error) {
             if (!current()) return;
             attempt.submitting = false;
-            setPasteCode(code);
+            setSubmittingCode(false);
             ui.current.onError(error, "finish");
             return;
           }
@@ -179,6 +186,7 @@ export function useModelSignIn(options: SignIn) {
   return {
     oauth,
     oauthPending,
+    submittingCode,
     pasteCode,
     setPasteCode,
     start,

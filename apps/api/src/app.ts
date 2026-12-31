@@ -27,6 +27,7 @@ import {
   createLifecycleEmailSender,
   createMediaGenerationProvider,
   createMeetingServices,
+  createModelOAuthLogin,
   createPaymentWalletProvider,
   createPluginMarketplace,
   createPushDelivery,
@@ -209,6 +210,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     billing: billingOverride,
     remoteConnectors,
     modelConnectionFetch,
+    modelOAuthFetch,
     pluginRepoFetcher,
     pluginMarketplaceRead,
     logger: loggerOverride,
@@ -306,8 +308,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     secrets,
     env.mcpAllowPrivateEndpoint,
   );
-  const oauthLogins = new PiOAuthLogins<ModelCredential>(undefined, foundation, (ended) =>
-    recordSignInEnded(analytics, ended),
+  const oauthLogins = new PiOAuthLogins<ModelCredential>(
+    modelOAuthFetch ? createModelOAuthLogin({ fetch: modelOAuthFetch }) : undefined,
+    foundation,
+    (ended) => recordSignInEnded(analytics, ended),
   );
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const memory = new MarkdownMemoryStore(prisma);

@@ -8,11 +8,13 @@ import type {
 } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  compatibleEndpointPresets,
   compatibleModelLabel,
   distinctConnectionNames,
   modelConnectionNames,
   normalizeOpenAiCompatibleBaseUrl,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  providerDisplayName,
   selectCompatibleModelCredential,
   visibleModelLabel,
   withConnectionName,
@@ -132,6 +134,107 @@ export function popularModelProvidersFirst<T>(
     (a, b) =>
       rank(a) - rank(b) || name(a).localeCompare(name(b), undefined, { sensitivity: "base" }),
   );
+}
+
+/** A provider row that can be connected from settings or pickers. */
+export type ConnectableModelProvider = {
+  id: string;
+  name: string;
+  /** Catalog auth capability (e.g. "cli", "oauth", "both", "api-key"). */
+  auth?: ModelCatalogEntry["auth"];
+  /** Chosen auth mode when a provider offers both subscription sign-in and an API key. */
+  connectAuth?: ModelProviderAuth;
+  /** Preset base URL for a hosted OpenAI-compatible service. */
+  baseUrl?: string;
+};
+
+/** Stable key for a connectable provider, distinguishing split sign-in/key entries and presets. */
+export function connectableProviderKey(
+  provider: Pick<ConnectableModelProvider, "id" | "connectAuth" | "baseUrl">,
+): string {
+  return `${provider.id}:${provider.connectAuth ?? ""}:${provider.baseUrl ?? ""}`;
+}
+
+type ConnectableCatalogEntry = Pick<
+  ModelCatalogEntry,
+  | "provider"
+  | "providerName"
+  | "subscriptionName"
+  | "subscriptionNameId"
+  | "auth"
+  | "signIn"
+  | "endpointPresets"
+>;
+
+/**
+ * Every connectable provider in the same curated order as sign-up: subscriptions and main API
+ * providers first, then every other provider and hosted compatible preset alphabetically.
+ */
+export function connectableModelProviders<T extends ConnectableCatalogEntry>(
+  catalog: readonly T[],
+  localize: (entry: T) => T = (entry) => entry,
+): ConnectableModelProvider[] {
+  const byId = new Map<string, T>();
+  for (const entry of catalog) {
+    if (!byId.has(entry.provider)) byId.set(entry.provider, localize(entry));
+  }
+  const hasCodex = byId.has("openai-codex");
+  const main: ConnectableModelProvider[] = [];
+  const included = new Set<string>();
+  for (const option of MAIN_MODEL_PROVIDER_OPTIONS) {
+    const entry = byId.get(option.provider);
+    if (!entry) continue;
+    const hasSignIn = entry.signIn !== undefined || entry.auth === "oauth" || entry.auth === "both";
+    if (option.auth === "sign-in") {
+      if (!hasSignIn) continue;
+      included.add(option.provider);
+      main.push({
+        id: option.provider,
+        name: providerDisplayName(entry, "sign-in"),
+        ...(entry.auth ? { auth: entry.auth } : {}),
+        connectAuth: "sign-in",
+      });
+      continue;
+    }
+    if (option.auth === "key") {
+      if (entry.auth === "oauth" || entry.auth === "cli") continue;
+      included.add(option.provider);
+      main.push({
+        id: option.provider,
+        name: hasSignIn
+          ? (option.apiLabel ?? providerDisplayName(entry, "key"))
+          : providerDisplayName(entry),
+        ...(entry.auth ? { auth: entry.auth } : {}),
+        ...(hasSignIn ? { connectAuth: "key" as const } : {}),
+      });
+      continue;
+    }
+    included.add(option.provider);
+    const useApiLabel = option.provider === "openai" ? hasCodex : true;
+    main.push({
+      id: option.provider,
+      name: (useApiLabel ? option.apiLabel : undefined) ?? providerDisplayName(entry),
+      ...(entry.auth ? { auth: entry.auth } : {}),
+    });
+  }
+  const rest: ConnectableModelProvider[] = [];
+  for (const [id, entry] of byId) {
+    if (included.has(id)) continue;
+    rest.push({
+      id,
+      name: providerDisplayName(entry),
+      ...(entry.auth ? { auth: entry.auth } : {}),
+    });
+  }
+  for (const preset of compatibleEndpointPresets(catalog)) {
+    rest.push({
+      id: OPENAI_COMPATIBLE_PROVIDER_ID,
+      name: preset.name,
+      baseUrl: preset.baseUrl,
+    });
+  }
+  rest.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  return [...main, ...rest];
 }
 
 /**

@@ -45,8 +45,8 @@ overrides:
   react-dom: 19.3.1
   proxy-addr@<2.0.8: 2.0.8
   dompurify@<3.5.0: 3.5.0
-  ws@>=8 <8.23.2: 8.23.2
-  ws@>=7 <7.5.14: 7.5.14
+  ws@>=8 <8.23.4: 8.23.4
+  ws@>=7 <7.5.16: 7.5.16
   "@grpc/grpc-js@<1.14.5": 1.14.7
   "@opentelemetry/core@>=2 <2.8.0": 2.12.0
   # Vitest takes the API as an optional peer, so each API version installs its own vitest build.
@@ -80,7 +80,8 @@ overrides:
   css-what@<8.1.0: 8.1.0
   katex@<0.18.2: 0.19.1
   uuid@<9: 11.1.1
-  js-yaml@>=4 <4.3.2: 4.3.2
+  js-yaml@>=3 <3.15.3: 3.15.3
+  js-yaml@>=4 <4.3.3: 4.3.3
   markdown-it@>=14 <14.3.3: 14.3.3
   node-forge@<1.5.0: 1.5.0
   nodemailer@<10.4.1: 10.4.1
