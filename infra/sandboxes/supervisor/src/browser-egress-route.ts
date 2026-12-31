@@ -47,7 +47,7 @@ export function mountBrowserEgressRoute(app: Hono): void {
                 ? [`RAKAZO_BROWSER_PROXY_PAC_URL=${computerBrowserProxyPacUrl}`]
                 : []),
             ],
-            fileInput: JSON.stringify({ ...parsed.data, lease: screenLeaseId }),
+            fileInput: Buffer.from(JSON.stringify({ ...parsed.data, lease: screenLeaseId })),
             timeoutMs: 60_000,
             signal,
           },
