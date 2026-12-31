@@ -7,6 +7,7 @@ import {
   modelHeadersInput,
   modelRoutingInput,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  OPENAI_COMPATIBLE_PROVIDER_NAME,
   offeredCreditAmounts,
   openAiCompatibleConnectReady,
   providerDisplayName,
@@ -137,7 +138,10 @@ export function useOnboardingModel({
     return popularModelProvidersFirst(
       [...seen.values()],
       (entry) => entry.provider,
-      (entry) => entry.providerName ?? entry.provider,
+      (entry) =>
+        entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+          ? OPENAI_COMPATIBLE_PROVIDER_NAME
+          : (entry.providerName ?? entry.provider),
     );
   }, [catalog]);
 
@@ -167,7 +171,7 @@ export function useOnboardingModel({
           headers: modelHeadersInput(headerRows),
           modelId: modelId.trim(),
           apiKey: apiKey.trim() || undefined,
-          label: selected?.providerName ?? provider,
+          label: OPENAI_COMPATIBLE_PROVIDER_NAME,
           surface: analyticsSurface(),
         });
       } else if (apiKey) {
@@ -234,7 +238,13 @@ export function useOnboardingModel({
             !MAIN_MODEL_PROVIDER_OPTIONS.some((option) => option.provider === entry.provider),
         )
         .flatMap((entry) => {
-          const item = { value: entry.provider, label: entry.providerName ?? entry.provider };
+          const item = {
+            value: entry.provider,
+            label:
+              entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+                ? OPENAI_COMPATIBLE_PROVIDER_NAME
+                : (entry.providerName ?? entry.provider),
+          };
           return [
             item,
             ...(entry.endpointPresets ?? []).map((preset) => ({

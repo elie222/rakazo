@@ -10,6 +10,7 @@ import {
   canonicalPiProviderId,
   compatibleEndpointPresets,
   compatibleModelLabel,
+  connectionProviderName,
   distinctConnectionNames,
   modelConnectionNames,
   normalizeOpenAiCompatibleBaseUrl,
@@ -222,7 +223,7 @@ export function connectableModelProviders<T extends ConnectableCatalogEntry>(
     if (included.has(id)) continue;
     rest.push({
       id,
-      name: providerDisplayName(entry),
+      name: connectionProviderName(entry),
       ...(entry.auth ? { auth: entry.auth } : {}),
     });
   }
