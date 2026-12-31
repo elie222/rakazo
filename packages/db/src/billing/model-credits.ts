@@ -20,6 +20,7 @@ import type { CreditAllocation } from "./model-credit-lots.js";
 import {
   allocateCreditLots,
   allocatedMicros,
+  eligibleLotTotals,
   expireCreditLots,
   INCLUDED_LOT_ID_SQL,
   prepareCreditLots,
@@ -230,7 +231,7 @@ export async function monthlyCreditUsage(
 export async function reconcileCreditPurchase(
   prisma: PrismaClient,
   organizationId: string,
-  purchase: BillingCreditPurchase,
+  purchase: BillingCreditPurchase & { allowedKinds?: string[] },
   now = new Date(),
   read?: bigint,
 ) {
@@ -305,6 +306,7 @@ export async function reconcileCreditPurchase(
         organizationId,
         amountMicros,
         availableMicros: amountMicros,
+        allowedKinds: purchase.allowedKinds,
         expiresAt,
       },
       update: {},
@@ -511,20 +513,15 @@ export async function fundableCreditMicros(
   now = new Date(),
 ): Promise<bigint> {
   await ensureUnifiedPlanAllowance(prisma, organizationId, now);
-  const rooms = [(await unexpiredCreditBalance(prisma, organizationId, now)).balanceMicros];
+  const balance = await unexpiredCreditBalance(prisma, organizationId, now);
+  const totals = await eligibleLotTotals(prisma, organizationId, kind, now);
+  const rooms = [balance.balanceMicros - totals.excluded];
   if (kindHasLimit(kind)) {
     const state = billingSnapshot(
       await prisma.billingAccount.findUnique({ where: { organizationId } }),
     );
     const included = state && (await includedKindRoom(prisma, organizationId, kind, state, now));
-    if (included != null) {
-      const [row] = await prisma.$queryRaw<[{ bought: bigint }]>`
-        SELECT COALESCE(SUM("availableMicros"), 0)::bigint AS bought FROM model_credit_lots
-        WHERE "organizationId"=${organizationId} AND "availableMicros" > 0
-          AND ("expiresAt" IS NULL OR "expiresAt" > ${now})
-          AND NOT ${INCLUDED_LOT_ID_SQL(Prisma.sql`id`)}`;
-      rooms.push(included + BigInt(row.bought));
-    }
+    if (included != null) rooms.push(included + totals.bought);
   }
   for (const room of [
     await memberBudgetRoomMicros(prisma, organizationId, userId, now),
@@ -629,6 +626,7 @@ export async function reserveCredits(
           FROM model_credit_lots
           WHERE "organizationId"=${organizationId}
             AND "availableMicros" > 0
+            AND (cardinality("allowedKinds")=0 OR ${kind}=ANY("allowedKinds"))
             AND ("expiresAt" IS NULL OR "expiresAt" > ${now})
           ORDER BY "expiresAt" ASC NULLS LAST, "createdAt" ASC, id ASC
           LIMIT 1
@@ -755,7 +753,17 @@ export async function reserveCredits(
       if (reserved.count !== 1) throw new Error(MODEL_CREDITS_EXHAUSTED_ERROR);
       let allocations: CreditAllocation[];
       if (includedRoom === null) {
-        allocations = await allocateCreditLots(tx, organizationId, amountMicros, now);
+        allocations = await allocateCreditLots(
+          tx,
+          organizationId,
+          amountMicros,
+          now,
+          undefined,
+          undefined,
+          kind,
+        );
+        if (allocatedMicros(allocations) < amountMicros)
+          throw new Error(MODEL_CREDITS_EXHAUSTED_ERROR);
       } else {
         const included = await allocateCreditLots(
           tx,
@@ -764,11 +772,12 @@ export async function reserveCredits(
           now,
           undefined,
           "included",
+          kind,
         );
         const rest = amountMicros - allocatedMicros(included);
         allocations = [
           ...included,
-          ...(await allocateCreditLots(tx, organizationId, rest, now, undefined, "bought")),
+          ...(await allocateCreditLots(tx, organizationId, rest, now, undefined, "bought", kind)),
         ];
         // The wallet held enough, so what no lot could pay is what the limit kept from it.
         if (allocatedMicros(allocations) < amountMicros) throw new BillingKindLimitError();
@@ -866,7 +875,16 @@ async function allocateExtraCharge(
     : null;
   const room =
     billing && (await includedKindRoom(tx, entry.organizationId, kind, billing, entry.createdAt));
-  if (room == null) return allocateCreditLots(tx, entry.organizationId, amountMicros, now);
+  if (room == null)
+    return allocateCreditLots(
+      tx,
+      entry.organizationId,
+      amountMicros,
+      now,
+      undefined,
+      undefined,
+      kind,
+    );
   const included = await allocateCreditLots(
     tx,
     entry.organizationId,
@@ -874,11 +892,12 @@ async function allocateExtraCharge(
     now,
     undefined,
     "included",
+    kind,
   );
   const rest = amountMicros - allocatedMicros(included);
   return [
     ...included,
-    ...(await allocateCreditLots(tx, entry.organizationId, rest, now, undefined, "bought")),
+    ...(await allocateCreditLots(tx, entry.organizationId, rest, now, undefined, "bought", kind)),
   ];
 }
 

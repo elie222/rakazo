@@ -876,6 +876,8 @@ model PartnerSale {
 }
 
 model AccessGrant {
+  /// Empty permits all billing kinds.
+  allowedKinds   String[]  @default([])
   id             String    @id @default(cuid())
   email          String
   creditCents    Int       @default(0)
@@ -3807,6 +3809,8 @@ model BillingAuditEvent {
 
 /// Grant allocation projection. Used funds include reservations; null expiry means non-expiring.
 model ModelCreditLot {
+  /// Empty permits all billing kinds.
+  allowedKinds    String[]           @default([])
   id              String             @id
   organizationId  String
   account         ModelCreditAccount @relation(fields: [organizationId], references: [organizationId], onDelete: Cascade)
