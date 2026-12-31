@@ -490,4 +490,57 @@ describe.skipIf(!enabled)("dashboard list (PostgreSQL)", () => {
       });
     });
   });
+
+  it("tells open chats a dismissed ask cancelled its run, except for a helper's own thread", async () => {
+    const actor: Actor = {
+      ...identity,
+      email: "fixture@example.test",
+      isDeploymentOwner: false,
+    };
+    const events = createThreadEvents(prisma);
+
+    await runAsTenant(actor, async () => {
+      const helperThread = await prisma.thread.create({
+        data: { spaceId: actor.spaceId, userId: actor.userId, helperBotId: identity.botId },
+      });
+      const dismissAsk = async (threadId: string, trigger: string) => {
+        const run = await prisma.run.create({
+          data: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            botId: identity.botId,
+            threadId,
+            prompt: "Wait for dismiss",
+            status: "waiting_input",
+            trigger,
+          },
+        });
+        const card = await createThreadMessage(prisma, {
+          threadId: identity.threadId,
+          role: "bot",
+          botId: identity.botId,
+          runId: run.id,
+          blocks: [{ kind: "ask", text: "Send the draft?", status: "pending" }],
+        });
+        await dismissDashboardCard({ prisma, events }, actor, {
+          messageId: card.id,
+          blockIndex: 0,
+        });
+        return run.id;
+      };
+      const chatRunId = await dismissAsk(identity.threadId, "user");
+      const helperRunId = await dismissAsk(helperThread.id, "helper");
+
+      const appended = await prisma.event.findMany({
+        where: { runId: { in: [chatRunId, helperRunId] } },
+        orderBy: { seq: "asc" },
+        select: { type: true, threadId: true, runId: true },
+      });
+      expect(appended).toEqual([
+        { type: "thread.message.updated", threadId: identity.threadId, runId: chatRunId },
+        { type: "run.cancelled", threadId: identity.threadId, runId: chatRunId },
+        { type: "thread.message.updated", threadId: identity.threadId, runId: helperRunId },
+      ]);
+    });
+  });
 });
