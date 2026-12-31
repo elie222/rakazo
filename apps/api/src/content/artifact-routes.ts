@@ -86,7 +86,7 @@ export function mountArtifactHttpRoutes(
   function readTarget(c: Context) {
     // Postgres refuses NUL in text, which would surface as a server error.
     const values = [...Object.values(c.req.query()), c.req.param("artifactId") ?? ""];
-    if (!values.every(hasNoNulByte)) return null;
+    if (!values.every((value) => value === undefined || hasNoNulByte(value))) return null;
     const botId = c.req.query("botId") || undefined;
     const groupId = c.req.query("groupId") || undefined;
     return botId && groupId ? null : { botId, groupId };
