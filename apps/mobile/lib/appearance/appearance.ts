@@ -1,14 +1,15 @@
 import { createListeners } from "@rakazo/core";
-import type { AppearancePreference, ResolvedAppearance } from "@rakazo/ui-tokens";
+import type { AppearancePreference, ResolvedAppearance, UiThemeId } from "@rakazo/ui-tokens";
 import {
   normalizeAppearancePreference,
   resolveAppearance,
-  tokensForAppearance,
+  tokensForTheme,
   UI_APPEARANCE_STORAGE_KEY,
 } from "@rakazo/ui-tokens";
 import * as SecureStore from "expo-secure-store";
 import type { ColorSchemeName } from "react-native";
 import { Appearance } from "react-native";
+import { getCachedThemePreference, loadThemePreference, subscribeTheme } from "./ui-theme";
 
 export type { AppearancePreference, ResolvedAppearance };
 
@@ -25,15 +26,25 @@ export function getCachedAppearancePreference(): AppearancePreference {
 }
 
 export async function loadAppearancePreference(): Promise<AppearancePreference> {
-  try {
-    const stored = await SecureStore.getItemAsync(UI_APPEARANCE_STORAGE_KEY);
-    memoryPreference = normalizeAppearancePreference(stored);
-  } catch {
-    memoryPreference = memoryPreference ?? "system";
-  }
+  const [storedAppearance] = await Promise.all([
+    readStoredAppearance(),
+    loadThemePreference({ emit: false }),
+  ]);
+  memoryPreference =
+    storedAppearance !== null
+      ? normalizeAppearancePreference(storedAppearance)
+      : (memoryPreference ?? "system");
   applyNativeColorScheme(memoryPreference);
   listeners.emit();
   return memoryPreference;
+}
+
+async function readStoredAppearance(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(UI_APPEARANCE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export async function setAppearancePreference(
@@ -57,12 +68,18 @@ export function resolveMobileAppearance(
 export function mobileTokens(
   preference: AppearancePreference = getCachedAppearancePreference(),
   scheme?: ColorSchemeName | null,
+  theme: UiThemeId = getCachedThemePreference(),
 ) {
-  return tokensForAppearance(resolveMobileAppearance(preference, scheme));
+  return tokensForTheme(theme, resolveMobileAppearance(preference, scheme));
 }
 
 export function subscribeAppearance(listener: () => void): () => void {
-  return listeners.subscribe(listener);
+  const unsubAppearance = listeners.subscribe(listener);
+  const unsubTheme = subscribeTheme(listener);
+  return () => {
+    unsubAppearance();
+    unsubTheme();
+  };
 }
 
 async function persistAppearancePreference(

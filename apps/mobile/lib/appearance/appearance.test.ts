@@ -147,4 +147,33 @@ describe("mobile appearance", () => {
       });
     }
   });
+
+  it("loads and persists the selected theme preset and updates mobile tokens and radius", async () => {
+    const { UI_THEME_STORAGE_KEY, mobileRadiusForTheme, tokensForTheme } = await import(
+      "@rakazo/ui-tokens"
+    );
+    const { loadAppearancePreference, mobileTokens, subscribeAppearance } = await import(
+      "./appearance"
+    );
+    const { getCachedThemePreference, getMobileRadius, setThemePreference } = await import(
+      "./ui-theme"
+    );
+
+    expect(getCachedThemePreference()).toBe("default");
+
+    const listener = vi.fn();
+    subscribeAppearance(listener);
+
+    await setThemePreference("paper");
+    expect(getCachedThemePreference()).toBe("paper");
+    expect(store.get(UI_THEME_STORAGE_KEY)).toBe("paper");
+    expect(mobileTokens("dark")).toEqual(tokensForTheme("paper", "dark"));
+    expect(getMobileRadius()).toEqual(mobileRadiusForTheme("paper"));
+    expect(listener).toHaveBeenCalledOnce();
+
+    store.set(UI_THEME_STORAGE_KEY, "sharp");
+    await loadAppearancePreference();
+    expect(getCachedThemePreference()).toBe("sharp");
+    expect(getMobileRadius()).toEqual(mobileRadiusForTheme("sharp"));
+  });
 });

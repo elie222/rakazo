@@ -265,7 +265,7 @@ function defaultsToDeveloperRole(model: Model<Api>): boolean {
 }
 
 const GOOGLE_APIS = new Set(["google-generative-ai", "google-vertex"]);
-const GOOGLE_EFFORTS = new Set(["minimal", "low", "medium", "high"]);
+const GOOGLE_EFFORTS = new Set(["minimal", "low", "medium", "high", "xhigh"]);
 
 const GEMINI_HELIUM_TARGETS = [
   { provider: "google", baseId: "gemini-4-hydrogen", id: "gemini-helium", name: "Gemini Helium" },
