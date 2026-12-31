@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { ClientError } from "@rakazo/core";
+import { abortableDelay, ClientError, jitterMs } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { Prisma } from "../generated/prisma/client.js";
@@ -19,6 +19,7 @@ export const THREAD_LOCK_TRANSACTION_OPTIONS = { timeout: 20_000 };
 export const CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS = { timeout: 20_000 };
 
 const MAX_TRANSACTION_ATTEMPTS = 3;
+const CONTENDED_BACKOFF_MS = 10;
 const RETRYABLE_DATABASE_CODES = new Set(["40001", "40P01"]);
 const inRetryLoop = new AsyncLocalStorage<boolean>();
 
@@ -28,6 +29,11 @@ type TransactionOptions = {
   isolationLevel?: Exclude<Prisma.TransactionIsolationLevel, "Serializable">;
   maxWait?: number;
   timeout?: number;
+  /**
+   * Tries in total for a write that many callers make at once. Each retry then waits a jittered,
+   * doubling pause, so the callers that conflicted do not collide again.
+   */
+  contendedAttempts?: number;
 };
 
 type TransactionClient = Pick<PrismaClient, "$transaction">;
@@ -69,7 +75,12 @@ function operationOf(site: Error): string | undefined {
   return site.stack?.split("\n")[2]?.trim().replace(/^at /, "");
 }
 
-async function retryTransaction<T>(site: Error, operation: () => Promise<T>): Promise<T> {
+async function retryTransaction<T>(
+  site: Error,
+  operation: () => Promise<T>,
+  contendedAttempts?: number,
+): Promise<T> {
+  const attempts = contendedAttempts ?? MAX_TRANSACTION_ATTEMPTS;
   return inRetryLoop.run(true, async () => {
     for (let attempt = 1; ; attempt += 1) {
       try {
@@ -81,13 +92,15 @@ async function retryTransaction<T>(site: Error, operation: () => Promise<T>): Pr
           code !== undefined ||
           error instanceof TransactionConflictError ||
           (error instanceof Error && UNSTARTED_TRANSACTION.test(error.message));
-        if (!retryable || attempt >= MAX_TRANSACTION_ATTEMPTS) throw error;
+        if (!retryable || attempt >= attempts) throw error;
         if (code)
           getLogger().warn("db.transaction.conflict_retried", {
             operation: operationOf(site),
             code,
             attempt,
           });
+        if (contendedAttempts)
+          await abortableDelay(jitterMs(CONTENDED_BACKOFF_MS * 2 ** (attempt - 1)));
       }
     }
   });
@@ -123,7 +136,7 @@ export async function transaction<T>(
   const run = () =>
     prismaOptions ? prisma.$transaction(fn, prismaOptions) : prisma.$transaction(fn);
   if (inRetryLoop.getStore()) return run();
-  return retryTransaction(new Error(), run);
+  return retryTransaction(new Error(), run, options?.contendedAttempts);
 }
 
 export async function withTransactionRetry<T>(operation: () => Promise<T>): Promise<T> {
