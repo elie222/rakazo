@@ -1,9 +1,14 @@
-import { TINYASR_VAD_FILE, tinyAsrModelUrl } from "@rakazo/core";
+import { TINYASR_VAD_FILE, tinyAsrModelArtifact, tinyAsrModelUrl } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 
 type NativeTinyAsrModule = {
   readonly isNativeAvailable: boolean;
-  decompressGzip(srcPath: string, dstPath: string): Promise<void>;
+  decompressGzip(
+    srcPath: string,
+    dstPath: string,
+    expectedSha256: string,
+    maxDecompressedBytes: number,
+  ): Promise<void>;
   loadModel(asrPath: string, vadPath: string): Promise<void>;
   unloadModel(): Promise<void>;
   start(lang: string): Promise<void>;
@@ -47,18 +52,25 @@ export async function downloadedTinyAsrPackFiles(): Promise<string[]> {
 }
 
 async function ensureUncompressedFile(file: string): Promise<string> {
+  const artifact = tinyAsrModelArtifact(file);
+  if (!artifact) throw new Error(`Unknown TinyASR model artifact: ${file}`);
   const { Directory, File, Paths } = await loadFileSystem();
   const dir = new Directory(Paths.document, "tinyasr");
   if (!dir.exists) dir.create({ intermediates: true });
-  const target = new File(dir, file);
+  const target = new File(dir, artifact.file);
   if (target.exists) return target.uri;
   const native = getNativeTinyAsrModule();
   if (!native) throw new Error("TinyASR native module is unavailable.");
-  const gzFile = new File(dir, `${file}.gz`);
+  const gzFile = new File(dir, `${artifact.file}.gz`);
   if (gzFile.exists) gzFile.delete();
   try {
-    await File.downloadFileAsync(tinyAsrModelUrl(file), gzFile, { idempotent: true });
-    await native.decompressGzip(gzFile.uri, target.uri);
+    await File.downloadFileAsync(tinyAsrModelUrl(artifact.file), gzFile, { idempotent: true });
+    await native.decompressGzip(
+      gzFile.uri,
+      target.uri,
+      artifact.sha256,
+      artifact.maxDecompressedBytes,
+    );
   } catch (error) {
     if (target.exists) target.delete();
     throw error;
