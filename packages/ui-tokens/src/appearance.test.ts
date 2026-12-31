@@ -4,12 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   customThemeCssVars,
   defaultCustomTheme,
-  exportCustomThemeJson,
   isUiThemeSelection,
-  mobileRadiusForSelection,
   normalizeCustomTheme,
   normalizeUiThemeSelection,
-  parseCustomThemeJson,
   tokensForThemeSelection,
   webTokensForThemeSelection,
 } from "./custom-theme.js";
@@ -400,7 +397,6 @@ describe("custom theme builder", () => {
     const custom = normalizeCustomTheme({
       dark: { background: "#0E1621", surface: "#1A2636", accent: "#1F3044" },
       light: { background: "#F8F6F2", surface: "#EAE4D8", accent: "#D8D2C5" },
-      radius: "round",
     });
     const dark = webTokensForThemeSelection("custom", "dark", custom);
     const light = webTokensForThemeSelection("custom", "light", custom);
@@ -414,27 +410,7 @@ describe("custom theme builder", () => {
     expect(contrastRatio(light.link, light.background)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(light.link, light.card)).toBeGreaterThanOrEqual(4.5);
     expect(tokensForThemeSelection("custom", "dark", custom).background).toBe("#0E1621");
-    expect(mobileRadiusForSelection("custom", custom).group).toBe(20);
-    expect(customThemeCssVars(custom, "dark")["--radius"]).toBe("1rem");
-  });
-
-  it("exports and parses JSON compatible with RAKAZO_THEME and rejects invalid input", () => {
-    const seed = defaultCustomTheme("forest");
-    const json = exportCustomThemeJson(seed);
-    const parsed = parseCustomThemeJson(json);
-    expect(parsed).toEqual(seed);
-
-    const rakazoThemeJson = JSON.stringify({
-      dark: { background: "#1A1714", card: "#28221D", link: "#E8B26A" },
-      radius: "6px",
-    });
-    const fromInstance = parseCustomThemeJson(rakazoThemeJson);
-    expect(fromInstance?.dark.background).toBe("#1A1714");
-    expect(fromInstance?.dark.surface).toBe("#28221D");
-    expect(fromInstance?.radius).toBe("sharp");
-
-    expect(parseCustomThemeJson("not json")).toBeNull();
-    expect(parseCustomThemeJson("{}")).toBeNull();
-    expect(parseCustomThemeJson('{"dark":{"background":"red"}}')).toBeNull();
+    expect(customThemeCssVars(custom, "dark")["--background"]).toBe("#0e1621");
+    expect(defaultCustomTheme("forest").dark.background).toBe("#101512");
   });
 });

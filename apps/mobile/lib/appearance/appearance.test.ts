@@ -187,13 +187,12 @@ describe("mobile appearance", () => {
     await setCustomTheme({
       dark: { background: "#0F1722", surface: "#1B2838", accent: "#66C0F4" },
       light: { background: "#F8F6F0", surface: "#EBE5D8", accent: "#2B5B84" },
-      radius: "round",
     });
     await setThemePreference("custom");
     expect(store.get(UI_THEME_STORAGE_KEY)).toBe("custom");
     expect(store.get(UI_CUSTOM_THEME_STORAGE_KEY)).toContain("#0F1722");
     expect(mobileTokens("dark").background).toBe("#0F1722");
-    expect(getMobileRadius().group).toBe(20);
+    expect(getMobileRadius().group).toBe(16);
 
     await loadAppearancePreference();
     expect(getCachedCustomTheme().dark.background).toBe("#0F1722");

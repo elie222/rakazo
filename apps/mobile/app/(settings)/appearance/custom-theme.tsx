@@ -1,35 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
-import { uiThemeLabel, uiThemeRadiusLabel } from "@rakazo/i18n/ui-theme";
-import type { ResolvedAppearance, UiThemeId } from "@rakazo/ui-tokens";
-import { UI_THEME_IDS, UI_THEME_PRESETS } from "@rakazo/ui-tokens";
-import type { CustomThemeDefinition, UiThemeRadiusPreset } from "@rakazo/ui-tokens/custom-theme";
-import {
-  defaultCustomTheme,
-  exportCustomThemeJson,
-  parseCustomThemeJson,
-  UI_THEME_RADIUS_PRESETS,
-} from "@rakazo/ui-tokens/custom-theme";
-import * as Clipboard from "expo-clipboard";
+import type { ResolvedAppearance } from "@rakazo/ui-tokens";
+import { UI_THEME_PRESETS } from "@rakazo/ui-tokens";
+import { defaultCustomTheme } from "@rakazo/ui-tokens/custom-theme";
 import { useState } from "react";
-import { Alert, Pressable, Text, TextInput, View } from "react-native";
-import { NativeSegmentedControl } from "../../../components/native/native-segmented-control";
-import {
-  SettingsGroup,
-  SettingsLabel,
-  SettingsRow,
-} from "../../../components/settings/settings-group";
+import { Pressable, Text, TextInput, View } from "react-native";
+import { SettingsGroup, SettingsRow } from "../../../components/settings/settings-group";
 import { SettingsScreen } from "../../../components/settings/settings-screen";
 import {
   getCachedCustomTheme,
   setCustomTheme,
   setThemePreference,
 } from "../../../lib/appearance/ui-theme";
-import {
-  useMobileTokens,
-  useResolvedAppearance,
-  useThemedStyles,
-} from "../../../lib/native/native";
-import { createSettingsPageStyles } from "../../../lib/settings/settings-page-styles";
+import { useMobileTokens, useResolvedAppearance } from "../../../lib/native/native";
 
 const HEX6 = /^#[0-9a-f]{6}$/i;
 
@@ -116,62 +98,18 @@ function ColorRow({
 
 export default function CustomThemeScreen() {
   const { t } = useLingui();
-  const tokens = useMobileTokens();
-  const resolved = useResolvedAppearance();
-  const styles = useThemedStyles(createSettingsPageStyles);
-  const [mode, setMode] = useState<ResolvedAppearance>(resolved);
+  const mode = useResolvedAppearance();
   const custom = getCachedCustomTheme();
-
-  const update = (next: CustomThemeDefinition) => {
-    void setCustomTheme(next);
-    void setThemePreference("custom");
-  };
-
-  const updateColor = (field: "background" | "surface" | "accent", hex: string) => {
-    update({ ...custom, [mode]: { ...custom[mode], [field]: hex } });
-  };
-
   const modeColors = custom[mode];
   const paletteSwatches = modeSwatches(mode);
 
+  const updateColor = (field: "background" | "surface" | "accent", hex: string) => {
+    void setCustomTheme({ ...custom, [mode]: { ...custom[mode], [field]: hex } });
+    void setThemePreference("custom");
+  };
+
   return (
     <SettingsScreen>
-      <View style={styles.section}>
-        <SettingsLabel>{t`Start from`}</SettingsLabel>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {UI_THEME_IDS.map((id: UiThemeId) => (
-            <Pressable
-              key={id}
-              accessibilityRole="button"
-              onPress={() => update(defaultCustomTheme(id))}
-              style={{
-                paddingHorizontal: 12,
-                paddingVertical: 7,
-                borderRadius: 999,
-                backgroundColor: tokens.card,
-                borderWidth: 1,
-                borderColor: tokens.border,
-              }}
-            >
-              <Text style={{ fontSize: 14, color: tokens.foreground }}>{uiThemeLabel(id)}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <SettingsLabel>{t`Mode`}</SettingsLabel>
-        <NativeSegmentedControl
-          accessibilityLabel={t`Mode`}
-          value={mode}
-          onChange={(next) => setMode(next)}
-          options={[
-            { value: "dark", label: t`Dark` },
-            { value: "light", label: t`Light` },
-          ]}
-        />
-      </View>
-
       <SettingsGroup>
         <ColorRow
           key={`${mode}-bg-${modeColors.background}`}
@@ -196,45 +134,14 @@ export default function CustomThemeScreen() {
         />
       </SettingsGroup>
 
-      <View style={styles.section}>
-        <SettingsLabel>{t`Corners`}</SettingsLabel>
-        <NativeSegmentedControl
-          accessibilityLabel={t`Corners`}
-          value={custom.radius}
-          onChange={(next: UiThemeRadiusPreset) => update({ ...custom, radius: next })}
-          options={UI_THEME_RADIUS_PRESETS.map((preset) => ({
-            value: preset,
-            label: uiThemeRadiusLabel(preset),
-          }))}
-        />
-      </View>
-
       <SettingsGroup>
         <SettingsRow
-          title={t`Copy theme JSON`}
-          onPress={() =>
-            void Clipboard.setStringAsync(exportCustomThemeJson(custom))
-              .then(() => Alert.alert(t`Copied theme JSON`))
-              .catch(() => Alert.alert(t`Couldn't copy to clipboard`))
-          }
+          title={t`Reset`}
+          onPress={() => {
+            const defaults = defaultCustomTheme();
+            void setCustomTheme({ ...custom, [mode]: defaults[mode] });
+          }}
         />
-        <SettingsRow
-          title={t`Paste theme JSON`}
-          onPress={() =>
-            void Clipboard.getStringAsync()
-              .then((text) => {
-                const parsed = parseCustomThemeJson(text);
-                if (!parsed) {
-                  Alert.alert(t`Enter valid theme JSON with hex colors.`);
-                  return;
-                }
-                update(parsed);
-                Alert.alert(t`Theme applied`);
-              })
-              .catch(() => Alert.alert(t`Couldn't read clipboard`))
-          }
-        />
-        <SettingsRow title={t`Reset`} onPress={() => update(defaultCustomTheme())} />
       </SettingsGroup>
     </SettingsScreen>
   );

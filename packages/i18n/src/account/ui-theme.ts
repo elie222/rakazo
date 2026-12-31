@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { UI_THEME_IDS } from "@rakazo/ui-tokens";
-import type { UiThemeRadiusPreset, UiThemeSelection } from "@rakazo/ui-tokens/custom-theme";
+import type { UiThemeSelection } from "@rakazo/ui-tokens/custom-theme";
 
 export function uiThemeLabel(theme: UiThemeSelection): string {
   switch (theme) {
@@ -18,19 +18,6 @@ export function uiThemeLabel(theme: UiThemeSelection): string {
       return t`Sharp`;
     case "custom":
       return t`Custom`;
-  }
-}
-
-export function uiThemeRadiusLabel(radius: UiThemeRadiusPreset): string {
-  switch (radius) {
-    case "sharp":
-      return t`Sharp`;
-    case "default":
-      return t`Default`;
-    case "soft":
-      return t`Soft`;
-    case "round":
-      return t`Round`;
   }
 }
 

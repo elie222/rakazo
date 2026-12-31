@@ -1,17 +1,9 @@
-import type {
-  ColorTokens,
-  MobileRadiusScale,
-  ResolvedAppearance,
-  UiThemeId,
-  WebColorTokens,
-} from "./index.js";
+import type { ColorTokens, ResolvedAppearance, UiThemeId, WebColorTokens } from "./index.js";
 import {
   cssVariableName,
   darkTokens,
   isUiThemeId,
   lightTokens,
-  mobileRadius,
-  mobileRadiusForTheme,
   RADIUS,
   surfacePalette,
   tokensForTheme,
@@ -24,10 +16,6 @@ import {
 export const UI_CUSTOM_THEME_STORAGE_KEY = "rakazo.uiCustomTheme";
 export const UI_CUSTOM_THEME_CSS_STORAGE_KEY = "rakazo.uiCustomThemeCss";
 
-export const UI_THEME_RADIUS_PRESETS = ["sharp", "default", "soft", "round"] as const;
-
-export type UiThemeRadiusPreset = (typeof UI_THEME_RADIUS_PRESETS)[number];
-
 export type UiThemeSelection = UiThemeId | "custom";
 
 type CustomThemeModeInput = {
@@ -39,17 +27,6 @@ type CustomThemeModeInput = {
 export type CustomThemeDefinition = {
   readonly dark: CustomThemeModeInput;
   readonly light: CustomThemeModeInput;
-  readonly radius: UiThemeRadiusPreset;
-};
-
-const RADIUS_PRESET_SPECS: Record<
-  UiThemeRadiusPreset,
-  { readonly css: string; readonly mobile: MobileRadiusScale }
-> = {
-  sharp: { css: "0.375rem", mobile: { input: 6, group: 8, card: 10, pill: 999 } },
-  default: { css: RADIUS, mobile: mobileRadius },
-  soft: { css: "0.875rem", mobile: { input: 14, group: 18, card: 20, pill: 999 } },
-  round: { css: "1rem", mobile: { input: 15, group: 20, card: 22, pill: 999 } },
 };
 
 const HEX6 = /^#[0-9a-f]{6}$/i;
@@ -156,25 +133,7 @@ function deriveCustomMode(
   });
 }
 
-function radiusPresetFromCss(value: unknown): UiThemeRadiusPreset | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim().toLowerCase();
-  if ((UI_THEME_RADIUS_PRESETS as readonly string[]).includes(trimmed)) {
-    return trimmed as UiThemeRadiusPreset;
-  }
-  const px = trimmed.endsWith("rem")
-    ? Number.parseFloat(trimmed) * 16
-    : trimmed.endsWith("px")
-      ? Number.parseFloat(trimmed)
-      : Number.NaN;
-  if (!Number.isFinite(px)) return null;
-  if (px <= 8) return "sharp";
-  if (px <= 12.5) return "default";
-  if (px <= 14.5) return "soft";
-  return "round";
-}
-
-export function defaultCustomTheme(base: UiThemeId = "nord"): CustomThemeDefinition {
+export function defaultCustomTheme(base: UiThemeId = "default"): CustomThemeDefinition {
   const preset = UI_THEME_PRESETS.find((item) => item.id === base) ?? UI_THEME_PRESETS[0]!;
   return {
     dark: {
@@ -187,7 +146,6 @@ export function defaultCustomTheme(base: UiThemeId = "nord"): CustomThemeDefinit
       surface: preset.webLight.card.toUpperCase(),
       accent: preset.webLight.link.toUpperCase(),
     },
-    radius: radiusPresetFromCss(preset.radius) ?? "default",
   };
 }
 
@@ -207,7 +165,6 @@ export function normalizeCustomTheme(raw: unknown): CustomThemeDefinition {
   return {
     dark: readMode(record.dark, fallback.dark),
     light: readMode(record.light, fallback.light),
-    radius: radiusPresetFromCss(record.radius) ?? fallback.radius,
   };
 }
 
@@ -217,10 +174,6 @@ export function isUiThemeSelection(value: string | null | undefined): value is U
 
 export function normalizeUiThemeSelection(raw: string | null | undefined): UiThemeSelection {
   return isUiThemeSelection(raw) ? raw : "default";
-}
-
-export function radiusForCustomTheme(custom: CustomThemeDefinition): string {
-  return RADIUS_PRESET_SPECS[custom.radius].css;
 }
 
 export function tokensForThemeSelection(
@@ -245,14 +198,6 @@ export function webTokensForThemeSelection(
   return { ...(appearance === "light" ? webLightTokens : webDarkTokens), ...derived.web };
 }
 
-export function mobileRadiusForSelection(
-  selection: UiThemeSelection,
-  custom?: CustomThemeDefinition | null,
-): MobileRadiusScale {
-  if (selection !== "custom") return mobileRadiusForTheme(selection);
-  return RADIUS_PRESET_SPECS[(custom ?? defaultCustomTheme()).radius].mobile;
-}
-
 export function customThemeCssVars(
   custom: CustomThemeDefinition,
   appearance: ResolvedAppearance,
@@ -262,60 +207,6 @@ export function customThemeCssVars(
   for (const token of Object.keys(palette) as (keyof WebColorTokens)[]) {
     vars[cssVariableName(token)] = palette[token].toLowerCase();
   }
-  vars["--radius"] = radiusForCustomTheme(custom);
+  vars["--radius"] = RADIUS;
   return vars;
-}
-
-/** Exports a JSON object compatible with both in-app import and `RAKAZO_THEME`. */
-export function exportCustomThemeJson(custom: CustomThemeDefinition): string {
-  const dark = deriveCustomMode(custom.dark, "dark").web;
-  const light = deriveCustomMode(custom.light, "light").web;
-  return JSON.stringify(
-    {
-      dark: {
-        background: custom.dark.background,
-        card: custom.dark.surface,
-        sidebar: dark.sidebar,
-        link: custom.dark.accent,
-      },
-      light: {
-        background: custom.light.background,
-        card: custom.light.surface,
-        sidebar: light.sidebar,
-        link: custom.light.accent,
-      },
-      radius: radiusForCustomTheme(custom),
-    },
-    null,
-    2,
-  );
-}
-
-/** Parses either compact custom-theme JSON or a `RAKAZO_THEME` JSON object. */
-export function parseCustomThemeJson(source: string): CustomThemeDefinition | null {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(source);
-  } catch {
-    return null;
-  }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const record = raw as Record<string, unknown>;
-  const hasAny =
-    (record.dark && typeof record.dark === "object") ||
-    (record.light && typeof record.light === "object") ||
-    typeof record.radius === "string";
-  if (!hasAny) return null;
-  const validateMode = (value: unknown): boolean => {
-    if (value === undefined) return true;
-    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-    const obj = value as Record<string, unknown>;
-    for (const key of ["background", "surface", "card", "accent", "link", "ring"]) {
-      if (obj[key] !== undefined && normalizeHex6(obj[key]) === null) return false;
-    }
-    return true;
-  };
-  if (!validateMode(record.dark) || !validateMode(record.light)) return null;
-  if (record.radius !== undefined && radiusPresetFromCss(record.radius) === null) return null;
-  return normalizeCustomTheme(record);
 }

@@ -1,10 +1,9 @@
 import { createListeners } from "@rakazo/core";
 import type { MobileRadiusScale } from "@rakazo/ui-tokens";
-import { UI_THEME_STORAGE_KEY } from "@rakazo/ui-tokens";
+import { mobileRadius, mobileRadiusForTheme, UI_THEME_STORAGE_KEY } from "@rakazo/ui-tokens";
 import type { CustomThemeDefinition, UiThemeSelection } from "@rakazo/ui-tokens/custom-theme";
 import {
   defaultCustomTheme,
-  mobileRadiusForSelection,
   normalizeCustomTheme,
   normalizeUiThemeSelection,
   UI_CUSTOM_THEME_STORAGE_KEY,
@@ -88,9 +87,8 @@ export async function setCustomTheme(
 
 export function getMobileRadius(
   theme: UiThemeSelection = getCachedThemePreference(),
-  custom: CustomThemeDefinition = getCachedCustomTheme(),
 ): MobileRadiusScale {
-  return mobileRadiusForSelection(theme, custom);
+  return theme === "custom" ? mobileRadius : mobileRadiusForTheme(theme);
 }
 
 export function subscribeTheme(listener: () => void): () => void {

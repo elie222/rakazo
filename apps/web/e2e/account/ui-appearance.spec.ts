@@ -118,7 +118,7 @@ test("switching built-in themes updates colors and corner radius and persists ac
     .toEqual({ appearance: "light", theme: "nord" });
 });
 
-test("creating a custom theme applies live colors and corners and persists across reload", async ({
+test("creating a custom theme applies live colors and persists across reload", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -133,19 +133,15 @@ test("creating a custom theme applies live colors and corners and persists acros
   await page.getByTestId("custom-theme-bg-hex").fill("#0F1722");
   await page.getByTestId("custom-theme-surface-hex").fill("#1B2838");
   await page.getByTestId("custom-theme-accent-hex").fill("#F59E0B");
-  await page.getByTestId("custom-theme-radius-round").click();
 
   await expect
     .poll(() =>
       page.evaluate(() => ({
         theme: document.documentElement.dataset.uiTheme,
         bg: getComputedStyle(document.documentElement).getPropertyValue("--background").trim(),
-        radiusRem: Number.parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue("--radius"),
-        ),
       })),
     )
-    .toEqual({ theme: "custom", bg: "#0f1722", radiusRem: 1 });
+    .toEqual({ theme: "custom", bg: "#0f1722" });
 
   await captureScreenshot(page, testInfo, "custom-theme-editor");
 
@@ -159,10 +155,7 @@ test("creating a custom theme applies live colors and corners and persists acros
       page.evaluate(() => ({
         theme: document.documentElement.dataset.uiTheme,
         bg: getComputedStyle(document.documentElement).getPropertyValue("--background").trim(),
-        radiusRem: Number.parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue("--radius"),
-        ),
       })),
     )
-    .toEqual({ theme: "custom", bg: "#0f1722", radiusRem: 1 });
+    .toEqual({ theme: "custom", bg: "#0f1722" });
 });

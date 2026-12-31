@@ -2,15 +2,12 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { uiThemeLabel } from "@rakazo/i18n/ui-theme";
 import {
   isUiThemeId,
+  RADIUS,
   resolveAppearance,
   UI_THEME_PRESETS,
   webTokensForTheme,
 } from "@rakazo/ui-tokens";
-import {
-  defaultCustomTheme,
-  radiusForCustomTheme,
-  webTokensForThemeSelection,
-} from "@rakazo/ui-tokens/custom-theme";
+import { defaultCustomTheme, webTokensForThemeSelection } from "@rakazo/ui-tokens/custom-theme";
 import { Button, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -122,7 +119,7 @@ export function ThemePicker() {
             style={{
               backgroundColor: customPalette.background,
               borderColor: customPalette.border,
-              borderRadius: radiusForCustomTheme(customTheme),
+              borderRadius: RADIUS,
             }}
           >
             <span
@@ -148,7 +145,7 @@ export function ThemePicker() {
       </Button>
 
       {editorOpen ? (
-        <CustomThemeDialog open={editorOpen} onOpenChange={setEditorOpen} initialMode={resolved} />
+        <CustomThemeDialog open={editorOpen} onOpenChange={setEditorOpen} mode={resolved} />
       ) : null}
     </div>
   );
