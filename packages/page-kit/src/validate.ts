@@ -582,22 +582,6 @@ export const THEME_OBJECT_KEYS: Readonly<Record<string, ReadonlySet<string>>> = 
   ]),
 };
 
-/** Smallest scope containing `tokenIndex`. */
-function enclosingScope(scopes: Scopes, tokenIndex: number) {
-  let best: Scopes[number] | undefined;
-  for (const scope of scopes) {
-    if (scope.startTokenIndex <= tokenIndex && tokenIndex < scope.endTokenIndex) {
-      if (
-        !best ||
-        scope.endTokenIndex - scope.startTokenIndex < best.endTokenIndex - best.startTokenIndex
-      ) {
-        best = scope;
-      }
-    }
-  }
-  return best;
-}
-
 /**
  * Passing a theme group object (e.g. `stroke={theme.border}`) or a guessed key
  * (`theme.border.primary`) silently drops the color in SVG and CSS. Warn with the real keys.
@@ -609,60 +593,74 @@ function themeAccessWarnings(
   lineOf: (offset: number) => number,
 ): string[] {
   const text = (index: number) => source.slice(tokens[index]!.start, tokens[index]!.end);
-  const bindings: { name: string; start: number; end: number; shadowed: [number, number][] }[] = [];
-  for (let i = 0; i + 4 < tokens.length; i++) {
-    if (
-      tokens[i]!.type === TokenType.name &&
-      DECLARATION_ROLES.has(tokens[i]!.identifierRole) &&
+  const ordered = scopes
+    .filter((scope) => scope.startTokenIndex < scope.endTokenIndex)
+    .map((scope) => ({
+      start: scope.startTokenIndex,
+      end: scope.endTokenIndex,
+      vars: new Map<string, boolean>(),
+    }))
+    .sort((a, b) => a.start - b.start || b.end - a.end);
+  if (!ordered.length) return [];
+
+  // Pass 1: record each scope's declarations (true for useTheme() bindings, false for shadowing).
+  let hasThemeBinding = false;
+  let nextScope = 0;
+  const stack: (typeof ordered)[number][] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    while (stack.length && stack[stack.length - 1]!.end <= i) stack.pop();
+    while (nextScope < ordered.length && ordered[nextScope]!.start === i) {
+      stack.push(ordered[nextScope]!);
+      nextScope += 1;
+    }
+    const token = tokens[i]!;
+    if (token.type !== TokenType.name || !DECLARATION_ROLES.has(token.identifierRole)) continue;
+    const current = stack[stack.length - 1];
+    if (!current) continue;
+    const isTheme =
+      i + 4 < tokens.length &&
       tokens[i + 1]!.type === TokenType.eq &&
       tokens[i + 2]!.type === TokenType.name &&
       text(i + 2) === "useTheme" &&
       tokens[i + 3]!.type === TokenType.parenL &&
-      tokens[i + 4]!.type === TokenType.parenR
-    ) {
-      const scope = enclosingScope(scopes, i);
-      if (scope) {
-        bindings.push({
-          name: text(i),
-          start: scope.startTokenIndex,
-          end: scope.endTokenIndex,
-          shadowed: [],
-        });
-      }
-    }
-  }
-  if (!bindings.length) return [];
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i]!;
-    if (token.type !== TokenType.name || !DECLARATION_ROLES.has(token.identifierRole)) continue;
+      tokens[i + 4]!.type === TokenType.parenR;
+    if (isTheme) hasThemeBinding = true;
     const name = text(i);
-    for (const binding of bindings) {
-      if (binding.name !== name || i <= binding.start || i >= binding.end) continue;
-      const inner = enclosingScope(scopes, i);
-      if (
-        inner &&
-        (inner.startTokenIndex !== binding.start || inner.endTokenIndex !== binding.end)
-      ) {
-        binding.shadowed.push([inner.startTokenIndex, inner.endTokenIndex]);
-      }
-    }
+    if (isTheme || !current.vars.has(name)) current.vars.set(name, isTheme);
   }
-  const isThemeVar = (name: string, index: number) =>
-    bindings.some(
-      (b) =>
-        b.name === name &&
-        index >= b.start &&
-        index < b.end &&
-        !b.shadowed.some(([s, e]) => index >= s && index < e),
-    );
+  if (!hasThemeBinding) return [];
+
+  // Pass 2: maintain an O(1) active-binding stack per variable name across scopes.
   const warnings: string[] = [];
-  for (let i = 0; i + 2 < tokens.length; i++) {
+  const active = new Map<string, boolean[]>();
+  stack.length = 0;
+  nextScope = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    while (stack.length && stack[stack.length - 1]!.end <= i) {
+      const leaving = stack.pop()!;
+      for (const name of leaving.vars.keys()) active.get(name)?.pop();
+    }
+    while (nextScope < ordered.length && ordered[nextScope]!.start === i) {
+      const entering = ordered[nextScope]!;
+      stack.push(entering);
+      for (const [name, isTheme] of entering.vars) {
+        let history = active.get(name);
+        if (!history) {
+          history = [];
+          active.set(name, history);
+        }
+        history.push(isTheme);
+      }
+      nextScope += 1;
+    }
+    if (i + 2 >= tokens.length) continue;
     const token = tokens[i]!;
     if (token.type !== TokenType.name || token.identifierRole !== IdentifierRole.Access) continue;
     const prev = tokens[i - 1];
     if (prev && (prev.type === TokenType.dot || prev.type === TokenType.questionDot)) continue;
     const name = text(i);
-    if (!isThemeVar(name, i)) continue;
+    const history = active.get(name);
+    if (!history?.[history.length - 1]) continue;
     const dot = tokens[i + 1]!;
     const prop = tokens[i + 2]!;
     if (
