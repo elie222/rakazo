@@ -18,14 +18,14 @@
     "test": "vitest run --root ../.. packages/ui-web/src"
   },
   "dependencies": {
-    "@base-ui/react": "1.9.0",
+    "@base-ui/react": "1.10.0",
     "@rakazo/core": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "cmdk": "1.1.1",
     "input-otp": "1.5.0",
-    "lucide-react": "1.70.0",
+    "lucide-react": "1.97.0",
     "sonner": "2.0.8",
     "tailwind-merge": "3.7.3",
     "tw-animate-css": "1.5.0",
@@ -34,7 +34,7 @@
   "devDependencies": {
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "peerDependencies": {
