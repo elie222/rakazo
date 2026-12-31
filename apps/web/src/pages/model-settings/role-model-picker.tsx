@@ -334,7 +334,7 @@ export function RoleModelPicker({
                     }}
                   >
                     <ModelMarkIcon
-                      mark={modelMark({ provider: provider.id })}
+                      mark={modelMark({ provider: provider.id, providerName: provider.name })}
                       className="size-4 shrink-0 text-foreground"
                     />
                     <span className="min-w-0 truncate">{provider.name}</span>

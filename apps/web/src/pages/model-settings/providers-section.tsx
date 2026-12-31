@@ -67,7 +67,10 @@ export function ProvidersSection({
                 onClick={() => onOpen(credential)}
                 leading={
                   <ModelMarkIcon
-                    mark={modelMark({ provider: credential.provider })}
+                    mark={modelMark({
+                      provider: credential.provider,
+                      providerName: credential.endpointName,
+                    })}
                     className="size-4 shrink-0 text-foreground"
                   />
                 }
@@ -239,7 +242,7 @@ function AddProvider({
                   }}
                 >
                   <ModelMarkIcon
-                    mark={modelMark({ provider: provider.id })}
+                    mark={modelMark({ provider: provider.id, providerName: provider.name })}
                     className="size-4 shrink-0 text-foreground"
                   />
                   <span className="min-w-0 truncate">{provider.name}</span>
