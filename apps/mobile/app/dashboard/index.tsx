@@ -181,8 +181,8 @@ export default function DashboardScreen() {
           title={status === "pending" ? t`All caught up` : t`No resolved cards yet`}
           message={
             status === "pending"
-              ? t`Pending approval cards from your bots will appear here.`
-              : t`Cards you approve or answer will appear here.`
+              ? t`Nothing waiting on you. Bot approvals and questions will land here.`
+              : t`Cards you approve, answer, or dismiss will show up here.`
           }
         />
       ) : (
