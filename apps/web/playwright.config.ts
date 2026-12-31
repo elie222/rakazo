@@ -19,6 +19,7 @@ export const PR_SMOKE_SPECS = [
   "account/account-deletion.spec.ts",
   "account/desktop-checkout.spec.ts",
   "account/first-account-setup.spec.ts",
+  "account/model-oauth-emulator.spec.ts",
   "account/onboarding-model-required.spec.ts",
   "account/ui-appearance.spec.ts",
   "approvals/consequential-approval.spec.ts",
