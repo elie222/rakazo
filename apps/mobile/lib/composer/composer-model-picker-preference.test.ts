@@ -17,16 +17,16 @@ describe("mobile composer model picker preference", () => {
     vi.resetModules();
   });
 
-  it("stays off until turned on, and saves the choice", async () => {
+  it("starts on until turned off, and saves the choice", async () => {
     const {
       COMPOSER_MODEL_PICKER_STORAGE_KEY,
       getCachedComposerModelPicker,
       setComposerModelPicker,
     } = await import("./composer-model-picker-preference");
-    expect(getCachedComposerModelPicker()).toBe(false);
-    await setComposerModelPicker(true);
     expect(getCachedComposerModelPicker()).toBe(true);
-    expect(store.get(COMPOSER_MODEL_PICKER_STORAGE_KEY)).toBe("on");
+    await setComposerModelPicker(false);
+    expect(getCachedComposerModelPicker()).toBe(false);
+    expect(store.get(COMPOSER_MODEL_PICKER_STORAGE_KEY)).toBe("off");
   });
 
   it("loads a saved choice and notifies subscribers", async () => {
@@ -36,11 +36,11 @@ describe("mobile composer model picker preference", () => {
       loadComposerModelPickerPreference,
       subscribeComposerModelPicker,
     } = await import("./composer-model-picker-preference");
-    store.set(COMPOSER_MODEL_PICKER_STORAGE_KEY, "on");
+    store.set(COMPOSER_MODEL_PICKER_STORAGE_KEY, "off");
     const listener = vi.fn();
     subscribeComposerModelPicker(listener);
-    await expect(loadComposerModelPickerPreference()).resolves.toBe(true);
-    expect(getCachedComposerModelPicker()).toBe(true);
+    await expect(loadComposerModelPickerPreference()).resolves.toBe(false);
+    expect(getCachedComposerModelPicker()).toBe(false);
     expect(listener).toHaveBeenCalledOnce();
   });
 

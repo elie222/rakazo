@@ -29,7 +29,7 @@ type BotModel = {
   thinkingLevel?: string | null;
 };
 
-/** The chip a bot chat's composer shows when the person turned the model picker on. */
+/** The chip a bot chat's composer shows unless the person turned the model picker off. */
 export function useComposerModel(
   botId: string | undefined,
   me: MobileMe | undefined,
@@ -38,7 +38,7 @@ export function useComposerModel(
   const deviceModelPicker = useSyncExternalStore(
     subscribeComposerModelPicker,
     getCachedComposerModelPicker,
-    () => false,
+    () => true,
   );
   const on = me?.chatPreferences?.composerModelPicker ?? deviceModelPicker;
   const enabled = on && Boolean(botId);
