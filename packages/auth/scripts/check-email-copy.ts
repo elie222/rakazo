@@ -1,10 +1,9 @@
 // Fails when a deployment's email copy folder would leave an email unsent or falling back: a
 // missing email, language or key, or a string whose placeholders differ from its key's. Copy this
-// release does not use is listed without failing. Runs under plain Node:
+// release does not use is listed without failing. Runs under plain Node, so no @rakazo/* imports:
 // node packages/auth/scripts/check-email-copy.ts <dir>
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { errorMessage } from "@rakazo/core";
 import { EMAIL_COPY_KEYS, EMAIL_LOCALES } from "../src/email-copy/email-keys.ts";
 import { readCopyFile } from "../src/email-copy/validate.ts";
 
@@ -24,7 +23,7 @@ for (const file of files) {
     problems.push(...read.problems);
     unused.push(...read.unused);
   } catch (error) {
-    problems.push(`${file}: ${errorMessage(error)}`);
+    problems.push(`${file}: ${String(error)}`);
   }
 }
 for (const id of Object.keys(EMAIL_COPY_KEYS))
