@@ -268,3 +268,8 @@ it("keeps the switch and delete for a routine only its owner can change", () => 
   expect(swift.toggles[0]!.label).toBe("Active: Morning digest");
   expect(colour(swift.toggles[0]!.modifiers ?? [], "disabled")).toBeUndefined();
 });
+
+it("disables the switch of another member's one-time routine that needs a run time", () => {
+  render({ routines: [routine("r1", "Reminder", { crons: ["@once"], editable: false })] });
+  expect(colour(swift.toggles[0]!.modifiers ?? [], "disabled")).toBe(true);
+});

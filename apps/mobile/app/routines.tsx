@@ -1,6 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { Routine } from "@rakazo/contracts";
+import { routineNeedsOneShotArm } from "@rakazo/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
@@ -55,6 +56,11 @@ export default function Routines() {
 
   const create = () =>
     router.push({ pathname: "/routine", params: { botId, botName: name, origin: "profile" } });
+  const open = (routine: Routine, params?: { turnOn: "1" }) =>
+    router.push({
+      pathname: "/routine",
+      params: { botId, botName: name, routineId: routine.id, origin: "profile", ...params },
+    });
   const header = (
     <Stack.Screen
       options={
@@ -91,17 +97,17 @@ export default function Routines() {
           routines={routines}
           timeZone={deviceTimeZone()}
           canDelete={!deleting}
-          onOpen={(routine) =>
-            router.push({
-              pathname: "/routine",
-              params: { botId, botName: name, routineId: routine.id, origin: "profile" },
-            })
-          }
-          onToggle={(routine, active) =>
+          onOpen={(routine) => open(routine)}
+          onToggle={(routine, active) => {
+            // A one-time routine that never ran needs a run time, which only its form takes.
+            if (active && routineNeedsOneShotArm(routine, routine.crons)) {
+              open(routine, { turnOn: "1" });
+              return;
+            }
             setRoutineActive(botId, routine, active, (cause) =>
               Alert.alert(t`Could not update routine`, errorText(cause, t`Try again.`)),
-            )
-          }
+            );
+          }}
           onDelete={confirmDelete}
         />
       </>

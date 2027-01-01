@@ -13,6 +13,7 @@ import {
   accessibilityLabel,
   buttonStyle,
   contentShape,
+  disabled,
   font,
   foregroundStyle,
   frame,
@@ -32,7 +33,11 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { PlatformColor, StyleSheet } from "react-native";
 import { native, useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
-import { routineRowDetail, routineRowLabel } from "../../lib/routines/routine";
+import {
+  routineRowDetail,
+  routineRowLabel,
+  routineRunTimeLocked,
+} from "../../lib/routines/routine";
 import { NativeInsetList, useInsetListEdges } from "../native/native-inset-list";
 import type { RoutineListProps } from "./routine-list";
 
@@ -127,6 +132,7 @@ export function RoutineList({
                         toggleStyle("switch"),
                         labelsHidden(),
                         accessibilityLabel(switchLabel),
+                        ...(routineRunTimeLocked(routine) ? [disabled(true)] : []),
                       ]}
                     />
                   </HStack>
