@@ -790,6 +790,7 @@ function fitMargins({ plotted, svg }: PlotParts, spec: PlotSpec): PlotSpec | und
       ? 15
       : 0;
   const chart = svg.getBoundingClientRect();
+  if (chart.width === 0 || chart.height === 0) return undefined;
   const left = chart.left + titleLine("y");
   const bottom = chart.bottom - Math.max(titleLine("x"), titleLine("fx"));
   const short = { marginTop: 0, marginRight: 0, marginBottom: 0, marginLeft: 0 };

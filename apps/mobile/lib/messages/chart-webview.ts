@@ -53,6 +53,11 @@ export function chartCardDocument(
 /** The height a chart reported, within reason, or null for any other message. */
 export function chartCardHeight(data: string): number | null {
   const message = pageMessage(data) as { type?: unknown; height?: unknown } | null;
-  if (message?.type !== "rakazo-chart:height" || typeof message.height !== "number") return null;
+  if (
+    message?.type !== "rakazo-chart:height" ||
+    typeof message.height !== "number" ||
+    !Number.isFinite(message.height)
+  )
+    return null;
   return Math.min(CHART_MAX_HEIGHT, Math.max(CHART_MIN_HEIGHT, message.height));
 }
