@@ -1,4 +1,5 @@
 import type { Run } from "@rakazo/contracts";
+import { createListeners } from "../primitives/listeners.js";
 import { isBackgroundRunTrigger, isRunWaitingOnUser, isRunWorking } from "../runs/run-state.js";
 import type {
   LogoAvatarActivity,
@@ -54,7 +55,7 @@ export function createLogoAvatarActivityStore() {
     }
   >();
   const sources = new Map<string, Set<string>>();
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   let activities = new Map<string, LogoAvatarActivity>();
   let backgroundOnly = new Set<string>();
   let stamp = 0;
@@ -101,7 +102,7 @@ export function createLogoAvatarActivityStore() {
       return;
     activities = next;
     backgroundOnly = nextBackgroundOnly;
-    for (const listener of listeners) listener();
+    listeners.emit();
   };
   const own = (source: string, threadId: string) => {
     let thread = threads.get(threadId);
@@ -139,12 +140,7 @@ export function createLogoAvatarActivityStore() {
     publish();
   };
   return {
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     getActivity(botId: string, status?: string): LogoAvatarActivity {
       const known = activities.get(botId);
       // An idle observed chat cannot rule out public work in an unobserved group.

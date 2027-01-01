@@ -15,6 +15,7 @@ export interface SecretPutOptions {
    */
   beforeWrite?: (entry: { recordId: string; ref: string }) => Promise<void>;
 }
+/** Receives the changed secret ref, or its `sha256:` digest on cross-process signals. */
 export type SecretChangeListener = (ref: string) => void;
 
 export interface ArtifactPut {

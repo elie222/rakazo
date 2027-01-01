@@ -369,14 +369,14 @@ describe("instabox page tools", () => {
       path.startsWith("/tmp/rakazo-page-input-"),
     );
 
-  it("offers the page tools, which the other remote desktops leave off", async () => {
+  it("offers the page tools, which a remote desktop leaves off by default", async () => {
     const { provider } = await started();
     expect(new ComputerBrowserProvider({ sandbox: provider }).describe().capabilities.page).toBe(
       true,
     );
     const other = new RemoteDesktopSandboxProvider({
-      id: "e2b",
-      label: "E2B",
+      id: "novita",
+      label: "Novita",
       apiKey: "test",
       sdk: {} as RemoteDesktopSdk,
       template: "desktop",

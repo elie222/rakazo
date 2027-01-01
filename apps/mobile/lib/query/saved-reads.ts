@@ -1,5 +1,4 @@
 import type { RpcPath } from "@rakazo/contracts";
-import { appContract } from "@rakazo/contracts";
 import { displayIdentityResult, identitySource } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -64,9 +63,12 @@ type Schema = {
   };
 };
 
+let appContractPromise: Promise<typeof import("@rakazo/contracts/app-contract")> | undefined;
+
 /** The procedure's output schema in the shared contract, which a saved answer must still match. */
-function outputSchema(proc: RpcPath): Schema | undefined {
-  let node: unknown = appContract;
+async function outputSchema(proc: RpcPath): Promise<Schema | undefined> {
+  appContractPromise ??= import("@rakazo/contracts/app-contract");
+  let node: unknown = (await appContractPromise).appContract;
   for (const part of proc.split("/")) node = (node as Record<string, unknown> | undefined)?.[part];
   return (node as { "~orpc"?: { outputSchema?: Schema } } | undefined)?.["~orpc"]?.outputSchema;
 }
@@ -122,7 +124,7 @@ async function seed(query: Query, meta: RpcReadMeta): Promise<void> {
 }
 
 async function paint(query: Query, meta: RpcReadMeta, undisturbed: () => boolean) {
-  const schema = outputSchema(meta.proc);
+  const schema = await outputSchema(meta.proc);
   const user = schema && (await verifiedUser(meta, false));
   if (!schema || !user || query.state.data !== undefined || !isCurrent(meta)) return;
   const space = resolvedSpace(meta, user);
@@ -153,7 +155,7 @@ async function paint(query: Query, meta: RpcReadMeta, undisturbed: () => boolean
 }
 
 async function save(query: Query, meta: RpcReadMeta, data: unknown): Promise<void> {
-  if (!outputSchema(meta.proc)) return;
+  if (!(await outputSchema(meta.proc))) return;
   const started = ++saves;
   latestSave.set(query.queryHash, started);
   const user = await verifiedUser(meta, true);
@@ -165,14 +167,15 @@ async function save(query: Query, meta: RpcReadMeta, data: unknown): Promise<voi
   const answer = JSON.stringify(identitySource(data));
   if (onDisk.get(target.file.uri) === answer && target.file.exists) return;
   const text = `{"key":${JSON.stringify(target.key)},"savedAt":${Date.now()},"data":${answer}}`;
-  if (new TextEncoder().encode(text).length > SAVED_READ_MAX_BYTES) return;
+  const bytes = new TextEncoder().encode(text).length;
+  if (bytes > SAVED_READ_MAX_BYTES) return;
   clearLegacy();
   if (!isCurrent(meta) || latestSave.get(query.queryHash) !== started) return;
   if (!target.directory.exists) target.directory.create({ intermediates: true, idempotent: true });
   // The reads seen longest ago make room for this one.
   // An interrupted overwrite can leave the file empty.
   onDisk.delete(target.file.uri);
-  folder.write(target.file, text, { totalBytes: SAVED_READS_MAX_BYTES });
+  folder.write(target.file, text, { totalBytes: SAVED_READS_MAX_BYTES, bytes });
   onDisk.set(target.file.uri, answer);
 }
 
@@ -206,8 +209,11 @@ export function keepSavedReads(client: QueryClient): void {
   });
 }
 
+let legacyCleared = false;
+
 /** Forgets every saved read; the session registers this so sign-out leaves none behind. */
 export function clearSavedReads(): void {
+  legacyCleared = false;
   clearLegacy();
   onDisk.clear();
   latestSave.clear();
@@ -215,6 +221,8 @@ export function clearSavedReads(): void {
 }
 
 function clearLegacy(): void {
+  if (legacyCleared) return;
+  legacyCleared = true;
   const legacy = new Directory(Paths.cache, LEGACY_ROOT);
   if (legacy.exists) legacy.delete();
 }

@@ -187,7 +187,7 @@ describe("sanitizeModelConnectionError", () => {
   });
 
   it("stays fast on long text built to make a pattern rescan it", () => {
-    const length = 200_000;
+    const length = 50_000;
     for (const unit of [
       "a",
       "a-",

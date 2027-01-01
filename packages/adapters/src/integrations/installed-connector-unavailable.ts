@@ -34,6 +34,7 @@ export function isUnavailableInstallCall(toolName: string | undefined): boolean 
 export function unavailableInstallError(install: Install): ConnectorEvent {
   return {
     type: "error",
+    reason: "unavailable",
     message: `Installed source "${install.name}" could not list its tools on this turn, so none of them can be used yet. Tell the user it is temporarily unavailable and try again on a later turn.`,
   };
 }

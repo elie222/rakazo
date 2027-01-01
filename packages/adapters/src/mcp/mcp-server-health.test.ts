@@ -4,6 +4,7 @@ import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+  mcpOAuthRequirementMessage,
   mcpServerHealthDto,
   recordMcpServerHealth,
 } from "./mcp-server-health.js";
@@ -138,22 +139,25 @@ describe("mcpServerHealthDto", () => {
     expect(mcpServerHealthDto({ ...row, healthMessage: "fetch failed" }).code).toBeNull();
   });
 
-  it("shows a server a default client covers as not yet checked, not as broken", () => {
-    const row = {
-      healthStatus: "error",
-      healthMessage: MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
-      healthToolCount: 3,
-      healthCheckedAt: new Date("2026-10-21T10:00:00.000Z"),
-    };
-    expect(mcpServerHealthDto(row, true)).toEqual({
-      status: "unknown",
-      message: null,
-      code: null,
-      toolCount: null,
-      checkedAt: null,
-    });
-    expect(mcpServerHealthDto(row, false).code).toBe(MCP_OAUTH_CLIENT_REQUIRED);
-  });
+  it.each([MCP_DYNAMIC_REGISTRATION_UNSUPPORTED, mcpOAuthRequirementMessage(["private_key_jwt"])])(
+    "shows a server a default client covers as not yet checked: %s",
+    (healthMessage) => {
+      const row = {
+        healthStatus: "error",
+        healthMessage,
+        healthToolCount: 3,
+        healthCheckedAt: new Date("2026-10-21T10:00:00.000Z"),
+      };
+      expect(mcpServerHealthDto(row, true)).toEqual({
+        status: "unknown",
+        message: null,
+        code: null,
+        toolCount: null,
+        checkedAt: null,
+      });
+      expect(mcpServerHealthDto(row, false).message).toBe(healthMessage);
+    },
+  );
 
   it("keeps any other recorded error when a default client covers the server", () => {
     const row = {

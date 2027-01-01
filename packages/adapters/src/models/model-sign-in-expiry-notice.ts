@@ -1,5 +1,5 @@
 import type { NotificationProvider, SecretStore } from "@rakazo/adapter-kit";
-import { daysUntilSignInExpiry } from "@rakazo/core";
+import { DAY_MS, daysUntilSignInExpiry } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -10,7 +10,6 @@ import type { ModelProviderDefinition } from "./model-provider-registry.js";
 import { modelProviders } from "./model-provider-registry.js";
 import { parseModelSecret } from "./model-secret.js";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** Only notify accounts that ran something recently or keep an active routine. */
 const ACTIVE_USAGE_WINDOW_MS = 14 * DAY_MS;
 /** Stop warning ancient logins well past their fixed lifetime. */
@@ -63,13 +62,8 @@ function expiryPhrase(days: number): string {
   return `ends in ${days} days`;
 }
 
-async function notificationTargetForUser(
-  prisma: PrismaClient,
-  userId: string,
-  recentCutoff: Date,
-): Promise<{ spaceId: string; botId: string; threadId: string } | null> {
-  // Prefer an active routine's bot/thread since routines run unattended.
-  const activeRoutine = await prisma.routine.findFirst({
+function activeRoutineForUser(prisma: PrismaClient, userId: string) {
+  return prisma.routine.findFirst({
     where: { userId, active: true, bot: { archivedAt: null } },
     orderBy: { updatedAt: "desc" },
     select: {
@@ -80,16 +74,14 @@ async function notificationTargetForUser(
       memberUserId: true,
     },
   });
-  if (activeRoutine) {
-    const threadId = await routineHomeThreadId(prisma, activeRoutine, activeRoutine.botId);
-    if (threadId) return { spaceId: activeRoutine.spaceId, botId: activeRoutine.botId, threadId };
-  }
-  const recentRun = await prisma.run.findFirst({
+}
+
+function recentRunForUser(prisma: PrismaClient, userId: string, recentCutoff: Date) {
+  return prisma.run.findFirst({
     where: { userId, status: "completed", createdAt: { gte: recentCutoff } },
     orderBy: { createdAt: "desc" },
     select: { spaceId: true, botId: true, threadId: true },
   });
-  return recentRun ?? null;
 }
 
 /**
@@ -149,13 +141,23 @@ export function notifyExpiringModelSignIns(
 
         for (const row of candidates) {
           if (signal?.aborted) return;
+          const routine = await runAsSystem("find active routine for sign-in notice", () =>
+            activeRoutineForUser(deps.prisma, row.userId),
+          );
+          const recentRun = () =>
+            runAsSystem("find recent run for sign-in notice", () =>
+              recentRunForUser(deps.prisma, row.userId, recentCutoff),
+            );
+          let target = routine ? null : await recentRun();
+          if (!routine && !target) continue;
+
           let expiresAt: string | undefined;
           try {
             const plaintext = await readModelCredential(
               deps.secretStore,
               row.ciphertext,
               row.secretId,
-              "settings",
+              "sign_in_expiry",
             );
             const parsed = parseModelSecret(plaintext);
             expiresAt = expiringModelSignInAt(row.provider, parsed, row.createdAt, now);
@@ -164,9 +166,15 @@ export function notifyExpiringModelSignIns(
           }
           if (!expiresAt) continue;
 
-          const target = await runAsSystem("find expiring sign-in notification target", () =>
-            notificationTargetForUser(deps.prisma, row.userId, recentCutoff),
-          );
+          // Resolving a private routine can create a thread. Only do it for a due notice.
+          if (routine) {
+            const threadId = await runAsSystem("find sign-in notice thread", () =>
+              routineHomeThreadId(deps.prisma, routine, routine.botId),
+            );
+            target = threadId
+              ? { spaceId: routine.spaceId, botId: routine.botId, threadId }
+              : await recentRun();
+          }
           if (!target) continue;
 
           // Atomic claim across replicas so each sign-in notifies at most once.

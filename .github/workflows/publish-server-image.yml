@@ -26,6 +26,8 @@ on:
       - "**/package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - "!**/*.md"
+      - "!**/*.test.*"
   workflow_dispatch:
 
 permissions:
@@ -43,7 +45,8 @@ concurrency:
 jobs:
   installer-smoke:
     name: Compose installer smokes
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && needs.validate-targets.outputs.compose == 'true'
+    needs: [validate-targets]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -54,9 +57,91 @@ jobs:
           persist-credentials: false
       - run: bash infra/compose/run-smokes.sh
 
+  validate-targets:
+    name: Select images to validate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      images: ${{ steps.targets.outputs.images }}
+      compose: ${{ steps.targets.outputs.compose }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          # The merge commit's first parent is the base, so this diff is exactly what the PR adds.
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
+      - id: targets
+        run: |
+          set -euo pipefail
+          app=false
+          updater=false
+          computer=false
+          compose=false
+          while IFS= read -r file; do
+            case "$file" in
+              *.md|*.test.*)
+                ;;
+              .github/workflows/publish-server-image.yml|.github/actions/publish-image/*|.github/actions/build-native-image/*|.github/actions/setup-trivy/*)
+                app=true
+                updater=true
+                computer=true
+                compose=true
+                ;;
+              infra/sandboxes/computer/apt-security.sh)
+                app=true
+                updater=true
+                computer=true
+                ;;
+              infra/sandboxes/computer/*)
+                computer=true
+                ;;
+              infra/updater/package.json)
+                app=true
+                updater=true
+                ;;
+              infra/updater/*)
+                updater=true
+                ;;
+              infra/compose/*)
+                app=true
+                compose=true
+                ;;
+              infra/sandboxes/*)
+                app=true
+                ;;
+              .dockerignore|patches/*|pnpm-lock.yaml|pnpm-workspace.yaml|package.json|packages/contracts/package.json|packages/core/package.json|packages/ui-tokens/package.json|packages/logging/package.json)
+                app=true
+                updater=true
+                ;;
+              */package.json)
+                app=true
+                ;;
+            esac
+          done < <(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)
+
+          # Fallback to all images if nothing matched so matrix.include is never empty.
+          if [[ "$app" == false && "$updater" == false && "$computer" == false ]]; then
+            app=true
+            updater=true
+            computer=true
+          fi
+
+          items=()
+          [[ "$app" == true ]] && items+=('{"name":"app","dockerfile":"infra/compose/Dockerfile","context":"."}')
+          [[ "$updater" == true ]] && items+=('{"name":"updater","dockerfile":"infra/updater/Dockerfile","context":"."}')
+          [[ "$computer" == true ]] && items+=('{"name":"computer","dockerfile":"infra/sandboxes/computer/Dockerfile","context":"infra/sandboxes/computer"}')
+          printf 'images=[%s]\n' "$(IFS=,; echo "${items[*]}")" >> "$GITHUB_OUTPUT"
+          printf 'compose=%s\n' "$compose" >> "$GITHUB_OUTPUT"
+
   validate:
     name: Validate ${{ matrix.name }} image
     if: github.event_name == 'pull_request'
+    needs: [validate-targets]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -64,16 +149,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: app
-            dockerfile: infra/compose/Dockerfile
-            context: .
-          - name: updater
-            dockerfile: infra/updater/Dockerfile
-            context: .
-          - name: computer
-            dockerfile: infra/sandboxes/computer/Dockerfile
-            context: infra/sandboxes/computer
+        include: ${{ fromJson(needs.validate-targets.outputs.images) }}
     steps:
       - id: repo
         # Image names must be lowercase; a repository's owner or name may not be.
@@ -298,8 +374,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           labels: ${{ steps.meta.outputs.labels }}
           # A fork can publish only to its own namespace; no credential can redirect this value.
+          # Joining the two platforms always pushes a tag, and an unnamed one becomes :latest.
           # The app's zstd layers unpack with far less CPU on the server than gzip ones.
-          outputs: type=image,name=${{ steps.repo.outputs.image }}/${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true${{ matrix.name == 'app' && ',oci-mediatypes=true,compression=zstd' || '' }}
+          outputs: type=image,name=${{ steps.repo.outputs.image }}/${{ matrix.name }}:unchecked,push-by-digest=true,name-canonical=true,push=true${{ matrix.name == 'app' && ',oci-mediatypes=true,compression=zstd' || '' }}
           build-args: ${{ matrix.name == 'app' && format('GIT_SHA={0}', github.sha) || '' }}
           provenance: mode=max
           sbom: true

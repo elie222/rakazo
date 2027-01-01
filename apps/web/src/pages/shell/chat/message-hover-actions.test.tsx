@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { MessageReaction, ThreadMessage } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -38,6 +38,7 @@ function stubExecCommand(capture: (active: Element | null) => boolean) {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -58,6 +59,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   Reflect.deleteProperty(document, "execCommand");
+  Reflect.deleteProperty(navigator, "clipboard");
 });
 
 it("lets a chart-only reply open and cancel page creation from More", async () => {
@@ -240,4 +242,37 @@ it.each([undefined, "Ada"])("omits a missing time from the action label for %s",
   expect(container.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe(
     speakerName ? "Message actions, Ada" : "Message actions",
   );
+});
+
+it("mounts reaction emoji buttons only when the reactions popover opens", async () => {
+  const onReact = vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>(
+    async () => undefined,
+  );
+  act(() =>
+    root.render(
+      <MessageHoverActions
+        message={message}
+        side="start"
+        onReply={vi.fn()}
+        onMarkUnread={vi.fn()}
+        onReact={onReact}
+      />,
+    ),
+  );
+
+  const findThumbsUp = () =>
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.getAttribute("aria-label") === "👍",
+    );
+
+  expect(findThumbsUp()).toBeUndefined();
+
+  const reactTrigger = document.querySelector<HTMLButtonElement>('button[aria-label="React"]');
+  await click(reactTrigger);
+  const thumbsUp = findThumbsUp();
+  expect(thumbsUp).toBeDefined();
+
+  await click(thumbsUp);
+  expect(onReact).toHaveBeenCalledWith(message, "👍");
+  expect(findThumbsUp()).toBeUndefined();
 });

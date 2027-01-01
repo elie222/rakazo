@@ -1,9 +1,18 @@
 import { randomBytes } from "node:crypto";
+import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contracts";
 import { encodeExternalLoginReference, encodeLoginSecret } from "@rakazo/contracts";
 import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { listVaultItems, storeBotSecret } from "../secrets/bot-secrets.js";
+import { InfisicalSecretStore } from "../providers/secret-store/infisical/infisical-secret-store.js";
+import {
+  findSiteLogins,
+  forgetBotSecret,
+  listBotSecrets,
+  listVaultItems,
+  storeBotSecret,
+} from "../secrets/bot-secrets.js";
+import { infisicalFake } from "../secrets/secret-store-fake.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
 import {
   catalogKind,
@@ -13,6 +22,7 @@ import {
   loadConnection,
   mirrorKind,
   saveCatalog,
+  saveCatalogFailure,
   saveConnection,
 } from "./credential-provider-store.js";
 import { findProviderLogin } from "./external-login-use.js";
@@ -49,12 +59,12 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-function setup() {
+function setup(secretStore: SecretStore = new EncryptedSecretStore("test-only-key")) {
   const db = providerDatabase();
   const publishSpaceChange = vi.fn(async (_scope: string, _kind: string) => {});
   const deps = {
     prisma: db.prisma,
-    secretStore: new EncryptedSecretStore("test-only-key"),
+    secretStore,
     events: { publishSpaceChange },
   };
   const logins = async () =>
@@ -142,6 +152,53 @@ async function relist(
 }
 
 describe("provider logins mirrored from the provider's items", () => {
+  it("keeps a collection out of separate vaults and hidden from other bots, even in a new Space", async () => {
+    const { db, deps, saveProviderLogin } = setup();
+    const id = await listed(deps, []);
+    // A login kept across pairing may already refer to the same item, with unchanged fields.
+    const reference: ExternalLoginReference = { v: 1, connection: id, item: OTHER, fields };
+    await saveProviderLogin("mine", reference, "Mine");
+    await saveProviderLogin("retained", { ...reference, item: "outside" }, "Outside collection");
+    // Discovery and the grant below share a timestamp on the frozen clock.
+    const connection = (await loadConnection(deps, scope.userId, id))!;
+    const choice = { id: "work", name: "Work" };
+    await saveCatalog(deps, scope, connection, [], lease, false, { choices: [choice] });
+    await mirrorProviderLogins(deps, scope);
+    const find = deps.prisma.vaultCredential.findMany as unknown as Mock;
+    const read = find.getMockImplementation()!;
+    find.mockImplementationOnce(async (args) => {
+      const rows = await read(args);
+      await saveProviderLogin("mine", reference, "Renamed during sync");
+      return rows;
+    });
+    const allowed = { ...scope, botId: "bot-1" };
+    const other = { ...scope, botId: "bot-2", spaceId: "new-space" };
+    await saveCatalog(
+      deps,
+      scope,
+      connection,
+      [item(ITEM, "Bank", [SITE]), item(OTHER, "Other", [SITE])],
+      lease,
+      false,
+      { selected: choice, bots: [allowed.botId] },
+    );
+    await mirrorProviderLogins(deps, scope);
+    expect(await listVaultItems(deps.prisma, deps.secretStore, scope)).toMatchObject([
+      { name: "bank", allBots: false, botIds: [allowed.botId] },
+      { name: "mine", title: "Renamed during sync", allBots: false, botIds: [allowed.botId] },
+      { name: "retained", allBots: false, botIds: [allowed.botId] },
+    ]);
+    expect(await listBotSecrets(deps.prisma, deps.secretStore, other)).toEqual([]);
+    expect(await findSiteLogins(deps.prisma, other, SITE)).toEqual([]);
+    expect(await forgetBotSecret(deps.prisma, other, "bank")).toEqual({ removed: false });
+    expect(await forgetBotSecret(deps.prisma, other, "mine")).toEqual({ removed: false });
+    expect(await forgetBotSecret(deps.prisma, other, "retained")).toEqual({ removed: false });
+    expect(await findSiteLogins(deps.prisma, allowed, SITE)).toHaveLength(3);
+    db.useOwnVault(scope.spaceId);
+    await mirrorProviderLogins(deps, scope);
+    expect(await listVaultItems(deps.prisma, deps.secretStore, scope)).toEqual([]);
+  });
+
   it("are made for each item with an HTTPS site, and never take an item's name", async () => {
     const { deps, logins } = setup();
     await storeBotSecret({
@@ -352,13 +409,34 @@ describe("provider logins mirrored from the provider's items", () => {
     expect((await logins()).map((login) => login.title)).toEqual(["Bank", "Shop"]);
   });
 
+  it("notify open vaults even when the disconnected provider had no logins", async () => {
+    const { deps, publishSpaceChange } = setup();
+    const id = await listed(deps, []);
+    await deleteProviderRows(deps, scope.userId, [connectionKind(id), catalogKind(id)]);
+    await forgetConnectionLogins(deps, scope, id);
+    expect(publishSpaceChange.mock.calls).toEqual([[`vault:${scope.userId}`, "vault"]]);
+  });
+
   it("are removed from the vault on disconnect, so a new connection makes no copies", async () => {
-    const { deps, logins, saveProviderLogin } = setup();
+    const remote = infisicalFake();
+    const store = new InfisicalSecretStore(remote.options);
+    closers.push(() => store.close());
+    const { deps, logins, saveProviderLogin } = setup(store);
     const items = [item(ITEM, "Bank", [SITE])];
     const first = await listed(deps, items);
     await mirrorProviderLogins(deps, scope);
     await saveProviderLogin("mine", { v: 1, connection: first, item: ITEM, fields }, "Mine");
+    const pending = (await loadConnection(deps, scope.userId, first))!;
     await deleteProviderRows(deps, scope.userId, [connectionKind(first), catalogKind(first)]);
+    // Neither outcome of a late refresh may restore a disconnected vault's catalog.
+    const retained = new Set(remote.values.keys());
+    await expect(saveCatalog(deps, scope, pending, items, lease)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(saveCatalogFailure(deps, scope, pending, lease)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(new Set(remote.values.keys())).toEqual(retained);
     await forgetConnectionLogins(deps, scope, first);
     expect((await logins()).map((login) => login.name)).toEqual(["mine"]);
     const second = await listed(deps, items);

@@ -41,5 +41,5 @@ export function imageList(sources: readonly string[]): string {
 
 /** The tool result for a call to a tool this turn does not have. */
 export function unknownToolText(name: string): string {
-  return `${name} is not one of this turn's tools.`;
+  return `${name} is not one of this turn's direct tools. Call find_tool first, then use_tool.`;
 }

@@ -9,7 +9,7 @@ const CURRENCY_MARKS: Array<[RegExp, SpendingCurrency]> = [
   [/\$|\bUSD\b/i, "usd"],
   [/€|\bEUR\b/i, "eur"],
   [/£|\bGBP\b/i, "gbp"],
-  [/₪|\b(?:ILS|NIS)\b|ש["״]ח/i, "ils"],
+  [/₪|\b(?:ILS|NIS)\b|ש["״”]ח/i, "ils"],
 ];
 // The page browser's own number pattern: thousands may be grouped with spaces, as in "1 234,56", and
 // separators before the first digit are kept, so ".99" is not read as 99.
@@ -32,8 +32,8 @@ export function parsePageAmount(
   );
   // A yen or any other currency sign beside one of ours leaves the currency in doubt.
   if (currencies.size !== 1 || /[¥₩₹₽₺₴฿₫]/.test(text)) return null;
-  const numbers = text.match(NUMBER) ?? [];
-  if (numbers.length !== 1) return null;
+  const numbers = text.match(NUMBER);
+  if (numbers?.length !== 1) return null;
   const amount = minorUnits(numbers[0]!);
   return amount === null ? null : { amount, currency: [...currencies][0]! };
 }
@@ -45,7 +45,7 @@ const GROUPED = /^(\d{1,3}(?:([.,\s])\d{3})(?:\2\d{3})*)(?:([.,])(\d{1,2}))?$/;
 const PLAIN = /^(?=[.,]?\d)(\d*)(?:[.,](\d{1,2}))?$/;
 
 function minorUnits(number: string): number | null {
-  const text = number.replace(/[  ]/g, " ").trim().replace(/[.,]$/, "");
+  const text = number.replace(/[  ]/g, " ").replace(/[.,]$/, "");
   const grouped = GROUPED.exec(text);
   const plain = grouped ? null : PLAIN.exec(text);
   if (grouped && grouped[3] === grouped[2]) return null;
@@ -62,8 +62,8 @@ function minorUnits(number: string): number | null {
  */
 export function parseLimitInput(text: string): number | null {
   const trimmed = text.trim();
-  const leadingDecimal = /^[.,]\d{1,2}$/.test(trimmed);
-  if (!leadingDecimal && !/^\d(?:[\d.,\s\u00a0\u202f]*\d)?[.,]?$/.test(trimmed)) return null;
+  // Allow "5." while editing, but not a second separator around a fraction like ".99.".
+  if (/^[.,]/.test(trimmed) && /[.,]$/.test(trimmed)) return null;
   const amount = minorUnits(trimmed);
   return amount && amount <= MAX_SPENDING_LIMIT ? amount : null;
 }

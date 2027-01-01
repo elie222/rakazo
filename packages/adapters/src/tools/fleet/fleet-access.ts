@@ -3,13 +3,26 @@ import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { assertCanChangeBot, safeIsSpaceOwner, visibleBotWhere } from "@rakazo/db";
 import { managedBotsWhere } from "../../bots/child-bots.js";
+import { argumentGiven } from "../../bots/update-bot-patch.js";
 import type { FleetRun } from "../fleet-tools.js";
 import { refuse, text } from "./fleet-fields.js";
 
-export const NOT_FOUND = "That bot or group is no longer available. Call list_fleet and try again.";
+export const NOT_FOUND = "That bot or group is no longer available. Call list_bots and try again.";
 
 export function actorOf(run: FleetRun): Actor {
   return { spaceId: run.spaceId, userId: run.userId, email: "", isDeploymentOwner: false };
+}
+
+/** A tool call that only changes the caller's own mute of the bot, which every member may set. */
+export function isMuteOnlyToolChange(args: Record<string, unknown>): boolean {
+  if (!argumentGiven(args.notifyOnFinish) && !argumentGiven(args.notify_on_finish)) return false;
+  return Object.entries(args).every(
+    ([key, value]) =>
+      key === "notifyOnFinish" ||
+      key === "notify_on_finish" ||
+      key === "bot_id" ||
+      !argumentGiven(value),
+  );
 }
 
 /** The private-bot manager rule as a tool refusal: only its creator or a Space owner changes it. */
@@ -74,7 +87,7 @@ export async function resolveBot(
   if (bots[0]) return bots[0];
   return refuse(
     id
-      ? `No bot with id "${id}". Call list_fleet for ids.`
-      : `No bot named "${name}". Call list_fleet and pass bot_id.`,
+      ? `No bot with id "${id}". Call list_bots for ids.`
+      : `No bot named "${name}". Call list_bots and pass bot_id.`,
   );
 }

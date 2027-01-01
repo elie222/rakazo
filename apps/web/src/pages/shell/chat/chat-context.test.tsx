@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { ThreadMessage } from "@rakazo/contracts";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -13,6 +13,7 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("IntersectionObserver", undefined);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -55,12 +56,14 @@ it("shows a compact composer quote and dismisses it", () => {
   act(() => container.querySelector("button")!.click());
   expect(onDismiss).toHaveBeenCalledOnce();
 });
-it("navigates a one-line authoritative quote without a loaded parent", () => {
-  const onJump = vi.fn();
-  act(() => root.render(<ReplyLine message={message} author="Helper" onJump={onJump} />));
+it("opens the chain from a one-line quote without a loaded parent", () => {
+  const onViewReplies = vi.fn();
+  act(() =>
+    root.render(<ReplyLine message={message} author="Helper" onViewReplies={onViewReplies} />),
+  );
   expect(container.textContent).toBe("Helper: First line");
   act(() => container.querySelector("button")!.click());
-  expect(onJump).toHaveBeenCalledWith("parent");
+  expect(onViewReplies).toHaveBeenCalledWith(message.id);
 });
 it("renders a deleted target as static unavailable text", () => {
   act(() =>

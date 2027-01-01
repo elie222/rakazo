@@ -2,6 +2,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { internalAgentToolResult } from "../../../approvals/approval-effect.js";
+import { toolResultFingerprint } from "../../../runs/turn/tool-loop.js";
 import { selectContext, shortenToolResultText } from "../../context/context-selection.js";
 import { READ_TOOL_RESULT } from "../../context/tool-result-recovery.tool-definition.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../pi-runtime-limits.js";
@@ -60,32 +61,59 @@ function firstText(content: unknown): string {
 }
 
 describe("recovering shortened connector results", () => {
-  it.each(["read_note", "read_mac_mail", "read_mac_messages"])(
-    "pages through a long %s without a second device read",
-    async (name) => {
-      const text = `${"a".repeat(15_000)}final paragraph`;
-      const data =
-        name === "read_mac_messages"
-          ? { messages: text.match(/.{1,3000}/g)!.map((part) => ({ text: part })) }
-          : { text };
-      const execute = vi.fn(async () => ({ untrusted: true, data }));
-      const host = hostFor(execute);
-      host.request.tools = [
-        { name, description: "Read", inputSchema: { type: "object", properties: {} } },
-      ];
-      const tools = toAgentTools(host.request.tools, host);
-      const result = await tools
-        .find((tool) => tool.name === "use_tool")!
-        .execute("original", { name, arguments: {} });
-      const id = /read_tool_result, id "([^"]+)"/.exec(firstText(result.content))?.[1];
-      expect(id).toBeDefined();
-      const page = await tools
-        .find((tool) => tool.name === READ_TOOL_RESULT)!
-        .execute("read", { id, offset: 14_950 });
-      expect(JSON.parse(firstText(page.content)).text).toContain("final paragraph");
-      expect(execute).toHaveBeenCalledTimes(1);
-    },
-  );
+  it.each([
+    "read_note",
+    "read_mac_mail",
+    "read_mac_messages",
+    "read_phone_call",
+    "collections",
+    "service_call",
+    "paid_request",
+    "scratchpad_list",
+    "task_catalog",
+    "list_files",
+    "list_reminders",
+  ])("pages through a long %s without running it again", async (name) => {
+    const text = `${"a".repeat(15_000)}final paragraph`;
+    const data =
+      name === "read_mac_messages"
+        ? { messages: text.match(/.{1,3000}/g)!.map((part) => ({ text: part })) }
+        : { text };
+    const execute = vi.fn(async () => ({ untrusted: true, data }));
+    const host = hostFor(execute);
+    host.request.tools = [
+      { name, description: "Read", inputSchema: { type: "object", properties: {} } },
+    ];
+    const tools = toAgentTools(host.request.tools, host);
+    const listed = tools.find((tool) => tool.name === name);
+    const result = listed
+      ? await listed.execute("original", {})
+      : await tools
+          .find((tool) => tool.name === "use_tool")!
+          .execute("original", { name, arguments: {} });
+    const id = /read_tool_result, id "([^"]+)"/.exec(firstText(result.content))?.[1];
+    expect(id).toBeDefined();
+    const page = await tools
+      .find((tool) => tool.name === READ_TOOL_RESULT)!
+      .execute("read", { id, offset: 14_950 });
+    expect(JSON.parse(firstText(page.content)).text).toContain("final paragraph");
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts an unchanged long result as the same answer, and an omitted change as a new one", async () => {
+    const comment = (middle: string) =>
+      `${"Before. ".repeat(1_000)}${middle}${" After.".repeat(1_000)}`;
+    const answers = [comment("Not sent."), comment("Not sent."), comment("Sent.")];
+    const host = hostFor(async () => ({ text: answers.shift() }));
+    const tool = toAgentTools([connector], host).find(({ name }) => name === connector.name)!;
+    const first = await tool.execute("first", {});
+    const unchanged = await tool.execute("second", {});
+    const changed = await tool.execute("third", {});
+    expect(firstText(first.content)).toContain(READ_TOOL_RESULT);
+    expect(firstText(changed.content)).not.toContain("Sent.");
+    expect(toolResultFingerprint(unchanged)).toBe(toolResultFingerprint(first));
+    expect(toolResultFingerprint(changed)).not.toBe(toolResultFingerprint(first));
+  });
 
   it("retains formatted connector text removed by the aggregate display limit", async () => {
     const first = "Start of the comment. ".repeat(700);
@@ -198,6 +226,39 @@ describe("recovering shortened connector results", () => {
     }
     expect(restored).toBe(JSON.stringify(output).replace('fake-\\"known-secret\\"', "[redacted]"));
     expect(executeTool).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the parts of a long page and its comments that the first read left out", async () => {
+    const rows = Array.from({ length: 500 }, (_, index) => `<Text>Row ${index} of the plan</Text>`);
+    const comment = `${"Reword this. ".repeat(150)}Use Monday here. ${"Thanks. ".repeat(150)}`;
+    const savePage = { name: "save_page", description: "Save a page", inputSchema: {} };
+    const host = hostFor(async () => ({
+      pageId: "page-1",
+      source: rows.join("\n"),
+      openComments: [{ section: "Launch", text: comment, byOwner: false }],
+    }));
+    const tools = toAgentTools([savePage], host);
+    const result = await tools
+      .find((tool) => tool.name === "use_tool")!
+      .execute("original", { name: savePage.name, arguments: { pageId: "page-1" } });
+    const preview = firstText(result.content);
+    expect(preview).not.toContain("Row 250 of");
+    expect(preview).not.toContain("Use Monday here.");
+
+    const id = /read_tool_result, id "([^"]+)"/.exec(preview)?.[1];
+    expect(id).toBeDefined();
+    const read = tools.find((tool) => tool.name === READ_TOOL_RESULT)!;
+    let text = "";
+    for (let offset: number | undefined = 0; offset !== undefined; ) {
+      const page = await read.execute(`read-${offset}`, { id, offset });
+      const part = JSON.parse(firstText(page.content));
+      text += part.text;
+      offset = part.nextOffset;
+    }
+    expect(JSON.parse(text)).toMatchObject({
+      source: rows.join("\n"),
+      openComments: [{ text: comment }],
+    });
   });
 
   it("rejects a result ID from another attempt of the same run", async () => {

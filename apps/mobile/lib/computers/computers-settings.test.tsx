@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import type { ComputerSizeSetting } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -127,6 +127,7 @@ vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     View,
+    useWindowDimensions: () => ({ fontScale: 1, width: 390, height: 844 }),
     ScrollView: ({
       children,
       refreshControl,

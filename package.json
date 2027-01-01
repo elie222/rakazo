@@ -12,11 +12,13 @@
     "dev": "node scripts/dev.mjs",
     "setup:worktree": "node scripts/setup-worktree.mjs",
     "gallery": "pnpm --filter @rakazo/web dev --open /e2e/fixtures/gallery.html",
+    "verify:models": "node scripts/formal-models/verify.mjs",
     "verify:web": "node scripts/verify-web.mjs",
     "build": "turbo build",
     "check": "turbo check",
-    "lint": "biome check . && node scripts/checks/client-duplicates.mjs",
+    "lint": "biome check . && node scripts/checks/client-duplicates.mjs && node scripts/checks/repo-duplicates.mjs",
     "duplicates": "node scripts/checks/client-duplicates.mjs",
+    "duplicates:repo": "node scripts/checks/repo-duplicates.mjs",
     "checks": "node --test scripts/checks/*.test.mjs",
     "format": "biome check --write .",
     "db:generate": "pnpm --filter @rakazo/db generate",
@@ -46,10 +48,14 @@
     "perf:mobile-stack": "tsx packages/testkit/src/performance/mobile-stack.ts",
     "bench:page-browser": "tsx packages/testkit/src/cli/page-browser-bench.ts",
     "perf:web-chat": "tsx packages/testkit/src/performance/web-chat-performance.ts",
+    "perf:chat-db": "tsx packages/testkit/src/performance/chat-send-db-trace.ts",
     "compose:up": "docker compose --env-file .env -f infra/compose/docker-compose.yml up --build",
     "compose:down": "docker compose --env-file .env -f infra/compose/docker-compose.yml down",
     "intl:extract": "lingui extract --clean",
     "intl:compile": "lingui compile"
+  },
+  "optionalDependencies": {
+    "@ctrl/dom": "0.5.10"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
@@ -61,10 +67,11 @@
     "cross-env": "10.1.0",
     "esbuild": "0.28.2",
     "jscpd": "5.4.4",
-    "tsrs": "7.1.0-beta.tsrs4",
-    "tsx": "4.23.16",
-    "turbo": "2.11.16",
-    "typescript": "7.0.2",
+    "tla-ts": "0.0.24",
+    "tsrs": "7.1.0",
+    "tsx": "4.23.18",
+    "turbo": "2.11.18",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

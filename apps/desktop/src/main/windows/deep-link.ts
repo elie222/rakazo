@@ -1,7 +1,7 @@
 import { DESKTOP_MCP_OAUTH_STATE_PREFIX } from "@rakazo/contracts";
-import { isBotChatRouteId, isReservedAppSegment } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { BrowserWindow } from "electron";
+import { isDesktopBotId } from "../desktop-bot.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
 import { isOfflineRecovering } from "./offline-recovery.js";
 
@@ -42,8 +42,7 @@ const SSO_CODE = /^[a-zA-Z0-9_-]{1,128}$/;
 export function parseDeepLink(raw: string): ParsedDeepLink | null {
   if (CONTROL_OR_WHITESPACE.test(raw)) return null;
   const botId = BOT_LINK.exec(raw)?.[1];
-  if (botId === undefined || !isBotChatRouteId(botId) || isReservedAppSegment(botId.toLowerCase()))
-    return null;
+  if (!isDesktopBotId(botId)) return null;
   const url = new URL(raw);
   const pageServer = url.searchParams.get("rkPageServer");
   if (pageServer === null) return { botId, search: url.search, hash: url.hash };

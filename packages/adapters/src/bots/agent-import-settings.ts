@@ -30,6 +30,7 @@ import {
   readAgentImportConfig,
   readGrokBotExportJson,
   readRakazoBotImportJson,
+  replaceHermesSilentToken,
 } from "@rakazo/core";
 import { isCatalogProviderBaseUrl, listPiCatalog } from "../runtime/pi/models/pi-models.js";
 
@@ -66,7 +67,7 @@ export type ImportedRoutineTrigger = Pick<CreateRoutineInput, "crons"> &
   Partial<
     Pick<
       CreateRoutineInput,
-      "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders"
+      "endsAt" | "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders"
     >
   >;
 export type ImportedRoutine = {
@@ -224,7 +225,7 @@ function readRakazoBotImportSettings(
         title: name,
         name,
         prompt: source.prompt,
-        trigger: { crons: source.crons },
+        trigger: { crons: source.crons, endsAt: source.endsAt },
         timezone,
         warnings: timezone ? [] : ["changed_schedule"],
         content: source.prompt,
@@ -623,7 +624,7 @@ function hermesJob(job: Json, profileTimezone: string): JobResult {
     Boolean(text(job.workdir));
   return routine(
     job,
-    text(job.prompt),
+    replaceHermesSilentToken(text(job.prompt)),
     cron,
     text(job.timezone) || profileTimezone,
     dropped,

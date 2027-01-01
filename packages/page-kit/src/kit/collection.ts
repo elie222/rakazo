@@ -7,6 +7,7 @@ import type {
   PageRecord,
 } from "@rakazo/contracts";
 import { PAGE_COLLECTION_RECORDS_MAX } from "@rakazo/contracts";
+import { createListeners } from "@rakazo/core";
 import { localDayOfIso } from "@rakazo/core/time";
 import { useCallback, useSyncExternalStore } from "react";
 import { hostMessage } from "./host-messages.js";
@@ -40,7 +41,7 @@ type Store = State & {
 };
 
 const stores = new Map<string, Store>();
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
 // Unique to this document, so an answer meant for the page before a reload settles nothing here.
 const DOCUMENT_KEY = Math.random().toString(36).slice(2, 10);
@@ -68,7 +69,7 @@ function call<T>(source: string, action: { read: { cursor?: string } } | { chang
 }
 
 function notifyAll() {
-  for (const listener of [...listeners]) listener();
+  listeners.emit();
 }
 
 function commit(store: Store, patch: Partial<State>) {
@@ -172,9 +173,9 @@ function subscribe(listener: () => void) {
     for (const store of stores.values())
       if (store.loading || store.status === "ready" || store.status === "error") void load(store);
   }
-  listeners.add(listener);
+  const unsubscribe = listeners.subscribe(listener);
   return () => {
-    listeners.delete(listener);
+    unsubscribe();
     if (listeners.size === 0) window.removeEventListener("message", onMessage);
   };
 }

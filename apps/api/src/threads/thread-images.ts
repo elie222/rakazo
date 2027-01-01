@@ -5,6 +5,7 @@ import {
   appendEventInTransaction,
   changeMessageBlocks,
   loadMessageAuthor,
+  lockRows,
   readMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -18,7 +19,7 @@ export async function skipThreadImage(
   input: { messageId: string; artifactId: string },
 ) {
   const seq = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: target.threadId });
     const message = await tx.message.findFirst({
       where: {
         id: input.messageId,

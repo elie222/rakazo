@@ -11,6 +11,7 @@ export async function startDelayProxy(input: {
   target: string;
   port: number;
   delayMs: number;
+  onResponse?: (path: string, status: number, disconnect: () => void) => void;
   hold?: (delayMs: number, signal: AbortSignal) => Promise<void>;
 }) {
   const target = new URL(input.target);
@@ -29,6 +30,13 @@ export async function startDelayProxy(input: {
             headers: { ...request.headers, host: target.host },
           },
           (answer) => {
+            input.onResponse?.(request.url ?? "", answer.statusCode ?? 502, () =>
+              response.destroy(),
+            );
+            if (response.destroyed) {
+              answer.destroy();
+              return;
+            }
             response.writeHead(answer.statusCode ?? 502, answer.headers);
             // A reset API connection ends only this caller's response, never the proxy.
             answer.once("error", () => response.destroy());

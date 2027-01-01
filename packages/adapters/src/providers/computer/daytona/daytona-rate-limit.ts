@@ -1,12 +1,12 @@
 import { SandboxRateLimitError } from "@rakazo/adapter-kit";
 import { parseRetryAfter } from "@rakazo/core";
 
-const daytonaSdk = () => import("@daytona/sdk");
+const daytonaV0Sdk = () => import("@daytona/sdk/v0");
 
 export async function daytonaRateLimitError(
   error: unknown,
 ): Promise<SandboxRateLimitError | undefined> {
-  const { DaytonaRateLimitError } = await daytonaSdk();
+  const { DaytonaRateLimitError } = await daytonaV0Sdk();
   if (!(error instanceof DaytonaRateLimitError)) return undefined;
   const headers = (error as { headers?: unknown }).headers;
   const value: unknown =

@@ -122,6 +122,25 @@ const composioSdkState = vi.hoisted(() => ({
   >(),
 }));
 
+function routerSchemas() {
+  return [
+    {
+      type: "function",
+      function: {
+        name: "COMPOSIO_SEARCH_TOOLS",
+        parameters: { type: "object", properties: { queries: { type: "array" } } },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "COMPOSIO_MULTI_EXECUTE_TOOL",
+        parameters: { type: "object", properties: { tools: { type: "array" } } },
+      },
+    },
+  ];
+}
+
 vi.mock("@composio/core", () => ({
   Composio: class {
     readonly sessions = {
@@ -190,6 +209,11 @@ vi.mock("@composio/core", () => ({
       if (toolkits.length === 0) {
         const session = {
           sessionId: "catalog-session",
+          tools: vi.fn(async () => [
+            ...routerSchemas(),
+            { slug: "COMPOSIO_MANAGE_CONNECTIONS" },
+            { slug: "UNRELATED_APP_ACTION" },
+          ]),
           toolkits: async () => {
             if (composioSdkState.directoryFails) throw new Error("directory unavailable");
             return {
@@ -217,8 +241,7 @@ vi.mock("@composio/core", () => ({
         tools: async () =>
           scopedToCanonicalGithub
             ? [
-                { slug: "COMPOSIO_SEARCH_TOOLS" },
-                { slug: "COMPOSIO_MULTI_EXECUTE_TOOL" },
+                ...routerSchemas(),
                 {
                   type: "function",
                   function: {
@@ -711,6 +734,61 @@ describe("composio tool mapping", () => {
       return events;
     }
 
+    it("warms only router schemas and delays personal and scoped discovery until use", async () => {
+      const restore = setup(1);
+      const list = vi.fn(composioSdkState.connectedAccounts.list);
+      composioSdkState.connectedAccounts.list = list;
+      try {
+        const connector = new ComposioConnector();
+        const registry = new ConnectorRegistry([connector]);
+        const chat = { ...context, mcpDiscovery: "deferred" as const };
+        expect(await registry.discoverTools({ ...chat, connectedConnections: [] })).toEqual([]);
+        expect(composioSdkState.created).toHaveLength(0);
+        await connector.warmDirectory();
+        const before = composioSdkState.rawToolQueries.length;
+        const tools = await registry.discoverTools(chat);
+        const other = await registry.discoverTools({
+          ...chat,
+          userId: "other",
+          connectedConnections: [
+            { ...context.connectedConnections![2]!, id: "other-id", providerRef: "other-ref" },
+          ],
+        });
+        expect(other.map((tool) => tool.name)).toEqual([
+          "COMPOSIO_SEARCH_TOOLS",
+          "COMPOSIO_MULTI_EXECUTE_TOOL",
+        ]);
+        expect(composioSdkState.sessions.get("catalog-session")?.tools).toHaveBeenCalledTimes(1);
+        expect(list).not.toHaveBeenCalled();
+        expect(composioSdkState.rawToolQueries).toHaveLength(before);
+        expect(composioSdkState.created.map(({ userId }) => userId)).toEqual([
+          "__rakazo_catalog__",
+        ]);
+        const scoped = tools.find(({ name }) => name === "composio_search_account_tools")!;
+        expect(
+          await execute(registry, { tool: scoped.name, route: scoped.route, args: {} }),
+        ).toMatchObject([{ type: "result" }]);
+        expect(composioSdkState.rawToolQueries.length).toBeGreaterThan(before);
+        const shared = tools.find(({ name }) => name === "COMPOSIO_SEARCH_TOOLS")!;
+        expect(
+          await execute(registry, { tool: shared.name, route: shared.route, args: {} }),
+        ).toMatchObject([{ type: "result" }]);
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(composioSdkState.created.at(-1)).toMatchObject({
+          userId: context.userId,
+          config: { connectedAccounts: { GITHUB: ["ca-github"] } },
+        });
+        const resumed = await registry.discoverTools({ ...context, mcpDiscovery: "resume" });
+        expect(resumed.some((tool) => tool.route?.connectionId === accounts[0]!.id)).toBe(true);
+        expect(resumed.some((tool) => tool.name === scoped.name)).toBe(true);
+        expect(resumed.filter((tool) => other.some(({ name }) => name === tool.name))).toEqual(
+          other,
+        );
+      } finally {
+        restore();
+      }
+    });
+
     it("uses the same shared session for discovery and execution", async () => {
       const restore = setup();
       try {
@@ -744,6 +822,7 @@ describe("composio tool mapping", () => {
         expect(await execute(registry, call)).toEqual([
           {
             type: "error",
+            reason: "not_connected",
             message: expect.stringMatching(
               /gmail has more than one connected account.*composio_search_account_tools.*First inbox.*Second inbox/i,
             ),
@@ -1736,7 +1815,9 @@ describe("composio tool mapping", () => {
       composioSdkState.failTools = null;
     }
 
-    expect(events).toEqual([{ type: "error", message: "listing failed", logIds: ["log-create"] }]);
+    expect(events).toEqual([
+      { type: "error", reason: "tool_error", message: "listing failed", logIds: ["log-create"] },
+    ]);
   });
 
   it("emits each failed tool's error from a failed batch", async () => {
@@ -1789,6 +1870,7 @@ describe("composio tool mapping", () => {
     expect(events).toEqual([
       {
         type: "error",
+        reason: "tool_error",
         message:
           '1 out of 1 tools failed: GITHUB_GET_REPOS: Repository not found. access_token="[redacted]" client_secret: "[redacted]" api_key="[redacted]" password="[redacted]"',
       },
@@ -1841,6 +1923,7 @@ describe("composio tool mapping", () => {
     expect(events).toEqual([
       {
         type: "error",
+        reason: "permission_denied",
         message:
           "Access denied: delegated access to another mailbox requires Mail.Read.Shared or Mail.ReadBasic.Shared. This call needs the Mail.Read.Shared permission; reconnect if the connection was made before it was added.",
       },
@@ -1888,6 +1971,7 @@ describe("composio tool mapping", () => {
     expect(events).toEqual([
       {
         type: "error",
+        reason: "permission_denied",
         message: expect.stringContaining("This call needs the Mail.Send.Shared permission;"),
       },
     ]);
@@ -1965,7 +2049,9 @@ describe("composio tool mapping", () => {
     } finally {
       composioSdkState.executeResult = null;
     }
-    expect(events).toEqual([{ type: "error", message: "GITHUB_GET_REPOS failed" }]);
+    expect(events).toEqual([
+      { type: "error", reason: "tool_error", message: "GITHUB_GET_REPOS failed" },
+    ]);
   });
 
   it("redacts credential values in successful tool results without dropping the payload", async () => {

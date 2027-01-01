@@ -5,7 +5,6 @@ import {
   browserEgressBotScope,
   createUserDeviceToken,
   desktopHasBrowserApproval,
-  hashUserDeviceToken,
   listPhones,
   lockBrowserEgressPairing,
   USER_DEVICE_LIMIT,
@@ -25,6 +24,7 @@ import {
   userDevicePairRequest,
 } from "@rakazo/contracts";
 import { deadlineSignal, withAbort } from "@rakazo/core";
+import { hashToken } from "@rakazo/core/node/opaque-token";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   lockOwner,
@@ -38,7 +38,7 @@ import type { Hono } from "hono";
 import { mountUserDeviceForwardingRoutes } from "../devices/desktop-forwarding.js";
 import { parseJson, readBoundedBody } from "../http/http-body.js";
 
-export interface UserDeviceRouteDeps {
+interface UserDeviceRouteDeps {
   prisma: PrismaClient;
   hub: UserDeviceHub;
   devices: UserDevices;
@@ -202,7 +202,7 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
           .update(JSON.stringify(["user-device-pair:v1", userId, input.data.pairingKey]))
           .digest("hex")
       : createUserDeviceToken();
-    const tokenHash = hashUserDeviceToken(token);
+    const tokenHash = hashToken(token);
     const kind =
       input.data.platform === "android" ? PAIRED_DEVICE_KIND.mobile : PAIRED_DEVICE_KIND.computer;
     const device = await runAsSystem("pair a user device", () =>

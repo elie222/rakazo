@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
 import { z } from "zod";
-import { turnRetentionMs } from "../pi/usage/pi-cache-retention.js";
+import type { Upstream } from "../pi/usage/pi-cache-observation.js";
+import { UpstreamSchema } from "../pi/usage/pi-cache-observation.js";
+import { observedCacheWindowMs, turnRetentionMs } from "../pi/usage/pi-cache-retention.js";
 import { withoutSignedThinking, withoutThinkingFrom } from "../thinking-signatures.js";
 import {
   normalizedImageLimit,
@@ -35,12 +37,15 @@ export const TurnCacheSchema = z.object({
           prefix: z.string().length(64).optional(),
         })
         .optional(),
+      upstream: UpstreamSchema.optional().catch(undefined),
       inputTokens: z.number().nonnegative().optional(),
     })
     .optional()
     .catch(undefined),
   stripped: z.array(z.number().int().nonnegative()).optional(),
   shortened: z.array(z.number().int().nonnegative()),
+  /** When true, the message carrying this hint is the last message inside `count`, not after it. */
+  inclusive: z.boolean().optional(),
 });
 export type TurnCache = z.infer<typeof TurnCacheSchema>;
 export const turnCache = Symbol("turnCache");
@@ -123,6 +128,7 @@ export interface TurnDiagnostic {
   hintMiss?: TurnCacheMiss;
   ageMs?: number;
   previousInputTokens?: number;
+  previousUpstream?: Upstream;
   routeChanged?: boolean;
   systemChanged?: boolean;
   changedSections?: string[];
@@ -185,9 +191,16 @@ export function containsImage(message: Message) {
   return Array.isArray(message.content) && message.content.some((part) => part.type === "image");
 }
 
+export interface LastCacheRequest {
+  model: Model<Api>;
+  startedAt: number;
+  inputTokens?: number;
+  upstream?: Upstream;
+}
+
 export function makeTurnCache(
   request: AgentRunRequest,
-  lastRequest: { model: Model<Api>; startedAt: number; inputTokens?: number },
+  lastRequest: LastCacheRequest,
   sent: Context & { head: string },
   hash: (message: Message) => string,
   shortenedResults: Iterable<Message>,
@@ -222,6 +235,7 @@ export function makeTurnCache(
       sections: request.turnCheckpoint ? undefined : request.instructionDigests,
       latest: latest.length ? { count: latest.length, digest: digest(latest), prefix } : undefined,
       inputTokens: lastRequest.inputTokens,
+      upstream: lastRequest.upstream,
     },
     ...(stripped.length ? { stripped } : {}),
     shortened: messages.flatMap((message, i) =>
@@ -289,7 +303,9 @@ export function warmHistory(
   const { strategy } = built.decision;
   if (strategy !== "retrieval" && strategy !== "cache-aware") return { reason: "strategy" };
   const config = request.model;
-  const last = ctx.messages.findLastIndex((message) => message.role === "assistant");
+  const last = ctx.messages.findLastIndex(
+    (message) => message.role === "assistant" || Boolean((message as CachedReply)[turnCache]),
+  );
   if (last < 0) return { reason: "no-assistant" };
   // Delivery receipts have no hint and a peer can use different instructions.
   // Choose one candidate, then verify the whole prefix against authorized history.
@@ -297,8 +313,10 @@ export function warmHistory(
   const current = turnComponents(config, model, { ...ctx, messages: system }, system.map(hash));
   const now = built.cacheRequest.startedAt;
   // Unknown protocols only create hints after measured reuse or writes.
-  const retention = turnRetentionMs(model, config.cacheCapabilities) ?? 300_000;
+  const declared = turnRetentionMs(model, config.cacheCapabilities);
+  const retention = declared ?? observedCacheWindowMs(model);
   let latestHint: TurnDiagnostic["latestHint"];
+  let rejectedHint: { reason: "route" | "system" | "tools"; message: CachedReply } | undefined;
   let candidate: number | undefined;
   let fallback: number | undefined;
   // A slow request can finish last even though its cache has already expired.
@@ -308,10 +326,16 @@ export function warmHistory(
     if (message.role !== "assistant" && !hint) continue;
     const old = hint?.diagnostics;
     if (!hint) latestHint ??= message[turnCacheMiss] ?? "absent";
-    else if (old && old.route !== current.route) latestHint ??= "route";
-    else if (old && old.system !== current.system) latestHint ??= "system";
-    else if (old && old.tools !== current.tools) latestHint ??= "tools";
-    else {
+    else if (old && old.route !== current.route) {
+      latestHint ??= "route";
+      rejectedHint ??= { reason: "route", message };
+    } else if (old && old.system !== current.system) {
+      latestHint ??= "system";
+      rejectedHint ??= { reason: "system", message };
+    } else if (old && old.tools !== current.tools) {
+      latestHint ??= "tools";
+      rejectedHint ??= { reason: "tools", message };
+    } else {
       fallback ??= i;
       if (now !== undefined && hint.startedAt > now) latestHint ??= "clock-skew";
       else if (now !== undefined && now - hint.startedAt >= retention) latestHint ??= "expired";
@@ -339,7 +363,18 @@ export function warmHistory(
   if (end > ctx.messages.length) return { reason: "history-boundary", resumed: true };
   const reply = ctx.messages[end] as CachedReply;
   const prior = resumed ?? reply[turnCache];
-  if (!prior) return { reason: "no-hint", hintMiss: reply[turnCacheMiss] };
+  if (!prior) {
+    return {
+      reason: "no-hint",
+      hintMiss: reply[turnCacheMiss],
+      ...(rejectedHint
+        ? {
+            latestHint: rejectedHint.reason,
+            changedSections: changedInstructions(rejectedHint.message, request, current.system),
+          }
+        : {}),
+    };
+  }
   if (now === undefined) return { reason: "no-clock" };
   const age = now - prior.startedAt;
   const stats = {
@@ -354,12 +389,14 @@ export function warmHistory(
       : changedInstructions(ctx.messages[latest] as CachedReply, request, current.system),
     ageMs: age,
     previousInputTokens: prior.diagnostics?.inputTokens,
+    previousUpstream: prior.diagnostics?.upstream,
   };
   if (age < 0) return { ...stats, reason: "clock-skew" };
   if (!retention) return { ...stats, reason: "disabled" };
   if (age >= retention) return { ...stats, reason: "expired" };
-  if (prior.count > end) return { ...stats, reason: "history-boundary" };
-  const start = end - prior.count;
+  const prefixEnd = prior.inclusive ? end + 1 : end;
+  if (prior.count > prefixEnd) return { ...stats, reason: "history-boundary" };
+  const start = prefixEnd - prior.count;
   // A cache hit must never bring superseded page text into a new turn.
   // Selection keeps system messages even when older exchanges fall out of the window.
   // Drop only conversation messages so shortened indexes and the digest still line up.
@@ -367,7 +404,7 @@ export function warmHistory(
   // Within the same run, compare the unmodified handoff against the pruned rebuild.
   const sourceMessages = resumed ? ctx.messages : pruneStalePageStateContext(ctx.messages);
   let messages = sourceMessages.filter((message, index) => {
-    if (!remaining || index >= end || message.role === "system") return true;
+    if (!remaining || index >= prefixEnd || message.role === "system") return true;
     remaining--;
     return false;
   });
@@ -459,6 +496,10 @@ export function warmHistory(
     appendedTokens -
     measure(ctx, fresh.slice(0, change)).tokens;
   const stale = size.tokens - built.decision.estimatedInputTokens;
+  // A previous hit does not guarantee the provider still has the prefix.
+  // Beyond five minutes risk at most one extra token per four saved on a hit.
+  if (declared === undefined && age >= 300_000 && stale > 0 && stale * 4 > rewritten)
+    return { ...stats, reason: "stale" };
   const caps = config.cacheCapabilities;
   const read = caps?.readCostPerMillion ?? model.cost?.cacheRead;
   const write =

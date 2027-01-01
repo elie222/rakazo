@@ -5,10 +5,10 @@ import { useCallback, useState } from "react";
 import { RefreshControl, StyleSheet, Text } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { queryClient, rpcQuery } from "../../lib/query/query";
 
@@ -65,9 +65,7 @@ export default function MemoryScreen() {
           onRetry={() => void queryClient.resetQueries({ queryKey: read.queryKey })}
         />
       ) : error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
+        <ErrorText>{error}</ErrorText>
       ) : null}
     </SettingsScreen>
   );
@@ -77,6 +75,5 @@ function createStyles() {
   return StyleSheet.create({
     content: { padding: 20, gap: 16 },
     secondary: { color: native.secondaryLabel, fontSize: 15 },
-    error: { color: mobileTokens().destructive, fontSize: 13 },
   });
 }

@@ -91,3 +91,23 @@ describe("a retired import checklist", () => {
     expect(renderableMessageBlocks([retired[0]!, textBlock], false)).toEqual([textBlock]);
   });
 });
+
+describe("invisible-only replies", () => {
+  const zeroWidthOnly: MessageBlock = { kind: "text", text: "\u200B\u200B" };
+  const bomOnly: MessageBlock = { kind: "text", text: "\uFEFF" };
+  const spacedOnly: MessageBlock = { kind: "text", text: "   " };
+
+  it("hides text blocks with no visible characters so no empty bubble appears", () => {
+    for (const block of [zeroWidthOnly, bomOnly, spacedOnly]) {
+      for (const showToolActivity of [true, false]) {
+        expect(messageHasVisibleBlocks([block], showToolActivity)).toBe(false);
+        expect(renderableMessageBlocks([block], showToolActivity)).toEqual([]);
+      }
+    }
+  });
+
+  it("keeps empty text blocks and real text beside an invisible one", () => {
+    expect(messageHasVisibleBlocks([{ kind: "text", text: "" }], false)).toBe(true);
+    expect(renderableMessageBlocks([zeroWidthOnly, textBlock], false)).toEqual([textBlock]);
+  });
+});

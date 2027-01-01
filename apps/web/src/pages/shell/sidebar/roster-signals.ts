@@ -6,18 +6,21 @@ import type { RosterSignals } from "../use-browser-notifications";
  * racing that load can redirect away from a chat it is still opening, or keep it from sending an
  * empty organization to onboarding, but the change it reports may postdate that load's read.
  */
-export function createRosterSignals(refresh: () => void) {
+export function createRosterSignals(refresh: (own?: boolean) => void) {
   let loading = true;
   let missed = false;
+  let missedOwn = false;
   const signals: RosterSignals & { firstLoadSettled: () => void } = {
-    changed() {
-      if (loading) missed = true;
-      else refresh();
+    changed(own = false) {
+      if (loading) {
+        missed = true;
+        missedOwn ||= own;
+      } else refresh(own);
     },
     firstLoadSettled() {
       if (!loading) return;
       loading = false;
-      if (missed) refresh();
+      if (missed) refresh(missedOwn);
     },
   };
   return signals;

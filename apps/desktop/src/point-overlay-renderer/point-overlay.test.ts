@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { readFileSync } from "node:fs";
 import path from "node:path";

@@ -275,6 +275,30 @@ describe("selectSpaceAcrossOrganizations", () => {
     expect(organizationSwitchEpoch()).toBe(epoch);
   });
 
+  it("goes back to a Space of the same organization without reading the list again", async () => {
+    // Read while the first Space was selected, so the second has no list of its own.
+    queryClient.setQueryData(listKey("space-a1"), list, { updatedAt: 0 });
+    await selectSpaceAcrossOrganizations("space-a2");
+    await selectSpaceAcrossOrganizations("space-a1");
+    expect(state.selected).toBe("space-a1");
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "leaves the organization once its guest Space joined another (list read since: %s)",
+    async (readSince) => {
+      const asGuest = { ...work, spaceIds: [...work.spaceIds, "space-b1"] };
+      queryClient.setQueryData(listKey("space-a1"), { ...list, organizations: [asGuest] });
+      await queryClient.invalidateQueries({ queryKey: listKey("space-a1") });
+      if (readSince)
+        queryClient.setQueryData(listKey("space-a2"), list, { updatedAt: Date.now() + 1 });
+      state.rpc.mockResolvedValue(list);
+      state.selected = "space-a2";
+      await selectSpaceAcrossOrganizations("space-b1");
+      expect(state.remembered["org-work"]).toBe("space-a2");
+    },
+  );
+
   it("still selects the Space on a server without organizations", async () => {
     state.rpc.mockRejectedValue(new Error("Not found"));
     await expect(selectSpaceAcrossOrganizations("space-b2")).resolves.toBe(true);

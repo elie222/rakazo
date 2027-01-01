@@ -139,3 +139,73 @@ it("distinguishes literal backslashes from Unicode escapes across the lookback b
   expect(read(prefix.length + 21).text).toBe(text.slice(prefix.length + 21));
   expect(read(text.length - 4).error).toContain("Invalid offset");
 });
+
+it("bounds replayed tool-turn transcripts and oversized tool-call arguments while keeping plain replies, live turns, and exempt tools intact", () => {
+  const longTranscript = "Working through historical output. ".repeat(1_000);
+  const longArgs = { payload: "x".repeat(20_000) };
+  const oldToolTurn = {
+    role: "assistant",
+    content: [
+      { type: "text", text: longTranscript },
+      { type: "toolCall", id: "call-1", name: "connector", arguments: longArgs },
+      { type: "toolCall", id: "call-exempt", name: "read_history", arguments: longArgs },
+    ],
+    timestamp: 0,
+    rakazoHistory: true,
+  } as unknown as Context["messages"][number];
+  const plainReply = {
+    role: "assistant",
+    content: [{ type: "text", text: longTranscript }],
+    timestamp: 0,
+    rakazoHistory: true,
+  } as unknown as Context["messages"][number];
+  const liveToolTurn = {
+    role: "assistant",
+    content: [
+      { type: "text", text: longTranscript },
+      { type: "toolCall", id: "call-live", name: "connector", arguments: longArgs },
+    ],
+    timestamp: 0,
+    rakazoHistory: false,
+  } as unknown as Context["messages"][number];
+  const recentToolTurn = {
+    role: "assistant",
+    content: [
+      { type: "text", text: "Short step" },
+      { type: "toolCall", id: "call-recent", name: "connector", arguments: { q: "ok" } },
+    ],
+    timestamp: 0,
+    rakazoHistory: true,
+  } as unknown as Context["messages"][number];
+
+  const context = { messages: [oldToolTurn, plainReply, recentToolTurn, liveToolTurn] };
+  const recovery = new ToolResultRecovery();
+  const projected = projectReplayedToolResults(context, recovery, 1024, undefined);
+
+  // Plain replies, recent tool turns, and live turns stay untouched.
+  expect(projected.messages.slice(1)).toEqual(context.messages.slice(1));
+  expect(context.messages[0]).toBe(oldToolTurn);
+
+  const older = projected.messages[0];
+  if (older?.role !== "assistant") throw new Error("Expected assistant message");
+  const textPart = older.content[0];
+  const truncatedCall = older.content[1];
+  const exemptCall = older.content[2];
+  if (textPart?.type !== "text") throw new Error("Expected text part");
+  if (truncatedCall?.type !== "toolCall") throw new Error("Expected toolCall part");
+  if (exemptCall?.type !== "toolCall") throw new Error("Expected exempt toolCall part");
+
+  expect(Buffer.byteLength(textPart.text, "utf8")).toBeLessThan(200);
+  const transcriptId = /id "([^"]+)"/.exec(textPart.text)?.[1];
+  expect(transcriptId).toBeDefined();
+  expect(JSON.parse(recovery.read({ id: transcriptId })).text).toContain(
+    "Working through historical output.",
+  );
+
+  expect(truncatedCall.arguments).toHaveProperty("_rakazoTruncated");
+  expect(typeof truncatedCall.arguments._rakazoTruncated).toBe("string");
+  expect(exemptCall.arguments).toEqual(longArgs);
+
+  // Deterministic across repeated projections.
+  expect(projectReplayedToolResults(context, recovery, 1024, undefined)).toEqual(projected);
+});

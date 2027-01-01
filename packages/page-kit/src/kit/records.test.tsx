@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { PageCollectionField, PageRecord } from "@rakazo/contracts";
 import type { ReactElement } from "react";
 import { act, useState } from "react";

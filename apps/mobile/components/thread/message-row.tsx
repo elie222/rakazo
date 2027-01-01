@@ -4,6 +4,7 @@ import { canSwipeToReply } from "@rakazo/chat-ui/reply-swipe";
 import { UserMarkdownContext, useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
 import type {
   BotAvatarSet,
+  CardAnswer,
   LoginFieldInput,
   MessageBlock,
   MessageReaction,
@@ -17,6 +18,7 @@ import {
   copyableMessageText,
   isMidTurnCardMessage,
   isPeerReceiptBlocks,
+  isPendingSendMessage,
   liveMessageComposing,
   replyPageBlocks,
   selectableMessageText,
@@ -80,7 +82,7 @@ export type MessageRowActions = {
   setPin: (input: { messageId: string; pinned: boolean }) => void;
   answer: (
     message: MobileMessage,
-    answer: string,
+    answer: CardAnswer["answer"],
     fields?: readonly LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,
@@ -94,6 +96,7 @@ export type MessageRowActions = {
     /** The message the picture is shown in, which a markup of it replies to. */
     messageId?: string,
   ) => void;
+  viewReplies?: (messageId: string) => void;
   jump: (messageId: string) => void;
   dismissChoice: (messageId: string, question: string) => void;
   openPeerChat: (peer: { peerBotId: string; peerBotName: string }) => void;
@@ -106,6 +109,7 @@ type MessageRowProps = {
   botId?: string;
   bubbleBotId: string;
   groupId?: string;
+  sideThreadId?: string;
   botName?: string;
   hideSenderLabel?: boolean;
   showBotSenderName: boolean;
@@ -146,12 +150,21 @@ type MessageRowProps = {
   selected: boolean;
 };
 
+const EMPTY_MENU: ReturnType<typeof buildMessageContextMenu> = [];
+const NOOP_MENU_ACTION = () => undefined;
+const EMPTY_ACTION_PROPS: MessageActionProps = {
+  onLongPress: undefined,
+  accessibilityActions: [],
+  onAccessibilityAction: () => undefined,
+};
+
 export const MessageRow = memo(function MessageRow({
   message,
   actions,
   botId,
   bubbleBotId,
   groupId,
+  sideThreadId,
   botName,
   hideSenderLabel,
   showBotSenderName,
@@ -214,13 +227,16 @@ export const MessageRow = memo(function MessageRow({
   );
   const [optimisticLike, setOptimisticLike] = useState(false);
   const likeInFlight = useRef(false);
-  const reducedMotion = useReducedMotion();
   const hasLike = messageReactions?.has("👍") ?? false;
   useEffect(() => {
     if (hasLike) setOptimisticLike(false);
   }, [hasLike]);
-  const displayedReactions = new Map(messageReactions);
-  if (optimisticLike && !hasLike) displayedReactions.set("👍", 1);
+  const displayedReactions = useMemo(() => {
+    if (!optimisticLike || hasLike) return messageReactions ?? new Map<string, number>();
+    const next = new Map(messageReactions);
+    next.set("👍", 1);
+    return next;
+  }, [messageReactions, optimisticLike, hasLike]);
   // A reply's quote comments show under its quotes, not again in its text.
   const ownMessage = useMemo(
     () =>
@@ -230,6 +246,7 @@ export const MessageRow = memo(function MessageRow({
     [message],
   );
 
+  const isStreaming = message.id.startsWith("progress:");
   const markdown = useUserMarkdown(message.role === "user" ? ownMessage.blocks : undefined);
   const { actionProps, menu, onMenuAction, likeMessage } = useMemo<{
     actionProps: MessageActionProps;
@@ -237,6 +254,14 @@ export const MessageRow = memo(function MessageRow({
     onMenuAction: (id: string) => void;
     likeMessage?: () => void;
   }>(() => {
+    if (isStreaming) {
+      return {
+        actionProps: EMPTY_ACTION_PROPS,
+        menu: EMPTY_MENU,
+        onMenuAction: NOOP_MENU_ACTION,
+        likeMessage: undefined,
+      };
+    }
     const messageText = selectableMessageText(message);
     const formatAction = markdown
       ? {
@@ -514,6 +539,7 @@ export const MessageRow = memo(function MessageRow({
       },
     };
   }, [
+    isStreaming,
     message,
     markdown,
     actions,
@@ -604,7 +630,11 @@ export const MessageRow = memo(function MessageRow({
               />
             </View>
           ) : null}
-          {message.replyQuotes?.length || isPeerReceiptBlocks(message.blocks) ? null : (
+          {actions.viewReplies &&
+          !isPendingSendMessage(message) &&
+          message.role === "user" &&
+          !message.replyQuotes?.length &&
+          !isPeerReceiptBlocks(message.blocks) ? (
             <ReplyLine
               threadTarget={artifactTarget}
               targetId={message.replyToMessageId}
@@ -612,9 +642,9 @@ export const MessageRow = memo(function MessageRow({
               preview={message.replyPreview}
               author={replyAuthor}
               fallbackText={replyFallbackText}
-              onJump={actions.jump}
+              onViewReplies={() => actions.viewReplies?.(message.id)}
             />
-          )}
+          ) : null}
           <MessageContextMenu
             actions={menu}
             fullWidth={layout.menuFullWidth}
@@ -647,6 +677,7 @@ export const MessageRow = memo(function MessageRow({
                   mentions={mentions}
                   botId={bubbleBotId}
                   groupId={groupId}
+                  sideThreadId={sideThreadId}
                   message={ownMessage}
                   authorName={authorName}
                   botName={botName}
@@ -695,27 +726,32 @@ export const MessageRow = memo(function MessageRow({
                 justifyContent: message.role === "user" && !authorName ? "flex-end" : "flex-start",
               }}
             >
-              {[...displayedReactions].map(([emoji, count]) => (
-                <Animated.Text
-                  entering={
-                    emoji === "👍" && optimisticLike && !reducedMotion
-                      ? ZoomIn.duration(150).withInitialValues({ transform: [{ scale: 0.9 }] })
-                      : undefined
-                  }
-                  key={emoji}
-                  style={{
-                    color: tokens.foreground,
-                    backgroundColor: tokens.muted,
-                    borderRadius: 16,
-                    paddingHorizontal: 8,
-                    paddingVertical: 2,
-                    fontSize: 13,
-                  }}
-                >
-                  {emoji}
-                  {count > 1 ? ` ${count}` : ""}
-                </Animated.Text>
-              ))}
+              {[...displayedReactions].map(([emoji, count]) =>
+                emoji === "👍" && optimisticLike ? (
+                  <OptimisticLikePill
+                    key={emoji}
+                    emoji={emoji}
+                    count={count}
+                    color={tokens.foreground}
+                    backgroundColor={tokens.muted}
+                  />
+                ) : (
+                  <Text
+                    key={emoji}
+                    style={{
+                      color: tokens.foreground,
+                      backgroundColor: tokens.muted,
+                      borderRadius: 16,
+                      paddingHorizontal: 8,
+                      paddingVertical: 2,
+                      fontSize: 13,
+                    }}
+                  >
+                    {emoji}
+                    {count > 1 ? ` ${count}` : ""}
+                  </Text>
+                ),
+              )}
             </View>
           ) : null}
         </Animated.View>
@@ -741,3 +777,38 @@ export const MessageRow = memo(function MessageRow({
     </View>
   );
 });
+
+/** Reads useReducedMotion only during the brief optimistic 👍 pop-in instead of on every row. */
+function OptimisticLikePill({
+  emoji,
+  count,
+  color,
+  backgroundColor,
+}: {
+  emoji: string;
+  count: number;
+  color: string;
+  backgroundColor: string;
+}) {
+  const reducedMotion = useReducedMotion();
+  return (
+    <Animated.Text
+      entering={
+        reducedMotion
+          ? undefined
+          : ZoomIn.duration(150).withInitialValues({ transform: [{ scale: 0.9 }] })
+      }
+      style={{
+        color,
+        backgroundColor,
+        borderRadius: 16,
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        fontSize: 13,
+      }}
+    >
+      {emoji}
+      {count > 1 ? ` ${count}` : ""}
+    </Animated.Text>
+  );
+}

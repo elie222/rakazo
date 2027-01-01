@@ -1,5 +1,6 @@
-import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { isRecord } from "@rakazo/core";
+import { openAesGcm, sealAesGcm } from "@rakazo/core/node/aes-gcm";
 
 /**
  * Versioned content ciphertext: `rkz1:<space key id>:<base64url(iv | ciphertext | tag)>`.
@@ -57,30 +58,26 @@ export function ciphertextKeyId(value: unknown): string | undefined {
 }
 
 export function encryptText(key: DataKey, location: ContentLocation, plaintext: string): string {
-  const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv("aes-256-gcm", key.key, iv);
-  cipher.setAAD(contentAad(location, key.spaceId));
-  const enc = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  const body = Buffer.concat([iv, enc, cipher.getAuthTag()]).toString("base64url");
-  return `${CIPHERTEXT_PREFIX}${key.id}:${body}`;
+  const body = sealAesGcm(
+    Buffer.from(plaintext, "utf8"),
+    key.key,
+    contentAad(location, key.spaceId),
+    {
+      layout: "nonce-ciphertext-tag",
+    },
+  );
+  return `${CIPHERTEXT_PREFIX}${key.id}:${body.toString("base64url")}`;
 }
 
 export function decryptText(key: DataKey, location: ContentLocation, value: string): string {
   const keyId = ciphertextKeyId(value);
   if (keyId !== key.id) throw new ContentDecryptionError("Encrypted content names another key");
   const body = Buffer.from(value.slice(CIPHERTEXT_PREFIX.length + keyId.length + 1), "base64url");
-  if (body.length < IV_BYTES + TAG_BYTES) throw new ContentDecryptionError();
-  try {
-    const decipher = createDecipheriv("aes-256-gcm", key.key, body.subarray(0, IV_BYTES));
-    decipher.setAAD(contentAad(location, key.spaceId));
-    decipher.setAuthTag(body.subarray(body.length - TAG_BYTES));
-    return Buffer.concat([
-      decipher.update(body.subarray(IV_BYTES, body.length - TAG_BYTES)),
-      decipher.final(),
-    ]).toString("utf8");
-  } catch {
-    throw new ContentDecryptionError();
-  }
+  const plaintext = openAesGcm(body, key.key, contentAad(location, key.spaceId), {
+    layout: "nonce-ciphertext-tag",
+  });
+  if (!plaintext) throw new ContentDecryptionError();
+  return plaintext.toString("utf8");
 }
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -280,9 +277,10 @@ export async function* sealArtifact(
   let counter = 0;
   let previous: Buffer | undefined;
   const emit = (plaintext: Buffer, final: boolean) => {
-    const cipher = createCipheriv("aes-256-gcm", key.key, crypto.nonce(counter++));
-    cipher.setAAD(crypto.aad(final));
-    return Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]);
+    return sealAesGcm(plaintext, key.key, crypto.aad(final), {
+      layout: "ciphertext-tag",
+      nonce: crypto.nonce(counter++),
+    });
   };
   // A full final segment would be indistinguishable from a truncation point, so
   // the last segment is always shorter than a full one (possibly empty).
@@ -318,17 +316,12 @@ export async function* openArtifact(
   const open = (sealed: Buffer, final: boolean) => {
     if (sealed.length < TAG_BYTES)
       throw new ContentDecryptionError("Encrypted artifact is truncated");
-    try {
-      const decipher = createDecipheriv("aes-256-gcm", key!.key, crypto!.nonce(counter++));
-      decipher.setAAD(crypto!.aad(final));
-      decipher.setAuthTag(sealed.subarray(sealed.length - TAG_BYTES));
-      return Buffer.concat([
-        decipher.update(sealed.subarray(0, sealed.length - TAG_BYTES)),
-        decipher.final(),
-      ]);
-    } catch {
-      throw new ContentDecryptionError("Encrypted artifact failed authentication");
-    }
+    const plaintext = openAesGcm(sealed, key!.key, crypto!.aad(final), {
+      layout: "ciphertext-tag",
+      nonce: crypto!.nonce(counter++),
+    });
+    if (!plaintext) throw new ContentDecryptionError("Encrypted artifact failed authentication");
+    return plaintext;
   };
   for await (const chunk of source) {
     pending = pending.length ? Buffer.concat([pending, chunk]) : Buffer.from(chunk);

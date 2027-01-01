@@ -25,7 +25,15 @@ import { importSkipMessage } from "@rakazo/i18n/import-need";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { useMemo, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
@@ -888,7 +896,7 @@ const createStyles = () => {
     },
     previewText: {
       color: tokens.foreground,
-      fontFamily: "Menlo",
+      fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
       fontSize: 12,
     },
     actions: {

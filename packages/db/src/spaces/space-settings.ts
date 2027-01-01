@@ -1,8 +1,8 @@
 import type { SettingsScope, SpaceSetting } from "@rakazo/contracts";
 import { SpaceSettingSchema } from "@rakazo/contracts";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
-import { withTransactionRetry } from "../database/transaction-retry.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
+import { cachedRead, hasReadCache } from "../database/read-cache.js";
+import { transaction } from "../database/transaction-retry.js";
 
 type Scope = { userId: string; spaceId: string };
 type OverrideClient = Pick<PrismaClient, "spaceSettingOverride">;
@@ -25,12 +25,14 @@ export async function spaceSettingOverrides(
   prisma: OverrideClient,
   scope: Scope,
 ): Promise<SpaceSetting[]> {
-  const rows = await prisma.spaceSettingOverride.findMany({
-    where: { spaceId: scope.spaceId, userId: scope.userId },
-    select: { setting: true },
+  return cachedRead(prisma, `spaceSettingOverrides:${scope.spaceId}:${scope.userId}`, async () => {
+    const rows = await prisma.spaceSettingOverride.findMany({
+      where: { spaceId: scope.spaceId, userId: scope.userId },
+      select: { setting: true },
+    });
+    const saved = new Set(rows.map((row) => row.setting));
+    return SpaceSettingSchema.options.filter((setting) => saved.has(setting));
   });
-  const saved = new Set(rows.map((row) => row.setting));
-  return SpaceSettingSchema.options.filter((setting) => saved.has(setting));
 }
 
 /**
@@ -44,11 +46,27 @@ export async function settingsTarget(
   requested?: SettingsScope,
 ): Promise<SettingsScope> {
   if (requested) return requested;
-  const row = await prisma.spaceSettingOverride.findUnique({
-    where: { spaceId_userId_setting: { spaceId: scope.spaceId, userId: scope.userId, setting } },
-    select: { setting: true },
-  });
-  return row ? "space" : "account";
+  if (
+    hasReadCache() &&
+    typeof prisma.spaceSettingOverride.findMany === "function" &&
+    typeof (prisma as { $connect?: unknown }).$connect === "function"
+  ) {
+    const overrides = await spaceSettingOverrides(prisma, scope);
+    return overrides.includes(setting) ? "space" : "account";
+  }
+  return cachedRead(
+    prisma,
+    `settingsTarget:${scope.spaceId}:${scope.userId}:${setting}`,
+    async () => {
+      const row = await prisma.spaceSettingOverride.findUnique({
+        where: {
+          spaceId_userId_setting: { spaceId: scope.spaceId, userId: scope.userId, setting },
+        },
+        select: { setting: true },
+      });
+      return row ? "space" : "account";
+    },
+  );
 }
 
 /**
@@ -78,28 +96,27 @@ export async function setSpaceSettingOverride(
   setting: SpaceSetting,
   enabled: boolean,
 ): Promise<SpaceSetting[]> {
-  return withTransactionRetry(() =>
-    prisma.$transaction(
-      async (tx) => {
-        await lockSpaceSettings(tx, scope);
-        const key = {
-          spaceId_userId_setting: { spaceId: scope.spaceId, userId: scope.userId, setting },
-        };
-        const existing = await tx.spaceSettingOverride.findUnique({ where: key });
-        if (enabled === Boolean(existing)) return spaceSettingOverrides(tx, scope);
-        await clearSpaceCopy(tx, scope, setting);
-        if (enabled) {
-          await copyAccountIntoSpace(tx, scope, setting);
-          await tx.spaceSettingOverride.create({
-            data: { spaceId: scope.spaceId, userId: scope.userId, setting },
-          });
-        } else {
-          await tx.spaceSettingOverride.delete({ where: key });
-        }
-        return spaceSettingOverrides(tx, scope);
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
+  return transaction(
+    prisma,
+    async (tx) => {
+      await lockSpaceSettings(tx, scope);
+      const key = {
+        spaceId_userId_setting: { spaceId: scope.spaceId, userId: scope.userId, setting },
+      };
+      const existing = await tx.spaceSettingOverride.findUnique({ where: key });
+      if (enabled === Boolean(existing)) return spaceSettingOverrides(tx, scope);
+      await clearSpaceCopy(tx, scope, setting);
+      if (enabled) {
+        await copyAccountIntoSpace(tx, scope, setting);
+        await tx.spaceSettingOverride.create({
+          data: { spaceId: scope.spaceId, userId: scope.userId, setting },
+        });
+      } else {
+        await tx.spaceSettingOverride.delete({ where: key });
+      }
+      return spaceSettingOverrides(tx, scope);
+    },
+    { serializable: true },
   );
 }
 
@@ -161,7 +178,12 @@ async function copyAccountIntoSpace(tx: CopyClient, scope: Scope, setting: Space
     }
     if (autoReview) {
       await tx.actionAutoReviewPreference.create({
-        data: { ...member, enabled: autoReview.enabled, skipApprovals: autoReview.skipApprovals },
+        data: {
+          ...member,
+          enabled: autoReview.enabled,
+          skipApprovals: autoReview.skipApprovals,
+          awayMode: autoReview.awayMode ?? null,
+        },
       });
     }
   }

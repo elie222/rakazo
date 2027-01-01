@@ -1,8 +1,8 @@
 /** @jsxRuntime automatic */
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
-import { Link, Text } from "react-email";
 import { Button, emailText, greeting, linkStyle, message } from "./email.js";
 import { emailCopy } from "./email-copy/deployment-copy.js";
+import { Link, Text } from "./email-elements.js";
 
 /** Opens the connect step, through sign-in when the browser has no session. */
 function modelConnectionUrl(webOrigin: string): string {

@@ -60,3 +60,20 @@ it("retains only the tools when system instructions change", () => {
   expect(() => run.request(body(mark, hour), 3, "a")).toThrow();
   expect(() => run.request(body(mark, mark, mark, mark, mark), 4, "a")).toThrow();
 });
+
+it("shares tools and static system prefix across different bots when the system prompt is split", () => {
+  const run = cache();
+  const botA = {
+    tools: [text, mark],
+    system: [mark, { ...mark, text: "Bot A" }],
+    ...body({ ...mark, text: "Hello from A" }),
+  };
+  const botB = {
+    tools: [text, mark],
+    system: [mark, { ...mark, text: "Bot B" }],
+    ...body({ ...mark, text: "Hello from B" }),
+  };
+  run.request(botA, 0, "a");
+  // Bot B reads both tools (2 blocks = 1024) and the shared static system block (1 block = 512).
+  expect(run.request(botB, 1, "a")).toMatchObject({ read: 1536, write: 1024 });
+});
