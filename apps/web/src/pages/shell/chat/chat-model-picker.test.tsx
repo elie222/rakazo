@@ -92,6 +92,33 @@ describe("ChatModelPicker", () => {
     expect(onChange).toHaveBeenCalledWith(list.find((choice) => choice.label === last)!.key);
   });
 
+  it("leaves Enter on Add provider to the button", () => {
+    act(() =>
+      root.render(
+        <ChatModelPicker
+          compact
+          open
+          onOpenChange={vi.fn()}
+          choices={choices(2)}
+          value=""
+          onChange={onChange}
+          onConnect={vi.fn()}
+          connectLabel="Add provider"
+        />,
+      ),
+    );
+    const button = [...document.querySelectorAll("button")].find(
+      (entry) => entry.textContent === "Add provider",
+    )!;
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => {
+      button.dispatchEvent(enter);
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    // A prevented Enter would not click the button.
+    expect(enter.defaultPrevented).toBe(false);
+  });
+
   it("lists a short list in the popover without a search box", () => {
     render(choices(9), "");
     expect(container.querySelector("select")).toBeNull();

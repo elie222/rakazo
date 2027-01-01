@@ -276,6 +276,10 @@ export function RoleModelPicker({
               <button
                 type="button"
                 onClick={() => setPath(view.parentPath!)}
+                // cmdk would take this Enter and pick the highlighted model instead.
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.stopPropagation();
+                }}
                 className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-start text-body-sm font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <ChevronLeftIcon
