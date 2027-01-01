@@ -72,9 +72,11 @@ export function tierAiUsageLabel(multiple: number | undefined, locale: string): 
 
 /** "2,000 credits" formatted with the locale's grouping separator. */
 export function formatCredits(credits: number, locale: string): string {
-  return plural(Math.round(credits), {
-    one: `${new Intl.NumberFormat(locale).format(Math.round(credits))} credit`,
-    other: `${new Intl.NumberFormat(locale).format(Math.round(credits))} credits`,
+  const rounded = Math.round(credits);
+  const formatted = new Intl.NumberFormat(locale).format(rounded);
+  return plural(rounded, {
+    one: `${formatted} credit`,
+    other: `${formatted} credits`,
   });
 }
 

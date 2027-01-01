@@ -838,6 +838,13 @@ model BillingAccount {
   @@map("billing_accounts")
 }
 
+model TrialCardClaim {
+  cardDigest  String @id
+  trialDigest String
+
+  @@map("trial_card_claims")
+}
+
 model ReferralCode {
   code           String       @id
   organizationId String       @unique

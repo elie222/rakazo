@@ -36,6 +36,7 @@
   "dependencies": {
     "@expo/metro-runtime": "58.0.19",
     "@expo/ui": "58.1.1",
+    "@legendapp/list": "3.9.0",
     "@lingui/core": "6.13.0",
     "@lingui/react": "6.13.0",
     "@rakazo/chat-ui": "workspace:*",
@@ -75,6 +76,7 @@
     "expo-speech": "58.0.4",
     "expo-speech-recognition": "58.0.1",
     "expo-splash-screen": "58.0.15",
+    "expo-sqlite": "58.0.18",
     "expo-status-bar": "58.0.6",
     "expo-store-review": "58.0.3",
     "expo-symbols": "58.0.5",

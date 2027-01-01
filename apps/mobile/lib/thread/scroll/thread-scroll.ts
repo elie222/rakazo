@@ -39,6 +39,19 @@ export function latestThreadRowKey(
   return { messageId, unsentKeys, own };
 }
 
+/** Distance from the newest (bottom) edge of a non-inverted scroll list, clamped at 0. */
+export function threadScrollDistanceFromEnd({
+  contentOffsetY,
+  contentHeight,
+  viewportHeight,
+}: {
+  contentOffsetY: number;
+  contentHeight: number;
+  viewportHeight: number;
+}): number {
+  return Math.max(0, contentHeight - viewportHeight - contentOffsetY);
+}
+
 export class ThreadScrollBehavior {
   private threadKey: string | null = null;
   private laidOut = false;

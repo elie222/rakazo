@@ -160,6 +160,7 @@ export * from "./models/model-connection-error.js";
 export * from "./models/model-connection-form.js";
 export * from "./models/model-marks.js";
 export * from "./models/model-oauth.js";
+export * from "./models/model-picker-view.js";
 export * from "./models/model-probe.js";
 export * from "./models/model-providers.js";
 export * from "./models/model-role-settings.js";

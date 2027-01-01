@@ -189,6 +189,20 @@ export function useRightPanelRestore({
   }, [panelStorageKey, restoredPanelKey, panel, editingRoutineId]);
 }
 
+export function botPanelNeedsRoutines(
+  panel: Panel,
+  searchParams: URLSearchParams,
+  userId: string | undefined,
+  spaceId: string | null | undefined,
+  botId: string | undefined,
+): boolean {
+  if (panel === "settings" || panel === "routines" || panel === "routine") return true;
+  if (searchParams.has("routine")) return true;
+  if (!userId || !spaceId || !botId) return false;
+  const saved = readRightPanelState(rightPanelStorageKey(userId, spaceId, "bot", botId));
+  return saved.panel === "settings" || saved.panel === "routines" || saved.panel === "routine";
+}
+
 export function chatSettingsOpener(
   rightPanel: RightPanel,
   userId: string | undefined,

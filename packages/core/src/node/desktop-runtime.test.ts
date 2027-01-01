@@ -210,8 +210,6 @@ describe("shared Linux desktop lifecycle", () => {
     const f = fixture();
     const bin = path.join(f.root, "bin");
     mkdirSync(bin, { recursive: true });
-    writeFileSync(path.join(bin, "rakazo-browser"), "#!/bin/sh\nexit 0\n");
-    chmodSync(path.join(bin, "rakazo-browser"), 0o755);
     writeFileSync(
       path.join(bin, "rakazo-browser-egress"),
       `#!/bin/sh
@@ -727,10 +725,14 @@ printf 'run:2\\n4242\\ndata:application/x-ns-proxy-autoconfig;base64,QQ==\\ninst
         "https://example.test",
       ]);
 
+      const pac = "data:application/x-ns-proxy-autoconfig;base64,QQ==";
       const viaRaw = spawnSync(launcher, ["https://example.test"], {
         encoding: "utf8",
         timeout: 5_000,
-        env: { PATH: `${rawBin}${path.delimiter}/usr/bin:/bin` },
+        env: {
+          PATH: `${rawBin}${path.delimiter}/usr/bin:/bin`,
+          RAKAZO_BROWSER_PROXY_PAC_URL: pac,
+        },
       });
       expect(viaRaw.status, viaRaw.stderr).toBe(0);
       const rawLines = readFileSync(rawArgs, "utf8").trim().split("\n");
@@ -738,6 +740,7 @@ printf 'run:2\\n4242\\ndata:application/x-ns-proxy-autoconfig;base64,QQ==\\ninst
       expect(rawLines).toContain("--test-type");
       expect(rawLines).toContain("--restore-last-session");
       expect(rawLines).toContain(`--remote-debugging-port=${debugPort}`);
+      expect(rawLines).toContain(`--proxy-pac-url=${pac}`);
       expect(rawLines).toContain(`--user-data-dir=${profile}`);
       expect(rawLines.at(-1)).toBe("https://example.test");
 

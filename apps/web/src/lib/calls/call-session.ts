@@ -343,6 +343,8 @@ export function startCall(call: StartCallOptions): void {
         }
         liveMode = false;
         liveClient = null;
+        // Only a live call has an end.
+        set({ endsAt: undefined });
         subscribeLegacyAudio();
         openTurns(state.connectedAt ?? undefined, reason);
       };

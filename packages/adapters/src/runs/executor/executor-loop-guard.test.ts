@@ -504,6 +504,17 @@ describe("repeated identical tool calls through the run loop", () => {
     expect(finalText).not.toContain("I got stuck calling");
   }, 30_000);
 
+  it("ends a failing repeat when only a line break comes before each call", async () => {
+    expectStoppedAt(
+      6,
+      await runLoop(() => ({ text: "\n\n", calls: [LISTING] }), { listing: unreadable }),
+    );
+  }, 30_000);
+
+  it("ends an unchanged answer when only a line break comes before each call", async () => {
+    expectStoppedAt(25, await runLoop(() => ({ text: "\n\n", calls: [LISTING] })));
+  }, 30_000);
+
   it("counts identical calls in one answer once", async () => {
     const batch = await runLoop((n) => (n === 1 ? { calls: Array(6).fill(LISTING) } : {}), {
       listing: unreadable,

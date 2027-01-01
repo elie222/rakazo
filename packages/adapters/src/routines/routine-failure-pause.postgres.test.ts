@@ -209,11 +209,12 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
   it.each([COMPUTER_ALLOWANCE_USED_ERROR, MODEL_CREDITS_EXHAUSTED_ERROR])(
     "pauses immediately and resumes on top-up for %s",
     async (error) => {
-      const { routine, deps, fail, read, pauseMessages } = await fixture();
+      const { routine, deps, fail, read, pauseMessages, lastPauseMessage } = await fixture();
       await fail(error);
       expect(await read()).toEqual({ active: false, nextRunAt: null });
       expect(deps.events.publishSpaceChange).toHaveBeenCalledTimes(1);
       expect(await pauseMessages()).toBe(1);
+      expect(await lastPauseMessage()).not.toContain("runs failed");
 
       await fail(error);
       expect(await pauseMessages()).toBe(1);

@@ -3,8 +3,10 @@ import type {
   ModelCredential,
   ModelRoleChoice,
   ThinkingLevel,
+  ThreadMessage,
 } from "@rakazo/contracts";
 import { modelRoleConnectionId, OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+import { isDurableMessage } from "../messages/message-pages.js";
 import { modelMark } from "../models/model-marks.js";
 import type { ChatModelChoice, ConnectedModelChoice } from "../models/model-providers.js";
 import {
@@ -428,11 +430,16 @@ const PROMPT_CACHE_WINDOW_MS: Record<string, number> = {
 };
 const DEFAULT_PROMPT_CACHE_WINDOW_MS = 5 * 60_000;
 
-/** Latest assistant reply timestamp in a thread snapshot, ignoring live progress placeholders. */
+/** Latest bot reply timestamp in a thread snapshot, ignoring live progress placeholders. */
 export function lastAssistantReplyAt(
   snapshot:
     | {
-        messages?: readonly { id: string; role: string; createdAt?: string | null }[];
+        messages?: readonly {
+          id: string;
+          role: ThreadMessage["role"];
+          runId?: string | null;
+          createdAt?: string | null;
+        }[];
         latestTerminal?: { completedAt?: string | null };
       }
     | null
@@ -443,9 +450,14 @@ export function lastAssistantReplyAt(
   if (messages) {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       const message = messages[i];
-      if (message?.role !== "assistant" || message.id.startsWith("progress:") || !message.createdAt)
-        continue;
-      return message.createdAt;
+      // A message without a run, such as a greeting, did not come from a model.
+      if (
+        message?.role === "bot" &&
+        message.runId &&
+        message.createdAt &&
+        isDurableMessage(message)
+      )
+        return message.createdAt;
     }
   }
   return snapshot.latestTerminal?.completedAt ?? null;

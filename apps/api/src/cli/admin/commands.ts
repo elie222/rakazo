@@ -24,6 +24,7 @@ import {
 } from "./plugin-review.js";
 import { signupSurveyAnalyticsBackfillCommand } from "./signup-survey-analytics-backfill.js";
 import { spacePauseCommand, spaceResumeCommand, spaceStatusCommand } from "./space-pause.js";
+import { trialCardBackfillCommand } from "./trial-card-backfill.js";
 import { webhooksCheckCommand, webhooksUnpublishCommand } from "./webhooks-commands.js";
 
 const ADMIN_COMMANDS: readonly AdminCommand[] = [
@@ -31,6 +32,7 @@ const ADMIN_COMMANDS: readonly AdminCommand[] = [
   accountDeleteCommand,
   accountPasswordResetCommand,
   billingAnalyticsBackfillCommand,
+  trialCardBackfillCommand,
   billingCancelCommand,
   billingRefundCommand,
   botWebhookKeyCommand,

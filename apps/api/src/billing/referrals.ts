@@ -14,6 +14,7 @@ import {
   reconcileCreditPurchase,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { notifyCreditsAdded } from "./billing-credits-refresh.js";
 
 const CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 const CODE_LENGTH = 8;
@@ -28,6 +29,7 @@ export function createReferrals(deps: {
   prisma: PrismaClient;
   provider: BillingProvider;
   webOrigin: string;
+  onCreditsAdded?: (organizationId: string) => Promise<void> | void;
 }) {
   const { prisma, provider } = deps;
   const rewardCents = byokTierPriceCents("standard", "month");
@@ -177,12 +179,13 @@ export function createReferrals(deps: {
           await extendFreePeriod(organizationId, referral.referrerOrganizationId);
           return;
         }
-        if (outcome === "credits")
+        if (outcome === "credits") {
           await reconcileCreditPurchase(prisma, referral.referrerOrganizationId, {
             id: referenceId,
             amountCents: rewardCents!,
           });
-        else if (outcome === "balance" && billing)
+          await notifyCreditsAdded(referral.referrerOrganizationId, deps.onCreditsAdded);
+        } else if (outcome === "balance" && billing)
           await provider.grantBalanceCredit!(billing.customerId, rewardCents!, referenceId);
         else return;
         await prisma.referral.updateMany({

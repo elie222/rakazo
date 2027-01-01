@@ -321,6 +321,21 @@ it("archives an open conversation with e while its read receipt is still saving"
   expect(stateChangesSent()).toEqual(readThenArchived(first.id));
 });
 
+it("leaves other conversations alone when e is pressed on one that could not load", async () => {
+  api.mail.threads
+    .mockResolvedValueOnce({ threads: [{ ...first, unread: true }, second] })
+    .mockResolvedValue({ threads: [second] });
+  api.mail.thread.mockRejectedValue(new Error("offline"));
+  await renderMail();
+  await click(() => container.querySelector("li > button"));
+  await act(() => client.invalidateQueries());
+  await settle();
+
+  await press("e");
+
+  expect(stateChangesSent().filter((input) => input.archived)).toEqual([]);
+});
+
 it("archives an open conversation from its header while its read receipt is still saving", async () => {
   await openUnread();
 

@@ -78,6 +78,8 @@ import {
 import type { SavedBackground, SavedWindowBounds } from "./window-options.js";
 import {
   appWindowBackground,
+  attachMacosTrafficLightSync,
+  attachWindowReveal,
   browserWindowOptions,
   developmentIconFile,
   paintedBackground,
@@ -544,12 +546,18 @@ export function createWindow(
           ...(saved.fullScreen ? { fullscreen: true } : {}),
         }),
     ...(icon ? { icon } : {}),
-    ...(hidden ? { show: false } : {}),
+    // Keep hidden until the renderer paints its first frame (or the fallback timer fires)
+    // so launch does not flash an empty solid-color box.
+    show: false,
     webPreferences: {
       preload: path.join(import.meta.dirname, "preload.cjs"),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      // Native macOS rubber-band overscroll.
+      scrollBounce: true,
+      // Hidden-renderer throttling stalls first paint; re-enabled once the window reveals.
+      backgroundThrottling: false,
       // Cache the page's compiled scripts on their first load, not only after Chromium has
       // seen them run a few times, so the launch right after an update is fast too.
       v8CacheOptions: "bypassHeatCheck",
@@ -557,9 +565,15 @@ export function createWindow(
       ...(additionalArguments.length > 0 ? { additionalArguments } : {}),
     },
   });
-  if (saved?.maximized === true && !saved.fullScreen)
-    if (hidden) win.once("show", () => win.maximize());
-    else win.maximize();
+  if (process.platform === "darwin") {
+    win.setAutoHideCursor?.(false);
+    attachMacosTrafficLightSync(win);
+  }
+  attachWindowReveal(win, {
+    hidden,
+    maximized: saved?.maximized === true && !saved.fullScreen,
+    onReadyToShow: () => markOnce("rk:main:ready-to-show"),
+  });
   const contents = win.webContents;
   const removeHeaders = installServerHeaders(
     contents.session,
@@ -710,7 +724,6 @@ export function createWindow(
   markOnce("rk:main:window-created");
   if (win.isVisible()) markOnce("rk:main:window-shown");
   win.once("show", () => markOnce("rk:main:window-shown"));
-  win.once("ready-to-show", () => markOnce("rk:main:ready-to-show"));
   win.webContents.once("dom-ready", () => markOnce("rk:main:dom-ready"));
   win.webContents.once("did-finish-load", () => markOnce("rk:main:did-finish-load"));
   win.webContents.once("did-stop-loading", () => markOnce("rk:main:did-stop-loading"));

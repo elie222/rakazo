@@ -233,6 +233,7 @@ export default function Account() {
   const usageFooter = usage?.partial?.some((key) => key === "totalTokens" || key === "costUsd")
     ? t`+ means some calls did not report this figure.`
     : undefined;
+  const runCount = usage ? count.format(usage.runs) : "";
   const usageBlock = (
     <SettingsRow
       key="usage"
@@ -241,8 +242,8 @@ export default function Account() {
       detail={
         usage
           ? `${plural(usage.runs, {
-              one: `${count.format(usage.runs)} run`,
-              other: `${count.format(usage.runs)} runs`,
+              one: `${runCount} run`,
+              other: `${runCount} runs`,
             })}, ${t`${ph({ tokens: tokenCount(usage) })} tokens`}`
           : undefined
       }
@@ -346,9 +347,10 @@ export default function Account() {
       {usage.models.map((row) => {
         const key = usageModelKey(row);
         const { label, providerLabel } = labels.byKey.get(key)!;
+        const callCount = count.format(row.modelCalls);
         const totals = `${plural(row.modelCalls, {
-          one: `${count.format(row.modelCalls)} call`,
-          other: `${count.format(row.modelCalls)} calls`,
+          one: `${callCount} call`,
+          other: `${callCount} calls`,
         })}, ${t`${ph({ tokens: tokenCount(row) })} tokens`}`;
         return (
           <SettingsRow
