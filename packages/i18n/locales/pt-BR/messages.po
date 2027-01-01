@@ -8318,6 +8318,7 @@ msgstr "Desconectando…"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
+#: apps/web/src/main.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
@@ -8409,7 +8410,6 @@ msgstr "Concluído"
 #: apps/web/src/components/vault/VaultImport.tsx
 #: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -15494,7 +15494,6 @@ msgstr "Reenviar código"
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Reset"
 msgstr "Redefinir"
 
@@ -16038,6 +16037,7 @@ msgstr "sábado"
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -19879,6 +19879,10 @@ msgstr "Usar só a nuvem"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Use connected account"
 msgstr "Usar conta conectada"
+
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Use default"
+msgstr "Usar padrão"
 
 #: apps/mobile/app/server.tsx
 msgid "Use default server"
