@@ -763,6 +763,9 @@ importers:
       '@tanstack/react-query':
         specifier: 5.109.0
         version: 5.109.0(@types/react@19.3.4)(react@19.3.1)
+      '@tanstack/react-virtual':
+        specifier: 3.15.6
+        version: 3.15.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@ui-sdk/core':
         specifier: 0.1.0-beta.26
         version: 0.1.0-beta.26
@@ -6934,6 +6937,15 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
+
+  '@tanstack/react-virtual@3.15.6':
+    resolution: {integrity: sha512-QyOj0H7GUP2pgn6YkJE0Vp9l3h0FI6pK7Tt+RyGpp4Ec9T/7V7deRXe64H6qQ7q78vhf8ErhprVQAjMP0TYeIQ==}
+    peerDependencies:
+      react: 19.3.1
+      react-dom: 19.3.1
+
+  '@tanstack/virtual-core@3.22.4':
+    resolution: {integrity: sha512-U/6aRI1uLSthQrQW/ptzbTCPEWj7lb5/6N2afdxEJvCc8zwnoXOqJb66cHQSEzmJSGVoUSq9k7bQJi8vsI6EEw==}
 
   '@testcontainers/postgresql@12.2.4':
     resolution: {integrity: sha512-EZSAxba3ATJxRI//al4Zh/lQl3C2zb24Z9xHC0hwylc6mNXKB6HJFem22yPJ2z6RRd5zC8GUydRk/C/oFIFLqA==}
@@ -20440,6 +20452,14 @@ snapshots:
       react: 19.3.1
     optionalDependencies:
       '@types/react': 19.3.4
+
+  '@tanstack/react-virtual@3.15.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@tanstack/virtual-core': 3.22.4
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+
+  '@tanstack/virtual-core@3.22.4': {}
 
   '@testcontainers/postgresql@12.2.4(supports-color@8.1.1)':
     dependencies:
