@@ -7009,6 +7009,11 @@ msgstr "Impossible de transcrire cela."
 msgid "Could not try again"
 msgstr "Impossible de réessayer"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "Impossible de dissocier l’adresse e-mail"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "Impossible de mettre à jour"
@@ -12425,6 +12430,10 @@ msgstr "Non"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "Aucun accessoire"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "Aucune adresse active"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18576,6 +18585,11 @@ msgstr "Réflexion…"
 msgid "This account is deactivated"
 msgstr "Ce compte est désactivé"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "Cette adresse ne recevra plus de courrier et ne pourra plus jamais être réservée. Le bot et ses e-mails existants sont conservés."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "Cela supprime aussi son filtre de messages."
@@ -19511,9 +19525,24 @@ msgid "Unit"
 msgstr "Unité"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "Déconnecter"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "Dissocier {address} ?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "Dissocier {unlinking} ?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "Dissocier l’adresse e-mail"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx

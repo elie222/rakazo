@@ -7009,6 +7009,11 @@ msgstr "文字起こしできませんでした。"
 msgid "Could not try again"
 msgstr "再試行できませんでした"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "メールアドレスのリンクを解除できませんでした"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "更新できませんでした"
@@ -12425,6 +12430,10 @@ msgstr "いいえ"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "アクセサリーなし"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "有効なアドレスはありません"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18576,6 +18585,11 @@ msgstr "思考中…"
 msgid "This account is deactivated"
 msgstr "このアカウントは無効化されています"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "このアドレスはメールを受信できなくなり、二度と取得できません。ボットと既存のメールは保持されます。"
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "メッセージフィルターも削除されます。"
@@ -19511,9 +19525,24 @@ msgid "Unit"
 msgstr "単位"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "リンクを解除"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "{address}のリンクを解除しますか？"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "{unlinking}のリンクを解除しますか？"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "メールアドレスのリンクを解除"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx

@@ -7009,6 +7009,11 @@ msgstr "לא ניתן לתמלל את זה."
 msgid "Could not try again"
 msgstr "לא ניתן לנסות שוב"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "לא ניתן לבטל את הקישור של כתובת האימייל"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "לא ניתן לעדכן"
@@ -12425,6 +12430,10 @@ msgstr "לא"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "ללא אביזר"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "אין כתובת פעילה"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18576,6 +18585,11 @@ msgstr "חושב…"
 msgid "This account is deactivated"
 msgstr "החשבון הזה הושבת"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "כתובת זו תפסיק לקבל דואר ולא ניתן יהיה לשריין אותה שוב לעולם. הבוט והדואר הקיים שלו יישמרו."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "פעולה זו גם מסירה את מסנן ההודעות שלה."
@@ -19511,9 +19525,24 @@ msgid "Unit"
 msgstr "יחידה"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "ביטול קישור"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "לבטל את הקישור של {address}?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "לבטל את הקישור של {unlinking}?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "ביטול קישור של כתובת אימייל"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx

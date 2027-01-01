@@ -7009,6 +7009,11 @@ msgstr "No se pudo transcribir eso."
 msgid "Could not try again"
 msgstr "No se pudo volver a intentar"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "No se pudo desvincular la dirección de correo"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "No se pudo actualizar"
@@ -12425,6 +12430,10 @@ msgstr "No"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "Sin accesorio"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "Sin dirección activa"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18576,6 +18585,11 @@ msgstr "Pensando…"
 msgid "This account is deactivated"
 msgstr "Esta cuenta está desactivada"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "Esta dirección dejará de recibir correo y no se podrá volver a reclamar. El bot y su correo existente se conservan."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "Esto también quita su filtro de mensajes."
@@ -19511,9 +19525,24 @@ msgid "Unit"
 msgstr "Unidad"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "Desvincular"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "¿Desvincular {address}?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "¿Desvincular {unlinking}?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "Desvincular dirección de correo"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx

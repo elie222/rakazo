@@ -7009,6 +7009,11 @@ msgstr "텍스트로 변환하지 못했습니다."
 msgid "Could not try again"
 msgstr "다시 시도하지 못했습니다"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "이메일 주소 연결을 해제할 수 없습니다"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "업데이트하지 못했습니다."
@@ -12425,6 +12430,10 @@ msgstr "아니요"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "액세서리 없음"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "활성 주소 없음"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18576,6 +18585,11 @@ msgstr "생각 중…"
 msgid "This account is deactivated"
 msgstr "이 계정은 비활성화되었습니다"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "이 주소는 더 이상 메일을 받지 않으며 다시는 받을 수 없습니다. 봇과 기존 메일은 유지됩니다."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "메시지 필터도 함께 삭제됩니다."
@@ -19511,9 +19525,24 @@ msgid "Unit"
 msgstr "단위"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "연결 해제"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "{address} 연결을 해제하시겠습니까?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "{unlinking} 연결을 해제하시겠습니까?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "이메일 주소 연결 해제"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx

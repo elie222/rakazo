@@ -7009,6 +7009,11 @@ msgstr "تعذّر تفريغ ذلك نصيًا."
 msgid "Could not try again"
 msgstr "تعذّرت إعادة المحاولة"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "تعذّر إلغاء ربط عنوان البريد الإلكتروني"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "تعذّر التحديث"
@@ -12425,6 +12430,10 @@ msgstr "لا"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "بلا إكسسوار"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "لا يوجد عنوان نشط"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18576,6 +18585,11 @@ msgstr "جارٍ التفكير…"
 msgid "This account is deactivated"
 msgstr "تم إلغاء تنشيط هذا الحساب"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "سيتوقف هذا العنوان عن استقبال البريد ولن يمكن المطالبة به مرة أخرى أبدًا. سيتم الاحتفاظ بالبوت وبريده الحالي."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "يؤدي هذا أيضًا إلى إزالة عامل تصفية الرسائل الخاص به."
@@ -19511,9 +19525,24 @@ msgid "Unit"
 msgstr "الوحدة"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "إلغاء الربط"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "إلغاء ربط {address}؟"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "إلغاء ربط {unlinking}؟"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "إلغاء ربط عنوان البريد الإلكتروني"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx

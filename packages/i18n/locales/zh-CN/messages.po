@@ -7009,6 +7009,11 @@ msgstr "无法转写。"
 msgid "Could not try again"
 msgstr "无法重试"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "无法取消关联邮箱地址"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "无法更新"
@@ -12425,6 +12430,10 @@ msgstr "否"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "无配饰"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "没有可用的地址"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18576,6 +18585,11 @@ msgstr "思考中…"
 msgid "This account is deactivated"
 msgstr "此账户已停用"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "此地址将不再接收邮件,且永远无法再次被认领。Bot 及其现有邮件会保留。"
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "这也会移除它的消息筛选器。"
@@ -19511,9 +19525,24 @@ msgid "Unit"
 msgstr "单位"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "取消关联"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "取消关联 {address}?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "取消关联 {unlinking}?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "取消关联邮箱地址"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx

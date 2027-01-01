@@ -7009,6 +7009,11 @@ msgstr "Could not transcribe that."
 msgid "Could not try again"
 msgstr "Could not try again"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "Could not unlink email address"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "Could not update"
@@ -12425,6 +12430,10 @@ msgstr "No"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "No accessory"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "No active address"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18576,6 +18585,11 @@ msgstr "Thinking…"
 msgid "This account is deactivated"
 msgstr "This account is deactivated"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "This also removes its message filter."
@@ -19511,9 +19525,24 @@ msgid "Unit"
 msgstr "Unit"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "Unlink"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "Unlink {address}?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "Unlink {unlinking}?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "Unlink email address"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx

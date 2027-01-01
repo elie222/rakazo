@@ -7009,6 +7009,11 @@ msgstr "Nie udało się zamienić tej wypowiedzi na tekst."
 msgid "Could not try again"
 msgstr "Nie udało się spróbować ponownie"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "Nie udało się odłączyć adresu e-mail"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "Nie udało się zaktualizować"
@@ -12425,6 +12430,10 @@ msgstr "Nie"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "Bez dodatku"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "Brak aktywnego adresu"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18576,6 +18585,11 @@ msgstr "Rozumowanie…"
 msgid "This account is deactivated"
 msgstr "To konto jest dezaktywowane"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "Ten adres przestanie odbierać pocztę i nigdy nie będzie można go ponownie przejąć. Bot i jego dotychczasowa poczta zostaną zachowane."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "Spowoduje to również usunięcie filtra wiadomości."
@@ -19511,9 +19525,24 @@ msgid "Unit"
 msgstr "Jednostka"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "Odłącz"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "Odłączyć {address}?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "Odłączyć {unlinking}?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "Odłącz adres e-mail"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
