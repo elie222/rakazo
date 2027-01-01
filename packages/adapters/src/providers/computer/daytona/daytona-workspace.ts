@@ -66,7 +66,7 @@ export async function* walkDaytonaWorkspace(
 /** Lists a folder. A subfolder deleted since its parent listed it is left out, the root never. */
 async function listDaytonaFolder(sandbox: DaytonaSandbox, root: string, directory: string) {
   try {
-    return await sandbox.fs.listFiles(workspacePath(root, directory));
+    return (await sandbox.fs.list(workspacePath(root, directory))).items;
   } catch (error) {
     const limited = await daytonaRateLimitError(error);
     if (limited) throw limited;
@@ -78,7 +78,7 @@ async function listDaytonaFolder(sandbox: DaytonaSandbox, root: string, director
 /** Downloads a file. One deleted since it was listed is left out. */
 async function downloadDaytonaFile(sandbox: DaytonaSandbox, root: string, relative: string) {
   try {
-    return await sandbox.fs.downloadFile(workspacePath(root, relative));
+    return await sandbox.fs.readBytes(workspacePath(root, relative));
   } catch (error) {
     const limited = await daytonaRateLimitError(error);
     if (limited) throw limited;
@@ -99,7 +99,7 @@ async function isVanishedEntry(
 ): Promise<boolean> {
   if ((error as { statusCode?: unknown } | null)?.statusCode !== 404) return false;
   try {
-    await sandbox.fs.listFiles(workspacePath(root, ""));
+    await sandbox.fs.list(workspacePath(root, ""));
   } catch {
     throw error;
   }
