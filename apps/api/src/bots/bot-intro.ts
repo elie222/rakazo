@@ -2,10 +2,25 @@ import { wakeRun } from "@rakazo/adapters";
 import type { Actor, Bot } from "@rakazo/contracts";
 import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
-import { connectionIn, lockRows, THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
+import { lockRows, THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import { modelSetup } from "../routes/shared.js";
 import { botIntroPrompt } from "./hidden-turns.prompt.js";
+
+/** Fixed provider labels safe to mention in the first-bot intro prompt (never mutable display names). */
+const INTRO_PROVIDER_LABELS: Record<string, string> = {
+  gmail: "Gmail",
+  googlecalendar: "Google Calendar",
+  googledrive: "Google Drive",
+  github: "GitHub",
+  notion: "Notion",
+  slack: "Slack",
+  googlesheets: "Google Sheets",
+  googledocs: "Google Docs",
+  linear: "Linear",
+  figma: "Figma",
+  outlook: "Outlook",
+};
 
 /**
  * Creating a bot asks only for a name and a look, so one hidden-prompt turn greets the user and
@@ -40,8 +55,15 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
         }),
         deps.prisma.connection?.findMany
           ? deps.prisma.connection.findMany({
-              where: { ...connectionIn(actor), status: "connected" },
-              select: { displayName: true, provider: true },
+              // Only personal connections created by this user (never org-shared connections or
+              // mutable labels editable by another org admin).
+              where: {
+                spaceId: actor.spaceId,
+                userId: actor.userId,
+                organizationId: null,
+                status: "connected",
+              },
+              select: { provider: true },
               orderBy: { createdAt: "asc" },
               take: 8,
             })
@@ -51,8 +73,8 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
   const connectedApps = Array.from(
     new Set(
       connectedRows
-        .map((row) => row.displayName.trim() || row.provider.trim())
-        .filter((name) => name.length > 0),
+        .map((row) => INTRO_PROVIDER_LABELS[row.provider.toLowerCase()])
+        .filter((label): label is string => Boolean(label)),
     ),
   );
   const prompt = botIntroPrompt({
