@@ -152,6 +152,32 @@ describe("client monitoring contract", () => {
     });
   });
 
+  it("drops SDK contexts and modules and scrubs tags and fingerprints", () => {
+    const result = sanitizeMonitoringEvent(
+      {
+        tags: {
+          surface: "web",
+          "user.email": "private@example.com",
+          "request.id": "Bearer abc.def",
+          bad: { value: "private" },
+        },
+        contexts: { device: { name: "private-machine" }, trace: { trace_id: "private" } },
+        modules: { "@private/app": "1.0.0" },
+        fingerprint: ["run.failed", "password=secret"],
+      },
+      "a".repeat(64),
+    );
+    expect(result.tags).toEqual({
+      surface: "web",
+      "user.email": "[Redacted]",
+      "request.id": "Bearer [Redacted]",
+    });
+    expect(result.contexts).toBeUndefined();
+    expect(result.modules).toBeUndefined();
+    expect(result.fingerprint).toEqual(["run.failed", "password=[Redacted]"]);
+    expect(JSON.stringify(result)).not.toMatch(/private-machine|private@example|abc.def|secret/);
+  });
+
   it("keeps a shared page's link out of reported URLs", () => {
     expect(stripMonitoringUrl("https://app.example.com/p/q3-plan-Zm9vYmFy_-x?x=1")).toBe(
       "https://app.example.com/p/[Redacted]",
