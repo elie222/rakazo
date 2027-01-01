@@ -189,6 +189,15 @@ describe("BotAvatar", () => {
     expect(morphing("running")).toEqual(["working"]);
   });
 
+  it("applies the working glow filter only while working", () => {
+    const workingPath = (status: string) =>
+      renderToString(<BotAvatar color="#8B5CF6" status={status} />).match(
+        /<path[^>]*rakazo-mascot-avatar-body-working[^>]*>/,
+      )?.[0];
+    expect(workingPath("idle")).not.toContain("drop-shadow");
+    expect(workingPath("running")).toContain("drop-shadow");
+  });
+
   it("draws every plain-colour bot with the organic body", () => {
     const html = renderToString(<BotAvatar color={DEFAULT_BOT_AVATAR_COLOR} identity="maya" />);
     expect(html).toContain("rakazo-organic-avatar");

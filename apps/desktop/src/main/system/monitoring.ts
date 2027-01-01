@@ -90,7 +90,14 @@ function deliver(
     if (current !== generation || activeEndpoint === undefined) return;
     activeTransport ??= Sentry.makeElectronTransport({ ...transportOptions!, url: activeEndpoint });
     Sentry.captureException(error, {
-      tags: { ...tags, operation, surface: "desktop", "monitoring.connection": current },
+      tags: {
+        ...tags,
+        operation,
+        surface: "desktop",
+        "desktop.platform": process.platform,
+        "desktop.arch": process.arch,
+        "monitoring.connection": current,
+      },
     });
   };
   // Reporting must never fail a product operation, nor keep a fatal error's dialog from showing.

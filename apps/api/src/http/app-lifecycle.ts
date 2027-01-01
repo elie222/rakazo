@@ -39,6 +39,8 @@ export interface AppTestOverrides {
   pluginRepoFetcher?: PluginRepoFetcher;
   pluginMarketplaceRead?: PluginTextReader;
   modelConnectionFetch?: typeof fetch;
+  /** Test-only transport for subscription OAuth provider exchanges. */
+  modelOAuthFetch?: typeof fetch;
   logger?: Logger;
   runtime?: AgentRuntime;
   contextStrategy?: AgentContextStrategy;

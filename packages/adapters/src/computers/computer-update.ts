@@ -17,7 +17,12 @@ import {
   RELEASED_CONTROL,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { draftRecordingsOfLeaseInTransaction, runsOnComputer, spaceTakesWork } from "@rakazo/db";
+import {
+  draftRecordingsOfLeaseInTransaction,
+  lockRows,
+  runsOnComputer,
+  spaceTakesWork,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { announceUnsavedHome, scheduleComputerSleep } from "./computer-idle.js";
 import {
@@ -129,7 +134,7 @@ export async function queueComputerUpdate(
   const prepared = await deps.prisma.$transaction(async (tx) => {
     // Mode switches lock this same row before marking a bot as switching.
     // The following statement then observes their committed reservation.
-    await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computerId} FOR UPDATE`;
+    await lockRows(tx, { computers: computerId });
     const computer = await tx.computer.findUniqueOrThrow({ where: { id: computerId } });
     const observed = {
       "computer.observed_state": computer.state,

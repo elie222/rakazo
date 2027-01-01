@@ -5,11 +5,16 @@ import {
   parseRetryAfter,
   ResponseTooLargeError,
   readBoundedResponseBytes,
+  readResponsePrefix,
   withAbort,
 } from "@rakazo/core";
 import type { Dispatcher } from "undici";
 import type { ResolvedAddress, ResolveHostname } from "../network/network-address.js";
-import { egressRefused, privateAddressReason } from "../network/network-address.js";
+import {
+  egressRefused,
+  privateAddressReason,
+  withPinnedDnsLookup,
+} from "../network/network-address.js";
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
 
@@ -214,24 +219,36 @@ export async function fetchSafeHttpRequest(
       } as RequestInit & { dispatcher: Dispatcher }),
       signal,
     );
-    const body = await readBodyPrefix(response, maxBytes + 1, signal);
+    const { bytes: body, truncated } = await readResponsePrefix(response, { maxBytes, signal });
     return {
       url: validated.href,
       status: response.status,
       headers: response.headers,
-      body: body.slice(0, maxBytes),
-      truncated: body.byteLength > maxBytes,
+      body,
+      truncated,
     };
   });
 }
 
 /**
- * A fetch for one long-lived client whose endpoint someone other than the operator chose: every
- * connection must reach a public address, checked as it opens, and redirects are refused.
+ * A fetch for one long-lived client. Every connection must reach a public address,
+ * checked as it opens, and redirects are refused.
  */
 export function createPublicOnlyFetch(
   resolve: ResolveHostname = defaultResolveHostname,
+  baseFetch?: typeof globalThis.fetch,
 ): typeof globalThis.fetch {
+  const fetch = fetchPairedWithDispatcher(baseFetch);
+  if (fetch !== dispatcherFetch) {
+    // An injected transport has no checked dispatcher. Pin the validated answers for it.
+    return (async (input: string | URL, init?: RequestInit) => {
+      const { hostname } = new URL(input);
+      const addresses = await resolvePublicHost(hostname, resolve, init?.signal ?? undefined);
+      return withPinnedDnsLookup(hostname, addresses, () =>
+        fetch(input, { ...init, redirect: "error" }),
+      );
+    }) as typeof globalThis.fetch;
+  }
   const dispatcher = createCheckedProxyDispatcher(resolve, assertPublicDestination);
   return ((input: string | URL, init?: RequestInit) => {
     const hostname = new URL(input).hostname.replace(/^\[|\]$/g, "");
@@ -364,7 +381,7 @@ async function followRedirects(
   }
 
   const body = state.truncate
-    ? await readBodyPrefix(response, state.maxBytes, state.signal)
+    ? (await readResponsePrefix(response, { maxBytes: state.maxBytes, signal: state.signal })).bytes
     : await readBodyCapped(response, state.maxBytes, state.signal);
 
   return {
@@ -398,33 +415,6 @@ export async function readBodyCapped(
       return withAbort(operation(), signal);
     },
   });
-}
-
-/** Read at most maxBytes and release the rest of the stream unread. */
-async function readBodyPrefix(
-  response: Response,
-  maxBytes: number,
-  signal: AbortSignal,
-): Promise<Uint8Array> {
-  if (!response.body) {
-    const buffer = await withAbort(response.arrayBuffer(), signal);
-    return new Uint8Array(buffer).slice(0, maxBytes);
-  }
-  const reader = response.body.getReader();
-  const prefix = new Uint8Array(maxBytes);
-  let total = 0;
-  try {
-    while (total < maxBytes) {
-      const { done, value } = await withAbort(reader.read(), signal);
-      if (done) break;
-      const take = Math.min(value.byteLength, maxBytes - total);
-      prefix.set(value.subarray(0, take), total);
-      total += take;
-    }
-  } finally {
-    void Promise.resolve(reader.cancel()).catch(() => undefined);
-  }
-  return prefix.slice(0, total);
 }
 
 function assertPublicAddresses(addresses: ResolvedAddress[]): void {

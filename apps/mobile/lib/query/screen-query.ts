@@ -18,24 +18,44 @@ export function useScreenQuery<T>(
     gcTime?: number;
     meta?: Record<string, unknown>;
   },
-  { enabled = true, onFocus = true, onForeground = true } = {},
+  { enabled = true, onFocus = true, onForeground = true, focusStaleTime = 0 } = {},
 ) {
   const query = useQuery({ ...read, enabled }, queryClient);
-  useScreenRefetch(query.refetch, { enabled, onFocus, onForeground });
+  useScreenRefetch(read.queryKey, query.refetch, {
+    enabled,
+    onFocus,
+    onForeground,
+    focusStaleTime,
+  });
   return query;
 }
 
 /** The re-reading half of `useScreenQuery`, for a screen whose read is not a plain query. */
 export function useScreenRefetch(
+  queryKey: QueryKey,
   refetch: (options: { cancelRefetch: boolean }) => unknown,
-  { enabled = true, onFocus = true, onForeground = true } = {},
+  { enabled = true, onFocus = true, onForeground = true, focusStaleTime = 0 } = {},
 ) {
   const foreground = useAppForeground();
   const awake = onForeground ? foreground : true;
+  const keyHash = JSON.stringify(queryKey);
   useFocusEffect(
     useCallback(() => {
+      if (!enabled || !onFocus || !awake) return;
+      if (focusStaleTime > 0) {
+        const state = queryClient.getQueryState(queryKey);
+        if (
+          state?.data !== undefined &&
+          !state.isInvalidated &&
+          Date.now() - state.dataUpdatedAt < focusStaleTime
+        ) {
+          return;
+        }
+      }
       // A read already in flight, such as the one opening the screen starts, is joined.
-      if (enabled && onFocus && awake) void refetch({ cancelRefetch: false });
-    }, [enabled, onFocus, awake, refetch]),
+      void refetch({ cancelRefetch: false });
+      // keyHash tracks queryKey by value so inline queryKey arrays stay stable.
+      // biome-ignore lint/correctness/useExhaustiveDependencies: keyHash tracks queryKey
+    }, [enabled, onFocus, awake, refetch, focusStaleTime, keyHash]),
   );
 }

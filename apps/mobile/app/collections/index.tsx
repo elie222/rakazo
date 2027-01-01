@@ -30,6 +30,7 @@ import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { Chevron } from "../../components/ui/row-accessories";
+import { WorkspaceAppIllustration } from "../../components/ui/workspace-app-illustration";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CreateListSheet, RecordSheet } from "../../lib/collections/crm-sheets";
@@ -90,9 +91,10 @@ export default function CollectionsScreen() {
   }, [activeCollection?.id]);
 
   const recordsInput = { collectionId: activeCollection?.id ?? "" };
+  const recordsKey = rpcQuery("collections/records/page", recordsInput).queryKey;
   const recordsQuery = useInfiniteQuery(
     {
-      queryKey: rpcQuery("collections/records/page", recordsInput).queryKey,
+      queryKey: recordsKey,
       queryFn: (context) => {
         // `rpcQuery` below takes the scope selected now, which must still be the one in this key.
         assertSpaceScope(context.queryKey);
@@ -107,7 +109,7 @@ export default function CollectionsScreen() {
     },
     queryClient,
   );
-  useScreenRefetch(recordsQuery.refetch, { enabled: Boolean(activeCollection) });
+  useScreenRefetch(recordsKey, recordsQuery.refetch, { enabled: Boolean(activeCollection) });
 
   const focused = useIsFocused();
   const focusedRef = useRef(focused);
@@ -277,6 +279,7 @@ export default function CollectionsScreen() {
           }
         >
           <EmptyState
+            media={<WorkspaceAppIllustration app="collections" />}
             title={t`No lists yet`}
             action={{
               label: t`New list`,

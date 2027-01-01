@@ -8,14 +8,19 @@ import { mediaPollJob } from "@rakazo/adapter-kit";
 import type { MediaJobStatus } from "@rakazo/core";
 import { mediaJobStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { chargeMedia, releaseMediaHold, settleMediaHold } from "@rakazo/db";
+import {
+  CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+  lockRows,
+  ownerStillActive,
+  releaseMediaHold,
+  settleMediaHold,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { mediaVideoWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { attachWorkspaceFileToThread } from "../storage/thread-artifacts.js";
 import { GENERATED_VIDEO_MAX_BYTES } from "./media-generation-provider.js";
-import type { StoredMediaCharge } from "./media-generation-tools.js";
 import { generateMediaFromTool, MEDIA_JOB_KIND } from "./media-generation-tools.js";
 import type { MediaSourceDeps } from "./media-sources.js";
 import { mediaVideoProviderForSource, readMediaJobSource } from "./media-sources.js";
@@ -89,7 +94,6 @@ export function mediaDelivery(
         id: string;
         result: { provider: string; jobId?: string };
         hold?: { costMicros: number };
-        charge?: StoredMediaCharge;
         spend?: OwnKeyMediaSpend;
       },
     ) =>
@@ -124,7 +128,6 @@ export function mediaDelivery(
             });
             if (!checkpointed.count) throw new Error("Media attachment was already checkpointed");
             if (job.hold) await settleMediaHold(tx, job.id, job.hold.costMicros);
-            if (job.charge) await chargeMedia(tx, { ...job.charge, source: `media:${job.id}` });
             if (job.spend) await recordOwnKeyMediaSpend(tx, run, job.id, job.spend);
           },
         },
@@ -170,33 +173,22 @@ class MediaRecipientGone extends Error {}
 
 /**
  * Whether the chat that asked can still receive the video: its bot and owner remain and it was
- * not cleared since. In a transaction, the thread row is locked first, as clearing a chat does.
+ * not cleared since.
  */
 async function recipientRemains(
   db: Prisma.TransactionClient,
   run: MediaRun,
   threadGeneration: number | undefined,
 ): Promise<boolean> {
-  const thread = await db.thread.updateMany({
+  const thread = await db.thread.count({
     where: {
       id: run.threadId,
       spaceId: run.spaceId,
       ...(threadGeneration === undefined ? {} : { historyCompactionGeneration: threadGeneration }),
     },
-    data: { nextEventSeq: { increment: 0 } },
   });
-  if (!thread.count) return false;
-  const [member, bot] = await Promise.all([
-    db.spaceMember.findUnique({
-      where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
-      select: { id: true },
-    }),
-    db.bot.findFirst({
-      where: { id: run.botId, spaceId: run.spaceId, archivedAt: null },
-      select: { id: true },
-    }),
-  ]);
-  return Boolean(member && bot);
+  if (!thread) return false;
+  return ownerStillActive(db, run);
 }
 
 /**
@@ -248,11 +240,12 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
         data: { status: "media_failed" },
       });
       if (closed.count) await releaseMediaHold(tx, job.id);
-    });
+    }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
     return;
   }
   let wakeRunId: string | null = null;
   const onSettled = async (tx: Prisma.TransactionClient, status: Settled) => {
+    await lockRows(tx, { threads: run.threadId });
     if (!(await recipientRemains(tx, run, threadGeneration))) {
       // Undo the post; the next check finds the recipient gone and closes the job.
       if (status === "completed") throw new MediaRecipientGone();
@@ -277,11 +270,11 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
         data: { status: "media_failed" },
       });
       if (failed.count) {
-        await releaseMediaHold(tx, job.id);
         await onSettled(tx, "failed");
+        await releaseMediaHold(tx, job.id);
       }
       return failed.count > 0;
-    });
+    }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
   if (!source || !provider || lost) {
     if (!(await fail())) await scheduleMediaPoll(deps.jobs, job.id, job.createdAt);
     if (wakeRunId) await wakeRun(deps.jobs, wakeRunId);
@@ -434,10 +427,12 @@ export async function reconcileMediaHold(
     if (until > now.getTime()) return new Date(until);
   }
   const heldMicros = (job?.request as { heldMicros?: unknown } | undefined)?.heldMicros;
-  await prisma.$transaction((tx) =>
-    stored && typeof heldMicros === "number"
-      ? settleMediaHold(tx, jobId, heldMicros, true)
-      : releaseMediaHold(tx, jobId),
+  await prisma.$transaction(
+    (tx) =>
+      stored && typeof heldMicros === "number"
+        ? settleMediaHold(tx, jobId, heldMicros, true)
+        : releaseMediaHold(tx, jobId),
+    CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
   );
   return null;
 }

@@ -86,7 +86,9 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   refuses credentials, retries stop.
 
   Clearing a chat deletes its sessions and documents from both banks. Deleting a bot with its
-  memories also removes its retained chats, including groups it left. Other bots' copies remain.
+  memories deletes its own bank, including saved facts, and removes its retained chats from the
+  shared bank, including groups it left. Facts it saved to the shared bank and other bots' copies
+  remain.
   Cleanup retries are tied to the original connection. A network outage, a late extraction or
   changing the connection before cleanup finishes can leave stale data. Disconnecting does not
   erase the old service. Bots can't forget an individual Hindsight fact.
@@ -109,6 +111,11 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   bots recall together with their own; Isolated bots never see it. Bots can forget a memory by id,
   but only one in a domain they can recall from, not the rest of your Mnemoverse account. A fact over 10,000 characters is not saved.
   Summaries of long chats stay in Rakazo.
+
+Deleting a bot with its memories, its space or your account also deletes the facts that bot saved to
+its own memory in Supermemory, Hindsight or Mnemoverse. Facts saved to the space's shared memory stay
+there, because other bots may use them. Honcho, Serenity and Caura keep everything a deleted bot
+saved: remove it with the provider.
 
 For Caura and Honcho, **Send new durable notes for search** is off by default.
 When enabled, a bot with permission to save external memories also sends newly saved

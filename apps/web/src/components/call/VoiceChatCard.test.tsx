@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { VoiceChatGroup } from "@rakazo/core";
 import { act } from "react";

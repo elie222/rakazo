@@ -574,13 +574,18 @@ dbTests("own-key trial hold lifecycle", () => {
         // A failure here shows as a wrong lease below; teardown waits for it either way.
         .catch(() => undefined);
       const newer = service.selectFunding(owner.first.actor, "byok");
-      // Unrelated work queued on the older instance's pool delays its next statement.
-      const queued = stalled.pool.query("SELECT pg_sleep(2)");
+      // Unrelated work queued on the older instance's pool delays its next statement
+      // until the newer checkout has finished.
+      await blocker.query("SELECT pg_advisory_lock(hashtext($1))", [owner.userId]);
+      const queued = stalled.pool.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+        owner.userId,
+      ]);
       await expect.poll(expiryWriteQueued, { interval: 10, timeout: 5_000 }).toBe(1);
       await blocker.query("COMMIT");
       await newer;
       const first = await customerOf(owner.first.organizationId);
       expect(provider.byokCheckouts.get(first)?.trialDays).toBe(TRIAL_DAYS);
+      await blocker.query("SELECT pg_advisory_unlock(hashtext($1))", [owner.userId]);
       await queued;
       await expect(older).resolves.toBeInstanceOf(Error);
       // The newer session is still payable, so it keeps holding the owner's trial.
@@ -589,6 +594,7 @@ dbTests("own-key trial hold lifecycle", () => {
       expect(provider.byokCheckouts.get(second)?.trialDays).toBeUndefined();
     } finally {
       await blocker.query("ROLLBACK").catch(() => {});
+      await blocker.query("SELECT pg_advisory_unlock_all()").catch(() => {});
       blocker.release();
       await stalled.prisma.$disconnect();
       await stalled.pool.end();
@@ -690,9 +696,14 @@ dbTests("own-key trial hold lifecycle", () => {
       })
     ).byokTrialCheckoutExpiresAt!;
     // The session is created only after this delay; it stays payable a day from then.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    provider.releaseByok();
-    await pending;
+    const realNow = Date.now;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + 2_000);
+    try {
+      provider.releaseByok();
+      await pending;
+    } finally {
+      nowSpy.mockRestore();
+    }
     const hold = (
       await prisma.user.findUniqueOrThrow({
         where: { id: owner.userId },

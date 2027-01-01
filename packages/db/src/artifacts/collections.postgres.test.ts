@@ -462,6 +462,57 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
     reads.mockRestore();
   });
 
+  it("pages a search that matches some records by text and others by their choice", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const { id: collectionId } = await runAsTenant(actor, () =>
+      createCollection(prisma, actor, {
+        name: "Deals",
+        fields: [
+          { id: "title", name: "Name", type: "text", primary: true },
+          {
+            id: "stage",
+            name: "Stage",
+            type: "select",
+            options: [{ id: "waiting", label: "In review" }],
+          },
+        ],
+      }),
+    );
+    const id = (index: number) => `${collectionId}-${index}`;
+    const values = [
+      { title: "Review notes" },
+      { title: "Acme", stage: "waiting" },
+      { title: "Unrelated" },
+      { title: "Review Acme", stage: "waiting" },
+      { title: "Zenith", stage: "waiting" },
+      { title: "Peer review" },
+    ];
+    await system.collectionRecord.createMany({
+      data: values.map((value, index) => ({
+        id: id(index),
+        spaceId: owner.spaceId,
+        collectionId,
+        values: value,
+        updatedAt: new Date("2026-01-01"),
+      })),
+    });
+    const seen: string[] = [];
+    let cursor: CollectionRecordCursor | null | undefined;
+    do {
+      const page = await runAsTenant(actor, () =>
+        pageCollectionRecords(prisma, actor, {
+          collectionId,
+          query: "review",
+          limit: 2,
+          ...(cursor ? { cursor } : {}),
+        }),
+      );
+      seen.push(...page.items.map((item) => item.id));
+      cursor = page.nextCursor;
+    } while (cursor && seen.length < 20);
+    expect(seen).toEqual([5, 4, 3, 1, 0].map(id));
+  });
+
   it("projects dated records and calendar entries into calendar range", async () => {
     const ownerActor = { spaceId: owner.spaceId, userId: owner.userId };
     const created = await runAsTenant(ownerActor, () =>

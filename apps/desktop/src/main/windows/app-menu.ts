@@ -12,6 +12,7 @@ import {
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
+import { waitForMountedAppDocument } from "./app-document-state.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "./second-instance.js";
 import { switchServer } from "./server-switch.js";
 
@@ -133,22 +134,40 @@ function updateMenuLabel(phase: DesktopUpdateState["phase"] | undefined) {
   if (phase === "installing") return t("Installing Update…");
   return t("Check for Updates…");
 }
+const setupOpen = () => secondInstanceWindow(desktop.setupWindow, null) !== null;
 /**
- * Asks the app window to open one of its screens, first bringing it back when closing it only hid
- * it, as on macOS. While setup is open the window stays where it is.
+ * Asks the app window to open one of its screens or run a menu command. On macOS closing it only
+ * hides it, and later destroys it, so this first brings it back or opens it again. While setup is
+ * open the window stays where it is.
  */
-function sendToAppWindow(channel: "desktop.settings.open" | "desktop.computer.configure") {
+function sendToAppWindow(
+  { reopen, isOpening }: Pick<MenuActions, "reopen" | "isOpening">,
+  channel: "desktop.settings.open" | "desktop.computer.configure" | "desktop.menu.command",
+  ...payload: DesktopMenuCommand[]
+) {
+  // A menu command that arrives before the page listens for it is lost.
+  const sendOnceMounted = (win: BrowserWindow) =>
+    void bestEffort(
+      "send to the app window",
+      waitForMountedAppDocument(win.webContents).then(() => {
+        if (win === desktop.mainWindow) win.webContents.send(channel, ...payload);
+      }),
+    );
   const win = desktop.mainWindow;
-  if (win === null || win.isDestroyed()) return;
-  if (secondInstanceWindow(desktop.setupWindow, win) === win) {
+  const exists = win !== null && !win.isDestroyed();
+  if (exists && !setupOpen()) {
     // The timer would destroy a window left hidden.
     clearTimeout(desktop.warmWindowTimer);
     revealSecondInstanceWindow(win);
   }
-  win.webContents.send(channel);
+  if (exists && !isOpening()) sendOnceMounted(win);
+  // Joins an open that is already running.
+  else if (!setupOpen()) reopen(false, sendOnceMounted);
 }
 type MenuActions = {
   activatePointAsk: () => void;
+  isOpening: () => boolean;
+  reopen: (focusComposer: boolean, afterOpen?: (win: BrowserWindow) => void) => void;
   revokeLocalComputerAccess: ReturnType<typeof createLocalComputerChoice>["revoke"];
   updaterEnvironment: Parameters<typeof updaterSupport>[0];
 };
@@ -219,6 +238,8 @@ export function stopBotsActions(rebuildMenu: () => void) {
 /** The app menu's installer. It runs again whenever what the menu shows changes. */
 export function applicationMenuInstaller({
   activatePointAsk,
+  isOpening,
+  reopen,
   revokeLocalComputerAccess,
   updaterEnvironment,
 }: MenuActions) {
@@ -231,7 +252,7 @@ export function applicationMenuInstaller({
     const computerAccess: Electron.MenuItemConstructorOptions = {
       label: t("Computer Access…"),
       visible: desktop.currentSetup?.mode === "new",
-      click: () => sendToAppWindow("desktop.computer.configure"),
+      click: () => sendToAppWindow({ reopen, isOpening }, "desktop.computer.configure"),
     };
     const revokeComputerAccess: Electron.MenuItemConstructorOptions = {
       label: t("Revoke Local Computer Access"),
@@ -252,7 +273,7 @@ export function applicationMenuInstaller({
     const openSettings: Electron.MenuItemConstructorOptions = {
       label: t("Settings…"),
       accelerator: "CmdOrCtrl+,",
-      click: () => sendToAppWindow("desktop.settings.open"),
+      click: () => sendToAppWindow({ reopen, isOpening }, "desktop.settings.open"),
     };
     const updatePhase = desktop.desktopUpdater?.state().phase;
     const checkForUpdates: Electron.MenuItemConstructorOptions = {
@@ -286,6 +307,9 @@ export function applicationMenuInstaller({
       click: (_item, window) => {
         if (window && window === desktop.mainWindow)
           desktop.mainWindow.webContents.send("desktop.menu.command", name);
+        // On macOS nothing has focus once the window is closed.
+        else if (!window && !setupOpen())
+          sendToAppWindow({ reopen, isOpening }, "desktop.menu.command", name);
       },
     });
     const newItem = command(t("New…"), "CmdOrCtrl+N", "new");

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Bot, Routine } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -9,6 +9,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { createSpaceRpc } from "../../lib/query/rpc";
+import { draftStateFromRoutine } from "../../lib/routines/routine-draft";
 import { useRoutineEditor } from "./use-routine-editor";
 
 const routine: Routine = {
@@ -167,6 +168,35 @@ it("sends on/off only when the save changes it", async () => {
     await editor.editorProps!.onSave();
   });
   expect(update.mock.calls[1]![0]).toMatchObject({ active: false });
+});
+
+it("leaves a paused one-time routine paused until the draft turns it on", async () => {
+  const paused = { ...routine, crons: ["@once"], active: false };
+  update.mockResolvedValue(paused);
+  act(() => editor.editRoutine(paused));
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, name: "Renamed" }));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(update.mock.calls[0]![0]).not.toHaveProperty("active");
+  expect(update.mock.calls[0]![0]).not.toHaveProperty("runAt");
+
+  // The list's switch opens the editor to turn it on.
+  act(() => editor.startRoutine(paused, true));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(update.mock.calls[1]![0]).toMatchObject({ active: true, runAt: expect.any(String) });
+
+  // A paused repeating routine made one-time still needs a run time.
+  act(() => editor.editRoutine({ ...routine, active: false }));
+  const { schedules } = draftStateFromRoutine(paused);
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, schedules }));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(editor.editorProps!.error).toBe("Add a run time for this one-shot.");
+  expect(update).toHaveBeenCalledTimes(2);
 });
 
 it("sends Use my computer only when the owner flips it", async () => {

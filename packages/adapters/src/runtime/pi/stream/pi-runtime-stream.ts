@@ -9,6 +9,7 @@ import type {
   ModelsSimpleStreamOptions,
   ProviderHeaders,
 } from "@earendil-works/pi-ai";
+import { getCurrentTools } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
@@ -30,6 +31,7 @@ import {
   operatorMaxTokens,
   resolveCompletionMaxTokens,
 } from "../pi-runtime-limits.js";
+import { parseDsmlToolCalls } from "./pi-dsml-tool-calls.js";
 
 /** Stable OpenCode affinity id for a bot conversation (and optional nested agent). */
 export function conversationSessionId(threadId: string, botId: string, agentId?: string): string {
@@ -42,6 +44,18 @@ export function isOpenCodeProvider(provider: string): boolean {
 
 export function isCodexModel(model: Pick<Model<Api>, "api" | "provider">): boolean {
   return model.provider === "openai-codex" || model.api === "openai-codex-responses";
+}
+
+/**
+ * Only DeepSeek models (on any provider, including self-hosted or compatible
+ * endpoints) leak raw DeepSeek DSML markup instead of structured tool calls.
+ * Scoping recovery avoids promoting quoted untrusted DSML text into tool calls
+ * on models that never emit DSML.
+ */
+export function mayEmitDsmlToolCalls(
+  model: Pick<Model<Api>, "api" | "provider"> & Partial<Pick<Model<Api>, "id">>,
+): boolean {
+  return model.provider === "deepseek" || Boolean(model.id?.toLowerCase().includes("deepseek"));
 }
 
 /** Abort reason recorded when a model stream goes silent past the idle bound. */
@@ -375,7 +389,10 @@ export function reliableModelStream(
     const stream = runStream
       ? runStream(preparedOptions)
       : models.streamSimple(model, context, preparedOptions);
-    return watchdog.wrap(stream);
+    const guarded = watchdog.wrap(stream);
+    if (!mayEmitDsmlToolCalls(model)) return guarded;
+    const tools = context.tools?.length ? context.tools : getCurrentTools(context.messages);
+    return tools.length > 0 ? parseDsmlToolCalls(guarded, tools) : guarded;
   } catch (error) {
     watchdog.dispose();
     throw error;

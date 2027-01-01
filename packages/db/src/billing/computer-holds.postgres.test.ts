@@ -8,7 +8,12 @@ import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem } from "../database/row-security.js";
 import { billingConfiguration } from "./billing-configuration.js";
-import { computerStartFunded, computerTimeLeft, reconcileComputerHold } from "./computer-holds.js";
+import {
+  computerStartFunded,
+  computerTimeLeft,
+  legacyComputerAllowanceLeft,
+  reconcileComputerHold,
+} from "./computer-holds.js";
 import { creditAccount, reconcileCreditPurchase, reserveCredits } from "./model-credits.js";
 
 /** $0.36 an hour: 100 micros a second. */
@@ -308,5 +313,109 @@ suite("computer holds (PostgreSQL)", () => {
       pending: false,
     });
     expect(await balance()).toBe(charged);
+  });
+
+  it("still settles a pending hold that reconciliation flagged for review", async () => {
+    const startedAt = new Date(Date.now() - minutes(2));
+    await start(startedAt);
+    const [hold] = await holds(startedAt);
+    await system.billingEntry.update({
+      where: { id: hold!.id },
+      data: { reconciliationState: "needs_review", nextReconcileAt: null },
+    });
+
+    await recordComputerRunEnd(
+      system,
+      { id: computerId, runningSince: startedAt },
+      "idle",
+      new Date(startedAt.getTime() + 50_000),
+    );
+    expect(await holds(startedAt)).toMatchObject([
+      { amountMicros: -5_000n, pending: false, reconciliationState: "complete" },
+    ]);
+    expect(await balance()).toBe(1_495_000n);
+  });
+
+  it("funds legacy own-key subscriptions from computerAllowanceCents without ledger credits, then overflows to bought credits", async () => {
+    const now = new Date();
+    const periodStart = new Date(now.getTime() - 24 * 60 * 60_000);
+    const periodEnd = new Date(now.getTime() + 29 * 24 * 60 * 60_000);
+    // Spend all test credits so the organization starts with a $0 ledger balance.
+    await reserveCredits(system, "model", organizationId, 1.5, {
+      callId: `drain:${organizationId}`,
+    });
+    expect(await balance()).toBe(0n);
+
+    vi.stubEnv(
+      "BILLING_CONFIGURATION",
+      JSON.stringify({
+        ...configuration,
+        kinds: {
+          ...configuration.kinds,
+          computer: {
+            unitPricesUsd: { "standard-hour": 0.075, "large-hour": 0.15, "xlarge-hour": 0.3 },
+            longestHoldMinutes: 10,
+          },
+        },
+        plans: {
+          ...configuration.plans,
+          standard: {
+            ...configuration.plans.standard,
+            computerAllowanceCents: 15, // 2 hours of standard compute at $0.075/hr
+          },
+        },
+      }),
+    );
+
+    await system.billingAccount.update({
+      where: { organizationId },
+      data: {
+        subscriptionId: `sub_${organizationId}`,
+        status: "active",
+        byokTier: "standard",
+        byokInterval: "month",
+        byokPriceCents: 1500,
+        currentPeriodStartsAt: periodStart,
+        currentPeriodEndsAt: periodEnd,
+      },
+    });
+
+    const scope = { spaceId, userId: `${organizationId}-user` };
+    expect(await computerStartFunded(system, scope, 75_000)).toBe(true);
+    const initialAllowance = await legacyComputerAllowanceLeft(system, organizationId, now);
+    expect(initialAllowance?.remainingMicros).toBe(150_000n);
+
+    // Starting a run uses the legacy allowance without reserving ledger holds.
+    const startedAt = new Date(now.getTime() - minutes(30));
+    const started = await start(startedAt, { price: 75_000 });
+    expect(started?.usedUp).toBe(false);
+    expect(await holds(startedAt)).toHaveLength(0);
+    expect((await run(startedAt)).hourlyPriceMicros).toBeNull();
+
+    // Once 2 full hours are used in this period, the legacy allowance is exhausted.
+    await recordComputerRunEnd(system, { id: computerId, runningSince: startedAt }, "idle", now);
+    await system.computerRun.create({
+      data: {
+        computerId,
+        spaceId,
+        userId: `${organizationId}-user`,
+        kind: "boat",
+        providerRef: "ref",
+        ownConnection: false,
+        startedAt: new Date(now.getTime() - minutes(150)),
+        endedAt: new Date(now.getTime() - minutes(60)),
+      },
+    });
+    expect((await legacyComputerAllowanceLeft(system, organizationId, now))?.remainingMicros).toBe(
+      0n,
+    );
+    expect(await computerStartFunded(system, scope, 75_000)).toBe(false);
+
+    // Bought credits seamlessly take over once the legacy allowance is spent.
+    await reconcileCreditPurchase(system, organizationId, {
+      id: `${organizationId}-topup`,
+      amountCents: 50,
+    });
+    expect(await computerStartFunded(system, scope, 75_000)).toBe(true);
   });
 });

@@ -5,7 +5,8 @@ const enabled = process.env.VERIFY_DATABASE === "1" && process.env.DATABASE_URL;
 const postgres = enabled ? describe : describe.skip;
 
 // Hot reads, each pinned to the index that serves it in production.
-// Sequential scans are disabled so the planner must reach for an index on a small test table.
+// Sequential scans and sorts are disabled so the planner reaches for an ordered index on a small
+// test table instead of picking a competing index plus a trivial 1-row Sort.
 const hotQueries = [
   {
     name: "a run's bot replies",
@@ -101,6 +102,7 @@ postgres("hot query indexes (PostgreSQL)", () => {
     try {
       await client.query("BEGIN");
       await client.query("SET LOCAL enable_seqscan = off");
+      await client.query("SET LOCAL enable_sort = off");
       const plan = await client.query<{ "QUERY PLAN": string }>(`EXPLAIN ${sql}`, ["missing-id"]);
       expect(plan.rows.map((row) => row["QUERY PLAN"]).join("\n")).toContain(index);
     } finally {

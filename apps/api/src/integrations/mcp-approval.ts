@@ -1,5 +1,5 @@
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { ClientError, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
+import { ClientError, keysetPage, keysetTake, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -9,6 +9,7 @@ import {
   lockApprovalMessages,
   lockApprovalThreads,
   lockOwner,
+  lockRows,
   mcpServerIn,
   otherMembersRuns,
   otherMembersRunsInThreads,
@@ -64,6 +65,12 @@ function isOpen(block: ApprovalBlock): boolean {
   return block.status !== "connected" && block.status !== "dismissed";
 }
 
+/** The bot's chats this member can answer in, side chats included. Callers add its groups. */
+function botChats(actor: Actor, botId: string): Prisma.ThreadWhereInput[] {
+  const chats = [{ botId }, { memberBotId: botId, memberUserId: actor.userId }];
+  return [...chats, { memberUserId: actor.userId, sideChatOfMessage: { thread: { OR: chats } } }];
+}
+
 async function threadsForDecision(
   deps: McpApprovalDeps,
   actor: Actor,
@@ -82,8 +89,7 @@ async function threadsForDecision(
       id: input.threadId,
       spaceId: actor.spaceId,
       OR: [
-        { botId: input.botId },
-        { memberBotId: input.botId, memberUserId: actor.userId },
+        ...botChats(actor, input.botId),
         { group: { members: { some: { botId: input.botId } } } },
       ],
     },
@@ -130,11 +136,7 @@ async function threadsForBot(
           },
         },
       }),
-      OR: [
-        { botId },
-        { memberBotId: botId, memberUserId: actor.userId },
-        { groupId: { not: null }, messages: { some: { botId } } },
-      ],
+      OR: [...botChats(actor, botId), { groupId: { not: null }, messages: { some: { botId } } }],
     },
     select: { id: true, botId: true },
     orderBy: { id: "asc" },
@@ -185,28 +187,28 @@ async function* approvalPages(
     const threadIds = [...byId.keys()];
     let after: Prisma.MessageWhereInput | undefined;
     do {
-      const messages = await tx.message.findMany({
+      const rawMessages = await tx.message.findMany({
         where: {
           threadId: { in: threadIds },
           blocks: { array_contains: [{ kind: "mcp_approval" }] },
           ...after,
         },
         ...approvalRead,
-        take: APPROVAL_MESSAGE_PAGE_SIZE + 1,
+        take: keysetTake(APPROVAL_MESSAGE_PAGE_SIZE),
       });
-      after = undefined;
-      if (messages.length > APPROVAL_MESSAGE_PAGE_SIZE) {
-        messages.pop();
-        // Retention may delete the boundary message between reads in an assignment transaction.
-        const { threadId, createdAt, id } = messages.at(-1)!;
-        after = {
+      // Retention may delete the boundary message between reads in an assignment transaction.
+      const { items: messages, nextCursor } = keysetPage(
+        rawMessages,
+        APPROVAL_MESSAGE_PAGE_SIZE,
+        ({ threadId, createdAt, id }) => ({
           OR: [
             { threadId: { gt: threadId } },
             { threadId, createdAt: { lt: createdAt } },
             { threadId, createdAt, id: { lt: id } },
           ],
-        };
-      }
+        }),
+      );
+      after = nextCursor ?? undefined;
       const candidates = messages
         .filter((message) => !message.botId || message.botId === input.botId)
         .map((message) => inspectCard(message, byId.get(message.threadId)!, input.serverId))
@@ -362,16 +364,20 @@ export function lockMcpAssignments(tx: Prisma.TransactionClient, actor: Actor) {
   return lockOwner(tx, actor.userId, `mcp-assignments:${actor.spaceId}`);
 }
 
-// Lock visible connectors before chats, in the same order as connector deletion.
 export async function lockApprovalServers(
   tx: Prisma.TransactionClient,
   actor: Actor,
   serverIds: string[],
 ) {
-  if (serverIds.length)
-    await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${serverIds}::text[])
-      AND ("userId" = ${actor.userId} OR "organizationId" IN (SELECT "organizationId" FROM spaces WHERE id = ${actor.spaceId}))
-      ORDER BY id FOR SHARE`;
+  if (!serverIds.length) return;
+  const visible = await tx.mcpServer.findMany({
+    where: {
+      id: { in: serverIds },
+      OR: [{ userId: actor.userId }, { organization: { spaces: { some: { id: actor.spaceId } } } }],
+    },
+    select: { id: true },
+  });
+  await lockRows(tx, { mcp_servers: visible.map((row) => row.id) }, { mode: "share" });
 }
 
 /** Flip every open mcp_approval card for this server. The read, the writes,
@@ -438,6 +444,9 @@ export async function resolveMcpApprovalCards<T>(
     return { seqs: painted.seqs, value };
   });
   for (const event of committed.seqs) await deps.events.notify(event.threadId, event.seq);
+  if (committed.seqs.length > 0) {
+    await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
+  }
   return committed.value;
 }
 
@@ -487,8 +496,7 @@ export async function queueMcpConnectedRun(
       id: input.threadId,
       spaceId: actor.spaceId,
       OR: [
-        { botId: input.botId },
-        { memberBotId: input.botId, memberUserId: actor.userId },
+        ...botChats(actor, input.botId),
         { group: { archivedAt: null, members: { some: { botId: input.botId } } } },
       ],
     },

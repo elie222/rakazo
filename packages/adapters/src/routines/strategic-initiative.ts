@@ -1,11 +1,14 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
-
 import { ACTIVE_RUN_STATUSES, computerUsingRuns, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  advisoryLock,
+  isSpaceMember,
   isUniqueViolation,
+  lockRows,
   memberHasModelAccess,
   PROACTIVE_PREFIX,
+  primaryBotLock,
   STRATEGIC_INITIATIVE_NONCE_PREFIX,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -251,11 +254,7 @@ export async function reconcileStrategicInitiatives(deps: {
         .filter((item) => !bot.routines.some((routine) => item.notes.includes(routine.id)))
         .slice(0, MAX_ITEMS_IN_PROMPT);
       if (scratchpadItems.length === 0) continue;
-      const membership = await deps.prisma.spaceMember.findUnique({
-        where: { spaceId_userId: { spaceId: bot.spaceId, userId: bot.userId } },
-        select: { id: true },
-      });
-      if (!membership) continue;
+      if (!(await isSpaceMember(deps.prisma, bot))) continue;
       // The bot's person pays: a guest's run is decided by their own plan, not the space's.
       if (deps.billingEnabled && !(await memberHasModelAccess(deps.prisma, bot))) continue;
       const runId = await queueStrategicInitiativeRun(deps, { ...bot, scratchpadItems }, deps.now);
@@ -380,12 +379,11 @@ async function queueStrategicInitiativeRun(
     : strategicInitiativeNonce(bot.id, now);
   try {
     return await deps.prisma.$transaction(async (tx) => {
-      // Match the thread-before-bot lock order used by message creation. Recheck after
-      // the lock so concurrent sweeps and a user starting work cannot race this claim.
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${bot.thread!.id} FOR UPDATE`;
+      // Recheck after the lock so concurrent sweeps and a user starting work cannot race this claim.
+      await lockRows(tx, { threads: bot.thread!.id });
       if (personal) {
         // Serialize the allowance with primary-bot changes. Failed and silent runs count too.
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`primary:${bot.userId}`}, 0))::text`;
+        await advisoryLock(tx, primaryBotLock(bot.userId));
       }
       const eligible = await tx.bot.findFirst({
         where: {

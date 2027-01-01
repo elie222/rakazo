@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { BotAvatarSet, Space } from "@rakazo/contracts";
 import { BOT_COLORS } from "@rakazo/contracts";

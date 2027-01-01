@@ -108,3 +108,46 @@ test("a bot found by search can be pinned from its result", async ({ page }, tes
   await search.press("Escape");
   await expect(sidebar.locator('[data-sidebar-group="pinned"]')).toContainText("Rakazo");
 });
+
+test("a result whose bot and text use different scripts keeps its order and its opening words", async ({
+  page,
+}) => {
+  await signup(
+    page,
+    `sidebar-search-rtl-${Date.now()}@rakazo.test`,
+    "password12",
+    "Search Scripts",
+  );
+  await completeOnboarding(page);
+  // Long enough to be cut off in the sidebar.
+  const flight = "The flight to Lisbon leaves on Saturday at nine in the morning";
+  const trip = "رحلة لشبونة تغادر يوم السبت في التاسعة صباحا من المبنى الأول";
+  const hit = (botName: string, snippet: string) => ({
+    kind: "message",
+    botId: botName,
+    botName,
+    title: botName,
+    snippet,
+    messageId: botName,
+    seq: 1,
+  });
+  await page.route("**/rpc/search/query", (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          hits: [hit("مساعد السفر", flight), hit("Travel helper", trip)],
+        },
+      },
+    }),
+  );
+  const sidebar = page.locator("aside").first();
+  await sidebar.getByTestId("sidebar-search-trigger").click();
+  await sidebar.getByRole("textbox", { name: "Search", exact: true }).fill("flight");
+
+  const arabicBot = sidebar.getByRole("button", { name: flight });
+  // Cut-off text loses its end, not its beginning, only when it follows its own direction.
+  await expect(arabicBot.getByText(flight, { exact: true })).toHaveCSS("direction", "ltr");
+  await expect(sidebar.getByText(trip, { exact: true })).toHaveCSS("direction", "rtl");
+  const [title, name] = await arabicBot.getByText("مساعد السفر", { exact: true }).all();
+  expect((await name!.boundingBox())!.x).toBe((await title!.boundingBox())!.x);
+});

@@ -1,6 +1,6 @@
 import type { Routine } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { routineRowDetail, routineTriggerRows } from "./routine.js";
+import { newRoutineTimeZone, routineRowDetail, routineTriggerRows } from "./routine.js";
 
 function routine(partial: Partial<Routine>): Routine {
   return {
@@ -131,5 +131,18 @@ describe("routineRowDetail", () => {
     expect(row({ name: "Riley", isViewer: true })).toBe("Weekdays at 8:30 AM");
     expect(row(null)).toBe("Weekdays at 8:30 AM");
     expect(row(undefined)).toBe("Weekdays at 8:30 AM");
+  });
+});
+
+describe("newRoutineTimeZone", () => {
+  it("starts a new routine in the account's zone, not the travelling phone's", () => {
+    expect(newRoutineTimeZone("Asia/Singapore", "Asia/Tokyo")).toBe("Asia/Singapore");
+  });
+
+  it("falls back to the device zone when the account has none", () => {
+    expect(newRoutineTimeZone(null, "Asia/Tokyo")).toBe("Asia/Tokyo");
+    expect(newRoutineTimeZone(undefined, "Asia/Tokyo")).toBe("Asia/Tokyo");
+    expect(newRoutineTimeZone("  ", "Asia/Tokyo")).toBe("Asia/Tokyo");
+    expect(newRoutineTimeZone(null, null)).toBe("UTC");
   });
 });

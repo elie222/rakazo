@@ -101,7 +101,7 @@ describe("run media sources", () => {
     );
     expect(await settle(sources.image)).toMatchObject({ provider: "openai" });
     expect(await settle(sources.video)).toEqual({
-      record: { kind: "connection", connectionId: "older", model: "google/veo-3.1-lite" },
+      record: { kind: "connection", connectionId: "older", model: "meta/muse-video-2" },
       provider: "openrouter",
     });
   });

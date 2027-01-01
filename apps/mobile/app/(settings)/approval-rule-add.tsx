@@ -3,13 +3,13 @@ import type { ApprovalRuleChoice } from "@rakazo/core";
 import { approvalRuleChoiceGroups, approvalRuleChoices, listSearch } from "@rakazo/core";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useLayoutEffect, useMemo, useState } from "react";
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { EmptyState } from "../../components/ui/empty-state";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { useThemedStyles } from "../../lib/native/native";
 import { queryClient, targetRpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -90,9 +90,7 @@ export default function AddApprovalRule() {
           onRetry={() => void queryClient.resetQueries({ queryKey: rulesRead.queryKey })}
         />
       ) : error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
+        <ErrorText>{error}</ErrorText>
       ) : null}
       {choices && groups.length === 0 ? (
         <EmptyState message={t`No matches`} />
@@ -116,9 +114,7 @@ export default function AddApprovalRule() {
 }
 
 function createStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
     content: { width: "100%", padding: 20, gap: 24, paddingBottom: 40 },
-    error: { color: tokens.destructive, fontSize: 14 },
   });
 }

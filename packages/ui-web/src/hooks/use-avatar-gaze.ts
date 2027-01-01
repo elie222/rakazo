@@ -97,6 +97,8 @@ const gazers = new Map<SVGSVGElement, Gazer>();
 let mounted = 0;
 let pointer: { x: number; y: number } | undefined;
 let framePending = false;
+let allDirty = false;
+const dirtyContainers = new Set<Element>();
 /**
  * Parts whose turn was set without easing, with the passes left before their transition comes
  * back. A write between frames reaches its style pass only after the next frame's callbacks, so
@@ -151,6 +153,8 @@ function release() {
     window.removeEventListener("resize", onPageMove);
   }
   pointer = undefined;
+  allDirty = false;
+  dirtyContainers.clear();
   // No pointer to pose under any more: the next turn of every avatar eases.
   for (const gazer of gazers.values()) gazer.fresh = false;
 }
@@ -165,10 +169,29 @@ function turn() {
     }
   }
   if (snapped.size > 0) schedule();
+  const dirtyAll = allDirty;
+  allDirty = false;
+  const containers = dirtyContainers.size > 0 ? [...dirtyContainers] : null;
+  dirtyContainers.clear();
   const at = pointer;
   if (!at) return;
+  const targets: Gazer[] = [];
+  if (dirtyAll) {
+    for (const gazer of gazers.values()) targets.push(gazer);
+  } else if (containers) {
+    for (const gazer of gazers.values()) {
+      if (gazer.fresh || containers.some((container) => container.contains(gazer.element))) {
+        targets.push(gazer);
+      }
+    }
+  } else {
+    for (const gazer of gazers.values()) {
+      if (gazer.fresh) targets.push(gazer);
+    }
+  }
+  if (targets.length === 0) return;
   // Every box is read before any style is written, so no read forces a style pass.
-  const boxes = [...gazers.values()].map((gazer) => ({
+  const boxes = targets.map((gazer) => ({
     gazer,
     box: gazer.element.getBoundingClientRect(),
   }));
@@ -187,8 +210,20 @@ function turn() {
   }
 }
 
-function onPageMove() {
-  if (gazers.size > 0) schedule();
+function onPageMove(event?: Event) {
+  if (gazers.size === 0) return;
+  const target = event?.type === "scroll" ? event.target : null;
+  if (
+    target instanceof Element &&
+    target !== document.documentElement &&
+    target !== document.body
+  ) {
+    if (!allDirty) dirtyContainers.add(target);
+  } else {
+    allDirty = true;
+    dirtyContainers.clear();
+  }
+  schedule();
 }
 
 function onPointerMove(event: PointerEvent) {
@@ -210,9 +245,8 @@ function onPointerOver(event: PointerEvent) {
   const target = event.target;
   if (
     pointer &&
-    (target instanceof HTMLIFrameElement ||
-      target instanceof HTMLObjectElement ||
-      target instanceof HTMLEmbedElement)
+    target instanceof Element &&
+    (target.tagName === "IFRAME" || target.tagName === "OBJECT" || target.tagName === "EMBED")
   ) {
     faceFront();
   }

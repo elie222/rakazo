@@ -1,3 +1,4 @@
+import { createListeners } from "@rakazo/core";
 import Constants from "expo-constants";
 import type { Directory } from "expo-file-system";
 import { File, Paths } from "expo-file-system";
@@ -19,7 +20,7 @@ let pending: IncomingShare | null = null;
 // The chat the picker opened for a share. A newer share or a cancel changes the generation.
 let chosen: { generation: number; threadKey: string } | null = null;
 let expiry: ReturnType<typeof setTimeout> | undefined;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
 const DEFAULT_IOS_SHARE_APP_GROUP = "group.com.rakazo.app";
 
@@ -87,14 +88,11 @@ function publish(share: IncomingShare | null) {
       cancelIncomingShare,
       Math.max(0, share.arrivedAt + MAX_AGE_MS - Date.now()),
     );
-  for (const listener of listeners) listener();
+  listeners.emit();
 }
 
 export function subscribeIncomingShare(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return listeners.subscribe(listener);
 }
 
 export function getIncomingShare() {

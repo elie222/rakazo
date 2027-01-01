@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { PageIconColorSchema, PageSourceSchema, PageTitleSchema } from "../artifacts/pages.js";
-import { BotSchema } from "../bots/bot.js";
+import { AllowedSkillIdsSchema, BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { ConversationModeSchema, Id, IsoDate, ReplyModeSchema } from "../ids.js";
 import { RoutineEventFiltersSchema, RoutineSchema } from "../routines/routine.js";
@@ -91,6 +91,9 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     modelId: z.string().nullable(),
     thinkingLevel: z.string().nullable(),
     disabledBuiltinTools: z.array(z.string()),
+    // Older archives have neither: their bots use every skill.
+    allSkills: z.boolean().optional(),
+    allowedSkillIds: AllowedSkillIdsSchema.optional(),
     teamChatAmbientEnabled: z.boolean(),
     teamChatRules: z.string(),
     crossSpaceCommunication: z.boolean(),
@@ -319,7 +322,11 @@ export const ExportManifestSchema = z.object({
     avatarSet: BotAvatarSetSchema.optional(),
   }),
   memory: z.array(z.object({ path: z.string(), content: z.string() })),
-  routines: z.array(RoutineSchema.pick({ name: true, prompt: true, crons: true, timezone: true })),
+  routines: z.array(
+    RoutineSchema.pick({ name: true, prompt: true, crons: true, timezone: true }).extend({
+      endsAt: IsoDate.nullish(),
+    }),
+  ),
   files: z.array(
     z.object({ path: z.string(), content: z.string(), encoding: z.literal("base64").optional() }),
   ),

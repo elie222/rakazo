@@ -426,7 +426,8 @@ function registerPointAsk(deps: {
   handleIpc("desktop.pointAsk.shareWindow", (_event, id, enabled, consent) => {
     if (consent === undefined) return point.shareWindow(id, enabled);
     const parsed = LiveConsentSchema.safeParse(consent);
-    if (parsed.success) return point.shareWindow(id, enabled, parsed.data);
+    if (!parsed.success) throw new Error("Invalid Live control consent.");
+    return point.shareWindow(id, enabled, parsed.data);
   });
   handleIpc("desktop.pointAsk.highlight", (_event, id, label, window) =>
     point.highlight(id, label, window),

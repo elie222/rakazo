@@ -1,4 +1,4 @@
-import { displayName } from "@rakazo/core";
+import { displayName, requestDeadline, withAbort } from "@rakazo/core";
 export type VoiceCallStatus = {
   ready: boolean;
   transcribe: boolean;
@@ -15,6 +15,7 @@ export type VoiceCallPlan =
 export type VoiceCallPlanDeps = {
   autoLanguage?: boolean;
   loadDeviceVoiceEnabled: () => Promise<boolean>;
+  loadTinyAsrEnabled?: () => Promise<boolean>;
   dictationAvailable: () => Promise<boolean>;
   loadVoiceStatus: () => Promise<VoiceCallStatus>;
 };
@@ -36,7 +37,19 @@ export async function resolveVoiceCallPlan(
   }
 
   const autoLanguage = purpose === "call" && deps.autoLanguage;
-  if (deviceVoiceEnabled && !autoLanguage && (await deps.dictationAvailable())) {
+  let tinyAsrEnabled = false;
+  if (deps.loadTinyAsrEnabled) {
+    try {
+      tinyAsrEnabled = await deps.loadTinyAsrEnabled();
+    } catch {
+      tinyAsrEnabled = false;
+    }
+  }
+  if (
+    (deviceVoiceEnabled || (purpose === "dictation" && tinyAsrEnabled)) &&
+    !autoLanguage &&
+    (await deps.dictationAvailable())
+  ) {
     return { kind: "device", transcribe: false };
   }
 
@@ -55,9 +68,11 @@ export async function resolveVoiceCallPlan(
   if (!status.transcribe && !status.realtime && !(await deps.dictationAvailable()))
     return { kind: "dictation" };
 
+  const useTinyAsrForCall =
+    tinyAsrEnabled && !autoLanguage && !status.realtime && (await deps.dictationAvailable());
   return {
     kind: "provider",
-    transcribe: status.transcribe,
+    transcribe: useTinyAsrForCall ? false : status.transcribe,
     ...(status.realtime ? { realtime: true, realtimeOnly: status.realtimeOnly } : {}),
   };
 }
@@ -77,18 +92,13 @@ export async function probeProviderTranscribe(
 export async function loadCallCallerName(
   loadMe: () => Promise<{ name?: string | null }>,
 ): Promise<string | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = requestDeadline(500, "Caller profile lookup timed out");
   try {
-    const me = await Promise.race([
-      loadMe(),
-      new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => resolve(undefined), 500);
-      }),
-    ]);
+    const me = await withAbort(loadMe(), deadline.signal);
     return displayName(me?.name, "").split(/\s+/)[0] || undefined;
   } catch {
     return undefined;
   } finally {
-    clearTimeout(timer);
+    deadline.dispose();
   }
 }

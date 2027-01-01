@@ -3,6 +3,7 @@ import { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { ChatModelChoice, ConnectableCliProvider, ModelMark } from "@rakazo/core";
 import {
   collapseOlderModels,
+  collapseVendorSections,
   connectableCliChoices,
   connectableCliProviderId,
   groupModelChoices,
@@ -45,6 +46,7 @@ export function ChatModelPicker({
   aside,
   staysOpen,
   onConnect,
+  connectLabel,
   connectProviders,
   onConnectProvider,
   disabled,
@@ -52,6 +54,7 @@ export function ChatModelPicker({
   onOpenChange,
   hint,
   keyShortcuts,
+  recommended,
 }: {
   id?: string;
   choices: readonly ChatModelChoice[];
@@ -70,6 +73,8 @@ export function ChatModelPicker({
   staysOpen?: (key: string) => boolean;
   /** Offered at the end of the list, to connect a provider's models. */
   onConnect?: () => void;
+  /** Label for the connect action; defaults to "Connect a model". */
+  connectLabel?: string;
   /** Unconnected local CLI providers the server offers, listed to jump straight to their setup. */
   connectProviders?: readonly ConnectableCliProvider[];
   onConnectProvider?: (provider: string) => void;
@@ -81,6 +86,8 @@ export function ChatModelPicker({
   hint?: ReactNode;
   /** The compact button's shortcuts, in `aria-keyshortcuts` form. */
   keyShortcuts?: string;
+  /** Choices listed first under Recommended, in this order, until a search narrows the list. */
+  recommended?: readonly string[];
 }) {
   const { t } = useLingui();
   const imagesHintId = useId();
@@ -107,20 +114,31 @@ export function ChatModelPicker({
   const showSearch = searchable || hadSearch;
   if (hadSearch !== (open && showSearch)) setHadSearch(open && showSearch);
 
-  // Older versions of each model wait behind Show more, one provider at a time.
+  // Older versions and excess models wait behind Show more, one provider at a time;
+  // long-tail aggregator vendors wait behind More providers. Searching reveals all matches.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const sections = useMemo(
-    () =>
-      collapseOlderModels(
-        groupModelChoices(
-          visible.flatMap((row) => (row.connect ? [] : [row.choice])),
-          "",
-        ),
-        value,
-        expanded,
-      ),
-    [visible, value, expanded],
-  );
+  const [showAllProviders, setShowAllProviders] = useState(false);
+  const searching = Boolean(query.trim());
+  const { sections, hasMoreProviders } = useMemo(() => {
+    const grouped = groupModelChoices(
+      visible.flatMap((row) => (row.connect ? [] : [row.choice])),
+      "",
+    );
+    if (searching) {
+      return {
+        sections: grouped.map((section) => ({ ...section, collapsed: false })),
+        hasMoreProviders: false,
+      };
+    }
+    const vendorSections = collapseVendorSections(grouped, value, showAllProviders);
+    return {
+      sections: collapseOlderModels(vendorSections.sections, value, expanded),
+      hasMoreProviders: vendorSections.collapsed,
+    };
+  }, [visible, value, expanded, showAllProviders, searching]);
+  const recommendedChoices = searching
+    ? []
+    : (recommended ?? []).flatMap((key) => choices.find((choice) => choice.key === key) ?? []);
   const visibleConnectProviders = useMemo(
     () => visible.flatMap((row) => (row.connect ? [row.choice] : [])),
     [visible],
@@ -132,6 +150,7 @@ export function ChatModelPicker({
   // A list closed by its owner (a keyboard shortcut) starts unfiltered next time too.
   if (!open && query) setQuery("");
   if (!open && expanded.size) setExpanded(new Set());
+  if (!open && showAllProviders) setShowAllProviders(false);
 
   function openChange(next: boolean) {
     setOpen(next);
@@ -218,6 +237,24 @@ export function ChatModelPicker({
               <CommandEmpty>
                 <Trans>No matching models</Trans>
               </CommandEmpty>
+              {recommendedChoices.length ? (
+                <CommandGroup heading={t`Recommended`}>
+                  {recommendedChoices.map((choice) => (
+                    <CommandItem
+                      key={choice.key}
+                      value={`recommended:${choice.key}`}
+                      data-checked={choice.key === value}
+                      onSelect={() => {
+                        onChange(choice.key);
+                        openChange(false);
+                      }}
+                    >
+                      <ModelMarkIcon mark={modelMark(choice)} className="size-3.5 shrink-0" />
+                      <span className="min-w-0 flex-1 wrap-anywhere">{choice.label}</span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              ) : null}
               {sections.map((section) => (
                 <CommandGroup
                   key={section.key}
@@ -265,6 +302,17 @@ export function ChatModelPicker({
                   ) : null}
                 </CommandGroup>
               ))}
+              {hasMoreProviders ? (
+                <CommandGroup>
+                  <CommandItem
+                    value="more-providers"
+                    className="text-muted-foreground"
+                    onSelect={() => setShowAllProviders(true)}
+                  >
+                    {t`More providers`}
+                  </CommandItem>
+                </CommandGroup>
+              ) : null}
               {visibleConnectProviders.length && onConnectProvider ? (
                 <CommandGroup>
                   {visibleConnectProviders.map((item) => {
@@ -294,7 +342,7 @@ export function ChatModelPicker({
                   })}
                 </CommandGroup>
               ) : null}
-              {onConnect ? (
+              {!compact && onConnect ? (
                 <CommandGroup>
                   <CommandItem
                     value="connect-a-model"
@@ -304,11 +352,26 @@ export function ChatModelPicker({
                     }}
                   >
                     <PlusIcon aria-hidden="true" className="size-4" />
-                    {t`Connect a model`}
+                    {connectLabel ?? t`Connect a model`}
                   </CommandItem>
                 </CommandGroup>
               ) : null}
             </CommandList>
+            {compact && onConnect ? (
+              <div className="mt-1 shrink-0 border-t border-border pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    openChange(false);
+                    onConnect();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body-sm text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <PlusIcon aria-hidden="true" className="size-4 shrink-0" />
+                  {connectLabel ?? t`Connect a model`}
+                </button>
+              </div>
+            ) : null}
           </Command>
           {sidePanel ? (
             <div className="shrink-0 border-t border-border sm:w-52 sm:border-s sm:border-t-0">

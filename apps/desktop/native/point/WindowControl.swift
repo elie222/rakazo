@@ -8,28 +8,27 @@ private struct Control {
   let box: [String: Double]
 }
 
+private let pressableControlRoles: Set<String> = [
+  "AXButton", "AXMenuButton", "AXPopUpButton", "AXMenuItem", "AXCheckBox", "AXRadioButton",
+]
+
 // Never read field values or event characters. Retain AX identities, not coordinates
 // to click later. A dismissed menu may leave a readable but detached AX element.
-private func controls(_ root: AXUIElement) -> [Control]? {
-  var stack = [root]
-  var result = [Control]()
-  var seen = 0
-  while let node = stack.popLast() {
-    seen += 1
-    guard seen <= maxGuard else { return nil }
-    guard let role: String = attribute(node, kAXRoleAttribute) else { return nil }
-    if ["AXButton", "AXMenuButton", "AXPopUpButton", "AXMenuItem", "AXCheckBox", "AXRadioButton"].contains(role),
-      let box = frame(of: node) {
+private func controls(_ root: AXUIElement) -> ControlSnapshot<Control>? {
+  collectControls(
+    root: root,
+    roleOf: { attribute($0, kAXRoleAttribute) },
+    controlOf: { node, role in
+      guard pressableControlRoles.contains(role), let box = frame(of: node) else { return nil }
       let title: String? = attribute(node, kAXTitleAttribute)
       let detail: String? = attribute(node, kAXDescriptionAttribute)
-      if let label = [title, detail].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
-        result.append(Control(node: node, role: role, label: label, box: box))
+      guard let label = [title, detail].compactMap({ $0 }).first(where: { !$0.isEmpty }) else {
+        return nil
       }
-    }
-    guard let children = elements(node, kAXChildrenAttribute) else { return nil }
-    stack.append(contentsOf: children)
-  }
-  return result
+      return Control(node: node, role: role, label: label, box: box)
+    },
+    childrenOf: { elements($0, kAXChildrenAttribute) }
+  )
 }
 
 func runControl(_ pid: pid_t, _ number: CGWindowID) -> Never {
@@ -67,13 +66,13 @@ func runControl(_ pid: pid_t, _ number: CGWindowID) -> Never {
   }
   var nonce: String?
   var bot = ""
-  var original: [Control]?
+  var original: ControlSnapshot<Control>?
   var approved = false
   var approvedAt: TimeInterval = 0
   var focused: AXUIElement?
   func sameControls() -> Bool {
-    guard let original, let current = controls(root), original.count == current.count else { return false }
-    return zip(original, current).allSatisfy { a, b in
+    guard let original, let current = controls(root) else { return false }
+    return original.matches(current) { a, b in
       CFEqual(a.node, b.node) && a.role == b.role && a.label == b.label && a.box == b.box
     }
   }
@@ -92,10 +91,11 @@ func runControl(_ pid: pid_t, _ number: CGWindowID) -> Never {
       guard sameControls(), drain(),
         let focusedWindow: AXUIElement = attribute(application, kAXFocusedWindowAttribute),
         CFEqual(focusedWindow, root) else { return "stale" }
-      approved = allowForeground(bot: bot, target: name, valid: valid)
+      let answer = allowForeground(bot: bot, target: name, valid: valid)
+      approved = answer == "ok"
       approvedAt = ProcessInfo.processInfo.systemUptime
       if !approved { nonce = nil }
-      return approved ? "ok" : "denied"
+      return answer
     }
     nonce = nil
     if step == "fill" { return drain() ? "ok" : "stale" }
@@ -108,11 +108,8 @@ func runControl(_ pid: pid_t, _ number: CGWindowID) -> Never {
     }
     guard step == "press", let role = request["role"] as? String,
       let label = request["label"] as? String else { return "stale" }
-    func unique(_ items: [Control]?) -> Control? {
-      let matches = items?.filter { $0.role == role && $0.label == label }
-      return matches?.count == 1 ? matches?.first : nil
-    }
-    guard let before = unique(original), let current = unique(controls(root)),
+    guard let before = original?.unique(where: { $0.role == role && $0.label == label }),
+      let current = controls(root)?.unique(where: { $0.role == role && $0.label == label }),
       CFEqual(before.node, current.node), before.box == current.box,
       let owner: AXUIElement = attribute(current.node, kAXWindowAttribute), CFEqual(owner, root),
       let enabled: Bool = attribute(current.node, kAXEnabledAttribute), enabled,

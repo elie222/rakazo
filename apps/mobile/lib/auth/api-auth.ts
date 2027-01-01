@@ -21,7 +21,12 @@ import {
   savePendingSignOut,
   selectedSpaceId,
 } from "../api/api";
-import { clearSpace, revokeParkedSessions, revokeServerSession } from "../api/api-server";
+import {
+  clearSpace,
+  hangUpBeforeSessionEnd,
+  revokeParkedSessions,
+  revokeServerSession,
+} from "../api/api-server";
 import { serverHeaders } from "../api/server-headers";
 import {
   currentSessionAccount,
@@ -195,6 +200,7 @@ function submissionHash(currentPassword: string, newPassword: string) {
   return textHash(JSON.stringify([currentPassword, newPassword])).toString(36);
 }
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await hangUpBeforeSessionEnd();
   beginPasswordChange();
   const submission = submissionHash(currentPassword, newPassword);
   try {
@@ -264,6 +270,7 @@ async function replaceSessionAfterPasswordChange(
 }
 /** `allAccounts` also signs out of every account parked on this device, on every server. */
 export async function signOut(options: { allAccounts?: boolean } = {}) {
+  await hangUpBeforeSessionEnd();
   const apiBase = currentApiBase();
   // A save still running reads as no session, and the clear would delete its token once it lands
   // with no record to revoke it: as in a server switch, the sign-out stops and the user retries.
@@ -318,6 +325,7 @@ export async function signOut(options: { allAccounts?: boolean } = {}) {
     throw new Error(t`Could not clear the local session`);
 }
 export async function deleteAccount(password?: string, token?: string) {
+  await hangUpBeforeSessionEnd();
   // No push unregistration: deleting the user removes the registrations on the server,
   // and unregistering first would silently end this device's notifications and calls
   // whenever the deletion is refused (wrong password, throttling, server error).

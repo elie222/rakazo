@@ -14,7 +14,6 @@ function resolverFor(
     baseUrl?: string;
   } = {},
 ) {
-  vi.stubEnv("MCP_ALLOW_PRIVATE_ENDPOINT", options.allowPrivateEndpoint ? "true" : "false");
   const prisma = {
     spaceMemoryConfig: {
       findUnique: vi.fn(async () => ({
@@ -33,7 +32,11 @@ function resolverFor(
   };
   const secrets = { load: vi.fn(() => plaintext) };
   return {
-    resolver: new SpaceMemoryProviderResolver(prisma as never, secrets as never),
+    resolver: new SpaceMemoryProviderResolver(
+      prisma as never,
+      secrets as never,
+      options.allowPrivateEndpoint ?? false,
+    ),
     secrets,
     prisma,
   };
@@ -320,5 +323,60 @@ describe("SpaceMemoryProviderResolver", () => {
     );
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+
+  it("records accountRefusedAt once, publishes a memory signal, and keeps it until saved", async () => {
+    const { prisma, secrets } = resolverFor(JSON.stringify({ apiKey: "fake-key" }), {
+      provider: "hindsight",
+    });
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    Object.assign(prisma, { secret: { updateMany } });
+    const publishSpaceChange = vi.fn(async () => undefined);
+    const resolver = new SpaceMemoryProviderResolver(prisma as never, secrets as never, false, {
+      publishSpaceChange,
+    });
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("unauthorized", { status: 401 }))
+      .mockResolvedValueOnce(new Response("unauthorized", { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const resolved = await resolver.resolve("space-1");
+    expect(resolved).not.toBeNull();
+    const ctx = {
+      operationId: "op-1",
+      traceId: "trace-1",
+      spaceId: "space-1",
+      userId: "user-1",
+      signal: new AbortController().signal,
+    };
+    const req = { query: "project", scope: "isolated" as const, botId: "bot-1", limit: 1 };
+
+    const first = await resolved!.provider.recall(req, ctx);
+    expect(first).toMatchObject({ ok: false, accountRefused: true });
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(updateMany).toHaveBeenLastCalledWith({
+      where: {
+        id: "secret-1",
+        kind: { in: ["memory-provider", "memory-provider-account"] },
+        accountRefusedAt: null,
+      },
+      data: { accountRefusedAt: expect.any(Date) },
+    });
+    expect(publishSpaceChange).toHaveBeenCalledTimes(1);
+    expect(publishSpaceChange).toHaveBeenCalledWith("space-1", "memory");
+
+    // Repeated refusals and later calls do not rewrite or clear the marker (only saving clears it).
+    await resolved!.provider.recall(req, ctx);
+    await resolved!.provider.recall(req, ctx);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(publishSpaceChange).toHaveBeenCalledTimes(1);
   });
 });

@@ -160,7 +160,9 @@ export async function stripeInvoiceRefund(
   return { ...result, ...refundStatus(refund) };
 }
 
-function refundStatus(refund: z.infer<typeof refundSchema>) {
+function refundStatus(
+  refund: z.infer<typeof refundSchema>,
+): Pick<BillingInvoiceRefund, "state" | "refundId" | "refundedMinor"> {
   if (refund.status !== "succeeded" && refund.status !== "pending")
     throw new ClientError("CONFLICT", "The refund needs review in billing");
   return { state: refund.status, refundId: refund.id, refundedMinor: refund.amount };
