@@ -10,8 +10,8 @@ import type { SlashActionId } from "@rakazo/core";
 import {
   chatThreadKey,
   isDiagnoseCommand,
-  lastAssistantReplyAt,
   messageAuthorName,
+  promptCacheReplyAt,
   shownBotThreadId,
   sideChatQuestion,
 } from "@rakazo/core";
@@ -251,7 +251,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
     },
     [startSideChat, setPanel, inGroup, openSettings],
   );
-  const lastReplyAt = useMemo(() => lastAssistantReplyAt(activeSnapshot), [activeSnapshot]);
+  const lastReplyAt = useMemo(() => promptCacheReplyAt(activeSnapshot), [activeSnapshot]);
   const modelPickerElement = useMemo(
     () =>
       modelPicker && active && !inGroup && !point && !lockedModel ? (

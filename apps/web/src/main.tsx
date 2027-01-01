@@ -58,7 +58,12 @@ function AppearanceSync() {
 /** The toast library names its region in English unless told otherwise. */
 function LocalizedToaster() {
   const { t } = useLingui();
-  return <Toaster containerAriaLabel={t`Notifications`} />;
+  return (
+    <Toaster
+      containerAriaLabel={t`Notifications`}
+      toastOptions={{ closeButtonAriaLabel: t`Dismiss` }}
+    />
+  );
 }
 
 createRoot(document.getElementById("root")!, { onCaughtError: reportCaughtReactError }).render(
