@@ -367,6 +367,7 @@ export default function MailScreen() {
     };
     const target = draft.target ?? newestTarget;
     const replyTo = target.address;
+    const canReply = Boolean(detail && mailboxes.find((m) => m.id === detail.mailboxId)?.address);
 
     return (
       <KeyboardAvoidingView behavior="padding" enabled={!call} style={[styles.screen, sideInsets]}>
@@ -407,7 +408,7 @@ export default function MailScreen() {
               ))}
             </ScrollView>
 
-            {replyTo ? (
+            {replyTo && canReply ? (
               <View style={[styles.replyBar, { paddingBottom: Math.max(12, insets.bottom) }]}>
                 <TextInput
                   style={styles.replyInput}

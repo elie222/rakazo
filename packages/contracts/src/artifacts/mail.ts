@@ -11,7 +11,7 @@ const MailProviderKindSchema = z.enum(["bot", "gmail", "outlook"]);
 export const MailMailboxSchema = z.object({
   id: Id,
   provider: MailProviderKindSchema,
-  address: z.string(),
+  address: z.string().nullable(),
   displayName: z.string(),
   botId: Id.optional(),
   botColor: z.string().optional(),
