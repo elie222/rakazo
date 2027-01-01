@@ -695,7 +695,7 @@ describe("botModelState", () => {
     });
   });
 
-  it("detects warm prompt caches from the latest non-progress assistant reply", () => {
+  it("detects warm prompt caches from the latest non-progress bot reply", () => {
     const now = Date.parse("2027-01-01T12:00:00.000Z");
     const recent = "2027-01-01T11:57:00.000Z";
     const twelveMinAgo = "2027-01-01T11:48:00.000Z";
@@ -704,8 +704,9 @@ describe("botModelState", () => {
       lastAssistantReplyAt({
         messages: [
           { id: "m1", role: "user", createdAt: "2027-01-01T11:55:00.000Z" },
-          { id: "m2", role: "assistant", createdAt: recent },
-          { id: "progress:1", role: "assistant", createdAt: "2027-01-01T11:59:50.000Z" },
+          { id: "m2", role: "bot", runId: "run-1", createdAt: recent },
+          { id: "m3", role: "bot", createdAt: "2027-01-01T11:59:40.000Z" },
+          { id: "progress:1", role: "bot", runId: "run-1", createdAt: "2027-01-01T11:59:50.000Z" },
         ],
       }),
     ).toBe(recent);
