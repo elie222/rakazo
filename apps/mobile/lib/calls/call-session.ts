@@ -243,6 +243,8 @@ export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): s
       }
       liveMode = false;
       liveClient = null;
+      // Only a live call has an end.
+      set({ endsAt: undefined });
       const needsGreeting = call.answered ? !liveStarted : !reason;
       void openCall(watchedCallId, needsGreeting ? call.greeting : undefined, reason);
     };
