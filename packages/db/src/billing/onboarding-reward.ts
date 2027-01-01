@@ -2,6 +2,7 @@ import type { OnboardingChecklistStepId } from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import { lockRows } from "../database/row-locks.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { hasBillingAccess } from "./billing.js";
 import { prepareCreditLots, syncLotBalance } from "./model-credit-lots.js";
 import { creditAccount } from "./model-credits.js";
@@ -72,7 +73,7 @@ export async function grantOnboardingReward(
       });
       await syncLotBalance(tx, organizationId, withheldMicros);
       return "granted";
-    });
+    }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
   } catch (error) {
     if (isUniqueViolation(error)) return "already-granted";
     throw error;

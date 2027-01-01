@@ -588,8 +588,9 @@ test("a user whose trial card was blocked sees why and can subscribe immediately
   await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap"));
   const status = billingStatus({
     creditPurchasesEnabled: true,
-    byokPriceCents: 1500,
-    byokAnnualPriceCents: 14400,
+    byokPriceCents: 2000,
+    byokAnnualPriceCents: 19200,
+    byokTiers: tiers,
     funding: "byok",
     balanceUsd: 0,
     monthlyAmountCents: null,
@@ -600,7 +601,8 @@ test("a user whose trial card was blocked sees why and can subscribe immediately
   await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
   await page.reload();
   await expect(page.getByRole("status")).toContainText("eligible for a free trial");
-  await expect(page.getByRole("button", { name: "Subscribe" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose Standard" })).toHaveText("Subscribe");
+  await expect(page.getByRole("button", { name: "Choose Ultra" })).toHaveText("Subscribe");
   await captureScreenshot(page, testInfo, "billing-trial-card-blocked");
 });
 

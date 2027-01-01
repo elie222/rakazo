@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { CreateSandboxFromSnapshotParams, DaytonaConfig, Sandbox } from "@daytona/sdk";
+import type { DaytonaConfig } from "@daytona/sdk";
+import type { CreateSandboxFromSnapshotParams, Sandbox } from "@daytona/sdk/v0";
 import type {
   AdapterContext,
   CommandRequest,
@@ -98,6 +99,7 @@ export type DaytonaSandbox = Pick<
 
 /** The SDK loads only when Daytona is configured; its enums and errors are read after a call. */
 const daytonaSdk = () => import("@daytona/sdk");
+const daytonaV0Sdk = () => import("@daytona/sdk/v0");
 
 export interface DaytonaSandboxSdk {
   create(
@@ -107,7 +109,11 @@ export interface DaytonaSandboxSdk {
   get(sandboxIdOrName: string): Promise<DaytonaSandbox>;
 }
 
-type ProviderConfig = { snapshot?: string; unreferencedMachines?: UnreferencedMachineRecords };
+type ProviderConfig = {
+  snapshot?: string;
+  target?: string;
+  unreferencedMachines?: UnreferencedMachineRecords;
+};
 
 export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements SandboxProvider {
   billsWhileRunning(): boolean {
@@ -176,7 +182,7 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
           context.signal.throwIfAborted();
           return { code: result.exitCode, stdout: result.result };
         } catch (error) {
-          if (error instanceof (await daytonaSdk()).DaytonaProcessExecutionTimeoutError)
+          if (error instanceof (await daytonaV0Sdk()).DaytonaProcessExecutionTimeoutError)
             return { code: 124, stdout: "" };
           context.signal.throwIfAborted();
           throw new Error(PAGE_BROWSER_INTERRUPTED);
@@ -221,12 +227,14 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
 
   /** Optional Daytona snapshot name for new bot computers; unset = server default. */
   private readonly snapshotName: string | undefined;
+  private readonly target: string | undefined;
   private readonly machines: UnreferencedMachineRecords | undefined;
 
   constructor(config: ProviderConfig, client: DaytonaSandboxSdk) {
     super();
     this.snapshotName =
       config.snapshot?.trim() || process.env.DAYTONA_SNAPSHOT?.trim() || undefined;
+    this.target = config.target?.trim() || undefined;
     this.client = client;
     this.machines = config.unreferencedMachines;
   }
@@ -266,6 +274,7 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
         {
           name,
           ...(this.snapshotName ? { snapshot: this.snapshotName } : {}),
+          ...(this.target ? { target: this.target } : {}),
           labels: { botId: request.botId, rakazo: "computer" },
           envVars: { VNC_RESOLUTION: "1280x800" },
           autoStopInterval: 0,
@@ -298,7 +307,7 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
         this.client.get(computer.providerRef || computer.id),
         context.signal,
       );
-      const { SandboxState } = await daytonaSdk();
+      const { SandboxState } = await daytonaV0Sdk();
       if (sandbox.state !== SandboxState.STARTED) return false;
       if (sandbox.desiredState === SandboxState.STOPPED) {
         throw new SandboxUnavailableError({
@@ -345,7 +354,7 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
       if (result.result) yield { type: "stdout", data: result.result };
       yield { type: "exit", code: result.exitCode };
     } catch (error) {
-      if (error instanceof (await daytonaSdk()).DaytonaProcessExecutionTimeoutError) {
+      if (error instanceof (await daytonaV0Sdk()).DaytonaProcessExecutionTimeoutError) {
         yield* timedOutCommandEvents(timeoutMs);
         return;
       }
@@ -729,16 +738,15 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
 }
 
 export async function createDaytonaSandboxProvider(
-  config: DaytonaConfig & ProviderConfig & { apiKey: string },
+  config: Pick<DaytonaConfig, "apiKey"> & ProviderConfig & { apiKey: string },
 ): Promise<DaytonaSandboxProvider> {
   const { Daytona } = await daytonaSdk();
-  const { apiKey, apiUrl, target } = config;
-  return new DaytonaSandboxProvider(config, new Daytona({ apiKey, apiUrl, target }));
+  return new DaytonaSandboxProvider(config, new Daytona({ apiKey: config.apiKey }).v0);
 }
 
 /** Only for calls that address the sandbox itself: get, refresh and delete. */
 async function isDaytonaSandboxMissing(error: unknown): Promise<boolean> {
-  const { DaytonaGoneError, DaytonaNotFoundError } = await daytonaSdk();
+  const { DaytonaGoneError, DaytonaNotFoundError } = await daytonaV0Sdk();
   if (error instanceof DaytonaNotFoundError || error instanceof DaytonaGoneError) return true;
   const status = (error as { statusCode?: unknown } | null)?.statusCode;
   return status === 404 || status === 410;
@@ -771,7 +779,7 @@ async function startDaytonaSandbox(sandbox: DaytonaSandbox): Promise<boolean> {
     DaytonaNotFoundError,
     DaytonaTimeoutError,
     SandboxState,
-  } = await daytonaSdk();
+  } = await daytonaV0Sdk();
   // Daytona can still report STARTED after it accepts a stop.
   const ready = () =>
     sandbox.state === SandboxState.STARTED && sandbox.desiredState !== SandboxState.STOPPED;
@@ -871,7 +879,7 @@ async function stopDaytonaSandbox(
     DaytonaNotFoundError,
     DaytonaTimeoutError,
     SandboxState,
-  } = await daytonaSdk();
+  } = await daytonaV0Sdk();
   const deadline = Date.now() + DAYTONA_STOP_TIMEOUT_MS;
   const seconds = () => Math.max(1, Math.ceil((deadline - Date.now()) / 1_000));
   try {
@@ -940,7 +948,7 @@ async function stopDaytonaSandbox(
 }
 
 async function isFailedDaytonaTransition(error: unknown): Promise<boolean> {
-  const { DaytonaError, DaytonaTimeoutError } = await daytonaSdk();
+  const { DaytonaError, DaytonaTimeoutError } = await daytonaV0Sdk();
   return (
     error instanceof DaytonaError &&
     error.statusCode === undefined &&

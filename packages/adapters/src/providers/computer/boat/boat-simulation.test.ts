@@ -1,6 +1,6 @@
 import { FetchError } from "@boatdev/sdk";
 import { SandboxProviderAccountError, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { deleteUnreferencedMachine } from "../../../computers/sandbox/sandbox-cleanup.js";
 import {

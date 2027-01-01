@@ -27,6 +27,7 @@ import { HeaderAddButtonFallback } from "../../components/native/header-filter-m
 import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import { WorkspaceAppIllustration } from "../../components/ui/workspace-app-illustration";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { useCalendarWindow } from "../../lib/calendar/calendar-window";
@@ -212,6 +213,7 @@ export default function CalendarScreen() {
         }
         ListEmptyComponent={
           <EmptyState
+            media={<WorkspaceAppIllustration app="calendar" />}
             title={t`Nothing scheduled`}
             action={{
               label: t`New event`,

@@ -23,6 +23,7 @@ import { NativeActionButton } from "../../components/native/native-action-button
 import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import { WorkspaceAppIllustration } from "../../components/ui/workspace-app-illustration";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
@@ -343,6 +344,7 @@ export default function MailScreen() {
           : undefined;
     return (
       <EmptyState
+        media={<WorkspaceAppIllustration app="mail" />}
         title={t`No bot mailboxes yet`}
         message={
           emailAddressesQuery.isSuccess && emailAddressesQuery.data === null

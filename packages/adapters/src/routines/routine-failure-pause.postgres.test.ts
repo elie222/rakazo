@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { COMPUTER_ALLOWANCE_USED_ERROR, COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
+import {
+  COMPUTER_ALLOWANCE_USED_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
+  COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
+  COMPUTER_START_FAILED_ERROR,
+} from "@rakazo/contracts";
 import { MODEL_CREDITS_EXHAUSTED_ERROR, MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
@@ -95,7 +100,15 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
       system.message.count({ where: { threadId: identity.threadId, role: "bot" } });
     const before = await botMessages();
     const pauseMessages = async () => (await botMessages()) - before;
-    return { routine, deps, record, fail, read, pauseMessages };
+    const lastPauseMessage = async () => {
+      const message = await system.message.findFirstOrThrow({
+        where: { threadId: identity.threadId, role: "bot" },
+        orderBy: { seq: "desc" },
+        select: { blocks: true },
+      });
+      return JSON.stringify(message.blocks);
+    };
+    return { routine, deps, record, fail, read, pauseMessages, lastPauseMessage };
   }
 
   it("pauses once after consecutive failures and says why", async () => {
@@ -221,4 +234,37 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
       expect(enqueue).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("pauses on the first failure when the person's own provider account is refused", async () => {
+    const { routine, deps, fail, read, pauseMessages, lastPauseMessage } = await fixture();
+    await fail(COMPUTER_OWN_ACCOUNT_ERROR);
+    expect(await read()).toEqual({ active: false, nextRunAt: null });
+    expect(deps.events.publishSpaceChange).toHaveBeenCalledTimes(1);
+    expect(await pauseMessages()).toBe(1);
+    expect(await lastPauseMessage()).toContain("needs an active plan or more credit");
+
+    // Adding Rakazo credit does not pay their provider, so only they bring the routine back.
+    const space = await system.space.findUniqueOrThrow({
+      where: { id: routine.spaceId },
+      select: { organizationId: true },
+    });
+    const resumed = await resumeCreditPausedRoutines(
+      { ...deps, jobs: { enqueue: vi.fn(async () => undefined) } },
+      space.organizationId,
+    );
+    expect(resumed).toBe(0);
+    expect(await read()).toEqual({ active: false, nextRunAt: null });
+
+    await fail(COMPUTER_OWN_ACCOUNT_ERROR);
+    expect(await pauseMessages()).toBe(1);
+  });
+
+  it("leaves the routine on while the deployment's own provider account is refused", async () => {
+    const { fail, read, pauseMessages } = await fixture();
+    for (let index = 0; index <= ROUTINE_FAILURE_PAUSE_AFTER; index += 1) {
+      await fail(COMPUTER_PROVIDER_UNAVAILABLE_ERROR);
+    }
+    expect(await read()).toMatchObject({ active: true });
+    expect(await pauseMessages()).toBe(0);
+  });
 });

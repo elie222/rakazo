@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Me, SettingsScope, ThinkingLevel } from "@rakazo/contracts";
 import {
+  connectionProviderName,
   modelConnectionNames,
   modelRoutingDirty,
   providerDisplayName,
@@ -275,7 +276,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     return popularModelProvidersFirst(
       [...grouped].map(([id, entries]) => ({
         id,
-        name: providerDisplayName(localizeModelEntry(entries[0] ?? { provider: id })),
+        name: connectionProviderName(localizeModelEntry(entries[0] ?? { provider: id })),
         entries,
       })),
       (group) => group.id,
@@ -290,7 +291,9 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   const selectedEntry = localizeModelEntry(modelsForProvider[0] ?? { provider });
   const selectedProviderName =
     endpointPreset?.name ??
-    providerDisplayName(selectedEntry, credential?.authKind ?? providerAuth);
+    (isOpenAiCompatible
+      ? connectionProviderName(selectedEntry)
+      : providerDisplayName(selectedEntry, credential?.authKind ?? providerAuth));
   const selectedConnectionName = credential
     ? modelConnectionNames(selectedEntry, credential).connectionName
     : selectedProviderName;

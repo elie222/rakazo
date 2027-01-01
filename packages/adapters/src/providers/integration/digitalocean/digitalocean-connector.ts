@@ -20,6 +20,7 @@ import {
 } from "../../../integrations/connector-accounts.js";
 import { filterCatalog } from "../../../integrations/connector-catalog.js";
 import {
+  classifyConnectorError,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../../../integrations/connector-safety.js";
@@ -243,17 +244,23 @@ export class DigitalOceanConnector extends ManagedConnectorBase {
         };
       }
       const step = result?._meta?.status;
+      const needsAuth =
+        step === "requires_authorization" || step === "requires_connection_configuration";
       return {
         type: "error",
-        message:
-          step === "requires_authorization" || step === "requires_connection_configuration"
-            ? `Reconnect ${app}.`
-            : sanitizeConnectorError(result?.error?.message ?? "The action failed", [
-                this.config.token,
-              ]),
+        reason: needsAuth ? "auth_required" : "tool_error",
+        message: needsAuth
+          ? `Reconnect ${app}.`
+          : sanitizeConnectorError(result?.error?.message ?? "The action failed", [
+              this.config.token,
+            ]),
       };
     } catch (error) {
-      return { type: "error", message: sanitizeConnectorError(error, [this.config.token]) };
+      return {
+        type: "error",
+        reason: classifyConnectorError(error),
+        message: sanitizeConnectorError(error, [this.config.token]),
+      };
     }
   }
 

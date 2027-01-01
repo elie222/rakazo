@@ -1,4 +1,6 @@
+import type { ConnectorErrorReason } from "@rakazo/adapter-kit";
 import { errorMessage } from "@rakazo/core";
+import { classifyConnectorError } from "../../../integrations/connector-safety.js";
 import type { AccessRefusal } from "./composio-refusals.prompt.js";
 import { ACCESS_RECOVERY } from "./composio-refusals.prompt.js";
 
@@ -137,6 +139,33 @@ export function accessRefusal(
     ACCESS_REASONS.find(([, pattern]) => pattern.test(text))?.[0] ??
     (status === 401 ? "signed_out" : status === 429 ? "rate_limited" : undefined);
   return reason && { reason, recovery: ACCESS_RECOVERY[reason] };
+}
+
+function accessRefusalReason(refusal: AccessRefusal): ConnectorErrorReason {
+  if (refusal === "signed_out") return "auth_required";
+  if (refusal === "rate_limited") return "rate_limited";
+  return "permission_denied";
+}
+
+/** Classifies a Composio tool-result error message into a low-cardinality telemetry reason. */
+export function classifyComposioResultError(message: string): ConnectorErrorReason {
+  const refusal = accessRefusal(message);
+  if (refusal) return accessRefusalReason(refusal.reason);
+  if (SHARED_ACCESS_SCOPE.test(message)) return "permission_denied";
+  return "tool_error";
+}
+
+/** Classifies a thrown Composio error into a low-cardinality telemetry reason. */
+export function classifyComposioError(error: unknown): ConnectorErrorReason {
+  if (isStaleConnectedAccountError(error)) return "not_connected";
+  const base = classifyConnectorError(error);
+  if (base !== "unknown") return base;
+  if (isComposioOutage(error)) return "unavailable";
+  const message = errorMessage(error);
+  const refusal = accessRefusal(message);
+  if (refusal) return accessRefusalReason(refusal.reason);
+  if (SHARED_ACCESS_SCOPE.test(message)) return "permission_denied";
+  return "unknown";
 }
 
 /** Ends a tool error with what fixes it, when the provider's refusal names the cause. */

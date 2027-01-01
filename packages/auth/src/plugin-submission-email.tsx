@@ -1,6 +1,5 @@
 /** @jsxRuntime automatic */
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
-import { Img, Link, Section, Text } from "react-email";
 import {
   actionEmail,
   Button,
@@ -11,6 +10,7 @@ import {
   withNodes,
 } from "./email.js";
 import { emailCopy, emailCopyAvailable } from "./email-copy/deployment-copy.js";
+import { Img, Link, Section, Text } from "./email-elements.js";
 
 // Anyone can submit with any address, so the submitter's copy repeats nothing they typed.
 export function pluginSubmissionReceivedEmail(

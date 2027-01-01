@@ -6,13 +6,13 @@ import { useModelConnectionFields } from "@rakazo/chat-ui/model-fields";
 import type { ModelApiProtocol, ModelHeaderRow } from "@rakazo/contracts";
 import {
   compatibleEndpointPresets,
+  connectionProviderName,
   matchCompatibleEndpointPreset,
   modelConnectionNames,
   modelMenuLabels,
   modelRoutingDirty,
   modelRoutingForm,
   OPENAI_COMPATIBLE_PROVIDER_ID,
-  providerDisplayName,
   savedCompatibleEndpointMatches,
 } from "@rakazo/contracts";
 import {
@@ -299,7 +299,7 @@ export default function ModelConnection() {
   const selectedEntry = localizeModelEntry(selected ?? { provider, providerName: "" });
   const selectedProviderLabel = credential
     ? modelConnectionNames(selectedEntry, credential).connectionName
-    : (endpointPreset?.name ?? providerDisplayName(selectedEntry));
+    : (endpointPreset?.name ?? connectionProviderName(selectedEntry));
   const { needsRouting, needsGateway, needsProject, routingReady } = modelRoutingForm(
     selected?.routingFields,
     {

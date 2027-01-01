@@ -307,6 +307,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     prisma,
     secrets,
     env.mcpAllowPrivateEndpoint,
+    events,
   );
   const oauthLogins = new PiOAuthLogins<ModelCredential>(
     modelOAuthFetch ? createModelOAuthLogin({ fetch: modelOAuthFetch }) : undefined,

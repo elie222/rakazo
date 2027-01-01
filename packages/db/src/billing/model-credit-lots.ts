@@ -67,8 +67,10 @@ export async function prepareCreditLots(
   // Previous-release calls have already debited the wallet. Attach their funding before
   // reconciling the aggregate balance so a late release retains its original expiry.
   for (;;) {
-    const calls = await tx.$queryRaw<Array<{ id: string; amountMicros: bigint; createdAt: Date }>>`
-      SELECT id,"amountMicros","createdAt" FROM model_credit_entries
+    const calls = await tx.$queryRaw<
+      Array<{ id: string; kind: string; amountMicros: bigint; createdAt: Date }>
+    >`
+      SELECT id,kind,"amountMicros","createdAt" FROM model_credit_entries
       WHERE "organizationId"=${organizationId} AND source LIKE 'call:%'
         AND allocations IS NULL AND "amountMicros"<0
       ORDER BY "createdAt",id LIMIT 100`;
@@ -79,7 +81,7 @@ export async function prepareCreditLots(
         organizationId,
         -call.amountMicros,
         call.createdAt,
-        call.createdAt,
+        { createdBefore: call.createdAt, kind: call.kind },
       );
       await tx.billingEntry.update({
         where: { id: call.id },
@@ -275,6 +277,21 @@ const INCLUDED_LOTS = {
 export const INCLUDED_LOT_ID_SQL = (lotId: Prisma.Sql) =>
   Prisma.sql`(${lotId} LIKE 'plan:%' OR ${lotId} LIKE 'grant:%')`;
 
+export async function eligibleLotTotals(tx: Tx, organizationId: string, kind: string, now: Date) {
+  const [row] = await tx.$queryRaw<[{ excluded: bigint; bought: bigint }]>`
+    SELECT COALESCE(SUM("availableMicros") FILTER (WHERE NOT eligible), 0)::bigint AS excluded,
+      COALESCE(SUM("availableMicros") FILTER (
+        WHERE eligible AND NOT ${INCLUDED_LOT_ID_SQL(Prisma.sql`id`)}
+      ), 0)::bigint AS bought
+    FROM (
+      SELECT id, "availableMicros", cardinality("allowedKinds") = 0 OR ${kind} = ANY("allowedKinds") AS eligible
+      FROM model_credit_lots
+      WHERE "organizationId"=${organizationId} AND "availableMicros" > 0
+        AND ("expiresAt" IS NULL OR "expiresAt" > ${now})
+    ) AS lots`;
+  return row;
+}
+
 /**
  * Spend expiring credits first, preserving purchased top-ups. Undefined time also covers legacy
  * debits. `funding` draws only on included or only on bought credits.
@@ -284,8 +301,11 @@ export async function allocateCreditLots(
   organizationId: string,
   amount: bigint,
   now: Date | undefined,
-  createdBefore?: Date,
-  funding?: "included" | "bought",
+  {
+    createdBefore,
+    funding,
+    kind,
+  }: { createdBefore?: Date; funding?: "included" | "bought"; kind?: string } = {},
 ): Promise<CreditAllocation[]> {
   const allocations: CreditAllocation[] = [];
   while (amount > 0n) {
@@ -295,7 +315,15 @@ export async function allocateCreditLots(
         availableMicros: { gt: 0n },
         ...(createdBefore ? { createdAt: { lte: createdBefore } } : {}),
         ...(now ? { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } : {}),
-        ...(funding === "included" ? { AND: [INCLUDED_LOTS] } : {}),
+        AND: [
+          ...(funding === "included" ? [INCLUDED_LOTS] : []),
+          {
+            OR: [
+              { allowedKinds: { isEmpty: true } },
+              ...(kind ? [{ allowedKinds: { has: kind } }] : []),
+            ],
+          },
+        ],
         ...(funding === "bought" ? { NOT: INCLUDED_LOTS } : {}),
       },
       orderBy: [{ expiresAt: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }, { id: "asc" }],

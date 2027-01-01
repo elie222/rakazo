@@ -72,7 +72,6 @@ function historyTurn(
   if (notice) return { turn: outbound, notice };
   if (blocks.length !== 1) return {};
   const block = blocks[0]!;
-  if (block.kind === "bot_message_sent") return { turn: outbound };
   // A display-only card contributes no message to the model. Steps can still
   // carry structured calls even without text.
   if (block.kind !== "steps" && !content.trim()) return { turn: outbound };

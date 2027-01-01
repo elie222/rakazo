@@ -18,7 +18,9 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
 import {
+  classifyConnectorError,
   combineSignals,
+  connectorError,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../integrations/connector-safety.js";
@@ -660,7 +662,7 @@ export class McpConnector implements ConnectorProvider {
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
     if (call.route?.connectorId !== "mcp") {
-      yield { type: "error", message: `MCP route required for ${call.tool}` };
+      yield connectorError("invalid_request", `MCP route required for ${call.tool}`);
       return;
     }
     if (isLazyCatalogControlRoute(call.route)) {
@@ -679,29 +681,29 @@ export class McpConnector implements ConnectorProvider {
           (resolved) => this.execute(resolved, context),
         );
       } catch (error) {
-        yield { type: "error", message: sanitizeConnectorError(error) };
+        yield connectorError(classifyConnectorError(error), sanitizeConnectorError(error));
       }
       return;
     }
     if (!call.route.resourceId) {
-      yield { type: "error", message: `MCP route required for ${call.tool}` };
+      yield connectorError("invalid_request", `MCP route required for ${call.tool}`);
       return;
     }
     if (!context.botId) {
-      yield { type: "error", message: "MCP tools require a bot context" };
+      yield connectorError("invalid_request", "MCP tools require a bot context");
       return;
     }
     const assignment = await currentMcpAssignment(this.prisma, call.route.resourceId, context);
     if (assignment && call.route.toolName === UNAVAILABLE_TOOL) {
-      yield { type: "error", message: this.unavailableMessage(assignment.server, context) };
+      yield connectorError("unavailable", this.unavailableMessage(assignment.server, context));
       return;
     }
     if (!assignment || !mcpToolAllowed(assignment, call.route.toolName)) {
-      yield { type: "error", message: "MCP tool is not assigned to this bot" };
+      yield connectorError("permission_denied", "MCP tool is not assigned to this bot");
       return;
     }
     if (call.approvalBinding && assignment.server.revision !== call.route.resourceRevision) {
-      yield { type: "error", message: new McpApprovalConnectionChanged().message };
+      yield connectorError("permission_denied", new McpApprovalConnectionChanged().message);
       return;
     }
     const { server } = assignment;
@@ -736,7 +738,7 @@ export class McpConnector implements ConnectorProvider {
       call.approvalBinding,
     );
     if ("error" in outcome) {
-      yield { type: "error", message: outcome.error };
+      yield { type: "error", reason: outcome.reason, message: outcome.error };
       return;
     }
     const { result, secrets } = outcome;
@@ -820,24 +822,26 @@ export class McpConnector implements ConnectorProvider {
         };
       });
     } catch (error) {
-      if (error instanceof McpApprovalConnectionChanged) return { error: error.message };
+      if (error instanceof McpApprovalConnectionChanged) {
+        return { error: error.message, reason: "permission_denied" };
+      }
       // Drop broken connections. Leave a replacement session or an open session with a
       // cancellation or protocol error alone.
       const replaced = used !== undefined && this.sessions.get(key)?.session !== used;
-      if (
-        !replaced &&
-        !context.signal.aborted &&
-        (error instanceof UnauthorizedError ||
-          ((error instanceof StreamableHTTPError || error instanceof SseError) &&
-            error.code === 401) ||
-          (error instanceof McpError && error.message.includes(MISSING_CREDENTIAL)) ||
-          isRejectedTokenError(error) ||
-          needsMcpReauthorization(error))
-      )
-        await recordAuth(true);
+      const authFailed =
+        error instanceof UnauthorizedError ||
+        ((error instanceof StreamableHTTPError || error instanceof SseError) &&
+          error.code === 401) ||
+        (error instanceof McpError && error.message.includes(MISSING_CREDENTIAL)) ||
+        isRejectedTokenError(error) ||
+        needsMcpReauthorization(error);
+      if (!replaced && !context.signal.aborted && authFailed) await recordAuth(true);
       if (!replaced && !keepsMcpSession(used, error, context.signal))
         await this.sessions.evictOnFailure(key, error, context.signal);
-      return { error: sanitizeConnectorError(error, secrets()) };
+      return {
+        error: sanitizeConnectorError(error, secrets()),
+        reason: authFailed ? "auth_required" : classifyConnectorError(error),
+      };
     }
   }
 

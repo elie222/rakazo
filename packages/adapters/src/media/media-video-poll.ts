@@ -8,7 +8,13 @@ import { mediaPollJob } from "@rakazo/adapter-kit";
 import type { MediaJobStatus } from "@rakazo/core";
 import { mediaJobStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { lockRows, ownerStillActive, releaseMediaHold, settleMediaHold } from "@rakazo/db";
+import {
+  CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+  lockRows,
+  ownerStillActive,
+  releaseMediaHold,
+  settleMediaHold,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { completionModelPin } from "../models/model-selection.js";
 import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
@@ -235,7 +241,7 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
         data: { status: "media_failed" },
       });
       if (closed.count) await releaseMediaHold(tx, job.id);
-    });
+    }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
     return;
   }
   let wakeRunId: string | null = null;
@@ -269,7 +275,7 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
         await releaseMediaHold(tx, job.id);
       }
       return failed.count > 0;
-    });
+    }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
   if (!source || !provider || lost) {
     if (!(await fail())) await scheduleMediaPoll(deps.jobs, job.id, job.createdAt);
     if (wakeRunId) await wakeRun(deps.jobs, wakeRunId);
@@ -424,10 +430,12 @@ export async function reconcileMediaHold(
     if (until > now.getTime()) return new Date(until);
   }
   const heldMicros = (job?.request as { heldMicros?: unknown } | undefined)?.heldMicros;
-  await prisma.$transaction((tx) =>
-    stored && typeof heldMicros === "number"
-      ? settleMediaHold(tx, jobId, heldMicros, true)
-      : releaseMediaHold(tx, jobId),
+  await prisma.$transaction(
+    (tx) =>
+      stored && typeof heldMicros === "number"
+        ? settleMediaHold(tx, jobId, heldMicros, true)
+        : releaseMediaHold(tx, jobId),
+    CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
   );
   return null;
 }

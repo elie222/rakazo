@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { AdapterContext } from "@rakazo/adapter-kit";
+import type { AdapterContext, ConnectorErrorReason } from "@rakazo/adapter-kit";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -10,7 +10,7 @@ import {
 
 export type McpToolOutcome =
   | { result: CallToolResult; binding: object; secrets: string[] }
-  | { error: string };
+  | { error: string; reason?: ConnectorErrorReason };
 
 export class McpApprovalConnectionChanged extends Error {
   constructor() {

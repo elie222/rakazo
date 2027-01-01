@@ -1,6 +1,15 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import {
+  customThemeCssVars,
+  defaultCustomTheme,
+  isUiThemeSelection,
+  normalizeCustomTheme,
+  normalizeUiThemeSelection,
+  tokensForThemeSelection,
+  webTokensForThemeSelection,
+} from "./custom-theme.js";
 import type { ColorTokens } from "./index.js";
 import {
   botColors,
@@ -337,6 +346,13 @@ describe("ui theme presets", () => {
       expect(css).toContain(`--background: ${preset.webDark.background.toLowerCase()};`);
       expect(css).toContain(`--background: ${preset.webLight.background.toLowerCase()};`);
       expect(css).toContain(`--radius: ${preset.radius};`);
+      // Interactive fills must use a hue-matched tint rather than translucent foreground ink.
+      for (const palette of [preset.webDark, preset.webLight]) {
+        const fgBase = palette.foreground.slice(0, 7).toLowerCase();
+        expect(palette.secondary.slice(0, 7).toLowerCase()).not.toBe(fgBase);
+        expect(palette.accent.slice(0, 7).toLowerCase()).not.toBe(fgBase);
+        expect(palette.sidebarAccent.slice(0, 7).toLowerCase()).not.toBe(fgBase);
+      }
     }
   });
 
@@ -366,4 +382,35 @@ describe("ui theme presets", () => {
       });
     });
   }
+});
+
+describe("custom theme builder", () => {
+  it("recognizes custom as a valid theme selection", () => {
+    expect(isUiThemeSelection("custom")).toBe(true);
+    expect(isUiThemeSelection("nord")).toBe(true);
+    expect(isUiThemeSelection("invalid")).toBe(false);
+    expect(normalizeUiThemeSelection("custom")).toBe("custom");
+    expect(normalizeUiThemeSelection("nope")).toBe("default");
+  });
+
+  it("derives readable dark and light palettes and nudges low-contrast accents to WCAG AA", () => {
+    const custom = normalizeCustomTheme({
+      dark: { background: "#0E1621", surface: "#1A2636", accent: "#1F3044" },
+      light: { background: "#F8F6F2", surface: "#EAE4D8", accent: "#D8D2C5" },
+    });
+    const dark = webTokensForThemeSelection("custom", "dark", custom);
+    const light = webTokensForThemeSelection("custom", "light", custom);
+
+    expect(dark.background).toBe("#0E1621");
+    expect(dark.card).toBe("#1A2636");
+    expect(contrastRatio(dark.foreground, dark.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark.link, dark.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark.link, dark.card)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(light.foreground, light.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(light.link, light.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(light.link, light.card)).toBeGreaterThanOrEqual(4.5);
+    expect(tokensForThemeSelection("custom", "dark", custom).background).toBe("#0E1621");
+    expect(customThemeCssVars(custom, "dark")["--background"]).toBe("#0e1621");
+    expect(defaultCustomTheme("forest").dark.background).toBe("#101512");
+  });
 });

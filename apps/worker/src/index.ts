@@ -180,6 +180,7 @@ async function main() {
     prisma,
     secrets,
     env.mcpAllowPrivateEndpoint,
+    events,
   );
   const home = createAgentHomeStore(env.dataDir, prisma, process.env, {
     saveLimits: env.workspaceSaveLimits,

@@ -28,6 +28,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   toast,
+  WorkspaceAppIllustration,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -35,7 +36,6 @@ import {
   Check,
   Columns2,
   Inbox,
-  Mail as MailIcon,
   MailOpen,
   PanelLeftClose,
   PanelLeftOpen,
@@ -649,8 +649,8 @@ export function MailPage() {
         <div className="flex flex-1 items-center justify-center p-6">
           <Empty>
             <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <MailIcon className="size-5" />
+              <EmptyMedia>
+                <WorkspaceAppIllustration app="mail" />
               </EmptyMedia>
               <EmptyTitle>
                 <Trans>No bot mailboxes yet</Trans>

@@ -1230,6 +1230,63 @@ it("names each model checkbox by its id alone", async () => {
   }
 });
 
+it("offers a searchable compatible server when hosted models name their own service", async () => {
+  const presets = [
+    { name: "Ollama Cloud", baseUrl: "https://ollama.com/v1" },
+    { name: "Concentrate AI", baseUrl: "https://api.concentrate.ai/v1" },
+    { name: "DeepInfra", baseUrl: "https://api.deepinfra.com/v1/openai" },
+  ];
+  const hosted = {
+    ...compatibleEntry,
+    id: "hosted-model",
+    label: "Hosted model",
+    providerName: "Concentrate AI",
+    placeholder: false,
+    managed: true,
+    endpointPresets: presets,
+  };
+  models.list.mockResolvedValue([
+    hosted,
+    { ...hosted, id: "another-hosted-model" },
+    ...Array.from({ length: 8 }, (_, index) => ({
+      ...deepseekEntry,
+      provider: `fixture-${index}`,
+      providerName: `Provider ${index + 1}`,
+      id: `model-${index}`,
+    })),
+  ]);
+  const view = await renderSettings();
+  try {
+    await click(buttons(providersSection() as HTMLElement, "Add provider")[0]);
+    const options = pickerOptions();
+    expect(options.filter((name) => name === "OpenAI-compatible")).toHaveLength(1);
+    for (const preset of presets)
+      expect(options.filter((name) => name === preset.name)).toHaveLength(1);
+    expect(options).toContain("Provider 1");
+
+    const search = document.querySelector<HTMLInputElement>('input[placeholder="Search"]');
+    if (!search) throw new Error("Missing provider search");
+    await typeInto(search, "compatible");
+    expect(pickerOptions()).toEqual(["OpenAI-compatible"]);
+    await choose("OpenAI-compatible");
+    expect(titles(view.container)).toEqual(["Connect OpenAI-compatible"]);
+    expect(
+      view.container.querySelector<HTMLInputElement>(
+        'input[aria-label="OpenAI-compatible server URL"]',
+      )?.value,
+    ).toBe("");
+
+    await click(buttons(providersSection() as HTMLElement, "Add provider")[0]);
+    await choose("Concentrate AI");
+    expect(titles(view.container)).toEqual(["Connect Concentrate AI"]);
+    expect(
+      view.container.querySelector('input[aria-label="OpenAI-compatible server URL"]'),
+    ).toBeNull();
+  } finally {
+    await view.unmount();
+  }
+});
+
 it("lists not-connected providers by name alone", async () => {
   models.list.mockResolvedValue([deepseekEntry, compatibleEntry]);
   const view = await renderSettings();

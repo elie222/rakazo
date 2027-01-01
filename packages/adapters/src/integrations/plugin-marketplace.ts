@@ -9,8 +9,8 @@ import {
   readPublicPluginText,
 } from "./plugin-connectors.js";
 
-/** Upstream packs written specifically for another host app's own SDK or API. */
-const HOST_SPECIFIC_PLUGINS = new Set(["cursor-sdk", "origin-apps"]);
+/** Upstream packs tied to another host app's own SDK, API, or private OAuth client credentials. */
+const EXCLUDED_UPSTREAM_PLUGINS = new Set(["cursor-sdk", "origin-apps", "x-money"]);
 /** Upstream skill-only packs curated for Rakazo's default Skills browse list. */
 const FEATURED_UPSTREAM_SKILL_PACKS = new Set(["teaching"]);
 
@@ -81,7 +81,7 @@ export function parsePluginMarketplace(
       continue;
     }
     const entry = parsed.data;
-    if (HOST_SPECIFIC_PLUGINS.has(entry.name.toLowerCase())) {
+    if (EXCLUDED_UPSTREAM_PLUGINS.has(entry.name.toLowerCase())) {
       skipped++;
       continue;
     }

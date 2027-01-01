@@ -1,8 +1,8 @@
 import { t } from "@lingui/core/macro";
-import type { UiThemeId } from "@rakazo/ui-tokens";
 import { UI_THEME_IDS } from "@rakazo/ui-tokens";
+import type { UiThemeSelection } from "@rakazo/ui-tokens/custom-theme";
 
-export function uiThemeLabel(theme: UiThemeId): string {
+export function uiThemeLabel(theme: UiThemeSelection): string {
   switch (theme) {
     case "default":
       return t`Default`;
@@ -16,9 +16,11 @@ export function uiThemeLabel(theme: UiThemeId): string {
       return t`Dusk`;
     case "sharp":
       return t`Sharp`;
+    case "custom":
+      return t`Custom`;
   }
 }
 
-export function uiThemeChoices(): readonly { key: UiThemeId; label: string }[] {
-  return UI_THEME_IDS.map((id) => ({ key: id, label: uiThemeLabel(id) }));
+export function uiThemeChoices(): readonly { key: UiThemeSelection; label: string }[] {
+  return [...UI_THEME_IDS, "custom" as const].map((id) => ({ key: id, label: uiThemeLabel(id) }));
 }

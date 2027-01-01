@@ -5,8 +5,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./custom-theme": "./src/custom-theme.ts",
     "./layout": "./src/layout.ts",
     "./icons": "./src/icons.ts",
+    "./workspace-illustrations": "./src/workspace-illustrations.ts",
     "./css": "./src/tokens.css"
   },
   "scripts": {

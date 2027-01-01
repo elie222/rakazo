@@ -5,6 +5,8 @@ import { APP_LOCALE_LABELS, avatarDesignerRequest } from "@rakazo/core";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
 import { avatarRequestText } from "@rakazo/i18n/avatar-label";
 import { serverAdminCopy } from "@rakazo/i18n/server-admin";
+import { isUiThemeId } from "@rakazo/ui-tokens";
+import { defaultCustomTheme } from "@rakazo/ui-tokens/custom-theme";
 import * as Clipboard from "expo-clipboard";
 import * as Notifications from "expo-notifications";
 import { useFocusEffect, useIsFocused, useNavigation, useRouter } from "expo-router";
@@ -31,7 +33,12 @@ import {
   getCachedAppearancePreference,
   setAppearancePreference,
 } from "../../lib/appearance/appearance";
-import { getCachedThemePreference, setThemePreference } from "../../lib/appearance/ui-theme";
+import {
+  getCachedThemePreference,
+  hasSavedCustomTheme,
+  setCustomTheme,
+  setThemePreference,
+} from "../../lib/appearance/ui-theme";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import {
   setComposerEnterToSendPreference,
@@ -319,6 +326,13 @@ export default function General() {
             label={t`Theme`}
             value={theme}
             onChange={(next) => void setThemePreference(next)}
+            onCustom={() => {
+              if (!hasSavedCustomTheme() && isUiThemeId(theme)) {
+                void setCustomTheme(defaultCustomTheme(theme));
+              }
+              void setThemePreference("custom");
+              router.push("/appearance/custom-theme");
+            }}
           />
         </View>
       </SettingsGroup>
