@@ -1,8 +1,8 @@
 # The bot browser. BROWSER=auto (the default) installs Google Chrome on amd64 and
-# Chromium elsewhere, because Google publishes Chrome for amd64 only. Chrome can
+# arm64, and Chromium elsewhere. Chrome can
 # sign in to Google at the browser level and sync; Debian's Chromium has no Google
 # API keys, so its browser sign-in is turned off (chromium-policy.json). Set
-# BROWSER=chromium, BROWSER=chrome (amd64 only) or BROWSER=brave to choose one.
+# BROWSER=chromium, BROWSER=chrome (amd64 and arm64) or BROWSER=brave to choose one.
 ARG BROWSER=auto
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS capture-builder
 COPY apt-security.sh /tmp/apt-security.sh
@@ -32,13 +32,13 @@ RUN set -eux; \
   fingerprint=EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796; \
   : > /google-chrome.gpg; \
   if [ "$BROWSER" = auto ]; then \
-    if [ "$(dpkg --print-architecture)" = amd64 ]; then BROWSER=chrome; else BROWSER=chromium; fi; \
+    case "$(dpkg --print-architecture)" in amd64|arm64) BROWSER=chrome ;; *) BROWSER=chromium ;; esac; \
   fi; \
   [ "$BROWSER" = chrome ] || exit 0; \
-  if [ "$(dpkg --print-architecture)" != amd64 ]; then \
-    echo "Google publishes Chrome for amd64 only; build this platform with BROWSER=chromium" >&2; \
-    exit 1; \
-  fi; \
+  case "$(dpkg --print-architecture)" in \
+    amd64|arm64) ;; \
+    *) echo "Google publishes Chrome for amd64 and arm64 only; build this platform with BROWSER=chromium" >&2; exit 1 ;; \
+  esac; \
   /tmp/apt-security.sh; \
   apt-get update && apt-get upgrade -y --no-install-recommends; \
   apt-get install -y --no-install-recommends ca-certificates curl gnupg; \
@@ -63,7 +63,7 @@ ARG BROWSER
 # BROWSER=auto resolves here once; /etc/rakazo-browser records the browser the image holds.
 RUN browser="$BROWSER"; \
   if [ "$browser" = auto ]; then \
-    if [ "$(dpkg --print-architecture)" = amd64 ]; then browser=chrome; else browser=chromium; fi; \
+    case "$(dpkg --print-architecture)" in amd64|arm64) browser=chrome ;; *) browser=chromium ;; esac; \
   fi; \
   printf '%s\n' "$browser" > /etc/rakazo-browser; \
   apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
@@ -133,7 +133,7 @@ RUN browser="$BROWSER"; \
   && chmod +x /usr/bin/fbsetbg \
   && ln -sfn /bin/true /usr/bin/xmessage
 # Google Chrome or Brave replaces Chromium when the image holds Chrome (BROWSER=chrome,
-# or auto on amd64) or Brave. For a Chromium build, remove Debian's conflicting
+# or auto on amd64/arm64) or Brave. For a Chromium build, remove Debian's conflicting
 # or duplicate /etc/chromium.d defaults (--enable-gpu-rasterization, --disable-pings,
 # duplicate --no-default-browser-check / --disable-dev-shm-usage, and empty
 # --load-extension=) while keeping --enable-remote-extensions so /usr/bin/chromium
@@ -151,7 +151,7 @@ RUN set -eux; \
           'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --enable-remote-extensions"' \
           > /etc/chromium.d/extensions ;; \
       chrome) \
-        echo "deb [signed-by=/usr/share/keyrings/google-chrome.gpg arch=amd64] https://dl.google.com/linux/chrome/deb/ stable main" \
+        echo "deb [signed-by=/usr/share/keyrings/google-chrome.gpg arch=$(dpkg --print-architecture)] https://dl.google.com/linux/chrome/deb/ stable main" \
           > /etc/apt/sources.list.d/google-chrome.list; \
         echo 'repo_add_once="false"' > /etc/default/google-chrome; \
         apt-get update && apt-get upgrade -y --no-install-recommends; \

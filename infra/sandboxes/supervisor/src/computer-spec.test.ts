@@ -792,10 +792,10 @@ describe("graphical computer spec", () => {
           expect(build(browser, "amd64"), browser).toMatchObject({ status: 0, calls: [] });
           expect(readFileSync(keyring, "utf8")).toBe("");
         }
-        // Google publishes no Chrome for arm64: the build says so instead of falling back.
-        const arm = build("chrome", "arm64");
-        expect(arm).toMatchObject({ status: 1, calls: [] });
-        expect(arm.stderr).toMatch(/amd64 only/);
+        // Unsupported architectures still refuse BROWSER=chrome instead of falling back.
+        const riscv = build("chrome", "riscv64");
+        expect(riscv).toMatchObject({ status: 1, calls: [] });
+        expect(riscv.stderr).toMatch(/amd64 and arm64 only/);
         const chromeCalls = [
           "apt-security",
           "apt-get update",
@@ -804,9 +804,11 @@ describe("graphical computer spec", () => {
           "curl",
         ];
         expect(build("chrome", "amd64")).toMatchObject({ status: 7, calls: chromeCalls });
-        // The default picks Chrome on amd64 and falls back to Chromium where Google has no Chrome.
+        expect(build("chrome", "arm64")).toMatchObject({ status: 7, calls: chromeCalls });
+        // The default picks Chrome on amd64 and arm64, and falls back to Chromium elsewhere.
         expect(build("auto", "amd64")).toMatchObject({ status: 7, calls: chromeCalls });
-        expect(build("auto", "arm64")).toMatchObject({ status: 0, calls: [] });
+        expect(build("auto", "arm64")).toMatchObject({ status: 7, calls: chromeCalls });
+        expect(build("auto", "riscv64")).toMatchObject({ status: 0, calls: [] });
         expect(readFileSync(keyring, "utf8")).toBe("");
       } finally {
         rmSync(temp, { recursive: true, force: true });

@@ -130,8 +130,7 @@ Resource ceilings, network isolation and shared folders for these computers are 
 ### Bot browser
 
 The computer image picks its browser with the `BROWSER` build argument. The default, `auto`,
-installs Google Chrome on amd64 and Chromium on other platforms, because Google publishes Chrome
-for amd64 only. To choose one, build the image with `BROWSER=chromium`, `BROWSER=chrome` or
+installs Google Chrome on amd64 and arm64, and Chromium on other platforms. To choose one, build the image with `BROWSER=chromium`, `BROWSER=chrome` or
 `BROWSER=brave` and point Compose at it:
 
 ```bash
@@ -164,8 +163,10 @@ Camouwolf is experimental. Security updates require updating the pinned recipe, 
 may still ask for verification or block access.
 
 Chrome is installed from Google's apt repository (stable channel), and Google's signing key is
-checked by fingerprint. `BROWSER=chrome` fails on platforms other than amd64; `auto` uses Chromium
-there. Chrome can sign in to a Google account at the browser level and sync. Debian's Chromium has
+checked by fingerprint. `BROWSER=chrome` fails on platforms other than amd64 and arm64; `auto` uses Chromium
+there. Chrome can sign in to a Google account at the browser level and sync. Switching an existing
+arm64 computer image from Chromium to Chrome may not carry over Chromium sessions; keep
+`BROWSER=chromium` if you prefer to stay on Chromium. Debian's Chromium has
 no Google API keys, so a Chromium-only policy turns its browser sign-in off: signing in to Google
 on a page still works and survives a restart. Chrome identifies itself as Google Chrome and ships the
 Widevine module that some sites expect, where Debian's Chromium reports a plain Chromium brand and
