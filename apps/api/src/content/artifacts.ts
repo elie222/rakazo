@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import type { ArtifactStore, MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
-import { inboundAttachmentMimeType, inboundAttachmentRefusal } from "@rakazo/adapters";
+import {
+  inboundAttachmentMimeType,
+  inboundAttachmentRefusal,
+  inboundStoredAttachmentMimeType,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
@@ -265,10 +269,17 @@ export async function storeInboundAttachment(
   });
   if (bytes.byteLength === 0) throw new AttachmentValidationError("Attachment content is empty");
   if (bytes.byteLength > maxBytes) throw tooLarge;
+  const storedMimeType = inboundStoredAttachmentMimeType(name, attachment.mimeType, bytes);
+  if (!storedMimeType) {
+    throw new InboundAttachmentUnavailableError(
+      "unsupported type",
+      `Unsupported attachment type: ${mimeType}`,
+    );
+  }
   const stored = await storeOwnedArtifact(deps, owner, {
     botId: input.botId,
     name,
-    mimeType,
+    mimeType: storedMimeType,
     bytes,
     clientNonce: input.clientNonce,
     standalone: input.standalone,
