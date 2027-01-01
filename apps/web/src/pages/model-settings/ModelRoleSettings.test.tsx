@@ -228,6 +228,19 @@ describe("shared role editor", () => {
     });
   });
 
+  it("leaves Enter on the picker's Back to the button", async () => {
+    await render({ modelRole: "approval", title: "Approval model" });
+    await click(trigger("Change Approval model"));
+    await click(document.querySelector<HTMLElement>('[role="option"][aria-label^="OpenRouter"]'));
+    const back = document.querySelector<HTMLButtonElement>("button:has(svg.lucide-chevron-left)")!;
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    await act(async () => {
+      back.dispatchEvent(enter);
+    });
+    expect(api.setRole).not.toHaveBeenCalled();
+    expect(enter.defaultPrevented).toBe(false);
+  });
+
   it("selects an approval model through an existing connection and removes it back to the default", async () => {
     await render({ modelRole: "approval", title: "Approval model" });
     expect(container.querySelector('[data-testid="model-role-default"]')?.textContent).toContain(
