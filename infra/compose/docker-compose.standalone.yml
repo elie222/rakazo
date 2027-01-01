@@ -225,7 +225,8 @@ services:
       DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-rakazo}
       REALTIME_DATABASE_URL:
       DB_POOL_MAX:
-      DB_POOL_IDLE_MS:
+      DB_POOL_IDLE_MS: ${DB_POOL_IDLE_MS:-15000}
+      DB_NAMED_STATEMENTS: ${DB_NAMED_STATEMENTS:-true}
       DATA_DIR: /data
       ENCRYPTION_KEY:
       ENCRYPTION_MASTER_KEYS:
@@ -763,7 +764,8 @@ services:
       DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-rakazo}
       REALTIME_DATABASE_URL:
       DB_POOL_MAX:
-      DB_POOL_IDLE_MS:
+      DB_POOL_IDLE_MS: ${DB_POOL_IDLE_MS:-15000}
+      DB_NAMED_STATEMENTS: ${DB_NAMED_STATEMENTS:-true}
       DATA_DIR: /data
       ENCRYPTION_KEY:
       ENCRYPTION_MASTER_KEYS:

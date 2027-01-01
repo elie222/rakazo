@@ -115,6 +115,7 @@ async function main() {
   const created = createDb(databaseUrl, {
     poolMax,
     idleTimeoutMillis: parsePositiveInteger(process.env.DB_POOL_IDLE_MS, 0),
+    nameStatements: process.env.DB_NAMED_STATEMENTS === "true",
     applicationName: "rakazo-worker",
     keyProvider: contentKeyProviderFromEnv(),
   });
