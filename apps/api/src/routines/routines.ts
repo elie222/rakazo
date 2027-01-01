@@ -2,7 +2,6 @@ import { ORPCError } from "@orpc/server";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
 import type { OwnerComputerRefusal } from "@rakazo/adapters";
 import {
-  advisoryLock,
   firstWatchCheck,
   ownerComputerRefusal,
   parsePlaybook,
@@ -25,6 +24,7 @@ import type { SkillRecord } from "@rakazo/core";
 import {
   ClientError,
   displayName,
+  filterSkillsForBot,
   formatSkillRunPrompt,
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
@@ -36,10 +36,12 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  advisoryLock,
   assertBotChatOpen,
   IsolationError,
   isPrivateBot,
   routineActorVisibleWhere,
+  routineRunNowLock,
 } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
@@ -373,7 +375,13 @@ export async function routineTestTarget(
   // A private routine runs only in its member's own chat with a private bot.
   if (routine.memberUserId && !isPrivateBot(bot)) throw new IsolationError();
   if (!bot.thread) throw new IsolationError();
-  return { routine, botId: bot.id, threadId: bot.thread.id, privateBot: isPrivateBot(bot) };
+  return {
+    routine,
+    botId: bot.id,
+    threadId: bot.thread.id,
+    privateBot: isPrivateBot(bot),
+    botSkillScope: { allSkills: bot.allSkills, allowedSkillIds: bot.allowedSkillIds },
+  };
 }
 
 /**
@@ -442,7 +450,7 @@ export async function findWorkingTestRun(
   prompt: string,
 ) {
   const { routine, threadId } = target;
-  await advisoryLock(tx, "routine-run-now", `${routine.id}:${actor.userId}`);
+  await advisoryLock(tx, routineRunNowLock(routine.id, actor.userId));
   const { modelProvider, modelId, ...pin } = routineRunModelPin(routine);
   const runs = await tx.run.findMany({
     where: {
@@ -474,8 +482,8 @@ export async function manualRoutineInstructions(
   target: Awaited<ReturnType<typeof routineTestTarget>>,
   skills: readonly SkillRecord[],
 ) {
-  const { routine, botId, threadId } = target;
-  const snapshot = routineSkillSnapshot(routine.prompt, skills);
+  const { routine, botId, threadId, botSkillScope } = target;
+  const snapshot = routineSkillSnapshot(routine.prompt, filterSkillsForBot(skills, botSkillScope));
   const taught = await prisma.taughtSkill.findMany({
     where: {
       spaceId: actor.spaceId,

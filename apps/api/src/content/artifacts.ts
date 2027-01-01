@@ -11,14 +11,18 @@ import {
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
   isStepScreenshotMimeType,
+  LEGACY_RPC_ATTACHMENT_MAX_BYTES,
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@rakazo/contracts";
 import {
   AttachmentValidationError,
   attachmentStoredName,
   ClientError,
+  cursorCodec,
   decodeAttachmentBase64,
   inferAttachmentMimeType,
+  keysetPage,
+  keysetTake,
   messageBlockForArtifact,
   promptTextForAttachments,
   requestDeadline,
@@ -39,8 +43,8 @@ import {
   Prisma,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
+import { z } from "zod";
 import { matchesIfNoneMatch } from "../http/conditional-request.js";
-import { LEGACY_RPC_ATTACHMENT_MAX_BYTES } from "../http/request-body-limit.js";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 import { lockPointUpload } from "../threads/point-chat.js";
@@ -51,7 +55,7 @@ import {
   uploadMember,
 } from "./artifact-audience.js";
 
-function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
+export function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
   const inferredType = inferAttachmentMimeType(name, mimeType);
   const resolved =
     inferredType &&
@@ -587,65 +591,28 @@ export class ArtifactListCursorError extends ClientError {
   }
 }
 
-type ArtifactListCursor = {
-  createdAt: string;
-  id: string;
-  botId: string | null;
-  madeByBots: boolean;
-  // Freezes the version set for this page sequence.
-  asOf: string;
-};
-
 const ARTIFACT_LIST_CURSOR_PREFIX = "v1.";
+const cursorIsoDate = z
+  .string()
+  .refine((value) => !Number.isNaN(Date.parse(value)))
+  .transform((value) => new Date(value).toISOString());
+const cursorText = z.string().refine((value) => !value.includes("\u0000"));
+const ArtifactListCursorSchema = z.object({
+  createdAt: cursorIsoDate,
+  id: z
+    .string()
+    .min(1)
+    .refine((value) => !value.includes("\u0000")),
+  botId: cursorText.nullable(),
+  madeByBots: z.boolean().default(false),
+  // Freezes the version set for this page sequence.
+  asOf: cursorIsoDate,
+});
 
-function encodeArtifactListCursor(cursor: ArtifactListCursor): string {
-  return (
-    ARTIFACT_LIST_CURSOR_PREFIX + Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url")
-  );
-}
-
-function decodeArtifactListCursor(value: string): ArtifactListCursor {
-  if (!value.startsWith(ARTIFACT_LIST_CURSOR_PREFIX)) throw new ArtifactListCursorError();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(
-      Buffer.from(value.slice(ARTIFACT_LIST_CURSOR_PREFIX.length), "base64url").toString("utf8"),
-    );
-  } catch {
-    throw new ArtifactListCursorError();
-  }
-  if (typeof parsed !== "object" || parsed === null) throw new ArtifactListCursorError();
-  const record = parsed as Record<string, unknown>;
-  if (
-    typeof record.createdAt !== "string" ||
-    typeof record.id !== "string" ||
-    !record.id ||
-    record.id.includes("\u0000") ||
-    typeof record.asOf !== "string"
-  ) {
-    throw new ArtifactListCursorError();
-  }
-  const botId = cursorBotId(record.botId);
-  const madeByBots = record.madeByBots ?? false;
-  if (typeof madeByBots !== "boolean") throw new ArtifactListCursorError();
-  const createdAt = new Date(record.createdAt);
-  const asOf = new Date(record.asOf);
-  if (Number.isNaN(createdAt.getTime()) || Number.isNaN(asOf.getTime())) {
-    throw new ArtifactListCursorError();
-  }
-  return {
-    createdAt: createdAt.toISOString(),
-    id: record.id,
-    botId,
-    madeByBots,
-    asOf: asOf.toISOString(),
-  };
-}
-
-function cursorBotId(value: unknown): string | null {
-  if (value === null || (typeof value === "string" && !value.includes("\u0000"))) return value;
-  throw new ArtifactListCursorError();
-}
+const artifactListCursor = cursorCodec(ArtifactListCursorSchema, {
+  prefix: ARTIFACT_LIST_CURSOR_PREFIX,
+  invalid: () => new ArtifactListCursorError(),
+});
 
 export async function listSpaceArtifacts(
   deps: {
@@ -667,7 +634,7 @@ export async function listSpaceArtifacts(
   let cursorFilter = Prisma.empty;
   if (input.cursor) {
     // Position is stored on the cursor so a deleted row cannot replay the first page.
-    const cursor = decodeArtifactListCursor(input.cursor);
+    const cursor = artifactListCursor.decode(input.cursor);
     if (cursor.botId !== scopeBotId || cursor.madeByBots !== madeByBots)
       throw new ArtifactListCursorError();
     asOf = new Date(cursor.asOf);
@@ -703,12 +670,18 @@ export async function listSpaceArtifacts(
     JOIN counts ON counts."familyId" = COALESCE(latest."rootArtifactId", latest.id)
     WHERE true ${madeByBotsFilter} ${cursorFilter}
     ORDER BY latest."createdAt" DESC, latest.id DESC
-    LIMIT ${take + 1}
+    LIMIT ${keysetTake(take)}
   `);
 
-  const hasMore = rows.length > take;
-  const page = hasMore ? rows.slice(0, take) : rows;
-  const last = page.at(-1);
+  const { items: page, nextCursor } = keysetPage(rows, take, (last) =>
+    artifactListCursor.encode({
+      createdAt: last.createdAt.toISOString(),
+      id: last.id,
+      botId: scopeBotId,
+      madeByBots,
+      asOf: asOf.toISOString(),
+    }),
+  );
 
   return {
     // id is the family root so the card URL stays stable across versions.
@@ -725,16 +698,7 @@ export async function listSpaceArtifacts(
       versionCount: Number(row.versionCount),
       createdAt: row.createdAt.toISOString(),
     })),
-    nextCursor:
-      hasMore && last
-        ? encodeArtifactListCursor({
-            createdAt: last.createdAt.toISOString(),
-            id: last.id,
-            botId: scopeBotId,
-            madeByBots,
-            asOf: asOf.toISOString(),
-          })
-        : null,
+    nextCursor,
   };
 }
 

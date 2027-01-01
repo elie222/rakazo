@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isRecord, translate } from "@rakazo/core";
+import { errorMessage, isRecord, translate } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { EmailCopyId } from "./email-keys.js";
 import {
@@ -76,7 +76,7 @@ export function emailCopyReader(
         report({
           email: id,
           off: "invalid",
-          problems: [`${id}: ${error instanceof Error ? error.message : String(error)}`],
+          problems: [`${id}: ${errorMessage(error)}`],
         });
       }
     }

@@ -72,7 +72,7 @@ import {
 } from "@rakazo/adapters";
 import { emailCopyAvailable } from "@rakazo/auth/email-copy";
 import { LIFECYCLE_EMAIL_KINDS } from "@rakazo/contracts";
-import { abortableDelay } from "@rakazo/core";
+import { settleWithTimeout } from "@rakazo/core";
 import {
   MAX_SANDBOX_COMMAND_TIMEOUT_MS,
   sandboxCommandTimeoutExceedsMax,
@@ -179,6 +179,7 @@ async function main() {
     prisma,
     secrets,
     env.mcpAllowPrivateEndpoint,
+    events,
   );
   const home = createAgentHomeStore(env.dataDir, prisma, process.env, {
     saveLimits: env.workspaceSaveLimits,
@@ -391,7 +392,7 @@ async function main() {
         const drained = reconciler.stop().then(() => jobHost.stop());
         if (stopComputers) {
           // A stuck or failed job must not cost the computers their save.
-          await Promise.race([bestEffort("drain jobs", drained), abortableDelay(60_000)]);
+          await settleWithTimeout(bestEffort("drain jobs", drained), 60_000);
           await bestEffort(
             "stop running computers",
             stopRunningComputers({ prisma, sandbox, home, jobs, events }),
@@ -403,7 +404,7 @@ async function main() {
         // Once the job hosts have stopped, only work they gave up on can still hold a
         // connection, such as Graphile's listener whose UNLISTEN never answered, so the
         // wait is bounded; the process exits right after.
-        await Promise.race([bestEffort("close database pool", pool.end()), abortableDelay(10_000)]);
+        await settleWithTimeout(bestEffort("close database pool", pool.end()), 10_000);
       } finally {
         stopStallWatch();
         stopMemoryWatch();

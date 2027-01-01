@@ -1,5 +1,5 @@
 import type { Bot } from "@rakazo/contracts";
-import { shownBotThreadId } from "@rakazo/core";
+import { filterSkillsForBot, shownBotThreadId } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
@@ -80,6 +80,7 @@ import { useBrowserNotifications } from "./shell/use-browser-notifications";
 import { usePaletteActions } from "./shell/use-palette-actions";
 import { useReportedUiLocale } from "./shell/use-reported-ui-locale";
 import {
+  botPanelNeedsRoutines,
   chatSettingsOpener,
   useRightPanel,
   useRightPanelRestore,
@@ -308,6 +309,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     searchParamsRef,
     refreshBots,
     notifyBrowserForEvent,
+    routinesVisible: botPanelNeedsRoutines(panel, searchParams, userId, openSpaceId, active?.id),
   });
   const {
     editorProps: routineEditorProps,
@@ -678,7 +680,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     dictationTranscribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
     artifactTarget: view.artifactTarget,
     mentionTargets: composerMentionTargets,
-    agentSkills,
+    agentSkills: inGroup ? agentSkills : filterSkillsForBot(agentSkills, active),
     onSlashOpen: refreshAgentSkills,
     onMentionOpen,
     openSettings,
@@ -964,7 +966,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           onOpenBot={openAndRefreshBot}
         />
       </Suspense>
-
       <KeyboardShortcuts
         open={shortcutsOpen}
         onOpenChange={setShortcutsOpen}

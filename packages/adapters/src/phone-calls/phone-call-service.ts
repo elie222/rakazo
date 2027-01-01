@@ -25,12 +25,14 @@ import { abortableDelay, ClientError, deadlineSignal, sliceWellFormed } from "@r
 import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  advisoryLock,
   appendEventInTransaction,
   assertLeaseHeld,
   createThreadMessageInTransaction,
   holdSession,
   lockRows,
   minuteKindHourMicros,
+  phoneCallDailyLock,
   runAsSystem,
   runAsTenant,
   sessionFundedSeconds,
@@ -40,7 +42,6 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
-import { advisoryLock } from "../locks/advisory-lock.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -67,6 +68,7 @@ import {
   settleLateHangup,
 } from "./phone-call-recovery.js";
 import type { PlaceCallInput } from "./phone-call-request.js";
+import { dailyCallRefusal } from "./phone-call-request.js";
 import { phoneVoiceRefusal } from "./phone-call-voice.js";
 import { callRunStopped, createCallWake } from "./phone-call-wakes.js";
 import { activeRun, runTakenOver, userPhoneLine } from "./phone-lines.js";
@@ -198,7 +200,7 @@ export class PhoneCallService {
     if (existing) return { ok: true, callId, status: existing.status as PhoneCallStatus };
     // Checked again under the lock below; this keeps a refused call from buying a number.
     const refused = await runAsSystem("count a user's calls today", () =>
-      this.dailyLimitRefusal(this.deps.prisma, run.userId),
+      dailyCallRefusal(this.deps.prisma, run.userId, this.deps.limits.dailyCalls),
     );
     if (refused) return refused;
     const funded = await sessionFundedSeconds(
@@ -232,14 +234,14 @@ export class PhoneCallService {
         ): Promise<
           { error: string } | { status: string } | { seq: number; firstResponse: boolean }
         > => {
-          await advisoryLock(tx, "phone-call-daily", run.userId);
+          await advisoryLock(tx, phoneCallDailyLock(run.userId));
           // A retry of the same step may have placed it while this one waited for the lock.
           const placed = await tx.phoneCall.findUnique({
             where: { id: callId },
             select: { status: true },
           });
           if (placed) return placed;
-          const refused = await this.dailyLimitRefusal(tx, run.userId);
+          const refused = await dailyCallRefusal(tx, run.userId, this.deps.limits.dailyCalls);
           if (refused) return refused;
           await tx.phoneCall.create({
             data: {
@@ -352,16 +354,6 @@ export class PhoneCallService {
       return { error: "The call is no longer active." };
     }
     return { ok: true, callId, status: "dialing" };
-  }
-
-  private async dailyLimitRefusal(
-    client: Pick<PrismaClient, "phoneCall">,
-    userId: string,
-  ): Promise<{ error: string } | undefined> {
-    const since = new Date(Date.now() - 24 * 60 * 60_000);
-    const today = await client.phoneCall.count({ where: { userId, createdAt: { gt: since } } });
-    if (today < this.deps.limits.dailyCalls) return undefined;
-    return { error: `You can place at most ${this.deps.limits.dailyCalls} calls a day.` };
   }
 
   /**
@@ -549,11 +541,13 @@ export class PhoneCallService {
         // Thread before call, as a thread's deletion takes them, so the two never deadlock.
         const target = await tx.phoneCall.findUnique({
           where: { id: callId },
-          select: { threadId: true },
+          select: { threadId: true, runId: true },
         });
         if (!target) return null;
         await lockRows(tx, { threads: target.threadId });
-        await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
+        // A wake reads the run under this share lock, which the lock order takes before the call.
+        await lockRows(tx, { runs: target.runId }, { mode: "share" });
+        await lockRows(tx, { phone_calls: callId });
         // Read through the client: toLabel and outcome are sealed content.
         const call = await tx.phoneCall.findUnique({
           where: { id: callId },
@@ -676,6 +670,7 @@ export class PhoneCallService {
           },
         });
         if (!call?.endReason) return;
+        await lockRows(tx, { runs: call.runId }, { mode: "share" });
         if (await mediaPending(tx, callId)) {
           await this.deps.jobs.enqueueIn(
             tx,
@@ -732,7 +727,7 @@ export class PhoneCallService {
     return runAsSystem("record a phone hangup", () =>
       this.deps.prisma.$transaction(async (tx) => {
         if ("lease" in input) {
-          await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
+          await lockRows(tx, { phone_calls: callId });
           await assertLeaseHeld(tx, { key: phoneCallLeaseKey(callId), fence: input.lease.fence });
           // A user may have requested hangup already. Keep their reason and the agent's summary.
           if (input.outcome) {

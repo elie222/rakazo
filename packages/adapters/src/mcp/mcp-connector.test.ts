@@ -2719,11 +2719,15 @@ describe("MCP connector session cache", () => {
       await expect(resolve("server-1:echo")).rejects.toThrow(unavailable);
       await expect(resolve("mcp__demo__echo")).rejects.toThrow(unavailable);
       expect(await load()).toEqual([
-        { type: "error", message: expect.stringMatching(unavailable) },
+        { type: "error", reason: "unknown", message: expect.stringMatching(unavailable) },
       ]);
       // find_tool asks every catalog, so its lookup stays a plain miss.
       expect(await load(true)).toEqual([
-        { type: "error", message: expect.stringContaining("unknown or not authorized") },
+        {
+          type: "error",
+          reason: "unknown",
+          message: expect.stringContaining("unknown or not authorized"),
+        },
       ]);
       await expect(resolve("server-2:echo")).rejects.toThrow("unknown or not authorized");
     } finally {
@@ -2904,6 +2908,7 @@ describe("MCP connector session cache", () => {
         expect(events).toEqual([
           {
             type: "error",
+            reason: "auth_required",
             message: "MCP authorization expired. Reconnect this server in MCP settings.",
           },
         ]);
@@ -6041,7 +6046,11 @@ it("refuses dispatch when an organization connection changes during session sele
     ))
       events.push(event);
     expect(events).toEqual([
-      { type: "error", message: "MCP connection changed before the call could run" },
+      {
+        type: "error",
+        reason: "permission_denied",
+        message: "MCP connection changed before the call could run",
+      },
     ]);
     expect(toolResult).not.toHaveBeenCalled();
   } finally {
@@ -6105,7 +6114,11 @@ it.each(["keep", "revoke", "unassign"])(
       if (mode !== "keep") {
         expect(toolResult.mock.calls).toHaveLength(2);
         expect(results).toEqual([
-          { type: "error", message: "MCP connection changed before the call could run" },
+          {
+            type: "error",
+            reason: "permission_denied",
+            message: "MCP connection changed before the call could run",
+          },
         ]);
         return;
       }

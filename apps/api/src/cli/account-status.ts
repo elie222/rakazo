@@ -1,8 +1,5 @@
 // `docker compose exec api node dist/cli/account-status.js deactivate|reactivate <email>`:
 // turns an account off or back on, as the identity provider would over SCIM.
-import { realpathSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   configuredMeetingProviders,
   contentKeyProviderFromEnv,
@@ -26,8 +23,8 @@ import {
 } from "@rakazo/db";
 import { setAccountActive } from "../account/account-status.js";
 import { loadEnv } from "../env.js";
-
-type CliRunResult = { status: number; stdout: string; stderr: string };
+import type { CliRunResult } from "./cli-main.js";
+import { runCliMain } from "./cli-main.js";
 
 export async function runAccountStatus(
   args: readonly string[],
@@ -145,19 +142,4 @@ export async function runAccountStatus(
   }
 }
 
-function isMainModule(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return realpathSync(path.resolve(entry)) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
-}
-
-if (isMainModule()) {
-  const result = await runAccountStatus(process.argv.slice(2), process.env);
-  if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(result.stderr);
-  if (result.status !== 0) process.exitCode = result.status;
-}
+await runCliMain(import.meta.url, runAccountStatus);

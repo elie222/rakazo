@@ -71,23 +71,56 @@ describe("keyless HTTP web provider", () => {
     await expect(provider.search({ query: "challenge anomaly" }, ctx)).resolves.toEqual([]);
     expect(fallback.lastSearch).toBeUndefined();
   });
-  it.each(["Text/Plain; charset=utf-8", "text/markdown"])(
-    "preserves literal %s content through the fetch tool",
+  it.each([
+    "Text/Plain; charset=utf-8",
+    "text/markdown",
+    "text/csv; charset=utf-8",
+    "text/tab-separated-values",
+    "text/css",
+    "text/javascript",
+    "application/javascript",
+    "text/x-python",
+    "application/x-ndjson",
+    "application/x-sh",
+    "application/yaml",
+    "text/yaml",
+    "application/openapi+yaml",
+    "application/toml",
+  ])("preserves literal %s content through the fetch tool", async (contentType) => {
+    const body = "Use <project-root>/src &amp; keep  spacing\n  indented\nempty\t\tcolumn\n";
+    const provider = new KeylessHttpWebProvider({
+      fetch: async () => new Response(body, { headers: { "content-type": contentType } }),
+      resolveHostname: publicResolver,
+    });
+
+    await expect(
+      webFetchFromTool(provider, ctx, { url: "https://example.test/doc" }),
+    ).resolves.toEqual({
+      url: "https://example.test/doc",
+      title: "Untitled",
+      text: body,
+      truncated: false,
+    });
+  });
+
+  it.each(["application/xml", "Text/XML; charset=utf-8"])(
+    "preserves %s that is not a feed",
     async (contentType) => {
-      const body = "Use <project-root>/src &amp; keep  spacing\n  indented\n";
+      const body = `<?xml version="1.0"?>
+<urlset>
+  <url>
+    <loc>https://example.test/a</loc>
+    <priority>0.8</priority>
+  </url>
+</urlset>
+`;
       const provider = new KeylessHttpWebProvider({
         fetch: async () => new Response(body, { headers: { "content-type": contentType } }),
         resolveHostname: publicResolver,
       });
-
       await expect(
-        webFetchFromTool(provider, ctx, { url: "https://example.test/doc" }),
-      ).resolves.toEqual({
-        url: "https://example.test/doc",
-        title: "Untitled",
-        text: body,
-        truncated: false,
-      });
+        webFetchFromTool(provider, ctx, { url: "https://example.test/sitemap.xml" }),
+      ).resolves.toMatchObject({ title: "Untitled", text: body });
     },
   );
 
@@ -218,6 +251,9 @@ describe("keyless HTTP web provider", () => {
       "application/jsonp",
       "application/problem+json-extra",
       "text/html; profile=application/json",
+      "application/xhtml+xml",
+      "image/svg+xml",
+      "text/x-server-parsed-html",
     ]) {
       const provider = new KeylessHttpWebProvider({
         fetch: async () =>
@@ -337,6 +373,72 @@ describe("keyless HTTP web provider", () => {
     expect(last).toMatchObject({ text: long.slice(360), truncated: false });
   });
 
+  it.each([
+    [
+      "RSS",
+      "application/rss+xml",
+      `<?xml version="1.0"?><rss version="2.0"><channel><title><![CDATA[News &#8217; feed]]></title>` +
+        // One long entry, marked the way an article extractor likes, must not hide the others.
+        `<item><title><![CDATA[First]]></title><description><![CDATA[<div class="entry-content">${"<p>A long first entry, with commas, that reads like an article.</p>".repeat(9)}</div>]]></description></item>` +
+        `<item><title><![CDATA[How the <style> tag works]]></title><link>https://example.test/style</link><description><![CDATA[Broken <style> here]]></description></item>` +
+        `<item><title>Third</title><description>&lt;p&gt;See &lt;a href="https://example.test/more"&gt;more&lt;/a&gt;&amp;hellip;&lt;/p&gt;</description></item></channel></rss>`,
+      [
+        "How the <style> tag works\nhttps://example.test/style\nBroken",
+        "Third\nSee more (https://example.test/more)…",
+      ],
+    ],
+    [
+      "Atom",
+      "Text/XML; charset=utf-8",
+      `<feed xmlns="http://www.w3.org/2005/Atom"><title>News ’ feed</title>` +
+        `<entry><title type="html"><![CDATA[A <b>long first entry</b>]]></title><link href="https://example.test/first"/><summary type="html"><![CDATA[<p>Words</p>]]></summary></entry>` +
+        `<entry><title>Second</title><summary>Write &amp;lt;br&amp;gt; for &lt;br&gt;</summary><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>One</p><p>Two</p><script>setup()</script></div></content></entry></feed>`,
+      [
+        "A long first entry\nhttps://example.test/first\nWords",
+        "Second\nWrite &lt;br&gt; for <br>\nOne\n\nTwo",
+      ],
+    ],
+  ])("reads every entry of an %s feed", async (_name, contentType, feed, entries) => {
+    const provider = new KeylessHttpWebProvider({
+      fetch: async () => new Response(feed, { headers: { "content-type": contentType } }),
+      resolveHostname: publicResolver,
+    });
+    const result = await webFetchFromTool(provider, ctx, { url: "https://example.test/feed" });
+    expect(result).toMatchObject({ title: "News ’ feed" });
+    const { text } = result as { text: string };
+    expect(text).toContain("A long first entry");
+    for (const entry of entries) expect(text).toContain(`\n\n${entry}`);
+    expect(text).not.toMatch(/CDATA|\]\]>|<p>|entry-content|setup/);
+  });
+
+  it.each([
+    [
+      "nested HTML",
+      `<rss><channel><item><description><![CDATA[${"<div>".repeat(40_000)}deep]]></description></item></channel></rss>`,
+    ],
+    [
+      "XHTML elements",
+      `<feed><entry><content><div xmlns="http://www.w3.org/1999/xhtml">deep${"<p>a</p>".repeat(20_000)}</div></content></entry></feed>`,
+    ],
+    [
+      "fields inside fields",
+      `<feed><entry>${'<a><b xmlns="http://www.w3.org/1999/xhtml">x'.repeat(2_000)}deep${"</b></a>".repeat(2_000)}</entry></feed>`,
+    ],
+    [
+      "an entity of its own",
+      `<!DOCTYPE rss [<!ENTITY big "${"a".repeat(100_000)}">]><rss><channel><title>deep${"&big;".repeat(20_000)}</title></channel></rss>`,
+    ],
+  ])("reads a feed full of %s in linear time", async (_name, feed) => {
+    const provider = new KeylessHttpWebProvider({
+      fetch: async () => new Response(feed, { headers: { "content-type": "application/rss+xml" } }),
+      resolveHostname: publicResolver,
+    });
+    await expectLinearTime(async () => {
+      const result = await webFetchFromTool(provider, ctx, { url: "https://example.test/feed" });
+      expect((result as { text: string }).text).toContain("deep");
+    });
+  });
+
   it("keeps a listing preview URL without accepting credentials or non-HTTPS images", async () => {
     const listing = (image: string) => {
       const html = `<html><head><meta property="og:image" content="${image}"></head><body><p>Daypack</p></body></html>`;
@@ -443,6 +545,22 @@ describe("keyless HTTP web provider", () => {
       return `<div class="result"><a class="result__a" href="https://example.test/${i}">T${i}</a><div class="result__snippet">S${i}</div></div>`;
     }).join("");
     expect(await parseDuckDuckGoResults(html, 3)).toHaveLength(3);
+  });
+
+  it("leaves out ads, which do not count toward the cap", async () => {
+    const html = `
+      <div class="result results_links results_links_deep result--ad ">
+        <a class="result__a" href="https://duckduckgo.com/y.js?ad_domain=shop.example&amp;u3=https%3A%2F%2Fshop.example%2F">Buy now</a>
+        <a class="result__snippet">Sponsored</a>
+      </div>
+      <div class="result results_links results_links_deep web-result ">
+        <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.test%2Fa">Alpha</a>
+        <a class="result__snippet">Snippet A</a>
+      </div>
+    `;
+    expect(await parseDuckDuckGoResults(html, 1)).toEqual([
+      { title: "Alpha", url: "https://example.test/a", snippet: "Snippet A" },
+    ]);
   });
 });
 

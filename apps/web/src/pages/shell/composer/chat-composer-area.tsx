@@ -10,6 +10,7 @@ import type { SlashActionId } from "@rakazo/core";
 import {
   chatThreadKey,
   isDiagnoseCommand,
+  lastAssistantReplyAt,
   messageAuthorName,
   shownBotThreadId,
   sideChatQuestion,
@@ -84,7 +85,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
   /** The model picker's keyboard state, or null when the composer shows no model. */
   modelPicker: Omit<
     ComponentProps<typeof ComposerModelPicker>,
-    "bot" | "disabled" | "onSaved" | "onConnect" | "onConnectProvider"
+    "bot" | "disabled" | "lastReplyAt" | "onSaved" | "onConnect" | "onConnectProvider"
   > | null;
   onBotSaved: (bot: Bot) => void;
   phoneCallsEnabled: boolean;
@@ -250,6 +251,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
     },
     [startSideChat, setPanel, inGroup, openSettings],
   );
+  const lastReplyAt = useMemo(() => lastAssistantReplyAt(activeSnapshot), [activeSnapshot]);
   const modelPickerElement = useMemo(
     () =>
       modelPicker && active && !inGroup && !point && !lockedModel ? (
@@ -270,6 +272,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
             <ComposerModelPicker
               bot={active}
               disabled={recordingSkill}
+              lastReplyAt={lastReplyAt}
               {...modelPicker}
               onConnect={openConnections}
               onConnectProvider={openModelsProvider}
@@ -285,6 +288,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
       point,
       lockedModel,
       recordingSkill,
+      lastReplyAt,
       openModels,
       t,
       openConnections,

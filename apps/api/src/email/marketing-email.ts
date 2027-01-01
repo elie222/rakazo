@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import { emailLocale, welcomeEmail } from "@rakazo/auth";
+import { DAY_MS } from "@rakazo/core";
 import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { PrismaClient } from "@rakazo/db";
 import { isOwnerRole, runAsSystem } from "@rakazo/db";
@@ -26,8 +27,6 @@ function validToken(secret: string, userId: string, token: string): boolean {
 
 // Accounts older than this never get a welcome, including those created before the email existed.
 const WELCOME_WINDOW_MS = 24 * 60 * 60 * 1000;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The mails for an owner who has not started, and how long after sign-up each is due. */
 export const SIGN_UP_EMAILS = [

@@ -277,6 +277,7 @@ describe("MCP connector managed stdio launch", () => {
       expect(events).toEqual([
         {
           type: "error",
+          reason: "unavailable",
           message: expect.stringMatching(/^MCP server "Mail" is unavailable: .*auth failed for/s),
         },
       ]);

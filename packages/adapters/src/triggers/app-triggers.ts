@@ -14,7 +14,7 @@ import {
 import { ClientError } from "@rakazo/core";
 import { deriveKey, signedToken } from "@rakazo/core/node/signed-token";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { readJsonColumn, runAsSystem, runAsTenant } from "@rakazo/db";
+import { isSpaceMember, readJsonColumn, runAsSystem, runAsTenant } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import type { AppTriggerRegistry } from "../providers/triggers/configured.js";
@@ -335,10 +335,7 @@ export class AppTriggerService {
       throw new ClientError("BAD_REQUEST", "Invalid or expired authorization state.");
     }
     const membership = await runAsSystem("app trigger browser oauth membership", () =>
-      this.prisma.spaceMember.findFirst({
-        where: { spaceId: verified.spaceId, userId },
-        select: { id: true },
-      }),
+      isSpaceMember(this.prisma, { spaceId: verified.spaceId, userId }),
     );
     if (!membership) {
       throw new ClientError("FORBIDDEN", "You no longer have access to this Space.");
@@ -517,7 +514,7 @@ export class AppTriggerService {
         getLogger().warn("app trigger renewal failed", {
           triggerId: trigger.id,
           provider: trigger.provider,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
     }

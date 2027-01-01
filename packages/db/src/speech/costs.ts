@@ -18,6 +18,7 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import type { DbContext } from "../database/row-security.js";
 import { currentDbContext, runAsSystem } from "../database/row-security.js";
 import { storedText } from "../database/text-sanitization.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 
 export interface SpeechPrice {
   model: string;
@@ -358,7 +359,10 @@ export async function settleSpeech(
   const context = currentDbContext();
   if (!context) throw new Error("Speech settlement requires account context");
   await runAsSystem("Settle operator-funded speech within the authenticated scope", () =>
-    prisma.$transaction((tx) => settleSpeechTx(tx, context, id, usage, providerRequestId)),
+    prisma.$transaction(
+      (tx) => settleSpeechTx(tx, context, id, usage, providerRequestId),
+      CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+    ),
   );
 }
 
@@ -436,7 +440,10 @@ export async function reconcileSpeechHold(
     select: { state: true, operation: true, model: true, units: true, updatedAt: true },
   });
   if (row?.state !== "pending") {
-    await prisma.$transaction((tx) => settleSpeechHoldsTx(tx, id, 0));
+    await prisma.$transaction(
+      (tx) => settleSpeechHoldsTx(tx, id, 0),
+      CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+    );
     return null;
   }
   const quietUntil = row.updatedAt.getTime() + SPEECH_STALE_MS;
@@ -445,8 +452,9 @@ export async function reconcileSpeechHold(
     row.operation === "live"
       ? { model: row.model, unit: "seconds" as const, units: row.units ?? 0 }
       : undefined;
-  await prisma.$transaction((tx) =>
-    settleSpeechTx(tx, { kind: "system", reason: "reconcile speech" }, id, usage),
+  await prisma.$transaction(
+    (tx) => settleSpeechTx(tx, { kind: "system", reason: "reconcile speech" }, id, usage),
+    CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
   );
   return null;
 }
@@ -493,5 +501,5 @@ export async function confirmSpeechCost(
       "confirmationSource" = ${source}, "confirmationReference" = ${reference},
       "updatedAt" = now() WHERE id = ${id}`;
     await settleSpeechHoldsTx(tx, id, Number(evidence.costMicros), true);
-  });
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }

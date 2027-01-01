@@ -1318,3 +1318,65 @@ it("reads the skills of a chat that came with the first load, without reading th
   expect(get).not.toHaveBeenCalled();
   act(() => root.unmount());
 });
+
+it("skips routines.list while hidden, reuses fresh skills cache on switch, and loads routines lazily when opened", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(runThreadSubscription).mockClear();
+  const snapshot = {
+    botId: "bot-1",
+    threadId: "thread-1",
+    cursor: 1,
+    messages: [],
+    olderCursor: null,
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const routinesFn = vi.fn(async () => [{ id: "routine-1" }]);
+  const skillsFn = vi.fn(async () => [{ id: "skill-1", status: "ready" }]);
+  const input = syncInput({
+    inGroup: false,
+    get: vi.fn(async () => snapshot),
+    commitSnapshot: vi.fn(),
+  });
+  input.queries.routines.list.queryOptions = vi.fn(
+    ({ input: { botId } }: { input: { botId: string } }) => ({
+      queryKey: ["routines", botId],
+      queryFn: routinesFn,
+    }),
+  ) as never;
+  input.queries.skills.list.queryOptions = vi.fn(
+    ({ input: { botId } }: { input: { botId: string } }) => ({
+      queryKey: ["skills", botId],
+      queryFn: skillsFn,
+    }),
+  ) as never;
+
+  function Probe({ routinesVisible }: { routinesVisible: boolean }) {
+    useThreadSync({ ...input, routinesVisible });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe, { routinesVisible: false })));
+  const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+  await act(async () => {
+    await subscription.loadInitial();
+  });
+  await flush();
+  expect(routinesFn).not.toHaveBeenCalled();
+  expect(skillsFn).toHaveBeenCalledTimes(1);
+  expect(fetchFresh).not.toHaveBeenCalled();
+
+  // A second initial load within staleTime reuses cached skills without refetching.
+  await act(async () => {
+    await subscription.loadInitial();
+  });
+  await flush();
+  expect(skillsFn).toHaveBeenCalledTimes(1);
+  expect(routinesFn).not.toHaveBeenCalled();
+
+  // Opening a routines-showing panel lazily loads routines.list.
+  await act(async () => root.render(createElement(Probe, { routinesVisible: true })));
+  await vi.waitFor(() => expect(routinesFn).toHaveBeenCalledTimes(1));
+  expect(input.thread.setRoutines).toHaveBeenCalledWith([{ id: "routine-1" }]);
+  expect(input.thread.setRoutinesBotId).toHaveBeenCalledWith("bot-1");
+  act(() => root.unmount());
+});

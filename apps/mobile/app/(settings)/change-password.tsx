@@ -2,12 +2,12 @@ import { useLingui } from "@lingui/react/macro";
 import { MAX_PASSWORD_LENGTH, PASSWORD_RULES } from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, StyleSheet, Text } from "react-native";
+import { KeyboardAvoidingView, Platform, StyleSheet } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsInputRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { ErrorText } from "../../components/ui/error-text";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { changePassword } from "../../lib/auth/api-auth";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { announceToScreenReader } from "../../lib/native/announce";
@@ -112,11 +112,7 @@ export default function ChangePassword() {
             />
           ))}
         </SettingsGroup>
-        {error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
+        {error ? <ErrorText>{error}</ErrorText> : null}
         <NativeActionButton
           busy={pending}
           disabled={!ready}
@@ -129,10 +125,8 @@ export default function ChangePassword() {
 }
 
 function createStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
     avoiding: { flex: 1 },
     content: { gap: 16 },
-    error: { color: tokens.destructive, fontSize: 14 },
   });
 }

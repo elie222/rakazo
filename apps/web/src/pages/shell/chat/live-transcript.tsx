@@ -15,6 +15,8 @@ type LiveTranscriptProps = ComponentProps<typeof Transcript> & {
   inChain: boolean;
 };
 
+const NO_LIVE_UPDATES = () => () => {};
+
 /**
  * Isolates 60fps streaming progress updates to the transcript subtree so the
  * surrounding shell does not re-render on every `thread.progress` frame.
@@ -25,7 +27,11 @@ export const LiveTranscript = memo(function LiveTranscript({
   inChain,
   ...transcriptProps
 }: LiveTranscriptProps) {
-  const liveSnapshot = useSyncExternalStore(thread.subscribeLive, thread.getLiveSnapshot);
+  // The reply thread view is built from React state, which skips progress while anyone subscribes.
+  const liveSnapshot = useSyncExternalStore(
+    inChain ? NO_LIVE_UPDATES : thread.subscribeLive,
+    thread.getLiveSnapshot,
+  );
   const useLive =
     !inChain &&
     liveSnapshot !== null &&

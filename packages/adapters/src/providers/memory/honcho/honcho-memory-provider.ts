@@ -9,15 +9,13 @@ import type {
   SemanticMemorySaveRequest,
 } from "@rakazo/adapter-kit";
 import { byteLength, withAbort } from "@rakazo/core";
+import type { LocalServicePrepareOptions } from "../../../network/local-service-endpoint.js";
 import {
-  assertLocalServiceBaseUrlSync,
   LocalServiceHost,
-  localServiceTrust,
   localServiceTrustSettings,
-  parseServiceBaseUrl,
-  pinLocalServiceHost,
+  parseLocalOrCloudBaseUrl,
+  preparePinnedLocalService,
 } from "../../../network/local-service-endpoint.js";
-import type { ResolveHostname } from "../../../network/network-address.js";
 import type { HonchoConnectionConfig, HonchoReasoningLevel } from "./honcho-client.js";
 import {
   createHonchoConclusions,
@@ -75,18 +73,11 @@ function parseHonchoConnection(
 ): { connection: HonchoConnectionConfig; workspaceId: string; userPeerId: string; local: boolean } {
   // Configurations saved before local mode carry no mode and always meant Honcho Cloud.
   // Match exactly, as localServiceRequiresPrivateEndpoint does, so the owner gate sees the same mode.
-  const mode = settings.mode ?? "cloud";
-  if (mode !== "cloud" && mode !== "local") throw new Error("mode must be cloud or local");
-  const local = mode === "local";
-  const baseUrl = local ? settings.baseUrl?.trim() : HONCHO_CLOUD_BASE_URL;
-  if (!baseUrl) throw new Error("baseUrl is required");
-  if (local) {
-    // The cloud origin takes the unpinned cloud transport, so it cannot be a local endpoint.
-    if (parseServiceBaseUrl(baseUrl).origin === HONCHO_CLOUD_BASE_URL) {
-      throw new Error("Local mode cannot use the Honcho Cloud URL.");
-    }
-    assertLocalServiceBaseUrlSync(baseUrl);
-  }
+  const { local, baseUrl, trust } = parseLocalOrCloudBaseUrl(settings, {
+    cloudBaseUrl: HONCHO_CLOUD_BASE_URL,
+    cloudLabel: "Honcho Cloud",
+    defaultMode: "cloud",
+  });
   const apiKey = credentials.apiKey?.trim();
   if (!apiKey || apiKey.length < 8 || apiKey.length > 4096) {
     throw new Error("apiKey must contain 8–4096 characters");
@@ -117,7 +108,7 @@ function parseHonchoConnection(
       baseUrl,
       apiKey,
       reasoningLevel,
-      ...(local ? { trust: localServiceTrust(settings) } : {}),
+      ...(trust ? { trust } : {}),
     },
     workspaceId,
     userPeerId,
@@ -128,23 +119,13 @@ function parseHonchoConnection(
 export async function prepareHonchoConnection(
   settings: Record<string, string>,
   credentials: Record<string, string>,
-  options?: {
-    allowPrivateEndpoint?: boolean;
-    resolveHostname?: ResolveHostname;
-    fetch?: typeof globalThis.fetch;
-  },
+  options?: Omit<LocalServicePrepareOptions, "signal">,
 ): Promise<{ settings: Record<string, string>; credentials: Record<string, string> }> {
   const { connection, workspaceId, userPeerId, local } = parseHonchoConnection(
     settings,
     credentials,
   );
-  const pin = local ? await pinLocalServiceHost(connection.baseUrl, options) : undefined;
-  const probeConnection: HonchoConnectionConfig = {
-    ...connection,
-    fetch: options?.fetch,
-    resolveHostname: options?.resolveHostname,
-    ...pin,
-  };
+  const { pin, probeConnection } = await preparePinnedLocalService(connection, local, options);
   // An explicit workspace must accept this key. Without one, each Space creates its own
   // workspace on first use, which only an admin key may do; listing checks that without writing.
   const probe = workspaceId

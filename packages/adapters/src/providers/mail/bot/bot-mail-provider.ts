@@ -14,7 +14,7 @@ import type {
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
-import { ClientError, matchesSearchQuery, redactSecrets } from "@rakazo/core";
+import { ClientError, errorMessage, matchesSearchQuery, redactSecrets } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   contentEncryptionOf,
@@ -406,7 +406,7 @@ export async function sendBotEmailCore(
     return {
       ok: false,
       code: "send_failed",
-      message: `Sending failed (${error instanceof Error ? error.message : String(error)}). It most likely did not go out.`,
+      message: `Sending failed (${errorMessage(error)}). It most likely did not go out.`,
     };
   }
 

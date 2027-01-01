@@ -1,11 +1,14 @@
-import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
+import {
+  ATTACHMENT_MAX_BYTES,
+  attachmentSizeLabel,
+  LEGACY_RPC_ATTACHMENT_MAX_BYTES,
+} from "@rakazo/contracts";
+import { readRequestBodyBytes } from "@rakazo/core";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { cancelBody } from "./http-body.js";
 
 export const MAX_AUTH_REQUEST_BYTES = 64 * 1024;
 export const MAX_RPC_REQUEST_BYTES = 16 * 1024 * 1024;
-/** Legacy base64 JSON RPC uploads stay capped at 10 MiB; larger files stream via /api/artifacts. */
-export const LEGACY_RPC_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 
 /** Bound JSON entry points before their framework parsers buffer the request. */
 export function requestBodyLimit(maxSize: number, tooLargeMessage?: string): MiddlewareHandler {
@@ -34,28 +37,16 @@ async function limitRequestBody(
     return undefined;
   }
 
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxSize) {
-        cancelBody(reader);
-        return c.json({ error: tooLargeMessage }, 413);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
+  const bytes = await readRequestBodyBytes(request, maxSize, {
+    ignoreContentLength: true,
+    preallocateFromContentLength: false,
+  });
+  if (bytes === null) return c.json({ error: tooLargeMessage }, 413);
 
   c.req.raw = new Request(request, {
     body: new ReadableStream({
       start(controller) {
-        for (const chunk of chunks) controller.enqueue(chunk);
+        if (bytes.byteLength) controller.enqueue(bytes);
         controller.close();
       },
     }),

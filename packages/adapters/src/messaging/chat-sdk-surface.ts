@@ -18,7 +18,13 @@ import type {
 } from "@rakazo/adapter-kit";
 
 import { trimEndChars } from "@rakazo/contracts";
-import { deadlineSignal, MAX_RETRY_AFTER_MS, withAbort } from "@rakazo/core";
+import {
+  deadlineSignal,
+  errorMessage,
+  MAX_RETRY_AFTER_MS,
+  readRequestBodyText,
+  withAbort,
+} from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
@@ -100,6 +106,8 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    * media lookup). Undefined when the platform cannot tell.
    */
   attachmentSize?: (attachment: Attachment, signal: AbortSignal) => Promise<number | undefined>;
+  /** Whether a file's address opens only with a credential, so a message's text must not carry it. */
+  privateFileUrl?: (url: string) => boolean;
   /**
    * State keys the adapter writes to drop vendor redeliveries of a webhook
    * (Slack's per-event marker). Cleared when the inbound sink fails so the
@@ -691,7 +699,10 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       ]
         .filter(Boolean)
         .join("\n"),
-      mediaUrl: message.attachments.find((attachment) => attachment.url)?.url ?? null,
+      mediaUrl:
+        message.attachments.find(
+          (file) => file.url && !(file.fetchData && platform.privateFileUrl?.(file.url)),
+        )?.url ?? null,
       ...(attachments.length ? { attachments } : {}),
       ...(!isDirect && message.isMention ? { mentionsBot: true } : {}),
       ...(departures ? { departures } : {}),
@@ -923,22 +934,8 @@ function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T>
  * trustworthy Content-Length) is cut off at the cap instead of being
  * buffered whole. Returns null once the cap is exceeded.
  */
-export async function readBoundedText(request: Request, maxBytes: number): Promise<string | null> {
-  const reader = request.body?.getReader();
-  if (!reader) return "";
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      return null;
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString("utf8");
+export function readBoundedText(request: Request, maxBytes: number): Promise<string | null> {
+  return readRequestBodyText(request, maxBytes);
 }
 
 function parseJson(body: string): unknown {
@@ -974,7 +971,7 @@ export class MessagingSendError extends Error {
     cause: unknown,
     options: { permanent: boolean; retryAfterMs: number | null; paused?: boolean },
   ) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    super(errorMessage(cause), { cause });
     this.permanent = options.permanent;
     this.retryAfterMs = options.retryAfterMs;
     this.paused = options.paused ?? false;

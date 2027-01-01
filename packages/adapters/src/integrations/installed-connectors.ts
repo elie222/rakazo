@@ -8,7 +8,7 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
-import { cancelResponseBody } from "@rakazo/core";
+import { asRecord, cancelResponseBody } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { allowedCapabilityInstallWhere, availableInSpace, itemSecretIn } from "@rakazo/db";
 import { z } from "zod";
@@ -30,7 +30,6 @@ import {
   catalogEntries,
   catalogGroupLabel,
   disambiguateInstalledToolNames,
-  executeLazyCatalogControl,
   isLazyCatalogControlRoute,
   MAX_DESCRIPTION_LENGTH,
   resolveCatalogCall,
@@ -38,13 +37,13 @@ import {
   SELECTED_SCHEMA_MAX_BYTES,
 } from "../tools/lazy-tool-catalog.js";
 import { applyMcpSourcePreset, prepareApiSourcePreset } from "./api-source-presets.js";
+import { executeLazyCatalogControlSafe } from "./connector-accounts.js";
 
 export { applyMcpSourcePreset };
 
 import {
   AuthSchema,
   applyCredential,
-  asRecord,
   assertNoSensitiveQuery,
   HeaderName,
   isSensitiveHeader,
@@ -56,8 +55,9 @@ import {
 } from "./connector-http.js";
 import {
   combineSignals,
+  connectorError,
+  connectorThrownError,
   redactConnectorPayload,
-  sanitizeConnectorError,
 } from "./connector-safety.js";
 import { checkConnectorSource } from "./connector-source.js";
 import { executeGraphqlOperation, GraphqlConfigSchema } from "./graphql-connectors.js";
@@ -314,20 +314,16 @@ export class InstalledConnectorProvider implements ConnectorProvider {
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
     if (call.route?.connectorId === "installed" && isLazyCatalogControlRoute(call.route)) {
-      try {
-        yield* executeLazyCatalogControl(
-          call,
-          catalogEntries(await this.authorizedTools(context)),
-          (resolved) => this.execute(resolved, context),
-        );
-      } catch (error) {
-        yield { type: "error", message: sanitizeConnectorError(error) };
-      }
+      yield* executeLazyCatalogControlSafe(
+        call,
+        () => this.authorizedTools(context),
+        (resolved) => this.execute(resolved, context),
+      );
       return;
     }
     const installId = call.route?.resourceId;
     if (!installId) {
-      yield { type: "error", message: "Installed connector route is missing" };
+      yield connectorError("invalid_request", "Installed connector route is missing");
       return;
     }
     const install = await this.prisma.capabilityInstall.findFirst({
@@ -339,7 +335,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       },
     });
     if (!install) {
-      yield { type: "error", message: "Installed connector is unavailable" };
+      yield connectorError("unavailable", "Installed connector is unavailable");
       return;
     }
     if (isUnavailableInstallCall(call.route?.toolName)) {
@@ -425,10 +421,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
         data: redactConnectorPayload(result, credential ? [credential] : []),
       };
     } catch (error) {
-      yield {
-        type: "error",
-        message: sanitizeConnectorError(error, credential ? [credential] : []),
-      };
+      yield connectorThrownError(error, credential ? [credential] : []);
     }
   }
 

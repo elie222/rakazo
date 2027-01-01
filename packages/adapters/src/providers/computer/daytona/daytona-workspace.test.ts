@@ -1,5 +1,5 @@
-import type { FileInfo } from "@daytona/sdk";
-import { DaytonaNotFoundError } from "@daytona/sdk";
+import type { FileInfo } from "@daytona/sdk/v0";
+import { DaytonaNotFoundError } from "@daytona/sdk/v0";
 import { describe, expect, it, vi } from "vitest";
 import { DaytonaSandboxProvider } from "./daytona-sandbox.js";
 import { daytonaFixture } from "./daytona-sandbox.test-support.js";

@@ -1,16 +1,16 @@
+import { createListeners } from "@rakazo/core";
 import type { Href } from "expo-router";
 
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 const openers = new Set<(href: Href) => void>();
 
 /** A screen outside the inbox created a chat; the inbox reloads instead of waiting for its poll. */
 export function notifyInboxChanged() {
-  for (const listener of listeners) listener();
+  listeners.emit();
 }
 
 export function onInboxChanged(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  return listeners.subscribe(listener);
 }
 
 /**

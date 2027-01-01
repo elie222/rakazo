@@ -41,7 +41,7 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   usableModelId,
 } from "@rakazo/contracts";
-import { ClientError, clampCatalogThinkingLevel } from "@rakazo/core";
+import { ClientError, clampCatalogThinkingLevel, errorMessage } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   accountPreferencesChangesScope,
@@ -53,15 +53,16 @@ import {
   findModelCredentialById,
   modelCredentialProviderFilter,
   modelRoleTarget,
-  Prisma,
   runAsSystemInTransaction,
   saveModelPreference,
+  transaction,
   updateModelRole,
   withTransactionRetry,
   writeModelRole,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
+import { enforceModelProbeRateLimit } from "../auth/shared-rate-limit.js";
 import {
   assertCompatibleDefaultChange,
   disconnectedModelChoices,
@@ -357,6 +358,7 @@ export function modelsRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       connect: authed.models.connect.handler(async ({ context, input }) => {
+        await enforceModelProbeRateLimit(deps.prisma, context.actor.userId, "models/connect");
         const { record } = await startModelConnect(deps, context.actor, "api_key", input.provider, {
           surface: input.surface,
           appVersion: input.appVersion,
@@ -380,6 +382,11 @@ export function modelsRoutes(ctx: RouterContext) {
       probeOpenAiCompatible: authed.models.probeOpenAiCompatible.handler(
         async ({ context, input }) => {
           await requirePersonalModels(deps, context.actor);
+          await enforceModelProbeRateLimit(
+            deps.prisma,
+            context.actor.userId,
+            "models/probeOpenAiCompatible",
+          );
           assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
           const preset = compatibleEndpointPreset(input.baseUrl);
           let apiKey = input.apiKey;
@@ -541,7 +548,7 @@ export function modelsRoutes(ctx: RouterContext) {
             // The provider's sign-in service is down or overloaded; the user tries again later.
             if (isTransientModelError(error) || isSignInRetryRequest(error)) {
               getLogger().warn("rpc models/beginOAuth provider unavailable", {
-                reason: error instanceof Error ? error.message : String(error),
+                reason: errorMessage(error),
               });
               markExpectedFailure();
               throw new ClientError("SERVICE_UNAVAILABLE", "Service Unavailable", undefined, {
@@ -688,7 +695,8 @@ export function modelsRoutes(ctx: RouterContext) {
           if (compatible) {
             await assertCompatibleDefaultChange(deps, context.actor, modelId, thinking);
           }
-          return deps.prisma.$transaction(
+          return transaction(
+            deps.prisma,
             async (tx) => {
               const { preferences, candidates } = await loadModelState(tx);
               if (candidates.length === 0) {
@@ -767,7 +775,7 @@ export function modelsRoutes(ctx: RouterContext) {
               // Older apps edit one model per connection here, so it becomes the connection's own.
               await saveModelPreference(tx, context.actor, credentialId, modelId, thinkingLevel);
             },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+            { serializable: true },
           );
         }).catch((error: unknown) => {
           throw secretStoreOutage(error);
@@ -780,6 +788,11 @@ export function modelsRoutes(ctx: RouterContext) {
       }),
       testCompatibleModel: authed.models.testCompatibleModel.handler(async ({ context, input }) => {
         await requirePersonalModels(deps, context.actor);
+        await enforceModelProbeRateLimit(
+          deps.prisma,
+          context.actor.userId,
+          "models/testCompatibleModel",
+        );
         assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
         const credential = await findModelCredentialById(
           deps.prisma,
@@ -844,51 +857,50 @@ export function modelsRoutes(ctx: RouterContext) {
           provider: input.provider,
           credentialId: input.credentialId,
         });
-        await withTransactionRetry(() =>
-          deps.prisma.$transaction(
-            async (tx) => {
-              const provider = modelCredentialProviderFilter(input.provider);
-              const connections = await tx.userModelCredential.findMany({
-                where: { userId: context.actor.userId, provider },
+        await transaction(
+          deps.prisma,
+          async (tx) => {
+            const provider = modelCredentialProviderFilter(input.provider);
+            const connections = await tx.userModelCredential.findMany({
+              where: { userId: context.actor.userId, provider },
+            });
+            // Older apps disconnect every connection of the provider.
+            const existing = input.credentialId
+              ? connections.filter((row) => row.id === input.credentialId)
+              : connections;
+            if (input.credentialId && existing.length === 0) return;
+            const ids = existing.map((row) => row.id);
+            const lastConnection = existing.length === connections.length;
+            const roleRows = disconnectedModelChoices(
+              context.actor.userId,
+              provider,
+              ids,
+              lastConnection,
+            );
+            // Its models leave every purpose in the account's models and every Space's,
+            // like the connection itself; the tenant scope would otherwise limit the
+            // Space deletes to the active Space.
+            await tx.userModelRoleChoice.deleteMany({ where: roleRows });
+            await runAsSystemInTransaction(
+              tx,
+              "disconnect a model connection from every Space",
+              async () => {
+                await tx.spaceModelRoleChoice.deleteMany({ where: roleRows });
+              },
+            );
+            if (existing.length === 0) return;
+            await tx.userModelCredential.deleteMany({
+              where: { userId: context.actor.userId, id: { in: ids } },
+            });
+            for (const row of existing) {
+              await deleteUnreferencedCredentialSecret(tx, {
+                credentialKind: "model",
+                credentialId: row.id,
+                secretId: row.secretId,
               });
-              // Older apps disconnect every connection of the provider.
-              const existing = input.credentialId
-                ? connections.filter((row) => row.id === input.credentialId)
-                : connections;
-              if (input.credentialId && existing.length === 0) return;
-              const ids = existing.map((row) => row.id);
-              const lastConnection = existing.length === connections.length;
-              const roleRows = disconnectedModelChoices(
-                context.actor.userId,
-                provider,
-                ids,
-                lastConnection,
-              );
-              // Its models leave every purpose in the account's models and every Space's,
-              // like the connection itself; the tenant scope would otherwise limit the
-              // Space deletes to the active Space.
-              await tx.userModelRoleChoice.deleteMany({ where: roleRows });
-              await runAsSystemInTransaction(
-                tx,
-                "disconnect a model connection from every Space",
-                async () => {
-                  await tx.spaceModelRoleChoice.deleteMany({ where: roleRows });
-                },
-              );
-              if (existing.length === 0) return;
-              await tx.userModelCredential.deleteMany({
-                where: { userId: context.actor.userId, id: { in: ids } },
-              });
-              for (const row of existing) {
-                await deleteUnreferencedCredentialSecret(tx, {
-                  credentialKind: "model",
-                  credentialId: row.id,
-                  secretId: row.secretId,
-                });
-              }
-            },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-          ),
+            }
+          },
+          { serializable: true },
         );
         (deps.providerCatalog ?? providerCatalogCache).invalidate(
           canonicalPiProviderId(input.provider),

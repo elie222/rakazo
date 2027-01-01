@@ -2,8 +2,8 @@ import type { BackgroundJobPayloads, JobPublisher, JobQueueOrder } from "@rakazo
 import { messagingInboundSettleJobKey, messagingInboundSettleQueue } from "@rakazo/adapter-kit";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
-  ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MAX_COUNT,
+  ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES,
   isAllowedAttachmentMimeType,
 } from "@rakazo/contracts";
 import {
@@ -234,7 +234,10 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
   const nonces = payload.attachments
     .slice(0, ATTACHMENT_MAX_COUNT)
     .map((_, index) => messagingAttachmentClientNonce(provider, handle, index));
-  const maxBytes = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
+  const maxBytes = Math.min(
+    deps.maxUploadSizeBytes ?? ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES,
+    ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES,
+  );
   const deliver = async (
     thread: { id: string; memberUserId: string | null },
     allowRetry: boolean,

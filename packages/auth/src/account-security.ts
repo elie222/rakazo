@@ -15,8 +15,13 @@ import { bearer } from "better-auth/plugins";
 import type { EmailLocaleOf } from "./email.js";
 import { accountDeletionEmail } from "./email.js";
 import { isCurrentOidcAccount } from "./oidc.js";
+import { issueSessionCode, reserveDeletionAttempt, verifySessionCode } from "./session-code.js";
+import { sendPasswordlessSessionEmail } from "./session-email.js";
 
 export const oidcProofKey = (sessionId: string) => `oidc-reauth-${sessionId}`;
+
+export const deletionProofKey = (sessionId: string) => `delete-proof-${sessionId}`;
+const deletionCodeKey = (sessionId: string) => `delete-code-${sessionId}`;
 
 export function accountSecurity(
   email: TransactionalEmailProvider | undefined,
@@ -24,6 +29,7 @@ export function accountSecurity(
   ssoName?: string,
   ssoIssuer?: string,
   passwordChangeEnabled = true,
+  googleEnabled = false,
 ): BetterAuthPlugin {
   return {
     id: "account-security",
@@ -38,6 +44,9 @@ export function accountSecurity(
           const proof = await ctx.context.internalAdapter.findVerificationValue(
             oidcProofKey(ctx.context.session.session.id),
           );
+          const recent = await ctx.context.internalAdapter.findVerificationValue(
+            deletionProofKey(ctx.context.session.session.id),
+          );
           const accounts = await ctx.context.internalAdapter.findAccounts(
             ctx.context.session.user.id,
           );
@@ -49,6 +58,13 @@ export function accountSecurity(
             )
           ).some(Boolean);
           return ctx.json({
+            recentDeletionAuth: Boolean(
+              recent &&
+                recent.value === ctx.context.session.user.id &&
+                recent.expiresAt.getTime() > Date.now(),
+            ),
+            googleDeletion:
+              googleEnabled && accounts.some((account) => account.providerId === "google"),
             freshOidcAuth: Boolean(
               proof &&
                 proof.value === ctx.context.session.user.id &&
@@ -68,32 +84,26 @@ export function accountSecurity(
         { method: "POST", use: [sessionMiddleware] },
         async (ctx) => {
           const user = ctx.context.session.user;
-          if (
-            !email ||
-            (await ctx.context.internalAdapter.findCredentialAccount(user.id))?.password
-          ) {
-            throw new APIError("BAD_REQUEST", {
+          await sendPasswordlessSessionEmail({
+            email,
+            emailLocaleOf,
+            headers: ctx.headers,
+            userId: user.id,
+            findCredentialAccount: (id) => ctx.context.internalAdapter.findCredentialAccount(id),
+            unavailable: {
               message: "Email deletion is not available",
               code: "EMAIL_DELETION_UNAVAILABLE",
-            });
-          }
-          const token = randomBytes(16).toString("hex");
-          await ctx.context.internalAdapter.createVerificationValue({
-            identifier: `delete-account-${token}`,
-            value: user.id,
-            expiresAt: new Date(Date.now() + 10 * 60_000),
+            },
+            prepare: async () => {
+              await reserveDeletionAttempt(ctx.context.internalAdapter, user.id, "send");
+              const token = await issueSessionCode(
+                ctx.context.internalAdapter,
+                deletionCodeKey(ctx.context.session.session.id),
+                user.id,
+              );
+              return (locale) => accountDeletionEmail(user.email, token, locale);
+            },
           });
-          const locale = await emailLocaleOf({ id: user.id }, ctx.headers);
-          try {
-            await email.send(await accountDeletionEmail(user.email, token, locale));
-          } catch (error) {
-            if (error instanceof EmailRecipientRejectedError) {
-              throw new APIError("BAD_REQUEST", {
-                message: "Could not deliver email to this address.",
-              });
-            }
-            throw error;
-          }
           return ctx.json({ success: true });
         },
       ),
@@ -111,6 +121,18 @@ export function accountSecurity(
             const credential = await ctx.context.internalAdapter.findCredentialAccount(
               session.user.id,
             );
+            const adapter = ctx.context.internalAdapter;
+            if (!ctx.body?.password && !ctx.body?.token) {
+              const recent = await adapter.findVerificationValue(
+                deletionProofKey(session.session.id),
+              );
+              if (
+                recent &&
+                recent.value === session.user.id &&
+                recent.expiresAt.getTime() > Date.now()
+              )
+                return;
+            }
             if (credential?.password) {
               if (!ctx.body?.password) {
                 throw new APIError("BAD_REQUEST", {
@@ -120,7 +142,25 @@ export function accountSecurity(
               }
               return;
             }
-            // Better Auth consumes and validates email deletion tokens against this user.
+            // Exchange the session-bound code for a private, single-use Better Auth token.
+            // Never put a short code in the global deletion token namespace.
+            if (typeof ctx.body?.token === "string" && /^\d{6}$/.test(ctx.body.token)) {
+              await reserveDeletionAttempt(adapter, session.user.id, "verify");
+              await verifySessionCode(
+                adapter,
+                deletionCodeKey(session.session.id),
+                session.user.id,
+                ctx.body.token,
+              );
+              const token = randomBytes(32).toString("hex");
+              await adapter.createVerificationValue({
+                identifier: `delete-account-${token}`,
+                value: session.user.id,
+                expiresAt: new Date(Date.now() + 60_000),
+              });
+              return { context: { body: { ...ctx.body, token } } };
+            }
+            // Previously emailed tokens remain usable until their original expiry.
             if (ctx.body?.token) return;
             const proof = await ctx.context.internalAdapter.findVerificationValue(
               oidcProofKey(session.session.id),

@@ -6,7 +6,11 @@ import { CATALOGS } from "../email.js";
 import { welcomeEmail } from "../welcome-email.js";
 import type { EmailCopyReport } from "./deployment-copy.js";
 import { emailCopyReader } from "./deployment-copy.js";
-import { fakeEmailStrings, writeEmailCopyDir } from "./email-copy.test-support.js";
+import {
+  fakeEmailStrings,
+  previousWelcomeCopy,
+  writeEmailCopyDir,
+} from "./email-copy.test-support.js";
 import { EMAIL_COPY_KEYS, EMAIL_LOCALES } from "./email-keys.js";
 import { readCopyFile } from "./validate.js";
 
@@ -64,10 +68,7 @@ describe("deployment email copy", () => {
   });
 
   it("renders the previous welcome file without the services paragraph", async () => {
-    const en = fakeEmailStrings("welcome");
-    delete en.services;
-    delete en.servicesLink;
-    delete en.bookingLink;
+    const { en } = previousWelcomeCopy;
     const available = (strings: Record<string, string>) =>
       reader(copyDir({ welcome: { en: strings } })).copy.available("welcome");
     expect(available(en)).toBe(true);

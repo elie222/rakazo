@@ -109,7 +109,7 @@ export function plainTextLinkParts(text: string): PlainTextPart[] {
   return parts;
 }
 
-function urlLinkParts(text: string): PlainTextPart[] {
+export function urlLinkParts(text: string): PlainTextPart[] {
   const matches = plainTextLinkify.match(text);
   if (!matches || matches.length === 0) return [{ type: "text", value: text }];
 

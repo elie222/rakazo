@@ -1,4 +1,6 @@
 import type { PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { hasBillingAccess, isOwnerRole } from "./billing.js";
 import { trialTerms } from "./billing-configuration.js";
 import { prepareCreditLots, syncLotBalance } from "./model-credit-lots.js";
@@ -26,7 +28,7 @@ export async function grantModelCredit(
   if (amountMicros <= 0n) return "ineligible";
   await creditAccount(prisma, organizationId);
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await lockRows(tx, { model_credit_accounts: organizationId });
     if (await tx.billingEntry.findUnique({ where: { source: id }, select: { id: true } }))
       // Only the owner it was given to: one who took the organization over later got nothing.
       return (await tx.user.findFirst({
@@ -35,7 +37,7 @@ export async function grantModelCredit(
       }))
         ? "already-granted"
         : "ineligible";
-    await tx.$queryRaw`SELECT "organizationId" FROM billing_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await lockRows(tx, { billing_accounts: organizationId });
     const organization = await tx.organization.findUnique({
       where: { id: organizationId },
       select: {
@@ -83,7 +85,7 @@ export async function grantModelCredit(
     // A balance below zero (a lost dispute's debt) is repaid from the grant like any other credit.
     await syncLotBalance(tx, organizationId, withheldMicros);
     return "granted";
-  });
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }
 
 /** Whether an own-key organization has some of its grant left to spend. */

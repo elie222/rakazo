@@ -1,3 +1,4 @@
+import { DAY_MS } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
@@ -10,7 +11,6 @@ const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
   process.env.VERIFY_DATABASE === "1" && databaseUrl ? describe : describe.skip;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 // Long before any other test's fixtures: pruning looks at every chat in the shared database.
 const NOW = new Date("2024-06-01T00:00:00.000Z");
 const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY_MS);

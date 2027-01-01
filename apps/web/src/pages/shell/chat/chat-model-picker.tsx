@@ -46,6 +46,7 @@ export function ChatModelPicker({
   aside,
   staysOpen,
   onConnect,
+  connectLabel,
   connectProviders,
   onConnectProvider,
   disabled,
@@ -72,6 +73,8 @@ export function ChatModelPicker({
   staysOpen?: (key: string) => boolean;
   /** Offered at the end of the list, to connect a provider's models. */
   onConnect?: () => void;
+  /** Label for the connect action; defaults to "Connect a model". */
+  connectLabel?: string;
   /** Unconnected local CLI providers the server offers, listed to jump straight to their setup. */
   connectProviders?: readonly ConnectableCliProvider[];
   onConnectProvider?: (provider: string) => void;
@@ -339,7 +342,7 @@ export function ChatModelPicker({
                   })}
                 </CommandGroup>
               ) : null}
-              {onConnect ? (
+              {!compact && onConnect ? (
                 <CommandGroup>
                   <CommandItem
                     value="connect-a-model"
@@ -349,11 +352,26 @@ export function ChatModelPicker({
                     }}
                   >
                     <PlusIcon aria-hidden="true" className="size-4" />
-                    {t`Connect a model`}
+                    {connectLabel ?? t`Connect a model`}
                   </CommandItem>
                 </CommandGroup>
               ) : null}
             </CommandList>
+            {compact && onConnect ? (
+              <div className="mt-1 shrink-0 border-t border-border pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    openChange(false);
+                    onConnect();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body-sm text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <PlusIcon aria-hidden="true" className="size-4 shrink-0" />
+                  {connectLabel ?? t`Connect a model`}
+                </button>
+              </div>
+            ) : null}
           </Command>
           {sidePanel ? (
             <div className="shrink-0 border-t border-border sm:w-52 sm:border-s sm:border-t-0">

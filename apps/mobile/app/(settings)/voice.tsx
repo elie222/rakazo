@@ -35,6 +35,7 @@ import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { MenuPicker } from "../../components/ui/menu-picker";
+import { TinyAsrSettingsSection } from "../../components/voice/tinyasr-settings-section";
 import { VoiceTranscriptionFields } from "../../components/voice/voice-transcription-fields";
 import { errorText } from "../../lib/api/user-error";
 import {
@@ -950,6 +951,9 @@ export default function VoiceSettings() {
             onChange={(next) => void saveCallPref(next, setAutoLanguage, saveCallAutoLanguage)}
           />
         </SettingsGroup>
+      ) : null}
+      {deviceSettings ? (
+        <TinyAsrSettingsSection disabled={pending !== null} onError={setError} />
       ) : null}
     </SettingsScreen>
   );

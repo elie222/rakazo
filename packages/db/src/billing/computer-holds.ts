@@ -2,6 +2,7 @@ import type { ByokInterval, ByokTier } from "@rakazo/contracts";
 import { ByokTierSchema, DevSandboxSizeSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import {
   activeFreeByokTier,
   byokFreeUntil,
@@ -31,7 +32,7 @@ import {
 } from "./timed-holds.js";
 
 /** A computer starts only when this much of its time can be funded. */
-const START_MIN_SECONDS = 5 * 60;
+export const COMPUTER_START_MIN_SECONDS = 5 * 60;
 const LEGACY_RECHECK_MS = 15 * 60_000;
 const LEGACY_STOP_BEFORE_SECONDS = 60;
 const MICROS_PER_CENT = 10_000n;
@@ -193,7 +194,7 @@ export async function computerStartFunded(
   hourMicros: number,
 ): Promise<boolean> {
   const seconds = await computerFundedSeconds(prisma, scope, hourMicros);
-  return seconds === null || seconds >= START_MIN_SECONDS;
+  return seconds === null || seconds >= COMPUTER_START_MIN_SECONDS;
 }
 
 /** How many seconds of computer time the organization can fund now; null where none is charged. */
@@ -363,7 +364,10 @@ export async function settleComputerRuns(prisma: PrismaClient, computerId: strin
       select: { startedAt: true },
     });
     for (const { startedAt } of ended)
-      await prisma.$transaction((tx) => settleRunTx(tx, { computerId, startedAt }));
+      await prisma.$transaction(
+        (tx) => settleRunTx(tx, { computerId, startedAt }),
+        CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+      );
   });
 }
 
@@ -411,6 +415,6 @@ export async function reconcileComputerHold(
   });
   if (run && !run.endedAt && !run.settledAt)
     return new Date(Math.max(now.getTime() + 10 * 60_000, run.heldUntil?.getTime() ?? 0));
-  await prisma.$transaction((tx) => settleRunTx(tx, key));
+  await prisma.$transaction((tx) => settleRunTx(tx, key), CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
   return null;
 }

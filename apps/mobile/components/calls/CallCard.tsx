@@ -1,8 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useCountdown, useNow } from "@rakazo/chat-ui/hooks";
 import { accountDisplay } from "@rakazo/core";
-import { timeLimitLine } from "@rakazo/i18n/billing";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { AudioModule } from "expo-audio";
@@ -17,6 +15,7 @@ import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/
 import { startCallBackground, stopCallBackground } from "../../lib/calls/call-background";
 import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/calls/call-session";
 import type { CallPhase } from "../../lib/calls/call-state";
+import { useCallTimeLimit } from "../../lib/calls/use-call-time-limit";
 import { useMobileTokens } from "../../lib/native/native";
 import { accountRpcQuery, queryClient } from "../../lib/query/query";
 import { getVoicePlaybackState, subscribeVoicePlayback } from "../../lib/voice/voice";
@@ -52,13 +51,7 @@ export function CallCard() {
   const serviceStartedFor = useRef<string | null>(null);
   const startSeq = useRef(0);
   const onCall = Boolean(call);
-  const countdown = useCountdown(call?.endsAt);
-  // Keeps the time left current until the countdown takes over.
-  const now = useNow(call?.endsAt && countdown === null ? 30_000 : null);
-  const timeLimit = timeLimitLine(
-    countdown,
-    call?.endsAt ? Math.max(0, (Date.parse(call.endsAt) - now) / 1000) : undefined,
-  );
+  const { line: timeLimit, counting } = useCallTimeLimit(call?.endsAt);
   const me = useQuery({ ...accountRpcQuery("me"), enabled: onCall }, queryClient).data;
   const initial = me ? (accountDisplay(me, t`You`).initial ?? "") : "";
   // A crash inside the call UI unmounts this card without ending the call, so the
@@ -169,11 +162,8 @@ export function CallCard() {
       </View>
       {timeLimit ? (
         <Text
-          accessibilityRole={countdown === null ? "text" : "timer"}
-          style={[
-            styles.timeLimit,
-            { color: countdown === null ? tokens.mutedForeground : tokens.warning },
-          ]}
+          accessibilityRole={counting ? "timer" : "text"}
+          style={[styles.timeLimit, { color: counting ? tokens.warning : tokens.mutedForeground }]}
         >
           {timeLimit}
         </Text>

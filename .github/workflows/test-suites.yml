@@ -34,6 +34,8 @@ jobs:
       database_models: ${{ steps.areas.outputs.database_models }}
       desktop_smoke: ${{ steps.areas.outputs.desktop_smoke }}
       computer_lifecycle: ${{ steps.areas.outputs.computer_lifecycle }}
+      postgres_full: ${{ steps.areas.outputs.postgres_full }}
+      postgres_tests: ${{ steps.areas.outputs.postgres_tests }}
       unit_shards: ${{ steps.areas.outputs.unit_shards }}
       web: ${{ steps.areas.outputs.web }}
       www: ${{ steps.areas.outputs.www }}
@@ -383,10 +385,15 @@ jobs:
           (test "${{ needs.unit-tests-processes.result }}" = success ||
             test "${{ github.event_name }}/${{ needs.changes.result }}/${{ needs.unit-tests-processes.result }}" = pull_request/success/skipped)
 
-  # Main runs Postgres journeys before deployment, and so does a release pull request.
+  # Main runs Postgres journeys before deployment; release PRs and core DB primitive changes do too.
   test-integration-shard:
     name: Postgres journeys (${{ matrix.shard }}/4)
-    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/v')
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' ||
+       startsWith(github.head_ref, 'release/v') ||
+       needs.changes.outputs.postgres_full == 'true')
     runs-on: ${{ inputs.runner }}
     strategy:
       fail-fast: false
@@ -414,10 +421,11 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     env:
-      # Reuse one database when a PR needs both focused suites.
-      CHECK_DATABASE: ${{ needs.test-integration-shard.result == 'skipped' && (needs.changes.outputs.computer_lifecycle != 'false' || needs.changes.outputs.database_models != 'false') }}
+      # Reuse one database when a PR needs focused or touched PostgreSQL suites.
+      CHECK_DATABASE: ${{ needs.test-integration-shard.result == 'skipped' && (needs.changes.outputs.computer_lifecycle != 'false' || needs.changes.outputs.database_models != 'false' || needs.changes.outputs.postgres_tests != '') }}
       CHECK_COMPUTER: ${{ needs.changes.outputs.computer_lifecycle != 'false' }}
       CHECK_MODELS: ${{ needs.changes.outputs.database_models != 'false' }}
+      POSTGRES_TESTS: ${{ needs.changes.outputs.postgres_tests }}
     steps:
       - run: >-
           test "${{ needs.test-integration-shard.result }}" = success ||
@@ -436,7 +444,6 @@ jobs:
       - name: Run focused PostgreSQL tests
         if: env.CHECK_DATABASE == 'true'
         run: |
-          bash .github/actions/start-postgres/wait.sh
           specs=()
           if [[ "$CHECK_COMPUTER" == true ]]; then
             specs+=(--spec=/computers/computer- --spec=/run-drain.postgres.test.ts)
@@ -444,6 +451,16 @@ jobs:
           if [[ "$CHECK_MODELS" == true ]]; then
             specs+=(--spec=apps/api/src/account/ai-decisions.postgres.test.ts --spec=/run-wakeup.postgres.test.ts)
           fi
+          if [[ -n "$POSTGRES_TESTS" ]]; then
+            IFS=',' read -r -a touched <<< "$POSTGRES_TESTS"
+            for f in "${touched[@]}"; do
+              if [[ -f "$f" ]]; then
+                specs+=(--spec="$f")
+              fi
+            done
+          fi
+          (( ${#specs[@]} > 0 )) || exit 0
+          bash .github/actions/start-postgres/wait.sh
           pnpm test:integration "${specs[@]}"
 
   test-postgres-upgrade:

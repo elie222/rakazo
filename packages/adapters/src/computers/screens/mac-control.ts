@@ -2,6 +2,7 @@ import { deadlineSignal, withAbort } from "@rakazo/core";
 import { controlRows } from "./control-rows.js";
 import type { HostScreenAction, HostScreenScope } from "./host-screen.js";
 import { FOREGROUND_APPROVAL_MS, HostScreenError, LIVE_SCREEN_ACTION_MS } from "./host-screen.js";
+import { FOREGROUND_UNANSWERED } from "./host-screen.prompt.js";
 
 type ControlHelper = {
   lifetime: AbortSignal;
@@ -56,6 +57,7 @@ export function macControl(start: (pid: number, windowId: number) => ControlHelp
       }
       if (reply.status === "element_outside_target_window") throw new HostScreenError(reply.status);
       if (reply.status === "uncertain") throw new HostScreenError(uncertain);
+      if (reply.status === "unanswered") throw new HostScreenError(FOREGROUND_UNANSWERED);
       if (step === "approve" && reply.status === "denied") throw new HostScreenError(denied);
       if (reply.status !== "ok") throw new HostScreenError(stale);
     }

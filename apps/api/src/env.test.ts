@@ -139,9 +139,9 @@ describe("loadEnv", () => {
     }
   });
 
-  it("defaults uploads to 50 MiB and parses a configured limit", () => {
-    expect(loadEnv(base).maxUploadSizeBytes).toBe(50 * 1024 * 1024);
-    expect(loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: "" }).maxUploadSizeBytes).toBe(50 * 1024 * 1024);
+  it("defaults uploads to 250 MiB and parses a configured limit", () => {
+    expect(loadEnv(base).maxUploadSizeBytes).toBe(250 * 1024 * 1024);
+    expect(loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: "" }).maxUploadSizeBytes).toBe(250 * 1024 * 1024);
     expect(loadEnv({ ...base, MAX_UPLOAD_SIZE_MB: " 25 " }).maxUploadSizeBytes).toBe(
       25 * 1024 * 1024,
     );
@@ -226,14 +226,12 @@ describe("loadEnv", () => {
       ...base,
       SANDBOX_PROVIDER: "daytona",
       DAYTONA_API_KEY: "test-daytona-key",
-      DAYTONA_API_URL: "https://daytona.test/api",
       DAYTONA_TARGET: "test-target",
     });
     expect(env).toMatchObject({
       sandboxProvider: "daytona",
       sandboxOptions: {
         daytonaApiKey: "test-daytona-key",
-        daytonaApiUrl: "https://daytona.test/api",
         daytonaTarget: "test-target",
       },
     });

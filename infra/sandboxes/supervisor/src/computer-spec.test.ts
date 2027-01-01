@@ -1290,7 +1290,7 @@ describe("graphical computer spec", () => {
       const legacy = ["--disable-gpu", "--enable-unsafe-swiftshader"];
       const vulkan = [
         "--use-angle=vulkan",
-        "--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan",
+        "--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan,BackForwardCacheSize:cache_size/1/foreground_cache_size/1",
       ];
       // The per-screen launcher's flags, then a URL with a space.
       // The flags an older per-screen launcher still passes, then a URL with a space.

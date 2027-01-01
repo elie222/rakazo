@@ -19,6 +19,7 @@ import {
   SettingsInputRow,
   SettingsRow,
 } from "../../../components/settings/settings-group";
+import { ErrorText } from "../../../components/ui/error-text";
 import { LoadFailure } from "../../../components/ui/load-failure";
 import { MenuPicker } from "../../../components/ui/menu-picker";
 import { errorText } from "../../../lib/api/user-error";
@@ -243,9 +244,9 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
         </SettingsGroup>
       ) : null}
       {shortKey ? (
-        <Text accessibilityRole="alert" style={styles.error}>
+        <ErrorText style={styles.error}>
           {t`API keys must contain at least ${ORGANIZATION_MODEL_API_KEY_MIN_LENGTH} characters.`}
-        </Text>
+        </ErrorText>
       ) : null}
       {adding && compatible ? (
         <HeaderRowsEditor
@@ -255,14 +256,14 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
         />
       ) : null}
       {headerError ? (
-        <Text accessibilityRole="alert" style={styles.error}>
+        <ErrorText style={styles.error}>
           {t`Check for duplicate or reserved header names and invalid characters.`}
-        </Text>
+        </ErrorText>
       ) : null}
       {save.error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
+        <ErrorText style={styles.error}>
           {errorText(save.error, t`Could not save organization model`)}
-        </Text>
+        </ErrorText>
       ) : null}
     </ScrollView>
   );
