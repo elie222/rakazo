@@ -413,7 +413,10 @@ export function MailPage() {
           if (layoutMode === "list") setSelectedThreadId(null);
           return;
         }
-        const focusedThread = clampedFocusIndex >= 0 ? threads[clampedFocusIndex] : undefined;
+        // While the open conversation loads, or fails to, the row under the focus may be another one.
+        const focusedThread = selectedThreadId
+          ? threads.find((thread) => thread.id === selectedThreadId)
+          : threads[clampedFocusIndex];
         if (focusedThread) {
           event.preventDefault();
           archiveSave.run({
