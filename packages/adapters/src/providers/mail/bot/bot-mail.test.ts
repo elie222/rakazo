@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  botMailUsesThreadTag,
   effectiveThreadId,
   extractThreadTagFromAddress,
   groupRowsIntoThreadSummaries,
@@ -17,6 +18,16 @@ describe("bot-mail threading helpers", () => {
   it("formats outbound Message-ID and plus-tagged Reply-To addresses", () => {
     expect(makeOutboundMessageId("row_123", "Bots.Test")).toBe("<row_123@bots.test>");
     expect(makeReplyToAddress("Scout", "thr_abc", "Bots.Test")).toBe("scout+t.thr_abc@bots.test");
+    expect(makeReplyToAddress("Scout", "thr_abc", "Bots.Test", { includeThreadTag: false })).toBe(
+      "scout@bots.test",
+    );
+  });
+
+  it("toggles Reply-To thread tagging via BOT_MAIL_REPLY_TO_THREAD_TAG", () => {
+    expect(botMailUsesThreadTag({})).toBe(true);
+    expect(botMailUsesThreadTag({ BOT_MAIL_REPLY_TO_THREAD_TAG: "true" })).toBe(true);
+    expect(botMailUsesThreadTag({ BOT_MAIL_REPLY_TO_THREAD_TAG: "false" })).toBe(false);
+    expect(botMailUsesThreadTag({ BOT_MAIL_REPLY_TO_THREAD_TAG: " 0 " })).toBe(false);
   });
 
   it("omits plus-tag from Reply-To when local-part would exceed 64 octets", () => {
