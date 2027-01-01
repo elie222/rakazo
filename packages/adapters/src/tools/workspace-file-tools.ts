@@ -23,12 +23,6 @@ import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import { attachWorkspaceFileToThread } from "../storage/thread-artifacts.js";
 import type { PlotSpec } from "./plot-tool.js";
-import {
-  assertPlotDataWithinLimits,
-  parsePlotData,
-  plotSvgToPng,
-  renderPlotSpecToSvg,
-} from "./plot-tool.js";
 /** The bot workspace a run reaches on its computer. */
 export type RunWorkspace = {
   botId: string;
@@ -404,7 +398,10 @@ export async function renderPlotFromTool(
   // everything else (reading the data file, rasterizing, attaching) is ours.
   let checkingSpec = false;
   try {
-    const { JSDOM } = await import("jsdom");
+    const [
+      { JSDOM },
+      { assertPlotDataWithinLimits, parsePlotData, plotSvgToPng, renderPlotSpecToSvg },
+    ] = await Promise.all([import("jsdom"), import("./plot-tool.js")]);
     let rows = Array.isArray(args.data) ? (args.data as unknown[]) : undefined;
     const dataPath =
       typeof args.data_path === "string" && args.data_path ? args.data_path : undefined;
