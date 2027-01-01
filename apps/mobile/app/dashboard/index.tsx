@@ -28,6 +28,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BotAvatar } from "../../components/bots/bot-avatar";
 import { AppConnectCard } from "../../components/cards/AppConnectCard";
 import { AskActions } from "../../components/cards/AskActions";
 import { AskTitle } from "../../components/cards/AskTitle";
@@ -209,7 +210,7 @@ export default function DashboardScreen() {
             >
               <View style={styles.rowHeader}>
                 <View style={styles.botRow}>
-                  <View style={[styles.botDot, { backgroundColor: item.botAvatarColor }]} />
+                  <BotAvatar color={item.botAvatarColor} identity={item.botId} size={20} />
                   <Text numberOfLines={1} style={[styles.botName, { color: tokens.foreground }]}>
                     {item.groupName ?? item.botName}
                   </Text>
@@ -588,11 +589,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     flex: 1,
-  },
-  botDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
   },
   botName: {
     ...typeScale.secondary,
