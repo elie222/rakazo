@@ -341,6 +341,10 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
       "Max",
     );
     await modelSettings.getByLabel("Context limit").fill("200000");
+    await chooseOption(
+      modelSettings.getByRole("combobox", { name: "Trim context at", exact: true }),
+      "80%",
+    );
     await expect(testModel).toBeHidden();
     await modelSettings.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
@@ -364,6 +368,7 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     const connection = savedCredentials.find((entry) => entry.modelId === LOCAL_MODEL_ID);
     if (!connection) throw new Error("The compatible fixture connection was not saved");
     expect(connection.enabledModelIds).toEqual([LOCAL_MODEL_ID, SECOND_MODEL_ID]);
+    expect(connection.modelSettings?.[LOCAL_MODEL_ID]).toMatchObject({ contextTrimPercent: 80 });
 
     await saved.getByLabel("OpenAI-compatible server URL").fill("");
     await expect(saved.getByRole("button", { name: "Save", exact: true })).toBeDisabled();

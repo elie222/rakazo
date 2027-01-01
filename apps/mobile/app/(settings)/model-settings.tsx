@@ -16,6 +16,12 @@ import {
   modelSettingsDefaults,
   modelSettingsForm,
 } from "@rakazo/core";
+import {
+  contextTrimFieldLabel,
+  contextTrimFromValue,
+  contextTrimOptions,
+  contextTrimValue,
+} from "@rakazo/i18n/context-trim";
 import { modelProtocolOverrides, modelTestMessage } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import type { QueryFunction } from "@tanstack/react-query";
@@ -244,6 +250,15 @@ function ModelSettingsForm(route: ModelRoute) {
         placeholder={defaults.contextWindow?.toString()}
         busy={pending}
       />
+      <SettingsGroup>
+        <MenuPicker
+          label={contextTrimFieldLabel()}
+          choices={contextTrimOptions().map(({ value, label }) => ({ key: value, label }))}
+          value={contextTrimValue(fields.contextTrimPercent)}
+          onChange={(value) => update({ contextTrimPercent: contextTrimFromValue(value) })}
+          disabled={pending}
+        />
+      </SettingsGroup>
       <LimitField
         label={t`Maximum output tokens`}
         value={fields.maxTokens}

@@ -305,6 +305,7 @@ export async function approvedModelCreditMaterial(
         }),
     cost,
     contextWindow: settings.contextWindow,
+    contextTrimPercent: settings.contextTrimPercent,
     maxTokens: settings.maxTokens,
     reasoning: settings.reasoning,
     thinkingLevel: settings.thinkingLevel,

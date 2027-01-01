@@ -26,14 +26,19 @@ vi.mock("@rakazo/ui-web", () => ({
   ModelSettingsFields: ({
     maxTokens,
     onMaxTokensChange,
+    onContextTrimChange,
   }: {
     maxTokens: string;
     onMaxTokensChange: (value: string) => void;
+    onContextTrimChange: (value: string) => void;
   }) => (
     <>
       <output>{maxTokens}</output>
       <button type="button" onClick={() => onMaxTokensChange("2048")}>
         Edit
+      </button>
+      <button type="button" onClick={() => onContextTrimChange("80")}>
+        80%
       </button>
     </>
   ),
@@ -110,4 +115,22 @@ it("keeps showing what was saved when reading the connections again fails", asyn
   expect(client.models.credentials).toHaveBeenCalledTimes(2);
   expect(host.querySelector("output")?.textContent).toBe("2048");
   expect(button("Save")).toBeUndefined();
+});
+
+it("saves a chosen trim threshold with the model's other settings", async () => {
+  client.models.credentials.mockResolvedValueOnce([
+    { ...credential, modelSettings: { "model-1": { maxTokens: 1024 } } },
+  ]);
+  await act(async () => root.render(<Panel />));
+
+  await vi.waitFor(() => expect(button("80%")).toBeDefined());
+  await act(async () => button("80%")?.click());
+  await act(async () => button("Save")?.click());
+  await vi.waitFor(() =>
+    expect(client.models.saveModelSettings).toHaveBeenCalledWith({
+      credentialId: "connection-1",
+      modelId: "model-1",
+      settings: { images: false, maxTokens: 1024, reasoning: false, contextTrimPercent: 80 },
+    }),
+  );
 });
