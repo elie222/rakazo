@@ -55,8 +55,9 @@ import {
 } from "./connector-http.js";
 import {
   combineSignals,
+  connectorError,
+  connectorThrownError,
   redactConnectorPayload,
-  sanitizeConnectorError,
 } from "./connector-safety.js";
 import { checkConnectorSource } from "./connector-source.js";
 import { executeGraphqlOperation, GraphqlConfigSchema } from "./graphql-connectors.js";
@@ -322,7 +323,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     }
     const installId = call.route?.resourceId;
     if (!installId) {
-      yield { type: "error", message: "Installed connector route is missing" };
+      yield connectorError("invalid_request", "Installed connector route is missing");
       return;
     }
     const install = await this.prisma.capabilityInstall.findFirst({
@@ -334,7 +335,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       },
     });
     if (!install) {
-      yield { type: "error", message: "Installed connector is unavailable" };
+      yield connectorError("unavailable", "Installed connector is unavailable");
       return;
     }
     if (isUnavailableInstallCall(call.route?.toolName)) {
@@ -420,10 +421,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
         data: redactConnectorPayload(result, credential ? [credential] : []),
       };
     } catch (error) {
-      yield {
-        type: "error",
-        message: sanitizeConnectorError(error, credential ? [credential] : []),
-      };
+      yield connectorThrownError(error, credential ? [credential] : []);
     }
   }
 

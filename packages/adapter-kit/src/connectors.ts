@@ -126,12 +126,25 @@ export interface ConnectorApp {
   result: unknown;
 }
 
+/** Low-cardinality cause for a failed connector tool call, safe to log without user data. */
+export type ConnectorErrorReason =
+  | "timeout"
+  | "aborted"
+  | "auth_required"
+  | "permission_denied"
+  | "rate_limited"
+  | "not_connected"
+  | "unavailable"
+  | "invalid_request"
+  | "tool_error"
+  | "unknown";
+
 export type ConnectorEvent =
   | { type: "log"; message: string }
   | { type: "result"; data: unknown }
   /** Follows the call's `result` when its tool has an app. */
   | { type: "app"; app: ConnectorApp }
-  | { type: "error"; message: string; logIds?: string[] };
+  | { type: "error"; message: string; reason?: ConnectorErrorReason; logIds?: string[] };
 
 export interface ConnectorCapabilities {
   discover: boolean;
