@@ -2,6 +2,7 @@ import type { ByokInterval, ByokTier } from "@rakazo/contracts";
 import { ByokTierSchema, DevSandboxSizeSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import {
   activeFreeByokTier,
   byokFreeUntil,
@@ -363,7 +364,10 @@ export async function settleComputerRuns(prisma: PrismaClient, computerId: strin
       select: { startedAt: true },
     });
     for (const { startedAt } of ended)
-      await prisma.$transaction((tx) => settleRunTx(tx, { computerId, startedAt }));
+      await prisma.$transaction(
+        (tx) => settleRunTx(tx, { computerId, startedAt }),
+        CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+      );
   });
 }
 
@@ -411,6 +415,6 @@ export async function reconcileComputerHold(
   });
   if (run && !run.endedAt && !run.settledAt)
     return new Date(Math.max(now.getTime() + 10 * 60_000, run.heldUntil?.getTime() ?? 0));
-  await prisma.$transaction((tx) => settleRunTx(tx, key));
+  await prisma.$transaction((tx) => settleRunTx(tx, key), CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
   return null;
 }

@@ -12,6 +12,12 @@ import { Prisma } from "../generated/prisma/client.js";
 // a connection late would fail the checkout instead of waiting.
 export const THREAD_LOCK_TRANSACTION_OPTIONS = { timeout: 20_000 };
 
+// Transactions that lock an organization's `model_credit_accounts` row wait in turn behind
+// concurrent reservations, settlements, and grants on the same wallet. Prisma's 5s default counts
+// that lock wait and expires mid-transaction. Omit `maxWait` so the client's longer pool-checkout
+// wait stays intact.
+export const CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS = { timeout: 20_000 };
+
 const MAX_TRANSACTION_ATTEMPTS = 3;
 const RETRYABLE_DATABASE_CODES = new Set(["40001", "40P01"]);
 const inRetryLoop = new AsyncLocalStorage<boolean>();
