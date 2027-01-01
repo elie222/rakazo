@@ -57,44 +57,7 @@ export interface ProductChangelogEntry {
  * Curated highlights shown in the in-product changelog card (newest first).
  * Keep entries rare and high-signal — see `.agents/skills/product-changelog/SKILL.md`.
  */
-export const PRODUCT_CHANGELOG: readonly ProductChangelogEntry[] = [
-  // Temporarily hidden while we rework the changelog cards.
-  // {
-  //   id: "2026-12-bot-avatar-styles",
-  //   publishedAt: "2026-12-15T00:00:00Z",
-  //   title: "Bot avatar styles",
-  //   summary: "Switch between avatar packs for all your bots in General settings.",
-  //   actionLabel: "Customize avatars",
-  //   action: { kind: "settings", section: "general" },
-  //   preview: "bot-avatar-styles",
-  // },
-  // {
-  //   id: "2026-12-live-voice-chat",
-  //   publishedAt: "2026-12-14T18:00:00Z",
-  //   title: "Live voice chat",
-  //   summary: "Talk to bots in real time with OpenAI, Gemini Live, or xAI voice.",
-  //   actionLabel: "Open voice settings",
-  //   action: { kind: "settings", section: "voice" },
-  //   preview: "live-voice-chat",
-  // },
-  // {
-  //   id: "2026-12-point-and-ask",
-  //   publishedAt: "2026-12-14T12:00:00Z",
-  //   title: "Point and Ask",
-  //   summary: "Pick anything on screen from the menu bar or a shortcut to ask a bot about it.",
-  //   actionLabel: "Set up shortcut",
-  //   action: { kind: "settings", section: "general" },
-  //   platforms: ["desktop"],
-  //   preview: "point-and-ask",
-  // },
-  // {
-  //   id: "2026-12-dev-sandboxes",
-  //   publishedAt: "2026-12-14T06:00:00Z",
-  //   title: "On-demand computers",
-  //   summary: "Ask a bot in chat to spin up a fresh, separate computer for any task.",
-  //   preview: "dev-sandboxes",
-  // },
-];
+export const PRODUCT_CHANGELOG: readonly ProductChangelogEntry[] = [];
 
 /**
  * Previously shipped changelog ids suppressed in `me.dismissedChangelogIds` so already-installed

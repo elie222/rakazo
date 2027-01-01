@@ -13,6 +13,8 @@ import tempfile
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+# Hosted computers get this wheel; the computer image has the distro package.
+sys.path.insert(0, "/usr/local/lib/rakazo/websockets.whl")
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 

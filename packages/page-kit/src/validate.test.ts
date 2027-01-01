@@ -2,7 +2,14 @@ import { PAGE_SOURCE_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { pageViewerCode } from "./compile.js";
 import { PAGE_HELPERS, PAGE_KIT_COMPONENTS } from "./components.js";
-import { checkPageSource, PAGE_KIT_GUIDE } from "./validate.js";
+import { THEMES } from "./kit/theme.js";
+import {
+  checkPageSource,
+  PAGE_KIT_GUIDE,
+  PAGE_LISTS_GUIDE,
+  THEME_OBJECT_KEYS,
+  THEME_TOP_KEYS,
+} from "./validate.js";
 
 const page = (body: string) => `${body}\nexport default App;\n`;
 
@@ -17,13 +24,17 @@ describe("checkPageSource", () => {
       code: pageViewerCode(example),
       abilities: [],
     });
+    const lists = PAGE_LISTS_GUIDE.slice(
+      PAGE_LISTS_GUIDE.indexOf("### Example") + "### Example".length,
+    );
+    expect(checkPageSource(lists)).toMatchObject({ ok: true });
   });
 
   it("documents every component and helper the kit gives a page", () => {
     const undocumented = [...PAGE_KIT_COMPONENTS, ...PAGE_HELPERS].filter(
       (name) =>
         !new RegExp(`(^|[\\s(,])${name}\\b`, "m").test(
-          PAGE_KIT_GUIDE.slice(PAGE_KIT_GUIDE.indexOf("## Components")),
+          PAGE_KIT_GUIDE.slice(PAGE_KIT_GUIDE.indexOf("## Components")) + PAGE_LISTS_GUIDE,
         ),
     );
     expect(undocumented).toEqual([]);
@@ -563,6 +574,60 @@ describe("checkPageSource", () => {
           "function useTotal() { return 3; }\nconst total = useTotal();\nexport default function App() { return <Text>{total}</Text>; }\n",
         ),
       ).toEqual({ ok: true, code: expect.any(String), abilities: [] });
+    });
+  });
+});
+
+describe("useTheme() access warnings", () => {
+  it("keeps validated theme keys in sync with the runtime theme object", () => {
+    const theme = THEMES.dark;
+    expect([...THEME_TOP_KEYS].sort()).toEqual(Object.keys(theme).sort());
+    for (const [group, value] of Object.entries(theme)) {
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        expect([...(THEME_OBJECT_KEYS[group] ?? [])].sort()).toEqual(Object.keys(value).sort());
+      } else {
+        expect(THEME_OBJECT_KEYS[group]).toBeUndefined();
+      }
+    }
+  });
+
+  it("warns when a theme group object or unknown key is used, without false positives on shadowed names", () => {
+    const result = checkPageSource(
+      page(
+        [
+          "function Other(t) { return t.anything; }",
+          "function App() {",
+          "  const t = useTheme();",
+          "  const { default: line } = t.border;",
+          "  const names = [{ foo: 1 }].map((t) => t.foo);",
+          "  return <svg><line stroke={t.border} /><rect stroke={t.border.primary} fill={t.surface} /><text fill={t.text.primary}>{line}{names.length}{Other({ anything: '' })}</text></svg>;",
+          "}",
+        ].join("\n"),
+      ),
+    );
+    expect(result).toEqual({
+      ok: true,
+      code: expect.any(String),
+      abilities: [],
+      warnings: [
+        "line 6: t.border is an object, not a value; pick a key such as t.border.default (subtle, weak, default, strong, focus).",
+        "line 6: t.border.primary does not exist on useTheme(); use one of: subtle, weak, default, strong, focus.",
+        "line 6: t.surface does not exist on useTheme(); use one of: kind, bg, text, fill, border, font, weight, radius, motion, dataviz, chart.",
+      ],
+    });
+  });
+});
+
+describe("lists a page reads", () => {
+  const page = (id: string) =>
+    `/* page-sources {"deals": {"collection": "abc"}} */\nexport default function App() {\n  const list = useCollection("${id}");\n  return <Page><RecordTable list={list} /></Page>;\n}`;
+  it("must be declared, under the name the page gave them", () => {
+    expect(checkPageSource(page("deals"))).toMatchObject({ ok: true });
+    expect(checkPageSource(page("abc"))).toEqual({
+      ok: false,
+      errors: [
+        'line 3: useCollection("abc") names no list of this page; use one of the names it declares: deals.',
+      ],
     });
   });
 });

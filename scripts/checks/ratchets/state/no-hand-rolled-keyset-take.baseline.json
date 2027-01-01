@@ -1,0 +1,5 @@
+{
+  "apps/api/src/content/page-collaboration.ts": 1,
+  "packages/adapters/src/messaging/peer-request-history.ts": 3,
+  "packages/adapters/src/runtime/context/history-compaction.ts": 1
+}

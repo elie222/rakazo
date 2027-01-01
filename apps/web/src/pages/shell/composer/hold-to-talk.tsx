@@ -5,8 +5,14 @@ import { ArrowUp, Check, ChevronUp, Lock, Mic, Trash2 } from "lucide-react";
 import type { PointerEvent } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
-import { dictation } from "../../../lib/calls/dictation";
+import { dictation, recognitionLanguage } from "../../../lib/calls/dictation";
+import {
+  defaultLocalTranscriptionEngine,
+  localTranscriptionModel,
+  localTranscriptionPrompted,
+} from "../../../lib/calls/tinyasr-preference";
 import { beginDraftDictation } from "../../../lib/composer/composer-draft";
+import { TinyAsrSetupDialog } from "./TinyAsrSetupDialog";
 
 /** How far the finger travels up before the recording locks hands-free. */
 export const LOCK_DISTANCE_PX = 64;
@@ -40,6 +46,7 @@ export function useHoldToTalk({
   const [transcribing, setTranscribing] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [lift, setLift] = useState(0);
+  const [showTinyAsrSetup, setShowTinyAsrSetup] = useState(false);
   // A new object shows the notice for another HINT_MS.
   const [notice, setNotice] = useState<{ text: string } | null>(null);
   useTimeout(() => setNotice(null), notice ? HINT_MS : null, notice);
@@ -52,7 +59,7 @@ export function useHoldToTalk({
   }, [onText]);
   /** Dictation reported listening for this recording, so a later idle means it ended. */
   const started = useRef(false);
-  const gesture = useRef<{ startY: number; startedAt: number } | null>(null);
+  const gesture = useRef<{ pointerId: number; startY: number; startedAt: number } | null>(null);
 
   const showNotice = useCallback((text: string) => setNotice({ text }), []);
 
@@ -65,6 +72,7 @@ export function useHoldToTalk({
         setTranscribing(snapshot.status === "transcribing");
         if (snapshot.status !== "idle" || !started.current) return;
         started.current = false;
+        gesture.current = null;
         recordingRef.current = null;
         setRecording(null);
         setTranscribing(false);
@@ -134,10 +142,25 @@ export function useHoldToTalk({
     setRecording(next);
   }, []);
 
+  const needsTinyAsrChoice = useCallback(() => {
+    const engine = defaultLocalTranscriptionEngine;
+    return (
+      !transcribe &&
+      engine.isSupported() &&
+      localTranscriptionModel.get() === "system" &&
+      !localTranscriptionPrompted.get() &&
+      engine.estimateDownloadMb(recognitionLanguage()) !== null
+    );
+  }, [transcribe]);
+
   const startHandsFree = useCallback(() => {
     if (disabled || recordingRef.current) return;
+    if (needsTinyAsrChoice()) {
+      setShowTinyAsrSetup(true);
+      return;
+    }
     start(true);
-  }, [disabled, start]);
+  }, [disabled, needsTinyAsrChoice, start]);
 
   return {
     hasDraft: hasDraft || Boolean(recording?.startedWithDraft),
@@ -147,6 +170,9 @@ export function useHoldToTalk({
     transcript,
     lift,
     notice: notice?.text ?? null,
+    showTinyAsrSetup,
+    closeTinyAsrSetup: () => setShowTinyAsrSetup(false),
+    onTinyAsrReady: () => start(true),
     submit,
     cancel,
     startHandsFree,
@@ -154,13 +180,27 @@ export function useHoldToTalk({
       onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
         if (disabled || event.button !== 0 || recordingRef.current) return;
         event.preventDefault();
+        if (needsTinyAsrChoice()) {
+          setShowTinyAsrSetup(true);
+          return;
+        }
         event.currentTarget.setPointerCapture?.(event.pointerId);
-        gesture.current = { startY: event.clientY, startedAt: Date.now() };
+        gesture.current = {
+          pointerId: event.pointerId,
+          startY: event.clientY,
+          startedAt: Date.now(),
+        };
         start(false);
       },
       onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
         const hold = gesture.current;
-        if (!hold || !recordingRef.current || recordingRef.current.locked) return;
+        if (
+          !hold ||
+          hold.pointerId !== event.pointerId ||
+          !recordingRef.current ||
+          recordingRef.current.locked
+        )
+          return;
         const travel = Math.max(0, hold.startY - event.clientY);
         if (travel >= LOCK_DISTANCE_PX) {
           lock();
@@ -168,11 +208,12 @@ export function useHoldToTalk({
         }
         setLift(travel);
       },
-      onPointerUp: () => {
+      onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
         const hold = gesture.current;
+        if (!hold || hold.pointerId !== event.pointerId) return;
         gesture.current = null;
         setLift(0);
-        if (!hold || !recordingRef.current || recordingRef.current.locked) return;
+        if (!recordingRef.current || recordingRef.current.locked) return;
         if (Date.now() - hold.startedAt < TAP_MS) {
           cancel();
           showNotice(hint);
@@ -180,8 +221,8 @@ export function useHoldToTalk({
         }
         submit();
       },
-      onPointerCancel: () => {
-        if (!gesture.current) return;
+      onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => {
+        if (!gesture.current || gesture.current.pointerId !== event.pointerId) return;
         gesture.current = null;
         if (!recordingRef.current?.locked) cancel();
       },
@@ -305,6 +346,9 @@ export function HoldToTalkControls({
           <Mic size={16} strokeWidth={1.8} />
         </Button>
       </IconTooltip>
+      {talk.showTinyAsrSetup ? (
+        <TinyAsrSetupDialog onClose={talk.closeTinyAsrSetup} onReady={talk.onTinyAsrReady} />
+      ) : null}
     </span>
   );
 }

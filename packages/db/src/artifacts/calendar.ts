@@ -5,8 +5,8 @@ import type {
   CreateCalendarEntryInput,
   UpdateCalendarEntryInput,
 } from "@rakazo/contracts";
-import { CalendarEntryStatusSchema } from "@rakazo/contracts";
-import { calendarOccurrences, ClientError } from "@rakazo/core";
+import { CalendarEntryStatusSchema, MeetingPlatformSchema } from "@rakazo/contracts";
+import { calendarOccurrences, ClientError, meetingPlatformNames } from "@rakazo/core";
 import { safeIsSpaceOwner, visibleBotWhere } from "../bots/bot-access.js";
 import { routineActorVisibleWhere } from "../bots/member-threads.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
@@ -275,7 +275,7 @@ function createMeetingsCalendarSource(prisma: PrismaClient): CalendarSource {
         entries.push({
           id: `meeting:${session.id}`,
           source: "meeting",
-          title: `Meeting (${session.platform})`,
+          title: meetingPlatformNames[MeetingPlatformSchema.parse(session.platform)],
           startsAt: session.scheduledFor.toISOString(),
           endsAt: session.closedAt ? session.closedAt.toISOString() : null,
           allDay: false,

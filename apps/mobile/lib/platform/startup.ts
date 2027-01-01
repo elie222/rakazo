@@ -3,12 +3,14 @@ import { reportMobileError } from "./monitoring";
 
 type StartupStep =
   | "server"
+  | "inboxCache"
   | "appearance"
   | "streaming"
   | "images"
   | "modelPicker"
   | "enterToSend"
   | "inbox"
+  | "openChat"
   | "language";
 
 const STARTUP_TIMEOUT_MS = 20_000;

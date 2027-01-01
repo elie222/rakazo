@@ -99,31 +99,30 @@ export function peerExchangeLines<T extends Message>(transcript: FoldedTranscrip
   const lines = new Map<string, PeerExchange>();
   const lineOf = new Map<string, string>();
   const unreturned = unreturnedPeerReplies(transcript);
-  let previous: PeerExchange | undefined;
-  let firstId: string | undefined;
+  // Each peer's line since the last other row, so interleaved exchanges still take one line each.
+  const open = new Map<string, { id: string; line: PeerExchange }>();
   for (const message of transcript.messages) {
     const receipt = peerReceipt(message.blocks);
     if (!receipt) {
-      previous = undefined;
+      open.clear();
       continue;
     }
     const count =
       message.blocks.filter(
         (b) => b.kind === "bot_message_sent" || b.kind === "bot_message_received",
       ).length + (unreturned.get(message.id)?.length ?? 0);
-    if (
-      previous?.peerBotId === receipt.peerBotId &&
-      firstId &&
-      !peerReceiptMarksUnread(message.blocks)
-    ) {
-      previous.peerBotName = receipt.peerBotName;
-      previous.count += count;
+    let current = open.get(receipt.peerBotId);
+    // The row also draws attached files, so merging it away would hide them.
+    const hasAttachment = message.blocks.some((b) => b.kind === "file" || b.kind === "image");
+    if (current && !hasAttachment && !peerReceiptMarksUnread(message.blocks)) {
+      current.line.peerBotName = receipt.peerBotName;
+      current.line.count += count;
     } else {
-      firstId = message.id;
-      previous = { ...receipt, count };
-      lines.set(firstId, previous);
+      current = { id: message.id, line: { ...receipt, count } };
+      open.set(receipt.peerBotId, current);
+      lines.set(current.id, current.line);
     }
-    lineOf.set(message.id, firstId);
+    lineOf.set(message.id, current.id);
   }
   return { lines, lineOf };
 }

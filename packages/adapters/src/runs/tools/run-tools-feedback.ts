@@ -1,6 +1,10 @@
 import { FEEDBACK_DESCRIPTION_MAX_LENGTH, FEEDBACK_KINDS } from "@rakazo/contracts";
-import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
-import { THREAD_LOCK_TRANSACTION_OPTIONS, withTransactionRetry } from "@rakazo/db";
+import { HOUR_MS, isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
+import {
+  readRunDiagnostics,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import type { RunContext } from "../assembly/run-context.js";
@@ -16,7 +20,6 @@ const FeedbackSchema = z
 
 /** Enough for a user reporting a few problems; stops a looping bot from filing dozens. */
 export const FEEDBACK_REPORTS_PER_HOUR = 5;
-const HOUR_MS = 60 * 60 * 1000;
 
 async function sendFeedback(ctx: RunContext, call: ToolCall) {
   const { deps, run } = ctx;
@@ -81,4 +84,18 @@ async function sendFeedback(ctx: RunContext, call: ToolCall) {
 }
 
 /** Bug reports and product feedback the user asked their bot to send. */
-export const feedbackTools: ToolHandlers = { feedback: sendFeedback };
+export const feedbackTools: ToolHandlers = {
+  feedback: sendFeedback,
+  async diagnose({ deps, run }, call) {
+    const input = z
+      .object({ messageId: z.string().min(1).optional() })
+      .strict()
+      .safeParse(call.args);
+    if (!input.success) return call.finish({ error: "Invalid message selection." });
+    const report = await readRunDiagnostics(deps.prisma, run, {
+      messageId: input.data.messageId,
+      before: run.createdAt,
+    });
+    return call.finish({ report });
+  },
+};

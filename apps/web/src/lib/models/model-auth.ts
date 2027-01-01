@@ -8,12 +8,17 @@ export { cancelModelOAuthAttempt, finishModelOAuthAttempt } from "@rakazo/core";
 
 /** `client` must be the one that began the sign-in: the login belongs to its space. */
 export async function waitForModelOAuth(
-  { loginId, expiresInSeconds }: Pick<ModelOAuthBegin, "loginId" | "expiresInSeconds">,
+  {
+    loginId,
+    expiresInSeconds,
+    mode,
+  }: Pick<ModelOAuthBegin, "loginId" | "expiresInSeconds"> & { mode?: ModelOAuthBegin["mode"] },
   signal?: AbortSignal,
   client: RpcClient = rpc,
 ) {
   return waitForModelOAuthCompletion(() => client.models.completeOAuth({ loginId }, { signal }), {
     expiresInSeconds,
+    mode,
     signal,
   });
 }

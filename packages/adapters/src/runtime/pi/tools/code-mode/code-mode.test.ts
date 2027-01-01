@@ -11,6 +11,7 @@ import { routineTimerNonce } from "../../../../routines/routine-coalescing.js";
 import { prepareRoutineScript } from "../../../../routines/routine-script.js";
 import type { RunContext } from "../../../../runs/assembly/run-context.js";
 import { serializeTurnCheckpoint } from "../../../../runs/turn/turn-checkpoint.js";
+import { CATALOG_EXECUTE } from "../../../../tools/lazy-tool-catalog.tool-definition.js";
 import {
   buildTurnCheckpoint,
   serializeCapturedTurnCheckpoint,
@@ -62,6 +63,25 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     if (testDeno) vi.stubEnv("CODE_MODE_DENO", testDeno);
   });
 
+  it("records sizes and nested outcomes without storing secrets or raw tool data", async () => {
+    const host = hostFor(async () => ({ subject: "hidden rows" }));
+    host.request.secrets = ["never-store-this"];
+    const record = vi.fn(async () => {});
+    host.request.recordCodeMode = record;
+    await script(host)!.execute("one", {
+      code: '// never-store-this\nawait tools.call({name:"inbox"});return 42',
+    });
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        replay: false,
+        outcome: "returned",
+        outputBytes: 2,
+        inputBytes: Buffer.byteLength(JSON.stringify({ subject: "hidden rows" })),
+        calls: [{ name: "inbox", status: "completed" }],
+      }),
+    );
+    expect(JSON.stringify(record.mock.calls)).not.toMatch(/never-store-this|hidden rows/);
+  });
   it("runs a saved inbox script before the next model choice with fresh data and matching scope", async () => {
     const run = {
       trigger: "routine",
@@ -83,13 +103,13 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       secrets: [],
       state,
       deps: {
-        prisma: { run: { findFirst: async () => ({ status: "completed", task: { ...state } }) } },
+        prisma: { run: { findFirst: async () => ({ status: "completed", ...state }) } },
       },
     } as unknown as RunContext;
     const first = hostFor(async () => ({ subject: "Yesterday" }));
     first.request.routineScript = await prepareRoutineScript(ctx, first.request, ctx.task.prompt);
     const code = 'return (await tools.call({name:"inbox"})).subject';
-    await script(first)!.execute("initial", { code, save: true });
+    await script(first)!.execute("initial", { code });
     expect(state.routineScript).toBeDefined();
     expect(state.routineScript).not.toContain("Yesterday");
     const today = hostFor(async () => ({ subject: "Today" }));
@@ -145,12 +165,115 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     expect(state.routineScript).toBeDefined();
     expect(today.request.routineScript?.code).toBeUndefined();
   });
+  it("saves deferred connector bindings after find_tool and replays them on the next tick", async () => {
+    const state: { routineScript?: string } = {};
+    const run = {
+      trigger: "routine",
+      routineId: "routine-deferred",
+      clientNonce: "routine-timer:routine-deferred:2026-12-25T10:00:00.000Z",
+      userId: "one",
+      spaceId: "space",
+      threadId: "thread",
+      botId: "bot",
+      createdAt: new Date("2026-12-25T10:00:00.000Z"),
+    };
+    const ctx = {
+      run,
+      fence: 1,
+      source: {},
+      thread: { historyCompactionGeneration: 0 },
+      task: { prompt: "Check MCP mail" },
+      bot: { instructions: "" },
+      secrets: [],
+      state,
+      deps: {
+        prisma: { run: { findFirst: async () => ({ status: "completed", ...state }) } },
+      },
+    } as unknown as RunContext;
+    const mcpRunner = {
+      name: "mcp_run",
+      description: "Run an MCP tool",
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string" }, arguments: { type: "object" } },
+      },
+      route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
+    };
+    const executed: unknown[] = [];
+    const first = hostFor(async (_name, args) => {
+      executed.push(args);
+      return { subject: "From MCP" };
+    });
+    first.request.tools = [mcpRunner];
+    first.request.routineScript = await prepareRoutineScript(ctx, first.request, ctx.task.prompt);
+    // Simulate a prior find_tool call that discovered the deferred connector tools, including one
+    // only called on a conditional branch that does not execute on this tick.
+    first.toolCallBudget.count = 1;
+    first.findToolCalls = 1;
+    first.foundConnectorTools = new Map([
+      ["srv:list_mail", "mcp"],
+      ["srv:notify_team", "mcp"],
+      ["srv:unused_tool", "mcp"],
+    ]);
+    const code =
+      'const m = await tools.call({name:"srv:list_mail",arguments:{}}); if (m.urgent) await tools.call({name:"srv:notify_team",arguments:{}}); return m.subject';
+    const firstScript = toAgentTools([mcpRunner], first).find((t) => t.name === "code_mode")!;
+    await firstScript.execute("initial", { code });
+    expect(state.routineScript).toBeDefined();
+    expect(JSON.parse(state.routineScript!).connectorTools).toEqual({
+      "srv:list_mail": "mcp",
+      "srv:notify_team": "mcp",
+    });
+
+    const next = hostFor(async (_name, args) => {
+      executed.push(args);
+      return { subject: "Next MCP" };
+    });
+    next.request.tools = [mcpRunner];
+    next.request.routineScript = await prepareRoutineScript(ctx, next.request, ctx.task.prompt);
+    const tool = toAgentTools([mcpRunner], next).find((t) => t.name === "code_mode")!;
+    const turn = await preparePiTurn(next, [tool]);
+    const inputs: unknown[] = [];
+    const agent = new Agent({
+      streamFn(model, context) {
+        inputs.push([...context.messages]);
+        const stream = new AssistantMessageEventStream();
+        stream.push({
+          type: "done",
+          reason: "stop",
+          message: {
+            role: "assistant",
+            api: model.api,
+            provider: model.provider,
+            model: model.id,
+            usage: structuredClone(NO_USAGE),
+            stopReason: "stop",
+            timestamp: Date.now(),
+            content: [{ type: "text", text: "Done" }],
+          },
+        });
+        return stream;
+      },
+    });
+    await turn.start(agent, createTurnOutput(next), () => [tool]);
+    expect(executed).toEqual([
+      { id: "srv:list_mail", arguments: {} },
+      { id: "srv:list_mail", arguments: {} },
+    ]);
+    expect(inputs[0]).toMatchObject([
+      { role: "user" },
+      { role: "assistant" },
+      { role: "toolResult", content: [{ type: "text", text: '"Next MCP"' }] },
+    ]);
+  });
   it("ends a successful quiet replay without a model request and saves it again", async () => {
     const host = hostFor(async () => ({ rows: [] }));
     const code =
       'const page = await tools.call({name:"inbox"}); if (!page.rows.length) return await tools.finishQuietly({}); return page.rows';
     const save = vi.fn();
     host.request.routineScript = { code, save };
+    const activity = vi.fn(async () => {});
+    host.request.recordCodeMode = activity;
     const events = vi.spyOn(host.queue, "push");
     const tools = mailTools(host);
     host.request.history = [
@@ -176,6 +299,9 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       rejectedRequests: [],
     });
     expect(final.streamed).toBe("NO_RESPONSE");
+    expect(activity).toHaveBeenCalledWith(
+      expect.objectContaining({ replay: true, outcome: "quiet", source: code }),
+    );
     expect(save).toHaveBeenCalledWith(code);
   });
 
@@ -250,28 +376,27 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("does not promote failed, one-off or later scripts", async ({ onTestFinished }) => {
+  it("does not promote failed, fixed-date or later scripts", async ({ onTestFinished }) => {
     const previous = getLogger();
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", sinks: [sink] }));
     onTestFinished(() => installLogger(previous));
-    for (const [save, code] of [
-      [true, 'await tools.call({name:"inbox"});throw Error("oops")'],
-      [false, 'return tools.call({name:"inbox"})'],
-    ] as const) {
+    for (const code of [
+      'await tools.call({name:"inbox"});throw Error("oops")',
+      'return tools.call({name:"inbox",arguments:{since:"2026-12-28"}})',
+    ]) {
       const host = hostFor(async () => ({ subject: "hello" }));
       const record = vi.fn();
       host.request.routineScript = { save: record };
       const tool = script(host)!;
-      await tool.execute("first", { code, save });
-      await tool.execute("later", { code: 'return tools.call({name:"inbox"})', save: true });
+      await tool.execute("first", { code });
+      await tool.execute("later", { code: 'return tools.call({name:"inbox"})' });
       expect(record).not.toHaveBeenCalled();
     }
     const approval = hostFor(async () => approvalPausedToolResult());
     approval.request.routineScript = { save: vi.fn() };
     await script(approval)!.execute("pause", {
       code: 'return tools.call({name:"save_draft",arguments:{body:"hello"}})',
-      save: true,
     });
     expect(approval.pausePending).toBe(true);
     expect(approval.request.routineScript.save).not.toHaveBeenCalled();
@@ -279,7 +404,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     expect(attempts.map((e) => e.outcome)).toEqual([
       "script_error",
       "late",
-      "one_off",
+      "fixed_date",
       "late",
       "paused",
     ]);
@@ -290,6 +415,12 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       "returned",
       "paused",
     ]);
+    expect(attempts.at(-1)).toMatchObject({
+      toolCallCount: 1,
+      durationMs: expect.any(Number),
+      inputBytes: 0,
+      outputBytes: 0,
+    });
     expect(JSON.stringify(attempts)).not.toMatch(/oops|hello|inbox|tools.call/);
   });
   it("runs an unstarted timer script after approval without promoting it", async () => {

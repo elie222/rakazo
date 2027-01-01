@@ -38,6 +38,21 @@ export type SkillRecord = SkillCatalogEntry & {
   content: string;
 };
 
+export type BotSkillScope = {
+  allSkills?: boolean;
+  allowedSkillIds?: readonly string[];
+};
+
+/** Keeps only the skills a bot's scope allows; `allSkills` true (or unset) returns all of them. */
+export function filterSkillsForBot<T extends { id?: string }>(
+  skills: readonly T[],
+  bot?: BotSkillScope | null,
+): T[] {
+  if (!bot || bot.allSkills !== false) return [...skills];
+  const allowed = new Set(bot.allowedSkillIds ?? []);
+  return skills.filter((skill) => skill.id !== undefined && allowed.has(skill.id));
+}
+
 const FORCE_SKILL_PREFIX = /^(?:\/|use\s+skill:\s*)([^\n]*)/i;
 const ROUTINE_SKILL_STOP = new Set([
   "then",
@@ -57,7 +72,8 @@ const ROUTINE_SKILL_STOP = new Set([
 ]);
 // Detection, expansion, and import renames must agree on mention boundaries.
 const ROUTINE_SKILL_LEAD = "[\\s(,，。、；：！？（【「『《]";
-const ROUTINE_SKILL_END = "(?=[\\s,.)，。、；：！？）】」』》]|$)";
+// A colon or apostrophe does not end a mention when a word follows: @db:5432, @alex's.
+const ROUTINE_SKILL_END = "(?=[\\s,.);!?\\]\"”，。、；：！？）】」』》]|[:'’](?!\\w)|$)";
 /** Fallback when no catalog is available: @Token with optional Title-case words. */
 const ROUTINE_SKILL_MENTION = new RegExp(
   `(?:^|${ROUTINE_SKILL_LEAD})@([A-Za-z][\\w-]*(?:[ ]+[A-Za-z][\\w-]*){0,5})${ROUTINE_SKILL_END}`,

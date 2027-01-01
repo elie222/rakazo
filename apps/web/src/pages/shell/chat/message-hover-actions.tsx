@@ -7,6 +7,7 @@ import {
   canPinMessage,
   copyableMessageText,
   formatTimeSeparator,
+  isPendingSendMessage,
   replyPageBlocks,
   skippableMessageImages,
 } from "@rakazo/core";
@@ -25,6 +26,7 @@ import {
 } from "@rakazo/ui-web";
 import {
   Check,
+  Code,
   Copy,
   FilePlus2,
   Hash,
@@ -38,16 +40,16 @@ import {
   Square,
   Volume2,
 } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
-import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useOpenPage } from "../../../lib/pages/pages";
 import { useSave } from "../../../lib/query/query";
 import { useMessagePins } from "./message-pins";
 
 type MessageHoverActionsProps = {
+  markdown?: { original: boolean; toggle: () => void };
   message: ThreadMessage;
   side: "start" | "end";
   /** Names whose message this is, when the chat names speakers. */
@@ -61,7 +63,9 @@ type MessageHoverActionsProps = {
   speech?: { speaking: boolean; disabled: boolean; onSpeak: () => void };
 };
 
-export function MessageHoverActions(props: MessageHoverActionsProps) {
+export const MessageHoverActions = memo(function MessageHoverActions(
+  props: MessageHoverActionsProps,
+) {
   const { message, skipImageTarget } = props;
   const images = skippableMessageImages(message, Boolean(skipImageTarget));
   return skipImageTarget && images.length ? (
@@ -69,7 +73,7 @@ export function MessageHoverActions(props: MessageHoverActionsProps) {
   ) : (
     <MessageActions {...props} />
   );
-}
+});
 
 function MessageHoverActionsWithSkip({
   target,
@@ -134,6 +138,7 @@ function ReplyPageDialog({
 }
 
 function MessageActions({
+  markdown,
   pageTarget,
   message,
   side,
@@ -215,20 +220,22 @@ function MessageActions({
               className="w-auto flex-row gap-0 rounded-2xl p-1.5"
               aria-label={t`Reactions`}
             >
-              {MESSAGE_REACTIONS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  aria-label={emoji}
-                  className="grid h-11 w-11 place-items-center rounded-xl text-heading1 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-                  onClick={() => {
-                    setReactionsOpen(false);
-                    void onReact(message, emoji);
-                  }}
-                >
-                  {emoji}
-                </button>
-              ))}
+              {reactionsOpen
+                ? MESSAGE_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      aria-label={emoji}
+                      className="grid h-11 w-11 place-items-center rounded-xl text-heading1 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                      onClick={() => {
+                        setReactionsOpen(false);
+                        void onReact(message, emoji);
+                      }}
+                    >
+                      {emoji}
+                    </button>
+                  ))
+                : null}
             </PopoverContent>
           </Popover>
         ) : null}
@@ -289,6 +296,12 @@ function MessageActions({
                   <DropdownMenuItem onClick={() => setSharing(true)}>
                     <FilePlus2 size={14} strokeWidth={1.7} />
                     <Trans>Share as page</Trans>
+                  </DropdownMenuItem>
+                ) : null}
+                {markdown ? (
+                  <DropdownMenuItem onClick={markdown.toggle}>
+                    <Code size={14} strokeWidth={1.7} />
+                    {markdown.original ? t`Show formatted` : t`Show original`}
                   </DropdownMenuItem>
                 ) : null}
                 <DropdownMenuItem onClick={copyMessage}>

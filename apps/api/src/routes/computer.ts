@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import type {
   AdapterContext,
   AgentHomeStore,
@@ -20,6 +19,7 @@ import {
   ensureComputerWorkspaceLayout,
   isSandboxGoneError,
   isSandboxPausedError,
+  lostComputerDiskUpdate,
   provisionComputer,
   queueComputerUpdate,
   rateLimitEnds,
@@ -57,9 +57,9 @@ import {
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  botEventsVisibleWhere,
   expireComputerExecutionLeases,
   IsolationError,
-  isPrivateBot,
   isRecordNotFound,
   isSpaceOwner,
   parseComputerMode,
@@ -77,9 +77,9 @@ import {
   computerStatus,
   expireStaleComputerControl,
   getComputerBot,
-  holdsComputerControl,
-  holdsExpectedComputerControl,
+  holdsControlWithRight,
   keepComputerAwake,
+  mayChangeComputer,
   otherActiveRunOnComputer,
   recordUnavailableSandbox,
   releaseComputerControl,
@@ -90,8 +90,17 @@ import {
   waitingTakeoverRun,
   withViewOnly,
 } from "../computers/computer-control.js";
+import {
+  ComputerAccessDeniedError,
+  ComputerActionConflictError,
+  ComputerActionUnsupportedError,
+  ComputerControlRequiredError,
+  ComputerNotRunningError,
+  ComputerTransferTooLargeError,
+} from "../computers/computer-errors.js";
 import { restartComputer } from "../computers/computer-force-restart.js";
 import { scrollPoint } from "../computers/computer-input.js";
+import { hydrateComputerBrowserSync } from "./browser-sync.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
 
@@ -228,6 +237,12 @@ export function computerRoutes(ctx: RouterContext) {
           screenLeaseId: screenLeaseIdForRun(lease, manualRunId),
         }),
       );
+      const freshComputer = (await getComputerBot(deps, actor, bot.id)).computer;
+      if (freshComputer?.providerRef) {
+        const ref = await wakeableComputerRef(deps.prisma, freshComputer);
+        const bootCtx = { ...ctx, screenLeaseId: screenLeaseIdForRun(lease, manualRunId) };
+        await hydrateComputerBrowserSync(deps, ref, bootCtx, bot.id);
+      }
       scheduleComputerSleep(deps.jobs, bot.computer.id);
     } catch (error) {
       // The bot was deleted or moved to another computer while this boot waited.
@@ -258,6 +273,7 @@ export function computerRoutes(ctx: RouterContext) {
             if (mode === "dedicated" && (await checkPause(ref, ctx)))
               throw new SandboxPausedError("The provider paused this computer");
             await ensureComputerWorkspaceLayout(deps.sandbox, ref, mode, bot.id, ctx);
+            await hydrateComputerBrowserSync(deps, ref, ctx, bot.id);
             scheduleComputerSleep(deps.jobs, bot.computer.id);
             return computerStatus(deps, context.actor, input.botId);
           } catch (error) {
@@ -300,20 +316,14 @@ export function computerRoutes(ctx: RouterContext) {
           },
           data: { state: "suspending" },
         });
-        if (claimed.count !== 1) {
-          throw new ORPCError("CONFLICT", {
-            message: "Computer is busy",
-          });
-        }
+        if (claimed.count !== 1) throw new ComputerActionConflictError("Computer is busy");
         const otherRun = await otherActiveRunOnComputer(deps.prisma, bot.computer.id, bot.id);
         if (otherRun) {
           await deps.prisma.computer.updateMany({
             where: { id: bot.computer.id, state: "suspending" },
             data: { state: bot.computer.state },
           });
-          throw new ORPCError("CONFLICT", {
-            message: "Other Team bots are still using this computer",
-          });
+          throw new ComputerActionConflictError("Other Team bots are still using this computer");
         }
         await expireComputerExecutionLeases(deps.prisma, {
           computerId: bot.computer.id,
@@ -328,10 +338,10 @@ export function computerRoutes(ctx: RouterContext) {
             const ref = toComputerRef(bot.computer);
             try {
               if (paused) {
-                // It was saved when it went down and its provider keeps the disk, so a save would
-                // only wake it.
+                // It was saved when it went down or its provider kept the disk, so a save would only
+                // wake it.
                 stopping = true;
-                await deps.sandbox.stop(ref, ctx);
+                await deps.sandbox.stop(ref, ctx, { keepUnsaved: true });
               } else {
                 paused =
                   (await checkpointAndStopComputer(deps, bot.computer, ref, ctx, () => {
@@ -344,21 +354,30 @@ export function computerRoutes(ctx: RouterContext) {
               gone = true;
             }
           }
-          const stopped = await deps.prisma.computer.updateMany({
-            where: {
-              id: bot.computer.id,
-              state: "suspending",
-              providerRef: bot.computer.providerRef,
-              kind: bot.computer.kind,
-            },
-            data:
-              paused && !gone && bot.computer.providerRef
-                ? {
-                    ...stoppedComputer({ machine: "kept", control: "keep" }),
-                    ...controlAfterPause(controlLeaseId),
-                  }
-                : stoppedComputer({ machine: gone ? "gone" : "kept", control: "release" }),
-          });
+          const computer = bot.computer;
+          const claimed = {
+            id: computer.id,
+            state: "suspending",
+            providerRef: computer.providerRef,
+            kind: computer.kind,
+          };
+          const stopped = await (gone
+            ? deps.prisma.$transaction(async (tx) =>
+                tx.computer.updateMany({
+                  where: claimed,
+                  data: await lostComputerDiskUpdate(tx, computer, { control: "release" }),
+                }),
+              )
+            : deps.prisma.computer.updateMany({
+                where: claimed,
+                data:
+                  paused && computer.providerRef
+                    ? {
+                        ...stoppedComputer({ machine: "kept", control: "keep" }),
+                        ...controlAfterPause(controlLeaseId),
+                      }
+                    : stoppedComputer({ machine: "kept", control: "release" }),
+              }));
           if (stopped.count !== 1) return computerStatus(deps, context.actor, input.botId);
           await recordComputerRunEnd(
             deps.prisma,
@@ -397,9 +416,9 @@ export function computerRoutes(ctx: RouterContext) {
         assertComputerRepairTarget(bot.computer.id, input.expectedComputerId);
         assertNotAnotherPersonsControl(bot.computer, context.actor);
         if (!sandboxKindCapabilities(bot.computer.kind).inPlaceUpdate)
-          throw new ORPCError("BAD_REQUEST", {
-            message: "Computer recovery is not available on this device",
-          });
+          throw new ComputerActionUnsupportedError(
+            "Computer recovery is not available on this device",
+          );
         try {
           const update = await queueComputerUpdate(deps, bot.computer.id, bot.id, "recover");
           deps.analytics?.capture(context.actor.userId, {
@@ -413,14 +432,7 @@ export function computerRoutes(ctx: RouterContext) {
         }
       }),
       reset: authed.computer.reset.handler(async ({ context, input }) => {
-        const status = await runComputerReplace(
-          deps,
-          context,
-          input.botId,
-          "reset",
-          "reset",
-          input.expectedComputerId,
-        );
+        const status = await runComputerReplace(deps, context, "reset", input);
         // Counted once the reset ran, so a refused request is not a repair.
         deps.analytics?.capture(context.actor.userId, {
           name: "computer_repair_started",
@@ -428,14 +440,17 @@ export function computerRoutes(ctx: RouterContext) {
         });
         return status;
       }),
+      erase: authed.computer.erase.handler(({ context, input }) =>
+        runComputerReplace(deps, context, "erase", input),
+      ),
       update: authed.computer.update.handler(async ({ context, input }) => {
         const bot = await computerBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         assertNotAnotherPersonsControl(bot.computer, context.actor);
         if (!sandboxKindCapabilities(bot.computer.kind).inPlaceUpdate)
-          throw new ORPCError("BAD_REQUEST", {
-            message: "Computer update is not available on this device",
-          });
+          throw new ComputerActionUnsupportedError(
+            "Computer update is not available on this device",
+          );
         try {
           return await queueComputerUpdate(deps, bot.computer.id, bot.id);
         } finally {
@@ -465,7 +480,7 @@ export function computerRoutes(ctx: RouterContext) {
         return rows.map((row) => computerUpdateView(row));
       }),
       releaseInterrupted: authed.computer.releaseInterrupted.handler(() => {
-        throw new ORPCError("FORBIDDEN");
+        throw new ComputerAccessDeniedError();
       }),
       dismissUpdate: authed.computer.dismissUpdate.handler(async ({ context, input }) => {
         const { computerWhere } = await updatesVisibleTo(deps.prisma, context.actor);
@@ -504,8 +519,11 @@ export function computerRoutes(ctx: RouterContext) {
         }));
       }),
       restoreHomeVersion: authed.computer.restoreHomeVersion.handler(async ({ context, input }) => {
-        const computer = (await getComputerBot(deps, context.actor, input.botId)).computer;
+        const bot = await getComputerBot(deps, context.actor, input.botId);
+        const { computer } = bot;
         if (!computer) throw new IsolationError();
+        if (!(await mayChangeComputer(deps.prisma, context.actor, bot)))
+          throw new ClientError("FORBIDDEN", "You can't restore this computer.");
         assertNotAnotherPersonsControl(computer, context.actor);
         const store = versionedHomeStore(deps.home, computer);
         if (!store)
@@ -548,7 +566,7 @@ export function computerRoutes(ctx: RouterContext) {
         if (answered) return { ok: true as const };
         // The card waits for its answer to land, so one that changed nothing must say so.
         if (input.runId !== undefined) {
-          throw new ORPCError("CONFLICT", { message: "The bot is no longer waiting" });
+          throw new ComputerActionConflictError("The bot is no longer waiting");
         }
         // The screen's I'm done with nothing waiting any more is a plain hand back.
         await handBack();
@@ -557,9 +575,9 @@ export function computerRoutes(ctx: RouterContext) {
       input: authed.computer.input.handler(async ({ context, input }) => {
         const bot = await computerBot(context.actor, input.botId);
         const computer = bot.computer;
-        if (!computer || !holdsComputerControl(computer, bot.id, context.actor)) {
+        if (!computer || !(await holdsControlWithRight(deps, context.actor, bot))) {
           await expireStaleComputerControl(deps, computer);
-          throw new ORPCError("FORBIDDEN");
+          throw new ComputerAccessDeniedError();
         }
         if (!computer.providerRef) return { ok: true as const };
         const sensitive = input.payload.sensitive === true;
@@ -699,7 +717,7 @@ export function computerRoutes(ctx: RouterContext) {
         if (!computer) throw new IsolationError();
         // The stopped-computer home store is text-only; binary transfer needs the live machine.
         if (computer.state !== "running" || !computer.providerRef) {
-          throw new ORPCError("CONFLICT", { message: "Start the computer first." });
+          throw new ComputerNotRunningError();
         }
         await keepComputerAwake(deps, computer.id);
         const storedPath = callerWorkspacePath(() =>
@@ -731,22 +749,18 @@ export function computerRoutes(ctx: RouterContext) {
         const computer = bot.computer;
         if (!computer) throw new IsolationError();
         if (computer.state !== "running" || !computer.providerRef) {
-          throw new ORPCError("CONFLICT", { message: "Start the computer first." });
+          throw new ComputerNotRunningError();
         }
-        if (!holdsComputerControl(computer, bot.id, context.actor)) {
-          throw new ORPCError("FORBIDDEN", { message: "Take control first." });
+        if (!(await holdsControlWithRight(deps, context.actor, bot))) {
+          throw new ComputerControlRequiredError();
         }
         const maxBytes = transferMaxBytes(deps, computer.kind);
         if (input.contentBase64.length > Math.ceil(maxBytes / 3) * 4) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: `File exceeds the ${attachmentSizeLabel(maxBytes)} upload limit.`,
-          });
+          throw new ComputerTransferTooLargeError(maxBytes);
         }
         const content = Buffer.from(input.contentBase64, "base64");
         if (content.byteLength > maxBytes) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: `File exceeds the ${attachmentSizeLabel(maxBytes)} upload limit.`,
-          });
+          throw new ComputerTransferTooLargeError(maxBytes);
         }
         await keepComputerAwake(deps, computer.id);
         const storedPath = callerWorkspacePath(() =>
@@ -767,7 +781,7 @@ export function computerRoutes(ctx: RouterContext) {
             botId: bot.id,
             type: "computer.command",
             // A private bot's commands here are the ones run on this member's own computer.
-            ...(isPrivateBot(bot) && { thread: { memberUserId: context.actor.userId } }),
+            ...botEventsVisibleWhere(bot, context.actor.userId),
           },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: COMPUTER_COMMAND_HISTORY_EVENTS,
@@ -797,23 +811,26 @@ export function computerRoutes(ctx: RouterContext) {
           return { url: null };
         }
         // Same rule as the interactive screen: only the user holding this bot's control lease.
-        if (!holdsComputerControl(computer, bot.id, context.actor) || !computer.controlLeaseId) {
-          throw new ORPCError("FORBIDDEN", { message: "Take control first." });
+        if (!(await holdsControlWithRight(deps, context.actor, bot)) || !computer.controlLeaseId) {
+          throw new ComputerControlRequiredError();
         }
+        const ref = await wakeableComputerRef(deps.prisma, computer);
+        const termCtx = await computerScreenContext(
+          deps.prisma,
+          context.actor,
+          computer.id,
+          bot.id,
+          "terminal",
+        );
+        await hydrateComputerBrowserSync(deps, ref, termCtx, bot.id);
         const session = await deps.sandbox
           .connectTerminal(
-            await wakeableComputerRef(deps.prisma, computer),
+            ref,
             {
               controlToken: computer.controlLeaseId,
               cwd: resolveBotWorkspaceCwd(parseComputerMode(computer.scope), bot.id, undefined),
             },
-            await computerScreenContext(
-              deps.prisma,
-              context.actor,
-              computer.id,
-              bot.id,
-              "terminal",
-            ),
+            termCtx,
           )
           .catch(async (error: unknown) => {
             await recordFailure(context.actor, bot.id, computer, error);
@@ -852,16 +869,14 @@ export function computerRoutes(ctx: RouterContext) {
         }
         const computer = bot.computer;
         // Everyone in the Space can watch; only the person holding control can drive it.
-        const holder = holdsExpectedComputerControl(
-          computer,
-          bot.id,
-          context.actor,
-          input.controlLeaseId,
-        );
+        const holder = await holdsControlWithRight(deps, context.actor, bot, input.controlLeaseId);
         const interactive = holder && !input.viewOnly;
+        const screenRef = await wakeableComputerRef(deps.prisma, computer);
+        const screenCtx = computerContext(context.actor, bot.id, "screen");
+        await hydrateComputerBrowserSync(deps, screenRef, screenCtx, bot.id);
         const session = await deps.sandbox
           .connectScreen(
-            await wakeableComputerRef(deps.prisma, computer),
+            screenRef,
             {
               view: "stream",
               interactive,
@@ -947,12 +962,7 @@ export function computerRoutes(ctx: RouterContext) {
       heartbeat: authed.computer.heartbeat.handler(async ({ context, input }) => {
         const bot = await getComputerBot(deps, context.actor, input.botId);
         const computer = bot.computer;
-        const holder = holdsExpectedComputerControl(
-          computer,
-          bot.id,
-          context.actor,
-          input.controlLeaseId,
-        );
+        const holder = await holdsControlWithRight(deps, context.actor, bot, input.controlLeaseId);
         if (holder && computer?.controlLeaseId) {
           const renewed = await renewComputerControl(
             deps,

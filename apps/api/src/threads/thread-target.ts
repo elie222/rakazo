@@ -155,7 +155,32 @@ export async function replyParentBotId(
   return reply?.botId ?? undefined;
 }
 
-/** The bots a send wakes: the bot itself, or the group members it names (else every member). */
+// In a single-bot chat only a picked teammate redirects a send. Plain text can
+// refer to a person while asking the bot a question.
+export function botChatRecipients(
+  botId: string,
+  { personMentionIds, botMentionIds }: ReturnType<typeof splitMentionTargets>,
+) {
+  return {
+    alertUserIds: personMentionIds.length ? personMentionIds : undefined,
+    wakeBot: !personMentionIds.length || botMentionIds.includes(botId),
+  };
+}
+
+export async function assertBotChatRecipients(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  target: Extract<ThreadTarget, { kind: "bot" }>,
+  alertUserIds: string[],
+) {
+  if (target.bot.thread?.memberUserId !== null || target.bot.access === "selected")
+    throw new IsolationError();
+  const members = await tx.spaceMember.count({
+    where: { spaceId: actor.spaceId, userId: { in: alertUserIds } },
+  });
+  if (members !== alertUserIds.length) throw new IsolationError();
+}
+
 export function sendTargetBotIds(
   target:
     | { kind: "bot"; botId: string }
@@ -164,7 +189,10 @@ export function sendTargetBotIds(
   replied?: string,
   people: { userId: string; name: string }[] = [],
 ): string[] {
-  if (target.kind === "bot") return [target.botId];
+  if (target.kind === "bot")
+    return botChatRecipients(target.botId, splitMentionTargets(input.mentions)).wakeBot
+      ? [target.botId]
+      : [];
   return groupSendTargets(target.members, input, replied, people).botIds;
 }
 

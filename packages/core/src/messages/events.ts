@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/contracts";
 import { preserveIdentitySource } from "../bots/identity-source.js";
 import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
+import { asRecord } from "../primitives/records.js";
 import { sliceWellFormed } from "../primitives/slice-well-formed.js";
 import {
   isPausedModelEndpoint,
@@ -89,7 +90,7 @@ export function projectMessages(
         if (block?.kind === "subagent") liveSubagents.set(block.agentId, message);
       }
     }
-    const payload = asRecord(event.payload);
+    const payload = asRecord(event.payload) ?? {};
     const createdAt =
       typeof event.createdAt === "string" ? event.createdAt : event.createdAt.toISOString();
     if (event.type === "thread.message.created") {
@@ -239,7 +240,7 @@ export function settleRunSubagents<T extends { runId?: string; blocks: readonly 
     if (message.runId !== runId) return message;
     let settled = false;
     const blocks = message.blocks.map((value) => {
-      const block = asRecord(value);
+      const block = asRecord(value) ?? {};
       if (block.kind !== "subagent" || block.status !== "running") return value;
       settled = true;
       return { ...block, status: "failed", result: "stopped" };
@@ -322,7 +323,21 @@ export function needsThreadSnapshotAfterEvent(event: {
     event.type === "run.waiting_input" ||
     // Without the saved message sequence a live post cannot advance the reader's position.
     (event.type === "thread.message.created" && typeof event.payload?.seq !== "number") ||
+    // A delivered video clears any pending-video skeleton tracked on the snapshot.
+    (event.type === "thread.message.created" && hasVideoFileBlock(event.payload?.blocks)) ||
     (event.type === "thread.meta" && event.payload?.retryQueued === true)
+  );
+}
+
+function hasVideoFileBlock(blocks: unknown): boolean {
+  if (!Array.isArray(blocks)) return false;
+  return blocks.some(
+    (block) =>
+      typeof block === "object" &&
+      block !== null &&
+      (block as { kind?: unknown }).kind === "file" &&
+      typeof (block as { mimeType?: unknown }).mimeType === "string" &&
+      (block as { mimeType: string }).mimeType.toLowerCase().startsWith("video/"),
   );
 }
 
@@ -483,6 +498,7 @@ export function withToolStepOutcomes(
     outcome: ToolStepOutcome | undefined;
     /** The tool the call ran, and what it kept, when the call shows as its own step. */
     tool?: string;
+    viaCodeMode?: true;
     call?: ToolStepCall;
   }[],
 ): MessageBlock[] {
@@ -513,6 +529,9 @@ export function withToolStepOutcomes(
         own.every((call) => call.tool === tool);
       steps.push({
         ...rest,
+        ...(own.some((call) => call.viaCodeMode || call.call?.viaCodeMode)
+          ? { viaCodeMode: true as const }
+          : {}),
         ...(replayable ? { tool, calls: kept } : {}),
         ...(Object.keys(outcomes).length > 0 ? { outcomes } : {}),
       });
@@ -960,10 +979,4 @@ export function createStreamingRedactor(secrets: string[]) {
       covered = buffer.length;
     },
   };
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }

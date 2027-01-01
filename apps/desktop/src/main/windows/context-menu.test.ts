@@ -23,11 +23,17 @@ const editFlags: ContextMenuParams["editFlags"] = {
   canSelectAll: true,
   canEditRichly: false,
 };
+const contents = { replaceMisspelling: vi.fn() };
+
+function menu(
+  params: Omit<Parameters<typeof contextMenuTemplate>[0], "dictionarySuggestions">,
+  dictionarySuggestions: string[] = [],
+) {
+  return contextMenuTemplate({ ...params, dictionarySuggestions }, contents);
+}
 
 it("offers Copy for selected text without Cut or Paste", () => {
-  expect(
-    contextMenuTemplate({ selectionText: "text", isEditable: false, linkURL: "", editFlags }),
-  ).toEqual([
+  expect(menu({ selectionText: "text", isEditable: false, linkURL: "", editFlags })).toEqual([
     { role: "copy", label: "Copy", enabled: true },
     { type: "separator" },
     { role: "selectAll", label: "Select All", enabled: true },
@@ -35,14 +41,14 @@ it("offers Copy for selected text without Cut or Paste", () => {
 });
 
 it("offers only Select All on unselected non-editable content", () => {
-  expect(
-    contextMenuTemplate({ selectionText: "", isEditable: false, linkURL: "", editFlags }),
-  ).toEqual([{ role: "selectAll", label: "Select All", enabled: true }]);
+  expect(menu({ selectionText: "", isEditable: false, linkURL: "", editFlags })).toEqual([
+    { role: "selectAll", label: "Select All", enabled: true },
+  ]);
 });
 
 it.each([true, false])("uses edit flags for all editable actions (%s)", (enabled) => {
   expect(
-    contextMenuTemplate({
+    menu({
       selectionText: "",
       linkURL: "",
       isEditable: true,
@@ -65,7 +71,7 @@ it.each([true, false])("uses edit flags for all editable actions (%s)", (enabled
 
 it("uses the active app language for edit labels while retaining native roles", () => {
   const params = { selectionText: "", isEditable: true, linkURL: "", editFlags };
-  expect(contextMenuTemplate(params).map((item) => item.label)).toEqual([
+  expect(menu(params).map((item) => item.label)).toEqual([
     "Cut",
     "Copy",
     "Paste",
@@ -79,7 +85,7 @@ it("uses the active app language for edit labels while retaining native roles", 
     "Select All": "Tout sélectionner",
   };
   state.translate = (message) => labels[message] ?? message;
-  expect(contextMenuTemplate(params)).toEqual([
+  expect(menu(params)).toEqual([
     { role: "cut", label: "Couper", enabled: true },
     { role: "copy", label: "Copier", enabled: true },
     { role: "paste", label: "Coller", enabled: true },
@@ -91,7 +97,7 @@ it("uses the active app language for edit labels while retaining native roles", 
 const noSelection = { selectionText: "", isEditable: false, linkURL: "", editFlags };
 
 it("offers Copy Link Address for a link and writes its URL to the clipboard", () => {
-  const template = contextMenuTemplate({ ...noSelection, linkURL: "https://example.com/docs" });
+  const template = menu({ ...noSelection, linkURL: "https://example.com/docs" });
   expect(template.map((item) => item.label)).toEqual([
     "Copy Link Address",
     undefined,
@@ -102,5 +108,21 @@ it("offers Copy Link Address for a link and writes its URL to the clipboard", ()
 });
 
 it("omits Copy Link Address off a link", () => {
-  expect(contextMenuTemplate(noSelection).map((item) => item.label)).toEqual(["Select All"]);
+  expect(menu(noSelection).map((item) => item.label)).toEqual(["Select All"]);
+});
+
+it("lists spelling suggestions first and replaces the word with the one clicked", () => {
+  const template = menu({ ...noSelection, isEditable: true }, ["receive", "relieve"]);
+  expect(template.map((item) => item.label)).toEqual([
+    "receive",
+    "relieve",
+    undefined,
+    "Cut",
+    "Copy",
+    "Paste",
+    undefined,
+    "Select All",
+  ]);
+  template[1]?.click?.({} as never, undefined, {} as never);
+  expect(contents.replaceMisspelling).toHaveBeenCalledExactlyOnceWith("relieve");
 });

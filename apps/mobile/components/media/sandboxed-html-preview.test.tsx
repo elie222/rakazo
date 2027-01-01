@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -50,4 +50,16 @@ it("omits the iOS scroll rate when mounting an MCP app on Android", () => {
     act(() => root.unmount());
     platform.mockRestore();
   }
+});
+
+it("never navigates the WebView to a link in the document", () => {
+  const root = createRoot(document.createElement("div"));
+  act(() => root.render(createElement(SandboxedHtmlPreview, { html: "<p>hi</p>" })));
+  const { onShouldStartLoadWithRequest: allows } = webView.mock.lastCall![0] as {
+    onShouldStartLoadWithRequest: (request: { url: string }) => boolean;
+  };
+  expect(allows({ url: "about:blank" })).toBe(true);
+  for (const url of ["https://example.com/product?offerId=1", "about:srcdoc", "file:///etc/hosts"])
+    expect(allows({ url })).toBe(false);
+  act(() => root.unmount());
 });

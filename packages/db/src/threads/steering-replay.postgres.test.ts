@@ -5,6 +5,7 @@ import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
 import { expireStuckRun } from "../runs/expire-stuck-run.js";
+import { readRunDiagnostics } from "../runs/run-diagnostics.js";
 import { finalizeRun, sendUserMessage } from "./events.js";
 import { createThreadMessage, loadRunHistoryMessages } from "./messages.js";
 import { claimSteering, createPendingSteeringRun } from "./thread-steering.js";
@@ -66,15 +67,22 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
       },
       data: { status: "cancelled" },
     });
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "collect documents", status },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      spaceId,
+      botId,
+      threadId,
+      userId,
+      prompt: "collect documents",
+      status,
+    };
     const run = await system.run.create({
       data: {
         spaceId,
         botId,
         threadId,
         taskId: task.id,
+        prompt: task.prompt,
         userId,
         status: "running",
         trigger: "user",
@@ -179,7 +187,7 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
           botId,
           threadId,
           userId,
-          taskId: parent.taskId,
+          prompt: "helper",
           status: "completed",
           trigger: "helper",
           delegatedFromRunId: parent.id,
@@ -191,7 +199,7 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
           botId,
           threadId,
           userId,
-          taskId: parent.taskId,
+          prompt: "helper",
           status: "running",
           trigger: "helper_result",
           delegatedFromRunId: helper.id,
@@ -428,6 +436,15 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
     });
     expect(continuation.sourceMessageId).toBe(inbound.messageId);
     expect(continuation.trigger).toBe("messaging");
+    const diagnose = () =>
+      asOwner(() =>
+        readRunDiagnostics(prisma, { spaceId, userId, threadId }, { messageId: inbound.messageId }),
+      );
+    expect(await diagnose()).toContain("Status: queued");
+    // Completed continuations no longer have steering rows.
+    await system.steeringMessage.deleteMany({ where: { runId: continuation.id } });
+    await system.run.update({ where: { id: continuation.id }, data: { status: "completed" } });
+    expect(await diagnose()).toContain("Status: completed");
   });
 
   it("keeps a private batch with a direct-line message a messaging run, even when the app wrote last", async () => {
@@ -613,14 +630,14 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
     );
     const continuation = await system.run.findUniqueOrThrow({
       where: { id: (result as { continuationRunId: string }).continuationRunId },
-      include: { task: true },
+      omit: { prompt: false },
     });
     expect(continuation).toMatchObject({
       userId: partnerId,
       trigger: "follow_up",
       sourceMessageId: partnerSend.messageId,
     });
-    expect(continuation.task.userId).toBe(partnerId);
+    expect(continuation.userId).toBe(partnerId);
   });
 
   it("continues each sender's pending messages in a run of their own", async () => {

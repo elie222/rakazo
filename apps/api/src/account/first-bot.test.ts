@@ -1,4 +1,3 @@
-import { createExperiments } from "@rakazo/adapters";
 import type { Actor, Bot } from "@rakazo/contracts";
 import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import { BotCreationLockedError } from "@rakazo/db";
@@ -17,7 +16,6 @@ type Row = { id: string };
 
 function fixture(
   options: {
-    experiments?: FirstBotDeps["experiments"];
     candidates?: { id: string; spawnKey: string | null }[];
     bot?: Row;
     group?: Row;
@@ -27,7 +25,7 @@ function fixture(
   } = {},
 ) {
   const deps = {
-    experiments: options.experiments,
+    analytics: { capture: vi.fn() },
     prisma: {
       bot: {
         findMany: vi.fn(async () => options.candidates ?? []),
@@ -35,9 +33,14 @@ function fixture(
       },
       chatGroup: { findFirst: vi.fn(async () => options.group ?? null) },
       space: {
+        findFirst: vi.fn(async () => ({ id: actor.spaceId })),
         findMany: vi.fn(async () => (options.madeSpaces ?? []).map((id) => ({ id }))),
       },
-      botDeletion: { findFirst: vi.fn(async () => options.deletion ?? null) },
+      botDeletion: {
+        findFirst: vi.fn(async ({ where }: { where: { id?: string } }) =>
+          where.id && where.id !== options.deletion?.id ? null : (options.deletion ?? null),
+        ),
+      },
     },
     createBot: vi.fn(
       async (_actor: Actor, _input: { spawnKey?: string }) =>
@@ -50,12 +53,23 @@ function fixture(
 }
 
 describe("ensureFirstBot", () => {
-  it("creates and greets Chief in a Space that never held a chat", async () => {
+  it("creates and greets a private Rakazo in a Space that never held a chat", async () => {
     const { deps, run } = fixture();
     await expect(run()).resolves.toEqual({ botId: "chief-new" });
     expect(deps.createBot).toHaveBeenCalledWith(
       actor,
-      expect.objectContaining({ name: "Chief", spawnKey: FIRST_BOT_SPAWN_KEY }),
+      expect.objectContaining({
+        name: "Rakazo",
+        dailyCheckIns: false,
+        color: "#FF781C",
+        conversationMode: "private",
+        spawnKey: FIRST_BOT_SPAWN_KEY,
+      }),
+    );
+    expect(deps.analytics.capture).toHaveBeenCalledWith(
+      actor.userId,
+      { name: "primary_bot_created" },
+      { id: "chief-new", at: expect.any(Date) },
     );
     expect(deps.introduce).toHaveBeenCalledWith(actor, { id: "chief-new" });
     expect(deps.promptFocus).toHaveBeenCalledWith(actor, "chief-new");
@@ -65,15 +79,13 @@ describe("ensureFirstBot", () => {
     );
   });
 
-  it.each([
-    [undefined, "user-3", "chat"],
-    ["first-bot-reply-mode", "user-1", "chat"],
-    ["first-bot-reply-mode", "user-3", "messages"],
-  ] as const)("defaults Chief with %s for %s to %s", async (key, userId, replyMode) => {
-    const { deps, run } = fixture({ experiments: createExperiments(key) });
-    const owner = { ...actor, userId };
-    await run(owner);
-    expect(deps.createBot).toHaveBeenCalledWith(owner, expect.objectContaining({ replyMode }));
+  it("leaves the first bot's reply mode and avatar set to the account defaults", async () => {
+    const { deps, run } = fixture();
+    await run();
+    const input = deps.createBot.mock.calls[0]?.[1];
+    expect(input).not.toHaveProperty("replyMode");
+    expect(input).not.toHaveProperty("avatarSet");
+    expect(input).not.toHaveProperty("avatarSetPinned");
   });
 
   it("reuses the bot with the first-run key before a legacy Chief", async () => {

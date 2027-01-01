@@ -8,6 +8,8 @@ export type HistoryMessage = {
   role: "user" | "bot";
   /** A group member bot that wrote this bot message; absent means the bot under test did. */
   author?: string;
+  /** The run a bot message came from in a case with a routine: absent means an owner's turn. */
+  turn?: "routine" | "peer";
   /** Empty when the message carries only a file. */
   text: string;
   subagentResult?: string;

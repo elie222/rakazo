@@ -52,7 +52,7 @@ export function useThreadRead({
   const snapshotReadyRef = useRef(snapshotReady);
   snapshotReadyRef.current = snapshotReady;
   // Cap already sent for the current visit/target, so a re-render does not re-ack the same frontier.
-  const readAckedSeq = useRef<number | undefined>(undefined);
+  const readAck = useRef<{ cap: number | undefined } | null>(null);
   // What the user had read up to when this chat opened; the "New" divider follows it all visit.
   // Each open or return to a chat is a new visit.
   const readVisit = useRef<{ target: string | undefined; visit: number; focused: boolean }>({
@@ -65,18 +65,19 @@ export function useThreadRead({
   if (readVisit.current.target !== threadKey || (focused && !readVisit.current.focused)) {
     readVisit.current = { target: threadKey, visit: readVisit.current.visit + 1, focused };
     readVisibleTarget.current = null;
-    readAckedSeq.current = undefined;
+    readAck.current = null;
   }
   readVisit.current.focused = focused;
 
   // After "Mark as unread" on a message, the chat stays unread for the rest of this visit. The
   // hold names the visit, so returning to the chat (a new visit) reads it again.
-  const heldUnread = useRef<number | null>(null);
+  const heldUnread = useRef<{ visit: number; pending: number; confirmed: boolean } | null>(null);
   const [markedUnread, setMarkedUnread] = useState<{ visit: number; messageId: string } | null>(
     null,
   );
   const markedUnreadMessageId =
     markedUnread?.visit === readVisit.current.visit ? markedUnread.messageId : undefined;
+  const [readRetry, setReadRetry] = useState(0);
   const markUnreadFrom = (message: MobileMessage) => {
     const visit = readVisit.current.visit;
     const target = groupId ?? botId;
@@ -84,7 +85,12 @@ export function useThreadRead({
     const session = currentSessionGeneration();
     const space = selectedSpaceId();
     const current = () => session === currentSessionGeneration() && space === selectedSpaceId();
-    heldUnread.current = visit;
+    const hold =
+      heldUnread.current?.visit === visit
+        ? heldUnread.current
+        : { visit, pending: 0, confirmed: false };
+    heldUnread.current = hold;
+    hold.pending++;
     // Through the chat's read queue, so a read already sent lands first and this one wins.
     void writeInboxRead(
       unreadOverrideKey(groupId ? "group" : "bot", sideThreadId ?? target),
@@ -100,20 +106,27 @@ export function useThreadRead({
     )
       .then((answer) => {
         if (!answer || !current()) return;
+        hold.confirmed = true;
         if (readVisit.current.visit === visit) {
           setMarkedUnread({ visit, messageId: message.id });
         }
       })
+      .finally(() => {
+        hold.pending--;
+        if (heldUnread.current === hold && !hold.pending && !hold.confirmed) {
+          heldUnread.current = null;
+        }
+      })
       .catch((err) => {
-        if (heldUnread.current === visit) heldUnread.current = null;
         Alert.alert(t`Could not update chat`, errorText(err, t`Try again.`));
+        if (current() && readVisit.current.visit === visit) setReadRetry((count) => count + 1);
       });
   };
 
   const markReadIfVisible = useCallback(() => {
     if (
       readOnly ||
-      heldUnread.current === readVisit.current.visit ||
+      heldUnread.current?.visit === readVisit.current.visit ||
       AppState.currentState !== "active" ||
       !navigation.isFocused()
     )
@@ -128,9 +141,15 @@ export function useThreadRead({
     // server must not acknowledge unseen messages (rakazo#8449).
     const cap = displayedSeqRef.current;
     // The same visit re-acks only when the rendered frontier advanced.
-    if (readVisibleTarget.current === target && readAckedSeq.current === cap) return;
+    if (readVisibleTarget.current === target && readAck.current?.cap === cap) return;
     readVisibleTarget.current = target;
-    readAckedSeq.current = cap;
+    const ack = { cap };
+    readAck.current = ack;
+    const resetAck = () => {
+      if (readAck.current !== ack) return;
+      readVisibleTarget.current = null;
+      readAck.current = null;
+    };
     const visit = readVisit.current.visit;
     if (activeThreadId.current) {
       void dismissThreadNotifications({ threadId: activeThreadId.current }).catch(() => undefined);
@@ -144,9 +163,11 @@ export function useThreadRead({
       hasNewerMessages ? undefined : false,
       () =>
         current() &&
-        heldUnread.current !== visit &&
+        heldUnread.current?.visit !== visit &&
         (cap !== undefined ||
           (readVisit.current.visit === visit &&
+            snapshotReadyRef.current &&
+            displayedSeqRef.current === undefined &&
             AppState.currentState === "active" &&
             navigation.isFocused()))
           ? rpc("threads/markRead", {
@@ -157,11 +178,7 @@ export function useThreadRead({
       (answer) => (current() ? answer?.unread : undefined),
     )
       .then((answer) => {
-        if (!answer) {
-          if (readVisibleTarget.current === target) readVisibleTarget.current = null;
-          if (readAckedSeq.current === cap) readAckedSeq.current = undefined;
-          return;
-        }
+        if (!answer) return resetAck();
         if (!current()) return;
         if (readVisit.current.visit !== visit || !navigation.isFocused()) notifyInboxChanged();
         setReadBoundary((current) =>
@@ -171,10 +188,7 @@ export function useThreadRead({
           }),
         );
       })
-      .catch(() => {
-        if (readVisibleTarget.current === target) readVisibleTarget.current = null;
-        if (readAckedSeq.current === cap) readAckedSeq.current = undefined;
-      });
+      .catch(resetAck);
   }, [botId, sideThreadId, groupId, hasNewerMessages, navigation, readOnly]);
 
   // Once the snapshot is ready, and again when a refreshed/longer transcript renders a new
@@ -183,7 +197,7 @@ export function useThreadRead({
   useEffect(() => {
     if (!snapshotReady) return;
     markReadIfVisible();
-  }, [snapshotReady, displayedSeq, markReadIfVisible]);
+  }, [snapshotReady, displayedSeq, markReadIfVisible, readRetry]);
 
   return {
     threadKey,

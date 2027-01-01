@@ -29,16 +29,17 @@ type BotModel = {
   thinkingLevel?: string | null;
 };
 
-/** The chip a bot chat's composer shows when the person turned the model picker on. */
+/** The chip a bot chat's composer shows unless the person turned the model picker off. */
 export function useComposerModel(
   botId: string | undefined,
   me: MobileMe | undefined,
+  lastReplyAt?: string | null,
 ): ComposerModel | undefined {
   const router = useRouter();
   const deviceModelPicker = useSyncExternalStore(
     subscribeComposerModelPicker,
     getCachedComposerModelPicker,
-    () => false,
+    () => true,
   );
   const on = me?.chatPreferences?.composerModelPicker ?? deviceModelPicker;
   const enabled = on && Boolean(botId);
@@ -49,13 +50,27 @@ export function useComposerModel(
   const catalog = useScreenQuery(rpcQuery("models/list"), catalogRead).data;
   const credentials = useScreenQuery(rpcQuery("models/credentials"), catalogRead).data;
   // A model the Space locks is not the chat's to change.
-  const locked = memberLimits(useScreenQuery(rpcQuery("spacePolicy/get"), catalogRead).data).model;
-  if (locked || !enabled || !botId || !bot || !me || !catalog || !credentials) return undefined;
+  const policy = useScreenQuery(rpcQuery("spacePolicy/get"), catalogRead).data;
+  if (
+    !policy ||
+    memberLimits(policy).model ||
+    !enabled ||
+    !botId ||
+    !bot ||
+    !me ||
+    !catalog ||
+    !credentials
+  )
+    return undefined;
   const chip = composerModelChip(bot, me, catalog, credentials);
   if (!chip) return undefined;
   return {
     ...chip,
-    onPress: () => router.push({ pathname: "/chat-model", params: { botId } }),
+    onPress: () =>
+      router.push({
+        pathname: "/chat-model",
+        params: lastReplyAt ? { botId, lastReplyAt } : { botId },
+      }),
   };
 }
 

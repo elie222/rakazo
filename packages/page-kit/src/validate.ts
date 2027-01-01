@@ -1,11 +1,17 @@
 /// <reference path="./sucrase-parser.d.ts" />
 import type { PageAbility } from "@rakazo/contracts";
 import { PAGE_ABILITIES, PAGE_SOURCE_MAX_BYTES, pageSourceBytes } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 // Sucrase's own parser, pinned with it, so the check reads the same tokens the compiler does.
 import { parse } from "sucrase/dist/parser/index.js";
 import { IdentifierRole } from "sucrase/dist/parser/tokenizer/index.js";
 import { TokenType } from "sucrase/dist/parser/tokenizer/types.js";
-import { compilePageSource, declaredSources, pageViewerCode } from "./compile.js";
+import {
+  compilePageSource,
+  declaredSources,
+  pageCollectionBindings,
+  pageViewerCode,
+} from "./compile.js";
 import {
   PAGE_GLOBALS,
   PAGE_HELPERS,
@@ -16,7 +22,7 @@ import {
 import { closeIconNames, isPageIcon } from "./icon-names.js";
 import { selfRenderingKitNames, selfRenderingMessage } from "./shadow.js";
 
-export { PAGE_KIT_GUIDE } from "./guide.prompt.js";
+export { PAGE_KIT_GUIDE, PAGE_LISTS_GUIDE } from "./guide.prompt.js";
 
 const MAX_REPORTED_ERRORS = 20;
 
@@ -44,6 +50,7 @@ const HTML_ENTITY = /&(?:lt|gt|amp|quot|apos|nbsp|#39|#x27);/;
 /** React hooks a page may call. A hook called while the file loads runs outside React's render. */
 const REACT_HOOKS: ReadonlySet<string> = new Set([
   "useCallback",
+  "useCollection",
   "useContext",
   "useDebugValue",
   "useDeferredValue",
@@ -224,6 +231,7 @@ export function checkPageSource(source: string): PageSourceCheck {
       `line ${lineOf(start)}: ${name}() must be called inside a component, not at the top level of the file.`,
     );
   }
+  warnings.push(...themeAccessWarnings(tokens, scopes, source, lineOf));
   if (defaults !== 1) {
     errors.push("The page needs exactly one `export default` of its top component.");
   }
@@ -236,6 +244,8 @@ export function checkPageSource(source: string): PageSourceCheck {
   let compiled: string;
   try {
     declaredSources(source);
+    const undeclared = undeclaredLists(tokens, source, lineOf);
+    if (undeclared.length) return { ok: false, errors: undeclared };
     compiled = compilePageSource(source);
   } catch (error) {
     return { ok: false, errors: [syntaxErrorText(error)] };
@@ -248,6 +258,31 @@ export function checkPageSource(source: string): PageSourceCheck {
 }
 
 type Tokens = ReturnType<typeof parse>["tokens"];
+
+/** Lists read by a name the page does not declare, which would break it when opened. */
+function undeclaredLists(
+  tokens: Tokens,
+  source: string,
+  lineOf: (offset: number) => number,
+): string[] {
+  const lists = Object.keys(pageCollectionBindings(source));
+  return tokens.flatMap((token, index) => {
+    const argument = tokens[index + 2];
+    if (
+      token.type !== TokenType.name ||
+      source.slice(token.start, token.end) !== "useCollection" ||
+      tokens[index + 1]?.type !== TokenType.parenL ||
+      argument?.type !== TokenType.string
+    )
+      return [];
+    const id = source.slice(argument.start + 1, argument.end - 1);
+    if (lists.includes(id)) return [];
+    const known = lists.length
+      ? `use one of the names it declares: ${lists.join(", ")}.`
+      : "declare it in the page-sources comment first.";
+    return `line ${lineOf(token.start)}: useCollection("${id}") names no list of this page; ${known}`;
+  });
+}
 
 /** An identifier as JavaScript reads it: `ask\u0042ot` names askBot. */
 function identifierName(text: string): string {
@@ -396,10 +431,7 @@ function isJsxAttributeValue(tokens: Tokens, index: number): boolean {
 
 function syntaxErrorText(error: unknown): string {
   const loc = (error as { loc?: { line: number; column: number } }).loc;
-  const message = (error instanceof Error ? error.message : String(error)).replace(
-    /\s*\(\d+:\d+\)$/,
-    "",
-  );
+  const message = errorMessage(error).replace(/\s*\(\d+:\d+\)$/, "");
   return loc ? `line ${loc.line}, column ${loc.column + 1}: ${message}` : message;
 }
 
@@ -473,4 +505,204 @@ function moduleScopeHookCalls(
 function isHookName(name: string, declared: ReadonlySet<string>): boolean {
   if (declared.has(name)) return false;
   return REACT_HOOKS.has(name) || HOOK_NAME.test(name);
+}
+
+type Scopes = ReturnType<typeof parse>["scopes"];
+
+export const THEME_TOP_KEYS: ReadonlySet<string> = new Set([
+  "kind",
+  "bg",
+  "text",
+  "fill",
+  "border",
+  "font",
+  "weight",
+  "radius",
+  "motion",
+  "dataviz",
+  "chart",
+]);
+
+export const THEME_OBJECT_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
+  bg: new Set(["base", "subtle", "elevated"]),
+  text: new Set([
+    "primary",
+    "secondary",
+    "tertiary",
+    "onColor",
+    "onPrimary",
+    "accent",
+    "success",
+    "warning",
+    "danger",
+    "accentDeep",
+    "successDeep",
+    "warningDeep",
+    "dangerDeep",
+  ]),
+  fill: new Set([
+    "primary",
+    "primaryHover",
+    "secondary",
+    "hover",
+    "pressed",
+    "accent",
+    "accentSubtle",
+    "successSubtle",
+    "warningSubtle",
+    "dangerSubtle",
+  ]),
+  border: new Set(["subtle", "weak", "default", "strong", "focus"]),
+  font: new Set([
+    "family",
+    "mono",
+    "heading1",
+    "heading2",
+    "heading3",
+    "body1",
+    "subtext",
+    "table",
+    "metric",
+    "body2",
+    "label",
+    "caption",
+    "code",
+  ]),
+  weight: new Set(["regular", "medium", "semibold"]),
+  radius: new Set(["sm", "md", "lg", "xl", "full"]),
+  motion: new Set(["hover", "easing"]),
+  dataviz: new Set([
+    "categorical",
+    "other",
+    "negative",
+    "singleSeriesRest",
+    "areaAlpha",
+    "sequential",
+    "diverging",
+  ]),
+};
+
+/**
+ * Passing a theme group object (e.g. `stroke={theme.border}`) or a guessed key
+ * (`theme.border.primary`) silently drops the color in SVG and CSS. Warn with the real keys.
+ */
+function themeAccessWarnings(
+  tokens: Tokens,
+  scopes: Scopes,
+  source: string,
+  lineOf: (offset: number) => number,
+): string[] {
+  const text = (index: number) => source.slice(tokens[index]!.start, tokens[index]!.end);
+  const ordered = scopes
+    .filter((scope) => scope.startTokenIndex < scope.endTokenIndex)
+    .map((scope) => ({
+      start: scope.startTokenIndex,
+      end: scope.endTokenIndex,
+      vars: new Map<string, boolean>(),
+    }))
+    .sort((a, b) => a.start - b.start || b.end - a.end);
+  if (!ordered.length) return [];
+
+  // Pass 1: record each scope's declarations (true for useTheme() bindings, false for shadowing).
+  let hasThemeBinding = false;
+  let nextScope = 0;
+  const stack: (typeof ordered)[number][] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    while (stack.length && stack[stack.length - 1]!.end <= i) stack.pop();
+    while (nextScope < ordered.length && ordered[nextScope]!.start === i) {
+      stack.push(ordered[nextScope]!);
+      nextScope += 1;
+    }
+    const token = tokens[i]!;
+    if (token.type !== TokenType.name || !DECLARATION_ROLES.has(token.identifierRole)) continue;
+    const current = stack[stack.length - 1];
+    if (!current) continue;
+    const isTheme =
+      i + 4 < tokens.length &&
+      tokens[i + 1]!.type === TokenType.eq &&
+      tokens[i + 2]!.type === TokenType.name &&
+      text(i + 2) === "useTheme" &&
+      tokens[i + 3]!.type === TokenType.parenL &&
+      tokens[i + 4]!.type === TokenType.parenR;
+    if (isTheme) hasThemeBinding = true;
+    const name = text(i);
+    if (isTheme || !current.vars.has(name)) current.vars.set(name, isTheme);
+  }
+  if (!hasThemeBinding) return [];
+
+  // Pass 2: maintain an O(1) active-binding stack per variable name across scopes.
+  const warnings: string[] = [];
+  const active = new Map<string, boolean[]>();
+  stack.length = 0;
+  nextScope = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    while (stack.length && stack[stack.length - 1]!.end <= i) {
+      const leaving = stack.pop()!;
+      for (const name of leaving.vars.keys()) active.get(name)?.pop();
+    }
+    while (nextScope < ordered.length && ordered[nextScope]!.start === i) {
+      const entering = ordered[nextScope]!;
+      stack.push(entering);
+      for (const [name, isTheme] of entering.vars) {
+        let history = active.get(name);
+        if (!history) {
+          history = [];
+          active.set(name, history);
+        }
+        history.push(isTheme);
+      }
+      nextScope += 1;
+    }
+    if (i + 2 >= tokens.length) continue;
+    const token = tokens[i]!;
+    if (token.type !== TokenType.name || token.identifierRole !== IdentifierRole.Access) continue;
+    const prev = tokens[i - 1];
+    if (prev && (prev.type === TokenType.dot || prev.type === TokenType.questionDot)) continue;
+    const name = text(i);
+    const history = active.get(name);
+    if (!history?.[history.length - 1]) continue;
+    const dot = tokens[i + 1]!;
+    const prop = tokens[i + 2]!;
+    if (
+      (dot.type !== TokenType.dot && dot.type !== TokenType.questionDot) ||
+      prop.type !== TokenType.name
+    ) {
+      continue;
+    }
+    const group = text(i + 2);
+    const line = lineOf(token.start);
+    if (!THEME_TOP_KEYS.has(group)) {
+      warnings.push(
+        `line ${line}: ${name}.${group} does not exist on useTheme(); use one of: ${[...THEME_TOP_KEYS].join(", ")}.`,
+      );
+      continue;
+    }
+    const groupKeys = THEME_OBJECT_KEYS[group];
+    if (!groupKeys) continue;
+    const next = tokens[i + 3];
+    if (
+      next &&
+      (next.type === TokenType.dot || next.type === TokenType.questionDot) &&
+      tokens[i + 4]?.type === TokenType.name
+    ) {
+      const key = text(i + 4);
+      if (!groupKeys.has(key)) {
+        warnings.push(
+          `line ${line}: ${name}.${group}.${key} does not exist on useTheme(); use one of: ${[...groupKeys].join(", ")}.`,
+        );
+      }
+    } else if (
+      next?.type !== TokenType.dot &&
+      next?.type !== TokenType.questionDot &&
+      next?.type !== TokenType.bracketL &&
+      prev?.type !== TokenType.ellipsis &&
+      !(prev?.type === TokenType.eq && tokens[i - 2]?.type === TokenType.braceR)
+    ) {
+      const example = groupKeys.has("default") ? "default" : [...groupKeys][0]!;
+      warnings.push(
+        `line ${line}: ${name}.${group} is an object, not a value; pick a key such as ${name}.${group}.${example} (${[...groupKeys].join(", ")}).`,
+      );
+    }
+  }
+  return warnings;
 }

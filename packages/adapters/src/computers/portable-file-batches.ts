@@ -71,13 +71,18 @@ export async function writePortableFilesInBatches(
     signal?.throwIfAborted();
     await write(batch);
   };
+  signal?.throwIfAborted();
   for await (const file of files) {
-    if (shouldSkipPortableWorkspaceFile(file.path)) continue;
     signal?.throwIfAborted();
+    if (shouldSkipPortableWorkspaceFile(file.path)) continue;
     const full = batcher.add(file);
-    if (full) await flush(full);
+    if (full) {
+      await flush(full);
+      signal?.throwIfAborted();
+    }
   }
   // A cancelled import that wrote nothing must not read as finished.
   signal?.throwIfAborted();
   await flush(batcher.take());
+  signal?.throwIfAborted();
 }

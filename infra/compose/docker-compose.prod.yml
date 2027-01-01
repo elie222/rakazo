@@ -58,7 +58,6 @@ x-app-environment: &app-environment # Runtime
   MAX_ATTACHMENTS_PER_MESSAGE:
   WORKSPACE_SAVE_MAX_GB:
   RAKAZO_UPDATE_RESTART_SUPERVISOR:
-  TICKET_BOARD_ENABLED:
   AUTH_RATE_LIMIT_ENABLED:
   USER_DEVICES_ENABLED:
   RAKAZO_MESSAGE_USER_MAX_CHARS:
@@ -86,6 +85,7 @@ x-app-environment: &app-environment # Runtime
   EMAIL_COPY_DIR: ${EMAIL_COPY_DIR:-/app/email-copy}
   RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP:
   EXPO_ACCESS_TOKEN:
+  PUSH_PREVIEWS_ENABLED:
   APNS_VOIP_KEY_ID:
   APNS_VOIP_TEAM_ID:
   APNS_VOIP_PRIVATE_KEY:
@@ -126,6 +126,7 @@ x-app-environment: &app-environment # Runtime
   OTEL_SERVICE_NAME:
   OTEL_CAPTURE_CONTENT:
   EXPERIMENTS:
+  BROWSER_SYNC_ENABLED:
   ANALYTICS_PROVIDER:
   ANALYTICS_HOST:
   ANALYTICS_KEY:
@@ -146,6 +147,7 @@ x-app-environment: &app-environment # Runtime
   MODEL_STREAM_TIMEOUT_MS:
   MODEL_CONNECT_TIMEOUT_MS:
   MODEL_CREDIT_OFFERINGS:
+  BILLING_CONFIGURATION:
   MODEL_STREAM_IDLE_TIMEOUT_MS:
   RAKAZO_LOCAL_MODELS:
   RAKAZO_LOCAL_MODELS_URL:
@@ -273,6 +275,11 @@ x-app-environment: &app-environment # Runtime
   GOOGLE_CLOUD_PROJECT:
   GCLOUD_PROJECT:
   GOOGLE_CLOUD_LOCATION:
+  GMAIL_OAUTH_CLIENT_ID:
+  GMAIL_OAUTH_CLIENT_SECRET:
+  GMAIL_PUBSUB_TOPIC:
+  GMAIL_PUBSUB_AUDIENCE:
+  GMAIL_PUBSUB_SERVICE_ACCOUNT:
   # Computers and cloud agents
   SANDBOX_PROVIDER: ${SANDBOX_PROVIDER:-e2b}
   SANDBOX_SUPERVISOR_URL:
@@ -292,7 +299,6 @@ x-app-environment: &app-environment # Runtime
   SANDBOX_TEMPLATE:
   E2B_API_KEY:
   DAYTONA_API_KEY:
-  DAYTONA_API_URL:
   DAYTONA_TARGET:
   DAYTONA_SNAPSHOT:
   BOAT_API_KEY:
@@ -343,14 +349,21 @@ x-app-environment: &app-environment # Runtime
   WEB_PROVIDER:
   WEB_SEARCH_API_KEY:
   WEB_SEARCH_URL:
+  WEB_SEARCH_COST_USD:
   KEENABLE_API_KEY:
   PARALLEL_API_KEY:
   COMPOSIO_API_KEY:
+  COMPOSIO_WEBHOOK_SECRET:
   PLUGIN_GITHUB_TOKEN:
   PIPEDREAM_CLIENT_ID:
   PIPEDREAM_CLIENT_SECRET:
   PIPEDREAM_PROJECT_ID:
   PIPEDREAM_ENVIRONMENT:
+  PIPEDREAM_WEBHOOK_SECRET:
+  GITHUB_APP_SLUG:
+  GITHUB_APP_CLIENT_ID:
+  GITHUB_APP_CLIENT_SECRET:
+  GITHUB_APP_WEBHOOK_SECRET:
   DIGITALOCEAN_ACTION_GATEWAY_TOKEN:
   MCP_STDIO_ENABLED:
   MCP_STDIO_ALLOWED_COMMANDS:
@@ -387,6 +400,7 @@ x-app-environment: &app-environment # Runtime
   TELEGRAM_BOT_TOKEN:
   TELEGRAM_WEBHOOK_SECRET_TOKEN:
   TELEGRAM_GROUPS:
+  TELEGRAM_BUSINESS_MODE:
   LARK_APP_ID:
   LARK_APP_SECRET:
   LARK_VERIFICATION_TOKEN:
@@ -418,7 +432,7 @@ x-app-environment: &app-environment # Runtime
 
 services:
   postgres:
-    image: ${POSTGRES_IMAGE:-postgres:18@sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6}
+    image: ${POSTGRES_IMAGE:-postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc}
     # A Postgres 16 POSTGRES_IMAGE would ignore these mounts and open an empty database.
     entrypoint:
       - sh
@@ -453,7 +467,7 @@ services:
     logging: *logging
     security_opt:
       - no-new-privileges:true
-    pids_limit: 512
+    pids_limit: 1024
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
     # No swap: at the cap the kernel would swap shared_buffers out and stall queries holding locks.
     memswap_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
@@ -477,9 +491,11 @@ services:
           "CMD-SHELL",
           "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}",
         ]
-      interval: 5s
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 2
+      start_period: 2m
+      start_interval: 1s
 
   # Optional point-in-time recovery (docs/self-host-backups.md#point-in-time-recovery). Postgres keeps no
   # egress: this sidecar streams WAL from it over `data` with a replication-only login and uploads
@@ -488,12 +504,12 @@ services:
     profiles: [pitr]
     # Tagged with a hash of Dockerfile.pitr, pitr-agent.sh, and apt-security.sh, so a deploy
     # builds it once per change instead of on every run (compose-service.test.ts checks the hash).
-    image: rakazo-pitr:01b2ca5aac855fdd
+    image: rakazo-pitr:550c3b3197aeab29
     build:
       context: .
       dockerfile: Dockerfile.pitr
       args:
-        POSTGRES_IMAGE: ${POSTGRES_IMAGE:-postgres:18@sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6}
+        POSTGRES_IMAGE: ${POSTGRES_IMAGE:-postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc}
     restart: unless-stopped
     init: true
     logging: *logging
@@ -624,6 +640,7 @@ services:
       AUTH_BREACHED_PASSWORD_CHECK_ENABLED: ${AUTH_BREACHED_PASSWORD_CHECK_ENABLED:-false}
       PASSKEY_APPLE_APP_IDS:
       PASSKEY_ANDROID_CERT_SHA256:
+      PASSKEY_ANDROID_PACKAGE:
       COMPUTER_SETTINGS_ENABLED:
       # The hop in front of the API whose X-Forwarded-For is believed; see docs/self-host-production.md#client-addresses.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-caddy}
@@ -654,15 +671,19 @@ services:
       RAKAZO_DESKTOP_STACK_TOKEN:
       RAKAZO_DESKTOP_PHONE_PAIRING:
       RAKAZO_GIT_SHA:
+      RELEASE_CHECK_ENABLED:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
       STORE_BILLING_CONFIG:
+      APP_STORE_BILLING_CONFIG:
       STRIPE_SECRET_KEY:
       STRIPE_WEBHOOK_SECRET:
       STRIPE_PRICE_ID:
+      BILLING_BLOCKED_TRIAL_CARDS:
       DUB_API_KEY:
       CRISP_WEBSITE_ID:
+      PLUGIN_REGISTRIES_ENABLED:
       PLUGIN_SHARE_CARDS_URL:
       TEAM_CHAT_BOT_ID:
       SLACK_RAKAZO_BOT_ID:
@@ -694,12 +715,14 @@ services:
     healthcheck:
       test:
         - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:3100/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 10s
+        - bash
+        - -c
+        # Starting node for each probe costs more CPU than the idle service itself.
+        - |-
+          exec 3<>/dev/tcp/127.0.0.1/3100 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && read -r _ status _ <&3 && [ "$$status" = 200 ]
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 3
       # Probe every second while starting, so a deploy hands traffic over as soon as it can.
       start_period: 2m
       start_interval: 1s
@@ -909,12 +932,14 @@ services:
         - node
         - -e
         - fetch('http://127.0.0.1:7092/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 15s
+      interval: 60s
       timeout: 5s
-      retries: 10
+      retries: 3
+      start_period: 2m
+      start_interval: 1s
 
   caddy:
-    image: ${CADDY_IMAGE:-caddy:2@sha256:df7f1c2fb114453b951de51a98efc010db1655a92c2e86be6706714e2417a78d}
+    image: ${CADDY_IMAGE:-caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7}
     restart: unless-stopped
     logging: *logging
     read_only: true

@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import {
+  canJoinGroup,
   defaultGroupName,
   GROUP_MEMBER_MAX,
   GROUP_MEMBER_MIN,
@@ -9,13 +10,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useContext, useEffect, useMemo, useState } from "react";
-import { BackHandler, Platform, ScrollView, Text, TextInput, View } from "react-native";
+import { BackHandler, Platform, ScrollView, TextInput, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { GroupAvatar } from "../components/bots/group-avatar";
 import { BotChipPicker } from "../components/composer/bot-chip-picker";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SheetCloseButton } from "../components/native/sheet-close-button";
+import { ErrorText } from "../components/ui/error-text";
 import type { MobileBot } from "../lib/api/mobile-types";
 import { errorText } from "../lib/api/user-error";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
@@ -40,19 +42,15 @@ export default function NewGroup() {
   const { spaceId } = useLocalSearchParams<{ spaceId?: string }>();
   const navigation = useNavigation();
   const headerHeight = useHeaderHeight();
-  // Read as the sheet opens and never again: the picks are made from this list, and a copy an
-  // earlier visit left is not it.
+  // Ignore a previous visit’s copy until this sheet has fetched its roster.
   const botsRead = useQuery(formRead(rpcQuery("bots/list", undefined, spaceId)), queryClient);
   const listed = botsRead.isFetchedAfterMount ? botsRead.data : undefined;
-  const bots = useMemo<MobileBot[]>(
-    () => (listed ?? []).filter((bot) => !bot.archivedAt),
-    [listed],
-  );
+  const bots = useMemo<MobileBot[]>(() => (listed ?? []).filter(canJoinGroup), [listed]);
   const [step, setStep] = useState<"bots" | "name">("bots");
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-  const valid = selected.length >= GROUP_MEMBER_MIN && selected.length <= GROUP_MEMBER_MAX;
   const picked = selected.flatMap((id) => bots.find((bot) => bot.id === id) ?? []);
+  const valid = picked.length >= GROUP_MEMBER_MIN && picked.length <= GROUP_MEMBER_MAX;
   const creationError = (failure: Error) => errorText(failure, t`Could not create group`);
   const creation = useSave({
     target: spaceId ? { scope: "space", spaceId } : undefined,
@@ -75,6 +73,10 @@ export default function NewGroup() {
     closesScreen: true,
   });
   const pending = creation.pending;
+  if (listed && !pending && picked.length !== selected.length) {
+    setSelected(picked.map((bot) => bot.id));
+    setStep("bots");
+  }
   const error = creation.error ? creationError(creation.error) : null;
   const goBack = () => {
     if (!pending) setStep("bots");
@@ -217,14 +219,7 @@ export default function NewGroup() {
                   paddingHorizontal: 14,
                 }}
               />
-              {error ? (
-                <Text
-                  accessibilityRole="alert"
-                  style={{ color: tokens.destructive, marginTop: 12 }}
-                >
-                  {error}
-                </Text>
-              ) : null}
+              {error ? <ErrorText style={{ marginTop: 12 }}>{error}</ErrorText> : null}
               <View style={{ marginTop: "auto", paddingTop: 48, paddingBottom: 16 }}>
                 <NativeActionButton
                   fill

@@ -9,21 +9,23 @@ import {
   historyCompactJobKey,
   MACHINE_CLEANUP_MAX_ATTEMPTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS,
-  MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
-  MESSAGING_SEND_MAX_ATTEMPTS,
   machineCleanupJob,
   machineCleanupJobKey,
   memoryPurgeHistoryJob,
   memoryRetainTurnJob,
-  messagingInboundSettleJob,
-  messagingInboundSettleJobKey,
-  messagingSendJob,
   parseBackgroundJob,
   RetryJobLaterError,
   routineRetryJob,
+} from "./background-jobs.js";
+import {
+  MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
+  MESSAGING_SEND_MAX_ATTEMPTS,
+  messagingInboundSettleJob,
+  messagingInboundSettleJobKey,
+  messagingSendJob,
   teamChatAmbientJob,
   teamChatEngageJob,
-} from "./background-jobs.js";
+} from "./jobs/messaging.js";
 
 function handlers(): BackgroundJobHandlers {
   return {
@@ -44,6 +46,7 @@ function handlers(): BackgroundJobHandlers {
     "phone_call.hangup": vi.fn(async () => undefined),
     "phone_call.wake": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
+    "memory.submit-turn": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
     "memory.purge-history": vi.fn(async () => undefined),
     "messaging.send": vi.fn(async () => undefined),
@@ -84,6 +87,7 @@ describe("background job contracts", () => {
       threadId: "thread-1",
       generations: [2, 3],
       connectionIdentity: "connection-1",
+      botDeleted: true as const,
     };
     const job = memoryPurgeHistoryJob(payload);
     expect(job).toMatchObject({ name: "memory.purge-history", payload, maxAttempts: 12 });

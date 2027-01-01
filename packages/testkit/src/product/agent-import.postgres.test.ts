@@ -19,7 +19,7 @@ import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { createDb } from "@rakazo/db";
 import { strFromU8, unzipSync } from "fflate";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 // The app's own logger module (the API resolves `@rakazo/logging` to this file).
 import { createLogger, createTestSink, installLogger } from "../../../logging/src/index.js";
 import { sessionCookieHeader } from "../index.js";
@@ -640,67 +640,57 @@ describeIntegration("agent import", () => {
   });
 
   it("honors a deployment model provider allowlist on connect and import", async () => {
-    const savedAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
-    process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "google";
-    try {
-      const cookie = await signup(app, `import-allowlist-${stamp}@rakazo.test`, "Allowlist User");
-      const user = await db.user.findUniqueOrThrow({
-        where: { email: `import-allowlist-${stamp}@rakazo.test` },
-      });
-      const botsBefore = await db.bot.count();
+    vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "google");
+    const cookie = await signup(app, `import-allowlist-${stamp}@rakazo.test`, "Allowlist User");
+    const user = await db.user.findUniqueOrThrow({
+      where: { email: `import-allowlist-${stamp}@rakazo.test` },
+    });
+    const botsBefore = await db.bot.count();
 
-      const refused = await raw(app, cookie, "models/connect", {
-        provider: "anthropic",
-        apiKey: "placeholder-anthropic-key",
-      });
-      expect(refused.status).toBe(400);
-      expect(await refused.text()).toContain("This model provider is not allowed on this server.");
-      expect(
-        await db.userModelCredential.count({ where: { userId: user.id, provider: "anthropic" } }),
-      ).toBe(0);
+    const refused = await raw(app, cookie, "models/connect", {
+      provider: "anthropic",
+      apiKey: "placeholder-anthropic-key",
+    });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("This model provider is not allowed on this server.");
+    expect(
+      await db.userModelCredential.count({ where: { userId: user.id, provider: "anthropic" } }),
+    ).toBe(0);
 
-      // The account default does not move to a provider the list refuses either.
-      const setDefault = await raw(app, cookie, "models/setDefault", {
-        provider: "anthropic",
-        modelId: "claude-haiku-5-5",
-      });
-      expect(setDefault.status).toBe(400);
-      expect(await setDefault.text()).toContain(
-        "This model provider is not allowed on this server.",
-      );
+    // The account default does not move to a provider the list refuses either.
+    const setDefault = await raw(app, cookie, "models/setDefault", {
+      provider: "anthropic",
+      modelId: "claude-haiku-5-5",
+    });
+    expect(setDefault.status).toBe(400);
+    expect(await setDefault.text()).toContain("This model provider is not allowed on this server.");
 
-      const setBackups = await raw(app, cookie, "models/setBackups", [
-        { provider: "anthropic", modelId: "claude-haiku-5-5" },
-      ]);
-      expect(setBackups.status).toBe(400);
-      expect(await setBackups.text()).toContain(
-        "This model provider is not allowed on this server.",
-      );
+    const setBackups = await raw(app, cookie, "models/setBackups", [
+      { provider: "anthropic", modelId: "claude-haiku-5-5" },
+    ]);
+    expect(setBackups.status).toBe(400);
+    expect(await setBackups.text()).toContain("This model provider is not allowed on this server.");
 
-      const preview = await rpc<AgentImportPlan>(app, cookie, "bots/importPreview", {
-        files: settingsHome,
-      });
-      expect(preview.model?.status).toBe("unknown");
+    const preview = await rpc<AgentImportPlan>(app, cookie, "bots/importPreview", {
+      files: settingsHome,
+    });
+    expect(preview.model?.status).toBe("unknown");
 
-      const create = await raw(app, cookie, "bots/importCreate", {
-        files: settingsHome,
-        includeSecrets: true,
-        name: "Allowlisted",
-        selection: {
-          instructions: [],
-          memory: [],
-          skills: [],
-          model: true,
-          mcpServers: [],
-          routines: [],
-        },
-      });
-      expect(create.status).toBe(400);
-      expect(await db.bot.count()).toBe(botsBefore);
-    } finally {
-      if (savedAllowlist === undefined) delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
-      else process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
-    }
+    const create = await raw(app, cookie, "bots/importCreate", {
+      files: settingsHome,
+      includeSecrets: true,
+      name: "Allowlisted",
+      selection: {
+        instructions: [],
+        memory: [],
+        skills: [],
+        model: true,
+        mcpServers: [],
+        routines: [],
+      },
+    });
+    expect(create.status).toBe(400);
+    expect(await db.bot.count()).toBe(botsBefore);
   });
 
   it("writes nothing at all when the last write of the import fails", async () => {
@@ -1071,6 +1061,15 @@ describeIntegration("agent import", () => {
         },
       );
     };
+    const endsAt = "2098-09-30T22:59:59.999Z";
+    await rpc(app, cookie, "routines/create", {
+      botId: juniper.id,
+      name: "Watering",
+      prompt: "Plan the watering.",
+      crons: ["0 7 * * *"],
+      timezone: "Europe/Lisbon",
+      endsAt,
+    });
     // Deflated, a workspace file this repetitive would inflate past what the import accepts.
     await workspaceFile(otter.id, "compost-log.md", "- Turned pile B.\n".repeat(200_000));
     const exportZip = (botIds: string[]) =>
@@ -1112,7 +1111,11 @@ describeIntegration("agent import", () => {
       expect(text).toBe(JSON.stringify({ ...single, exportedAt }, null, 2));
     }
     const read = await readRakazoBotArchive(zipped, { bytes: zipped.length * 10 });
-    expect(read.map((entry) => "exported" in entry)).toEqual([true, true]);
+    expect(
+      read.map(
+        (entry) => "exported" in entry && entry.exported.routines.map((routine) => routine.endsAt),
+      ),
+    ).toEqual([[endsAt], []]);
 
     // One workspace file larger than an export file refuses its bot rather than going missing.
     await workspaceFile(juniper.id, "seed-catalog.txt", "x".repeat(17 * 1024 * 1024));

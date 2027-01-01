@@ -224,9 +224,15 @@ export function MemoryProviderSettings({
                 <Trans>Memory provider</Trans>
               </SectionHeading>
               {config ? (
-                <span className="text-body-sm text-success">
-                  <Trans>Connected</Trans>
-                </span>
+                config.accountRefusedAt ? (
+                  <span className="text-body-sm text-warning">
+                    <Trans>Needs attention</Trans>
+                  </span>
+                ) : (
+                  <span className="text-body-sm text-success">
+                    <Trans>Connected</Trans>
+                  </span>
+                )
               ) : !addingProvider ? (
                 <Button variant="secondary" type="button" onClick={() => setAddingProvider(true)}>
                   <Plus data-icon="inline-start" />
@@ -243,6 +249,16 @@ export function MemoryProviderSettings({
               <p className="mt-1 text-body-sm text-muted-foreground">
                 {config.connectionLabel ?? config.provider}
               </p>
+              {config.accountRefusedAt ? (
+                <div className="mt-3">
+                  <Notice tone="warning">
+                    <Trans>
+                      The provider rejected your credentials or quota. Check your key or billing,
+                      then save to reconnect.
+                    </Trans>
+                  </Notice>
+                </div>
+              ) : null}
               <div className="mt-4">
                 <ScopePicker
                   value={defaultScope}

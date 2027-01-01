@@ -47,6 +47,12 @@ describe.skipIf(!databaseUrl)("raw routes", () => {
         packageName: "test.example.app",
         pushAudience: "https://billing.example.test",
       }),
+      appStoreBillingConfig: JSON.stringify({
+        issuerId: "issuer",
+        keyId: "key",
+        privateKey: "unused",
+        bundleId: "test.example.app",
+      }),
       userDevicesEnabled: true,
       emailEmulator: true,
       nodeEnv: "development",

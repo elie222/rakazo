@@ -24,7 +24,7 @@ export const serviceTools: ConnectorTool[] = [
   {
     name: "web_fetch",
     description:
-      "Fetch a public http(s) page as readable text (title + content), or an image to look at. Read-only; no JavaScript. Use after web_search when you need the page itself.",
+      "Read public pages as text (title + content) or view an image. Prefer this for public lookups. Use the browser only where rendering, sign-in or interaction is needed.",
     inputSchema: {
       type: "object",
       properties: {

@@ -14,6 +14,7 @@ export const incusComputer: ComputerProviderDefinition = {
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
+    refNamesLatestDisk: true,
   },
   env: {
     incusUrl: { name: "INCUS_SANDBOX_URL", required: true },

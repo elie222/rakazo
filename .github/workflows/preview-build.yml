@@ -5,7 +5,7 @@ name: preview-build
 # See infra/preview/README.md.
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "apps/api/**"
       - "apps/web/**"
@@ -27,6 +27,14 @@ on:
       - "!packages/testkit/**"
       - "!scripts/checks/**"
       - "!scripts/release/**"
+      - "!scripts/exploratory-qa/**"
+      - "!scripts/formal-models/**"
+      - "!scripts/feature-map/**"
+      - "!scripts/dev.mjs"
+      - "!scripts/setup-worktree*"
+      - "!scripts/pnpm*"
+      - "!scripts/verify-web*"
+      - "!scripts/publish-playwright-report.sh"
 
 permissions:
   contents: read
@@ -38,6 +46,7 @@ concurrency:
 jobs:
   build:
     name: Build preview image
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

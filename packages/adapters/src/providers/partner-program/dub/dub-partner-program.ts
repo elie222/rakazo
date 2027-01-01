@@ -1,6 +1,6 @@
 import type { PartnerProgram } from "@rakazo/adapter-kit";
-import { deadlineSignal } from "@rakazo/core";
 import { z } from "zod";
+import { ProviderHttpError, providerHttpJson } from "../../../network/provider-http.js";
 
 const API = "https://api.dub.co";
 /** Short, as billing webhooks wait on these calls. */
@@ -14,20 +14,23 @@ export function createDubPartnerProgram(
   fetchImpl: typeof fetch = fetch,
 ): PartnerProgram {
   async function request(method: string, path: string, body?: object): Promise<unknown> {
-    const response = await fetchImpl(`${API}${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${apiKey}`,
-        ...(body ? { "content-type": "application/json" } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: deadlineSignal(TIMEOUT_MS),
-    });
-    if (!response.ok)
-      throw new Error(`Partner program request ${method} ${path} failed: ${response.status}`);
-    // Writes need only the status; some succeed with an empty body.
-    const text = await response.text();
-    return text ? JSON.parse(text) : null;
+    try {
+      // Writes need only the status; some succeed with an empty body.
+      return await providerHttpJson({
+        url: `${API}${path}`,
+        method,
+        bearerToken: apiKey,
+        body,
+        timeoutMs: TIMEOUT_MS,
+        emptyValue: null,
+        fetch: fetchImpl,
+      });
+    } catch (error) {
+      if (error instanceof ProviderHttpError) {
+        throw new Error(`Partner program request ${method} ${path} failed: ${error.status}`);
+      }
+      throw error;
+    }
   }
 
   return {

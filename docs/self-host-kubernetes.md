@@ -47,7 +47,7 @@ Before starting, confirm:
   Local-path PVC sizes are requests, **not disk quotas**. Monitor actual filesystem space.
 
 The app and computer digests in the example are a matching published pair from
-v0.32.0 (revision `8ac2e56031fc68773f65367977f441e38f7407bb`). They are a reproducible starting
+v0.40.0 (revision `c55e150a2abe3ee7bbd334d72427a6bce426b13c`). They are a reproducible starting
 point, not a promise of the latest release. When upgrading, select a matching pair,
 update the app digest in `kustomization.yaml` and the computer image setting in `config.env`, and review
 release notes and migrations. PostgreSQL is pinned separately to version 18.

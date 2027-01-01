@@ -70,6 +70,8 @@ describe("Google Gemini realtime session", () => {
         model: "gemini-live-duplex-1",
         audioFormat: "pcm16_24k",
         instructions: "",
+        initialHistory: "Earlier chat",
+        delegation: { instructions: "", context: "It is Tuesday." },
         tools: [{ name: "ask_bot", description: "Look up", parameters: {} }],
         onCaption: captions,
         onEvent: (e) => events.push(e),
@@ -77,7 +79,12 @@ describe("Google Gemini realtime session", () => {
       context,
       { url },
     );
-    expect(received[0]).toMatchObject({ event_type: "interaction.create", store: false });
+    expect(received[0]).toMatchObject({
+      event_type: "interaction.create",
+      store: false,
+      input: "It is Tuesday.\n\nEarlier chat",
+      input_mode: "silent",
+    });
     const send = (event_type: string, data: object) =>
       sockets[0]!.send(JSON.stringify({ event_type, ...data }));
     send("output.audio.append", { data: "AAAA" });
@@ -417,4 +424,37 @@ describe("Google Gemini realtime session", () => {
     expect(events).toContainEqual({ type: "transcript", speaker: "party", text: "Bye" });
     await session.close();
   });
+
+  it.each(["gemini-4-live", "gemini-3.8-live"] as const)(
+    "opens %s on BidiGenerateContent and sends microphone audio in realtimeInput.audio",
+    async (model) => {
+      const session = await openGoogleRealtimeSession(
+        {
+          apiKey: "test",
+          model,
+          audioFormat: "pcm16_24k",
+          instructions: "Be concise.",
+          tools: [],
+          onEvent: (event) => events.push(event),
+        },
+        context,
+        { url },
+      );
+      expect(received[0]).toMatchObject({ setup: { model: `models/${model}` } });
+      session.appendAudio(Buffer.alloc(12).toString("base64"));
+      while (!received.some((message) => "realtimeInput" in message)) {
+        await once(sockets[0]!, "message");
+      }
+      expect(received[1]).toEqual({
+        realtimeInput: {
+          audio: {
+            mimeType: "audio/pcm;rate=16000",
+            data: expect.any(String),
+          },
+        },
+      });
+      expect(session.liveUsage).toEqual(expect.any(Function));
+      await session.close();
+    },
+  );
 });

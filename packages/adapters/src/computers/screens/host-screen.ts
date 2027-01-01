@@ -6,6 +6,7 @@ import { OMITTED_ROWS } from "./host-screen.prompt.js";
 const HOST_SCREEN_MAX_ACTIONS = 24;
 export const LIVE_SCREEN_READ_MS = 1500;
 export const LIVE_SCREEN_ACTION_MS = 3000;
+export const FOREGROUND_APPROVAL_MS = 15_000;
 /** Tree text the model reads per window; the driver walks at most this many elements. */
 export const HOST_SCREEN_MAX_TREE_CHARS = 40_000;
 export const HOST_SCREEN_MAX_ELEMENTS = 400;
@@ -127,11 +128,13 @@ export function windowsScreenActionError(actions: readonly HostScreenAction[]): 
 export const hostScreenMethods = {
   screenObserve: {
     app,
+    botName: z.string().max(256).optional(),
     liveGrant: z.string().min(1).max(64).optional(),
     query: z.string().trim().min(1).max(200).optional(),
   },
   screenAct: {
     app,
+    botName: z.string().max(256).optional(),
     liveGrant: z.string().min(1).max(64).optional(),
     snapshot: z.string().min(1).max(512).optional(),
     actions: z.array(hostScreenAction).min(1).max(HOST_SCREEN_MAX_ACTIONS),
@@ -143,6 +146,8 @@ export interface HostScreenObservation {
   bundleId?: string;
   canWatch?: boolean;
   canPressKey?: boolean;
+  /** When supplied, other actions may need local foreground consent. */
+  backgroundPressElements?: number[];
   canFill?: boolean;
   guideWindow?: string;
   app: string;
@@ -166,6 +171,8 @@ export interface HostScreenActResult {
 
 export type HostScreenScope = {
   botId: string;
+  botName?: string;
+  runId?: string;
   signal: AbortSignal;
   live?: boolean;
   liveGrant?: string;
@@ -194,6 +201,7 @@ export interface HostScreen {
     grant: string,
     signal: AbortSignal,
     switchTo?: ScreenDestination,
+    botName?: string,
   ): Promise<{ app: string; name: string; handsFree?: boolean } | undefined>;
   hasLiveGrant?(grant: string, app: string): boolean;
   watch?(scope: HostScreenScope, app: string): AsyncIterable<string>;

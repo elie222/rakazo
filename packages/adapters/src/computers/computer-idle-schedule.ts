@@ -1,8 +1,10 @@
 import type { BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
 import { computerSleepJob } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { BOOT_CLAIM_STALE_MS } from "./computer-execution-lease.js";
 import { sandboxIdleMs } from "./computer-idle-policy.js";
+import { recoverAbandonedBoot } from "./computer-recovery.js";
 import { sandboxKindsWhere } from "./sandbox/sandbox-kind-capabilities.js";
 
 /**
@@ -59,13 +61,31 @@ export function scheduleHoldRenewal(jobs: JobPublisher, computerId: string, unti
 }
 
 /**
+ * An idle check at `at` that renews the computer's credit hold, or stops it when nothing more is
+ * funded. Its own key keeps activity that postpones the idle check from postponing this one.
+ */
+export function scheduleComputerBillingCheck(jobs: JobPublisher, computerId: string, at: Date) {
+  jobs
+    .enqueue({
+      name: "computer.sleep",
+      payload: { computerId },
+      replaceKey: `computer.billing-hold:${computerId}`,
+      availableAt: at,
+    })
+    .catch((error) => {
+      // The idle sweeper's checks schedule it again.
+      getLogger().warn("computer.billing_schedule_failed", { "computer.id": computerId, error });
+    });
+}
+
+/**
  * Gives every computer that may still be up on its provider a pending idle check. Each sleep job
  * schedules the next one, but a job that exhausted its retries, or died with its worker, leaves
  * its computer running and billing until the next use. Runs about every ten minutes on the
  * reconciler's tick and leaves a check that is already pending alone.
  */
 export function createIdleComputerSweeper(
-  deps: { prisma: PrismaClient; jobs: JobPublisher },
+  deps: { prisma: PrismaClient; jobs: JobPublisher; events?: ThreadEvents },
   options: { intervalMs?: number } = {},
 ): () => Promise<void> {
   const intervalMs = options.intervalMs ?? IDLE_SWEEP_INTERVAL_MS;
@@ -75,31 +95,62 @@ export function createIdleComputerSweeper(
     const automatic = computerIdleSleepEnabled();
     if (lastRun !== undefined && now - lastRun < intervalMs) return;
     lastRun = now;
+    const nowDate = new Date(now);
     const abandonedBefore = new Date(now - ABANDONED_SUSPEND_CLAIM_MS);
-    const computers = await deps.prisma.computer.findMany({
-      where: {
-        providerRef: { not: null },
-        kind: { notIn: sandboxKindsWhere((capabilities) => capabilities.runsOnUserMachine) },
-        ...(automatic
-          ? {
-              OR: [
-                { state: "running" },
-                { state: "suspending", updatedAt: { lte: abandonedBefore } },
-              ],
-            }
-          : { state: "running", awakeUntil: { gt: new Date(now) } }),
-      },
-      select: { id: true, awakeUntil: true },
-    });
+    const bootAbandonedBefore = new Date(now - BOOT_CLAIM_STALE_MS);
+    const [computers, staleBooting] = await Promise.all([
+      deps.prisma.computer.findMany({
+        where: {
+          providerRef: { not: null },
+          kind: { notIn: sandboxKindsWhere((capabilities) => capabilities.runsOnUserMachine) },
+          ...(automatic
+            ? {
+                OR: [
+                  { state: "running" },
+                  { state: "suspending", updatedAt: { lte: abandonedBefore } },
+                ],
+              }
+            : { state: "running", awakeUntil: { gt: nowDate } }),
+        },
+        select: { id: true, awakeUntil: true },
+      }),
+      deps.prisma.computer.findMany({
+        where: {
+          state: "booting",
+          maintenanceId: null,
+          updatedAt: { lte: bootAbandonedBefore },
+        },
+        select: {
+          id: true,
+          spaceId: true,
+          userId: true,
+          scope: true,
+          memberBotId: true,
+          kind: true,
+          providerRef: true,
+          state: true,
+          maintenanceId: true,
+          updatedAt: true,
+          homeRevision: true,
+          homeRevisionAt: true,
+          homeBackupPendingAt: true,
+          homeSaveLimit: true,
+          homeStorageRevision: true,
+          homeDiskId: true,
+          restorePending: true,
+        },
+      }),
+    ]);
     const recovery = { keepExisting: true, replaceLockedBefore: abandonedBefore };
-    await Promise.all(
-      computers.flatMap(({ id, awakeUntil }) => {
+    await Promise.all([
+      ...computers.flatMap(({ id, awakeUntil }) => {
         const pending = [];
         if (automatic) pending.push(computerSleepJob(id, new Date(now + sandboxIdleMs())));
         const renewal = awakeUntil && holdRenewalJob(id, awakeUntil);
         if (renewal) pending.push(renewal);
         return pending.map((job) => deps.jobs.enqueue({ ...job, ...recovery }));
       }),
-    );
+      ...staleBooting.map((computer) => recoverAbandonedBoot(deps, computer, nowDate)),
+    ]);
   };
 }

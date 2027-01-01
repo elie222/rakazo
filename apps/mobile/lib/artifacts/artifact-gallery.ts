@@ -66,6 +66,23 @@ export function parseImageArtifactGallery(
   return pictures.length > 1 ? pictures : undefined;
 }
 
+/**
+ * Route params for where a chat shows a picture, which a markup of it is sent back to. A side chat
+ * passes none, so its pictures offer no markup, as on the web.
+ */
+export function imageMarkupOrigin({
+  sideThreadId,
+  threadId,
+  messageId,
+}: {
+  sideThreadId?: string;
+  threadId?: string;
+  messageId?: string;
+}) {
+  if (sideThreadId) return {};
+  return { ...(threadId ? { threadId } : {}), ...(messageId ? { messageId } : {}) };
+}
+
 export function galleryIndex(gallery: readonly ArtifactGalleryItem[], id: string): number {
   return gallery.findIndex((item) => item.id === id);
 }

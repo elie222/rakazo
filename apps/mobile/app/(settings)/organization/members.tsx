@@ -1,11 +1,11 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useMemberBudget } from "@rakazo/chat-ui/settings";
 import type { OrganizationInvitation, OrganizationMember } from "@rakazo/contracts";
-import { parseCreditBudget } from "@rakazo/contracts";
 import type { MemberFilter } from "@rakazo/core";
-import { accountDisplay, filterOrganizationMembers, invitationAddresses } from "@rakazo/core";
-import { memberUsageSummary } from "@rakazo/i18n/member-usage";
+import { accountDisplay, invitationAddresses } from "@rakazo/core";
+import { organizationMemberView } from "@rakazo/i18n/member-usage";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Alert, Platform, ScrollView, Share, StyleSheet } from "react-native";
@@ -105,16 +105,22 @@ export default function OrganizationMembersScreen() {
       ),
   });
 
-  const [editing, setEditing] = useState<string | null>(null);
-  const [amount, setAmount] = useState("");
-  const budgetCents = parseCreditBudget(amount);
+  const {
+    editing,
+    amount,
+    setAmount,
+    budgetCents,
+    edit,
+    close: closeBudget,
+    input: budgetInput,
+  } = useMemberBudget();
   const budget = useSave({
     target: ACCOUNT_SETTINGS,
     save: (input: { userId: string; budgetCents: number | null }, send) =>
       send("organizations/members/setBudget", { organizationId, ...input }),
     stale: [read.queryKey],
     onFailed: (error) => Alert.alert(t`Could not save budget`, errorText(error, t`Try again.`)),
-    onSaved: () => setEditing(null),
+    onSaved: closeBudget,
   });
 
   const [domain, setDomain] = useState("");
@@ -168,18 +174,14 @@ export default function OrganizationMembersScreen() {
     );
   }
 
-  const canManage = members?.canManage === true;
-  const visible = filterOrganizationMembers(members, search, filter);
-  const filters: { id: MemberFilter; title: string }[] = [
-    { id: "all", title: t`Everyone` },
-    { id: "owner", title: t`Owner` },
-    { id: "admin", title: t`Admin` },
-    { id: "member", title: t`Member` },
-  ];
-  if (canManage) {
-    filters.push({ id: "guest", title: t`Guest` }, { id: "invited", title: t`Invited` });
+  const { canManage, visible, filters, selected, usageRows } = organizationMemberView(
+    members,
+    search,
+    filter,
+  );
+  function saveBudget() {
+    if (budgetInput) budget.run(budgetInput);
   }
-  const selected = filters.find((option) => option.id === filter);
   const allowedDomains = members?.allowedDomains ?? [];
   return (
     <ScrollView
@@ -342,28 +344,21 @@ export default function OrganizationMembersScreen() {
           ))}
         </SettingsGroup>
       ) : null}
-      {canManage && visible.members.some((member) => member.monthlyUsage) ? (
+      {usageRows.length > 0 ? (
         <SettingsGroup label={t`Usage this month (UTC)`}>
-          {visible.members.map((member) => {
-            const usage = member.monthlyUsage;
-            if (!usage) return null;
-            const { userId } = member;
-            const name = accountDisplay(member, member.email).label;
-            const edit = () => {
-              setAmount(usage.budgetCents === null ? "" : String(usage.budgetCents / 100));
-              setEditing(userId);
-            };
-            const save = () => {
-              if (budgetCents !== undefined) budget.run({ userId, budgetCents });
-            };
+          {usageRows.map(({ userId, name, usage, summary }) => {
             return [
               <SettingsRow
                 key={userId}
                 title={name}
-                detail={memberUsageSummary(usage)}
+                detail={summary}
                 value={usage.editable && editing !== userId ? t`Edit budget` : undefined}
                 disabled={budget.pending}
-                onPress={usage.editable && editing !== userId ? edit : undefined}
+                onPress={
+                  usage.editable && editing !== userId
+                    ? () => edit(userId, usage.budgetCents)
+                    : undefined
+                }
               />,
               editing === userId && usage.editable ? (
                 <SettingsInputRow
@@ -387,7 +382,7 @@ export default function OrganizationMembersScreen() {
                   }
                   tinted
                   disabled={budget.pending || budgetCents === undefined}
-                  onPress={save}
+                  onPress={saveBudget}
                 />
               ) : null,
               editing === userId && usage.editable ? (
@@ -395,7 +390,7 @@ export default function OrganizationMembersScreen() {
                   key={`cancel-${userId}`}
                   title={t`Cancel`}
                   disabled={budget.pending}
-                  onPress={() => setEditing(null)}
+                  onPress={closeBudget}
                 />
               ) : null,
             ];

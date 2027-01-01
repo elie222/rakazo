@@ -1,9 +1,8 @@
 import type { Actor } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, HOUR_MS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 
 const FEEDBACK_REPORTS_PER_HOUR = 5;
-const HOUR_MS = 60 * 60 * 1000;
 
 export async function submitFeedback(
   prisma: PrismaClient,

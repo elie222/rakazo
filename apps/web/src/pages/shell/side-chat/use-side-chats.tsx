@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { isDurableMessage } from "@rakazo/core";
 import { Button, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import type { useTranscriptView } from "../chat/use-transcript-view";
@@ -28,8 +28,15 @@ export function useSideChats(
     enabled: Boolean(botId && threadId),
     queryFn: () => rpc.threads.sideChats({ botId: botId! }),
   });
+  const pending = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    return () => {
+      pending.current = null;
+    };
+  }, [botId, threadId]);
   const show = useCallback(
     (next: SideChatSelection) => {
+      pending.current = null;
       select(next);
       setPanel("side-chat");
     },
@@ -73,8 +80,10 @@ export function useSideChats(
       botId && threadId && messageId
         ? async (question: string, clientNonce?: string) => {
             try {
+              const request = {};
+              pending.current = request;
               const { id } = await rpc.threads.startSideChat({ botId, messageId, clientNonce });
-              show({ threadId, sideThreadId: id });
+              if (pending.current === request) show({ threadId, sideThreadId: id });
               if (question) {
                 await rpc.threads.send({
                   botId,

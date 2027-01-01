@@ -192,7 +192,13 @@ function createWorld() {
       kind: string;
       status: string;
       replyThreadId: string | null;
-      externalConversation: { id?: string; provider?: string; conversationId: string };
+      externalConversation: {
+        id?: string;
+        provider?: string;
+        conversationId: string;
+        botId?: string;
+        userId?: string;
+      };
     }>,
     channels: [{ id: "ch-1", provider: "sendblue", threadId: "sendblue:grp-1", name: "Family" }],
     channelMembers: [
@@ -567,6 +573,7 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
     },
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join("?");
+      if (sql.includes("pg_advisory_xact_lock")) return [];
       // The previous release's relay marker; a run without the key models the dropped column.
       if (sql.includes("teamChatMirroredAt")) {
         const run = world.runs.find((candidate) => candidate.id === values[0]);
@@ -641,7 +648,13 @@ const PLATFORMS: MessagingPlatformDescriptor[] = [
   {
     provider: "slack",
     outbound: slackOutbound,
-    capabilities: { direct: true, groups: true, receipt: "reaction", files: true },
+    capabilities: {
+      direct: true,
+      groups: true,
+      receipt: "reaction",
+      files: true,
+      customSenderName: true,
+    },
   },
 ];
 
@@ -2076,7 +2089,7 @@ describe("deliverRun to a group", () => {
       ),
     });
     Object.assign(t.prisma, {
-      spaceMember: { findFirst: vi.fn(async () => ({ id: "member-row" })) },
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "member-row", role: "member" })) },
     });
     // Mentioned or not: its answer would stay in that private chat, so nothing wakes.
     groupRun(t.world, [text("m-1", "@Helper found it")]);
@@ -2143,6 +2156,25 @@ describe("deliverRun to a group", () => {
     expect(t.events.sendUserMessage).toHaveBeenCalledWith(
       expect.objectContaining({ botId: "bot-2", clientNonce: "messaging-peer:m-1:bot-2" }),
     );
+  });
+
+  it.each(["Алиса", "Zoë", "小助手"])("wakes an @-mentioned peer named %s", async (name) => {
+    const t = setup();
+    t.world.bots.get("bot-2")!.name = name;
+    groupRun(t.world, [text("m-1", `Over to you, @${name}, please`)]);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.events.sendUserMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: "bot-2", clientNonce: "messaging-peer:m-1:bot-2" }),
+    );
+  });
+
+  it("does not wake a peer when a longer name is mentioned", async () => {
+    const t = setup();
+    groupRun(t.world, [text("m-1", "@Helper-2 ping")]);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.events.sendUserMessage).not.toHaveBeenCalled();
   });
 
   it("skips a mentioned peer whose Space is being deleted", async () => {
@@ -2284,6 +2316,74 @@ describe("deliverRun for team chat", () => {
     expect(t.world.externalMessages[0]!.status).toBe("running");
   });
 
+  it("routes Telegram Business draft asks to the connected owner's 1:1 DM and never auto-sends raw replies to contacts", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    t.world.identities[0]!.provider = "telegram";
+    t.world.identities[0]!.dmThreadId = "telegram:111";
+    addRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        {
+          id: "ask-biz-1",
+          blocks: [
+            {
+              kind: "ask",
+              text: "Telegram",
+              approvalEffectId: "effect-1",
+              status: "pending",
+              outgoingDraft: {
+                source: "Telegram",
+                keys: { to: "to", body: "message" },
+                values: { kind: "message", to: "Bob", body: "Yes, 2pm works." },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    t.world.externalMessages.push({
+      id: "em-biz-1",
+      runId: "run-1",
+      kind: "direct",
+      status: "running",
+      replyThreadId: null,
+      externalConversation: {
+        id: "conv-biz-1",
+        provider: "telegram",
+        conversationId: "telegram:biz:conn-1:222",
+        botId: "bot-1",
+        userId: "user-1",
+      },
+    });
+
+    await t.delivery.deliverRun("run-1");
+
+    // Draft card notice goes to the owner's 1:1 DM, never to the external contact.
+    expect(requests(t)).toEqual([
+      {
+        threadId: "telegram:111",
+        body: "Telegram draft\n\nTo: Bob\n\nYes, 2pm works.\n\nAnswer in the app: https://app.example.test/app/c/conv-biz-1?space=ws-1",
+        idempotencyKey: "external-message:em-biz-1:ask:ask-biz-1",
+      },
+    ]);
+
+    // Completing with plain text never auto-sends to the external contact.
+    t.world.runs[0]!.status = "completed";
+    t.world.messages.push({
+      id: "m-plain",
+      threadId: "t-1",
+      runId: "run-1",
+      role: "bot",
+      seq: 2,
+      clientNonce: null,
+      replyToMessageId: null,
+      blocks: [{ kind: "text", text: "Unapproved text" }],
+    });
+    await t.delivery.deliverRun("run-1");
+    expect(requests(t)).toHaveLength(1);
+    expect(t.world.externalMessages[0]!.status).toBe("delivered");
+  });
+
   it("answers once, in the thread the message came from, and never in the bot's 1:1 chat", async () => {
     const t = setup();
     teamChatRun(t.world, { replies: [text("m-1", "Here is the summary.")] });
@@ -2309,6 +2409,50 @@ describe("deliverRun for team chat", () => {
     ]);
     expect(t.world.externalMessages[0]!.status).toBe("delivered");
     expect(sendJobs(t)).toEqual([]);
+  });
+
+  it("names the bot on platforms that support it, but not on notices, group posts or other platforms", async () => {
+    const t = setup();
+    t.world.identities.push({
+      id: "mi-slack",
+      botId: "bot-1",
+      userId: "user-1",
+      spaceId: "ws-1",
+      provider: "slack",
+      address: "U1",
+      dmThreadId: "slack:D1:",
+      lastInboundAt: new Date(),
+      outboundSinceInbound: 0,
+    });
+    addRun(t.world, { replies: [text("m-1", "Done.")] });
+    Object.assign(t.world.messages.at(-1)!, { botId: "bot-2" });
+    await t.delivery.record(threadLane(teamThread), [
+      { ...post(teamThread, "Done."), kind: "team", sourceMessageId: "m-1" },
+      { ...post(teamThread, "Could not finish."), kind: "team", sourceMessageId: "src-run-1" },
+      { ...post(teamThread, "Alice's agent: Done."), sourceMessageId: "m-1" },
+    ]);
+    const slackDm = { kind: "dm" as const, identityId: "mi-slack", body: "Done." };
+    await t.delivery.record({ identityId: "mi-slack" }, [
+      { ...slackDm, idempotencyKey: "msg:m-1", sourceMessageId: "m-1" },
+      { ...slackDm, idempotencyKey: "linked" },
+    ]);
+    await t.delivery.record(dm, [
+      {
+        kind: "dm",
+        identityId: "mi-1",
+        body: "Done.",
+        idempotencyKey: "msg:m-1:dm",
+        sourceMessageId: "m-1",
+      },
+    ]);
+    expect(requests(t).map((request) => request.botName)).toEqual([
+      "Helper",
+      undefined,
+      undefined,
+      "Helper",
+      undefined,
+      undefined,
+    ]);
   });
 
   it.each([false, true])(

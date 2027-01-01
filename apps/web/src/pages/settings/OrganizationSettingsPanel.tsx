@@ -19,6 +19,7 @@ import {
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { AuditLog } from "../../components/audit/AuditLog";
+import { OrganizationStoreCancelNotice } from "../../components/billing/StoreCancelNotice";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Notice } from "../../components/Notice";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
@@ -130,7 +131,12 @@ function OrganizationSettings({
   const { t } = useLingui();
   const userId = useQueryUserId();
   const nameId = useId();
-  const [draft, setDraft] = useState(organization.name);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [previousName, setPreviousName] = useState(organization.name);
+  if (previousName !== organization.name) {
+    setPreviousName(organization.name);
+    if (draft?.trim() === previousName) setDraft(null);
+  }
   const rename = useSave({
     save: (name: string, rpc) =>
       rpc.organizations.rename({ organizationId: organization.id, name }),
@@ -153,10 +159,10 @@ function OrganizationSettings({
   }, [manager, page, onPageChange]);
 
   function save() {
+    if (pending || draft === null) return;
     const trimmed = draft.trim();
-    if (pending) return;
     if (!trimmed || trimmed === organization.name) {
-      setDraft(organization.name);
+      setDraft(null);
       rename.reset();
       return;
     }
@@ -227,7 +233,7 @@ function OrganizationSettings({
                 id={nameId}
                 className="w-56"
                 maxLength={60}
-                value={draft}
+                value={draft ?? organization.name}
                 disabled={pending}
                 onChange={(event) => {
                   setDraft(event.target.value);
@@ -239,7 +245,7 @@ function OrganizationSettings({
                   if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                   if (event.key === "Enter") event.currentTarget.blur();
                   if (event.key === "Escape") {
-                    setDraft(organization.name);
+                    setDraft(null);
                     rename.reset();
                   }
                 }}
@@ -331,6 +337,7 @@ export function DeleteOrganizationDialog({
       }}
       confirmLabel={deleting ? <Trans>Deleting…</Trans> : <Trans>Delete</Trans>}
     >
+      <OrganizationStoreCancelNotice />
       <Field>
         <FieldLabel htmlFor={confirmId} className="break-words">
           {t`Type ${name} to confirm`}

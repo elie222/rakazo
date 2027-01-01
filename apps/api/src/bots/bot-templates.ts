@@ -59,7 +59,7 @@ export async function listBotTemplates(
 }
 
 /** The same plan an agent import writes: instructions, skills, and routines that start paused. */
-export function templatePlan(template: BotTemplate, timezone: string): Built {
+function templatePlan(template: BotTemplate, timezone: string): Built {
   const routineInputs = new Map<string, CreateRoutineInputType>();
   const routines = template.routines.map((routine, index) => {
     const id = `routine-${index}`;

@@ -1,5 +1,6 @@
 import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import { asRecord } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { captureScreenshot, completeOnboarding, openBotPanel, signup } from "../helpers/helpers";
 
@@ -8,10 +9,6 @@ async function patchJson(route: Route, patch: (body: { json?: Record<string, unk
   const body = (await response.json()) as { json?: Record<string, unknown> };
   patch(body);
   await route.fulfill({ response, json: body });
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
 }
 
 function stopComputer(computer: unknown) {

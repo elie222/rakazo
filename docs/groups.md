@@ -27,7 +27,8 @@ Each bot keeps its own memory, computer and instructions; the group only shares 
   member has that name. In that case, the alias addresses just that member.
 
 To rename the group or change who is in it, open **Group settings** from the group's header.
-**Delete group** removes the group chat.
+**Delete group** removes the group chat. Any member can rename a group or change its bots, but only
+the person who created it or a Space owner can delete it or clear its history.
 
 ## Bots asking other bots
 

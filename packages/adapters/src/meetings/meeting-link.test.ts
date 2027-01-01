@@ -11,6 +11,12 @@ const accepted: [input: string, platform: string, url: string][] = [
   ],
   ["https://zoom.us/wc/join/123456789", "zoom", "https://zoom.us/j/123456789"],
   [
+    "https://us02web.zoom.us/wc/12345678901/join?pwd=fixture&un=Zml4dHVyZQ",
+    "zoom",
+    "https://us02web.zoom.us/j/12345678901?pwd=fixture",
+  ],
+  ["https://app.zoom.us/wc/12345678901/start", "zoom", "https://app.zoom.us/j/12345678901"],
+  [
     "https://teams.microsoft.com/meet/123456789",
     "microsoft_teams",
     "https://teams.microsoft.com/meet/123456789",
@@ -30,6 +36,7 @@ const refused = [
   "https://zoom.us/j/12345",
   "https://zoom.us/j/123456789012",
   "https://notzoom.us/j/12345678901",
+  "https://zoom.us/wc/12345678901/leave",
   "https://teams.microsoft.com/meet/12345678",
   "https://teams.microsoft.com/l/meetup-join/19:meeting_ABC@thread.v1/0",
 ];

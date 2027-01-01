@@ -2,6 +2,8 @@ import type { VoiceAccountErrorCode } from "@rakazo/contracts";
 
 export interface VoiceListOptions {
   language?: string;
+  /** Keep only provider-standard voices when the provider distinguishes them from community uploads. */
+  standardOnly?: boolean;
   model?: string;
   realtimeModel?: string;
   confirmedOnly?: boolean;
@@ -12,6 +14,10 @@ export interface VoiceInfo {
   id: string;
   label: string;
   description?: string;
+  /** Display name of the voice author or maintainer, when reported by the provider. */
+  author?: string;
+  /** True for provider-standard voices and false for community uploads, when known. */
+  standard?: boolean;
 }
 
 export interface VoiceModelInfo {
@@ -58,6 +64,8 @@ export interface VoiceCapabilities {
   transcribe: boolean;
   /** The provider can filter its listed voices by language. */
   languages?: boolean;
+  /** The provider distinguishes provider-standard voices from community uploads and can filter to standard ones. */
+  standardVoices?: boolean;
   /** The provider can hold a live speech-to-speech session; see `openRealtimeSession`. */
   realtime?: boolean;
 }
@@ -74,8 +82,11 @@ export interface RealtimeVoiceTool {
 export type RealtimeAudioFormat = "pcmu_8k" | "pcm16_24k";
 
 export type RealtimeVoiceEvent =
-  /** Base64 audio in the session's `audioFormat` to play. */
-  | { type: "audio"; payload: string; itemId?: string }
+  /**
+   * Base64 audio in the session's `audioFormat` to play. A session that leaves out the silence
+   * between sentences says with `pauseMs` how much of it came before this chunk, up to a second.
+   */
+  | { type: "audio"; payload: string; itemId?: string; pauseMs?: number }
   /** The far end started talking: stop playing what is queued. */
   | { type: "speech_started"; audioStartMs?: number; itemId?: string }
   | { type: "speech_partial"; delta: string }
@@ -114,7 +125,12 @@ export type RealtimeVoiceEvent =
    * The session ended; `error` says why when it was not closed on purpose, and `renewable` that a
    * new session, told what was said so far in `delegation.context`, can go on with the call.
    */
-  | { type: "closed"; error?: string; renewable?: boolean };
+  | { type: "closed"; error?: string; renewable?: boolean }
+  /**
+   * Where a credit-charged call ends because its credits allow no more; none clears an earlier
+   * one, as when a top-up lets the call go on. Sent by the application, not a provider.
+   */
+  | { type: "time_limit"; endsAt?: string };
 
 export interface RealtimeVoiceSessionRequest {
   apiKey: string;
@@ -123,7 +139,10 @@ export interface RealtimeVoiceSessionRequest {
   voiceId?: string;
   instructions: string;
   tools: RealtimeVoiceTool[];
-  /** Prior conversation for adapters that need history during setup. Never prompts a reply. */
+  /**
+   * Prior conversation, which never prompts a reply. A session that can speak unprompted takes it
+   * only once the far end speaks, where the provider allows that.
+   */
   initialHistory?: string;
   /** BCP-47 language the call is expected in, as a transcription hint. */
   language?: string;

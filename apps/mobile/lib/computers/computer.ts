@@ -2,7 +2,7 @@ import { ph, t } from "@lingui/core/macro";
 import type { ComputerStatus as ContractComputerStatus } from "@rakazo/contracts";
 import { isLocalhostOrLoopbackIp, isPrivateNetworkHost } from "@rakazo/contracts";
 import type { ScreenPageState } from "@rakazo/core";
-import { isRetryableError, SCREEN_PAGE_STATES } from "@rakazo/core";
+import { isRetryableError, SCREEN_PAGE_STATES, screenProbeStatus } from "@rakazo/core";
 import { computerLabel } from "@rakazo/i18n/computer-usage";
 
 /**
@@ -203,26 +203,12 @@ export function screenPageState(data: string): ScreenPageState | null {
  * the server's status-only probe, which never redirects. React Native follows redirects
  * whatever `redirect` says, so an answer from anywhere but the URL asked counts as no page (0).
  */
-export async function screenPageStatus(
+export function screenPageStatus(
   url: string,
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
 ): Promise<number | null> {
-  try {
-    const response = await fetchImpl(url, {
-      cache: "no-store",
-      credentials: "omit",
-      redirect: "manual",
-      signal,
-    });
-    void response.body?.cancel().catch(() => undefined);
-    const elsewhere = Boolean(response.url) && response.url !== url;
-    return elsewhere || response.redirected || response.type === "opaqueredirect"
-      ? 0
-      : response.status;
-  } catch {
-    return null;
-  }
+  return screenProbeStatus(url, { fetchImpl, signal, credentials: "omit", checkResponseUrl: true });
 }
 
 /**

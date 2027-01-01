@@ -1,12 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
+import { refreshQueriesAfterSignal } from "@rakazo/core";
 import { meetingAttendeesLabel, transcriptTime } from "@rakazo/i18n/meeting";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, View } from "react-native";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import { ErrorText } from "../components/ui/error-text";
 import { LoadFailure } from "../components/ui/load-failure";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
-import { mobileTokens } from "../lib/appearance/appearance";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useThemedStyles } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
@@ -25,7 +26,7 @@ export default function MeetingTranscriptScreen() {
   const focused = useIsFocused();
   useSpaceChanges(
     "meetings",
-    () => transcript.refetch({ cancelRefetch: false }),
+    () => refreshQueriesAfterSignal(queryClient, { queryKey: read.queryKey }),
     focused && Boolean(id),
   );
 
@@ -95,14 +96,12 @@ export default function MeetingTranscriptScreen() {
               onRetry={() => void transcript.refetch({ cancelRefetch: false })}
             />
           ) : removal.error ? (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {errorText(removal.error, t`Could not delete transcript`)}
-            </Text>
+            <ErrorText>{errorText(removal.error, t`Could not delete transcript`)}</ErrorText>
           ) : null}
         </View>
       }
       ListFooterComponent={
-        transcript.data?.artifactAvailable === false ? (
+        turns && transcript.data?.artifactAvailable === false ? (
           <View>
             <SettingsGroup>
               <SettingsRow
@@ -112,9 +111,7 @@ export default function MeetingTranscriptScreen() {
               />
             </SettingsGroup>
             {sharing.error ? (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {errorText(sharing.error, t`Could not share transcript`)}
-              </Text>
+              <ErrorText>{errorText(sharing.error, t`Could not share transcript`)}</ErrorText>
             ) : null}
           </View>
         ) : undefined
@@ -134,6 +131,5 @@ function createStyles() {
     attendees: { color: native.secondaryLabel, fontSize: 15, lineHeight: 20 },
     speaker: { color: native.label, fontWeight: "600" },
     body: { color: native.label, fontSize: 16, lineHeight: 23 },
-    error: { color: mobileTokens().destructive },
   });
 }

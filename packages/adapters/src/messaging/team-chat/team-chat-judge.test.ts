@@ -355,6 +355,7 @@ describe("team chat engagement judge", () => {
           JSON.stringify({
             kind: "openai_compatible",
             baseUrl: "https://models.example.test/v1",
+            apiProtocol: "responses",
             headers: {
               "x-route": "route-value-fixture",
               "x-boundary": "12345678",
@@ -385,6 +386,7 @@ describe("team chat engagement judge", () => {
       expect(run).toHaveBeenCalledOnce();
       expect(run.mock.calls[0]?.[0]).toMatchObject({
         model: {
+          apiProtocol: "responses",
           headers: { "x-route": "route-value-fixture", "x-boundary": "12345678", "x-region": "us" },
           reasoning: true,
           thinkingLevel: "high",
