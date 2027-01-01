@@ -4846,7 +4846,10 @@ msgstr "Подключить"
 
 #. placeholder {0}: data.calendarLabel
 #. placeholder {0}: list.data.calendarLabel
+#. placeholder {0}: nextApp.item.name
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Connect {0}"
 msgstr "Подключить {0}"
@@ -4969,6 +4972,11 @@ msgstr "Подключить WhatsApp"
 msgid "Connect your AI"
 msgstr "Подключить ИИ"
 
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "Connect your apps"
+msgstr "Подключите свои приложения"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "Connect your own API key in Models or choose Rakazo credits in Billing."
@@ -4984,6 +4992,7 @@ msgid "Connected"
 msgstr "Подключено"
 
 #: apps/mobile/app/(settings)/computers.tsx
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/bots/bot-template-adds.tsx
 #: apps/mobile/components/cards/McpApprovalCard.tsx
@@ -4994,6 +5003,7 @@ msgstr "Подключено"
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/pages/integrations/McpOAuthCallback.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -5061,6 +5071,7 @@ msgstr "Подключение"
 msgid "Connection not found"
 msgstr "Подключение не найдено"
 
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
 msgid "Connection pending"
@@ -5112,6 +5123,7 @@ msgid "Context limit"
 msgstr "Лимит контекста"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -5126,6 +5138,7 @@ msgstr "Лимит контекста"
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -5569,8 +5582,11 @@ msgid "Could not connect"
 msgstr "Не удалось подключиться"
 
 #. placeholder {0}: account.name
+#. placeholder {0}: item.name
 #. placeholder {0}: nameOf(failed.provider)
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not connect {0}"
 msgstr "Не удалось подключить {0}"
@@ -8519,6 +8535,10 @@ msgstr "Черновик готов"
 msgid "Draft revision"
 msgstr "Черновик версии"
 
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Drafts your replies"
+msgstr "Составляет черновики ответов"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Drag, drop, or paste an image"
 msgstr "Перетащите или вставьте изображение"
@@ -9406,6 +9426,16 @@ msgid "Finish setting up"
 msgstr "Завершите настройку"
 
 #. placeholder {0}: item.name
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "Finish signing in to {0} in the browser window, then try again or continue."
+msgstr "Завершите вход в {0} в окне браузера, затем повторите попытку или продолжите."
+
+#. placeholder {0}: item.name
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
+msgid "Finish signing in to {0} in the browser, then try again or continue."
+msgstr "Завершите вход в {0} в браузере, затем повторите попытку или продолжите."
+
+#. placeholder {0}: item.name
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Finish signing in to {0} in the browser. If the connection stays pending, select Reconnect."
 msgstr "Завершите вход в {0} в браузере. Если подключение не завершится, выберите «Переподключить»."
@@ -9646,6 +9676,15 @@ msgstr "Получить адрес почты"
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Get code"
 msgstr "Получить код"
+
+#: apps/mobile/components/inbox/onboarding-checklist.tsx
+#: apps/web/src/components/account/OnboardingChecklist.tsx
+msgid "Get desktop app"
+msgstr "Скачать приложение для компьютера"
+
+#: apps/web/src/components/account/OnboardingChecklist.tsx
+msgid "Get mobile app"
+msgstr "Скачать мобильное приложение"
 
 #: apps/mobile/app/bot-profile.tsx
 msgid "Get notified when this bot finishes or needs input"
@@ -9961,6 +10000,10 @@ msgstr "Скрыть чат"
 #: apps/mobile/components/inbox/inbox-header.tsx
 msgid "Hide chats"
 msgstr "Скрыть чаты"
+
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "Hide full list"
+msgstr "Скрыть полный список"
 
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 msgid "Hide key"
@@ -12599,6 +12642,10 @@ msgstr "Нет подходящих ботов"
 msgid "No matching events"
 msgstr "Подходящих событий нет"
 
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "No matching integrations"
+msgstr "Подходящих интеграций нет"
+
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -12900,12 +12947,14 @@ msgstr "Нет в каталоге Rakazo"
 msgid "Not in the plugin catalog"
 msgstr "Нет в каталоге плагинов"
 
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/auth/passkey.ts
 #: apps/mobile/lib/billing/self-hosted-support.ts
 #: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/mobile/lib/thread/thread-voice.ts
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 #: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
@@ -14318,6 +14367,10 @@ msgstr "Предпочтения"
 msgid "Preparing transcript…"
 msgstr "Подготовка транскрипта…"
 
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Preps you for meetings"
+msgstr "Готовит вас к встречам"
+
 #: apps/web/src/pages/settings/PointShortcut.tsx
 msgid "Press keys…"
 msgstr "Нажмите клавиши…"
@@ -14691,6 +14744,10 @@ msgstr "Читайте почтовую переписку ботов, отве�
 #: packages/i18n/src/approval-action.ts
 msgid "Reads"
 msgstr "Чтение"
+
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Reads and creates files"
+msgstr "Читает и создаёт файлы"
 
 #: apps/web/src/pages/shell/bots/import-status.ts
 msgid "Ready"
@@ -16333,6 +16390,10 @@ msgstr "Поиск ботов, действий и настроек"
 msgid "Search by domain"
 msgstr "Поиск по домену"
 
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "Search integrations"
+msgstr "Поиск интеграций"
+
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 msgid "Search integrations.sh"
 msgstr "Поиск integrations.sh"
@@ -16397,6 +16458,10 @@ msgstr "Поиск в хранилище"
 msgid "Search: {0}"
 msgstr "Поиск: {0}"
 
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Searches and updates notes"
+msgstr "Ищет и обновляет заметки"
+
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/app/search.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
@@ -16445,6 +16510,10 @@ msgstr "Безопасность и эксплуатация"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Security code"
 msgstr "Код безопасности"
+
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "See the full list"
+msgstr "Показать полный список"
 
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -19226,6 +19295,10 @@ msgstr "Итого"
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "Отслеживайте контакты, сделки, проекты и собственные списки, которые ваши боты поддерживают в актуальном состоянии"
 
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Tracks issues and PRs"
+msgstr "Отслеживает задачи и PR"
+
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Transcribe audio"
@@ -20514,6 +20587,11 @@ msgstr "Когда боты уточняют у вас перед действи
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "When enabled, audio stays on this Mac. Your voice provider receives text and screen context."
 msgstr "Если включено, аудио остаётся на этом Mac. Ваш голосовой провайдер получает текст и контекст экрана."
+
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "When Google asks, check “Select all”."
+msgstr "Когда Google спросит, выберите «Выбрать все»."
 
 #: apps/mobile/app/bot-settings.tsx
 msgid "When it finishes or needs input"
