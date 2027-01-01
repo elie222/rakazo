@@ -13,9 +13,9 @@ import {
   chatThreadKey,
   effectiveBotModelKey,
   isDiagnoseCommand,
-  lastAssistantReplyAt,
   messageAuthorName,
   normalizeRunError,
+  promptCacheReplyAt,
   runErrorOffersModelFallback,
   shownBotThreadId,
   sideChatQuestion,
@@ -290,7 +290,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
     },
     [startSideChat, setPanel, inGroup, openSettings],
   );
-  const lastReplyAt = useMemo(() => lastAssistantReplyAt(activeSnapshot), [activeSnapshot]);
+  const lastReplyAt = useMemo(() => promptCacheReplyAt(activeSnapshot), [activeSnapshot]);
   const modelPickerElement = useMemo(
     () =>
       modelPicker && active && !inGroup && !point && !lockedModel ? (

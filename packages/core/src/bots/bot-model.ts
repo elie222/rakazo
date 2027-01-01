@@ -1,4 +1,5 @@
 import type {
+  MessageBlock,
   ModelCatalogEntry,
   ModelCredential,
   ModelRoleChoice,
@@ -7,6 +8,7 @@ import type {
 } from "@rakazo/contracts";
 import { modelRoleConnectionId, OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { isDurableMessage } from "../messages/message-pages.js";
+import { selectableMessageText } from "../messages/message-text.js";
 import { modelMark } from "../models/model-marks.js";
 import type { ChatModelChoice, ConnectedModelChoice } from "../models/model-providers.js";
 import {
@@ -483,14 +485,21 @@ const PROMPT_CACHE_WINDOW_MS: Record<string, number> = {
   openai: 10 * 60_000,
 };
 const DEFAULT_PROMPT_CACHE_WINDOW_MS = 5 * 60_000;
+/** Minimum chat text (~10k tokens at ~4 chars/token) before a cache reset is worth noting. */
+const PROMPT_CACHE_MIN_CHARS = 40_000;
 
-/** Latest bot reply timestamp in a thread snapshot, ignoring live progress placeholders. */
-export function lastAssistantReplyAt(
+/**
+ * Latest bot reply timestamp worth warning about on a model switch, or null when the chat is still
+ * too short (or has no user messages yet) for a prompt cache reset to matter.
+ */
+export function promptCacheReplyAt(
   snapshot:
     | {
+        olderCursor?: number | null;
         messages?: readonly {
           id: string;
           role: ThreadMessage["role"];
+          blocks?: readonly MessageBlock[];
           runId?: string | null;
           createdAt?: string | null;
         }[];
@@ -500,21 +509,28 @@ export function lastAssistantReplyAt(
     | undefined,
 ): string | null {
   if (!snapshot) return null;
-  const messages = snapshot.messages;
-  if (messages) {
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      const message = messages[i];
-      // A message without a run, such as a greeting, did not come from a model.
-      if (
-        message?.role === "bot" &&
-        message.runId &&
-        message.createdAt &&
-        isDurableMessage(message)
-      )
-        return message.createdAt;
+  const messages = snapshot.messages ?? [];
+  const hasOlderHistory = snapshot.olderCursor != null;
+  let lastReplyAt: string | null = null;
+  let hasUserMessage = hasOlderHistory;
+  let totalChars = 0;
+
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (!message || !isDurableMessage(message)) continue;
+    if (message.role === "user") hasUserMessage = true;
+    // A message without a run, such as a greeting, did not come from a model.
+    if (!lastReplyAt && message.role === "bot" && message.runId && message.createdAt) {
+      lastReplyAt = message.createdAt;
+    }
+    if (!hasOlderHistory && totalChars < PROMPT_CACHE_MIN_CHARS && message.blocks) {
+      totalChars += selectableMessageText({ blocks: message.blocks }).length;
     }
   }
-  return snapshot.latestTerminal?.completedAt ?? null;
+
+  if (!hasUserMessage) return null;
+  if (!hasOlderHistory && totalChars < PROMPT_CACHE_MIN_CHARS) return null;
+  return lastReplyAt ?? snapshot.latestTerminal?.completedAt ?? null;
 }
 
 /** Whether the active thread likely still has a warm prompt cache for the current provider. */
