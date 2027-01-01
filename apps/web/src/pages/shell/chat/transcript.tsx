@@ -63,7 +63,7 @@ import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { PointPanelContext } from "../point-ask/point-panel-context";
-import { isEditableTarget } from "../shell-shortcuts";
+import { isEditableTarget, useBrowserFind } from "../shell-shortcuts";
 import { ChatFindOpenContext } from "./chat-column";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import { helperRowKey } from "./helper-details";
@@ -271,6 +271,7 @@ export const Transcript = memo(function Transcript({
   );
   const pointPanel = use(PointPanelContext);
   const findOpen = use(ChatFindOpenContext);
+  const browserFind = useBrowserFind();
   const { separateAnswers, items, exchanges, separatorIds, unreadDividerId } = useTranscriptRows({
     visibleMessages: reactionView.visibleMessages,
     showToolActivity,
@@ -326,7 +327,7 @@ export const Transcript = memo(function Transcript({
   const virtual = useTranscriptVirtualizer({
     count: shownItems.length,
     scrollRef,
-    mountAll: findOpen,
+    mountAll: findOpen || browserFind,
     jumping: scrollRequest !== null,
     hasHeader: showLoadOlder,
     getItemKey: (index) => {

@@ -1,6 +1,6 @@
 import type { DesktopMenuCommand } from "@rakazo/contracts";
 import { isDesktopMenuCommand } from "@rakazo/contracts";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { hasOpenDialog } from "../../lib/platform/has-open-dialog";
 import { shortcutLetter } from "../../lib/platform/shortcut-letter";
@@ -246,4 +246,21 @@ export function useShellShortcuts({
       }),
     [],
   );
+}
+
+/**
+ * True once the reader used the browser's find or Select All, which only reach what is on the page.
+ * It stays true, because nothing says when the browser's find closes.
+ */
+export function useBrowserFind() {
+  const [used, setUsed] = useState(false);
+  useEventListener(window, "keydown", (event) => {
+    if (event.defaultPrevented || event.altKey || event.shiftKey) return;
+    if (!primaryModifier(event, isApplePlatform())) return;
+    const key = shortcutLetter(event);
+    // The desktop app answers Find itself and mounts every row only while its bar is open.
+    const find = key === "f" && !desktopBridge();
+    if (find || (key === "a" && !isEditableTarget(event.target))) setUsed(true);
+  });
+  return used;
 }

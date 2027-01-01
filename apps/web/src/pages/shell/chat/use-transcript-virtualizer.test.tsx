@@ -212,6 +212,41 @@ it("jumps to a message between kept rows at both ends", () => {
   expect(row("m199")).not.toBeNull();
 });
 
+function pressChord(target: EventTarget, init: KeyboardEventInit) {
+  act(() => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
+    );
+  });
+}
+
+it.each(["f", "a"])("mounts every row for the browser's Ctrl+%s", (key) => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  mockViewportHeight(600);
+  act(() => root.render(<Transcript {...baseProps(makeMessages(200))} />));
+  expect(container.querySelectorAll("[data-message-id]").length).toBeLessThan(60);
+  pressChord(document.body, { key, ctrlKey: true });
+  expect(container.querySelectorAll("[data-message-id]")).toHaveLength(200);
+});
+
+it("stays windowed for keys that are not the browser's find or a Select All of the page", () => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  mockViewportHeight(600);
+  act(() => root.render(<Transcript {...baseProps(makeMessages(200))} />));
+  // Ctrl+F moves the caret on a Mac.
+  pressChord(document.body, { key: "f", ctrlKey: true });
+  const field = document.createElement("textarea");
+  document.body.append(field);
+  pressChord(field, { key: "a", metaKey: true });
+  // A file preview selects its own text.
+  field.addEventListener("keydown", (event) => event.preventDefault());
+  pressChord(field, { key: "f", metaKey: true });
+  field.remove();
+  vi.stubGlobal("rakazoDesktop", {});
+  pressChord(document.body, { key: "f", metaKey: true });
+  expect(container.querySelectorAll("[data-message-id]").length).toBeLessThan(60);
+});
+
 it("temporarily mounts all rows while in-chat Find is open and re-virtualizes on close", () => {
   mockViewportHeight(600);
   const props = baseProps(makeMessages(100));
