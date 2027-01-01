@@ -46,6 +46,16 @@ export function diagramDocument(scriptUrl: string): string {
   ].join("");
 }
 
+/** JSON is a valid JS literal except for line separators older engines treat as line ends. */
+function jsLiteral(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
 /**
  * Runs in the page once it loads (native injection, which the page's policy does not block).
  * Posts `drawn` with the height to give the WebView, or `failed` so the app keeps the code block.
@@ -56,11 +66,11 @@ export function diagramBootScript(source: string, config: ChatMermaidConfig): st
     window.ReactNativeWebView.postMessage(JSON.stringify(message));
   };
   var fail = function () { post({ type: "failed" }); };
-  var source = ${JSON.stringify(source)};
+  var source = ${jsLiteral(source)};
   var mermaid = window.mermaid;
   if (!mermaid) return fail();
   try {
-    mermaid.initialize(${JSON.stringify(config)});
+    mermaid.initialize(${jsLiteral(config)});
   } catch (error) {
     return fail();
   }

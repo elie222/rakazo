@@ -89,10 +89,14 @@ describe("diagram boot script", () => {
     expect(posted).toEqual([{ type: "drawn", height: 88 }]);
   });
 
-  it("embeds hostile source only as a JSON string in the native boot script", async () => {
-    const source = "</script><script>alert(1)</script>\u2028\u2029";
+  it("escapes hostile source as a JS string literal in the native boot script", async () => {
+    const source = '</script><script>alert(1)</script>\u2028\u2029&"\\';
     const boot = diagramBootScript(source, config);
-    expect(boot).toContain(`var source = ${JSON.stringify(source)};`);
+    expect(boot).not.toMatch(/[\u2028\u2029]|<\/?script/);
+    // Escapes decode back to the exact diagram source, with no executable breakout.
+    const literal = /var source = (.*);/.exec(boot)?.[1] ?? "";
+    expect(literal).not.toMatch(/[\u2028\u2029<>]/);
+    expect(new Function(`return ${literal}`)()).toBe(source);
     expect(diagramDocument(diagramScriptUrl("https://rakazo.example.test"))).not.toContain(source);
     const mermaid = {
       initialize: vi.fn(),
