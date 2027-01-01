@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { JobPublisher, JobQueueOrder, JobWorkerHost } from "@rakazo/adapter-kit";
 import { liveModelCatalogEnabled, unwrapEnvFromKeyManager } from "@rakazo/adapters";
-import { loadRootEnv } from "@rakazo/core/node/load-root-env";
+import { keepAllocatorOutOfChildren, loadRootEnv } from "@rakazo/core/node/load-root-env";
 import {
   exitOnShutdownSignalsDuringStartup,
   STOP_WITH_COMPUTERS_SIGNAL,
@@ -11,6 +11,7 @@ import { startWorkerHealth, watchWorkerMemory } from "./health.js";
 
 exitOnShutdownSignalsDuringStartup();
 loadRootEnv();
+keepAllocatorOutOfChildren();
 await unwrapEnvFromKeyManager();
 
 import {

@@ -592,6 +592,9 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       <<: *app-environment
+      # Give freed memory back to the system: glibc keeps it in the process (see the Dockerfile).
+      LD_PRELOAD: libjemalloc.so.2
+      MALLOC_CONF: "narenas:2,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0"
       # Sign-in, sessions, billing and inbound webhooks: API only.
       # Where the ingress forwards to: the inbound listener, never the app port.
       INGRESS_UPSTREAM_URL: http://api:${INGRESS_PORT:-3101}
@@ -711,6 +714,9 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       <<: *app-environment
+      # Give freed memory back to the system: glibc keeps it in the process (see the Dockerfile).
+      LD_PRELOAD: libjemalloc.so.2
+      MALLOC_CONF: "narenas:2,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0"
       WEB_ORIGIN:
       GRAPHILE_WORKER_CONCURRENCY:
       RUN_DRAIN_ENABLED:

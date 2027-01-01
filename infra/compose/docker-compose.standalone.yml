@@ -616,6 +616,8 @@ services:
       https_proxy: ${https_proxy:-${HTTPS_PROXY:-}}
       no_proxy: ${no_proxy:-${NO_PROXY:-}}
       RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS:
+      LD_PRELOAD: libjemalloc.so.2
+      MALLOC_CONF: narenas:2,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0
       INGRESS_UPSTREAM_URL: http://api:${INGRESS_PORT:-3101}
       API_HOST: 0.0.0.0
       API_PORT:
@@ -1151,6 +1153,8 @@ services:
       https_proxy: ${https_proxy:-${HTTPS_PROXY:-}}
       no_proxy: ${no_proxy:-${NO_PROXY:-}}
       RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS:
+      LD_PRELOAD: libjemalloc.so.2
+      MALLOC_CONF: narenas:2,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0
       WEB_ORIGIN: ${WEB_ORIGIN:-${RAKAZO_PUBLIC_URL:-http://127.0.0.1:5173}}
       GRAPHILE_WORKER_CONCURRENCY:
       RUN_DRAIN_ENABLED:
