@@ -78,6 +78,39 @@ describe("mcpOAuthClientInput", () => {
     });
     expect(mcpOAuthClientInput({ ...edit, clientId: " " })).toBe(null);
   });
+
+  it("treats a whitespace-only client secret as blank", () => {
+    expect(
+      mcpOAuthClientInput({ clientId: "id", clientSecret: "   ", scope: "", params: "" }),
+    ).toEqual({
+      clientId: "id",
+      clientSecret: undefined,
+      scope: undefined,
+      authorizationParams: undefined,
+    });
+    const stored = {
+      oauthClientId: "id",
+      oauthAuthorizationServer: "https://issuer.example.test/",
+    };
+    expect(
+      mcpOAuthClientInput({
+        clientId: "id",
+        clientSecret: "\t\n",
+        scope: "",
+        params: "",
+        stored,
+      }),
+    ).toBe(undefined);
+    expect(
+      mcpOAuthClientInput({
+        clientId: "id",
+        clientSecret: "",
+        scope: "",
+        params: "",
+        stored,
+      }),
+    ).toBe(undefined);
+  });
 });
 
 describe("mcpServerTakesAccounts", () => {

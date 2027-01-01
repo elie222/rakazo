@@ -1,6 +1,7 @@
+import type { McpServer } from "@rakazo/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { McpHeaderFields } from "./McpServerForm";
+import { emptyMcpServerDraft, McpHeaderFields, mcpServerConfig } from "./McpServerForm";
 
 const draft = { headerName: "Authorization", headerValue: "" };
 const update = () => {};
@@ -18,5 +19,38 @@ describe("McpHeaderFields", () => {
     expect(renderToStaticMarkup(<McpHeaderFields draft={draft} update={update} />)).toContain(
       "Optional header value",
     );
+  });
+});
+
+const editing = {
+  headerKeys: [],
+  oauthClientId: null,
+  oauthAuthorizationServer: null,
+} as unknown as McpServer;
+
+describe("mcpServerConfig", () => {
+  it("does not send a whitespace-only secret when editing", () => {
+    expect(
+      mcpServerConfig(
+        {
+          ...emptyMcpServerDraft("streamable_http"),
+          name: "x",
+          endpoint: "https://mcp.example.test",
+          secret: "   ",
+        },
+        editing,
+      ).secret,
+    ).toBeUndefined();
+    expect(
+      mcpServerConfig(
+        {
+          ...emptyMcpServerDraft("stdio"),
+          name: "x",
+          command: "/bin/mcp",
+          secret: "\t\n  ",
+        },
+        editing,
+      ).secret,
+    ).toBeUndefined();
   });
 });

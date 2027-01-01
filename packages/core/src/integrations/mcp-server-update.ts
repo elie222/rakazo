@@ -11,6 +11,11 @@ import type { AppPermissionTool } from "../runs/approval/approval-rule-settings.
 /** Which bots can use a server: every bot, or only `botIds`. */
 export type McpServerAccess = { allBots: boolean; botIds: string[] };
 
+/** A credential is blank when it is missing or empty after trim, so the stored value stays. */
+export function mcpCredentialBlank(value: string | undefined): boolean {
+  return !value?.trim();
+}
+
 export function sameMcpServerAccess(a: McpServerAccess, b: McpServerAccess): boolean {
   return a.allBots === b.allBots && [...a.botIds].sort().join() === [...b.botIds].sort().join();
 }
@@ -86,7 +91,7 @@ export function mcpOAuthClientInput(
   if (!clientId) return storedId ? null : undefined;
   const client = {
     clientId,
-    clientSecret: input.clientSecret || undefined,
+    clientSecret: mcpCredentialBlank(input.clientSecret) ? undefined : input.clientSecret,
     scope: input.scope.trim() || undefined,
     authorizationParams: input.params.trim() || undefined,
   };

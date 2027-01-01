@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, McpServer, McpTransport } from "@rakazo/contracts";
 import {
   deriveMcpSlug,
+  mcpCredentialBlank,
   mcpHeaderEditValid,
   mcpOAuthClientInput,
   mcpOAuthIssuerHint,
@@ -178,7 +179,7 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         args: draft.args.split(/\s+/).filter(Boolean),
         env: envEntries(false),
         files: envEntries(true),
-        secret: draft.secret || undefined,
+        secret: mcpCredentialBlank(draft.secret) ? undefined : draft.secret,
         oauthClient: mcpOAuthClientInput({
           ...oauthEdit,
           authorizationServer: draft.oauthAuthorizationServer,
@@ -192,7 +193,7 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         transport: draft.transport,
         endpoint: draft.endpoint.trim(),
         headers,
-        secret: draft.secret || undefined,
+        secret: mcpCredentialBlank(draft.secret) ? undefined : draft.secret,
         oauthClient: mcpOAuthClientInput(oauthEdit),
         enabled: true,
         verbatimResults: draft.verbatimResults,
