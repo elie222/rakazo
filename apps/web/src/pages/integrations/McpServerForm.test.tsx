@@ -22,11 +22,29 @@ describe("McpHeaderFields", () => {
   });
 });
 
-const editing = {
+const editing: McpServer = {
+  id: "srv-1",
+  spaceId: "space-1",
+  slug: "x",
+  name: "x",
+  description: "",
+  transport: "streamable_http",
+  endpoint: "https://mcp.example.test",
+  command: null,
+  hasArgs: false,
+  envKeys: [],
+  fileKeys: [],
   headerKeys: [],
+  hasSecret: true,
+  oauthStatus: "none",
   oauthClientId: null,
-  oauthAuthorizationServer: null,
-} as unknown as McpServer;
+  health: { status: "unknown", message: null, toolCount: null, checkedAt: null },
+  enabled: true,
+  verbatimResults: false,
+  revision: 1,
+  createdAt: "2026-11-01T00:00:00.000Z",
+  updatedAt: "2026-11-01T00:00:00.000Z",
+};
 
 describe("mcpServerConfig", () => {
   it("does not send a whitespace-only secret when editing", () => {
