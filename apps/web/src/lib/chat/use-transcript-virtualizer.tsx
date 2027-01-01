@@ -1,6 +1,6 @@
 import type { ThreadMessage } from "@rakazo/contracts";
 import type { VirtualItem } from "@tanstack/react-virtual";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import type { ReactNode, RefObject } from "react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
@@ -47,6 +47,8 @@ export function useTranscriptVirtualizer({
   const listRef = useRef<HTMLDivElement>(null);
   const [hasViewportHeight, setHasViewportHeight] = useState(true);
   const [scrollMargin, setScrollMargin] = useState(0);
+  // A used row holds what the reader did in it (a draft, playback, opened steps), so it stays mounted.
+  const usedRows = useRef(new Set<VirtualItem["key"]>());
 
   const syncViewportHeight = useCallback(() => {
     const element = scrollRef.current;
@@ -85,15 +87,20 @@ export function useTranscriptVirtualizer({
     scrollMargin,
     initialRect: INITIAL_RECT,
     getItemKey,
+    rangeExtractor: (range) => {
+      const indexes = new Set(defaultRangeExtractor(range));
+      for (let index = 0; index < range.count; index += 1) {
+        if (usedRows.current.has(getItemKey(index))) indexes.add(index);
+      }
+      return [...indexes].sort((a, b) => a - b);
+    },
     useFlushSync: false,
   });
 
   const virtualItems: VirtualItem[] = enabled ? virtualizer.getVirtualItems() : [];
   const totalSize = enabled ? virtualizer.getTotalSize() : 0;
-  const rangeKey =
-    enabled && virtualItems.length > 0
-      ? `${virtualItems[0]?.index}:${virtualItems.at(-1)?.index}`
-      : "";
+  // Every index: used rows can stay first and last while the window between them moves.
+  const rangeKey = virtualItems.map((item) => item.index).join();
 
   return {
     enabled,
@@ -102,6 +109,7 @@ export function useTranscriptVirtualizer({
     totalSize,
     virtualItems,
     rangeKey,
+    keepRow: (key: VirtualItem["key"]) => usedRows.current.add(key),
     measureElement: virtualizer.measureElement,
     scrollToIndex: virtualizer.scrollToIndex,
     syncViewportHeight,
@@ -140,6 +148,8 @@ export function VirtualizedTranscriptList<T>({
             data-index={virtualItem.index}
             data-virtual-top={virtualItem.start}
             ref={virtual.measureElement}
+            onClickCapture={() => virtual.keepRow(virtualItem.key)}
+            onFocusCapture={() => virtual.keepRow(virtualItem.key)}
             className="flex flex-col gap-2 hover:z-[1] focus-within:z-[1]"
             style={{
               position: "absolute",
