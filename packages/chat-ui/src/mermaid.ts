@@ -54,6 +54,7 @@ export type ChatMermaidConfig = {
   secure: string[];
   suppressErrorRendering: true;
   output: { cssVariables: false };
+  flowchart: { minNodeWidth: 0 };
   theme: "base";
   darkMode: boolean;
   fontFamily: string;
@@ -73,6 +74,9 @@ export const CHAT_DIAGRAM_FONT =
  * `imageLabels: false` keeps untrusted diagrams from loading external images. `secure` lists
  * the keys a diagram's own `%%{init}%%` directive cannot change: Mermaid's defaults plus the
  * raw CSS/font options.
+ *
+ * `minNodeWidth: 0` sizes each flowchart box to its label; Mermaid 13 widens every box to 180px,
+ * which pushes a short flow wider than a chat message.
  *
  * `surface` is the colour the diagram is drawn on, which edge labels are filled with.
  */
@@ -100,6 +104,7 @@ export function chatMermaidConfig(
     ],
     suppressErrorRendering: true,
     output: { cssVariables: false },
+    flowchart: { minNodeWidth: 0 },
     theme: "base",
     darkMode: appearance === "dark",
     fontFamily,
