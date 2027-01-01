@@ -27,6 +27,19 @@ type LoginsFile = { logins: Login[]; allow: Rule[] };
 type Pairing = { connectionId: string; userId: string; key: string };
 type Answer = { status: number; body: Record<string, unknown>; audit: Record<string, unknown> };
 
+/** Writes beside the target under a fresh name and renames, never following a planted link. */
+function writeAtomic(filePath: string, content: string) {
+  const temporary = `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  writeFileSync(temporary, content, { mode: 0o600, flag: "wx" });
+  try {
+    renameSync(temporary, filePath);
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
+  }
+  chmodSync(filePath, 0o600);
+}
+
 const SKEW_MS = 60_000;
 const BODY_MAX_BYTES = 16 * 1024;
 /** The most of an answer the client reads. */
@@ -356,9 +369,7 @@ function answer(
     file.logins.push({ id, ...login });
     file.allow.push({ login: id, sites: [save.origin], bots: [save.botId] });
     // Written beside it and renamed, so an interrupted save leaves the file as it was.
-    const next = `${options.logins}.tmp`;
-    writeFileSync(next, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
-    renameSync(next, options.logins);
+    writeAtomic(options.logins, `${JSON.stringify(file, null, 2)}\n`);
     return ok(
       seal(
         auth.key,
@@ -483,10 +494,7 @@ async function pair() {
     process.exitCode = 1;
     return;
   }
-  writeFileSync(options.pairing, JSON.stringify({ connectionId, userId, key } satisfies Pairing), {
-    mode: 0o600,
-  });
-  chmodSync(options.pairing, 0o600);
+  writeAtomic(options.pairing, JSON.stringify({ connectionId, userId, key } satisfies Pairing));
   console.error(`\nPaired with connection ${connectionId}.`);
 }
 

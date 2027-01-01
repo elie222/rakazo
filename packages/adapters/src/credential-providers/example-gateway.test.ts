@@ -2,7 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -185,6 +185,40 @@ describe("example credential provider gateway", () => {
         new CredentialProviderError("refused"),
       );
     } finally {
+      copyFileSync(path.join(example, "logins.example.json"), logins);
+    }
+  });
+
+  it("does not write through a planted file beside the logins", async () => {
+    const origin = "https://signup.example.test";
+    const planted = `${logins}.tmp`;
+    writeFileSync(planted, "keep-me");
+    try {
+      const opened = await callCredentialProvider(pairing, {
+        method: "POST",
+        path: "/v1/save",
+        body: (nonce) =>
+          JSON.stringify({
+            botId: "bot_1",
+            login: sealSaveLogin(
+              pairing.key,
+              { connectionId: pairing.connectionId, origin, requestId: "save_1", nonce },
+              JSON.stringify({
+                fields: [{ label: "Username", value: "new-user", hidden: false }],
+                title: "Signup",
+              }),
+            ),
+            origin,
+            requestId: "save_1",
+            runId: "run_1",
+            userId: pairing.userId,
+          }),
+        payload: { kind: "save", itemId: "", origin },
+      });
+      expect(JSON.parse(opened ?? "").requestId).toBe("save_1");
+      expect(readFileSync(planted, "utf8")).toBe("keep-me");
+    } finally {
+      rmSync(planted, { force: true });
       copyFileSync(path.join(example, "logins.example.json"), logins);
     }
   });

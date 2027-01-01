@@ -571,6 +571,22 @@ describe("vaultwarden credential provider gateway", () => {
       ),
     ).resolves.toMatchObject({ itemId: "infra__aaaa1111-1111-1111-1111-111111111111" });
   });
+
+  it("does not write through a planted file beside the replay file", async () => {
+    const planted = `${replayFile}.tmp.${server?.pid}`;
+    writeFileSync(planted, "keep-me");
+    try {
+      await callCredentialProvider(pairing, {
+        method: "GET",
+        path: "/v1/catalog",
+        payload: { kind: "catalog", itemId: "", origin: "" },
+      });
+      expect(readFileSync(planted, "utf8")).toBe("keep-me");
+      expect(readFileSync(replayFile, "utf8")).toContain("lastTs");
+    } finally {
+      rmSync(planted, { force: true });
+    }
+  });
 });
 
 it("shares only a chosen collection with the named bots and rechecks membership on use", async () => {

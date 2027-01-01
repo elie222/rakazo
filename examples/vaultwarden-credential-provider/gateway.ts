@@ -135,10 +135,15 @@ function openSaved(key: Buffer, aad: string[], nonce: Buffer, sealed: string): s
 }
 
 function writeAtomic(filePath: string, content: string) {
-  const tempPath = `${filePath}.tmp.${process.pid}`;
-  writeFileSync(tempPath, content, { mode: 0o600 });
-  chmodSync(tempPath, 0o600);
-  renameSync(tempPath, filePath);
+  const tempPath = `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  writeFileSync(tempPath, content, { mode: 0o600, flag: "wx" });
+  try {
+    renameSync(tempPath, filePath);
+  } catch (error) {
+    rmSync(tempPath, { force: true });
+    throw error;
+  }
+  chmodSync(filePath, 0o600);
 }
 
 function readPairing(): Pairing | undefined {
