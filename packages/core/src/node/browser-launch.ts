@@ -30,6 +30,6 @@ export function browserExecLines(profile: string, debugPort: number | string) {
     'case "${browser##*/}" in',
     `  rakazo-browser) exec "$browser" --user-data-dir=${profile} "$@" ;;`,
     "esac",
-    `exec "$browser" --test-type --no-sandbox --disable-dev-shm-usage --disable-gpu --enable-unsafe-swiftshader --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=${debugPort} --user-data-dir=${profile} "$@"`,
+    `exec "$browser" --test-type --no-sandbox --disable-dev-shm-usage --disable-gpu --enable-unsafe-swiftshader --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=${debugPort} \${RAKAZO_BROWSER_PROXY_PAC_URL:+"--proxy-pac-url=$RAKAZO_BROWSER_PROXY_PAC_URL"} --user-data-dir=${profile} "$@"`,
   ];
 }
