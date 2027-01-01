@@ -473,7 +473,10 @@ export class BotMailProvider implements MailProvider {
         spaceId: actor.spaceId,
         userId: actor.userId,
         archivedAt: null,
-        emailAddress: { isNot: null },
+        OR: [
+          { emailAddress: { isNot: null } },
+          { emailMessages: { some: { spaceId: actor.spaceId } } },
+        ],
       },
       select: {
         id: true,
@@ -499,18 +502,20 @@ export class BotMailProvider implements MailProvider {
     });
     const unreadByBot = new Map(unreadCounts.map((row) => [row.botId, row._count._all]));
 
-    return bots
-      .filter((bot) => Boolean(bot.emailAddress))
-      .map((bot) => ({
-        id: bot.id,
-        provider: "bot" as const,
-        address: domain ? `${bot.emailAddress!.name}@${domain}` : bot.emailAddress!.name,
-        displayName: bot.name,
-        botId: bot.id,
-        botColor: bot.color,
-        botAvatarSet: bot.avatarSet,
-        unreadCount: unreadByBot.get(bot.id) ?? 0,
-      }));
+    return bots.map((bot) => ({
+      id: bot.id,
+      provider: "bot" as const,
+      address: bot.emailAddress
+        ? domain
+          ? `${bot.emailAddress.name}@${domain}`
+          : bot.emailAddress.name
+        : null,
+      displayName: bot.name,
+      botId: bot.id,
+      botColor: bot.color,
+      botAvatarSet: bot.avatarSet,
+      unreadCount: unreadByBot.get(bot.id) ?? 0,
+    }));
   }
 
   async listThreads(actor: MailActor, input: MailListThreadsInput): Promise<MailThreadSummary[]> {

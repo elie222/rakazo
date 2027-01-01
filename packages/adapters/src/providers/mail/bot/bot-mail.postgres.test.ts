@@ -186,6 +186,47 @@ describePostgres("BotMailProvider & mail schema (PostgreSQL)", () => {
     ).rejects.toThrow(/Mailbox not found/);
   });
 
+  it("keeps unlinked bots with saved mail as read-only mailboxes and omits empty unlinked bots", async () => {
+    const owner = await signup("unlinked-mail");
+    const { bot: kept } = await createBotWithEmail(owner, "KeptMail");
+    const { bot: empty } = await createBotWithEmail(owner, "EmptyMail");
+    await system.botEmailMessage.create({
+      data: {
+        spaceId: owner.spaceId,
+        botId: kept.id,
+        key: `saved-${suffix}`,
+        fromAddress: "sender@ext.test",
+        fromName: "Sender",
+        verified: true,
+        to: ["keptmail@bots.test"],
+        cc: [],
+        subject: "Saved thread",
+        text: "Still readable",
+        receivedAt: new Date("2026-01-02T10:00:00Z"),
+      },
+    });
+    await system.botEmailAddress.updateMany({
+      where: { botId: { in: [kept.id, empty.id] } },
+      data: { botId: null },
+    });
+
+    const provider = new BotMailProvider({ prisma, inboundEmailDomain: DOMAIN });
+    const mailboxes = await runAsTenant(owner, () => provider.listMailboxes(owner));
+    expect(mailboxes).toEqual([
+      expect.objectContaining({
+        id: kept.id,
+        address: null,
+        displayName: "KeptMail",
+        unreadCount: 1,
+      }),
+    ]);
+
+    const threads = await runAsTenant(owner, () =>
+      provider.listThreads(owner, { mailboxId: kept.id, folder: "inbox" }),
+    );
+    expect(threads).toEqual([expect.objectContaining({ subject: "Saved thread" })]);
+  });
+
   it("threads inbound replies by References/Message-ID and merges out-of-order arrivals", async () => {
     const owner = await signup("threading");
     const { bot } = await createBotWithEmail(owner, "ThreadBot");
