@@ -55,7 +55,6 @@ const state = vi.hoisted(() => {
     partitioned,
     fromPartition: vi.fn(() => partitioned),
     existsSync: (target: PathLike) => String(target).endsWith("Local Storage"),
-    readdirSync: vi.fn((_target: PathLike) => [] as string[]),
     writeFile: vi.fn(async () => undefined),
     writeFileSync: vi.fn(),
   };
@@ -66,7 +65,6 @@ vi.mock("node:fs", async (importOriginal) => {
   return {
     ...actual,
     existsSync: (target: PathLike) => state.existsSync(target),
-    readdirSync: (target: PathLike) => state.readdirSync(target),
     writeFileSync: state.writeFileSync,
   };
 });
@@ -173,8 +171,6 @@ describe("legacy session probe", () => {
     state.partitioned.cookies.get.mockReset();
     state.partitioned.cookies.get.mockResolvedValue([]);
     state.fromPartition.mockClear();
-    state.readdirSync.mockReset();
-    state.readdirSync.mockReturnValue([]);
     desktop.liveProbeWindows = 0;
     state.writeFile.mockClear();
   });
@@ -431,38 +427,6 @@ describe("legacy session probe", () => {
       expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       "utf8",
     );
-    expect(probe.destroy).toHaveBeenCalledOnce();
-    expect(desktop.liveProbeWindows).toBe(0);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it("skips the hidden probe window on an already-partitioned install", async () => {
-    state.readdirSync.mockReturnValue(["isolated-partition-persist_rakazo-other.flag"]);
-
-    await expect(resolveSessionForTarget(TARGET)).resolves.toEqual(isolatedChoice());
-    expect(state.probes).toHaveLength(0);
-    expect(state.writeFile).toHaveBeenCalledOnce();
-    expect(state.writeFile).toHaveBeenCalledWith(
-      expect.stringContaining("isolated-partition-"),
-      expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
-      "utf8",
-    );
-    expect(desktop.liveProbeWindows).toBe(0);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it("still probes when a legacy default-session flag exists alongside isolated partitions", async () => {
-    state.readdirSync.mockReturnValue([
-      "isolated-partition-persist_rakazo-other.flag",
-      "legacy-default-persist_rakazo-old.flag",
-    ]);
-    const pending = resolveSessionForTarget(TARGET);
-    const probe = await openProbe();
-    probe.webContents.executeJavaScript.mockResolvedValueOnce(false);
-    state.load?.resolve();
-    await vi.advanceTimersByTimeAsync(0);
-
-    await expect(pending).resolves.toEqual(isolatedChoice());
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);
     expect(vi.getTimerCount()).toBe(0);

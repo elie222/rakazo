@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { AppIcon } from "@rakazo/contracts";
@@ -274,7 +274,7 @@ export async function resolveSessionForTarget(targetUrl: string) {
         // Fall through to the default-session probe when the partition cannot be read.
       }
     }
-    if (defaultSessionProfileExists() && !alreadyPartitionedInstall()) {
+    if (defaultSessionProfileExists()) {
       const originData = await defaultSessionHasOriginData(origin);
       if (originData === "present") {
         try {
@@ -323,20 +323,6 @@ export function sessionLoading(url: string): Session {
     return showing.webContents.session;
   const partition = sessionPartitionForServerUrl(url);
   return partition === null ? session.defaultSession : session.fromPartition(partition);
-}
-function alreadyPartitionedInstall() {
-  try {
-    const entries = readdirSync(app.getPath("userData"));
-    let hasIsolated = false;
-    for (const name of entries) {
-      if (!name.endsWith(".flag")) continue;
-      if (name.startsWith("legacy-default-")) return false;
-      if (name.startsWith("isolated-partition-")) hasIsolated = true;
-    }
-    return hasIsolated;
-  } catch {
-    return false;
-  }
 }
 function defaultSessionProfileExists() {
   const root = app.getPath("userData");
