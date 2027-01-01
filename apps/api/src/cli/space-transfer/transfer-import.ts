@@ -6,6 +6,7 @@ import { bestEffort } from "@rakazo/logging";
 import type { BundleEnd, BundleHeader } from "./transfer-bundle.js";
 import { readBundle } from "./transfer-bundle.js";
 import { holdOpen, TransferClock } from "./transfer-export.js";
+import { assertBundleObjectKey } from "./transfer-files.js";
 import type { DestinationSeals } from "./transfer-keys.js";
 import type { Catalog, Row } from "./transfer-selection.js";
 import { quote, readCatalog, schemaFingerprint, TransferError } from "./transfer-selection.js";
@@ -88,6 +89,8 @@ export async function importBundle(input: {
     await holdOpen(client);
     const received: Record<string, number> = {};
     const landed: string[] = [];
+    const spaceIds = new Set(Array.isArray(header.spaceIds) ? header.spaceIds.map(String) : []);
+    const homeStorageIds = new Set<string>();
     let objects = 0;
     let end: BundleEnd | undefined;
     for await (const record of records) {
@@ -95,8 +98,11 @@ export async function importBundle(input: {
         const plan = TABLE_PLANS[record.table];
         if (!plan || isSkipped(plan))
           throw new TransferError(`The bundle has rows for ${record.table}, which does not move`);
-        for (const row of record.rows as Row[])
+        for (const row of record.rows as Row[]) {
           await input.seals.assertReadable(row, plan.secrets, plan.rewrap);
+          if (record.table === "computers" && typeof row.homeStorageId === "string")
+            homeStorageIds.add(row.homeStorageId);
+        }
         try {
           await client.query(
             `INSERT INTO ${quote(record.table)} SELECT * FROM json_populate_recordset(NULL::${quote(record.table)}, $1::json)`,
@@ -111,6 +117,7 @@ export async function importBundle(input: {
         clock.rows(record.table, record.rows.length);
       } else if (record.kind === "object") {
         clock.endRows();
+        assertBundleObjectKey(record.key, { spaceIds, homeStorageIds });
         if (input.dryRun || !input.storage) {
           if (!input.dryRun)
             throw new TransferError("The bundle has stored files: configure object storage first");
