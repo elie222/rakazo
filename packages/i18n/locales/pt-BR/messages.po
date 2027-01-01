@@ -11091,12 +11091,12 @@ msgstr "Carregando plugins…"
 msgid "Loading preview…"
 msgstr "Carregando Visualização…"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
 msgid "Loading recordings…"
 msgstr "Carregando gravações…"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Loading recordings…"
 msgstr "Carregando gravações…"
 
@@ -13463,12 +13463,12 @@ msgstr "URL do servidor compatível com OpenAI"
 msgid "OpenAPI JSON"
 msgstr "JSON OpenAPI"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
 msgid "Opening recording…"
 msgstr "Abrindo gravação…"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Opening recording…"
 msgstr "Abrindo gravação…"
 
@@ -13597,14 +13597,14 @@ msgstr "OTA {id}"
 msgid "OTA {id}, {date}"
 msgstr "OTA {id}, {date}"
 
-#: packages/i18n/src/account/signup-survey.ts
-msgid "Other"
-msgstr "Outro"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Other"
 msgstr "Outros"
+
+#: packages/i18n/src/account/signup-survey.ts
+msgid "Other"
+msgstr "Outro"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Other actions"
@@ -20244,14 +20244,14 @@ msgstr "Aguardando o Chrome emparelhar"
 msgid "Waiting for Chrome to pair. Paste the connection code in the Chrome extension."
 msgstr "Aguardando o Chrome emparelhar. Cole o código de conexão na extensão do Chrome."
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
-msgid "Waiting for microphone audio…"
-msgstr "Aguardando o áudio do microfone…"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Waiting for microphone audio…"
 msgstr "Aguardando áudio do microfone…"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Waiting for microphone audio…"
+msgstr "Aguardando o áudio do microfone…"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Waiting for this bot’s response."

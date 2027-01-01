@@ -11091,14 +11091,14 @@ msgstr "플러그인을 불러오는 중…"
 msgid "Loading preview…"
 msgstr "미리보기를 불러오는 중…"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
-msgid "Loading recordings…"
-msgstr "녹음을 불러오는 중…"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Loading recordings…"
 msgstr "녹음 불러오는 중…"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Loading recordings…"
+msgstr "녹음을 불러오는 중…"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -13463,14 +13463,14 @@ msgstr "OpenAI 호환 서버 주소"
 msgid "OpenAPI JSON"
 msgstr "OpenAPI JSON"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
-msgid "Opening recording…"
-msgstr "녹음을 여는 중…"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Opening recording…"
 msgstr "녹음 여는 중…"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Opening recording…"
+msgstr "녹음을 여는 중…"
 
 #: apps/web/src/components/pages/DownloadPdfButton.tsx
 msgid "Opens your browser's print dialog. Choose Save as PDF as the destination."
@@ -13597,12 +13597,12 @@ msgstr "OTA {id}"
 msgid "OTA {id}, {date}"
 msgstr "OTA {id}, {date}"
 
-#: packages/i18n/src/account/signup-survey.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Other"
 msgstr "기타"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/plugin-category-messages.ts
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Other"
 msgstr "기타"
 
@@ -20244,12 +20244,12 @@ msgstr "Chrome 페어링 대기 중"
 msgid "Waiting for Chrome to pair. Paste the connection code in the Chrome extension."
 msgstr "Chrome 페어링을 기다리는 중입니다. Chrome 확장 프로그램에 연결 코드를 붙여넣으세요."
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
 msgid "Waiting for microphone audio…"
 msgstr "마이크 오디오를 기다리는 중…"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Waiting for microphone audio…"
 msgstr "마이크 오디오를 기다리는 중…"
 

@@ -11086,14 +11086,14 @@ msgstr "Завантажуємо плагіни…"
 msgid "Loading preview…"
 msgstr "Завантажуємо перегляд…"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
-msgid "Loading recordings…"
-msgstr "Завантаження записів…"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Loading recordings…"
 msgstr "Завантажуємо записи…"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Loading recordings…"
+msgstr "Завантаження записів…"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -13458,14 +13458,14 @@ msgstr "URL сервера, сумісного з OpenAI"
 msgid "OpenAPI JSON"
 msgstr "OpenAPI JSON"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
-msgid "Opening recording…"
-msgstr "Відкриття запису…"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Opening recording…"
 msgstr "Відкриваємо запис…"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Opening recording…"
+msgstr "Відкриття запису…"
 
 #: apps/web/src/components/pages/DownloadPdfButton.tsx
 msgid "Opens your browser's print dialog. Choose Save as PDF as the destination."
@@ -13592,12 +13592,12 @@ msgstr "OTA {id}"
 msgid "OTA {id}, {date}"
 msgstr "OTA {id}, {date}"
 
-#: packages/i18n/src/account/signup-survey.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Other"
 msgstr "Інше"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/plugin-category-messages.ts
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Other"
 msgstr "Інше"
 
@@ -20239,14 +20239,14 @@ msgstr "Очікування на підключення Chrome"
 msgid "Waiting for Chrome to pair. Paste the connection code in the Chrome extension."
 msgstr "Очікування на підключення Chrome. Вставте код підключення в розширення Chrome."
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
-msgid "Waiting for microphone audio…"
-msgstr "Очікування аудіо з мікрофона…"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Waiting for microphone audio…"
 msgstr "Очікуємо аудіо з мікрофона…"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Waiting for microphone audio…"
+msgstr "Очікування аудіо з мікрофона…"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Waiting for this bot’s response."

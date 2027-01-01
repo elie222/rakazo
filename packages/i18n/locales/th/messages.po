@@ -11085,14 +11085,14 @@ msgstr "กำลังโหลดปลั๊กอิน…"
 msgid "Loading preview…"
 msgstr "กำลังโหลดพรีวิว…"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
-msgid "Loading recordings…"
-msgstr "กำลังโหลดไฟล์บันทึกเสียง…"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Loading recordings…"
 msgstr "กำลังโหลดการบันทึก…"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Loading recordings…"
+msgstr "กำลังโหลดไฟล์บันทึกเสียง…"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -13457,14 +13457,14 @@ msgstr "URL ของเซิร์ฟเวอร์ที่เข้าก�
 msgid "OpenAPI JSON"
 msgstr "OpenAPI JSON"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
-msgid "Opening recording…"
-msgstr "กำลังเปิดไฟล์บันทึกเสียง…"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Opening recording…"
 msgstr "กำลังเปิดการบันทึก…"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Opening recording…"
+msgstr "กำลังเปิดไฟล์บันทึกเสียง…"
 
 #: apps/web/src/components/pages/DownloadPdfButton.tsx
 msgid "Opens your browser's print dialog. Choose Save as PDF as the destination."
@@ -13591,12 +13591,12 @@ msgstr "OTA {id}"
 msgid "OTA {id}, {date}"
 msgstr "OTA {id}, {date}"
 
-#: packages/i18n/src/account/signup-survey.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Other"
 msgstr "อื่น ๆ"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/plugin-category-messages.ts
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Other"
 msgstr "อื่น ๆ"
 
@@ -20238,12 +20238,12 @@ msgstr "กำลังรอให้ Chrome จับคู่"
 msgid "Waiting for Chrome to pair. Paste the connection code in the Chrome extension."
 msgstr "กำลังรอให้ Chrome จับคู่ วางรหัสเชื่อมต่อในส่วนขยาย Chrome"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
 msgid "Waiting for microphone audio…"
 msgstr "กำลังรอเสียงจากไมโครโฟน…"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Waiting for microphone audio…"
 msgstr "กำลังรอเสียงจากไมโครโฟน…"
 
