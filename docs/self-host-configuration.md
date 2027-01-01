@@ -233,6 +233,13 @@ new container of each side by side, so leave room for both. The production Compo
 that outgrows its cap restarts instead of stalling every request, so give it room above its
 usual peak.
 
+### One process on a small host
+
+The API and the worker load mostly the same code. To run both in the API container, start it with
+`node dist/all.js`, give it the settings of both services and leave out the worker container. In our
+measurements this took about 30% less memory at rest than two containers. A crash or a busy job then
+affects both, so keep them apart when several people depend on the server.
+
 ## More API and worker containers
 
 Each API and worker container runs on about one CPU core. On a host with more cores,

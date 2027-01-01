@@ -346,6 +346,11 @@
       "development": "./src/node/node-process.ts",
       "default": "./src/node/node-process.ts"
     },
+    "./node/process-parts": {
+      "types": "./src/node/process-parts.ts",
+      "development": "./src/node/process-parts.ts",
+      "default": "./src/node/process-parts.ts"
+    },
     "./node/shutdown-signals": {
       "types": "./src/node/shutdown-signals.ts",
       "development": "./src/node/shutdown-signals.ts",
