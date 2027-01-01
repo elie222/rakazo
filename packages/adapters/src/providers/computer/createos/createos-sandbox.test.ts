@@ -645,6 +645,18 @@ describe("CreateOSSandboxProvider", () => {
     expect(fixture.calls.some((route) => route.endsWith("/mouse/scroll"))).toBe(true);
   });
 
+  it("stops the settle pause once the run is cancelled", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      provider(createosFixture()).act(
+        computer,
+        { actions: [], settleMs: 5_000, observe: false },
+        { ...context, signal: controller.signal },
+      ),
+    ).rejects.toThrow();
+  });
+
   it("exports the workspace after a graphical action alone", async () => {
     const fixture = createosFixture();
     const target = provider(fixture);
@@ -1225,6 +1237,23 @@ describe("CreateOS sandbox lifecycle", () => {
       code: "unauthorized",
       message: "CreateOS request failed (401): code: unauthorized, error: key not found",
     });
+  });
+
+  it("redacts the key, endpoint and signed links echoed in error bodies", async () => {
+    const plane = createosControlPlane({
+      status: "running",
+      failExec: () =>
+        failResponse(
+          401,
+          "unauthorized",
+          "rejected test-key via https://api.sb.createos.sh/v1?token=private-value Bearer other-credential",
+        ),
+    });
+    const error = await rejection(runEcho(plane.provider()));
+    expect(error).toMatchObject({ name: "CreateOSHttpError", status: 401 });
+    expect(String((error as Error).message)).toContain("CreateOS request failed (401)");
+    for (const secret of ["test-key", "private-value", "other-credential", "api.sb.createos.sh"])
+      expect(String((error as Error).message)).not.toContain(secret);
   });
 
   it("keeps a missing file inside a running sandbox separate from a gone sandbox", async () => {

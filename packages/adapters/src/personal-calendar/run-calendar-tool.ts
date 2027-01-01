@@ -5,7 +5,9 @@ import { connectionIn } from "@rakazo/db";
 import { connectedContext } from "../integrations/connection-context.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolHandler } from "../runs/tools/run-tool-gate.js";
+import { userTimeZone } from "../tools/schedule/schedule-timezone.js";
 import { calendarOutcome } from "./calendar.prompt.js";
+import { calendarTimesIn } from "./calendar-local-times.js";
 import { calendarWriteKey } from "./calendar-write-key.js";
 import { requestNativeCalendar } from "./native-calendar.js";
 
@@ -93,18 +95,26 @@ export const calendarTool: ToolHandler = async (ctx, call) => {
   if (!parsed.success)
     return call.finish({ error: parsed.error.issues[0]?.message ?? "Invalid calendar request." });
   const operation = parsed.data;
+  const finish = async (result: CalendarResponse) => {
+    if (
+      result.status === "ok" &&
+      (operation.action === "list_calendar_events" || operation.action === "list_reminders")
+    ) {
+      const zone = await userTimeZone(ctx.deps.prisma, ctx.run.userId);
+      return call.finish({ ...result, data: calendarTimesIn(operation.action, result.data, zone) });
+    }
+    return call.finish(calendarOutcome(result));
+  };
   if (calendarOperationSource(operation) === "device") {
     if (await ctx.trust.receivedOutsideMessage()) return call.finish(calendarOutcome(unavailable));
-    return call.finish(
-      calendarOutcome(
-        await requestNativeCalendar(
-          ctx.deps,
-          ctx.run,
-          { owner: ctx.workerId, fence: ctx.fence },
-          operation,
-          ctx.context.signal,
-          call.effectKey,
-        ),
+    return finish(
+      await requestNativeCalendar(
+        ctx.deps,
+        ctx.run,
+        { owner: ctx.workerId, fence: ctx.fence },
+        operation,
+        ctx.context.signal,
+        call.effectKey,
       ),
     );
   }
@@ -113,6 +123,6 @@ export const calendarTool: ToolHandler = async (ctx, call) => {
     operation.action === "list_calendar_events" ||
     operation.action === "create_calendar_event"
   )
-    return call.finish(calendarOutcome(await connectedCalendar(ctx, operation)));
+    return finish(await connectedCalendar(ctx, operation));
   return call.finish(calendarOutcome(unavailable));
 };

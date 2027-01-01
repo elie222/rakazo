@@ -15,7 +15,8 @@ import type {
   PageBrowserCommand,
   PageBrowserResult,
 } from "@rakazo/adapter-kit";
-import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { SandboxUnavailableError, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { bestEffort } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
@@ -29,6 +30,7 @@ import {
 } from "../../../computers/sandbox/image-computer-sandbox.js";
 import { deleteUnreferencedMachine } from "../../../computers/sandbox/sandbox-cleanup.js";
 import { computerGoneError } from "../../../computers/sandbox/sandbox-errors.js";
+import { LOST_NODE_TOLERATIONS } from "./kubernetes-lost-node.js";
 
 const DEFAULT_NAMESPACE = "rakazo-sandboxes";
 // The Compose stack's default image. Pin a digest with KUBERNETES_SANDBOX_COMPUTER_IMAGE in
@@ -57,6 +59,8 @@ export interface KubernetesSandboxOptions {
   podAnnotations?: Record<string, string>;
   podLabels?: Record<string, string>;
   readyTimeoutMs?: number;
+  /** `host:allowed port:blocked port`; the image starts nothing until only the first answers. */
+  networkCheck?: string;
   /**
    * Claim in the sandbox namespace that holds the Rakazo data directory. When
    * set, each Computer mounts only its own `homes/<bot id>` directory at the
@@ -123,11 +127,11 @@ function pumpExecStdin(
   fail: (error: unknown) => void,
 ): () => void {
   let stopped = false;
-  let poll: ReturnType<typeof setTimeout> | undefined;
+  let poll: ReturnType<typeof setInterval> | undefined;
 
   const clearPoll = () => {
     if (poll === undefined) return;
-    clearTimeout(poll);
+    clearInterval(poll);
     poll = undefined;
   };
 
@@ -143,20 +147,15 @@ function pumpExecStdin(
 
   const watchSocket = () => {
     if (poll !== undefined || stopped) return;
-    const check = () => {
-      poll = undefined;
+    poll = setInterval(() => {
       if (stopped || done() || source.destroyed) {
         stop();
         return;
       }
-      if (socketBufferedAmount(socket) > STDIN_LOW_WATER_BYTES) {
-        poll = setTimeout(check, STDIN_PRESSURE_POLL_MS);
-        poll.unref();
-        return;
-      }
+      if (socketBufferedAmount(socket) > STDIN_LOW_WATER_BYTES) return;
+      clearPoll();
       if (source.isPaused()) source.resume();
-    };
-    poll = setTimeout(check, STDIN_PRESSURE_POLL_MS);
+    }, STDIN_PRESSURE_POLL_MS);
     poll.unref();
   };
 
@@ -248,6 +247,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   private readonly podAnnotations: Record<string, string>;
   private readonly podLabels: Record<string, string>;
   private readonly readyTimeoutMs: number;
+  private readonly networkCheck: string;
   private readonly homeClaim: string | undefined;
   private readonly homeColocateNamespace: string | undefined;
   private readonly homeColocateLabels: Record<string, string>;
@@ -264,6 +264,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     this.podAnnotations = { ...options.podAnnotations };
     this.podLabels = { ...options.podLabels };
     this.readyTimeoutMs = positiveInteger(options.readyTimeoutMs, DEFAULT_READY_TIMEOUT_MS);
+    this.networkCheck = options.networkCheck?.trim() ?? "";
     this.homeClaim = options.homeClaim?.trim() || undefined;
     this.homeColocateNamespace = options.homeColocateNamespace?.trim() || undefined;
     this.homeColocateLabels = { ...options.homeColocateLabels };
@@ -286,6 +287,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       homePath: string;
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
+      resumeOnly?: boolean;
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
@@ -299,7 +301,28 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       throw new Error(`Kubernetes pod ${podName} belongs to another bot`);
     }
 
+    if (pod && !pod.metadata?.deletionTimestamp && !isTerminalPod(pod) && containerExited(pod)) {
+      await this.deletePod(podName, context.signal, true, pod.metadata?.uid);
+      await this.waitForDeletion(podName, context.signal);
+      if (request.resumeOnly && !podMountsHome(pod, request.botId, this.homeClaim)) {
+        throw computerGoneError("Kubernetes", podName);
+      }
+      pod = undefined;
+    }
+    if (
+      request.resumeOnly &&
+      (!pod || pod.metadata?.deletionTimestamp || isTerminalPod(pod)) &&
+      (!this.homeClaim || (pod && !podMountsHome(pod, request.botId, this.homeClaim)))
+    ) {
+      throw computerGoneError("Kubernetes", podName);
+    }
+
     if (pod?.metadata?.deletionTimestamp) {
+      // A lost node never confirms the deletion. Only the server writes a copied home, so the old
+      // container cannot touch it; one with a mounted home may still be writing, so wait for it.
+      if (!podMountsHome(pod, request.botId, undefined)) {
+        await this.deletePod(podName, context.signal, false, pod.metadata.uid);
+      }
       await this.waitForDeletion(podName, context.signal);
       pod = undefined;
     }
@@ -338,6 +361,8 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
           if (existing?.metadata?.labels?.[BOT_ID_LABEL] !== request.botId) {
             throw new Error(`Kubernetes pod ${podName} belongs to another bot`);
           }
+          if (request.resumeOnly && !podMountsHome(existing, request.botId, this.homeClaim))
+            throw computerGoneError("Kubernetes", podName);
         }
       }
 
@@ -366,8 +391,8 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
     if (computer.kind !== "kubernetes") return false;
-    const pod = await this.readPod(this.podId(computer), context.signal);
-    return pod?.status?.phase === "Running" && !pod.metadata?.deletionTimestamp;
+    const pod = await this.activePod(computer, context.signal);
+    return pod?.status?.phase === "Running";
   }
 
   async hasMountedHome(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
@@ -422,11 +447,11 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   ): Promise<unknown> {
     let pod: V1Pod | undefined;
     try {
-      pod = await this.readPod(this.podId(computer), context.signal);
+      pod = await this.activePod(computer, context.signal);
     } catch {
       return error;
     }
-    if (pod && !isTerminalPod(pod) && !pod.metadata?.deletionTimestamp) return error;
+    if (pod) return error;
     return computerGoneError("Kubernetes", this.podId(computer), error);
   }
 
@@ -518,7 +543,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
         enableServiceLinks: false,
         restartPolicy: "Never",
         terminationGracePeriodSeconds: POD_GRACE_SECONDS,
-        ...(this.homeClaim ? this.homeSpec(botId) : {}),
+        ...(this.homeClaim ? this.homeSpec(botId) : { tolerations: LOST_NODE_TOLERATIONS }),
         ...(this.runtimeClassName ? { runtimeClassName: this.runtimeClassName } : {}),
         containers: [
           {
@@ -527,6 +552,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
             env: [
               ...Object.entries(COMPUTER_CACHE_ENV).map(([name, value]) => ({ name, value })),
               { name: "VNC_RESOLUTION", value: "1280x800" },
+              { name: "RAKAZO_NETWORK_CHECK", value: this.networkCheck },
             ],
             ports: [{ name: "screen", containerPort: READY_PORT, protocol: "TCP" }],
             // Matches the Docker computer: no capabilities, no privilege escalation, default seccomp.
@@ -581,6 +607,19 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     return computer.providerRef || computer.id;
   }
 
+  private async activePod(computer: ComputerRef, signal: AbortSignal) {
+    const name = this.podId(computer);
+    const pod = await this.readPod(name, signal);
+    if (!pod || pod.metadata?.deletionTimestamp || isTerminalPod(pod)) return undefined;
+    if (!containerExited(pod)) return pod;
+    // A sidecar can keep the pod alive after the computer exits. Callers forget gone pods.
+    if (pod.metadata?.labels?.[BOT_ID_LABEL] !== computer.botId) {
+      throw new Error(`Kubernetes pod ${name} belongs to another bot`);
+    }
+    await this.deletePod(name, signal, true, pod.metadata?.uid);
+    return undefined;
+  }
+
   private async readPod(name: string, signal: AbortSignal): Promise<V1Pod | undefined> {
     try {
       return await this.request(signal, (core, options) =>
@@ -597,7 +636,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     call: (core: KubernetesSandboxSdk["core"], options: ConfigurationOptions) => Promise<T>,
   ): Promise<T> {
     signal.throwIfAborted();
-    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+    const requestSignal = deadlineSignal(REQUEST_TIMEOUT_MS, signal);
     const request = Promise.all([loadKubernetes(), this.clients()]).then(
       ([{ Observable }, clients]) =>
         call(clients.core, {
@@ -636,6 +675,8 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       if (isTerminalPod(pod)) {
         throw new Error(`Kubernetes pod ${name} entered phase ${pod.status?.phase ?? "Unknown"}`);
       }
+      if (containerExited(pod))
+        throw new Error(`Kubernetes pod ${name} lost its computer container`);
       if (
         pod.status?.phase === "Running" &&
         pod.status.conditions?.some(
@@ -672,15 +713,19 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     name: string,
     signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     graceful = false,
+    uid?: string,
   ): Promise<void> {
+    const gracePeriodSeconds = graceful ? POD_GRACE_SECONDS : 0;
     try {
       await this.request(signal, (core, options) =>
         core.deleteNamespacedPod(
           {
             name,
             namespace: this.namespace,
-            gracePeriodSeconds: graceful ? POD_GRACE_SECONDS : 0,
+            gracePeriodSeconds,
             propagationPolicy: "Background",
+            // Kubernetes ignores the parameters above when a request has a body.
+            ...(uid && { body: { gracePeriodSeconds, preconditions: { uid } } }),
           },
           options,
         ),
@@ -701,10 +746,14 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     let socket: ExecSocket | undefined;
     const stdout = new PassThrough();
     const stderr = tty ? undefined : new PassThrough();
+    const probe = new AbortController();
     const channel = new RawExecChannel(
       signal,
       timeoutMs,
-      () => socket?.close(),
+      () => {
+        probe.abort();
+        socket?.close();
+      },
       (paused) => setStdoutPressure(paused, stdout, socket),
     );
     stdout.on("data", (data: Buffer) => channel.push({ type: "stdout", data: Buffer.from(data) }));
@@ -785,30 +834,20 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
                 releaseStdin = pumpExecStdin(stdin, stdinSink, connected, () => channel.done, fail);
               }
             },
-            (event) => fail(execSocketError(event)),
+            async (event) => {
+              if (channel.done) return;
+              fail(await this.execFailure(computer, execSocketError(event), probe.signal));
+            },
           ),
           channel.settled,
         ]);
       }
       yield* channel.drain();
-      const { failure } = channel;
-      if (failure) {
-        if (failure instanceof Error && /Unexpected server response: 404\b/.test(failure.message)) {
-          let pod: V1Pod | undefined;
-          try {
-            pod = await this.readPod(this.podId(computer), signal);
-          } catch {
-            throw failure;
-          }
-          if (!pod || isTerminalPod(pod) || pod.metadata?.deletionTimestamp) {
-            throw computerGoneError("Kubernetes", this.podId(computer), failure);
-          }
-        }
-        throw failure;
-      }
+      if (channel.failure) throw channel.failure;
     } finally {
       releaseStdin?.();
       channel.close();
+      probe.abort();
       socket?.close();
       stdin?.destroy();
       if (stdinSink && !stdinSink.destroyed) stdinSink.destroy();
@@ -816,6 +855,30 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       stderr?.destroy();
     }
   }
+
+  // Only a refused upgrade proves the command never started. A lost status cannot be retried.
+  private async execFailure(computer: ComputerRef, failure: unknown, signal: AbortSignal) {
+    if (signal.aborted || !(failure instanceof Error)) return failure;
+    const status = /^Unexpected server response: (404|5\d\d)\b/.exec(failure.message)?.[1];
+    if (!status) return failure;
+    try {
+      if (!(await this.activePod(computer, signal))) {
+        return computerGoneError("Kubernetes", this.podId(computer), failure);
+      }
+    } catch {
+      // An unavailable API cannot confirm that the computer is gone.
+      if (signal.aborted) return failure;
+    }
+    return status === "404"
+      ? failure
+      : new SandboxUnresponsiveError(failure.message, { cause: failure });
+  }
+}
+
+/** Pods run with restartPolicy Never, so an exited computer container never runs again. */
+function containerExited(pod: V1Pod): boolean {
+  const container = pod.status?.containerStatuses?.find((entry) => entry.name === CONTAINER_NAME);
+  return container?.state?.terminated !== undefined;
 }
 
 /** A socket reports failure with an event whose fields are not enumerable, so it logs as `{}`. */

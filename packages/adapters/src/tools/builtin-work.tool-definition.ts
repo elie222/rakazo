@@ -1,12 +1,5 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import {
-  TICKET_COMMENT_MAX_LENGTH,
-  TICKET_DESCRIPTION_MAX_LENGTH,
-  TICKET_PRIORITIES,
-  TICKET_STATUSES,
-  TICKET_TITLE_MAX_LENGTH,
-} from "@rakazo/contracts";
-import {
   SCRATCHPAD_NOTES_MAX_LENGTH,
   SCRATCHPAD_TITLE_MAX_LENGTH,
 } from "../tasks/scratchpad-tools.js";
@@ -17,7 +10,7 @@ const scheduleCreateProperties = {
   prompt: {
     type: "string",
     description:
-      'Concrete steps for when the schedule fires: what to use, what to extract, and how to report. Name the connected plugin tools to call when one covers the data (e.g. GITHUB_LIST_RELEASES for owner/repo), preferring them over the computer browser or web search; for a website without one, describe the pages and actions to take in the computer\'s browser. Write the prompt so it makes sense without this chat. It runs in new circumstances: write the user\'s lasting request in full, keeping every standing item and preference, including their swap and skip rules. A decision that only fit this time, such as an item swapped or skipped because it was out of stock or anything the user said "this week" or "this time" about, becomes a condition, never a permanent change ("skip sourdough if it is out of stock", not "skip sourdough").',
+      "Write standalone steps: data, actions, report. Prefer named connected tools, otherwise specify browser steps. Keep all standing preferences and swap/skip rules. Make temporary decisions conditional, e.g. skip an item only if out of stock.",
   },
   timezone: { type: "string", description: "IANA timezone (default: the user's timezone)." },
   sendToMessagingApp: {
@@ -26,7 +19,8 @@ const scheduleCreateProperties = {
   },
   inChat: {
     type: "boolean",
-    description: "Run as a turn in this chat.",
+    description:
+      "False for reminders and independent jobs: run on time with recent messages and prior results. True only to continue work in this chat, which waits for the current turn.",
   },
 };
 
@@ -52,7 +46,7 @@ const mcpEventSpec = {
 
 const scheduleTimingSpecs = {
   cron: { type: "string", description: "5-field cron for repeating schedules." },
-  every: { type: "number", description: "Repeat interval amount for repeating schedules." },
+  every: { type: "number", description: "Repeat interval." },
   unit: {
     type: "string",
     enum: ["minutes", "hours", "days"],
@@ -64,16 +58,16 @@ const scheduleTimingSpecs = {
   },
   delayMinutes: {
     type: "number",
-    description: "Minutes from now for a one-shot schedule.",
+    description: "Minutes from now.",
   },
   delaySeconds: {
     type: "number",
-    description: "Seconds from now for a one-shot schedule (may be under one minute).",
+    description: "Seconds from now, including under a minute.",
   },
   watch: {
     type: "object",
     description:
-      'Run on change. Quiet checks use no model. everyMinutes: 5–1440, default 15. No cron/every/startAt. files: computer paths. command: repeat a shell command in your folder without per-run approval. tool: read-only tool with args ({{today}} and {{today+2d}} work). http: public HTTPS GET without headers or redirects. mcp: use find_tool for schedule_events to discover event inputs. restock: product page url, optional variant; runs when back in stock. Watch one resource. For JSON lists, track names the identity then changed fields, e.g. ["id","modifiedTime"]. contains/where as for on, by item. Prefer tool/http for network checks.',
+      "One resource, no timing or startAt. Quiet checks use no model. everyMinutes 5–1440, default 15. Prefer read-only tool (args allow {{today}}, {{today+2d}}) or public HTTPS GET without redirects or headers. files: computer paths. command: runs in your folder without per-run approval. mcp: find schedule_events. restock: product URL, optional variant. Filter items as for on.",
     properties: {
       kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp", "restock"] },
       paths: { type: "array", items: { type: "string" } },
@@ -87,7 +81,7 @@ const scheduleTimingSpecs = {
         type: "array",
         items: { type: "string" },
         description:
-          "For JSON: identity field, then fields whose changes count. Other fields are ignored. HTTP watches detect changes only; other kinds can name changed items.",
+          'For JSON (including http): identity field, then fields whose changes count (e.g. ["id", "status"]). Always set track on JSON endpoints so volatile fields like updated_at do not cause false wakeups; other fields are ignored. Prefer watch.track or memory over saving state files on a computer.',
       },
       everyMinutes: { type: "number" },
       loud: {
@@ -112,6 +106,8 @@ const routineEventsSpec = {
     git: {},
     chat: {},
     email: { anyOf: [{ type: "string", enum: ["owner", "domain"] }, { type: "object" }] },
+    event: {},
+    app: {},
   },
   additionalProperties: false,
 };
@@ -134,9 +130,9 @@ const endAtSpec = { type: "string", description: endAtDescription };
  * One way to time a routine. Repeats and watches also take events (`on`); the cron branch leaves
  * cron optional, so a routine that only events start matches it alone.
  */
-export function scheduleCreateBranch(
+function scheduleCreateBranch(
   active: readonly (keyof typeof scheduleTimingSpecs)[],
-  extraProperties: Record<string, unknown> = {},
+  extraProperties?: Record<string, unknown>,
 ) {
   const activeNames = new Set<string>(active);
   const properties: Record<string, unknown> = { ...extraProperties, ...scheduleCreateProperties };
@@ -169,20 +165,22 @@ export function scheduleCreateBranch(
 /** Another bot in this space whose routines the call reaches; needs bot management. */
 const otherBotRoutineProperties = { bot_id: { type: "string" }, bot_name: { type: "string" } };
 
-/** Exactly one timing method. Null or blank leftovers stay valid so callers can ignore them. */
+export function scheduleTimingBranches(target: Record<string, unknown> = {}) {
+  return [
+    scheduleCreateBranch(["cron"], target),
+    scheduleCreateBranch(["every", "unit"], target),
+    scheduleCreateBranch(["runAt"], target),
+    scheduleCreateBranch(["delayMinutes"], target),
+    scheduleCreateBranch(["delaySeconds"], target),
+  ];
+}
+
 const scheduleCreateInputSchema = {
-  oneOf: [
-    scheduleCreateBranch(["cron"]),
-    scheduleCreateBranch(["every", "unit"]),
-    scheduleCreateBranch(["runAt"]),
-    scheduleCreateBranch(["delayMinutes"]),
-    scheduleCreateBranch(["delaySeconds"]),
-    scheduleCreateBranch(["watch"]),
-  ],
+  oneOf: [...scheduleTimingBranches(), scheduleCreateBranch(["watch"])],
 };
 
 const SCHEDULE_CREATE_USE =
-  'Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt, when it is deleted; for a limited stretch, one routine with endAt, not one per run. One-shot: runAt, delayMinutes, or delaySeconds. A repeating job carries out the user\'s lasting request each time, not a copy of what was decided today. inChat true only when each run continues work this chat is doing, such as updating a draft or plan written here or fixing something started here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat\'s latest messages and its own earlier results. on: run on events too, or only (no timing); each run receives the event: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; needs no connected app), chat (your connected chat app, by name), email (to your address from the owner or their domain). Webhook/git true; narrow any as {contains:[phrases],where:{field:[values]}}, beside app (chat) or senders (email).';
+  "Repeat: cron or every/unit; once: runAt, delayMinutes or delaySeconds; optional endAt. Events (on) alone or with repeats/watches: app {provider,app,event,accountId,config?} (discover connected app triggers with schedule_events), git: true (manual Git/GitHub webhook with routine URL and key), webhook: true, chat app, email owner/domain, or event topic. Filter: {contains:[phrases],where:{field:[values]}}.";
 
 function scheduleCreateTool(teammates: boolean): ConnectorTool {
   const routing = teammates
@@ -276,109 +274,20 @@ export const workTools: ConnectorTool[] = [
       required: ["itemId"],
     },
   },
-  {
-    name: "board_tickets",
-    description: "List board tickets. Continue with nextCursor when returned.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        status: { type: "string", enum: TICKET_STATUSES, description: "Filter by status." },
-        archived: { type: "boolean", description: "List archived tickets instead." },
-        ownerBotId: { type: "string", description: "Filter by owner bot id." },
-        cursor: {
-          type: "string",
-          description: "nextCursor from the previous page. Omit for the first page.",
-        },
-      },
-    },
-    readOnly: true,
-  },
-  {
-    name: "ticket_get",
-    description: "Read a ticket by reference or id, with comments.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        ref: { type: "string", description: "Ticket reference such as RAK-42, or the ticket id." },
-      },
-      required: ["ref"],
-    },
-    readOnly: true,
-  },
-  {
-    name: "ticket_create",
-    description: "Create a ticket. Owner defaults to you.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        title: {
-          type: "string",
-          maxLength: TICKET_TITLE_MAX_LENGTH,
-          description: "Short ticket title.",
-        },
-        description: {
-          type: "string",
-          maxLength: TICKET_DESCRIPTION_MAX_LENGTH,
-          description: "Optional detail.",
-        },
-        priority: {
-          type: "string",
-          enum: TICKET_PRIORITIES,
-          description: "Priority. Defaults to normal.",
-        },
-        ownerBotId: {
-          type: "string",
-          description: "Bot in this space to own it. Defaults to you.",
-        },
-      },
-      required: ["title"],
-    },
-  },
-  {
-    name: "ticket_update",
-    description: "Update, archive, or restore a ticket.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        id: { type: "string", description: "Ticket id." },
-        title: { type: "string", maxLength: TICKET_TITLE_MAX_LENGTH },
-        description: { type: "string", maxLength: TICKET_DESCRIPTION_MAX_LENGTH },
-        priority: { type: "string", enum: TICKET_PRIORITIES },
-        status: { type: "string", enum: TICKET_STATUSES },
-        archived: {
-          type: "boolean",
-          description: "True to archive, false to restore. Keeps the ticket status and history.",
-        },
-        ownerBotId: { type: "string" },
-      },
-      required: ["id"],
-    },
-  },
-  {
-    name: "ticket_comment",
-    description: "Add a ticket comment.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        id: { type: "string", description: "Ticket id." },
-        body: {
-          type: "string",
-          maxLength: TICKET_COMMENT_MAX_LENGTH,
-          description: "Comment text.",
-        },
-      },
-      required: ["id", "body"],
-    },
-  },
   scheduleCreateTool(false),
   {
     name: "schedule_events",
     description:
-      "Discover connected MCP events for a routine. Omit serverId to list sources; pass serverId to list events or serverId and event to read its full argument schema. Use the source ID and exact event name in watch.mcpEvent when creating or editing a routine.",
+      "Discover connected MCP events and push app triggers for a routine. Omit args to list MCP sources and connected app trigger accounts; pass serverId (and optional event) for MCP events, or provider/app (and optional event) for push app triggers and their configSchema to pass in on.app.",
     readOnly: true,
     inputSchema: {
       type: "object",
-      properties: { serverId: { type: "string" }, event: { type: "string" } },
+      properties: {
+        serverId: { type: "string" },
+        provider: { type: "string" },
+        app: { type: "string" },
+        event: { type: "string" },
+      },
     },
   },
   {
@@ -397,7 +306,7 @@ export const workTools: ConnectorTool[] = [
   {
     name: "schedule_update",
     description:
-      "Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes: promptEdits for part of a prompt, not prompt. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there, or its new length after promptEdits. A watch has no timing fields; everyMinutes changes how often it checks. For an MCP event watch, pass watch with kind mcp and the full mcpEvent to change its source, event or arguments. Omitted interval and quiet-check setting are kept. Providing contains or where replaces the payload filters; give an empty array or object to clear them. on replaces the routine's events; {} removes them.",
+      "Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes: promptEdits for part of a prompt, not prompt. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there, or its new length after promptEdits. A watch has no timing fields; everyMinutes changes how often it checks. For an HTTP or tool watch, pass watch with track (array of JSON field names, or [] to clear) to change which JSON fields trigger wakeups. For an MCP event watch, pass watch with kind mcp and the full mcpEvent to change its source, event or arguments. Omitted interval and quiet-check setting are kept. Providing contains or where replaces the payload filters; give an empty array or object to clear them. on replaces the routine's events; {} removes them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -430,14 +339,14 @@ export const workTools: ConnectorTool[] = [
         watch: {
           type: "object",
           properties: {
-            kind: { type: "string", enum: ["mcp"] },
+            kind: { type: "string", enum: ["mcp", "http", "tool"] },
             mcpEvent: mcpEventSpec,
+            track: scheduleTimingSpecs.watch.properties.track,
             everyMinutes: scheduleTimingSpecs.watch.properties.everyMinutes,
             loud: scheduleTimingSpecs.watch.properties.loud,
             contains: scheduleTimingSpecs.watch.properties.contains,
             where: scheduleTimingSpecs.watch.properties.where,
           },
-          required: ["kind", "mcpEvent"],
         },
         on: optionalRoutineEvents,
         ...otherBotRoutineProperties,

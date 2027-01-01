@@ -12,6 +12,7 @@ import {
   ThirdPartyConnectorEmulator,
 } from "@rakazo/adapters";
 import { createDb } from "@rakazo/db";
+import { TEST_BILLING_CONFIGURATION } from "../billing-configuration.js";
 import { disposableDatabaseEnv } from "../cli/postgres.js";
 import { createModelConnectionFixtureFetch } from "../model-connection-fixture.js";
 import { PluginMarketplaceFixture } from "../plugin-marketplace-fixture.js";
@@ -25,6 +26,7 @@ export async function startIosScreenshotBackend(input: {
   /** Any database on the server to use; the catalog gets its own fresh one beside it. */
   serverUrl: string;
   port: number;
+  webOrigin?: string;
   dataDir: string;
 }) {
   const databaseUrl = await recreateDatabase(input.serverUrl);
@@ -41,7 +43,7 @@ export async function startIosScreenshotBackend(input: {
     RAKAZO_LIVE_MODEL_CATALOG: "off",
     COMPOSIO_API_KEY: "",
     BETTER_AUTH_URL: apiUrl,
-    WEB_ORIGIN: "http://127.0.0.1:5180",
+    WEB_ORIGIN: input.webOrigin ?? "http://127.0.0.1:5180",
     API_HOST: "127.0.0.1",
     API_PORT: String(input.port),
     API_URL: apiUrl,
@@ -49,6 +51,8 @@ export async function startIosScreenshotBackend(input: {
     SIGNUPS_ENABLED: "true",
     SIGNUP_ALLOWLIST: "",
     PAYMENT_WALLET_PROVIDER: "emulator",
+    // The emulator bills, so it needs plans to sell.
+    BILLING_CONFIGURATION: JSON.stringify(TEST_BILLING_CONFIGURATION),
     LOG_LEVEL: "warn",
     CI: "1",
   });

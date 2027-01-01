@@ -1,8 +1,22 @@
+import type { ProcessEvent } from "@rakazo/adapter-kit";
+import { WorkspaceSaveFailedError } from "@rakazo/adapter-kit";
+
 export interface BoatCommandResult {
   stdout: string;
   stderr: string;
   exitCode: number;
   timedOut: boolean;
+  stdoutTruncated?: boolean;
+}
+
+export function* commandEvents(result: BoatCommandResult): Iterable<ProcessEvent> {
+  if (result.stdout) yield { type: "stdout", data: result.stdout };
+  if (result.stderr) yield { type: "stderr", data: result.stderr };
+  yield {
+    type: "exit",
+    code: result.exitCode,
+    ...(result.stdoutTruncated && { stdoutTruncated: true }),
+  };
 }
 
 /** Exit status of a listing that met an entry it could not read. */
@@ -16,13 +30,14 @@ export function commandFailure(result: BoatCommandResult): string {
 }
 
 /**
- * Boat's runner starts each command with `systemd-run` and sources the machine's environment
- * before our command line runs. These failures come from that, so the machine's system files are
- * missing or broken; the command itself never started. A machine whose user is missing from
- * `/etc/passwd` has lost its system files the same way.
+ * Boat's runner starts each command with `systemd-run`, sources the machine's environment, and
+ * invokes `timeout` -> `sh` -> `bash` before our command line runs. These failures come from that,
+ * so the machine's system files or shared libraries are missing or unreadable; the command itself
+ * never started. A machine whose user is missing from `/etc/passwd` has lost its system files the
+ * same way.
  */
 const BOAT_SYSTEM_DAMAGED =
-  /^(?:Executable not found in \$PATH: "systemd-run"|ENOENT: no such file or directory, posix_spawn 'systemd-run'|environment: line \d+: \/usr\/bin\/[\w.-]+: cannot execute: required file not found|sudo: you do not exist in the passwd database)$/m;
+  /^(?:Executable not found in \$PATH: "systemd-run"|ENOENT: no such file or directory, posix_spawn 'systemd-run'|environment: line \d+: \/usr\/bin\/[\w.-]+: cannot execute: required file not found|sudo: you do not exist in the passwd database|(?:\/(?:usr\/)?bin\/)?(?:timeout|sh|bash): error while loading shared libraries: [^:\n]+: cannot open shared object file: (?:Permission denied|No such file or directory))$/m;
 
 export function systemDamaged(stderr: string): boolean {
   return BOAT_SYSTEM_DAMAGED.test(stderr);
@@ -48,6 +63,7 @@ export function diskFailure(output: string): "disk_full" | "disk_error" | undefi
 /** How a listing command ended. Its output is file names, never an error message. */
 export function commandStatus(result: BoatCommandResult): string {
   if (result.timedOut) return "timed out";
+  if (result.stdoutTruncated) return "incomplete output";
   if (result.exitCode === BOAT_LISTING_UNREADABLE) return "an entry could not be read";
   const reasons = errorReasons(result.stderr);
   return reasons ? `exit ${result.exitCode}: ${reasons}` : `exit ${result.exitCode}`;
@@ -64,4 +80,17 @@ function errorReasons(stderr: string): string {
     if (line.includes(": ") && /^[A-Za-z][A-Za-z /]{0,79}$/.test(reason)) reasons.add(reason);
   }
   return [...reasons].slice(0, 3).join("; ");
+}
+
+/** Why a command of an export failed, as the reason a save reports when there is one. */
+export function exportFailure(result: BoatCommandResult) {
+  const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
+  const reason = result.timedOut
+    ? "timed_out"
+    : result.exitCode === BOAT_LISTING_UNREADABLE
+      ? "unreadable"
+      : result.stdoutTruncated
+        ? "incomplete_output"
+        : diskFailure(result.stderr);
+  return reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
 }

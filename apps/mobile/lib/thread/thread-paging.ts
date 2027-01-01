@@ -24,6 +24,7 @@ export function useThreadPaging({
   history,
   scroll,
   botId,
+  sideThreadId,
   groupId,
   visibleMessages,
   anchor,
@@ -33,6 +34,7 @@ export function useThreadPaging({
   history: ThreadHistory;
   scroll: ThreadListScroll;
   botId?: string;
+  sideThreadId?: string;
   groupId?: string;
   visibleMessages: MobileMessage[];
   /** Where a jump target settles below the header. */
@@ -77,7 +79,7 @@ export function useThreadPaging({
     try {
       // Pages come back centered on the seq, so the one after the cursor overlaps what is loaded.
       const page = await rpc("threads/messages", {
-        ...(groupId ? { groupId } : { botId: botId! }),
+        ...(groupId ? { groupId } : { botId: botId!, sideThreadId }),
         around: { seq: probe },
       });
       if (epoch !== historyEpoch.current || pinnedAroundRef.current !== pinned || !snapRef.current)
@@ -135,7 +137,7 @@ export function useThreadPaging({
     const pinned = pinnedAroundRef.current;
     try {
       const page = await rpc("threads/messages", {
-        ...(groupId ? { groupId } : { botId: botId! }),
+        ...(groupId ? { groupId } : { botId: botId!, sideThreadId }),
         before,
         includePeerReceipts: true,
       });

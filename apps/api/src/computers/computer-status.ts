@@ -1,13 +1,15 @@
 import {
+  currentSaveLimit,
   DISK_WARNING_PERCENT,
   diskUsedPercent,
   holdsUserControl,
   sandboxKindCapabilities,
 } from "@rakazo/adapters";
 import type { ComputerStatus } from "@rakazo/contracts";
+import { ComputerBackupSchema, ComputerHomeInventorySchema } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { runsOnComputer } from "@rakazo/db";
+import { readJsonColumn, runsOnComputer } from "@rakazo/db";
 
 /** What this bot is doing with its computer: which run holds it, and whether one waits for a person. */
 export async function resolveComputerWork(
@@ -49,7 +51,7 @@ export async function resolveComputerWork(
   };
 }
 
-export interface ComputerWork {
+interface ComputerWork {
   busyBotName: string | null;
   takeoverRequested: boolean;
   /** The person the waiting run asked for help. Only they may answer it. */
@@ -79,6 +81,11 @@ export function toComputerStatus(
     controlHolder: string;
     controlBotId?: string | null;
     homeRevision: string;
+    homeSaveLimit?: unknown;
+    homeStorageRevision?: string | null;
+    homeInventory?: unknown;
+    homeRevisionAt?: Date | null;
+    screenGeneration?: number;
     providerRef?: string | null;
     maintenanceId?: string | null;
     diskUsedBytes?: bigint | null;
@@ -121,6 +128,18 @@ export function toComputerStatus(
               computer?.state === "error"
             ? computer.state
             : "stopped";
+  const inventory =
+    computer?.id && computer.homeStorageRevision && computer.homeInventory
+      ? readJsonColumn(
+          ComputerHomeInventorySchema.nullable(),
+          computer.homeInventory,
+          { table: "computers", column: "homeInventory", id: computer.id },
+          { fallback: null },
+        )
+      : null;
+  const limit = computer && currentSaveLimit(computer);
+  const selected = limit?.limit === "unreadable" ? undefined : limit?.selected?.[limit.limit];
+  const maximum = limit?.limit === "bytes" ? limit.maxBytes : limit?.maxFiles;
   const diskPercent = computer ? diskUsedPercent(computer) : null;
   const diskFull =
     diskPercent !== null &&
@@ -157,6 +176,25 @@ export function toComputerStatus(
     ...(forceRestartUnavailable ? { forceRestartUnavailable: true } : {}),
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
+    ...(inventory && inventory.revision === computer?.homeStorageRevision
+      ? { backup: ComputerBackupSchema.parse(inventory) }
+      : {}),
+    ...(limit?.limit === "unreadable" ? { backupUnreadable: true as const } : {}),
+    ...(limit && limit.limit !== "unreadable"
+      ? {
+          backupLimit: {
+            unit: limit.limit,
+            // Individual file caps can also reject an export below the workspace budget.
+            maximum:
+              selected !== undefined && maximum !== undefined && selected > maximum
+                ? maximum
+                : undefined,
+            selected,
+            groups: limit.selected?.groups,
+            lastSavedAt: computer?.homeRevisionAt?.toISOString(),
+          },
+        }
+      : {}),
     ...(diskFull ? { diskFullPercent: diskPercent } : {}),
   };
 }

@@ -5,7 +5,7 @@ export default defineConfig({
   testMatch: "*.spec.ts",
   globalSetup: "./electron-binary.ts",
   fullyParallel: false,
-  workers: 1,
+  workers: process.env.CI ? 4 : 1,
   timeout: 30_000,
   expect: { timeout: 5_000 },
   reporter: "list",

@@ -164,22 +164,28 @@ a command probe cannot run the worker check: alert on worker restarts and read i
 
 Platforms stop a process with SIGTERM and then kill it after a grace period. The api hands its runs
 back at once. With `RUN_DRAIN_ENABLED=true` (the production default) the worker lets running turns
-finish for up to five minutes and running jobs for up to 45 minutes, so give it the longest grace
-period the platform accepts. The k3s example uses 3000 seconds. A job that is cut off is retried,
+finish for up to five minutes. A run finishing a workspace backup and its reply can take up to
+30 minutes. Running jobs have up to 45 minutes. All three deadlines start at shutdown.
+Give the worker the longest grace period the platform accepts. The k3s example uses 3000 seconds. A job that is cut off is retried,
 because delivery is at least once (see [run execution](./run-execution.md)).
 
 ## Limits
 
-- **One replica of each part.** Running several has not been designed or tested.
+- **Several copies.** The production Compose file can run
+  [several api and worker containers](./self-host-configuration.md#more-api-and-worker-containers) on
+  one machine; the webhook rule there applies here too. Send api requests that carry the same `callId`
+  to the same copy, or a voice call that reconnects can end. Several copies of web, or copies spread
+  over several machines, have not been tested.
 - **Scratch space.** With object storage, `DATA_DIR` holds only caches and staging. Keep
   `WORKSPACE_SAVE_MAX_GB` below the free scratch space of the process that saves homes.
 - **Open tabs.** The VM and k3s layouts keep the files of recent web builds on a volume. Without
   one, a tab left open across a deploy may fail to load a file of the old build until it is reloaded.
-- **Direct database connections.** The api (default 4) and worker (default 8, at least 6) each hold
-  up to `DB_POOL_MAX` connections, and during a deploy the old and new copies both do. The migrate
-  and bootstrap jobs need some too. Add them up with every other database on the server and size
-  `max_connections` for the total: a small shared server (about 50 connections) failed with
-  `TooManyConnections`.
+- **Direct database connections.** The api (default 8) and worker (default 8, at least 6) each hold
+  up to `DB_POOL_MAX` connections, and during a deploy the old and new copies both do. Each also
+  holds a two-connection content-key pool, and the api one more for the billing seat listener when
+  billing shares `DATABASE_URL`. The migrate and bootstrap jobs need some too. Add them up with
+  every other database on the server and size `max_connections` for the total: a small shared server
+  (about 50 connections) failed with `TooManyConnections`.
 
 ## Updating
 

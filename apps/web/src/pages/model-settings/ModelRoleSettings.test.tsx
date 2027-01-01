@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import type { ModelCatalogEntry, ModelRoleView as Settings } from "@rakazo/contracts";
 import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -91,12 +91,23 @@ async function click(element: HTMLElement | null | undefined) {
   if (!element) throw new Error("Missing element");
   await act(async () => element.click());
 }
-/** Opens a model picker and chooses an option by its visible name. */
+/** Opens a model picker and chooses an option by its visible name (drilling into OpenRouter if needed). */
 async function pick(label: string, option: string) {
   await click(trigger(label));
-  const found = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+  let found = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (entry) => optionName(entry) === option,
   );
+  if (!found) {
+    const router = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((entry) =>
+      entry.getAttribute("aria-label")?.startsWith("OpenRouter"),
+    );
+    if (router) {
+      await click(router);
+      found = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (entry) => optionName(entry) === option,
+      );
+    }
+  }
   if (!found) throw new Error(`Missing option ${option}`);
   await click(found);
 }
@@ -217,6 +228,19 @@ describe("shared role editor", () => {
     });
   });
 
+  it("leaves Enter on the picker's Back to the button", async () => {
+    await render({ modelRole: "approval", title: "Approval model" });
+    await click(trigger("Change Approval model"));
+    await click(document.querySelector<HTMLElement>('[role="option"][aria-label^="OpenRouter"]'));
+    const back = document.querySelector<HTMLButtonElement>("button:has(svg.lucide-chevron-left)")!;
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    await act(async () => {
+      back.dispatchEvent(enter);
+    });
+    expect(api.setRole).not.toHaveBeenCalled();
+    expect(enter.defaultPrevented).toBe(false);
+  });
+
   it("selects an approval model through an existing connection and removes it back to the default", async () => {
     await render({ modelRole: "approval", title: "Approval model" });
     expect(container.querySelector('[data-testid="model-role-default"]')?.textContent).toContain(
@@ -240,6 +264,38 @@ describe("shared role editor", () => {
     expect(container.querySelector('[data-testid="model-role-default"]')).not.toBeNull();
     expect(trigger("Add fallback")).toBeNull();
   });
+  it.each(["deployment-a", "custom"])(
+    "shows the connected name for %s in the role and menu",
+    async (modelId) => {
+      const choice = { provider: "openai-compatible", modelId };
+      api.forRole.mockResolvedValue([
+        {
+          provider: choice.provider,
+          id: "custom",
+          label: "Custom model",
+          placeholder: true,
+          billing: "",
+        },
+      ]);
+      saved = { primary: pin(choice), backups: [] };
+      await render({
+        credentials: [
+          {
+            ...credentials[0]!,
+            ...choice,
+            enabledModelIds: [choice.modelId],
+            modelLabels: { [modelId]: "Local Chat" },
+          },
+        ],
+      });
+      expect(trigger("Change Local Chat")?.textContent).toContain("Local Chat");
+      await click(trigger("Change Local Chat"));
+      expect([...document.querySelectorAll('[role="option"]')].map(optionName)).toContain(
+        "Local Chat",
+      );
+    },
+  );
+
   it("runs the main model on an organization model until another model is picked", async () => {
     saved = { primary: pin(chat), backups: [] };
     await render();
@@ -414,6 +470,10 @@ describe("shared role editor", () => {
         }),
     );
     await render({ credentials: [...credentials] });
+    const openRouter = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (entry) => entry.getAttribute("aria-label")?.startsWith("OpenRouter"),
+    );
+    if (openRouter) await click(openRouter);
     const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
       (entry) => optionName(entry) === "Mini",
     );
@@ -626,12 +686,16 @@ it("groups models by connection and runs the same model on either account", asyn
   expect(rows()).toEqual(["ChatOpenRouter"]);
   await click(trigger("Add fallback"));
   expect(
-    [...document.querySelectorAll("[cmdk-group-heading]")].map((entry) => entry.textContent),
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .map((entry) => entry.getAttribute("aria-label"))
+      .filter(Boolean),
   ).toEqual(["OpenRouter", "OpenRouter (Work)"]);
+  const workRouter = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (entry) => entry.getAttribute("aria-label") === "OpenRouter (Work)",
+  );
+  await click(workRouter);
   const workChat = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-    (entry) =>
-      optionName(entry) === "Chat" &&
-      entry.closest("[cmdk-group]")?.textContent?.startsWith("OpenRouter (Work)"),
+    (entry) => optionName(entry) === "Chat",
   );
   await click(workChat);
   expect(saved).toEqual({
@@ -710,9 +774,12 @@ it("saves credit and personal routes to the same model without mixing their iden
   await click(trigger("Change Chat"));
   await click(
     [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (entry) =>
-        optionName(entry) === "Chat" &&
-        entry.closest("[cmdk-group]")?.textContent?.startsWith("OpenRouter"),
+      (entry) => entry.getAttribute("aria-label") === "OpenRouter",
+    ),
+  );
+  await click(
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (entry) => optionName(entry) === "Chat",
     ),
   );
   expect(saved.primary).toEqual(pin(chat));

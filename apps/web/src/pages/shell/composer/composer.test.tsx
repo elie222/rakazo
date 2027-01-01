@@ -1,13 +1,17 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { AgentSkillCatalogEntry, BillingStatus, ThreadMessage } from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
-import { MODEL_REQUIRED_SEND_ERROR, resolveComposerSendPlan } from "@rakazo/core";
+import {
+  MODEL_REQUIRED_SEND_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
+  resolveComposerSendPlan,
+} from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { ComponentProps } from "react";
-import { act, createRef } from "react";
+import { act, createRef, startTransition } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -19,6 +23,7 @@ vi.mock("../../../components/billing/SubscriptionGate", () => ({
 
 import { dictation } from "../../../lib/calls/dictation";
 import {
+  clearComposerDrafts,
   composerHoldsUnsavedWork,
   forgetUnsavedDrafts,
   readComposerDraft,
@@ -36,6 +41,12 @@ let composerProps: ComponentProps<typeof Composer>;
 beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
+  // Reduced motion skips the chip-row resize animation, which ctrl-dom cannot run.
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
 });
 
 afterEach(() => {
@@ -43,8 +54,10 @@ afterEach(() => {
   container?.remove();
   root = null;
   container = null;
+  clearComposerDrafts();
   localStorage.clear();
   billing.status = null;
+  vi.unstubAllGlobals();
 });
 
 const bob: ComposerMention = { kind: "bot", id: "bot-2", name: "Bob" };
@@ -55,6 +68,19 @@ const summarize: AgentSkillCatalogEntry = {
   source: "user",
   readOnly: false,
 };
+const translate = { ...summarize, id: "skill-2", name: "translate" };
+
+function pickSkill(textarea: HTMLTextAreaElement, name = "summarize") {
+  type(textarea, `/${name}`);
+  act(() =>
+    container?.querySelector<HTMLButtonElement>(`button[aria-label='Skill ${name}']`)?.click(),
+  );
+}
+
+const skillChips = () =>
+  [...(container?.querySelectorAll("[data-testid='skill-chip']") ?? [])].map(
+    (chip) => chip.textContent,
+  );
 
 function renderComposer(
   onSend: ComponentProps<typeof Composer>["onSend"],
@@ -66,13 +92,6 @@ function renderComposer(
     unobserve() {}
     disconnect() {}
   };
-  // Reduced motion skips the chip-row resize animation, which jsdom cannot run.
-  window.matchMedia ??= () =>
-    ({
-      matches: true,
-      addEventListener() {},
-      removeEventListener() {},
-    }) as unknown as MediaQueryList;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -125,6 +144,8 @@ it("switches between voice chat and sending text or attachments without hiding d
   expect(send()).toBeNull();
   act(() => call()?.click());
   expect(open).toHaveBeenCalledOnce();
+  rerenderComposer({ voiceCall: { open, ready: false, loading: true, active: false } });
+  expect(call()?.disabled).toBe(true);
   type(field, "hello");
   expect(call()).toBeNull();
   expect(send()?.disabled).toBe(false);
@@ -207,20 +228,27 @@ it("colors the send button like the bot's user bubbles", () => {
   expect(send()?.style.getPropertyValue("--chat-user")).toBe("");
 });
 
-it("shows a readable run error with raw details, while preserving send errors", () => {
-  const runError = '429: {"message":"Too many requests","metadata":{"provider":"OpenRouter"}}';
-  renderComposer(async () => true, { runError, runErrorId: "failed-run" });
+it("shows clean provider errors directly without Details, and keeps Details when extra diagnostic exists", () => {
+  const cleanError =
+    '401: {"message":"Your authentication token has expired. Please try refreshing it."}';
+  renderComposer(async () => true, { runError: cleanError, runErrorId: "failed-run" });
   const error = container?.querySelector('[data-testid="composer-error"]');
   expect(error?.textContent).toContain(
-    "Your OpenRouter is rate limiting requests. Try again shortly.",
+    "Your authentication token has expired. Please try refreshing it.",
   );
+  expect(error?.querySelector('[data-slot="disclosure"]')).toBeNull();
+
+  const longLimitError =
+    '403: {"message":"Key limit exceeded (weekly limit). Manage it using https://openrouter.ai/workspaces/default/keys/abc $20.05 of $20.00 used.","metadata":{"limit_source":"openrouter_key_limit"}}';
+  rerenderComposer({ runError: longLimitError, runErrorId: "failed-run-2" });
+  expect(error?.textContent).toContain("Your OpenRouter key hit its weekly limit.");
   const disclosure = error?.querySelector('[data-slot="disclosure"]');
   const trigger = disclosure?.querySelector<HTMLButtonElement>("button");
   expect(trigger?.getAttribute("aria-expanded")).toBe("false");
   expect(trigger?.textContent).toBe("Details");
   act(() => trigger?.click());
   expect(trigger?.getAttribute("aria-expanded")).toBe("true");
-  expect(disclosure?.querySelector("pre")?.textContent).toBe(runError);
+  expect(disclosure?.querySelector("pre")?.textContent).toBe(longLimitError);
 
   rerenderComposer({ sendError: "Could not send the message." });
   expect(error?.textContent).toBe("Could not send the message.");
@@ -300,14 +328,41 @@ it.each([
   expect(container?.querySelector('[data-testid="composer-error-action"]')).toBeNull();
 });
 
+it("names the expired sign-in, then offers the reply again once it is renewed", () => {
+  const onSignIn = vi.fn();
+  renderComposer(async () => true, {
+    runError: MODEL_SIGN_IN_EXPIRED_ERROR,
+    runErrorId: "failed-run",
+    onRetryRun: vi.fn(),
+    modelSignIn: { name: "Claude subscription", renewed: false, onSignIn },
+  });
+  const find = (id: string) =>
+    container?.querySelector<HTMLButtonElement>(`[data-testid="composer-error${id}"]`);
+  expect(find("")?.textContent).toContain("Your Claude subscription sign-in expired.");
+  expect(find("-action")?.textContent).toBe("Sign in again");
+  expect(find("-retry")).toBeNull();
+  act(() => find("-action")?.click());
+  expect(onSignIn).toHaveBeenCalledOnce();
+
+  rerenderComposer({ modelSignIn: { name: null, renewed: true, onSignIn } });
+  expect(find("-action")).toBeNull();
+  expect(find("-retry")?.textContent).toBe("Try again");
+});
+
 it.each([
-  ["active", false, "This month's computer hours are used up.", "Upgrade"],
-  ["trialing", false, "Your trial's computer hours are used up.", "Start plan now"],
-  ["trialing", true, "Cancelled trials have no computer hours.", "Renew plan"],
+  ["active", false, false, "This month's computer hours are used up.", "Upgrade"],
+  ["active", false, true, "This month's computer hours are used up.", "Add extra credits"],
+  ["trialing", false, true, "Your trial's computer hours are used up.", "Start plan now"],
+  ["trialing", true, true, "Cancelled trials have no computer hours.", "Renew plan"],
 ] as const)(
-  "says why computer hours ran out on a %s plan (cancelling: %s) and opens billing",
-  (state, cancelAtPeriodEnd, summary, label) => {
-    billing.status = { state, cancelAtPeriodEnd, canManage: true } as BillingStatus;
+  "says why computer hours ran out on a %s plan (cancelling: %s, top-up: %s) and opens billing",
+  (state, cancelAtPeriodEnd, creditPurchasesEnabled, summary, label) => {
+    billing.status = {
+      state,
+      cancelAtPeriodEnd,
+      canManage: true,
+      creditPurchasesEnabled,
+    } as BillingStatus;
     const onOpenBilling = vi.fn();
     renderComposer(async () => true, {
       runError: "No computer hours left.",
@@ -912,6 +967,54 @@ describe("Composer", () => {
     await act(async () => finishSend?.resolve(false));
     expect(textarea.value).toBe("the notes");
     expect(skillChip()).toBe("summarize");
+  });
+
+  function leaveAndReturn(onSend: ComponentProps<typeof Composer>["onSend"]) {
+    act(() => root?.unmount());
+    container?.remove();
+    return renderComposer(onSend, { agentSkills: [summarize, translate] });
+  }
+
+  it.each([true, false])(
+    "keeps a picked skill with its chat until a send is accepted (accepted: %s)",
+    async (accepted) => {
+      const finishSend = deferred<boolean>();
+      const onSend = vi.fn(() => finishSend.promise);
+      pickSkill(renderComposer(onSend));
+      const textarea = leaveAndReturn(onSend);
+      expect(skillChips()).toEqual(["summarize"]);
+      expect(composerHoldsUnsavedWork()).toBe(true);
+      type(textarea, "the notes");
+      pressEnter(textarea);
+      leaveAndReturn(onSend);
+      await act(async () => finishSend.resolve(accepted));
+      expect(skillChips()).toEqual(accepted ? [] : ["summarize"]);
+      leaveAndReturn(onSend);
+      expect(skillChips()).toEqual(accepted ? [] : ["summarize"]);
+      expect(composerHoldsUnsavedWork()).toBe(!accepted);
+    },
+  );
+
+  it("keeps only the skill picked after leaving a send that is then accepted", async () => {
+    const finishSend = deferred<boolean>();
+    const onSend = vi.fn(() => finishSend.promise);
+    const textarea = renderComposer(onSend);
+    pickSkill(textarea);
+    pressEnter(textarea);
+    pickSkill(leaveAndReturn(onSend), "translate");
+    expect(skillChips()).toEqual(["summarize", "translate"]);
+    await act(async () => finishSend.resolve(true));
+    expect(skillChips()).toEqual(["translate"]);
+  });
+
+  it("leaves a sent skill off the newer words typed while it is on its way", () => {
+    const onSend = vi.fn(() => deferred<boolean>().promise);
+    const textarea = renderComposer(onSend);
+    pickSkill(textarea);
+    pressEnter(textarea);
+    type(textarea, "newer");
+    expect(leaveAndReturn(onSend).value).toBe("newer");
+    expect(skillChips()).toEqual([]);
   });
 
   it("keeps a newer draft when an earlier send fails", async () => {
@@ -2295,11 +2398,12 @@ it("recovers a queued dictation's failed send for a chat that was left and not e
     onFinal = options.onFinal;
   });
   try {
-    renderComposer(onSend, { phoneCallsEnabled: true });
+    const sent = renderComposer(onSend, { phoneCallsEnabled: true });
+    pickSkill(sent);
     const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
     act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
     act(() => onFinal("please book the flight"));
-    await act(async () => {});
+    pressEnter(sent);
     rerenderComposer({ sending: true });
     act(() => onFinal("and a hotel"));
     await act(async () => {});
@@ -2309,10 +2413,12 @@ it("recovers a queued dictation's failed send for a chat that was left and not e
     const returned = container?.querySelector("textarea");
     if (!returned) throw new Error("composer textarea not found");
     expect(returned.value).toBe("and a hotel");
+    expect(skillChips()).toEqual([]);
     await act(async () => finish.resolve(false));
 
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(returned.value).toBe("please book the flight and a hotel");
+    expect(skillChips()).toEqual(["summarize"]);
     type(returned, "please book the flight and a hotel tonight");
     expect(localStorage.getItem("rakazo.composerDraft.bot:bot-1")).toBe(
       "please book the flight and a hotel tonight",
@@ -2839,6 +2945,94 @@ it("stops the running reply on Escape, but lets Escape close the mention picker 
   expect(onStop).toHaveBeenCalledTimes(1);
 });
 
+it("dismisses the side panel on Escape strictly after IME, pickers, overlays, and stopping a run while keeping focus", () => {
+  const onStop = vi.fn(async () => {});
+  const onDismissPanel = vi.fn(() => true);
+  const textarea = renderComposer(async () => true, { onStop, onDismissPanel, running: true });
+  textarea.focus();
+  const pressEscape = (init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    act(() => {
+      textarea.dispatchEvent(event);
+    });
+    return event;
+  };
+
+  // IME composition takes priority over stopping and closing the panel.
+  expect(pressEscape({ isComposing: true }).defaultPrevented).toBe(false);
+  expect(pressEscape({ keyCode: 229 }).defaultPrevented).toBe(false);
+  expect(onStop).not.toHaveBeenCalled();
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Mention picker dismisses before stopping or closing the panel.
+  type(textarea, "@");
+  expect(pressEscape().defaultPrevented).toBe(true);
+  expect(onStop).not.toHaveBeenCalled();
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Slash picker dismisses before stopping or closing the panel.
+  type(textarea, "/sum");
+  expect(container?.querySelector('[aria-label="Skill summarize"]')).not.toBeNull();
+  expect(pressEscape().defaultPrevented).toBe(true);
+  expect(container?.querySelector('[aria-label="Skill summarize"]')).toBeNull();
+  expect(onStop).not.toHaveBeenCalled();
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Open overlay (popover/dialog/menu) blocks both stopping and closing the panel.
+  const popover = document.createElement("div");
+  popover.setAttribute("data-slot", "popover-content");
+  document.body.append(popover);
+  try {
+    expect(pressEscape().defaultPrevented).toBe(false);
+    expect(onStop).not.toHaveBeenCalled();
+    expect(onDismissPanel).not.toHaveBeenCalled();
+  } finally {
+    popover.remove();
+  }
+
+  // An active run stops before dismissing the panel.
+  expect(pressEscape().defaultPrevented).toBe(true);
+  expect(onStop).toHaveBeenCalledTimes(1);
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Repeated, modified, or already-handled Escape keys do not dismiss the panel.
+  rerenderComposer({ running: false });
+  expect(pressEscape({ repeat: true }).defaultPrevented).toBe(false);
+  expect(pressEscape({ shiftKey: true }).defaultPrevented).toBe(false);
+  const handled = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+  handled.preventDefault();
+  act(() => {
+    textarea.dispatchEvent(handled);
+  });
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Point-ask mode leaves Escape for the point-ask overlay.
+  rerenderComposer({ pickKeys: "first" });
+  expect(pressEscape().defaultPrevented).toBe(false);
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Once idle, bare Escape closes the panel and keeps focus in the composer.
+  rerenderComposer({ pickKeys: undefined });
+  expect(pressEscape().defaultPrevented).toBe(true);
+  expect(onDismissPanel).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(textarea);
+
+  // Returning false does not consume the event.
+  onDismissPanel.mockReturnValue(false);
+  expect(pressEscape().defaultPrevented).toBe(false);
+  expect(onDismissPanel).toHaveBeenCalledTimes(2);
+  expect(document.activeElement).toBe(textarea);
+});
+
 it.each([10, -30, window.innerHeight - 10])(
   "records an intersecting run error at top %s once uncovered and stops hit testing",
   async (top) => {
@@ -3095,18 +3289,18 @@ describe("composer growth motion", () => {
   function stubGrowth(reducedMotion: boolean) {
     const animate = vi.fn(() => ({ playState: "finished", cancel() {} }));
     Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      value: () => ({ matches: reducedMotion, addEventListener() {}, removeEventListener() {} }),
-    });
-    // jsdom has no layout: a second line reads as a taller scroll height.
+    vi.stubGlobal("matchMedia", () => ({
+      matches: reducedMotion,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    // ctrl-dom has no layout: a second line reads as a taller scroll height.
     Object.defineProperty(HTMLTextAreaElement.prototype, "scrollHeight", {
       configurable: true,
       get: () => 60,
     });
     onTestFinished(() => {
       Reflect.deleteProperty(HTMLElement.prototype, "animate");
-      Reflect.deleteProperty(window, "matchMedia");
       Reflect.deleteProperty(HTMLTextAreaElement.prototype, "scrollHeight");
     });
     return animate;
@@ -3142,4 +3336,98 @@ describe("composer growth motion", () => {
     ).toBe("true");
     expect(animate).not.toHaveBeenCalled();
   });
+});
+
+it("keeps page citations as separate editable chips until one chat send succeeds", async () => {
+  const onSend = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  renderComposer(onSend);
+  const session = createPageSession();
+  session.dock.set({ page: { id: "p1", title: "Plan" } });
+  const showChat = (key: string) =>
+    act(() =>
+      root?.render(
+        <PagesProvider value={{ open: () => {}, session }}>
+          <Composer {...composerProps} key={key} draftKey={key} />
+        </PagesProvider>,
+      ),
+    );
+  showChat("bot:bot-1");
+  let field = container!.querySelector("textarea")!;
+  type(field, "Revise both");
+  for (const [text, comment] of [
+    ["Monday", "Later"],
+    ["Tuesday", "Earlier"],
+  ] as const) {
+    act(() => {
+      // A selection from the frame is delivered outside a discrete React click.
+      startTransition(() => {
+        session.offerCitation({ anchor: { section: "Schedule" }, text });
+      });
+    });
+    const input = document.querySelector<HTMLTextAreaElement>('[data-testid="quote-comment"]')!;
+    expect(input).not.toBeNull();
+    type(input, comment);
+    pressEnter(input);
+  }
+  expect(onSend).not.toHaveBeenCalled();
+  showChat("bot:bot-2");
+  expect(container!.querySelector('[data-testid="reply-chip"]')).toBeNull();
+  showChat("bot:bot-1");
+  field = container!.querySelector("textarea")!;
+  expect(field.value).toBe("Revise both");
+  expect(document.querySelector('[data-testid="quote-comment"]')).toBeNull();
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(2);
+  pressEnter(field);
+  await act(async () => {});
+  expect(onSend.mock.calls[0]?.[0]).toBe(
+    "Revise both\n\n> Schedule\n> Monday\n\nLater\n\n> Schedule\n> Tuesday\n\nEarlier",
+  );
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(2);
+  pressEnter(field);
+  await act(async () => {});
+  expect(onSend.mock.calls[1]?.[0]).toBe(onSend.mock.calls[0]?.[0]);
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(0);
+});
+
+it("renews the nonce on reopening a draft quoted while its send was pending", async () => {
+  const pending = deferred<boolean>();
+  const send = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(true);
+  const { session, textarea } = renderWithOpenPage(send);
+  act(() => session.dock.set({ page: null }));
+  type(textarea, "Revise this");
+  pressEnter(textarea);
+  act(() => session.dock.set({ page: { id: "p1", title: "Plan" } }));
+  act(() => {
+    session.offerCitation({ anchor: { section: "Schedule" }, text: "Monday" });
+  });
+  act(() => session.dock.set({ page: null }));
+  await act(async () => pending.reject(new Error("offline")));
+  act(() => root?.unmount());
+  container?.remove();
+  const reopened = renderComposer(send);
+  pressEnter(reopened);
+  await act(async () => {});
+  expect(send.mock.calls[0]?.[0]).toBe("Revise this");
+  expect(send.mock.calls[1]?.[0]).toContain("Monday");
+  expect(send.mock.calls[1]?.[2]).not.toBe(send.mock.calls[0]?.[2]);
+});
+
+it("fires onMentionOpen once when a mention query opens or restores from draft", () => {
+  const onMentionOpen = vi.fn();
+  const textarea = renderComposer(async () => true, { onMentionOpen });
+  type(textarea, "hello ");
+  expect(onMentionOpen).not.toHaveBeenCalled();
+  type(textarea, "hello @");
+  expect(onMentionOpen).toHaveBeenCalledTimes(1);
+  type(textarea, "hello @bo");
+  type(textarea, "hello");
+  type(textarea, "hello @b");
+  expect(onMentionOpen).toHaveBeenCalledTimes(1);
+
+  act(() => root?.unmount());
+  container?.remove();
+  replaceComposerDraft("bot:bot-1", "hi @bo", []);
+  const onMentionOpenRestored = vi.fn();
+  renderComposer(async () => true, { onMentionOpen: onMentionOpenRestored });
+  expect(onMentionOpenRestored).toHaveBeenCalledTimes(1);
 });

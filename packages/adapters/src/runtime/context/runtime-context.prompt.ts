@@ -1,11 +1,15 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { textBoundary } from "@rakazo/core";
 
 /** Opens the recalled-memory history message, which context trimming keeps. */
 export const RECALLED_MEMORY_LEAD = "Memory recalled from earlier conversations.";
 
 function snapshot(content: string, maxLength = 400): string {
   if (content.length <= maxLength) return content;
-  return `${content.slice(0, Math.floor(maxLength * 0.7))}\n[… snapshot shortened; read original …]\n${content.slice(-Math.floor(maxLength * 0.3))}`;
+  const head = textBoundary(content, Math.floor(maxLength * 0.7));
+  const tail = content.length - Math.floor(maxLength * 0.3);
+  const start = textBoundary(content, tail) === tail ? tail : tail + 1;
+  return `${content.slice(0, head)}\n[… snapshot shortened; read original …]\n${content.slice(start)}`;
 }
 
 export function historySnapshotEntry(stored: AgentRunRequest["history"][number]): string {

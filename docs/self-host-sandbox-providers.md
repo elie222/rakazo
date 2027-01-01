@@ -10,6 +10,10 @@ keep their computer. Private Computers count toward `SANDBOX_MAX_COMPUTERS_PER_U
 
 ## Quick pick
 
+Use local Docker computers only for personal, single-user installs. For shared or production
+instances, choose a remote provider such as [Boat](https://boat.dev) and verify that its isolation
+and resource limits meet your needs. Bots on the same Team Computer still share that computer.
+
 | Goal                                                    | Set                                                                                       | Also need                                                                                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Local Docker computers                                  | `SANDBOX_PROVIDER=docker`                                                                 | `SANDBOX_SUPERVISOR_TOKEN`, computer image, Docker socket for supervisor                                                              |
@@ -69,7 +73,7 @@ Native file reads and workspace exports are limited to 8 MiB per file. A larger 
   production deployments. Rakazo checkpoints the portable workspace and browser-profile directory to
   `DATA_DIR`; the E2B disk is a runtime cache, not the durable source of truth.
 - **Daytona** provides the same remote-computer contract through Daytona sandboxes. Configure
-  `DAYTONA_API_KEY` and optionally `DAYTONA_API_URL` / `DAYTONA_TARGET` / `DAYTONA_SNAPSHOT`.
+  `DAYTONA_API_KEY` and optionally `DAYTONA_TARGET` / `DAYTONA_SNAPSHOT`.
 - **CreateOS** provides the same remote-computer contract through CreateOS desktop sandboxes.
   Configure `CREATEOS_SANDBOX_API_KEY` and optionally `CREATEOS_SANDBOX_BASE_URL`,
   `CREATEOS_SANDBOX_SHAPE`, or `CREATEOS_SANDBOX_ROOTFS`. Rakazo defaults to
@@ -188,6 +192,7 @@ The API and worker talk to the Kubernetes API with their own service account (or
 | `KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT`         | unset                                  | Files a pod may write, such as `8Gi`; see below                       |
 | `KUBERNETES_SANDBOX_POD_LABELS` / `_POD_ANNOTATIONS` | unset                                  | JSON objects of strings, merged into every pod                        |
 | `KUBERNETES_SANDBOX_READY_TIMEOUT_MS`                | `120000`                               | How long a new pod has to become ready                                |
+| `KUBERNETES_SANDBOX_NETWORK_CHECK`                   | unset                                  | `host:allowed port:blocked port`; see below                           |
 
 Each pod runs the image's own user (uid 1000; a custom image must name a non-root user by number)
 with no service account token and no service links,
@@ -207,6 +212,20 @@ Kubernetes evicts a pod that writes more than its storage limit, and files chang
 save are lost. The home, temporary files and caches all count, except a mounted home. Rakazo warns
 the bot at 85% of the limit and you at 90%, whether the limit comes from this setting or from the
 namespace's `LimitRange`.
+
+Some network plugins apply a pod's network policies a moment after it starts. Until then the pod can
+reach what they block, such as a cloud's metadata address, and a connection it opens can outlast that
+moment. With `KUBERNETES_SANDBOX_NETWORK_CHECK` set, a computer runs nothing, not even a program saved in
+its home, until its policies let it reach the first port of that host and not the second. If that takes a
+minute, the computer does not start. Name a service that always answers on both ports, and whose own pods
+no network policy selects: some plugins close such a port before the new pod's policies apply. The cluster's
+DNS often fits: `kube-dns.kube-system.svc.cluster.local:53:9153`. The computer image must be from a release
+that has this setting; older images ignore it.
+
+When a node stops answering, Kubernetes removes its computers one minute after marking the node lost.
+The next start uses another node and the last saved files. A computer with a mounted home waits for its
+node instead: if the node is gone for good, first make sure it is powered off, then run
+`kubectl delete node <name>`.
 
 ### Mounted home (optional)
 
@@ -505,6 +524,10 @@ Each start creates a VM and a network of its own, both named `rakazo-<uuid>`, la
 start command and every command run as uid 1000 with no capabilities and no privilege escalation.
 As with Incus, VMs are removed when they stop: the saved workspace is copied in when a computer
 starts and saved back when it stops. The API, worker and web reach the screen on the VM's address.
+When the VMs that are up or starting and the one about to start would need all of the Mac's memory
+or more, and another bot's VM is among them, the start is refused: the computer stays as it was and
+the run tries again later. The API and the worker each know only their own starts in progress, so
+two at the same moment, one in each, can both go ahead.
 
 Before a computer is used, Rakazo loads an nftables firewall into the VM as root and checks it is
 in place; if that fails, the VM is removed and the start fails. The firewall allows the public
@@ -563,7 +586,7 @@ Set `SANDBOX_PROVIDER` to exactly one of:
 | -------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `e2b`          | `E2B_API_KEY`                                    | Hosted sandboxes                                                                                                                                                                                                                                          |
 | `novita`       | `NOVITA_API_KEY`                                 | Build the desktop template first; optional `SANDBOX_TEMPLATE`                                                                                                                                                                                             |
-| `daytona`      | `DAYTONA_API_KEY`                                | Optional `DAYTONA_API_URL`, `DAYTONA_TARGET`, `DAYTONA_SNAPSHOT`                                                                                                                                                                                          |
+| `daytona`      | `DAYTONA_API_KEY`                                | Optional `DAYTONA_TARGET`, `DAYTONA_SNAPSHOT`                                                                                                                                                                                                             |
 | `boat`         | `BOAT_API_KEY`                                   | Optional `BOAT_API_URL` (see `.env.example`)                                                                                                                                                                                                              |
 | `boxd`         | `BOXD_API_KEY`                                   | Optional `BOXD_ORG` to create computers in a boxd organization                                                                                                                                                                                            |
 | `instabox`     | `INSTABOX_API_KEY`                               | Computers start in the key's organization; see [instabox computers](#instabox-computers)                                                                                                                                                                  |
@@ -711,19 +734,47 @@ Local and object-backed saves transfer as independently compressed parts. The gu
 checks a staged copy before swapping it into place. Leave room on the guest for the
 compressed parts and the restored files alongside any existing workspace.
 
-After a failed restore, automatic starts pause for 15 minutes, then six hours on
-repeated failures. A successful start clears the delay. Check the logs for
-`sandbox.restore_source`, `computer.restore_part_retry`, `computer.restore_progress`,
-`computer.restore_verified` and `computer.restore_backoff`. The last event gives
-the earliest next attempt. Preserve the saved workspace while investigating.
+After a failed workspace restore, the next start can retry once. If that restore
+also fails, the computer stops until its owner uses Recover. Check
+`computer.provision_failed` and `computer.restore_command_failed` for the failure
+phase and error number. Preserve the saved workspace while investigating.
 
 Use disposable dev sandboxes for temporary checkouts and build output. Files left
 on the persistent computer, including runtime archives, can increase restore time.
 
+To test active use across a Boat deadline outside CI, supply a development
+`BOAT_API_KEY` and run the command below. It creates a billable disposable
+computer, sets a one-minute deadline and verifies that a passive status check
+leaves it unchanged. The execution check must renew the deadline and a single
+process must survive past the original cutoff. The test removes the guest afterward.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-renewal.ts
+```
+
 To test full and incremental restore, stop and resume on the same disk, and
 verify a new checkpoint outside CI, supply a development
 `BOAT_API_KEY` and run the following command. This creates a billable test machine
-and deletes it afterward. Add `--large` to generate 80,000 files and a random
+and deletes it afterward. The test checks that the incremental restore skips the
+unchanged random payload. The default run also makes a one-byte edit and reports
+both checkpoint archive sizes when Boat supplies the download lengths. These
+measure transfers between Boat and the test runner, excluding object storage.
+The default run also saves both exports as independently compressed, encrypted
+blocks in a temporary local directory. It reports the bytes written for each
+revision and restores both from their ordered block lists. This experiment
+does not change the hosted storage format or reduce the guest download.
+Add `--cold-recovery` to delete the first guest before restoring the latest
+encrypted revision to a second billable guest. The test exports that guest's
+workspace into an empty checkout, compares the full digest and removes the guest.
+Use this option with the default fixture or `--low-space`.
+
+Add `--low-space` to test batched exports with two 32 MiB random files. The test
+reports 48 MiB free to the guest archive command and enforces a 48 MiB file
+size limit for that command. It checks both files and the small fixtures after
+a stop and resume without filling the guest disk. Run this separately from the
+other size options.
+
+Add `--large` to generate 80,000 files and a random
 payload over 2 GiB on the local disk. Alternatively, use `--above-limit` to restore
 an encrypted, compressed local checkpoint with 5 GiB of zeros and 32 MiB of random
 data onto a new guest, then verify the payload after stop, resume and export.
@@ -731,6 +782,21 @@ Allow at least 20 GiB of local scratch space. The 6 GiB limit applies only to th
 
 ```sh
 pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-restore.ts
+```
+
+### Check development sandbox templates
+
+With a disposable account's `BOAT_API_KEY`, this paid check creates two small
+guests in sequence. It saves a local Python dependency, deletes the source guest,
+then checks that a fresh guest can import the dependency with its own bot identity.
+It stops and resumes that guest, then verifies the dependency, a file created after
+the template, the bot identity and the short idle deadline. It deletes both guests
+and confirms removal of the named template. The timings include
+startup and the first command. A tiny test dependency does not predict the cost of
+setting up a real project.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-template.ts
 ```
 
 ### Boat computer snapshot

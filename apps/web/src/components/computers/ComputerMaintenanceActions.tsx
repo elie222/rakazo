@@ -48,7 +48,7 @@ export function ComputerMaintenanceActions({
   )
     return null;
 
-  const busy = computerRepairBlocked(computer);
+  const restoreDisabled = computerRepairBlocked(computer) || pending;
   const action: Action = computerRepairAction(computer);
 
   return (
@@ -58,13 +58,17 @@ export function ComputerMaintenanceActions({
         computer={computer}
         onChanged={onRestarted}
         variant="menu"
-        restore={{
-          disabled: busy || pending,
-          onClick: () => {
-            repair.reset();
-            setConfirming(true);
-          },
-        }}
+        restore={
+          action === "reset" && computer.canControl === false
+            ? undefined
+            : {
+                disabled: restoreDisabled,
+                onClick: () => {
+                  repair.reset();
+                  setConfirming(true);
+                },
+              }
+        }
       />
       <ConfirmDialog
         open={confirming}
@@ -74,7 +78,7 @@ export function ComputerMaintenanceActions({
           <Trans>The computer goes back to its last saved workspace. Unsaved work is lost.</Trans>
         }
         error={repair.error ? errorText(repair.error, t`Could not update computer`) : null}
-        confirmDisabled={pending}
+        confirmDisabled={restoreDisabled}
         onConfirm={() => repair.run(action)}
         confirmLabel={pending ? <Trans>Restoring…</Trans> : <Trans>Restore</Trans>}
       />

@@ -4,6 +4,7 @@ import type { SavedServer } from "./saved-servers";
 import {
   accountTitle,
   accountToDropForNew,
+  inboxAccountTitle,
   otherAccounts,
   serverMenuActions,
   serverMenuEntries,
@@ -93,4 +94,20 @@ describe("server menu", () => {
       headers: {},
     });
   });
+});
+
+it("only adds email to inbox headings for accounts sharing a server", () => {
+  const cloud = { apiBase: defaultApiBase(), email: "one@example.org" };
+  const self = { apiBase: "https://chat.example.org:8443", email: cloud.email };
+  const accounts = [cloud, self];
+  expect(accounts.map((account) => inboxAccountTitle(account, accounts))).toEqual([
+    { server: "Rakazo" },
+    { server: "chat.example.org:8443" },
+  ]);
+  accounts.push({ ...cloud, email: "two@example.org" });
+  expect(accounts.map((account) => inboxAccountTitle(account, accounts))).toEqual([
+    { server: "Rakazo", email: cloud.email },
+    { server: "chat.example.org:8443" },
+    { server: "Rakazo", email: "two@example.org" },
+  ]);
 });

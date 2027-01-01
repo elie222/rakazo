@@ -165,13 +165,19 @@ export function installServiceWorker(
     });
   }
 
+  function isHtml(response: Response) {
+    return (
+      response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() === "text/html"
+    );
+  }
+
   async function cacheFirst(event: FetchEvent, pathname: string): Promise<Response> {
     const cached = await cachedAnywhere(event.request).catch(() => undefined);
-    if (cached) return cached;
+    const asset = pathname.startsWith("/assets/");
+    if (cached && !(asset && isHtml(cached))) return cached;
     const response = await scope.fetch(event.request);
     // A missing chunk can come back as the SPA's HTML; never store that as an asset.
-    const html = response.headers.get("content-type")?.includes("text/html") ?? false;
-    if (response.ok && !html && pathname.startsWith("/assets/")) {
+    if (response.ok && asset && !isHtml(response)) {
       remember(event, response);
     }
     return response;

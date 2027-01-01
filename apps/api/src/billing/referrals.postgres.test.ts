@@ -1,10 +1,16 @@
 import { BillingEmulator } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { BYOK_TIERS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, billingAccountForOrganization, createDb } from "@rakazo/db";
+import {
+  asSystem,
+  billingAccountForOrganization,
+  billingConfiguration,
+  createDb,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBillingService, INVITED_TRIAL_DAYS, TRIAL_DAYS } from "./billing.js";
+
+const PLANS = billingConfiguration()!.plans;
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 dbTests("referrals", () => {
@@ -38,6 +44,16 @@ dbTests("referrals", () => {
     await service.selectFunding(actor, "byok");
     const { customerId } = (await billingAccountForOrganization(prisma, actor.organizationId))!;
     provider.completeByokCheckout(customerId, card);
+    await service.sync(customerId);
+    return customerId;
+  }
+
+  async function payPlan(actor: Actor & { organizationId: string }, card?: string) {
+    const customerId = await startTrial(actor, card);
+    if ((await service.status(actor)).trialCardBlocked) {
+      await service.selectFunding(actor, "byok");
+      provider.completeByokCheckout(customerId, card);
+    } else await provider.endTrial(customerId);
     await service.sync(customerId);
     return customerId;
   }
@@ -121,19 +137,21 @@ dbTests("referrals", () => {
     await expect(service.status(friend)).resolves.toMatchObject({ trialDays: INVITED_TRIAL_DAYS });
   });
 
-  it("grants the referrer a free month when the friend starts a trial with a new card", async () => {
+  it("grants the referrer a free month once the friend pays their first invoice with a new card", async () => {
     const referrer = await newOrganization("referrer");
     const referrerCustomer = await startTrial(referrer);
     const friend = await newOrganization("friend");
     await service.claimReferral(friend, await inviteCode(referrer));
     const friendCustomer = await startTrial(friend);
-    expect(provider.balanceCredits.get(referrerCustomer)).toBe(
-      BYOK_TIERS.standard.monthlyPriceCents,
-    );
+    expect(provider.balanceCredits.get(referrerCustomer)).toBeUndefined();
+    await expect(service.status(referrer)).resolves.toMatchObject({
+      referral: { rewards: 0 },
+    });
+    await provider.endTrial(friendCustomer);
     await service.sync(friendCustomer);
-    expect(provider.balanceCredits.get(referrerCustomer)).toBe(
-      BYOK_TIERS.standard.monthlyPriceCents,
-    );
+    expect(provider.balanceCredits.get(referrerCustomer)).toBe(PLANS.standard.monthlyPriceCents);
+    await service.sync(friendCustomer);
+    expect(provider.balanceCredits.get(referrerCustomer)).toBe(PLANS.standard.monthlyPriceCents);
     await expect(service.status(referrer)).resolves.toMatchObject({
       referral: { rewards: 1 },
     });
@@ -141,20 +159,18 @@ dbTests("referrals", () => {
 
   it("declines a friend paying with the referrer's own card or a card another referral used", async () => {
     const referrer = await newOrganization("self");
-    const referrerCustomer = await startTrial(referrer, "shared-card");
+    const referrerCustomer = await startTrial(referrer, `shared-card-${stamp}`);
     const code = await inviteCode(referrer);
     const sameCard = await newOrganization("same-card");
     await service.claimReferral(sameCard, code);
-    await startTrial(sameCard, "shared-card");
+    await payPlan(sameCard, `shared-card-${stamp}`);
     const first = await newOrganization("first");
     await service.claimReferral(first, code);
-    await startTrial(first, "reused-card");
+    await payPlan(first, `reused-card-${stamp}`);
     const reused = await newOrganization("reused");
     await service.claimReferral(reused, code);
-    await startTrial(reused, "reused-card");
-    expect(provider.balanceCredits.get(referrerCustomer)).toBe(
-      BYOK_TIERS.standard.monthlyPriceCents,
-    );
+    await payPlan(reused, `reused-card-${stamp}`);
+    expect(provider.balanceCredits.get(referrerCustomer)).toBe(PLANS.standard.monthlyPriceCents);
     await expect(service.status(referrer)).resolves.toMatchObject({ referral: { rewards: 1 } });
   });
 
@@ -166,7 +182,7 @@ dbTests("referrals", () => {
     });
     const friend = await newOrganization("free-friend");
     await service.claimReferral(friend, await inviteCode(referrer));
-    const friendCustomer = await startTrial(friend);
+    const friendCustomer = await payPlan(friend);
     await service.sync(friendCustomer);
     const credits = await prisma.modelCreditAccount.findUniqueOrThrow({
       where: { organizationId: referrer.organizationId },
@@ -188,6 +204,7 @@ dbTests("referrals", () => {
       await service.selectFunding(friend, "byok");
       const { customerId } = (await billingAccountForOrganization(prisma, friend.organizationId))!;
       provider.completeByokCheckout(customerId);
+      await provider.endTrial(customerId);
       customers.push(customerId);
     }
     const before = Date.now();
@@ -204,15 +221,13 @@ dbTests("referrals", () => {
     const referrerCustomer = await startTrial(referrer);
     const friend = await newOrganization("restart-friend");
     await service.claimReferral(friend, await inviteCode(referrer));
-    const friendCustomer = await startTrial(friend);
+    const friendCustomer = await payPlan(friend);
     await prisma.referral.update({
       where: { organizationId: friend.organizationId },
       data: { rewardedAt: null },
     });
     await service.sync(friendCustomer);
-    expect(provider.balanceCredits.get(referrerCustomer)).toBe(
-      BYOK_TIERS.standard.monthlyPriceCents,
-    );
+    expect(provider.balanceCredits.get(referrerCustomer)).toBe(PLANS.standard.monthlyPriceCents);
     await expect(service.status(referrer)).resolves.toMatchObject({ referral: { rewards: 1 } });
   });
 
@@ -226,6 +241,7 @@ dbTests("referrals", () => {
     const friendCustomer = (await billingAccountForOrganization(prisma, friend.organizationId))!
       .customerId;
     provider.completeByokCheckout(friendCustomer, "decided-card");
+    await provider.endTrial(friendCustomer);
     await prisma.referral.update({
       where: { organizationId: friend.organizationId },
       data: { outcome: "balance", cardFingerprint: "decided-card" },
@@ -235,9 +251,7 @@ dbTests("referrals", () => {
       data: { mode: "credits" },
     });
     await service.sync(friendCustomer);
-    expect(provider.balanceCredits.get(referrerCustomer)).toBe(
-      BYOK_TIERS.standard.monthlyPriceCents,
-    );
+    expect(provider.balanceCredits.get(referrerCustomer)).toBe(PLANS.standard.monthlyPriceCents);
     await expect(service.status(referrer)).resolves.toMatchObject({
       balanceUsd: before,
       referral: { rewards: 1 },
@@ -276,9 +290,9 @@ dbTests("referrals", () => {
     const before = (await service.status(referrer)).balanceUsd!;
     const friend = await newOrganization("credits-friend");
     await service.claimReferral(friend, await inviteCode(referrer));
-    await startTrial(friend);
+    await payPlan(friend);
     await expect(service.status(referrer)).resolves.toMatchObject({
-      balanceUsd: before + BYOK_TIERS.standard.monthlyPriceCents! / 100,
+      balanceUsd: before + PLANS.standard.monthlyPriceCents / 100,
       referral: { rewards: 1 },
     });
     expect(provider.balanceCredits.get(referrerCustomer)).toBeUndefined();

@@ -15,6 +15,7 @@ import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-comman
 import {
   shouldSkipPortableWorkspaceFile,
   workspaceSaveFindCommand,
+  workspaceTarOptions,
 } from "../../storage/workspace-save-policy.js";
 import {
   normalizeWorkspacePath,
@@ -438,8 +439,7 @@ export class ExecComputer {
         withTimeout(
           [
             "tar",
-            "--format=pax",
-            "--hard-dereference",
+            ...workspaceTarOptions,
             "-c",
             "-C",
             WORKSPACE,

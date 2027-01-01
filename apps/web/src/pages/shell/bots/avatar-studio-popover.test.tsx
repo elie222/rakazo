@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { BotAvatarSet } from "@rakazo/contracts";
 import { DEFAULT_BOT_AVATAR_COLOR } from "@rakazo/ui-web";
@@ -174,7 +174,7 @@ describe("selectable bot icon sets", () => {
     await render("#8B5CF6::shape_2", "organic");
     await click("Customize bot avatar");
     expect(changed).not.toHaveBeenCalled();
-    await click("Color #00C972");
+    await click("Emerald");
     expect(changed).toHaveBeenLastCalledWith("#00C972::shape_2", undefined);
     expect(button("Icon set Original").textContent).toContain("Original");
     await click("Icon set Original");

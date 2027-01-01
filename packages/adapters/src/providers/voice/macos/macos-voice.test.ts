@@ -108,7 +108,11 @@ describe("MacOsVoiceProvider", () => {
     const { run, provider } = fakeSay();
     await expect(
       provider.synthesize({ text: "Hi", voiceId: "-o /etc/passwd", apiKey: "macos" }, ctx),
-    ).rejects.toThrow("That voice is not installed on this Mac.");
+    ).rejects.toMatchObject({
+      name: "VoiceProviderRefusedError",
+      message: "That voice is not installed on this Mac.",
+      status: 404,
+    });
     expect(run).toHaveBeenCalledTimes(1);
   });
 

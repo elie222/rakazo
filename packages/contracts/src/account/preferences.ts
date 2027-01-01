@@ -14,14 +14,19 @@ export const ChatPreferencesPatchSchema = z.strictObject({
 export type ChatPreferencesPatch = z.infer<typeof ChatPreferencesPatchSchema>;
 
 export const AccountChatPreferencesSchema = ChatPreferencesSchema.extend({
+  shortReplies: z.boolean().optional(),
   unifiedInbox: z.boolean().optional(),
   // Older servers omit this field, so clients can hide the unsupported switch.
   notificationSounds: z.boolean().optional(),
+  // Account-only, like the sound switch: a bot never turns off the link prompt for its owner.
+  openLinksWithoutPrompt: z.boolean().optional(),
 });
 
 export const AccountChatPreferencesPatchSchema = ChatPreferencesPatchSchema.extend({
+  shortReplies: z.boolean().optional(),
   unifiedInbox: z.boolean().optional(),
   notificationSounds: z.boolean().optional(),
+  openLinksWithoutPrompt: z.boolean().optional(),
 });
 export type AccountChatPreferencesPatch = z.infer<typeof AccountChatPreferencesPatchSchema>;
 

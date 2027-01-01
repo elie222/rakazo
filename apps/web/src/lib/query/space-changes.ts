@@ -16,6 +16,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["bots", "browserEgress"],
     ["spaceSettings", "browser"],
   ],
+  browserSync: [["browserSync", "status"]],
   deploymentModel: [],
   botTemplates: [
     ["bots", "templates"],
@@ -76,12 +77,10 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   artifacts: [["artifacts", "listSpace"]],
   messagePins: [["threads", "pins"]],
   cart: [["threads", "cart"]],
-  board: [
-    ["tickets", "list"],
-    ["tickets", "comments"],
-  ],
+  board: [],
   vault: [["vault", "list"]],
   pages: [
+    ["pages", "chatPins"],
     ["pages", "get"],
     ["pages", "list"],
     ["pins", "list"],
@@ -102,6 +101,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["calendar", "range"],
   ],
   mail: [
+    ["bots", "emailAddress"],
     ["mail", "mailboxes"],
     ["mail", "threads"],
     ["mail", "thread"],

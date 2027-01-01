@@ -8,6 +8,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { listUserDevices, removeUserDevice } from "../../lib/auth/user-devices";
+import { queryClient } from "../../lib/query/query";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { rpc } from "../../lib/query/rpc";
 import { ComputerDeviceSettings } from "./ComputerDeviceSettings";
@@ -134,6 +135,22 @@ it("says the devices could not be read and reads them again on Retry", async () 
   expect(host.textContent).not.toContain("Could not load");
 });
 
+it("reads a computer's status again when the window regains focus", async () => {
+  // The app's own defaults, which leave open screens alone on focus.
+  root.queryClient.setDefaultOptions(queryClient.getDefaultOptions());
+  vi.mocked(listUserDevices)
+    .mockResolvedValueOnce(listed([laptop]))
+    .mockResolvedValueOnce(listed([{ ...laptop, connected: false }]));
+  await renderSettings();
+  expect(host.textContent).toContain("LaptopConnected");
+
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+  await act(flush);
+  await vi.waitFor(() => expect(host.textContent).toContain("LaptopOffline"));
+});
+
 it("lists computers with their status and removes one", async () => {
   vi.mocked(listUserDevices)
     .mockResolvedValueOnce(listed([laptop, desk]))
@@ -227,37 +244,31 @@ it("stays off and reports it when turning this computer on fails", async () => {
   expect(toastError).toHaveBeenCalledWith("Could not pair this computer");
 });
 
-it("turns this computer on and off for the app-managed local server", async () => {
+it("pairs the local server without changing where bots run, even if pairing becomes unavailable", async () => {
   vi.mocked(listUserDevices).mockResolvedValue(listed([]));
-  const me = { canChooseHostComputer: true, computerHost: "docker" };
-  vi.mocked(rpc.me).mockImplementation(async () => me as Awaited<ReturnType<typeof rpc.me>>);
-  const computer = {
-    managesHostChoice: true,
-    requestAccess: vi.fn(async () => {
-      me.computerHost = "this-mac";
-      return true;
-    }),
-    revokeAccess: vi.fn(async () => {
-      me.computerHost = "docker";
-    }),
-    onConfigure: () => () => undefined,
+  vi.mocked(rpc.me).mockResolvedValue({
+    canChooseHostComputer: true,
+    computerHost: "docker",
+  } as Awaited<ReturnType<typeof rpc.me>>);
+  const computer = { managesHostChoice: true, requestAccess: vi.fn(), revokeAccess: vi.fn() };
+  let allowed = false;
+  const device = {
+    state: vi.fn(async () => ({ allowed, deviceId: "local" })),
+    setAllowed: async (value: boolean) => {
+      allowed = value;
+    },
   };
-  window.rakazoDesktop = {
-    platform: "darwin",
-    computer,
-    device: { state: async () => null, setAllowed: vi.fn() },
-  } as unknown as RakazoDesktop;
+  window.rakazoDesktop = { platform: "darwin", computer, device } as unknown as RakazoDesktop;
   await renderSettings();
   const toggle = host.querySelector<HTMLInputElement>('[data-testid="this-computer-toggle"]')!;
-  expect(toggle.checked).toBe(false);
-
   await act(async () => toggle.click());
-  expect(computer.requestAccess).toHaveBeenCalled();
-  expect(toggle.checked).toBe(true);
-
+  expect(allowed).toBe(true);
+  device.state.mockRejectedValue(new Error("offline"));
   await act(async () => toggle.click());
-  expect(computer.revokeAccess).toHaveBeenCalled();
-  expect(toggle.checked).toBe(false);
+  expect(allowed).toBe(false);
+  expect(host.querySelector('[data-testid="this-computer-toggle"]')).toBeNull();
+  expect(computer.requestAccess).not.toHaveBeenCalled();
+  expect(computer.revokeAccess).not.toHaveBeenCalled();
 });
 
 it("offers no switch on a server that does not run bots on this computer", async () => {

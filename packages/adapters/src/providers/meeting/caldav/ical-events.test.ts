@@ -257,6 +257,147 @@ describe("expandCalendarObject", () => {
     ]);
   });
 
+  it.each([
+    ["20261108T100000Z", "20261129T100000Z", "20261129T110000Z", "2026-11-15T10:00:00.000Z"],
+    ["20261129T100000Z", "20261108T100000Z", "20261108T110000Z", "2026-12-27T10:00:00.000Z"],
+  ])("finds future occurrences after a range shift from %s to %s", (slot, start, end, original) => {
+    const text = calendar(
+      "BEGIN:VEVENT",
+      "UID:range@example.test",
+      "DTSTART:20261101T100000Z",
+      "DTEND:20261101T110000Z",
+      "RRULE:FREQ=WEEKLY",
+      "SUMMARY:Weekly review",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:range@example.test",
+      `RECURRENCE-ID;RANGE=THISANDFUTURE:${slot}`,
+      `DTSTART:${start}`,
+      `DTEND:${end}`,
+      "SUMMARY:Moved weekly review",
+      "END:VEVENT",
+    );
+    const day = {
+      from: new Date("2026-12-06T00:00:00Z"),
+      through: new Date("2026-12-06T23:59:59Z"),
+    };
+    expect(expandCalendarObject(text, day, isMeeting)).toMatchObject([
+      {
+        title: "Moved weekly review",
+        startsAt: new Date("2026-12-06T10:00:00Z"),
+        endsAt: new Date("2026-12-06T11:00:00Z"),
+        recurrenceId: original,
+      },
+    ]);
+  });
+
+  it("replaces a slot named in another time zone than the series", () => {
+    // As DAVx5 stored a change made on a phone set to Brussels for a series kept in Tokyo time.
+    const override = (slot: string, ...lines: string[]) => [
+      "BEGIN:VEVENT",
+      "UID:tokyo@example.test",
+      `RECURRENCE-ID;TZID=Europe/Brussels:${slot}`,
+      ...lines,
+      "END:VEVENT",
+    ];
+    const text = calendar(
+      ...brussels,
+      "BEGIN:VEVENT",
+      "UID:tokyo@example.test",
+      "DTSTART;TZID=Asia/Tokyo:20261118T180000",
+      "DTEND;TZID=Asia/Tokyo:20261118T190000",
+      "RRULE:FREQ=DAILY;COUNT=3",
+      "END:VEVENT",
+      ...override(
+        "20261119T100000",
+        "DTSTART;TZID=Europe/Brussels:20261119T150000",
+        "DTEND;TZID=Europe/Brussels:20261119T160000",
+      ),
+      ...override(
+        "20261120T100000",
+        "DTSTART;TZID=Europe/Brussels:20261120T100000",
+        "DTEND;TZID=Europe/Brussels:20261120T110000",
+        "STATUS:CANCELLED",
+      ),
+    );
+    expect(
+      expandCalendarObject(text, window, isMeeting).map(
+        ({ startsAt, recurrenceId, cancelled }) => ({
+          startsAt: startsAt.toISOString(),
+          recurrenceId,
+          cancelled,
+        }),
+      ),
+    ).toEqual([
+      {
+        startsAt: "2026-11-18T09:00:00.000Z",
+        recurrenceId: "2026-11-18T09:00:00.000Z",
+        cancelled: false,
+      },
+      {
+        startsAt: "2026-11-19T14:00:00.000Z",
+        recurrenceId: "2026-11-19T09:00:00.000Z",
+        cancelled: false,
+      },
+      {
+        startsAt: "2026-11-20T09:00:00.000Z",
+        recurrenceId: "2026-11-20T09:00:00.000Z",
+        cancelled: true,
+      },
+    ]);
+  });
+
+  it("changes one slot when another shares the local time an override names", () => {
+    const text = calendar(
+      ...brussels,
+      "BEGIN:VEVENT",
+      "UID:hourly@example.test",
+      "DTSTART;TZID=Europe/Brussels:20261119T090000",
+      "DTEND;TZID=Europe/Brussels:20261119T093000",
+      "RRULE:FREQ=HOURLY;COUNT=12",
+      "END:VEVENT",
+      // 18:00 in Tokyo is the 10:00 slot in Brussels, not the 18:00 one.
+      "BEGIN:VEVENT",
+      "UID:hourly@example.test",
+      "RECURRENCE-ID;TZID=Asia/Tokyo:20261119T180000",
+      "DTSTART;TZID=Asia/Tokyo:20261119T180000",
+      "DTEND;TZID=Asia/Tokyo:20261119T183000",
+      "STATUS:CANCELLED",
+      "END:VEVENT",
+    );
+    const found = expandCalendarObject(text, window, isMeeting);
+    expect(found).toHaveLength(12);
+    expect(
+      found.filter(({ cancelled }) => cancelled).map(({ recurrenceId }) => recurrenceId),
+    ).toEqual(["2026-11-19T09:00:00.000Z"]);
+  });
+
+  it("reads a slot without a zone in the series' zone when it moved in from outside the scan", () => {
+    const text = calendar(
+      ...brussels,
+      "BEGIN:VEVENT",
+      "UID:moved-in@example.test",
+      "DTSTART;TZID=Europe/Brussels:20261102T100000",
+      "DTEND;TZID=Europe/Brussels:20261102T110000",
+      "RRULE:FREQ=MONTHLY;COUNT=1",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:moved-in@example.test",
+      "RECURRENCE-ID:20261102T100000",
+      "DTSTART;TZID=Europe/Brussels:20261119T100000",
+      "DTEND;TZID=Europe/Brussels:20261119T110000",
+      "END:VEVENT",
+    );
+    for (const timeZone of [undefined, "Asia/Tokyo"])
+      expect(
+        expandCalendarObject(text, { ...window, timeZone }, isMeeting).map(
+          ({ startsAt, recurrenceId }) => ({ startsAt: startsAt.toISOString(), recurrenceId }),
+        ),
+      ).toEqual([
+        { startsAt: "2026-11-19T09:00:00.000Z", recurrenceId: "2026-11-02T09:00:00.000Z" },
+      ]);
+  });
+
   it("keeps an occurrence invited without its series", () => {
     const text = calendar(
       "BEGIN:VEVENT",
@@ -339,6 +480,110 @@ describe("time zones without VTIMEZONE", () => {
       endsAt: new Date("2026-11-20T16:00:00Z"),
     });
   });
+
+  it.each([
+    ["20260308T013000", "PT2H", "2026-03-08T08:30:00Z"],
+    ["20261101T003000", "PT2H", "2026-11-01T06:30:00Z"],
+    ["20260307T120000", "P1D", "2026-03-08T16:00:00Z"],
+    ["20261031T120000", "P1D", "2026-11-01T17:00:00Z"],
+    ["20260307T013000", "P1DT2H", "2026-03-08T08:30:00Z"],
+    ["20260307T120000", "PT24H", "2026-03-08T17:00:00Z"],
+  ])(
+    "preserves nominal days and exact hours across a clock change (%s, %s)",
+    (start, duration, end) => {
+      const text = calendar(
+        "BEGIN:VEVENT",
+        "UID:duration@example.test",
+        `DTSTART;TZID=America/New_York:${start}`,
+        `DURATION:${duration}`,
+        "END:VEVENT",
+      );
+      const events = expandCalendarObject(
+        text,
+        { from: new Date("2026-01-01T00:00:00Z"), through: new Date("2026-12-31T00:00:00Z") },
+        isMeeting,
+      );
+      expect(events).toMatchObject([{ endsAt: new Date(end) }]);
+    },
+  );
+
+  it("keeps an explicit end as written across a clock change", () => {
+    const text = calendar(
+      "BEGIN:VEVENT",
+      "UID:explicit-end@example.test",
+      "DTSTART;TZID=America/New_York:20260308T013000",
+      "DTEND;TZID=America/New_York:20260308T033000",
+      "END:VEVENT",
+    );
+    expect(
+      expandCalendarObject(
+        text,
+        { from: new Date("2026-03-08T00:00:00Z"), through: new Date("2026-03-09T00:00:00Z") },
+        isMeeting,
+      ),
+    ).toMatchObject([
+      { startsAt: new Date("2026-03-08T06:30:00Z"), endsAt: new Date("2026-03-08T07:30:00Z") },
+    ]);
+  });
+
+  it("uses elapsed hours with an embedded VTIMEZONE", () => {
+    const text = calendar(
+      ...brussels,
+      "BEGIN:VEVENT",
+      "UID:embedded-zone-duration@example.test",
+      "DTSTART;TZID=Europe/Brussels:20260329T013000",
+      "DURATION:PT2H",
+      "END:VEVENT",
+    );
+    expect(
+      expandCalendarObject(
+        text,
+        { from: new Date("2026-03-29T00:00:00Z"), through: new Date("2026-03-30T00:00:00Z") },
+        isMeeting,
+      ),
+    ).toMatchObject([
+      { startsAt: new Date("2026-03-29T00:30:00Z"), endsAt: new Date("2026-03-29T02:30:00Z") },
+    ]);
+  });
+
+  it("uses elapsed hours for each recurring occurrence with a duration", () => {
+    const text = calendar(
+      "BEGIN:VEVENT",
+      "UID:recurring-duration@example.test",
+      "DTSTART;TZID=America/New_York:20260307T013000",
+      "DURATION:PT2H",
+      "RRULE:FREQ=DAILY;COUNT=2",
+      "END:VEVENT",
+    );
+    const events = expandCalendarObject(
+      text,
+      { from: new Date("2026-03-07T00:00:00Z"), through: new Date("2026-03-09T00:00:00Z") },
+      isMeeting,
+    );
+    expect(events).toMatchObject([
+      { startsAt: new Date("2026-03-07T06:30:00Z"), endsAt: new Date("2026-03-07T08:30:00Z") },
+      { startsAt: new Date("2026-03-08T06:30:00Z"), endsAt: new Date("2026-03-08T08:30:00Z") },
+    ]);
+  });
+
+  it.each([undefined, "Europe/Brussels"])(
+    "ends a meeting given as a duration in its own zone with calendar zone %s",
+    (timeZone) => {
+      const text = calendar(
+        "BEGIN:VEVENT",
+        "UID:duration@example.test",
+        "DTSTART;TZID=America/New_York:20261120T100000",
+        "DURATION:PT1H",
+        "END:VEVENT",
+      );
+      expect(expandCalendarObject(text, { ...window, timeZone }, isMeeting)).toMatchObject([
+        {
+          startsAt: new Date("2026-11-20T15:00:00Z"),
+          endsAt: new Date("2026-11-20T16:00:00Z"),
+        },
+      ]);
+    },
+  );
 });
 
 it.each([undefined, "UTC"])("keeps the series TZID with calendar zone %s", (timeZone) => {

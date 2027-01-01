@@ -31,9 +31,10 @@ const bot = (instructions: string) => ({
 function fakeDb(instructions: string, onLock: () => string = () => instructions) {
   let current = instructions;
   const tx = {
-    $executeRaw: vi.fn(async () => {
+    $executeRaw: async () => 0,
+    $queryRaw: vi.fn(async () => {
       current = onLock();
-      return 0;
+      return [];
     }),
     bot: { findFirst: async () => bot(current) },
     routine: { findMany: async () => [] },
@@ -111,6 +112,7 @@ it("lets the current bot owner view and withdraw a share submitted by a previous
     $transaction: async (work: (client: unknown) => Promise<unknown>) =>
       work({
         $executeRaw: async () => 0,
+        $queryRaw: async () => [],
         bot: { findFirst: async () => bot("Hi.") },
         routine: { findMany: async () => [] },
         space,
@@ -142,6 +144,7 @@ it("lets the owner stop sharing an archived bot", async () => {
     $transaction: async (work: (client: unknown) => Promise<unknown>) =>
       work({
         $executeRaw: async () => 0,
+        $queryRaw: async () => [],
         bot: { findFirst: async () => bot("Hi.") },
         botTemplateShare: { deleteMany: withdrawn },
       }),
@@ -341,6 +344,7 @@ it("keeps a former owner's waiting or turned down request from the bot's new own
   const dbWith = (rows: ReturnType<typeof row>[]) => {
     const client = {
       $executeRaw: async () => 0,
+      $queryRaw: async () => [],
       bot: { findFirst: async () => bot("Hi.") },
       routine: { findMany: async () => [] },
       space,

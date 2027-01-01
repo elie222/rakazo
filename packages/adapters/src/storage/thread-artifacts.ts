@@ -20,18 +20,21 @@ import {
 import {
   attachmentComputerPath,
   attachmentStoredName,
+  errorMessage,
   inferAttachmentMimeType,
   messageBlockForArtifact,
   validateAttachmentMimeType,
 } from "@rakazo/core";
 import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  businessChatOfRun,
   privateMemberOfRun,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withResolvedArtifactVersion,
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { resolveBotWorkspacePath } from "../computers/screens/computer-support.js";
 
 export type MaterializedThreadFile = {
@@ -146,7 +149,7 @@ export async function attachWorkspaceFileToThread(
   return { artifactId: row.id, block: messageBlockForArtifact(row) };
 }
 
-/** A file a private chat's run makes is that member's alone. */
+/** A file a private or Business chat's run makes is that member's alone. */
 async function runPrivateMember(prisma: PrismaClient, runId: string): Promise<string | null> {
   const run = await prisma.run.findUnique({
     where: { id: runId },
@@ -155,7 +158,11 @@ async function runPrivateMember(prisma: PrismaClient, runId: string): Promise<st
       thread: { select: { memberUserId: true, helperBotId: true } },
     },
   });
-  return run ? privateMemberOfRun(prisma, run, run.thread) : null;
+  return (
+    (run ? await privateMemberOfRun(prisma, run, run.thread) : null) ??
+    (await businessChatOfRun(prisma, runId))?.memberUserId ??
+    null
+  );
 }
 
 function attachmentBlocks(blocks: MessageBlock[] | undefined) {
@@ -189,6 +196,53 @@ function threadFileMetadata(
     mimeType: row.mimeType,
     size: row.size,
     path: attachmentComputerPath(row.id, row.mimeType),
+  };
+}
+
+/** Only the sending turn can offer these bytes. Never resolve paths on the computer. */
+export function turnMediaLoader(
+  deps: { prisma: PrismaClient; artifacts?: ArtifactStore; maxUploadSizeBytes?: number },
+  blocks: MessageBlock[] | undefined,
+  context: AdapterContext,
+) {
+  const store = deps.artifacts;
+  const files = attachmentBlocks(blocks).filter(
+    (block) =>
+      block.kind === "file" &&
+      (block.mimeType.startsWith("audio/") || block.mimeType.startsWith("video/")),
+  );
+  if (!store?.getBounded || !files.length) return undefined;
+  return async (mimeTypes: readonly string[]) => {
+    const selected = files.filter((file) => mimeTypes.includes(file.mimeType));
+    if (!selected.length || !store.getBounded) return [];
+    context.signal.throwIfAborted();
+    const rows = await attachedArtifacts(deps.prisma, selected, context);
+    // Inline audio/video sent directly to a model stays bounded at 10 MiB even when larger uploads are allowed.
+    const INLINE_MODEL_MEDIA_MAX_BYTES = 10 * 1024 * 1024;
+    let remaining = Math.min(
+      deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES,
+      INLINE_MODEL_MEDIA_MAX_BYTES,
+    );
+    const media = [];
+    for (const file of selected) {
+      const row = rows.get(file.artifactId);
+      if (
+        !row ||
+        row.userId !== context.userId ||
+        row.groupId ||
+        (row.memberUserId && row.memberUserId !== context.userId) ||
+        row.mimeType !== file.mimeType ||
+        row.size <= 0 ||
+        row.size > remaining
+      )
+        return [];
+      context.signal.throwIfAborted();
+      const data = await store.getBounded(row.storageKey, context, row.size);
+      if (data.byteLength !== row.size) return [];
+      remaining -= data.byteLength;
+      media.push({ mimeType: row.mimeType, data });
+    }
+    return media;
   };
 }
 
@@ -249,13 +303,20 @@ async function materializeThreadFiles(
     const row = byId.get(block.artifactId);
     if (!row) throw new Error(`Attached file is unavailable: ${block.name}`);
     const metadata = threadFileMetadata(row);
+    const computer = await input.computer();
+    const { maxFileBytes = Number.POSITIVE_INFINITY } = sandboxKindCapabilities(computer.kind);
+    // The prompt's file list already says this one is not on the computer.
+    if (row.size > maxFileBytes) {
+      getLogger().warn("thread attachment is too large for the computer");
+      continue;
+    }
     const workspacePath = resolveBotWorkspacePath(
       input.computerMode,
       input.context.botId,
       metadata.path,
     );
     const exists = preserveExisting
-      ? await deps.sandbox.readFile(await input.computer(), workspacePath, input.context).then(
+      ? await deps.sandbox.readFile(computer, workspacePath, input.context).then(
           () => true,
           () => false,
         )
@@ -269,7 +330,7 @@ async function materializeThreadFiles(
       }
       input.markWorkspaceDirty?.();
       await deps.sandbox.writeFile(
-        await input.computer(),
+        computer,
         { path: workspacePath, content: bytes },
         input.context,
       );
@@ -364,7 +425,7 @@ export async function materializeEarlierFiles(
     } catch (error) {
       if (input.context.signal.aborted) throw error;
       getLogger().warn("earlier thread attachment was not copied to the computer", {
-        reason: error instanceof Error ? error.message : String(error),
+        reason: errorMessage(error),
       });
     }
   }

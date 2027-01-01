@@ -1,7 +1,12 @@
 import { EmailEmulator } from "@rakazo/adapters";
 import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { marketingEmailRoutes, sendWelcomeEmail, unsubscribeUrl } from "./marketing-email.js";
+import {
+  marketingEmailRoutes,
+  SIGN_UP_EMAILS,
+  sendWelcomeEmail,
+  unsubscribeUrl,
+} from "./marketing-email.js";
 
 const secret = "test-auth-secret-at-least-32-characters";
 const origin = "https://app.example.test";
@@ -52,12 +57,18 @@ describe("sendWelcomeEmail", () => {
     vi.stubEnv("EMAIL_COPY_DIR", copyDir);
   });
 
-  function deps(claimed: boolean) {
+  function deps(claimed: boolean, role = "owner") {
     const email = new EmailEmulator();
     const createMany = vi.fn(async () => ({ count: claimed ? 1 : 0 }));
     const onError = vi.fn();
     const prisma = {
-      user: { findFirst: async () => ({ email: "new@example.test", name: "New" }) },
+      user: {
+        findFirst: async () => ({
+          email: "new@example.test",
+          name: "New",
+          members: [{ organizationId: "org-1", role }],
+        }),
+      },
       emailSend: { createMany },
     } as never;
     return { email, createMany, onError, deps: { prisma, email, origin, secret, onError } };
@@ -96,6 +107,21 @@ describe("sendWelcomeEmail", () => {
     const { email, deps: welcome } = deps(false);
     await sendWelcomeEmail(welcome, "user-1");
     expect(email.sent).toHaveLength(0);
+  });
+
+  it("queues the sign-up mails for a new owner, once, and not for an invited member", async () => {
+    const schedule = vi.fn(async (..._args: unknown[]) => {});
+    const before = Date.now();
+    await sendWelcomeEmail({ ...deps(true).deps, schedule }, "user-1");
+    await sendWelcomeEmail({ ...deps(false).deps, schedule }, "user-1");
+    await sendWelcomeEmail({ ...deps(true, "member").deps, schedule }, "user-1");
+    expect(schedule.mock.calls.map(([kind, target]) => [kind, target])).toEqual(
+      SIGN_UP_EMAILS.map(([kind]) => [kind, { organizationId: "org-1", userId: "user-1" }]),
+    );
+    for (const [index, [, delayMs]] of SIGN_UP_EMAILS.entries())
+      expect((schedule.mock.calls[index]![2] as Date).getTime()).toBeGreaterThanOrEqual(
+        before + delayMs,
+      );
   });
 
   it("reports delivery failures without throwing", async () => {

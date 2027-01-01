@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -71,6 +71,54 @@ it("uses the shared matcher in Add provider and keeps an active search after the
   expect(input()).toBeNull();
 });
 
+it("collapses long Add provider lists behind More providers until expanded or searched", async () => {
+  const catalog = [
+    { id: "openai-codex", name: "ChatGPT subscription" },
+    { id: "anthropic", name: "Claude subscription", connectAuth: "sign-in" as const },
+    { id: "openai", name: "OpenAI API" },
+    { id: "anthropic", name: "Anthropic API", connectAuth: "key" as const },
+    { id: "openrouter", name: "OpenRouter" },
+    { id: "google", name: "Google" },
+    ...Array.from({ length: 6 }, (_, index) => ({
+      id: `extra-${index + 1}`,
+      name: `Extra ${index + 1}`,
+    })),
+  ];
+  await act(async () =>
+    root.render(
+      <ProvidersSection
+        credentials={[]}
+        providers={catalog}
+        name={() => ""}
+        onAdd={() => {}}
+        onOpen={() => {}}
+      />,
+    ),
+  );
+  await click("Add provider");
+  expect(options()).toEqual([
+    "ChatGPT subscription",
+    "Claude subscription",
+    "OpenAI API",
+    "Anthropic API",
+    "OpenRouter",
+    "Google",
+    "More providers",
+  ]);
+  // Searching reaches providers hidden behind More providers.
+  await type("Extra 4");
+  expect(options()).toEqual(["Extra 4"]);
+  await type("");
+  expect(options()).toContain("More providers");
+  // Clicking More providers expands the full list.
+  await act(async () =>
+    [...document.querySelectorAll<HTMLElement>("[cmdk-item]")]
+      .find((row) => row.textContent === "More providers")!
+      .click(),
+  );
+  expect(options()).toEqual(catalog.map((entry) => entry.name));
+});
+
 it("searches role models and providers together, including provider names and model ids", async () => {
   const onPick = vi.fn();
   await act(async () =>
@@ -100,6 +148,25 @@ it("searches role models and providers together, including provider names and mo
   expect(options()).toEqual(["Model"]);
   await act(async () => document.querySelector<HTMLElement>("[cmdk-item]")!.click());
   expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: "café-model" }));
+});
+
+it("keeps the manual action distinct from a discovered model with the same title", async () => {
+  const onChange = vi.fn();
+  await act(async () =>
+    root.render(
+      <FoundModelPicker
+        models={["chat", "Other model… (chat)"]}
+        labels={{ chat: "Other model…" }}
+        value=""
+        otherValue="manual"
+        onChange={onChange}
+      />,
+    ),
+  );
+  await click("Choose a model");
+  expect(options()).toEqual(["Other model… (chat) (2)", "Other model… (chat)", "Other model…"]);
+  await act(async () => document.querySelector<HTMLElement>("[cmdk-item]")!.click());
+  expect(onChange).toHaveBeenCalledWith("chat");
 });
 
 it("searches Onboarding's discovered models and keeps manual model entry available", async () => {

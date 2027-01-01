@@ -45,9 +45,15 @@ export function createPartnerSales(deps: {
           isOwnerRole(member.role) &&
           member.createdAt.getTime() - organization.createdAt.getTime() < FOUNDING_WINDOW_MS,
       );
+      const select = {
+        invoiceId: true,
+        invoiceCreatedAt: true,
+        createdAt: true,
+        reportedAt: true,
+      } as const;
       const open = await prisma.partnerSale.findMany({
         where: { customerId, refundedAt: null },
-        select: { invoiceId: true, invoiceCreatedAt: true, createdAt: true, reportedAt: true },
+        select,
       });
       const since = Math.min(
         founder && organization ? organization.createdAt.getTime() : Number.POSITIVE_INFINITY,
@@ -72,8 +78,8 @@ export function createPartnerSales(deps: {
         const unrecorded = payments.filter(
           (payment) => payment.reversed && !openInvoices.has(payment.invoiceId),
         );
-        if (unrecorded.length)
-          await prisma.partnerSale.createMany({
+        if (unrecorded.length) {
+          const inserted = await prisma.partnerSale.createMany({
             data: unrecorded.map((payment) => ({
               invoiceId: payment.invoiceId,
               customerId,
@@ -82,6 +88,19 @@ export function createPartnerSales(deps: {
             })),
             skipDuplicates: true,
           });
+          // A sale can win the insert while we fetch payments. Withdraw it in this event.
+          if (inserted.count < unrecorded.length) {
+            const raced = await prisma.partnerSale.findMany({
+              where: {
+                customerId,
+                refundedAt: null,
+                invoiceId: { in: unrecorded.map((payment) => payment.invoiceId) },
+              },
+              select,
+            });
+            for (const sale of raced) openInvoices.set(sale.invoiceId, sale);
+          }
+        }
       }
       for (const payment of payments) {
         const sale = openInvoices.get(payment.invoiceId);

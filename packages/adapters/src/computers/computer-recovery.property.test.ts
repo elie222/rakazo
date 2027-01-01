@@ -1,6 +1,6 @@
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import { RELEASED_CONTROL } from "@rakazo/core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   damageRecovery,
@@ -46,7 +46,6 @@ const failedProvisionInputArb = fc.record({
   damaged: fc.boolean(),
   unsafeStop: fc.boolean(),
   rollbackFailed: fc.boolean(),
-  reclaimed: fc.boolean(),
 });
 
 describe("computer recovery invariants (property)", () => {
@@ -123,12 +122,11 @@ describe("computer recovery invariants (property)", () => {
     );
   });
 
-  it("needsWorkspaceRestore is true iff fresh, reclaimed, pending, or mismatched", () => {
+  it("needsWorkspaceRestore is true iff fresh, pending, or mismatched", () => {
     fc.assert(
-      fc.property(existingArb, refArb, fc.boolean(), (existing, ref, reclaimed) => {
-        const restore = needsWorkspaceRestore(existing, ref, reclaimed);
+      fc.property(existingArb, refArb, (existing, ref) => {
+        const restore = needsWorkspaceRestore(existing, ref);
         const expected =
-          reclaimed ||
           existing.restorePending ||
           ref.fresh === true ||
           !existing.providerRef ||

@@ -55,10 +55,11 @@ export const MEDIA_CSS = `
 .rk-card-body{display:flex;flex:1;flex-direction:column;justify-content:space-between;padding:12px 14px 14px;min-width:0}
 .rk-card-body[data-small]{padding:10px 12px 12px}
 .rk-card-text{display:flex;flex-direction:column;gap:2px;min-width:0}
-.rk-card-heading{display:flex;align-items:flex-start;gap:8px}
+.rk-card-heading{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px}
+.rk-card-heading>.rk-card-title{flex:1 1 9rem}
 .rk-card-title{flex:1;min-width:0;margin:0;font-size:14px;line-height:20px;font-weight:500;overflow-wrap:anywhere}
 .rk-card-title[data-large]{font-size:16px;line-height:24px;font-weight:600}
-.rk-badge{display:flex;flex:none;align-items:center;padding:2px 8px;border-radius:9999px;background:color-mix(in srgb,var(--rk-accent) 17%,transparent);color:var(--rk-accent);font-size:11px;line-height:16px;font-weight:500}
+.rk-badge{display:flex;max-width:100%;overflow-wrap:anywhere;align-items:center;padding:2px 8px;border-radius:9999px;background:color-mix(in srgb,var(--rk-accent) 17%,transparent);color:var(--rk-accent);font-size:11px;line-height:16px;font-weight:500}
 .rk-card-price{margin:0;font-size:14px;line-height:20px;color:var(--rk-secondary);overflow-wrap:anywhere}
 .rk-card-price>span{color:var(--foreground);font-weight:500}
 .rk-card-action{padding-top:12px}
@@ -88,7 +89,7 @@ a.rk-product-row:focus-visible{outline:2px solid var(--ring);outline-offset:-2px
 .rk-watch-title{margin:0;font-size:14px;line-height:20px;font-weight:500;overflow-wrap:anywhere}
 .rk-watch-detail{margin:0;font-size:12px;line-height:16px;color:var(--rk-secondary)}
 .rk-watch>.rk-button{height:28px;padding:4px 12px;font-size:14px;line-height:20px}
-.rk-card-grid,.rk-card-carousel{display:grid;gap:12px;align-items:stretch;grid-template-columns:repeat(auto-fill,minmax(max(200px,calc((100% - 36px) / 4)),1fr))}
+.rk-card-grid,.rk-card-carousel{display:grid;gap:12px;align-items:stretch;grid-template-columns:repeat(auto-fill,minmax(max(min(100%,200px),calc((100% - 36px) / 4)),1fr))}
 .rk-card-carousel{grid-template-columns:repeat(auto-fill,minmax(max(280px,calc((100% - 24px) / 3)),1fr))}
 .rk-card-carousel:focus-visible{outline:2px solid var(--ring);outline-offset:4px;border-radius:22px}
 .rk-card-grid{margin:0;padding:0;list-style:none}
@@ -103,7 +104,6 @@ a.rk-product-row:focus-visible{outline:2px solid var(--ring);outline-offset:-2px
 .rk-avatar-label{font-size:14px;line-height:20px;font-weight:500}
 .rk-avatar-names{font-size:12px;line-height:16px;color:var(--rk-secondary)}
 @media (max-width:640px){
-.rk-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .rk-card-carousel{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:-18px -1rem -30px;padding:18px 1rem 30px;scroll-padding:0 1rem}
 .rk-card-carousel>.rk-card-cell{flex:none;width:78%;scroll-snap-align:start}
 }

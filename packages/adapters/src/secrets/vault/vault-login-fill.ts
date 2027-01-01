@@ -170,7 +170,12 @@ export async function resolveLoginFill(input: {
   const stored = runLogin
     ? { name: input.name, origin: runLogin.origin, auth: { type: "login" } }
     : row;
-  if (!stored) return { error: "Login is unavailable. Use request_secret to save it first." };
+  if (!stored) {
+    return {
+      error:
+        "Login is unavailable. Check list_secrets for its exact name, or use request_secret to save it.",
+    };
+  }
   const storedType = BotSecretAuth.safeParse(stored.auth).data?.type;
   if (storedType === "card") {
     return { error: "This is a saved card. Type it with browser_act fill_card, passing card." };

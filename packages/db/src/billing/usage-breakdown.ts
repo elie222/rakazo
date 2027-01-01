@@ -1,6 +1,12 @@
-import type { Actor, UsageBreakdown, UsageBreakdownInput, UsageFigure } from "@rakazo/contracts";
-import { MediaModelRoleSchema } from "@rakazo/contracts";
-import { validTimezoneOrUtc, wallClock, zonedDateTime } from "@rakazo/core";
+import type {
+  Actor,
+  UsageBillingSource,
+  UsageBreakdown,
+  UsageBreakdownInput,
+  UsageFigure,
+} from "@rakazo/contracts";
+import { MediaModelRoleSchema, UsageBillingSourceSchema } from "@rakazo/contracts";
+import { DAY_MS, validTimezoneOrUtc, wallClock, zonedDateTime } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
@@ -10,7 +16,6 @@ import { runAsSystem } from "../database/row-security.js";
  * leaves the cost total to the others, so neither makes a total unknown.
  */
 export const MEDIA_OPERATION_KINDS = [...MediaModelRoleSchema.options];
-const DAY_MS = 86_400_000;
 const isMedia = Prisma.sql`u."operationKind" IN (${Prisma.join(MEDIA_OPERATION_KINDS)})`;
 
 type Measures = {
@@ -31,6 +36,7 @@ type BreakdownRow = {
   models: (Totals & {
     provider: string;
     model: string;
+    billing: string | null;
     cachedTokens: number | null;
     cachedComplete: boolean | null;
   })[];
@@ -205,7 +211,7 @@ async function breakdown(
     WITH RECURSIVE calls AS (
       SELECT COALESCE(u."parentRunId", u."runId") AS "runId",
         width_bucket(u."createdAt", ${dayStarts}::timestamp(3)[]) AS day,
-        u.provider, u.model, u."botId",
+        u.provider, u.model, u."botId", u.billing,
         COUNT(*) AS "modelCalls",
         SUM(u."inputTokens")::double precision AS "inputTokens",
         BOOL_AND(u."inputTokens" IS NOT NULL OR ${isMedia}) AS "inputComplete",
@@ -222,7 +228,7 @@ async function breakdown(
         BOOL_AND(COALESCE(u."cacheReadTokens" > 0 OR (u."cacheReadTokens" = 0 AND u."totalTokens" IS NOT NULL), false) OR ${isMedia}) AS "cachedComplete"
       FROM usage_records u
       WHERE ${owned} AND u."createdAt" <= ${now}::timestamp(3) ${since}
-      GROUP BY 1, 2, 3, 4, 5
+      GROUP BY 1, 2, 3, 4, 5, 6
     ), selected AS (
       SELECT * FROM calls u WHERE true ${selection}
     ), by_run AS (
@@ -242,9 +248,9 @@ async function breakdown(
         SELECT ${runs}, ${measures}, SUM(u."unpricedCalls")::int AS "unpricedCalls" FROM selected u
       ) t) AS totals,
       (SELECT COALESCE(json_agg(t ORDER BY ${largestFirst}), '[]') FROM (
-        SELECT u.provider, u.model, ${runs}, ${measures},
+        SELECT u.provider, u.model, u.billing, ${runs}, ${measures},
           SUM(u."cachedTokens") AS "cachedTokens", BOOL_AND(u."cachedComplete") AS "cachedComplete"
-        FROM selected u GROUP BY u.provider, u.model
+        FROM selected u GROUP BY u.provider, u.model, u.billing
       ) t) AS models,
       (SELECT COALESCE(json_agg(t), '[]') FROM (
         SELECT u.day, ${measures} FROM selected u GROUP BY u.day
@@ -313,15 +319,22 @@ async function breakdown(
     range: input.range,
     totals,
     modelOptions: row.modelOptions,
-    models: row.models.map((model) => ({
-      provider: model.provider,
-      model: model.model,
-      modelCalls: model.modelCalls ?? 0,
-      ...knownFigures({
-        ...measuredFigures(model),
-        cachedTokens: { sum: model.cachedTokens, complete: model.cachedComplete },
-      }),
-    })),
+    models: row.models.map((model) => {
+      const parsedBilling = model.billing
+        ? UsageBillingSourceSchema.safeParse(model.billing)
+        : null;
+      const billing: UsageBillingSource | null = parsedBilling?.success ? parsedBilling.data : null;
+      return {
+        provider: model.provider,
+        model: model.model,
+        ...(billing ? { billing } : {}),
+        modelCalls: model.modelCalls ?? 0,
+        ...knownFigures({
+          ...measuredFigures(model),
+          cachedTokens: { sum: model.cachedTokens, complete: model.cachedComplete },
+        }),
+      };
+    }),
     routines: row.routines.map((routine) => ({
       id: routine.routineId,
       name: routine.name,

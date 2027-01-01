@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelSignInCancelReason, SettingsScope } from "@rakazo/contracts";
 import {
+  connectedModelLabel,
   modelConnectionNames,
   modelRoleChoiceKey,
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -8,13 +9,12 @@ import {
 } from "@rakazo/contracts";
 import {
   catalogEntryFor,
+  connectableModelProviders,
   connectionModels,
   connectionServesModel,
   isFirstModelConnection,
-  moreModelsSectionState,
-  popularModelProvidersFirst,
 } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { localizeModelEntry, moreModelsSection } from "@rakazo/i18n/model-provider";
 import { Button, Disclosure, FormActions, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Unplug, X } from "lucide-react";
@@ -61,7 +61,7 @@ export function ModelSettingsOverlay({
    * account-wide, so a Space shows only its role lists.
    */
   scope: SettingsScope;
-  /** Opens directly on this provider's connection setup form once the catalog loads. */
+  /** Opens on this provider's setup form, or its expired connection, once the catalog loads. */
   initialProvider?: string | null;
   /** Clears `initialProvider` from the URL once it has been consumed. */
   onClearInitialProvider?: () => void;
@@ -82,7 +82,6 @@ export function ModelSettingsOverlay({
     disconnectName,
     disconnectPreviewLoading,
     disconnectWarning,
-    endpointPresets,
     error,
     groups,
     handleClose,
@@ -94,6 +93,7 @@ export function ModelSettingsOverlay({
     pending,
     provider,
     refresh,
+    refreshed,
     selected,
     selectedConnectionName,
     selectedProviderName,
@@ -115,24 +115,7 @@ export function ModelSettingsOverlay({
   }, [page]);
 
   // Adding another account is open to every provider, connected or not.
-  const allProviders = popularModelProvidersFirst<ConnectableProvider>(
-    [
-      ...groups.map((group) => ({
-        id: group.id,
-        name: group.name,
-        ...(group.entries[0]?.auth ? { auth: group.entries[0].auth } : {}),
-      })),
-      ...(groups.some((group) => group.id === OPENAI_COMPATIBLE_PROVIDER_ID)
-        ? endpointPresets.map((preset) => ({
-            id: OPENAI_COMPATIBLE_PROVIDER_ID,
-            name: preset.name,
-            baseUrl: preset.baseUrl,
-          }))
-        : []),
-    ],
-    (entry) => entry.id,
-    (entry) => entry.name,
-  );
+  const allProviders = connectableModelProviders(catalog, localizeModelEntry);
   const providers = allProviders.filter((entry) =>
     entry.baseUrl
       ? !savedCompatibleEndpointMatches(
@@ -182,21 +165,10 @@ export function ModelSettingsOverlay({
     mainModelKey,
     enabled: Boolean(me && !firstConnection),
   });
-  const {
-    mainSeesImages,
-    roles: moreModelRoles,
-    hasMoreModels,
-  } = moreModelsSectionState({
+  const { mainSeesImages, hasMoreModels, moreModelSummary } = moreModelsSection(
     mainRole,
-    hasImageModels: Boolean(mediaModels?.image.options.length),
-    hasVideoModels: Boolean(mediaModels?.video.options.length),
-  });
-  const moreModelRoleLabels = {
-    computer: t`Computer-use`,
-    image: t`Image`,
-    video: t`Video`,
-  } as const;
-  const moreModelSummary = moreModelRoles.map((role) => moreModelRoleLabels[role]).join(", ");
+    mediaModels,
+  );
   // Keep an open inline connection form in place until it closes, even if Main's vision changes.
   const promoteComputerModel = !mainSeesImages || (connectionAt === "computer" && !moreModelsOpen);
 
@@ -214,7 +186,7 @@ export function ModelSettingsOverlay({
     at: string,
   ) {
     setPage(null);
-    model.chooseProvider(next.id, next.baseUrl, credentialId);
+    model.chooseProvider(next.id, next.baseUrl, credentialId, next.connectAuth);
     intentRef.current = {
       makeDefault: intent?.makeDefault ?? false,
       onConnected: async (choice) => {
@@ -229,14 +201,32 @@ export function ModelSettingsOverlay({
   const appliedInitialProvider = useRef<string | null>(null);
   const openConnectionRef = useRef(openConnection);
   openConnectionRef.current = openConnection;
+  const openProviderRef = useRef(openProvider);
+  openProviderRef.current = openProvider;
   useEffect(() => {
     if (!initialProvider) {
       appliedInitialProvider.current = null;
       return;
     }
     if (loading || appliedInitialProvider.current === initialProvider) return;
-    if (credentialByProvider.has(initialProvider)) {
+    const direct = credentials.find((entry) => entry.id === initialProvider);
+    if (direct || credentialByProvider.has(initialProvider)) {
+      if (!refreshed) return;
       appliedInitialProvider.current = initialProvider;
+      const matching = direct
+        ? []
+        : credentials.filter((entry) => entry.provider === initialProvider);
+      const target =
+        direct ??
+        matching.find((entry) => entry.reconnectRequired) ??
+        matching
+          .filter(
+            (entry): entry is typeof entry & { signInExpiresAt: string } =>
+              typeof entry.signInExpiresAt === "string",
+          )
+          .sort((left, right) => left.signInExpiresAt.localeCompare(right.signInExpiresAt))[0] ??
+        matching[0];
+      if (target) openProviderRef.current(target.id);
       onClearInitialProvider?.();
       return;
     }
@@ -244,7 +234,7 @@ export function ModelSettingsOverlay({
     if (!target) return;
     appliedInitialProvider.current = initialProvider;
     openConnectionRef.current(
-      target,
+      { ...target, connectAuth: undefined },
       firstConnection ? { makeDefault: true, onConnected: async () => undefined } : null,
       null,
       firstConnection ? "main" : "providers:add",
@@ -253,10 +243,12 @@ export function ModelSettingsOverlay({
   }, [
     allProviders,
     credentialByProvider,
+    credentials,
     firstConnection,
     initialProvider,
     loading,
     onClearInitialProvider,
+    refreshed,
   ]);
 
   // A form's failure goes with it; left behind, it would show at the top of the lists.
@@ -509,6 +501,7 @@ export function ModelSettingsOverlay({
               onManage={(_id, credentialId) => openProvider(credentialId)}
               onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
               panel={connectionAt === "approval" ? panelFor(true) : null}
+              thinking
             />
           ) : null}
           {!firstConnection && promoteComputerModel ? computerModelSection : null}
@@ -628,7 +621,11 @@ export function ModelSettingsOverlay({
           <div data-testid="model-settings-page">
             <div className="mb-6">
               <SettingsPageHeader
-                title={catalogEntry(pageCredential.provider, page.modelId)?.label ?? page.modelId}
+                title={connectedModelLabel(
+                  pageCredential,
+                  page.modelId,
+                  catalogEntry(pageCredential.provider, page.modelId),
+                )}
                 subtitle={connectionName(pageCredential)}
                 onBack={() =>
                   page.back?.kind === "provider"

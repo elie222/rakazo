@@ -26,6 +26,7 @@ x-app-environment: &app-environment # Runtime
   DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rakazo}
   REALTIME_DATABASE_URL:
   DB_POOL_MAX:
+  DB_POOL_IDLE_MS:
   DATA_DIR: /data
   ENCRYPTION_KEY:
   ENCRYPTION_MASTER_KEYS:
@@ -51,6 +52,7 @@ x-app-environment: &app-environment # Runtime
   OBJECT_STORAGE_FEDERATED_TOKEN_FILE:
   HOME_STORAGE:
   HOME_STORAGE_COMPRESSION:
+  HOME_STORAGE_INCREMENTAL:
   REMOTE_DISK_PROVIDER:
   REMOTE_DISK_API_KEY:
   REMOTE_DISK_REGION:
@@ -64,7 +66,6 @@ x-app-environment: &app-environment # Runtime
   MAX_ATTACHMENTS_PER_MESSAGE:
   WORKSPACE_SAVE_MAX_GB:
   RAKAZO_UPDATE_RESTART_SUPERVISOR:
-  TICKET_BOARD_ENABLED:
   AUTH_RATE_LIMIT_ENABLED:
   USER_DEVICES_ENABLED:
   RAKAZO_MESSAGE_USER_MAX_CHARS:
@@ -92,6 +93,7 @@ x-app-environment: &app-environment # Runtime
   EMAIL_COPY_DIR: ${EMAIL_COPY_DIR:-/app/email-copy}
   RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP:
   EXPO_ACCESS_TOKEN:
+  PUSH_PREVIEWS_ENABLED:
   APNS_VOIP_KEY_ID:
   APNS_VOIP_TEAM_ID:
   APNS_VOIP_PRIVATE_KEY:
@@ -132,6 +134,7 @@ x-app-environment: &app-environment # Runtime
   OTEL_SERVICE_NAME:
   OTEL_CAPTURE_CONTENT:
   EXPERIMENTS:
+  BROWSER_SYNC_ENABLED:
   ANALYTICS_PROVIDER:
   ANALYTICS_HOST:
   ANALYTICS_KEY:
@@ -152,6 +155,7 @@ x-app-environment: &app-environment # Runtime
   MODEL_STREAM_TIMEOUT_MS:
   MODEL_CONNECT_TIMEOUT_MS:
   MODEL_CREDIT_OFFERINGS:
+  BILLING_CONFIGURATION:
   MODEL_STREAM_IDLE_TIMEOUT_MS:
   RAKAZO_LOCAL_MODELS:
   RAKAZO_LOCAL_MODELS_URL:
@@ -280,6 +284,11 @@ x-app-environment: &app-environment # Runtime
   GOOGLE_CLOUD_PROJECT:
   GCLOUD_PROJECT:
   GOOGLE_CLOUD_LOCATION:
+  GMAIL_OAUTH_CLIENT_ID:
+  GMAIL_OAUTH_CLIENT_SECRET:
+  GMAIL_PUBSUB_TOPIC:
+  GMAIL_PUBSUB_AUDIENCE:
+  GMAIL_PUBSUB_SERVICE_ACCOUNT:
   # Computers and cloud agents
   SANDBOX_PROVIDER: ${SANDBOX_PROVIDER:-docker}
   SANDBOX_SUPERVISOR_URL: http://supervisor:7091
@@ -299,7 +308,6 @@ x-app-environment: &app-environment # Runtime
   SANDBOX_TEMPLATE:
   E2B_API_KEY:
   DAYTONA_API_KEY:
-  DAYTONA_API_URL:
   DAYTONA_TARGET:
   DAYTONA_SNAPSHOT:
   BOAT_API_KEY:
@@ -350,14 +358,21 @@ x-app-environment: &app-environment # Runtime
   WEB_PROVIDER:
   WEB_SEARCH_API_KEY:
   WEB_SEARCH_URL:
+  WEB_SEARCH_COST_USD:
   KEENABLE_API_KEY:
   PARALLEL_API_KEY:
   COMPOSIO_API_KEY:
+  COMPOSIO_WEBHOOK_SECRET:
   PLUGIN_GITHUB_TOKEN:
   PIPEDREAM_CLIENT_ID:
   PIPEDREAM_CLIENT_SECRET:
   PIPEDREAM_PROJECT_ID:
   PIPEDREAM_ENVIRONMENT:
+  PIPEDREAM_WEBHOOK_SECRET:
+  GITHUB_APP_SLUG:
+  GITHUB_APP_CLIENT_ID:
+  GITHUB_APP_CLIENT_SECRET:
+  GITHUB_APP_WEBHOOK_SECRET:
   DIGITALOCEAN_ACTION_GATEWAY_TOKEN:
   MCP_STDIO_ENABLED:
   MCP_STDIO_ALLOWED_COMMANDS:
@@ -394,6 +409,7 @@ x-app-environment: &app-environment # Runtime
   TELEGRAM_BOT_TOKEN:
   TELEGRAM_WEBHOOK_SECRET_TOKEN:
   TELEGRAM_GROUPS:
+  TELEGRAM_BUSINESS_MODE:
   LARK_APP_ID:
   LARK_APP_SECRET:
   LARK_VERIFICATION_TOKEN:
@@ -448,9 +464,11 @@ services:
           "CMD-SHELL",
           "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}",
         ]
-      interval: 5s
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 2
+      start_period: 2m
+      start_interval: 1s
 
   # Pull-only stub so `compose up` fetches the published desktop image without a checkout.
   computer:
@@ -552,12 +570,16 @@ services:
     healthcheck:
       test:
         - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:7091/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 10s
+        - bash
+        - -c
+        # Starting node for each probe costs more CPU than the idle service itself.
+        - |-
+          exec 3<>/dev/tcp/127.0.0.1/7091 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && read -r _ status _ <&3 && [ "$$status" = 200 ]
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 3
+      start_period: 2m
+      start_interval: 1s
 
   # Applies migrations as the database owner, creates the runtime login, and exits. Only this
   # container gets the owner login: the API and worker connect as rakazo_app, which row-level
@@ -618,9 +640,11 @@ services:
       WEB_ORIGIN: ${WEB_ORIGIN:-http://127.0.0.1:5173}
       RAKAZO_EXTRA_AUTH_ORIGINS:
       AUTH_PASSWORD_ENABLED: ${AUTH_PASSWORD_ENABLED:-true}
+      AUTH_SOCIAL_ENABLED: ${AUTH_SOCIAL_ENABLED:-}
       AUTH_BREACHED_PASSWORD_CHECK_ENABLED: ${AUTH_BREACHED_PASSWORD_CHECK_ENABLED:-false}
       PASSKEY_APPLE_APP_IDS:
       PASSKEY_ANDROID_CERT_SHA256:
+      PASSKEY_ANDROID_PACKAGE:
       COMPUTER_SETTINGS_ENABLED:
       # Proxies whose X-Forwarded-For is believed. Unset trusts this stack's own networks: the web
       # proxy and a reverse proxy on the host. See docs/self-host-production.md#client-addresses.
@@ -652,15 +676,19 @@ services:
       RAKAZO_DESKTOP_STACK_TOKEN: ${RAKAZO_DESKTOP_STACK_TOKEN:-}
       RAKAZO_DESKTOP_PHONE_PAIRING: ${RAKAZO_DESKTOP_PHONE_PAIRING:-}
       RAKAZO_GIT_SHA:
+      RELEASE_CHECK_ENABLED:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
       STORE_BILLING_CONFIG:
+      APP_STORE_BILLING_CONFIG:
       STRIPE_SECRET_KEY:
       STRIPE_WEBHOOK_SECRET:
       STRIPE_PRICE_ID:
+      BILLING_BLOCKED_TRIAL_CARDS:
       DUB_API_KEY:
       CRISP_WEBSITE_ID:
+      PLUGIN_REGISTRIES_ENABLED:
       PLUGIN_SHARE_CARDS_URL:
       TEAM_CHAT_BOT_ID:
       SLACK_RAKAZO_BOT_ID:
@@ -696,12 +724,16 @@ services:
     healthcheck:
       test:
         - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:3100/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 10s
+        - bash
+        - -c
+        # Starting node for each probe costs more CPU than the idle service itself.
+        - |-
+          exec 3<>/dev/tcp/127.0.0.1/3100 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && read -r _ status _ <&3 && [ "$$status" = 200 ]
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 3
+      start_period: 2m
+      start_interval: 1s
 
   worker:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
@@ -717,10 +749,11 @@ services:
     stop_grace_period: 50m
     healthcheck:
       test: ["CMD", "node", "dist/health-check.js"]
-      interval: 30s
+      interval: 60s
       timeout: 5s
-      retries: 3
+      retries: 2
       start_period: 2m
+      start_interval: 1s
     init: true
     security_opt:
       - no-new-privileges:true
@@ -888,9 +921,11 @@ services:
         - node
         - -e
         - fetch('http://127.0.0.1:7092/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 15s
+      interval: 60s
       timeout: 5s
-      retries: 10
+      retries: 3
+      start_period: 2m
+      start_interval: 1s
 
 volumes:
   ingress:

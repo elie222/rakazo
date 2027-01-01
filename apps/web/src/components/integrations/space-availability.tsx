@@ -39,30 +39,52 @@ export function AvailabilityControl({
   kind,
   id,
   availability,
+  options,
   onChanged,
 }: {
   kind: AvailabilityKind;
   id: string;
   availability?: SpaceAvailability;
+  options?: Array<{ id: string; name: string }>;
   onChanged: () => Promise<unknown> | unknown;
 }) {
   const { t } = useLingui();
-  const spaces = useOwnSpaces();
+  const own = useOwnSpaces();
+  const spaces = options ?? own;
   const change = useSave({
     save: async (next: SpaceAvailability, rpc) => {
       await rpc.availability.set({ kind, id, ...next });
       await onChanged();
     },
   });
-  if (spaces.length < 2 || !availability) return null;
+  if (
+    !availability ||
+    !spaces.length ||
+    (spaces.length < 2 && (!options || availability.allSpaces))
+  )
+    return null;
   return (
     <>
       <AvailabilityPicker
-        label={kind === "skill" ? t`Available in` : t`Spaces`}
+        label={
+          options ? (
+            <span className="sr-only">
+              <Trans>Available in</Trans>
+            </span>
+          ) : kind === "skill" ? (
+            t`Available in`
+          ) : (
+            t`Spaces`
+          )
+        }
         spaces={spaces}
         availability={availability}
         saving={change.pending}
-        save={change.run}
+        save={(next) =>
+          change.run(
+            options && next.allSpaces ? { allSpaces: true, spaceIds: [spaces[0]!.id] } : next,
+          )
+        }
       />
       {change.error ? (
         <span role="alert" className="text-body-sm text-destructive">
@@ -86,7 +108,7 @@ export function AvailabilityPicker({
   saving: boolean;
   save: (next: SpaceAvailability) => void;
   requiredSpaceId?: string;
-  label?: string;
+  label?: import("react").ReactNode;
 }) {
   const chosen = availability.allSpaces ? spaces.map((space) => space.id) : availability.spaceIds;
   const summary = availability.allSpaces ? (
@@ -118,7 +140,10 @@ export function AvailabilityPicker({
           save(
             checked
               ? { allSpaces: true, spaceIds: availability.spaceIds }
-              : { allSpaces: false, spaceIds: availability.spaceIds },
+              : {
+                  allSpaces: false,
+                  spaceIds: availability.spaceIds.length ? availability.spaceIds : chosen,
+                },
           )
         }
       >

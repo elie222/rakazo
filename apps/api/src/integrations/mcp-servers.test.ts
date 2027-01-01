@@ -1,4 +1,6 @@
-import { MCP_OAUTH_CLIENT_REQUIRED, McpServerSchema } from "@rakazo/contracts";
+import { mcpOAuthRequirementMessage } from "@rakazo/adapters";
+import { MCP_OAUTH_CLIENT_REQUIRED, McpServerSchema, mcpServerConnection } from "@rakazo/contracts";
+import { pluginServerSetup } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { assertMcpRemoteEndpoint, filterValidMcpServerDtos, mcpServerDto } from "./mcp-servers.js";
 
@@ -170,6 +172,94 @@ describe("filterValidMcpServerDtos", () => {
     healthCheckedAt: null,
     createdAt: new Date(0),
     updatedAt: new Date(0),
+  });
+
+  it("offers sign-in only for an unambiguous personal Google client and an exact preset", () => {
+    const google = { ...oauth, authorizationServer: "https://accounts.google.com/" };
+    const source = mcpServerDto(
+      { ...row("gmail", "streamable_http"), endpoint: "https://gmailmcp.googleapis.com/mcp/v1" },
+      google,
+      viewer,
+    );
+    const target = (suffix = "") =>
+      mcpServerDto(
+        {
+          ...row("search", "streamable_http"),
+          endpoint: `https://searchconsole.googleapis.com/mcp${suffix}`,
+        },
+        { ...google, status: "none", clientId: null },
+        viewer,
+      );
+    const other = {
+      ...source,
+      id: "drive",
+      endpoint: "https://drivemcp.googleapis.com/mcp/v1",
+      oauthClientId: "other",
+    };
+    expect(filterValidMcpServerDtos([target(), source]).map(mcpServerConnection)[0]).toBe(
+      "needs_sign_in",
+    );
+    for (const rows of [
+      [target("?custom"), source],
+      [target(), source, other],
+      [target(), { ...source, enabled: false }],
+      [
+        target(),
+        { ...source, oauthAuthorizationServer: "https://accounts.google.com.example.test/" },
+      ],
+    ]) {
+      expect(filterValidMcpServerDtos(rows).map(mcpServerConnection)[0]).toBe("needs_client");
+    }
+  });
+
+  it("does not treat anonymous tool discovery as sign-in for a protected account", () => {
+    const server = {
+      ...row("mail", "streamable_http"),
+      endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+      healthStatus: "ok",
+    };
+    const unsigned = { ...oauth, status: "none" as const, clientId: null };
+    const accounts = filterValidMcpServerDtos([
+      mcpServerDto(server, oauth, viewer),
+      mcpServerDto({ ...server, id: "second", accountOfId: server.id }, unsigned, viewer),
+    ]);
+    expect(accounts.map(mcpServerConnection)).toEqual(["connected", "needs_sign_in"]);
+    expect(mcpServerConnection(mcpServerDto(server, unsigned, viewer))).toBe("needs_client");
+    for (const client of [{ defaultClient: true }, { clientId: "client" }]) {
+      expect(mcpServerConnection(mcpServerDto(server, { ...unsigned, ...client }, viewer))).toBe(
+        "needs_sign_in",
+      );
+    }
+    for (const auth of [{ hasBearerToken: true }, { hasRequestHeaders: true }]) {
+      expect(mcpServerConnection(mcpServerDto(server, { ...unsigned, ...auth }, viewer))).toBe(
+        "connected",
+      );
+    }
+    expect(
+      mcpServerConnection(
+        mcpServerDto({ ...server, endpoint: "https://public.example.test" }, unsigned, viewer),
+      ),
+    ).toBe("connected");
+  });
+
+  it("gives the reason instead of a sign-in no client can complete", () => {
+    const message = mcpOAuthRequirementMessage(["private_key_jwt"]);
+    const failed = { ...row("money", "streamable_http"), healthStatus: "error" };
+    const setupOf = (healthMessage: string, clientId: string | null) => {
+      const server = { ...failed, healthMessage };
+      // A refused sign-in leaves its saved details behind, which reads as "reconnect".
+      const account = { ...oauth, status: "reconnect" as const, clientId };
+      return pluginServerSetup(mcpServerDto(server, account, viewer), null, null, new Set());
+    };
+    expect(setupOf(message, null)).toMatchObject({
+      state: "not_working",
+      showSetup: false,
+      showSignIn: false,
+      blocked: message,
+    });
+    // A client entered by hand may still work, and so may another failure.
+    expect(setupOf(message, "client")).toMatchObject({ showSignIn: true, blocked: null });
+    expect(setupOf("connect ETIMEDOUT", null)).toMatchObject({ showSignIn: true, blocked: null });
   });
 
   it("offers sign-in after a failed account probe only when its own server can supply the client", () => {

@@ -39,14 +39,14 @@ import {
   spendRakazoReadBudget,
   textHash,
 } from "@rakazo/core";
-import { useEffect, useRef, useState } from "react";
-import { readAgentDocument } from "../../../lib/bots/agent-document";
 import {
   agentImportErrorText,
   grokBotErrorText,
   rakazoExportErrorText,
   rakazoImportErrorText,
-} from "../../../lib/bots/agent-import-errors";
+} from "@rakazo/i18n/agent-import-errors";
+import { useEffect, useRef, useState } from "react";
+import { readAgentDocument } from "../../../lib/bots/agent-document";
 import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import { errorText } from "../../../lib/query/user-error";
 

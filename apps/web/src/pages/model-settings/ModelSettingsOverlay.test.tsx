@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -572,12 +572,15 @@ it("resets a customized model to its defaults", async () => {
 it("lets a model the catalog cannot describe read images and think", async () => {
   vi.mocked(rpc.me).mockResolvedValue(account("openai-compatible", "model-a"));
   models.list.mockResolvedValue([compatibleEntry]);
-  models.credentials.mockResolvedValue([compatibleCredential]);
+  models.credentials.mockResolvedValue([
+    { ...compatibleCredential, modelLabels: { "model-a": "Local Vision" } },
+  ]);
   models.saveModelSettings.mockResolvedValue({ ok: true });
 
   const view = await renderSettings();
   try {
     await rowMenu("Manage model");
+    expect(view.container.textContent).toContain("Local Vision");
     expect(labeled(view.container, "Maximum output tokens")?.placeholder).toBe("4096");
     expect(labeled(view.container, "Maximum images per request")).toBeNull();
     await click(labeled(view.container, "Supports images"));
@@ -1218,8 +1221,67 @@ it("offers a saved compatible model in the main picker and uses it", async () =>
 it("names each model checkbox by its id alone", async () => {
   const view = await renderCompatibleWithProbe(["model-a", "model-b"]);
   try {
-    const names = [...view.container.querySelectorAll("[role='checkbox']")].map(accessibleName);
+    const names = [
+      ...view.container.querySelectorAll("[data-testid='compatible-model-rows'] [role='checkbox']"),
+    ].map(accessibleName);
     expect(names).toEqual(["model-a", "model-b"]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("offers a searchable compatible server when hosted models name their own service", async () => {
+  const presets = [
+    { name: "Ollama Cloud", baseUrl: "https://ollama.com/v1" },
+    { name: "Concentrate AI", baseUrl: "https://api.concentrate.ai/v1" },
+    { name: "DeepInfra", baseUrl: "https://api.deepinfra.com/v1/openai" },
+  ];
+  const hosted = {
+    ...compatibleEntry,
+    id: "hosted-model",
+    label: "Hosted model",
+    providerName: "Concentrate AI",
+    placeholder: false,
+    managed: true,
+    endpointPresets: presets,
+  };
+  models.list.mockResolvedValue([
+    hosted,
+    { ...hosted, id: "another-hosted-model" },
+    ...Array.from({ length: 8 }, (_, index) => ({
+      ...deepseekEntry,
+      provider: `fixture-${index}`,
+      providerName: `Provider ${index + 1}`,
+      id: `model-${index}`,
+    })),
+  ]);
+  const view = await renderSettings();
+  try {
+    await click(buttons(providersSection() as HTMLElement, "Add provider")[0]);
+    const options = pickerOptions();
+    expect(options.filter((name) => name === "OpenAI-compatible")).toHaveLength(1);
+    for (const preset of presets)
+      expect(options.filter((name) => name === preset.name)).toHaveLength(1);
+    expect(options).toContain("Provider 1");
+
+    const search = document.querySelector<HTMLInputElement>('input[placeholder="Search"]');
+    if (!search) throw new Error("Missing provider search");
+    await typeInto(search, "compatible");
+    expect(pickerOptions()).toEqual(["OpenAI-compatible"]);
+    await choose("OpenAI-compatible");
+    expect(titles(view.container)).toEqual(["Connect OpenAI-compatible"]);
+    expect(
+      view.container.querySelector<HTMLInputElement>(
+        'input[aria-label="OpenAI-compatible server URL"]',
+      )?.value,
+    ).toBe("");
+
+    await click(buttons(providersSection() as HTMLElement, "Add provider")[0]);
+    await choose("Concentrate AI");
+    expect(titles(view.container)).toEqual(["Connect Concentrate AI"]);
+    expect(
+      view.container.querySelector('input[aria-label="OpenAI-compatible server URL"]'),
+    ).toBeNull();
   } finally {
     await view.unmount();
   }
@@ -1396,6 +1458,33 @@ it("offers the three wire protocols only on a custom endpoint, keeping the saved
   }
 });
 
+it("clears the typed key when choosing Messages changes the gateway path", async () => {
+  models.probeOpenAiCompatible.mockResolvedValue({ models: ["model-a"] });
+  const view = await renderCompatible();
+  try {
+    const baseUrl = "https://gateway.example.test/team/v1";
+    await typeInto(baseUrlField(view.container), `${baseUrl}/messages`);
+    await typeInto(compatibleKeyField(view.container), "fixture-key");
+    await click(protocolField(view.container));
+    await choose("Anthropic Messages");
+    expect(baseUrlField(view.container).value).toBe(baseUrl);
+    expect(compatibleKeyField(view.container).value).toBe("");
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(models.probeOpenAiCompatible).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            baseUrl,
+            apiKey: undefined,
+            apiProtocol: "anthropic-messages",
+          }),
+        ),
+      ),
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
 it("keeps the chosen protocol when the endpoint changes and probes with it", async () => {
   models.probeOpenAiCompatible.mockResolvedValue({ models: ["model-a"] });
   const view = await renderCompatible({
@@ -1488,7 +1577,7 @@ it("does not inherit saved header rows or placeholders at another origin", async
     const value = view.container.querySelector<HTMLInputElement>(
       'input[aria-label="Header value"]',
     )!;
-    expect(value.placeholder).toBe("");
+    expect(value.placeholder).toBe("Header value");
   } finally {
     await view.unmount();
   }
@@ -1673,12 +1762,12 @@ it("keeps Save enabled with a saved Ollama key and keeps the endpoint fixed", as
 });
 
 it.each([
-  [undefined, false],
-  ["oauth", false],
-  ["oauth", true],
+  [undefined, false, "Sign in with ChatGPT"],
+  ["oauth", false, "Sign in again"],
+  ["oauth", true, "Sign in again"],
 ] as const)(
-  "offers sign-in only until a subscription is signed in, or after it expires (%s, %s)",
-  async (authKind, reconnectRequired) => {
+  "offers sign-in before connecting and Sign in again on connected subscriptions (%s, %s)",
+  async (authKind, reconnectRequired, expectedLabel) => {
     vi.mocked(rpc.me).mockResolvedValue(account("openai-codex", "fixture-model"));
     models.list.mockResolvedValue([
       {
@@ -1710,10 +1799,10 @@ it.each([
     try {
       if (authKind) await manage();
       else await pick("Change Main model", "ChatGPT");
-      const signIn = [...view.container.querySelectorAll("button")].filter((entry) =>
-        ["Sign in with ChatGPT", "Sign in again"].includes(entry.textContent ?? ""),
+      const signIn = [...view.container.querySelectorAll("button")].filter(
+        (entry) => entry.textContent === expectedLabel,
       );
-      expect(signIn.length > 0).toBe(!authKind || reconnectRequired);
+      expect(signIn).toHaveLength(1);
       expect(view.container.textContent).not.toContain("Test connection");
     } finally {
       await view.unmount();
@@ -1814,6 +1903,75 @@ it("lists every connection under Providers and adds another for a connected prov
     );
     expect(models.setRole).not.toHaveBeenCalled();
     expect(titles(view.container)).toEqual([]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("lists Claude and ChatGPT subscriptions at the top of Add provider with icons and supports adding a second Claude subscription or Anthropic API key", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "openai-codex",
+      providerName: "OpenAI Codex",
+      subscriptionName: "ChatGPT subscription",
+      auth: "oauth",
+      signIn: "device-code",
+      oauthLabel: "Sign in with ChatGPT",
+      id: "gpt-6",
+      label: "GPT-6",
+    },
+    {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      subscriptionName: "Claude subscription",
+      auth: "both",
+      signIn: "auth-url",
+      oauthLabel: "Sign in with Claude",
+      id: "claude-opus",
+      label: "Claude Opus",
+    },
+    { provider: "openai", providerName: "OpenAI", id: "gpt-6", label: "GPT-6" },
+    { provider: "openrouter", providerName: "OpenRouter", id: "or-1", label: "OR 1" },
+    { provider: "google", providerName: "Google", id: "gemini", label: "Gemini" },
+    deepseekEntry,
+  ]);
+  models.credentials.mockResolvedValue([
+    {
+      id: "cred-claude-1",
+      label: "Anthropic",
+      provider: "anthropic",
+      modelId: "claude-opus",
+      hasKey: false,
+      authKind: "oauth",
+    },
+  ]);
+  const view = await renderSettings();
+  try {
+    await click(buttons(providersSection() as HTMLElement, "Add provider")[0]);
+    expect(pickerOptions()).toEqual([
+      "ChatGPT subscription",
+      "Claude subscription",
+      "OpenAI API",
+      "Anthropic API",
+      "OpenRouter",
+      "Google",
+      "DeepSeek",
+    ]);
+    const items = [...document.querySelectorAll("[cmdk-item]")];
+    expect(items.every((item) => item.querySelector("svg") !== null)).toBe(true);
+
+    // Picking Claude subscription opens the sign-in form directly so a 2nd subscription can be added.
+    await choose("Claude subscription");
+    expect(titles(view.container)).toEqual(["Connect Claude subscription"]);
+    expect(buttons(view.container, "Sign in with Claude")).toHaveLength(1);
+    expect(view.container.querySelector("#model-api-key")).toBeNull();
+
+    // Picking Anthropic API opens the API key form directly without sign-in.
+    await click(buttons(providersSection() as HTMLElement, "Add provider")[0]);
+    await choose("Anthropic API");
+    expect(titles(view.container)).toEqual(["Connect Anthropic"]);
+    expect(view.container.textContent).not.toContain("Sign in with Claude");
+    expect(view.container.querySelector("#model-api-key")).not.toBeNull();
   } finally {
     await view.unmount();
   }
@@ -2286,6 +2444,66 @@ it("ModelSettingsOverlay opens directly on an initial local CLI provider", async
       'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
     );
     expect(onClearInitialProvider).toHaveBeenCalledOnce();
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("opens an initial provider's connection that expired since settings last showed it", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "openai-codex",
+      providerName: "ChatGPT",
+      id: "fixture-model",
+      label: "Fixture model",
+      billing: "Subscription",
+      auth: "oauth",
+      signIn: "device-code",
+      oauthLabel: "Sign in with ChatGPT",
+    },
+  ]);
+  const work = { id: "work", label: "Work", provider: "openai-codex", authKind: "oauth" };
+  const home = { id: "home", label: "Home", provider: "openai-codex", authKind: "oauth" };
+  const queryClient = testQueryClient();
+  models.credentials.mockResolvedValue([work, home]);
+  const earlier = await renderSettings(true, queryClient);
+  await act(flush);
+  await earlier.unmount();
+
+  models.credentials.mockResolvedValue([work, { ...home, reconnectRequired: true }]);
+  const view = await renderSettings(true, queryClient, "account", "openai-codex");
+  try {
+    await act(flush);
+    const page = view.container.querySelector('[data-testid="model-provider-page"]');
+    expect(page?.textContent).toContain("Home");
+    expect(buttons(view.container, "Sign in again")).toHaveLength(1);
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("opens a specific connected credential directly by id even when reconnectRequired is not set", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "openai-codex",
+      providerName: "ChatGPT",
+      id: "fixture-model",
+      label: "Fixture model",
+      billing: "Subscription",
+      auth: "oauth",
+      signIn: "device-code",
+      oauthLabel: "Sign in with ChatGPT",
+    },
+  ]);
+  const work = { id: "work", label: "Work", provider: "openai-codex", authKind: "oauth" };
+  const home = { id: "home", label: "Home", provider: "openai-codex", authKind: "oauth" };
+  models.credentials.mockResolvedValue([work, home]);
+  const view = await renderSettings(true, testQueryClient(), "account", "home");
+  try {
+    await act(flush);
+    const page = view.container.querySelector('[data-testid="model-provider-page"]');
+    expect(page?.textContent).toContain("Home");
+    expect(buttons(view.container, "Sign in again")).toHaveLength(1);
   } finally {
     await view.unmount();
   }

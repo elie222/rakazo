@@ -11,6 +11,7 @@ import {
   rememberTerminalRun,
   requestDeadline,
   retryDelayMs,
+  shownBotThreadId,
   spaceAvailabilityGeneration,
   waitForSpaceChange,
 } from "@rakazo/core";
@@ -43,6 +44,7 @@ const FEEDBACK_HEAD_BUDGET_MS = 250;
  */
 export function useThreadLiveSubscription({
   botId,
+  sideThreadId,
   chatThreadId,
   groupId,
   foreground,
@@ -69,6 +71,7 @@ export function useThreadLiveSubscription({
   markReadIfVisible,
 }: {
   botId?: string;
+  sideThreadId?: string;
   /** The bot's chat for this person: a new one, after a switch to or from private chats, starts over. */
   chatThreadId?: string;
   groupId?: string;
@@ -105,30 +108,35 @@ export function useThreadLiveSubscription({
   const feedbackBoundary = useRef<FeedbackBoundary | null>(null);
   const visible = useRef(false);
   visible.current = foreground && focused;
-  const previousChat = useRef<{
-    botId?: string;
-    groupId?: string;
-    chatThreadId?: string;
-    sessionEpoch: number;
-  } | null>(null);
+  // A bot opened from another Space learns its thread ID late. The chat starts over when a known ID
+  // changes, or when a late one is not the thread that loaded.
+  const latest = { botId, groupId, sessionEpoch, threadId: chatThreadId, late: !chatThreadId };
+  const openChat = useRef(latest);
+  const opened = openChat.current;
+  const threadId = opened.late
+    ? shownBotThreadId(botId, snapRef.current, opened.threadId)
+    : opened.threadId;
+  const chat =
+    opened.botId !== botId ||
+    opened.groupId !== groupId ||
+    opened.sessionEpoch !== sessionEpoch ||
+    (chatThreadId && threadId && chatThreadId !== threadId)
+      ? latest
+      : opened;
 
   useEffect(() => {
-    const previous = previousChat.current;
-    previousChat.current = { botId, groupId, chatThreadId, sessionEpoch };
-    if (
-      previous &&
-      jumpGeneration &&
-      (previous.botId !== botId ||
-        previous.groupId !== groupId ||
-        previous.sessionEpoch !== sessionEpoch ||
-        (previous.chatThreadId && chatThreadId && previous.chatThreadId !== chatThreadId))
-    ) {
-      jumpGeneration.current += 1;
-    }
+    if (openChat.current !== chat && jumpGeneration) jumpGeneration.current += 1;
+    openChat.current = chat;
     liveCursor.current = null;
     liveProjectionFloor.current = -1;
     completedRuns.current.clear();
-  }, [botId, chatThreadId, groupId, sessionEpoch]);
+  }, [chat]);
+
+  useEffect(() => {
+    if (!chatThreadId) return;
+    chat.threadId = chatThreadId;
+    if (snapRef.current?.threadId === chatThreadId) chat.late = false;
+  });
 
   useEffect(() => {
     feedbackBoundary.current = null;
@@ -160,10 +168,14 @@ export function useThreadLiveSubscription({
           ? requestDeadline(FEEDBACK_HEAD_BUDGET_MS, "Feedback baseline timed out", abort.signal)
           : undefined;
         try {
-          const head = await rpc("threads/head", groupId ? { groupId } : { botId: botId! }, {
-            signal: deadline?.signal ?? abort.signal,
-            requestContext: threadContext && (await threadContext()),
-          });
+          const head = await rpc(
+            "threads/head",
+            groupId ? { groupId } : { botId: botId!, sideThreadId },
+            {
+              signal: deadline?.signal ?? abort.signal,
+              requestContext: threadContext && (await threadContext()),
+            },
+          );
           if (!current()) return;
           boundary.cursor = head.cursor;
           for (const seq of boundary.pending.values()) {
@@ -198,7 +210,7 @@ export function useThreadLiveSubscription({
       boundary.pending.clear();
       if (feedbackBoundary.current === boundary) feedbackBoundary.current = null;
     };
-  }, [botId, chatThreadId, groupId, foreground, focused, readOnly, sessionEpoch]);
+  }, [chat, foreground, focused, readOnly]);
 
   useEffect(() => {
     // Resume the same chat from its applied cursor so pinned and expanded windows catch up.
@@ -235,12 +247,13 @@ export function useThreadLiveSubscription({
         const seen = spaceAvailabilityGeneration();
         try {
           next = messageId
-            ? await rpc("threads/get", groupId ? { groupId } : { botId: botId! }, {
+            ? await rpc("threads/get", groupId ? { groupId } : { botId: botId!, sideThreadId }, {
                 requestContext: threadContext && (await threadContext()),
               })
             : await refresh();
           break;
         } catch (error) {
+          if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
           const resume = waitForSpaceChange(error, seen, abort.signal);
           if (!resume) {
             setError(errorText(error));
@@ -279,9 +292,11 @@ export function useThreadLiveSubscription({
         const seen = spaceAvailabilityGeneration();
         let failure: unknown;
         try {
+          const context = threadContext && (await threadContext());
+          if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
           liveSubscribed.current = true;
           await subscribeThread(
-            groupId ? { groupId } : { botId: botId! },
+            groupId ? { groupId } : { botId: botId!, sideThreadId },
             cursor,
             (event) => {
               if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
@@ -361,7 +376,7 @@ export function useThreadLiveSubscription({
               }
             },
             abort.signal,
-            threadContext && (await threadContext()),
+            context,
           );
         } catch (error) {
           // A full refresh reconciles visible state; the event cursor still resumes without gaps.
@@ -425,20 +440,11 @@ export function useThreadLiveSubscription({
         progressFrame = null;
         if (snapRef.current) commitSnap(snapRef.current);
       }
+      liveSubscribed.current = false;
       snapshotRefresh.dispose();
       abort.abort();
     };
-  }, [
-    botId,
-    chatThreadId,
-    groupId,
-    foreground,
-    readOnly,
-    markReadIfVisible,
-    refreshMentionBots,
-    sessionEpoch,
-    userId,
-  ]);
+  }, [chat, foreground, readOnly, markReadIfVisible, refreshMentionBots, userId]);
 
   return liveSubscribed;
 }

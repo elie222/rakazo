@@ -286,6 +286,13 @@ export class BillingEmulator implements BillingProvider {
     }
   }
 
+  async cancelTrial(customerId: string, subscriptionId: string) {
+    const trial = this.forCustomer(customerId).find((s) => s.subscriptionId === subscriptionId);
+    if (trial?.status !== "trialing" || trial.paidAt) return;
+    trial.status = "canceled";
+    trial.endedAt = new Date(this.now());
+  }
+
   async cancelCustomerSubscriptions(customerId: string) {
     this.cancelAll(customerId);
   }
@@ -337,6 +344,7 @@ export class BillingEmulator implements BillingProvider {
   ) {
     const checkout = this.checkouts.get(customerId);
     if (!checkout) throw new Error(`No checkout for ${customerId}`);
+    this.checkouts.delete(customerId);
     const n = ++this.sequence;
     const nowSeconds = Math.floor(this.now() / 1000);
     const trialEnd = checkout.trialDays ? nowSeconds + checkout.trialDays * 86_400 : null;

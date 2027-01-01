@@ -1,4 +1,4 @@
-import type { CSSProperties, MouseEvent, ReactElement, ReactNode, RefObject } from "react";
+import type { CSSProperties, MouseEvent, ReactNode, RefObject } from "react";
 import {
   Component,
   createContext,
@@ -14,11 +14,11 @@ import {
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
-import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import type { PluggableList } from "unified";
 import { unified } from "unified";
 import type { HastNode } from "./table-utils";
+import type { LinkifiedTextProps, UserPart } from "./user-markdown";
 import "./markdown.web.css";
 import "./markdown-table.css";
 import { droppedTableHtmlText, linkLabel } from "@rakazo/contracts";
@@ -36,8 +36,9 @@ import {
   useCopyText,
 } from "@rakazo/ui-web";
 import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
-import type { ChatMarkdownProps } from "./markdown";
+import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
+  chatGfm,
   closeUnterminatedFence,
   inlineMarkdownImageSrc,
   isProseFence,
@@ -58,7 +59,10 @@ import {
   sanitizeMarkdownUrl,
   useLinkFavicon,
 } from "./markdown";
+import type { SplitSource } from "./markdown-blocks.web";
+import { createRenderedMarkdownCache, splitMarkdownBlocks } from "./markdown-blocks.web";
 import { useMarkdownCopy } from "./markdown-copy";
+import { InReplyAnchor } from "./markdown-in-reply-link.web";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
 import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
 import { MarkdownMath } from "./markdown-math.web";
@@ -228,10 +232,9 @@ function MarkdownPre({
 }: React.ComponentPropsWithoutRef<"pre"> & { node?: MarkdownHast }) {
   const streamingSource = useContext(StreamingSourceContext);
   const diagram = mermaidFenceSource(node);
-  const prose = diagram === undefined && isProseFence(fenceLanguage(node));
-  const codeBlock = (
-    <CodeBlock {...props} copyable={/\S/.test(codeText(codeElement(node)))} prose={prose} />
-  );
+  const code = codeText(codeElement(node));
+  const prose = isProseFence(fenceLanguage(node), code);
+  const codeBlock = <CodeBlock {...props} copyable={/\S/.test(code)} prose={prose} />;
   if (diagram === undefined) return codeBlock;
   // Parser offsets identify the fence inside quotes and lists too. Inspect the original source,
   // since a display-only closing fence must never trigger a diagram render.
@@ -270,7 +273,7 @@ function pageOrigin() {
 function holdExternalLink(
   event: MouseEvent<HTMLAnchorElement>,
   request: (url: string) => void,
-  trustedSites: readonly string[],
+  trustedSites: TrustedLinkSites,
 ) {
   if (event.button !== 0 && event.button !== 1) return;
   const destination = event.currentTarget.href;
@@ -645,6 +648,8 @@ function MarkdownAnchor({
       <WebsiteLink {...props} href={href}>
         {plainLinkLabel(node, href) ?? props.children}
       </WebsiteLink>
+    ) : href.startsWith("#") ? (
+      <InReplyAnchor {...props} href={href} />
     ) : opens ? (
       <ConfirmableAnchor {...props} />
     ) : (
@@ -772,30 +777,39 @@ class PlainTextOnFailure extends Component<{ text: string; children: ReactNode }
   }
 }
 
-export function LinkifiedText({
-  children,
-  onOpenPage,
-}: {
-  children: string;
-  onOpenPage?: (pageId: string) => void;
-}) {
+function userText(part: UserPart, renderText?: (text: string) => ReactNode) {
+  if (part.literal) return part.value;
+  if (part.code) return <code>{part.value}</code>;
+  let content =
+    part.type === "link"
+      ? linkLabel(part.value, part.href)
+      : renderText
+        ? renderText(part.value)
+        : part.value;
+  if (part.bold) content = <strong>{content}</strong>;
+  if (part.italic) content = <em>{content}</em>;
+  if (part.strike) content = <s>{content}</s>;
+  return content;
+}
+
+export function LinkifiedText({ parts, renderText, children, onOpenPage }: LinkifiedTextProps) {
   const { request, dialog } = useExternalLinkConfirm();
   return (
     <ConfirmLinkContext.Provider value={request}>
-      {plainTextLinkParts(children).map((part, index) =>
+      {(parts ?? plainTextLinkParts(children)).map((part, index) =>
         part.type === "text" ? (
-          part.value
+          <Fragment key={index}>{userText(part, renderText)}</Fragment>
         ) : part.type === "page" ? (
           <PageChip key={index} pageId={part.pageId} openPage={onOpenPage}>
-            {part.value}
+            {userText(part)}
           </PageChip>
         ) : linkFaviconOrigin(part.href) ? (
           <WebsiteLink key={index} href={part.href} className="rk-chat-link-in-bubble">
-            {linkLabel(part.value, part.href)}
+            {userText(part)}
           </WebsiteLink>
         ) : (
           <ConfirmableAnchor key={index} href={part.href} className="underline">
-            {part.value}
+            {userText(part)}
           </ConfirmableAnchor>
         ),
       )}
@@ -804,7 +818,7 @@ export function LinkifiedText({
   );
 }
 
-const remarkPlugins: PluggableList = [remarkGfm, ...chatMathSyntax, remarkBreaks];
+const remarkPlugins: PluggableList = [chatGfm, ...chatMathSyntax, remarkBreaks];
 const blockParser = unified().use(remarkParse).use(remarkPlugins);
 
 export function withBlockMentions(
@@ -837,27 +851,10 @@ function renderMarkdown(source: string) {
 // Parsing is most of the cost of drawing a message, and opening a chat again draws every message
 // again. The output depends only on the source, so finished text is parsed once. The cache is
 // bounded by total text, and long documents are not kept.
-const renderedSources = new Map<string, ReactElement>();
-const RENDERED_TEXT_LIMIT = 2_000_000;
-const CACHED_SOURCE_LIMIT = 50_000;
-let renderedTextLength = 0;
+const renderedMarkdownCache = createRenderedMarkdownCache();
 
 function renderFinishedMarkdown(source: string) {
-  if (source.length > CACHED_SOURCE_LIMIT) return renderMarkdown(source);
-  let rendered = renderedSources.get(source);
-  if (rendered) {
-    renderedSources.delete(source);
-  } else {
-    rendered = renderMarkdown(source);
-    renderedTextLength += source.length;
-  }
-  renderedSources.set(source, rendered);
-  for (const oldest of renderedSources.keys()) {
-    if (renderedTextLength <= RENDERED_TEXT_LIMIT) break;
-    renderedSources.delete(oldest);
-    renderedTextLength -= oldest.length;
-  }
-  return rendered;
+  return renderedMarkdownCache.getOrRender(source, renderMarkdown);
 }
 
 const MarkdownBlock = memo(function MarkdownBlock({
@@ -877,54 +874,6 @@ const MarkdownBlock = memo(function MarkdownBlock({
   );
 });
 
-// A block is keyed by its kind and how many of that kind precede it, as react-markdown keys
-// elements, so a table keeps its sort, page and dialog when text before it changes.
-type SourceBlock = { start: number; source: string; type: string; key: string };
-type SplitSource = { text: string; blocks: SourceBlock[] };
-
-// Link and footnote definitions apply to the whole document, so such text is never split.
-const definition = /\]:/;
-
-/**
- * Top-level blocks of streamed text. Appended text can still change the last block, or join the
- * one before it (a list continued after a blank line), so only those two are parsed again.
- */
-function splitSource(text: string, previous: SplitSource | undefined): SplitSource {
-  const whole = { text, blocks: [{ start: 0, source: text, type: "root", key: "root-0" }] };
-  if (definition.test(text)) return whole;
-  const kept = previous && text.startsWith(previous.text) ? previous.blocks.slice(0, -2) : [];
-  const from = previous?.blocks[kept.length]?.start ?? 0;
-  const tail = text.slice(from);
-  let parsed: { start: number; type: string }[];
-  try {
-    parsed = blockParser.parse(tail).children.map((child, index) => ({
-      start: index === 0 ? 0 : tail.lastIndexOf("\n", (child.position?.start.offset ?? 1) - 1) + 1,
-      type: child.type,
-    }));
-  } catch {
-    return whole;
-  }
-  if (parsed.length === 0) parsed = [{ start: 0, type: "root" }];
-  const counts = new Map<string, number>();
-  for (const block of kept) counts.set(block.type, (counts.get(block.type) ?? 0) + 1);
-  return {
-    text,
-    blocks: [
-      ...kept,
-      ...parsed.map(({ start, type }, index) => {
-        const count = counts.get(type) ?? 0;
-        counts.set(type, count + 1);
-        return {
-          start: from + start,
-          source: tail.slice(start, parsed[index + 1]?.start ?? tail.length),
-          type,
-          key: `${type}-${count}`,
-        };
-      }),
-    ],
-  };
-}
-
 export const ChatMarkdown = memo(function ChatMarkdown({
   children,
   streaming = false,
@@ -938,7 +887,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   const previousSplit = useRef<SplitSource | undefined>(undefined);
   const blocks = useMemo(() => {
     if (!split) return undefined;
-    previousSplit.current = splitSource(children, previousSplit.current);
+    previousSplit.current = splitMarkdownBlocks(children, previousSplit.current, blockParser);
     return previousSplit.current.blocks;
   }, [children, split]);
 

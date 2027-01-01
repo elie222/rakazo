@@ -7,7 +7,23 @@ export { shellQuote } from "../primitives/shell-quote.js";
 
 export { optionalBrowserCache } from "./browser-launch.js";
 
+import {
+  acceptLeaseCommand,
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
+  browserEgressPath,
+  buildClearStaleBrowserEgressCommand,
+  buildInstallBrowserEgressCommand,
+  buildRetireBrowserEgressCommand,
+  clearBrowserEgressCommand,
+  installBrowserEgressBody,
+  readBrowserEgressLease,
+  stopAllBrowserEgressLines,
+} from "./browser-egress.js";
 import { assignedBrowserProfiles, browserExecLines } from "./browser-launch.js";
+
+export { BROWSER_EGRESS_PROXY_CONFIGURED_EXIT };
+
+import { browserRunningFunction } from "./browser-process.js";
 import { browserReadyCommand } from "./browser-ready.js";
 import { controlX11vncLines } from "./control-x11vnc.js";
 import { TERMINAL_SERVER_PROGRAM } from "./terminal-server.js";
@@ -124,68 +140,6 @@ export function browserProfilePathForScreen(screenId: string, env = DEFAULT_DESK
 
 function browserPidPathForScreen(screenId: string) {
   return `/tmp/rakazo/browser-pid-${browserKeyForScreen(screenId)}`;
-}
-
-function browserRunningFunction(profile: string, pidFile: string) {
-  const flag = shellQuote(`--user-data-dir=${profile}`);
-  const profileQuoted = shellQuote(profile);
-  return [
-    // Match the configured flag in either NUL-separated argv or Chromium's one-line
-    // setproctitle. Searching for the whole flag keeps spaces and " --" inside the path.
-    "  cmdline_text() {",
-    "    tr '\\0' '\\n' <\"/proc/$1/cmdline\" 2>/dev/null || true",
-    "  }",
-    "  has_arg() {",
-    '    text=$(cmdline_text "$1")',
-    '    if printf \'%s\\n\' "$text" | grep -Fx -- "$2" >/dev/null; then return 0; fi',
-    '    if printf \' %s \' "$text" | grep -F -- " $2 " >/dev/null; then return 0; fi',
-    "    return 1",
-    "  }",
-    "  has_prefix() {",
-    '    text=$(cmdline_text "$1")',
-    "    if [ $# -ge 3 ]; then",
-    '      case "$text" in',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-    '        *"$3"*) text="${text%%"$3"*}${text#*"$3"}" ;;',
-    "      esac",
-    "    fi",
-    '    if printf \'%s\\n\' "$text" | grep -e "^$2" >/dev/null; then return 0; fi',
-    '    if printf \' %s \' "$text" | grep -F -- " $2" >/dev/null; then return 0; fi',
-    "    return 1",
-    "  }",
-    "  browser_matches() {",
-    "    case \"$1\" in ''|0|*[!0-9]*) return 1 ;; esac",
-    '    kill -0 "$1" 2>/dev/null || return 1',
-    '    case "$(readlink "/proc/$1/exe" 2>/dev/null)" in */bash|*/dash|*/sh|*/timeout) return 1 ;; esac',
-    `    if ! has_arg "$1" ${flag}; then return 1; fi`,
-    // Browser.close reads --remote-debugging-port from this PID. Renderers inherit
-    // --user-data-dir (and sometimes the port) but always carry --type=.
-    // Drop the profile flag first so "--type=" or a port inside that path is not a flag.
-    `    if ! has_prefix "$1" '--remote-debugging-port=' ${flag}; then return 1; fi`,
-    `    if has_prefix "$1" '--type=' ${flag}; then return 1; fi`,
-    `    mkdir -p "$(dirname ${pidFile})" 2>/dev/null || true`,
-    `    printf %s "$1" >${pidFile} 2>/dev/null || true`,
-    "    return 0",
-    "  }",
-    "browser_running() {",
-    `  tracked=$(cat ${pidFile} 2>/dev/null || true)`,
-    `  lock=$(readlink ${profileQuoted}/SingletonLock 2>/dev/null || true)`,
-    // Pid files and SingletonLock miss the browser after a supervisor restart or a wrapper
-    // whose lock does not point at the process that still has --user-data-dir.
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-    '  for pid in "$tracked" "${lock##*-}"; do',
-    '    if browser_matches "$pid"; then return 0; fi',
-    "  done",
-    "  if [ -d /proc ]; then",
-    "    for proc_dir in /proc/[0-9]*; do",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-    '      pid="${proc_dir#/proc/}"',
-    '      if browser_matches "$pid"; then return 0; fi',
-    "    done",
-    "  fi",
-    "  return 1",
-    "}",
-  ];
 }
 
 export function browserLauncherPath(displayNumber: number | string) {
@@ -349,7 +303,7 @@ function renderStartScreenSessionCommand(index: number | undefined, env: Desktop
     '  screen_stop_recorded "$screen_dbus_pid_file" dbus-daemon',
     '  rm -f "$screen_bus_file"',
     "    if command -v dbus-launch >/dev/null 2>&1; then",
-    `      eval "$(DISPLAY=${layout.display} dbus-launch --sh-syntax)"`,
+    `      eval "$(DISPLAY=${layout.display} dbus-launch --sh-syntax 8>&- 9>&-)"`,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
     '      if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] || [ -z "${DBUS_SESSION_BUS_PID:-}" ]; then echo \'screen session bus did not start\' >&2; exit 1; fi',
     '      printf \'export DBUS_SESSION_BUS_ADDRESS=%q\\nexport DBUS_SESSION_BUS_PID=%q\\n\' "$DBUS_SESSION_BUS_ADDRESS" "$DBUS_SESSION_BUS_PID" >"$screen_bus_file"',
@@ -417,27 +371,6 @@ function browserSessionBusLines(index: number | undefined, env: DesktopEnvironme
   }
   const bus = `/tmp/rakazo/dbus-session-${env.displayStart + index}`;
   return [`if [ -r ${bus} ]; then . ${bus}; else unset DBUS_SESSION_BUS_ADDRESS; fi`];
-}
-
-function browserEgressPath(screenId: string) {
-  return `/tmp/rakazo/browser-egress-${browserKeyForScreen(screenId)}`;
-}
-
-function clearBrowserEgressCommand(screenId: string, keepLease = false) {
-  const file = shellQuote(browserEgressPath(screenId));
-  return [
-    `if [ -f ${file} ]; then`,
-    `  egress_pid=$(sed -n '2p' ${file})`,
-    `  egress_instance=$(sed -n '4p' ${file})`,
-    // Chromium caches the PAC. Keep its lease until Chromium is confirmed stopped.
-    keepLease
-      ? `  egress_lease=$(sed -n '1p' ${file}); printf '%s\\n' "$egress_lease" >${file}`
-      : `  rm -f -- ${file}`,
-    '  if [ -n "$egress_pid" ] && [ -n "$egress_instance" ]; then',
-    '    rakazo-browser-egress --stop "$egress_pid" "$egress_instance" 2>/dev/null || true',
-    "  fi",
-    "fi",
-  ].join("\n");
 }
 
 function browserLauncherCommand(
@@ -635,6 +568,7 @@ export function resetDesktopRuntimeCommand(env = DEFAULT_DESKTOP_ENV) {
     `pkill -f ${shellQuote(gatewayPattern)} || true`,
     "sleep 0.1",
     `pkill -KILL -f ${shellQuote(gatewayPattern)} || true`,
+    ...stopAllBrowserEgressLines(),
     stopAllDesktopBrowsersCommand(env),
     "for marker in /tmp/rakazo/browser-profile-*; do",
     '  [ -f "$marker" ] || continue',
@@ -647,7 +581,7 @@ export function resetDesktopRuntimeCommand(env = DEFAULT_DESKTOP_ENV) {
     "done",
     // Retire the default image's legacy primary VNC process too.
     "pkill -f '^([^ ]*/)?x11vnc .* -rfbport 5900( |$)' || true",
-    `rm -f ${TARGETS}/view-* ${TARGETS}/control-* /tmp/rakazo/browser-pid-* /tmp/rakazo/browser-profile-* /tmp/rakazo/browser-launch-*`,
+    `rm -f ${TARGETS}/view-* ${TARGETS}/control-* /tmp/rakazo/browser-pid-* /tmp/rakazo/browser-profile-* /tmp/rakazo/browser-launch-* /tmp/rakazo/browser-egress-*`,
   ].join("\n");
 }
 
@@ -769,7 +703,9 @@ function renderStopExtraScreenCommand(
     "set -eu",
     // Stop every client before touching browser state or recycling the display.
     renderStopScreenTransportsCommand(index, env),
+    clearBrowserEgressCommand(screenId, true),
     stopBrowserCommand(screenId, env),
+    clearBrowserEgressCommand(screenId),
     `rm -f /tmp/rakazo/browser-profile-${layout.displayNumber} ${browserLauncherPath(layout.displayNumber)}`,
     ...renderStopScreenSessionCommand(index, env),
     ...(index === 0 && env.preservePrimaryDisplay
@@ -1016,50 +952,45 @@ function registryLockCommand(screenId: string) {
   ];
 }
 
-function acceptLeaseCommand(
-  leaseId?: string,
-  release = false,
-  readCurrent = 'sed -n "2p" "$slot"',
-) {
-  return [
-    `incoming=${shellQuote(leaseId ?? "")}`,
-    `current=$(${readCurrent} 2>/dev/null || true)`,
-    'if [ -n "$incoming" ] && [ -n "$current" ] && [ "$incoming" != "$current" ]; then',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-    "  incoming_fence=${incoming##*:}; current_fence=${current##*:}",
-    '  case "$incoming_fence:$current_fence" in *[!0-9:]*|:*|*:) exit 75 ;; esac',
-    release
-      ? // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-        '  [ "${incoming%:*}" = "${current%:*}" ] && [ "$incoming_fence" -ge "$current_fence" ] || exit 75'
-      : '  [ "$incoming_fence" -gt "$current_fence" ] || exit 75',
-    "fi",
-  ];
-}
-
-function readBrowserEgressLease(screenId: string) {
-  return `sed -n '1p' ${shellQuote(browserEgressPath(screenId))}`;
-}
-
-export const BROWSER_EGRESS_PROXY_CONFIGURED_EXIT = 79;
-
 export function configureBrowserEgressCommand(
   screenId: string,
   leaseId: string,
   env: DesktopEnvironment,
 ) {
-  const marker = shellQuote(browserEgressPath(screenId));
   return [
     ...registryLockCommand(screenId),
     ...acceptLeaseCommand(leaseId),
     ...acceptLeaseCommand(leaseId, false, readBrowserEgressLease(screenId)),
     "flock -u 9; exec 9>&-",
-    `if [ -n "\${RAKAZO_BROWSER_PROXY_PAC_URL:-}" ]; then exit ${BROWSER_EGRESS_PROXY_CONFIGURED_EXIT}; fi`,
-    "command -v rakazo-browser >/dev/null && command -v rakazo-browser-egress >/dev/null || exit 78",
-    clearBrowserEgressCommand(screenId, true),
-    stopBrowserCommand(screenId, env),
-    `rm -f -- ${marker}`,
-    `exec rakazo-browser-egress ${marker}`,
+    ...installBrowserEgressBody(screenId, stopBrowserCommand(screenId, env)),
   ].join("\n");
+}
+
+/** Install a browser egress relay for callers that serialize screen state outside the container. */
+export function installBrowserEgressCommand(
+  screenId: string,
+  leaseId: string,
+  env = DEFAULT_DESKTOP_ENV,
+) {
+  return buildInstallBrowserEgressCommand(screenId, leaseId, stopBrowserCommand(screenId, env));
+}
+
+/** Stop a browser egress relay and its Chromium when its lease matches or precedes `leaseId`. */
+export function retireBrowserEgressCommand(
+  screenId: string,
+  leaseId: string | undefined,
+  env = DEFAULT_DESKTOP_ENV,
+) {
+  return buildRetireBrowserEgressCommand(screenId, leaseId, stopBrowserCommand(screenId, env));
+}
+
+/** Remove an earlier or incomplete browser egress marker before starting a screen for `leaseId`. */
+export function clearStaleBrowserEgressCommand(
+  screenId: string,
+  leaseId: string,
+  env = DEFAULT_DESKTOP_ENV,
+) {
+  return buildClearStaleBrowserEgressCommand(screenId, leaseId, stopBrowserCommand(screenId, env));
 }
 
 export function desktopWorkCommand(

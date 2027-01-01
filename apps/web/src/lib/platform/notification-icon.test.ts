@@ -1,6 +1,6 @@
 import { flush } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { notificationIcon, prepareNotificationIcons } from "./notification-icon.js";
+import { notificationIcon, prepareNotificationIcons, trayIcon } from "./notification-icon.js";
 
 let loads: string[];
 let failLoad: boolean;
@@ -86,4 +86,20 @@ describe("notificationIcon", () => {
     await flush();
     expect(notificationIcon(noCanvas)).toBeUndefined();
   });
+});
+
+it("retries failed tray artwork even when a refresh shared the pending image", async () => {
+  const bot = { id: "tray", color: "#3366ff" };
+  const first = new Map();
+  const second = new Map();
+  context = null;
+  const pending = trayIcon(bot, new Map(), first);
+  expect(trayIcon(bot, first, second)).toBe(pending);
+  expect(await pending).toBeUndefined();
+
+  context = { drawImage: vi.fn() };
+  const third = new Map();
+  expect(await trayIcon(bot, second, third)).toBe("data:image/png;base64,cG5n");
+  await trayIcon(bot, third, new Map());
+  expect(loads).toHaveLength(2);
 });

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { flush } from "@rakazo/core/test-async";
 import { act } from "react";
@@ -79,7 +79,7 @@ describe("web markdown diagrams", () => {
     document.documentElement.dataset.theme = "light";
     await render(`\`\`\`mermaid\n${freshDiagram()}\n\`\`\``);
     expect(mermaid.initialize).toHaveBeenCalledWith(
-      expect.objectContaining({ securityLevel: "strict", htmlLabels: false, darkMode: false }),
+      expect.objectContaining({ securityLevel: "strict", imageLabels: false, darkMode: false }),
     );
   });
 

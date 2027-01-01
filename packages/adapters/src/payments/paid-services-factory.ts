@@ -1,5 +1,6 @@
 import type {
   PaidService,
+  PaidServiceCallOptions,
   PaidServiceCallResult,
   PaidServiceInput,
   PaidServiceProvider,
@@ -32,10 +33,12 @@ const FAKE_SERVICES: PaidService[] = [
   },
 ];
 
-/** Offline catalog for tests and local demos; every call answers at its listed price. */
+/** Offline catalog for tests and local demos; accepted calls answer at its listed price. */
 export class FakePaidServiceProvider implements PaidServiceProvider {
   readonly id = "fake";
   readonly calls: Array<{ service: string; input: PaidServiceInput; idempotencyKey: string }> = [];
+  private readonly answers = new Map<string, PaidServiceCallResult>();
+
   async search(query: string): Promise<PaidService[]> {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return FAKE_SERVICES.filter((service) =>
@@ -48,10 +51,15 @@ export class FakePaidServiceProvider implements PaidServiceProvider {
   async call(
     service: PaidService,
     input: PaidServiceInput,
-    options: { idempotencyKey: string },
+    options: PaidServiceCallOptions,
   ): Promise<PaidServiceCallResult> {
+    const key = JSON.stringify([options.customer, options.idempotencyKey]);
+    const previous = this.answers.get(key);
+    if (previous) return previous;
+    if ((service.priceUsd ?? 0) > options.maxCostUsd)
+      return { outcome: "refused", reason: "over_max_cost" };
     this.calls.push({ service: service.id, input, idempotencyKey: options.idempotencyKey });
-    return {
+    const answer: PaidServiceCallResult = {
       outcome: "answered",
       ok: true,
       status: 200,
@@ -59,6 +67,8 @@ export class FakePaidServiceProvider implements PaidServiceProvider {
       costUsd: service.priceUsd ?? 0,
       providerCallId: `fake-${this.calls.length}`,
     };
+    this.answers.set(key, answer);
+    return answer;
   }
 }
 

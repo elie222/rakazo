@@ -17,6 +17,7 @@ import {
   catalogEntries,
   catalogGroupLabel,
   DIRECT_TOOL_LIMIT,
+  deferredCatalogTools,
   executeLazyCatalogControl,
   isLazyCatalogControlRoute,
   lazyCatalogTools,
@@ -30,6 +31,8 @@ import {
 import { composioSlugKey } from "./composio-connection-state.js";
 import type { ComposioSession } from "./composio-connector.js";
 import {
+  classifyComposioError,
+  classifyComposioResultError,
   composioResultError,
   sanitizeIntegrationError,
   sanitizePayload,
@@ -141,8 +144,17 @@ export function composioAccountTools(
     context: AdapterContext,
   ) => Promise<Record<string, unknown>>,
 ) {
+  // Keep app definitions stable from discovery through execution. Account routes
+  // and permissions still come from the current call, never from the snapshot.
+  const catalogsByRun = new WeakMap<AbortSignal, Map<string, Promise<ConnectorTool[]>>>();
+
   async function tools(context: AdapterContext) {
-    const catalogs = new Map<string, Promise<ConnectorTool[]>>();
+    context.signal.throwIfAborted();
+    let catalogs = catalogsByRun.get(context.signal);
+    if (!catalogs) {
+      catalogs = new Map();
+      catalogsByRun.set(context.signal, catalogs);
+    }
     const groups = await Promise.all(
       scopedAccounts(context).map(async (account) => {
         if (!accountRef(account)) {
@@ -155,6 +167,7 @@ export function composioAccountTools(
         let catalog = catalogs.get(app);
         if (!catalog) {
           catalog = list(context, account.externalId).catch((error) => {
+            catalogs.delete(app);
             getLogger().warn("Connected account tools unavailable", {
               error: sanitizeIntegrationError(error),
             });
@@ -188,12 +201,20 @@ export function composioAccountTools(
           route.resourceRevision === providerRef,
       );
       if (!account || !route) {
-        yield { type: "error", message: "The selected connected account is unavailable." };
+        yield {
+          type: "error",
+          reason: "not_connected",
+          message: "The selected connected account is unavailable.",
+        };
         return;
       }
       const ref = accountRef(account);
       if (!ref && !(await isNoAuth(account.externalId))) {
-        yield { type: "error", message: "The selected account needs to be reconnected." };
+        yield {
+          type: "error",
+          reason: "auth_required",
+          message: "The selected account needs to be reconnected.",
+        };
         return;
       }
       const { session, connectedAccounts } = await sessionFor(
@@ -201,7 +222,11 @@ export function composioAccountTools(
         account,
       );
       if (!session || (ref && !Object.values(connectedAccounts).some((ids) => ids.includes(ref)))) {
-        yield { type: "error", message: "The selected account needs to be reconnected." };
+        yield {
+          type: "error",
+          reason: "auth_required",
+          message: "The selected account needs to be reconnected.",
+        };
         return;
       }
       const result = await session.execute(
@@ -211,33 +236,50 @@ export function composioAccountTools(
         { signal: context.signal },
       );
       if (result.error || result.resultType !== "completed") {
+        const rawError = composioResultError(
+          result.error || `${route.toolName} failed`,
+          result.data,
+        );
         yield {
           type: "error",
-          message: withRecoveryHint(
-            sanitizeIntegrationError(
-              composioResultError(result.error || `${route.toolName} failed`, result.data),
-            ),
-          ),
+          reason: classifyComposioResultError(rawError),
+          message: withRecoveryHint(sanitizeIntegrationError(rawError)),
         };
         return;
       }
       yield { type: "result", data: sanitizePayload({ data: result.data, logId: result.logId }) };
     } catch (error) {
-      yield { type: "error", message: withRecoveryHint(sanitizeIntegrationError(error)) };
+      yield {
+        type: "error",
+        reason: classifyComposioError(error),
+        message: withRecoveryHint(sanitizeIntegrationError(error)),
+      };
       // As in ComposioConnector.execute: a cancelled call may have run, so it gets no result.
       context.signal.throwIfAborted();
     }
   }
 
   async function discoverTools(context: AdapterContext) {
+    if (context.mcpDiscovery && !context.pinnedWatch) {
+      if (!scopedAccounts(context).length) return [];
+      return accountSearchNames(
+        deferredCatalogTools(
+          catalogToolPrefix("composio"),
+          "composio",
+          "app",
+          context.mcpDiscovery === "resume" ? await tools(context) : undefined,
+        ),
+      );
+    }
     const available = await tools(context);
     if (available.length <= DIRECT_TOOL_LIMIT) return available;
-    return lazyCatalogTools(
-      catalogToolPrefix("composio"),
-      "composio",
-      "app",
-      catalogEntries(available),
-    ).map((tool) =>
+    return accountSearchNames(
+      lazyCatalogTools(catalogToolPrefix("composio"), "composio", "app", catalogEntries(available)),
+    );
+  }
+
+  function accountSearchNames(catalog: ConnectorTool[]) {
+    return catalog.map((tool) =>
       tool.route?.toolName === CATALOG_SEARCH
         ? {
             ...tool,

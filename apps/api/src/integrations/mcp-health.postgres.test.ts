@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
-import { writeMcpServerHealth } from "@rakazo/adapters";
+import { MCP_TOOL_AUTH_FAILURE, writeMcpServerHealth } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb, runAsSystem, runAsTenant } from "@rakazo/db";
@@ -199,6 +199,25 @@ describe.skipIf(!enabled)("MCP server health (PostgreSQL)", () => {
         prisma.member.update({ where: { id: people.admin }, data: { role: "admin" } }),
       );
     }
+  });
+
+  it("keeps a credential rejection that arrives while a connection test lists tools", async () => {
+    const checked = await check(people.member, ownId, async () => {
+      await runAsSystem("record a rejected tool call during discovery", () =>
+        writeMcpServerHealth(
+          prisma,
+          { id: ownId },
+          { status: "error", message: MCP_TOOL_AUTH_FAILURE },
+        ),
+      );
+      return { status: "ok", toolCount: 2 };
+    });
+    expect(checked.health).toMatchObject({ status: "error", message: MCP_TOOL_AUTH_FAILURE });
+    await runAsSystem("record a successful tool call", async () => {
+      expect(
+        await writeMcpServerHealth(prisma, { id: ownId }, { status: "ok", toolSucceeded: true }),
+      ).toBe(true);
+    });
   });
 
   it("keeps newer health when an earlier observation is written later", async () => {

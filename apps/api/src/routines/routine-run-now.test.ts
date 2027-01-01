@@ -3,7 +3,12 @@ import { routineSkillSnapshot } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterContext } from "../routes/context.js";
-import { findRoutineTestRun, routineRunNowTarget, routineTestRunNonce } from "./routines.js";
+import {
+  findRoutineTestRun,
+  manualRoutineInstructions,
+  routineRunNowTarget,
+  routineTestRunNonce,
+} from "./routines.js";
 
 const actor = { spaceId: "space-1", userId: "user-1", email: "a@example.test" } as Actor;
 
@@ -101,4 +106,42 @@ it("keeps confirmed user skills independent of routine edits and rechecks plugin
     prompt: expect.stringContaining(plugin.content),
     routinePromptPluginFree: false,
   });
+});
+
+it("manualRoutineInstructions respects per-bot skill scope", async () => {
+  const prisma = {
+    taughtSkill: { findMany: vi.fn(async () => []) },
+  } as unknown as PrismaClient;
+  const skills = [
+    {
+      id: "skill-a",
+      name: "digest",
+      source: "user" as const,
+      description: "Digest",
+      content: "Digest instructions",
+      readOnly: false,
+    },
+    {
+      id: "skill-b",
+      name: "deploy",
+      source: "user" as const,
+      description: "Deploy",
+      content: "Secret deploy instructions",
+      readOnly: false,
+    },
+  ];
+  const result = await manualRoutineInstructions(
+    prisma,
+    actor,
+    {
+      routine: { prompt: "Run @digest and @deploy" } as never,
+      botId: "bot-1",
+      threadId: "thread-1",
+      privateBot: false,
+      botSkillScope: { allSkills: false, allowedSkillIds: ["skill-a"] },
+    },
+    skills,
+  );
+  expect(result.prompt).toContain("Digest instructions");
+  expect(result.prompt).not.toContain("Secret deploy instructions");
 });

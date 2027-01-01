@@ -76,6 +76,12 @@ async function subscribe(harness: Harness, trialDays?: number) {
 
 for (const [name, create] of Object.entries(factories)) {
   describe(`${name} billing conformance (offline)`, () => {
+    it("consumes a completed checkout exactly once", async () => {
+      const harness = create();
+      const customerId = await subscribe(harness);
+      expect(() => harness.completeCheckout(customerId)).toThrow();
+    });
+
     it("describes a recurring price", async () => {
       const { provider } = create();
       expect(provider.describe().capabilities).toMatchObject({ trials: true, portal: true });
@@ -103,6 +109,26 @@ for (const [name, create] of Object.entries(factories)) {
       expect(
         (await harness.provider.createPortal({ customerId, returnUrl: urls.successUrl })).url,
       ).toMatch(/^https:\/\//);
+    });
+
+    it("cancels only the identified unpaid trial, even on retry", async () => {
+      const harness = create();
+      const customerId = await subscribe(harness, 14);
+      const trial = (await harness.provider.getCustomerSubscription(customerId))!;
+      await harness.provider.cancelTrial(customerId, "different");
+      expect((await harness.provider.getCustomerSubscription(customerId))?.status).toBe("trialing");
+      await harness.provider.cancelTrial(customerId, trial.subscriptionId);
+      await harness.provider.cancelTrial(customerId, trial.subscriptionId);
+      expect((await harness.provider.getCustomerSubscription(customerId))?.status).toBe("canceled");
+    });
+
+    it("ignores a delayed trial cancellation after payment", async () => {
+      const harness = create();
+      const customerId = await subscribe(harness, 14);
+      const trial = (await harness.provider.getCustomerSubscription(customerId))!;
+      await harness.provider.endTrial?.(customerId);
+      await harness.provider.cancelTrial(customerId, trial.subscriptionId);
+      expect((await harness.provider.getCustomerSubscription(customerId))?.status).toBe("active");
     });
 
     it("ends a trial early and starts the first paid period now", async () => {

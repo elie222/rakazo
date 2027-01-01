@@ -1,3 +1,4 @@
+import { requestDeadline, withAbort } from "@rakazo/core";
 import * as SecureStore from "expo-secure-store";
 import {
   captureApiRequestContext,
@@ -61,9 +62,9 @@ function inSelectedSpace(record: { spaceId?: unknown }): boolean {
 
 export async function loadLastBotId() {
   const generation = currentSessionGeneration();
-  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const deadline = requestDeadline(READ_TIMEOUT_MS, "Last bot lookup timed out");
   try {
-    return await Promise.race([
+    return await withAbort(
       writes.then(async () => {
         const record = JSON.parse((await SecureStore.getItemAsync(LAST_BOT_KEY)) ?? "null");
         if (
@@ -86,14 +87,12 @@ export async function loadLastBotId() {
           ? record.botId
           : "";
       }),
-      new Promise<string>((resolve) => {
-        timeout = setTimeout(() => resolve(""), READ_TIMEOUT_MS);
-      }),
-    ]);
+      deadline.signal,
+    );
   } catch {
     return "";
   } finally {
-    if (timeout !== undefined) clearTimeout(timeout);
+    deadline.dispose();
   }
 }
 

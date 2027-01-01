@@ -1,6 +1,12 @@
 import type { Prisma } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn, serverSecretOwner } from "@rakazo/db";
-import { advisoryLock } from "../../locks/advisory-lock.js";
+import {
+  advisoryLock,
+  lockRows,
+  mcpOAuthMaterialLock,
+  mcpServerIn,
+  serverSecretIn,
+  serverSecretOwner,
+} from "@rakazo/db";
 import { McpCredentialRefusedError } from "./mcp-oauth-provider.js";
 
 type ActorRef = { spaceId: string; userId: string };
@@ -14,7 +20,7 @@ export function lockMcpOAuthMaterial(
   tx: Prisma.TransactionClient,
   serverId: string,
 ): Promise<unknown> {
-  return advisoryLock(tx, "mcp-oauth-material", serverId);
+  return advisoryLock(tx, mcpOAuthMaterialLock(serverId));
 }
 
 export async function snapshotMaterial(
@@ -24,7 +30,7 @@ export async function snapshotMaterial(
   expectedEndpoint?: string | null,
 ): Promise<MaterialSnapshot> {
   const server = await tx.mcpServer.findFirst({
-    where: { id: serverId, ...personalOrOrganizationItemIn(context) },
+    where: { id: serverId, ...mcpServerIn(context) },
     select: { endpoint: true, secretId: true },
   });
   if (!server) throw new McpCredentialRefusedError("MCP server is unavailable");
@@ -50,7 +56,7 @@ export async function commitMaterial(
   incrementRevision = false,
 ): Promise<false | { revision: number }> {
   const server = await tx.mcpServer.findFirst({
-    where: { id: serverId, ...personalOrOrganizationItemIn(context) },
+    where: { id: serverId, ...mcpServerIn(context) },
     select: {
       endpoint: true,
       secretId: true,
@@ -62,8 +68,7 @@ export async function commitMaterial(
   if (!server) throw new McpCredentialRefusedError("MCP server is unavailable");
   if (server.endpoint !== snapshot.server.endpoint || server.secretId !== snapshot.server.secretId)
     return false;
-  if (server.secretId)
-    await tx.$queryRaw`SELECT id FROM secrets WHERE id = ${server.secretId} FOR UPDATE`;
+  if (server.secretId) await lockRows(tx, { secrets: server.secretId });
   const current = server.secretId
     ? await tx.secret.findFirst({
         where: { id: server.secretId, ...serverSecretIn(context) },

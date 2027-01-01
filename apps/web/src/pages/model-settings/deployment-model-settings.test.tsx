@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import type { DeploymentModelSettings as Settings } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -174,6 +174,26 @@ it("keeps the saved key when only the model changes", async () => {
   expect(deployment.update).toHaveBeenCalledWith({
     provider: "example-provider",
     modelId: "large-model",
+  });
+});
+
+it("drops the typed key when switching servers and saves a custom model without a key", async () => {
+  deployment.get.mockResolvedValue({
+    ...saved,
+    providers: [...providers, { id: "custom", name: "Custom", customEndpoint: true, models: [] }],
+  });
+  deployment.update.mockResolvedValue(saved);
+  await render();
+  await choose("Provider", "Custom");
+  await act(async () => paste("Server URL", "https://first.example.com/v1"));
+  await act(async () => paste("API key", "fake-key"));
+  await act(async () => paste("Server URL", "https://second.example.com/v1"));
+  await act(async () => paste("Model ID", "custom-model"));
+  await act(async () => host.querySelector("form")?.requestSubmit());
+  expect(deployment.update).toHaveBeenCalledWith({
+    provider: "custom",
+    modelId: "custom-model",
+    baseUrl: "https://second.example.com/v1",
   });
 });
 

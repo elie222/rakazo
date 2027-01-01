@@ -32,7 +32,8 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
   };
   const tx = {
     page: {
-      findUnique: async () => (page ? { shareSecretId: page.shareSecretId } : null),
+      findUnique: async () =>
+        page ? { shareSecretId: page.shareSecretId, spaceAccess: null } : null,
       updateMany: async ({ where, data }: { where: Row; data: Partial<Row> }) => {
         hooks.onUpdate?.(updates++);
         if (!page || page.shareSecretId !== where.shareSecretId) return { count: 0 };
@@ -46,6 +47,7 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
       },
     },
     pageImage: { findMany: async () => [] },
+    pageVersion: { findUnique: async () => ({ source: "" }) },
     secret: {
       create: async ({ data }: { data: { id: string; ciphertext: string } }) => {
         secrets.set(data.id, { id: data.id, ciphertext: data.ciphertext });
@@ -58,7 +60,8 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
   };
   const prisma = {
     page: { findFirst: async () => (page ? summary(page) : null) },
-    pageVersion: { findUnique: async () => ({ code: "compiled", abilities: [] }) },
+    pageVersion: { findUnique: async () => ({ source: "", code: "compiled", abilities: [] }) },
+    spaceMember: { count: async () => 0 },
     user: { findUnique: async () => ({ name: "Owner", image: null }) },
     pageReaderState: { findUnique: async () => null },
     secret: tx.secret,

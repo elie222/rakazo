@@ -17,6 +17,7 @@ import {
   askPageBot,
   pageAskChat,
   usePageDocument,
+  usePageLists,
   usePageSourceReader,
   useReviewedPageContent,
 } from "../lib/pages/pages";
@@ -95,6 +96,7 @@ function PageApp({
   const askChat =
     !printOnly && data?.abilities.includes("ask") === true && pageAskChat(data) !== null;
   const readSource = usePageSourceReader(rpc, printOnly ? undefined : data);
+  const lists = usePageLists(rpc, data);
   const viewer = usePageDocument(
     useReviewedPageContent(pageId, data),
     "card",
@@ -105,6 +107,9 @@ function PageApp({
     savedState,
     askChat,
     readSource !== undefined,
+    false,
+    undefined,
+    true,
   );
   const readerState = usePageStateSaver(pageId, read.queryKey);
   const drawing = usePageDrawing(data ? viewer.document : null);
@@ -148,7 +153,7 @@ function PageApp({
           {!notice && drawing.drawn ? <DownloadPdfButton className="shrink-0" /> : null}
         </header>
         <div className="min-h-0 flex-1 print:overflow-visible">
-          {notice ?? <PageDrawing drawing={drawing} title={data?.title ?? ""} />}
+          {notice ?? <PageDrawing drawing={drawing} title={data?.title ?? ""} lists={lists} />}
         </div>
       </main>
     );
@@ -159,6 +164,7 @@ function PageApp({
           drawing={drawing}
           title={data?.title ?? ""}
           onSource={readSource}
+          lists={lists}
           onSaveState={savedState ? readerState.save : undefined}
           onAsk={
             data && askChat

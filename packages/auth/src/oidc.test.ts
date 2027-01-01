@@ -1,7 +1,8 @@
 import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { DESKTOP_SSO_RETURN_URL, EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
 import type * as Db from "@rakazo/db";
-import { recordSecurityEvent } from "@rakazo/db";
+import { recordSecurityEvent, securityEventMetadata } from "@rakazo/db";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Auth, AuthEnv } from "./index.js";
@@ -18,6 +19,7 @@ vi.mock("@rakazo/db", async (original) => ({
 }));
 
 const issuer = "https://identity.example.test";
+const OTHER_ORIGIN = "https://other.example.test";
 const origin = "https://rakazo.example.test";
 const secret = "offline-test-secret-with-at-least-32-characters";
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -25,6 +27,10 @@ const jwk = { ...publicKey.export({ format: "jwk" }), kid: "test-key", alg: "RS2
 let auth: Auth;
 let discoveryDown: boolean;
 let discoveryCalls: string[];
+/** Hides the default keys so a sign-in can only succeed through the configured document. */
+let scopedKeysOnly: boolean;
+/** Requests to the separate host, allowed only when explicitly configured. */
+let otherOriginCalls: number;
 let activeIssuer = issuer;
 let sequence: number;
 let cookies: string;
@@ -80,6 +86,9 @@ function setup(options: Partial<AuthEnv> = {}, hasMembership = true) {
     messagingIdentity: { deleteMany: vi.fn(async () => ({})) },
     messagingLinkCode: { deleteMany: vi.fn(async () => ({})) },
     pageApp: { deleteMany: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({})) },
+    oauthConsent: { deleteMany: vi.fn(async () => ({})) },
+    oauthRefreshToken: { deleteMany: vi.fn(async () => ({})) },
+    oauthAccessToken: { deleteMany: vi.fn(async () => ({})) },
     userDevice: { updateMany: vi.fn(async () => ({})) },
     passkey: { deleteMany: vi.fn(async () => ({})) },
     account: {
@@ -103,6 +112,12 @@ function setup(options: Partial<AuthEnv> = {}, hasMembership = true) {
       findUnique: vi.fn(
         async ({ where }: { where: { id: string } }) =>
           rows("user").find((row) => row.id === where.id) ?? null,
+      ),
+    },
+    verification: {
+      findFirst: vi.fn(
+        async ({ where }: { where: { identifier: string } }) =>
+          rows("verification").find((row) => row.identifier === where.identifier) ?? null,
       ),
     },
     scimUser: {
@@ -235,9 +250,15 @@ async function start(
 async function signIn(claims?: Record<string, unknown>) {
   return request(await start(claims));
 }
+/** What the last sign-in event stores, after the filter that drops content-like keys. */
+function storedSignInMetadata() {
+  const event = vi
+    .mocked(recordSecurityEvent)
+    .mock.calls.map(([input]) => input)
+    .findLast(({ type }) => type === "auth.sign_in");
+  return securityEventMetadata(event?.metadata);
+}
 const rows = (model: string) => state.db[model] ?? [];
-const hashedIdentifier = (identifier: string) =>
-  createHash("sha256").update(identifier).digest("base64url");
 
 function expireOidcProofs() {
   for (const value of rows("verification")) {
@@ -257,6 +278,8 @@ beforeEach(() => {
   };
   discoveryDown = false;
   discoveryCalls = [];
+  scopedKeysOnly = false;
+  otherOriginCalls = 0;
   activeIssuer = issuer;
   sequence = 0;
   cookies = "";
@@ -273,7 +296,14 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
-      if (url.origin !== activeIssuer) throw new Error("Unexpected offline request");
+      if (url.origin === OTHER_ORIGIN) otherOriginCalls += 1;
+      else if (url.origin !== activeIssuer) throw new Error("Unexpected offline request");
+      if (url.pathname === "/redirect/.well-known/openid-configuration") {
+        const location = `${OTHER_ORIGIN}/openid-configuration`;
+        // Real fetch follows a redirect unless the caller asks to handle it.
+        if (init?.redirect !== "manual") return fetch(location, { ...init, redirect: undefined });
+        return new Response(null, { status: 302, headers: { location } });
+      }
       if (url.pathname.endsWith("openid-configuration")) {
         discoveryCalls.push(url.pathname);
         if (discoveryDown) return json({}, 503);
@@ -289,7 +319,7 @@ beforeEach(() => {
       }
       if (url.pathname === "/client/jwks") return json({ keys: [jwk] });
       if (url.pathname === "/userinfo") return json(userInfoClaims);
-      if (url.pathname === "/jwks") return json({ keys: [jwk] });
+      if (url.pathname === "/jwks") return json({ keys: scopedKeysOnly ? [] : [jwk] });
       if (url.pathname === "/token") {
         const body = new URLSearchParams(String(init?.body));
         const code = body.get("code")!;
@@ -386,7 +416,7 @@ describe("oidcEmailVerified", () => {
 });
 
 describe("OIDC callbacks", () => {
-  it("loads discovery from the configured URL when the provider scopes its keys", async () => {
+  it("verifies the ID token with keys from the configured discovery document", async () => {
     const scoped = "/client/.well-known/openid-configuration";
     setup({
       oidc: {
@@ -396,12 +426,32 @@ describe("OIDC callbacks", () => {
         name: "SSO",
         scopes: ["openid", "email", "profile"],
         allowSignupBypass: false,
-        discoveryUrl: `${issuer}${scoped}`,
+        discoveryUrl: `${OTHER_ORIGIN}${scoped}`,
       },
     });
+    // The default key set is empty, so only the configured document's keys can sign this in.
+    scopedKeysOnly = true;
     expect((await request(await start())).headers.get("location")).toBe(`${origin}/app`);
-    expect(discoveryCalls.length).toBeGreaterThan(0);
+    expect(otherOriginCalls).toBeGreaterThan(0);
     expect(discoveryCalls.every((path) => path === scoped)).toBe(true);
+  });
+  it("refuses a discovery document that redirects to another origin", async () => {
+    setup({
+      oidc: {
+        issuer,
+        clientId: "test-client",
+        clientSecret: "test-client-secret",
+        name: "SSO",
+        scopes: ["openid", "email", "profile"],
+        allowSignupBypass: false,
+        discoveryUrl: `${issuer}/redirect/.well-known/openid-configuration`,
+      },
+    });
+    expect(
+      (await request("/sign-in/social", { provider: "oidc", callbackURL: `${origin}/app` })).status,
+    ).toBe(503);
+    expect(auth.ssoAvailability()).toBe("unavailable");
+    expect(otherOriginCalls).toBe(0);
   });
   it.each(["ios", "android"])(
     "keeps the originating %s platform through the browser callback",
@@ -595,12 +645,17 @@ describe("OIDC callbacks", () => {
     expect(await encryptStoredOAuthTokens(prisma as never, secret)).toBe(0);
     expect(account.accessToken).toBe("refreshed-access-token");
   });
-  it("stores deletion codes hashed and accepts one stored before hashing", async () => {
+  it("stores a digest of the deletion code and accepts a legacy email token", async () => {
     setup();
     await signIn();
     await request("/request-account-deletion", {});
-    const code = sentCodes.at(-1)!.match(/\b[a-f0-9]{32}\b/)![0];
-    expect(rows("verification").some((row) => String(row.identifier).includes(code))).toBe(false);
+    const code = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
+    const stored = rows("verification").find((row) =>
+      String(row.identifier).startsWith("delete-code-"),
+    );
+    expect(stored?.value).toBe(
+      `${rows("user")[0]!.id}:${createHash("sha256").update(code).digest("hex")}:0`,
+    );
     rows("verification").push({
       id: "legacy-deletion-code",
       identifier: "delete-account-legacy-code",
@@ -796,40 +851,83 @@ describe("OIDC callbacks", () => {
     });
     expect(owner.status).toBe(200);
   });
-  it("hands the native browser callback to Expo with a valid bearer session", async () => {
-    setup();
-    const context = await auth.$context;
-    const createVerificationValue = context.internalAdapter.createVerificationValue;
-    vi.spyOn(context.internalAdapter, "createVerificationValue").mockImplementation(
-      async (input) => {
-        if (typeof input.value !== "string" || input.value.length === 0) {
-          throw new Error("verification values must be non-empty strings");
-        }
-        return createVerificationValue.call(context.internalAdapter, input);
-      },
-    );
-    const callback = await start(undefined, false, "rakazo://sign-in");
-    const authorize = `${issuer}/authorize?state=${new URL(`${origin}${callback}`).searchParams.get("state")}`;
-    const callbackMarkers = rows("verification").filter((row) =>
-      String(row.identifier).startsWith("oidc-callback-"),
-    ).length;
-    const proxy = await request(
-      `/expo-authorization-proxy?${new URLSearchParams({ authorizationURL: authorize })}`,
-    );
-    expect(proxy.headers.get("location")).toBe(authorize);
-    expect(
-      rows("verification").filter((row) => String(row.identifier).startsWith("oidc-callback-")),
-    ).toHaveLength(callbackMarkers);
-    const returned = await request(callback);
-    const destination = new URL(returned.headers.get("location")!);
-    expect(destination.protocol).toBe("rakazo:");
-    const signed = destination.searchParams
-      .get("cookie")!
-      .match(/(?:__Secure-)?better-auth\.session_token=([^;]+)/)![1]!;
-    cookies = "";
-    const session = await request("/get-session", undefined, decodeURIComponent(signed));
-    expect(session.status).toBe(200);
-    expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+  it("hands a challenge-free mobile callback to Expo with a valid bearer session", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    try {
+      setup();
+      const callback = await start(undefined, false, "rakazo://sign-in");
+      const authorize = `${issuer}/authorize?state=${new URL(`${origin}${callback}`).searchParams.get("state")}`;
+      const proxy = await request(
+        `/expo-authorization-proxy?${new URLSearchParams({ authorizationURL: authorize })}`,
+      );
+      expect(proxy.headers.get("location")).toBe(authorize);
+      const returned = await request(callback);
+      const destination = new URL(returned.headers.get("location")!);
+      expect(destination.protocol).toBe("rakazo:");
+      const signed = destination.searchParams
+        .get("cookie")!
+        .match(/(?:__Secure-)?better-auth\.session_token=([^;]+)/)![1]!;
+      cookies = "";
+      const session = await request("/get-session", undefined, decodeURIComponent(signed));
+      expect(session.status).toBe(200);
+      expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+      expect(
+        sink.events.some(
+          (event) =>
+            event.message === "auth.mobile_sso.legacy_cookie_fallback" && event.host === "sign-in",
+        ),
+      ).toBe(true);
+    } finally {
+      installLogger(previous);
+    }
+  });
+  it("logs warnings when an app SSO redirect omits a code or an exchange fails verification", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    try {
+      setup();
+      const desktopCallback = await start(undefined, false, DESKTOP_SSO_RETURN_URL);
+      const desktopReturned = new URL((await request(desktopCallback)).headers.get("location")!);
+      expect(desktopReturned.searchParams.has("code")).toBe(false);
+      expect(desktopReturned.searchParams.has("cookie")).toBe(false);
+      expect(
+        sink.events.some(
+          (event) =>
+            event.level === "warn" &&
+            event.message === "auth.app_sso.missing_code" &&
+            event.hasChallenge === false &&
+            event.hasSession === true,
+        ),
+      ).toBe(true);
+
+      cookies = "";
+      const started = await request("/exact-sign-in/start", {});
+      const { challenge } = (await started.json()) as { challenge: string };
+      const mobileCallback = await start(
+        undefined,
+        false,
+        `rakazo://sign-in?${new URLSearchParams({ challenge })}`,
+      );
+      const mobileReturned = new URL((await request(mobileCallback)).headers.get("location")!);
+      const rejected = await request("/exact-sign-in/exchange", {
+        code: mobileReturned.searchParams.get("code"),
+        verifier: "wrong-verifier",
+      });
+      expect(rejected.status).toBe(400);
+      expect(
+        sink.events.some(
+          (event) =>
+            event.level === "warn" &&
+            event.message === "auth.sign_in_code.rejected" &&
+            event.reason === "challenge_mismatch",
+        ),
+      ).toBe(true);
+    } finally {
+      installLogger(previous);
+    }
   });
   describe("Exact alpha sign-in", () => {
     const verifier = "exact-verifier-with-enough-entropy-for-the-test";
@@ -946,6 +1044,44 @@ describe("OIDC callbacks", () => {
       expect(exchanged.status).toBe(400);
     });
   });
+  describe("Mobile single sign-on return", () => {
+    it("returns a code in place of the session cookie, which only the started verifier redeems once", async () => {
+      setup();
+      const started = await request("/exact-sign-in/start", {});
+      expect(started.status).toBe(200);
+      const { verifier, challenge } = (await started.json()) as Record<string, string>;
+      const callback = await start(
+        undefined,
+        false,
+        `rakazo://sign-in?${new URLSearchParams({ challenge: challenge! })}`,
+      );
+      const returned = new URL((await request(callback)).headers.get("location")!);
+      cookies = "";
+      expect(`${returned.protocol}//${returned.host}`).toBe("rakazo://sign-in");
+      expect([...returned.searchParams.keys()]).toEqual(["code"]);
+      const code = returned.searchParams.get("code");
+      const exchange = (proof: string) =>
+        request("/exact-sign-in/exchange", { code, verifier: proof });
+      expect((await exchange("someone-elses-verifier")).status).toBe(400);
+      // The wrong verifier spent the code, so a fresh sign-in shows the right one redeems once.
+      const again = await start(
+        undefined,
+        false,
+        `rakazo://sign-in?${new URLSearchParams({ challenge: challenge! })}`,
+      );
+      const second = new URL((await request(again)).headers.get("location")!).searchParams.get(
+        "code",
+      );
+      cookies = "";
+      const redeem = () => request("/exact-sign-in/exchange", { code: second, verifier });
+      const first = await redeem();
+      expect(first.status).toBe(200);
+      const { token } = (await first.json()) as { token: string };
+      const session = await request("/get-session", undefined, token);
+      expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+      expect((await redeem()).status).toBe(400);
+    });
+  });
   it.each([
     "https://attacker.example.test/authorize",
     `${issuer}/elsewhere`,
@@ -985,6 +1121,11 @@ describe("OIDC callbacks", () => {
     });
     expect(response.headers.get("location")).toContain("error=EMAIL_NOT_ALLOWED");
     expect(rows("user")).toHaveLength(0);
+  });
+  it("names the provider in the sign-in event", async () => {
+    setup();
+    await signIn();
+    expect(storedSignInMetadata()).toEqual({ via: "/callback/:id", providerId: "oidc" });
   });
   it("admits allowlisted verified identities", async () => {
     setup({ signupAllowlist: "sso@example.test" });
@@ -1144,6 +1285,20 @@ describe("OIDC callbacks", () => {
       ).toBeGreaterThanOrEqual(400);
     }
     expect(rows("user")).toHaveLength(0);
+  });
+  it("starts Google sign-in without passwords or OIDC", async () => {
+    setup({
+      passwordAuth: false,
+      oidc: undefined,
+      social: {
+        providers: [{ id: "google", name: "Google", clientId: "client", clientSecret: "secret" }],
+      },
+    });
+    const response = await request("/sign-in/social", { provider: "google", callbackURL: origin });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      url: expect.stringMatching(/^https:\/\/accounts\.google\.com\//),
+    });
   });
   it("refuses password-off without an alternative", () => {
     expect(() => setup({ passwordAuth: false, oidc: undefined })).toThrow(/requires OIDC/);
@@ -1440,7 +1595,7 @@ describe("SSO-only account deletion", () => {
     expect((await request("/delete-user?token=unverified", {})).status).toBe(403);
     expect(rows("user")).toHaveLength(1);
     await request("/request-account-deletion", {});
-    const code = sentCodes.at(-1)!.match(/\b[a-f0-9]{32}\b/)![0];
+    const code = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
     expect((await request(`/delete-user?token=${code}`, {})).status).toBe(403);
     expect(rows("user")).toHaveLength(1);
     expect((await request("/delete-user", { token: code })).status).toBe(200);
@@ -1470,7 +1625,7 @@ describe("SSO-only account deletion", () => {
     setup();
     await signIn();
     await request("/request-account-deletion", {});
-    const code = sentCodes.at(-1)!.match(/\b[a-f0-9]{32}\b/)![0];
+    const code = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
     expect(
       (await request(`/delete-user/callback?token=${code}`, undefined, undefined, { origin: null }))
         .status,
@@ -1484,11 +1639,13 @@ describe("SSO-only account deletion", () => {
     await signIn();
     const token = String(rows("session")[0]!.token);
     cookies = "";
+    const started = await request("/exact-sign-in/start", {});
+    const { verifier, challenge } = (await started.json()) as Record<string, string>;
     const response = await request(
       "/sign-in/social",
       {
         provider: "oidc",
-        callbackURL: "rakazo://sign-in",
+        callbackURL: `rakazo://sign-in?${new URLSearchParams({ challenge: challenge! })}`,
         additionalData: { reauthenticate: true },
       },
       token,
@@ -1516,11 +1673,12 @@ describe("SSO-only account deletion", () => {
     );
     const destination = new URL(returned.headers.get("location")!);
     expect(destination.protocol).toBe("rakazo:");
-    const signed = destination.searchParams
-      .get("cookie")!
-      .match(/(?:__Secure-)?better-auth\.session_token=([^;]+)/)![1]!;
     cookies = "";
-    const bearer = decodeURIComponent(signed);
+    const exchanged = await request("/exact-sign-in/exchange", {
+      code: destination.searchParams.get("code"),
+      verifier,
+    });
+    const { token: bearer } = (await exchanged.json()) as { token: string };
     expect(
       await (await request("/account-security", undefined, bearer, { origin: null })).json(),
     ).toMatchObject({ freshOidcAuth: true });
@@ -1722,7 +1880,7 @@ describe("SSO-only account deletion", () => {
       200,
     );
     expect((await request("/request-account-deletion", {}, sessionToken)).status).toBe(200);
-    const code = sentCodes.at(-1)!.match(/\b[a-f0-9]{32}\b/)![0];
+    const code = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
     const deleted = await request("/delete-user", { token: code }, sessionToken);
     expect(deleted.status, await deleted.clone().text()).toBe(200);
     expect(rows("user")).toHaveLength(0);
@@ -1759,18 +1917,29 @@ describe("SSO-only account deletion", () => {
     expect((await request("/delete-user", {}, "unproven-token")).status).toBe(403);
     expect(rows("user")).toHaveLength(1);
   });
+  it("exhausts a deletion code after three incorrect submissions", async () => {
+    setup();
+    await signIn();
+    await request("/request-account-deletion", {});
+    const token = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
+    const wrong = token === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 3; i++)
+      expect((await request("/delete-user", { token: wrong })).status).toBe(400);
+    expect((await request("/delete-user", { token })).status).toBe(400);
+    expect(rows("user")).toHaveLength(1);
+  });
   it("rejects expired and wrong-account deletion codes", async () => {
     setup();
     await signIn();
     await request("/request-account-deletion", {});
-    const code = sentCodes.at(-1)!.match(/\b[a-f0-9]{32}\b/)![0];
+    const code = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
     const verification = rows("verification").find(
-      (value) => value.identifier === hashedIdentifier(`delete-account-${code}`),
+      (value) => value.identifier === `delete-code-${rows("session").at(-1)!.id}`,
     )!;
     verification.expiresAt = new Date(0);
     expect((await request("/delete-user", { token: code })).status).not.toBe(200);
     await request("/request-account-deletion", {});
-    const otherCode = sentCodes.at(-1)!.match(/\b[a-f0-9]{32}\b/)![0];
+    const otherCode = sentCodes.at(-1)!.match(/\b\d{6}\b/)![0];
     cookies = "";
     await signIn({ sub: "subject-2", email: "other@example.test", email_verified: true });
     expect((await request("/delete-user", { token: otherCode })).status).not.toBe(200);
@@ -2294,6 +2463,12 @@ describe.each(["google", "apple"] as const)("%s ordinary OAuth boundary", (provi
       `/callback/${callbackProvider}?code=offline-code&state=${url.searchParams.get("state")}`,
     );
   }
+  it("names the provider in the sign-in event", async () => {
+    await linked();
+    expect(storedSignInMetadata()).toEqual({ via: "/sign-up/email" });
+    await callback(await begin());
+    expect(storedSignInMetadata()).toEqual({ via: "/callback/:id", providerId });
+  });
   it("signs a returning desktop user in through a separate browser", async () => {
     await linked();
     cookies = "";
@@ -2360,9 +2535,45 @@ describe.each(["google", "apple"] as const)("%s ordinary OAuth boundary", (provi
       );
     },
   );
-  it("refuses social step-up before issuing an OAuth challenge", async () => {
+  it.runIf(providerId === "google")(
+    "accepts recent signed Google authentication only for deletion",
+    async () => {
+      await linked();
+      const url = await begin();
+      expect(url.searchParams.get("claims")).toContain("auth_time");
+      await callback(url, "own-subject", { auth_time: Math.floor(Date.now() / 1000) });
+      expect(await (await request("/account-security")).json()).toMatchObject({
+        recentDeletionAuth: true,
+        freshOidcAuth: false,
+      });
+      expect((await request("/delete-user", {})).status).toBe(200);
+    },
+  );
+  it.runIf(providerId === "google")(
+    "binds Google deletion reauthentication to the linked account and a recent authentication",
+    async () => {
+      await linked();
+      async function challenge() {
+        const response = await request("/sign-in/social", {
+          provider: providerId,
+          callbackURL: `${origin}/app`,
+          additionalData: { reauthenticate: true },
+        });
+        expect(response.status).toBe(200);
+        return new URL(((await response.json()) as { url: string }).url);
+      }
+      await callback(await challenge(), "own-subject", { auth_time: 1 });
+      expect((await request("/delete-user", {})).status).toBe(403);
+      await callback(await challenge(), "own-subject", {
+        auth_time: Math.floor(Date.now() / 1000),
+      });
+      expect((await request("/delete-user", {})).status).toBe(200);
+    },
+  );
+  it("refuses unsupported or unbound social step-up", async () => {
     await linked();
     for (const idToken of [undefined, { token: "unbound" }]) {
+      if (providerId === "google" && !idToken) continue;
       expect(
         (
           await request("/sign-in/social", {

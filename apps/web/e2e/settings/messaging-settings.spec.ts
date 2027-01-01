@@ -113,6 +113,7 @@ test("messaging settings show linked chat apps, channels, connections, and team 
         json: {
           teamChatAmbientEnabled: true,
           teamChatRules: "Reply when asked about launch.",
+          teamChatAccess: "knowledge",
           automatedSenderPolicies: {
             B_GITHUB: { name: "GitHub", mode: "rollup", rollupHours: 6 },
           },
@@ -145,6 +146,7 @@ test("messaging settings show linked chat apps, channels, connections, and team 
         participantNames: ["Ada", "Grace"],
         teamChatAmbientEnabled: null,
         teamChatRules: null,
+        teamChatAccess: "channel",
         automatedSenderPolicies: {
           B_GITHUB: { name: "GitHub", mode: "ignore" },
         },
@@ -199,7 +201,9 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   ).toBeVisible();
   await expect(messagingSettings.getByRole("button", { name: "Allow" })).toHaveCount(2);
   await expect(messagingSettings.getByRole("button", { name: "Connect Feishu" })).toBeEnabled();
-  await expect(messagingSettings.getByRole("button", { name: "Connect WhatsApp" })).toHaveCount(0);
+  // The linked server app offers no Connect; the one left brings your own Linq account.
+  await expect(messagingSettings.getByRole("button", { name: "Connect WhatsApp" })).toHaveCount(1);
+  await expect(messagingSettings.getByText("Bring your own Linq account")).toHaveCount(2);
   await captureScreenshot(page, testInfo, "messaging-slack-workspace");
   // A connected row keeps its actions in one menu.
   await messagingSettings.getByRole("button", { name: "Options for WhatsApp" }).click();
@@ -214,7 +218,7 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menuitem", { name: "Unlink", exact: true })).toHaveCount(0);
   // With several bots, Connect asks which one the chat app talks to.
-  await messagingSettings.getByRole("button", { name: "Connect iMessage" }).click();
+  await messagingSettings.getByRole("button", { name: "Connect iMessage" }).first().click();
   await expect(page.getByRole("menuitem", { name: /^Lead/ })).toContainText("Work");
   await captureScreenshot(page, testInfo, "messaging-connect-bot-menu");
   await page.getByRole("menuitem", { name: /^Lead/ }).click();
@@ -223,14 +227,24 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await captureScreenshot(page, testInfo, "messaging-link-code");
 
   await expect(messagingSettings.getByRole("heading", { name: "Conversations" })).toBeVisible();
-  await expect(messagingSettings.getByText("#launch")).toBeVisible();
-  await messagingSettings.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(messagingSettings.getByRole("button", { name: "#launch" })).toBeVisible();
+  await messagingSettings.getByRole("button", { name: "#launch" }).click();
   const conversationSettings = page.getByTestId("external-conversation-settings");
   await expect(conversationSettings).toBeVisible();
   await expect(conversationSettings.getByText("Replies to")).toBeVisible();
+  await expect(conversationSettings.getByText("Others can use")).toBeVisible();
   await expect(conversationSettings.getByText("Instructions for this room")).toBeVisible();
   await expect(conversationSettings.getByText("GitHub")).toBeVisible();
   await captureScreenshot(page, testInfo, "messaging-team-conversation-settings");
+  await conversationSettings.getByRole("combobox", { name: "Others can use" }).click();
+  await page.getByRole("option", { name: "Bot knowledge", exact: true }).click();
+  await expect(
+    conversationSettings.getByText(
+      "People in this room can read Rakazo’s memory, skills, and pages.",
+    ),
+  ).toBeVisible();
+  await captureScreenshot(page, testInfo, "messaging-team-conversation-settings-knowledge");
+  await messagingSettings.getByRole("button", { name: "Messaging" }).click();
   await settings.getByTestId("settings-nav-general").click();
   await settings.getByTestId("ui-locale-select").click();
   await page.getByRole("option", { name: "한국어", exact: true }).click();
@@ -247,7 +261,10 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   ).toBeVisible();
   await expect(messagingSettings.getByRole("button", { name: "허용" })).toHaveCount(2);
 
-  await messagingSettings.getByRole("button", { name: /iMessage/ }).click();
+  await messagingSettings
+    .getByRole("button", { name: /iMessage/ })
+    .first()
+    .click();
   await page.getByRole("menuitem", { name: /^Lead/ }).click();
   await expect(page.getByTestId("messaging-link-code")).toContainText("ABCD-2345");
   await expect(page.getByTestId("messaging-link-code")).toContainText("+15550001111");
@@ -332,7 +349,7 @@ test("Slack setup asks which bot answers, then opens workspace authorization", a
   const scoutOption = page.getByRole("menuitem", { name: /^Scout/ });
   await expect(scoutOption.getByText("Work", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("menuitem", { name: /^Chief/ }).getByText("Personal", { exact: true }),
+    page.getByRole("menuitem", { name: /^Rakazo/ }).getByText("Personal", { exact: true }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "messaging-connect-slack-bot");
   const popupPromise = page.waitForEvent("popup");

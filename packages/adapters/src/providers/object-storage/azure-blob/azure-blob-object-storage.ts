@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type * as AzureSdk from "@azure/storage-blob";
-import type { ObjectStorage } from "@rakazo/adapter-kit";
+import type { ListedObject } from "@rakazo/adapter-kit";
 import {
   objectStorageTargetFromEnv,
-  PART_BYTES,
-  parts,
+  PartitionedObjectStorage,
+  writePartitionedObject,
 } from "../../../storage/object-storage-common.js";
 import type { EntraAuthConfig } from "./azure-entra-credential.js";
 import { entraAuthFromEnv, entraCredential } from "./azure-entra-credential.js";
@@ -79,13 +79,16 @@ export function azureBlobConfigFromEnv(
   };
 }
 
-export class AzureBlobObjectStorage implements ObjectStorage {
+export class AzureBlobObjectStorage extends PartitionedObjectStorage {
+  protected readonly prefix: string;
   private container?: Promise<{ sdk: typeof AzureSdk; client: AzureSdk.ContainerClient }>;
 
   constructor(
     private readonly config: AzureBlobObjectStorageConfig,
     private readonly idleBodyMs = IDLE_BODY_TIMEOUT_MS,
   ) {
+    super();
+    this.prefix = config.prefix;
     if (!this.config.accountKey && !this.config.entra)
       throw new Error("Azure Blob storage needs an account key or an Entra authentication kind");
   }
@@ -116,42 +119,40 @@ export class AzureBlobObjectStorage implements ObjectStorage {
     return { sdk, client: service.getContainerClient(container) };
   }
 
-  private key(key: string) {
-    return `${this.config.prefix}${key}`;
-  }
-
-  async put(key: string, body: AsyncIterable<Uint8Array>): Promise<void> {
+  protected async write(
+    key: string,
+    body: AsyncIterable<Uint8Array>,
+    createOnly: boolean,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    signal?.throwIfAborted();
     const { client } = await this.connect();
+    const conditions = createOnly ? { ifNoneMatch: "*" } : undefined;
     const blob = client.getBlockBlobClient(this.key(key));
-    const source = parts(body, PART_BYTES)[Symbol.asyncIterator]();
-    // Closing the source stops packing and releases any file it holds open, on every path.
-    try {
-      const first = await source.next();
-      const second = first.done ? first : await source.next();
-      if (second.done) {
-        const bytes = first.done ? Buffer.alloc(0) : first.value;
-        await blob.upload(bytes, bytes.length);
-        return;
-      }
-      // Block ids are unique to this call, so concurrent uploads to one key never commit each other's blocks.
-      // The service discards uncommitted blocks, so a failed upload needs no cleanup.
-      const uploadId = randomUUID();
-      const blockIds: string[] = [];
-      const stage = async (bytes: Buffer) => {
-        const blockId = Buffer.from(
-          `${uploadId}-${String(blockIds.length).padStart(8, "0")}`,
-        ).toString("base64");
-        await blob.stageBlock(blockId, bytes, bytes.length);
-        blockIds.push(blockId);
-      };
-      await stage((first as IteratorYieldResult<Buffer>).value);
-      await stage(second.value);
-      for (let next = await source.next(); !next.done; next = await source.next())
-        await stage(next.value);
-      await blob.commitBlockList(blockIds);
-    } finally {
-      await source.return?.(undefined);
-    }
+    await writePartitionedObject(body, signal, {
+      writeSingle: async (bytes) => {
+        await blob.upload(bytes, bytes.length, { abortSignal: signal, conditions });
+      },
+      writeMultipart: async ([first, second], source) => {
+        // Block ids are unique to this call, so concurrent uploads to one key never commit each other's blocks.
+        // The service discards uncommitted blocks, so a failed upload needs no cleanup.
+        const uploadId = randomUUID();
+        const blockIds: string[] = [];
+        const stage = async (bytes: Buffer) => {
+          const blockId = Buffer.from(
+            `${uploadId}-${String(blockIds.length).padStart(8, "0")}`,
+          ).toString("base64");
+          await blob.stageBlock(blockId, bytes, bytes.length, { abortSignal: signal });
+          blockIds.push(blockId);
+        };
+        await stage(first);
+        await stage(second);
+        for (let next = await source.next(); !next.done; next = await source.next())
+          await stage(next.value);
+        signal?.throwIfAborted();
+        await blob.commitBlockList(blockIds, { conditions });
+      },
+    });
   }
 
   async *get(key: string, signal?: AbortSignal): AsyncGenerator<Uint8Array> {
@@ -190,10 +191,7 @@ export class AzureBlobObjectStorage implements ObjectStorage {
     }
   }
 
-  async *list(
-    prefix: string,
-    signal?: AbortSignal,
-  ): AsyncGenerator<{ key: string; lastModified: Date }> {
+  async *list(prefix: string, signal?: AbortSignal): AsyncGenerator<ListedObject> {
     const { client } = await this.connect();
     for await (const blob of client.listBlobsFlat({
       prefix: this.key(prefix),
@@ -202,6 +200,7 @@ export class AzureBlobObjectStorage implements ObjectStorage {
       if (!blob.name.startsWith(this.config.prefix)) continue;
       yield {
         key: blob.name.slice(this.config.prefix.length),
+        size: blob.properties.contentLength,
         lastModified: blob.properties.lastModified ?? new Date(0),
       };
     }

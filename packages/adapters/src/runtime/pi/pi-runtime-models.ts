@@ -16,7 +16,9 @@ import {
 } from "@rakazo/contracts";
 import { DEFAULT_OPENROUTER_MODEL_ID } from "../../models/deployment-model.js";
 import { withDataRetention } from "../../models/endpoints/data-retention.js";
+import { withCyberAccessProgram } from "../../models/endpoints/daybreak.js";
 import { withVertexRouting } from "../../models/endpoints/google-vertex-routing.js";
+import type { turnMedia } from "../../models/endpoints/turn-media.js";
 import { piBuiltinModels } from "./models/pi-builtin-models.js";
 import { PiRuntimeCredentialStore, toOAuthCredential } from "./models/pi-credentials.js";
 import {
@@ -153,6 +155,7 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
         (provider === "openrouter" ? process.env.OPENROUTER_API_KEY : undefined));
   if (model) model = withVertexRouting(model, modelConfig);
   if (model) model = withDataRetention(model, modelConfig);
+  if (model) model = withCyberAccessProgram(model, modelConfig);
   return { provider, modelId, models, model, hasCardCeiling, apiKey, credentials };
 }
 
@@ -198,6 +201,7 @@ export function modelsForRequest(
       headers: request.model.headers,
       allowPrivate: request.model.allowPrivateEndpoint,
       reasoning: request.model.reasoning,
+      thinkingLevels: request.model.thinkingLevels,
       acceptsImages: request.model.acceptsImages,
       maxTokens: request.model.maxTokens,
       contextWindow: request.model.contextWindow,
@@ -226,6 +230,8 @@ export function modelForCompletion(
 }
 
 export interface RuntimeModelTarget {
+  /** Only the selected target and its budget-adjusted retries may send the attachment. */
+  media?: ReturnType<typeof turnMedia>;
   config: AgentRunRequest["model"];
   models: Models;
   model: Model<Api>;
@@ -233,6 +239,19 @@ export interface RuntimeModelTarget {
   cardMaxTokens?: number;
   apiKey?: string;
   credentials?: PiRuntimeCredentialStore;
+}
+
+/**
+ * Whether a resolved target takes images. Resolution already applied the rule of
+ * modelAcceptsImageInput to `model.input`: the catalog decides for models it knows, and a model's
+ * setting decides otherwise. An OpenAI-compatible connection's setting also always wins.
+ */
+export function targetAcceptsImages(target: Pick<RuntimeModelTarget, "config" | "model">): boolean {
+  return (
+    target.model.input.includes("image") &&
+    (target.config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID ||
+      target.config.acceptsImages !== false)
+  );
 }
 
 /** A provider request ceiling applies only to this run, never to saved connection settings. */
@@ -284,7 +303,16 @@ const REASONING_EFFORT_CHOICES =
 const REASONING_EFFORT_PARAM = /"param"\s*:\s*"reasoning[._]effort"/;
 const EFFORT_CHOICES = /\b(?:one of|supported values)\b\s*(?:are|:)?\s*([^.}"]*)/i;
 
-function reasoningEffortChoices(message: string): string | undefined {
+// Some gateways name only the rejected level, in plain text or a JSON error message.
+const VALID_THINKING_LEVELS =
+  /(?:^|\b400:? |"message"\s*:\s*")level \\?"(?:none|minimal|low|medium|high|xhigh|max)\\?" not supported, valid levels: (\w+(?:, \w+)*)(?=[".\r\n]|\\[rn]|$)/i;
+
+function reasoningEffortChoices(model: Model<Api>, message: string): string | undefined {
+  if (model.reasoning && model.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+    const levels = message.match(VALID_THINKING_LEVELS);
+    if (levels && (REASONING_EFFORT_PARAM.test(message) || !/"param"\s*:\s*"[^"]+"/.test(message)))
+      return levels[1];
+  }
   return (
     message.match(REASONING_EFFORT_CHOICES)?.[1] ||
     (REASONING_EFFORT_PARAM.test(message) ? message.match(EFFORT_CHOICES)?.[1] : undefined)
@@ -301,11 +329,15 @@ export function acceptedReasoningEfforts(
   model: Model<Api>,
   errorMessage: string | undefined,
 ): ThinkingLevelMap | undefined {
-  const listed = reasoningEffortChoices(errorMessage ?? "")
+  const listed = reasoningEffortChoices(model, errorMessage ?? "")
     ?.toLowerCase()
     .match(/\w+/g);
   const current = model.thinkingLevelMap ?? {};
   if (!listed) {
+    // An explicit rejection of the field itself leaves only a request without effort.
+    if (/\breasoning_effort`? is not supported with this model\b/i.test(errorMessage ?? "")) {
+      return { minimal: null, low: null, medium: null, high: null, xhigh: null, max: null };
+    }
     // Some gateways refuse an effort without naming the accepted ones ("Unsupported reasoning
     // effort"). The off value is the one a model most often lacks, so off then sends no effort.
     return typeof current.off === "string" && UNSUPPORTED_REASONING_EFFORT.test(errorMessage ?? "")
@@ -319,7 +351,7 @@ export function acceptedReasoningEfforts(
     levels[level] = effort !== null && accepted.has(effort) ? effort : null;
   }
   if (Object.values(levels).every((effort) => effort === null)) return undefined;
-  if (typeof current.off === "string" && accepted.has(current.off)) levels.off = current.off;
+  if (current.off === null || (current.off && accepted.has(current.off))) levels.off = current.off;
   return levels;
 }
 

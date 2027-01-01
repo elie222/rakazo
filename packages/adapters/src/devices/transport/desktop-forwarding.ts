@@ -1,7 +1,9 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { lookup } from "node:dns/promises";
 import { networkInterfaces } from "node:os";
+import { cancelResponseBody, isTimeoutError } from "@rakazo/core";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
+import { deriveKey } from "@rakazo/core/node/signed-token";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import type { HostComputerRequest } from "../../computers/host/host-computer-protocol.js";
@@ -31,15 +33,11 @@ export class UserDeviceOfflineError extends Error {
 
 /** API and worker share ENCRYPTION_KEY; forwarding uses a key derived from it for this purpose only. */
 export function userDeviceForwardSecret(encryptionKey: string): string {
-  return createHmac("sha256", encryptionKey).update("rakazo:user-device-forward:v1").digest("hex");
+  return deriveKey(encryptionKey, "rakazo:user-device-forward:v1").toString("hex");
 }
 
 export function validUserDeviceForwardSecret(expected: string, header: string | null | undefined) {
-  const supplied = /^Bearer (.+)$/.exec(header ?? "")?.[1];
-  if (!supplied) return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(supplied);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return secretEquals(/^Bearer (.+)$/.exec(header ?? "")?.[1], expected);
 }
 
 /** The local address this host sends from to reach `host`. A UDP connect only picks the route; nothing is sent. */
@@ -113,6 +111,33 @@ export const userDeviceForwardBody = z.object({
   request: hostComputerRequest,
 });
 
+function forwardNetworkReason(error: unknown): string {
+  if (isTimeoutError(error)) return "timeout";
+  const direct = (error as { code?: unknown } | null)?.code;
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+  const code = typeof direct === "string" ? direct : typeof cause === "string" ? cause : undefined;
+  switch (code) {
+    case "UND_ERR_CONNECT_TIMEOUT":
+      return "connect_timeout";
+    case "UND_ERR_HEADERS_TIMEOUT":
+    case "UND_ERR_BODY_TIMEOUT":
+      return "response_timeout";
+    case "ECONNREFUSED":
+      return "connection_refused";
+    case "ECONNRESET":
+    case "UND_ERR_SOCKET":
+      return "connection_reset";
+    case "EHOSTUNREACH":
+    case "ENETUNREACH":
+      return "host_unreachable";
+    case "ENOTFOUND":
+    case "EAI_AGAIN":
+      return "dns_error";
+    default:
+      return "network_error";
+  }
+}
+
 /** Sends a request to the API that holds an already-selected desktop connection. Never selects another device or retries a request. */
 export class DesktopDeviceForwarder {
   constructor(
@@ -126,18 +151,33 @@ export class DesktopDeviceForwarder {
     request: HostComputerRequest,
     signal: AbortSignal,
   ): AsyncIterable<unknown> {
+    const started = performance.now();
     let response: Response;
     try {
       response = await this.post(address, USER_DEVICE_FORWARD_PATH, { ...route, request }, signal);
     } catch (error) {
       signal.throwIfAborted();
-      getLogger().warn("user device request forward failed", { error });
+      getLogger().warn("user device request forward failed", {
+        "device.id": route.deviceId,
+        "connection.id": route.connectionId,
+        method: request.method,
+        reason: forwardNetworkReason(error),
+        durationMs: Math.round(performance.now() - started),
+        error,
+      });
       throw new Error(FORWARD_FAILED_MESSAGE, { cause: error });
     }
     if (!response.ok || !response.body) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       if (response.status === 409) throw new UserDeviceOfflineError();
-      getLogger().warn("user device request forward failed", { status: response.status });
+      getLogger().warn("user device request forward failed", {
+        "device.id": route.deviceId,
+        "connection.id": route.connectionId,
+        method: request.method,
+        reason: !response.ok ? "http_error" : "empty_body",
+        status: response.status,
+        durationMs: Math.round(performance.now() - started),
+      });
       throw new Error(FORWARD_FAILED_MESSAGE);
     }
     yield* ndjson(response.body, signal);
@@ -148,6 +188,7 @@ export class DesktopDeviceForwarder {
     deviceId: string,
     reason?: UserDeviceRevokeReason,
   ): Promise<void> {
+    const started = performance.now();
     await this.post(
       address,
       USER_DEVICE_DISCONNECT_PATH,
@@ -156,10 +197,24 @@ export class DesktopDeviceForwarder {
     )
       .then(async (response) => {
         if (!response.ok)
-          getLogger().warn("user device disconnect forward failed", { status: response.status });
-        await response.body?.cancel();
+          getLogger().warn("user device disconnect forward failed", {
+            "device.id": deviceId,
+            reason: "http_error",
+            status: response.status,
+            ...(reason ? { revokeReason: reason } : {}),
+            durationMs: Math.round(performance.now() - started),
+          });
+        cancelResponseBody(response);
       })
-      .catch((error) => getLogger().warn("user device disconnect forward failed", { error }));
+      .catch((error) =>
+        getLogger().warn("user device disconnect forward failed", {
+          "device.id": deviceId,
+          reason: forwardNetworkReason(error),
+          ...(reason ? { revokeReason: reason } : {}),
+          durationMs: Math.round(performance.now() - started),
+          error,
+        }),
+      );
   }
 
   private post(

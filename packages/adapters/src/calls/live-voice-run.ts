@@ -10,6 +10,7 @@ import { runAsTenant, storedMessageBlocks } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { USER_PROGRESS_CLIENT_NONCE_PREFIX } from "../runs/lifecycle/user-progress.js";
 import type { LiveVoiceNews } from "./live-voice-news.js";
+import { liveVoiceFailure } from "./live-voice-news.js";
 
 /** Work that takes longer than this is announced once, so the caller is not left in silence. */
 const LONG_WORK_MS = 30_000;
@@ -45,6 +46,7 @@ function followedRun(callId: string, request: string[], late = false): FollowedR
 const RUN_SELECT = {
   id: true,
   status: true,
+  error: true,
   trigger: true,
   delegatedFromRunId: true,
   botOutcomeReturnedAt: true,
@@ -93,6 +95,11 @@ export class LiveVoiceRuns {
   /** Whether the caller waits for a first word about something they said. */
   get unanswered(): boolean {
     return [...this.words.values()].some((words) => words.longTimer !== undefined);
+  }
+
+  /** Whether more news about this delegation can come. */
+  follows(callId: string): boolean {
+    return this.words.has(callId) || [...this.runs.values()].some((run) => run.callId === callId);
   }
 
   async follow(sent: LiveVoiceWords): Promise<void> {
@@ -249,7 +256,7 @@ export class LiveVoiceRuns {
     }
     this.runs.delete(row.id);
     if (row.status !== "completed") {
-      this.news(row.id, run, { kind: "failed" });
+      this.news(row.id, run, liveVoiceFailure(row.status === "failed" ? row.error : null));
       return;
     }
     const reply = await this.deps.prisma.message.findFirst({

@@ -4,6 +4,24 @@ import { join } from "node:path";
 import type { EmailCopyId } from "./email-keys.js";
 import { EMAIL_COPY_KEYS } from "./email-keys.js";
 
+// Freeze the pre-services template independently of the current keys. Deployments can
+// upgrade the app before installing new copy, so new requirements must not appear here.
+export const previousWelcomeCopy = {
+  en: {
+    subject: "Test subject",
+    intro: "Test intro",
+    appsTitle: "Test appsTitle",
+    apps: "Test apps {platforms}",
+    communityTitle: "Test communityTitle",
+    community: "Test community {discord}",
+    starTitle: "Test starTitle",
+    star: "Test star {star}",
+    starLink: "Test starLink",
+    closing: "Test closing",
+    signature: "Test signature",
+  },
+} as const;
+
 /** Fake English strings for one email: `Test <key> {placeholder}...`, so tests can find them. */
 export function fakeEmailStrings(id: EmailCopyId, label = "Test"): Record<string, string> {
   return Object.fromEntries(

@@ -1,4 +1,5 @@
 import type { RunActivityRow, RunStatus } from "@rakazo/contracts";
+import { searchKey } from "../primitives/search.js";
 
 export const ACTIVITY_STATUSES: readonly RunStatus[] = [
   "running",
@@ -39,11 +40,6 @@ export function activityFiltersActive(filters: ActivityListFilters): boolean {
   );
 }
 
-function normalizeActivitySearch(text: string): string {
-  // Lowercasing can create new composable sequences, so normalize again afterward.
-  return text.normalize("NFC").toLowerCase().normalize("NFC");
-}
-
 type SearchableRun = Pick<RunActivityRow, "botName" | "groupName" | "status" | "updatedAt">;
 
 function activitySearchHaystack(run: SearchableRun, preview: string): string {
@@ -52,7 +48,7 @@ function activitySearchHaystack(run: SearchableRun, preview: string): string {
     parts.push(run.groupName, `${run.botName} ${run.groupName}`);
   }
   parts.push(preview);
-  return normalizeActivitySearch(parts.join(" "));
+  return searchKey(parts.join(" "));
 }
 
 function parseDayStart(isoDate: string): number | null {
@@ -70,7 +66,7 @@ export function runMatchesActivityFilters<Run extends SearchableRun>(
   filters: ActivityListFilters,
   preview: (run: Run) => string,
 ): boolean {
-  const q = normalizeActivitySearch(filters.query.trim());
+  const q = searchKey(filters.query.trim());
   if (q.length > 0 && !activitySearchHaystack(run, preview(run)).includes(q)) return false;
 
   if (filters.status !== "all" && run.status !== filters.status) return false;

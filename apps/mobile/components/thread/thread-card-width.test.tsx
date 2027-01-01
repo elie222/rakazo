@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { MessageBlock } from "@rakazo/contracts";
@@ -23,6 +23,7 @@ vi.mock("react-native", async () => {
     ({
       children,
       style,
+      onLayout,
       onPress,
       onLongPress,
       numberOfLines,
@@ -36,6 +37,7 @@ vi.mock("react-native", async () => {
     }: {
       children?: ReactNode;
       style?: unknown;
+      onLayout?: () => void;
       onPress?: () => void;
       onLongPress?: () => void;
       numberOfLines?: number;
@@ -48,12 +50,14 @@ vi.mock("react-native", async () => {
       ref?: Ref<unknown>;
     }) => {
       useImperativeHandle(ref, () => ({
-        measureInWindow: (done: (...values: number[]) => void) => done(0, 100, 300, 200),
+        measureInWindow: (done: (...values: number[]) => void) => done(20, 100, 307, 200),
       }));
       return createElement(
         tag,
         {
           "data-style": JSON.stringify(flatten(style)),
+          "data-has-layout": onLayout ? "true" : undefined,
+          onDoubleClick: onLayout,
           "data-number-of-lines": numberOfLines,
           "aria-expanded": accessibilityState?.expanded,
           "aria-pressed": accessibilityState?.selected || undefined,
@@ -85,12 +89,16 @@ vi.mock("react-native", async () => {
       snapToInterval,
       decelerationRate,
       showsHorizontalScrollIndicator,
+      style,
+      contentContainerStyle,
     }: {
       children?: ReactNode;
       horizontal?: boolean;
       snapToInterval?: number;
       decelerationRate?: string;
       showsHorizontalScrollIndicator?: boolean;
+      style?: unknown;
+      contentContainerStyle?: unknown;
     }) =>
       createElement(
         "section",
@@ -101,6 +109,8 @@ vi.mock("react-native", async () => {
             decelerationRate,
             showsHorizontalScrollIndicator,
           }),
+          "data-style": JSON.stringify(flatten(style)),
+          "data-content-style": JSON.stringify(flatten(contentContainerStyle)),
         },
         children,
       ),
@@ -197,6 +207,7 @@ vi.mock("../native/native-action-button", () => ({
 // Cards this file doesn't exercise; each has its own tests.
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
 vi.mock("../integrations/plugin-icon", () => ({ PluginIcon: () => null }));
 vi.mock("../cards/PhoneCallCard", () => ({ PhoneCallCard: () => null }));
 vi.mock("./routine-event-row", () => ({ RoutineEventRows: () => null }));
@@ -244,7 +255,8 @@ vi.mock("../../lib/api/api", async (original) => ({
 
 import { RemoteImagesContext } from "@rakazo/chat-ui/native";
 import { rpc } from "../../lib/api/api";
-import { subscribeComposerOffer } from "../../lib/composer/composer-offer";
+import { ComposerOfferContext, subscribeComposerOffer } from "../../lib/composer/composer-offer";
+import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column";
 import { ThreadReadOnlyContext } from "../../lib/thread/thread-read-only";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
 import { MessageBubble } from "./message-bubble";
@@ -318,17 +330,20 @@ describe("thread cards", () => {
   };
   const text = (value: string): MessageBlock => ({ kind: "text", text: value });
 
+  const offered = vi.fn();
   function renderBlocks(blocks: MessageBlock[], overrides = {}, role: "bot" | "user" = "bot") {
     act(() =>
       root.render(
-        <Bubble
-          botId="bot-1"
-          bots={[]}
-          message={{ id: "message-1", role, blocks }}
-          canAnswer={false}
-          actionProps={{}}
-          {...overrides}
-        />,
+        <ComposerOfferContext value={offered}>
+          <Bubble
+            botId="bot-1"
+            bots={[]}
+            message={{ id: "message-1", role, blocks }}
+            canAnswer={false}
+            actionProps={{}}
+            {...overrides}
+          />
+        </ComposerOfferContext>,
       ),
     );
   }
@@ -450,6 +465,60 @@ describe("thread cards", () => {
     ]);
   });
 
+  it("draws a chart between its text, grows to fit it, and names it once its viewer keeps exiting", async () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => new Response(`/* ${new URL(url).pathname} */`)),
+    );
+    await act(async () =>
+      renderBlocks([
+        text("Before"),
+        {
+          kind: "chart",
+          name: "plot-1.png",
+          spec: { title: "Sales by brand" },
+          data: [{ brand: "A", sales: 3 }],
+        },
+        text("After"),
+      ]),
+    );
+    const pieces = () =>
+      [...container.firstElementChild!.children].map((piece) => piece.textContent);
+    const viewer = () =>
+      appWebView.mock.lastCall?.[0] as unknown as {
+        source: { html: string };
+        onMessage: (event: { nativeEvent: { data: string } }) => void;
+        onRenderProcessGone: () => void;
+      };
+    await vi.waitFor(() =>
+      expect(viewer()?.source.html).toContain("/* /api/v1/assets/chart-runtime.js */"),
+    );
+    expect(viewer().source.html).toContain('"brand":"A"');
+    expect(pieces()).toEqual(["Before", "", "After"]);
+
+    const report = (height: unknown) =>
+      act(() =>
+        viewer().onMessage({
+          nativeEvent: { data: JSON.stringify({ type: "rakazo-chart:height", height }) },
+        }),
+      );
+    const chart = () => styleOf(container.querySelector('[aria-label="Sales by brand"]'));
+    report(588);
+    expect(chart()).toMatchObject({ height: 588 });
+    report("tall");
+    expect(chart()).toMatchObject({ height: 588 });
+    report(1e9);
+    expect(chart()).toMatchObject({ height: 1280 });
+
+    act(() => viewer().onRenderProcessGone());
+    act(() => viewer().onRenderProcessGone());
+    expect(pieces()).toEqual(["Before", "", "After"]);
+    act(() => viewer().onRenderProcessGone());
+    expect(pieces()).toEqual(["Before", "Sales by brandCould not render chart", "After"]);
+  });
+
   it("folds an MCP app card away while its app reports no height", async () => {
     await act(async () => {
       root.render(
@@ -499,7 +568,7 @@ describe("thread cards", () => {
     renderBlocks([block]);
     expect(container.children).toHaveLength(1);
     expect(styleOf(container.firstElementChild)).toMatchObject({
-      width: "90%",
+      width: "100%",
       borderRadius: 18,
     });
     if (block.kind === "subagent") {
@@ -585,6 +654,49 @@ describe("thread cards", () => {
     });
   });
 
+  it("sizes product cards to the chat column and stops their bleed before a side rail", () => {
+    act(() =>
+      root.render(
+        <ThreadColumnLayoutContext.Provider
+          value={{ columnWidth: 382, insets: { left: 0, right: 40 } }}
+        >
+          <ComposerOfferContext value={offered}>
+            <Bubble
+              botId="bot-1"
+              bots={[]}
+              message={{
+                id: "message-1",
+                role: "bot",
+                blocks: [
+                  {
+                    kind: "products",
+                    items: [{ title: "Kettle", images: ["https://img.example.test/k.png"] }],
+                  },
+                ],
+              }}
+              canAnswer={false}
+              actionProps={{}}
+            />
+          </ComposerOfferContext>
+        </ThreadColumnLayoutContext.Provider>,
+      ),
+    );
+    const frame = container.querySelector<HTMLElement>('[data-has-layout="true"]')!;
+    act(() => frame.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    // 382pt column -> 229pt card + 12pt gap = 241pt snap.
+    expect(JSON.parse(container.querySelector("section")!.getAttribute("data-snap")!)).toEqual({
+      horizontal: true,
+      snapToInterval: 241,
+      decelerationRate: "fast",
+      showsHorizontalScrollIndicator: false,
+    });
+    // Window width 393, rail inset 40 -> rightSafeEdge 353; measured x=20, w=307 -> bleed 26 (not 66 into the rail).
+    expect(styleOf(container.querySelector("section"))).toMatchObject({ marginEnd: -26 });
+    expect(
+      JSON.parse(container.querySelector("section")!.getAttribute("data-content-style") ?? "{}"),
+    ).toMatchObject({ paddingEnd: 26 });
+  });
+
   it("shows every detail on a product card, including a zero rating", () => {
     i18n.load("en", {});
     i18n.activate("en");
@@ -614,8 +726,7 @@ describe("thread cards", () => {
   it("opens a hotel booking draft in the chat without following the link", () => {
     i18n.load("en", {});
     i18n.activate("en");
-    const offered = vi.fn();
-    const stop = subscribeComposerOffer("bot-1", offered);
+    offered.mockClear();
     renderBlocks([
       {
         kind: "products",
@@ -634,7 +745,6 @@ describe("thread cards", () => {
       (button) => button.textContent === "Book",
     );
     act(() => book!.click());
-    stop();
     expect(offered).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining("May 12–15, two guests"),
     );
@@ -657,8 +767,7 @@ describe("thread cards", () => {
   it("offers a sold-out item's restock watch to the composer, outside its link", () => {
     i18n.load("en", {});
     i18n.activate("en");
-    const offered = vi.fn();
-    const stop = subscribeComposerOffer("bot-1", offered);
+    offered.mockClear();
     renderBlocks([soldOut]);
     const card = container.querySelector('[role="link"]')!;
     expect(card.textContent).toContain("Out of stock");
@@ -668,19 +777,45 @@ describe("thread cards", () => {
     );
     expect(watch?.closest('[role="link"]')).toBeNull();
     act(() => watch!.click());
-    stop();
     expect(offered).toHaveBeenCalledExactlyOnceWith(
       'Notify me when "Kettle" (Matte black) is back in stock: https://shop.example.test/kettle',
     );
     expect(linkConfirm).not.toHaveBeenCalled();
   });
 
+  it("keeps a side chat offer out of the same bot's main draft", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const main = vi.fn();
+    const side = vi.fn();
+    const stop = subscribeComposerOffer("bot-1", main);
+    try {
+      act(() =>
+        root.render(
+          <ComposerOfferContext value={side}>
+            <Bubble message={{ id: "message-1", role: "bot", blocks: [soldOut] }} />
+          </ComposerOfferContext>,
+        ),
+      );
+      const watch = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Notify me",
+      );
+      act(() => watch!.click());
+      expect(main).not.toHaveBeenCalled();
+      expect(side).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Kettle"));
+    } finally {
+      stop();
+    }
+  });
+
   it("offers no restock watch in a chat the reader cannot write in", () => {
     act(() =>
       root.render(
-        <ThreadReadOnlyContext.Provider value={true}>
-          <Bubble message={{ id: "message-1", role: "bot", blocks: [soldOut] }} />
-        </ThreadReadOnlyContext.Provider>,
+        <ComposerOfferContext value={offered}>
+          <ThreadReadOnlyContext.Provider value={true}>
+            <Bubble message={{ id: "message-1", role: "bot", blocks: [soldOut] }} />
+          </ThreadReadOnlyContext.Provider>
+        </ComposerOfferContext>,
       ),
     );
     expect(container.textContent).toContain("Out of stock");
@@ -1118,7 +1253,11 @@ describe("thread cards", () => {
     const stopButton = () =>
       [...container.querySelectorAll("button")].find((node) => node.textContent === "Stop");
     const show = (message: MobileMessage) =>
-      act(() => root.render(<Bubble botId="bot-1" bots={[]} message={message} actionProps={{}} />));
+      act(() =>
+        root.render(
+          <Bubble botId="bot-1" sideThreadId="side" bots={[]} message={message} actionProps={{}} />,
+        ),
+      );
     show(helper("subagent:live", "running"));
     expect(stopButton()).toBeUndefined();
     show(helper("card-1", "running"));
@@ -1126,7 +1265,7 @@ describe("thread cards", () => {
     await vi.waitFor(() =>
       expect(rpc).toHaveBeenCalledExactlyOnceWith(
         "threads/stopHelper",
-        { botId: "bot-1", messageId: "card-1" },
+        { botId: "bot-1", sideThreadId: "side", messageId: "card-1" },
         expect.anything(),
       ),
     );
@@ -1134,6 +1273,54 @@ describe("thread cards", () => {
     expect(container.textContent).toContain("Stopped");
     expect(container.textContent).not.toContain("Failed");
     expect(stopButton()).toBeUndefined();
+  });
+
+  it.each([
+    {
+      label: "Decline",
+      procedure: "threads/answerToolQuestion",
+      block: {
+        kind: "tool_question",
+        status: "pending",
+        question: { source: "Calendar", message: "Add this event?", fields: [] },
+      },
+    },
+    {
+      label: "Discard",
+      procedure: "threads/answer",
+      block: {
+        kind: "ask",
+        text: "Send this email?",
+        status: "pending",
+        actions: [{ id: "allow", label: "Allow" }],
+        outgoingDraft: {
+          source: "Gmail",
+          values: { kind: "email", to: "ada@example.com", subject: "Notes", body: "Hello" },
+          keys: { to: "to", subject: "subject", body: "body" },
+        },
+      },
+    },
+  ])("sends $label from a side chat's card to that chat", async ({ label, procedure, block }) => {
+    const message = {
+      id: "card-1",
+      role: "bot",
+      botId: "bot-1",
+      runId: "run-1",
+      blocks: [block],
+    } as unknown as MobileMessage;
+    act(() =>
+      root.render(<Bubble sideThreadId="side" canAnswer message={message} actionProps={{}} />),
+    );
+    act(() =>
+      [...container.querySelectorAll("button")].find((node) => node.textContent === label)?.click(),
+    );
+    await vi.waitFor(() =>
+      expect(rpc).toHaveBeenCalledExactlyOnceWith(
+        procedure,
+        expect.objectContaining({ botId: "bot-1", sideThreadId: "side", messageId: "card-1" }),
+        expect.anything(),
+      ),
+    );
   });
 
   it("folds a helper card to one line of the task until it is pressed, across its saved message", () => {

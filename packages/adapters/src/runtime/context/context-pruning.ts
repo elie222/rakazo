@@ -204,11 +204,13 @@ export function shortenResult(
     },
   );
   if (shortened.length >= source.length) return message;
-  return {
+  const result = {
     ...message,
+    rakazoShortened: true,
     content: [
       { type: "text" as const, text: shortened },
       ...message.content.filter((part) => part.type === "image"),
     ],
   };
+  return result;
 }

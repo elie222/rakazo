@@ -4,7 +4,11 @@ import {
   discoverOAuthProtectedResourceMetadata,
 } from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { SseError } from "@modelcontextprotocol/sdk/client/sse.js";
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
 import { mcpOAuthIssuerHint } from "@rakazo/core";
@@ -30,6 +34,21 @@ import { formatOAuthRejection, readOAuthRejection } from "./mcp-oauth-rejection.
 import { mcpBearerHeader, oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
 
 const OAUTH_INSPECT_TIMEOUT_MS = 5_000;
+
+/** Parse, schema or non-MCP transport errors thrown by the MCP SDK when reading an upstream 2xx response. */
+function isUpstreamResponseParseError(error: unknown): boolean {
+  if (
+    error instanceof SyntaxError ||
+    error instanceof StreamableHTTPError ||
+    error instanceof SseError
+  )
+    return true;
+  return (
+    error instanceof Error &&
+    error.name === "ZodError" &&
+    Array.isArray((error as { issues?: unknown }).issues)
+  );
+}
 
 /** OAuth traffic runs through the same URL policy as runtime MCP requests
  * (HTTPS enforced, redirects rejected), with the endpoint-origin fallback
@@ -86,7 +105,7 @@ export function oauthFetch(
   // error code, and description instead of hiding them behind `message`.
   const networkErrors = new WeakSet<Error>();
   let rejection: OAuthRejection | undefined;
-  let lastAnswerFailed = false;
+  let lastAnswerStatus: "none" | "ok" | "failed" = "none";
   // The most recent answer's own rejection, so an earlier one cannot explain a later failure.
   let lastRejection: OAuthRejection | undefined;
   let lastFailedRequest: FailedOAuthRequest | undefined;
@@ -98,7 +117,7 @@ export function oauthFetch(
         ...init,
         signal: mcpRequestSignal(input, init, lifetime.signal),
       });
-      lastAnswerFailed = !response.ok;
+      lastAnswerStatus = response.ok ? "ok" : "failed";
       lastRejection = undefined;
       if (!response.ok) {
         const request = input instanceof Request ? input : undefined;
@@ -149,9 +168,11 @@ export function oauthFetch(
       const sdk = sanitizeConnectorError(error, secrets);
       const surfaced = rejection ? formatOAuthRejection(rejection, sdk, secrets) : undefined;
       getLogger().warn(`${message}: ${surfaced ?? sdk}`);
-      // Only a server's own answer, or a sign-in link we refused, is a refusal; anything else after a successful answer is ours.
+      // Only a server's own answer (including an unparseable or schema-invalid 2xx body), or a
+      // sign-in link we refused, is a refusal; anything else after a successful answer is ours.
       if (
-        !lastAnswerFailed &&
+        lastAnswerStatus !== "failed" &&
+        !(lastAnswerStatus === "ok" && isUpstreamResponseParseError(error)) &&
         !(error instanceof OAuthError) &&
         !(error instanceof McpOAuthRefusedError)
       )
@@ -228,20 +249,30 @@ export async function startRemoteAuthorization(
   network: ReturnType<typeof oauthFetch>,
   authorizationStarted: () => boolean,
 ): Promise<void> {
+  const probe = new AbortController();
+  const baseFetch = provider.wrapFetch(network.fetch);
+  const probeFetch: typeof fetch = (input, init) => {
+    if (probe.signal.aborted) return Promise.reject(probe.signal.reason);
+    return baseFetch(input, {
+      ...init,
+      signal: mcpRequestSignal(input, init, probe.signal),
+    });
+  };
   const transport = new StreamableHTTPClientTransport(endpoint, {
     requestInit: { headers: network.headers },
     authProvider: provider,
-    fetch: provider.wrapFetch(network.fetch),
+    fetch: probeFetch,
   });
   const client = new Client({ name: "rakazo-oauth", version: "0.1.0" });
   const signal = AbortSignal.timeout(15_000);
   try {
     await client.connect(transport, { signal, timeout: 15_000 });
-    if (!authorizationStarted() && !(await provider.tokens()))
-      await startAdvertisedAuthorization(provider, endpoint, provider.wrapFetch(network.fetch));
   } finally {
+    probe.abort();
     await closeMcpResource(() => client.close());
   }
+  if (!authorizationStarted() && !(await provider.tokens()))
+    await startAdvertisedAuthorization(provider, endpoint, baseFetch);
 }
 
 /** A stdio server's static env is never sent anywhere; only its secrets matter for redaction. */
@@ -254,13 +285,20 @@ export function withoutRequestCredentials(material: OAuthMaterial): OAuthMateria
  * Inspects a remote MCP server's RFC 9728 / RFC 8414 OAuth metadata to learn whether signing in
  * needs a pre-registered OAuth client. Degrades safely on any network, timeout or parse failure.
  */
+export interface McpOAuthRequirements {
+  oauthClientRequired: boolean;
+  authorizationServer: string | null;
+  /** Set when the authorization server advertises only client-auth methods Rakazo cannot perform. */
+  unsupportedAuthMethods?: string[];
+}
+
 export async function inspectOAuthRequirements(
   defaultClients: McpOAuthDefaultClientSource,
   network: RemoteTransportDependencies,
   allowPrivateEndpoint: boolean,
   endpoint: string,
   signal?: AbortSignal,
-): Promise<{ oauthClientRequired: boolean; authorizationServer: string | null }> {
+): Promise<McpOAuthRequirements> {
   const none = { oauthClientRequired: false, authorizationServer: null };
   if (!URL.canParse(endpoint)) return none;
   let networkFetch: ReturnType<typeof oauthFetch> | undefined;
@@ -307,16 +345,19 @@ export async function inspectOAuthRequirements(
       return { oauthClientRequired: false, authorizationServer: advertised };
     }
     const advertisedAuthMethods = metadata.token_endpoint_auth_methods_supported;
-    const unsupportedAuthMethods =
+    const unsupportedMethods =
       Array.isArray(advertisedAuthMethods) &&
       advertisedAuthMethods.length > 0 &&
-      !REGISTRATION_AUTH_METHODS.some((method) => advertisedAuthMethods.includes(method));
+      !REGISTRATION_AUTH_METHODS.some((method) => advertisedAuthMethods.includes(method))
+        ? advertisedAuthMethods.filter((method): method is string => typeof method === "string")
+        : [];
     return {
       oauthClientRequired:
         !metadata.registration_endpoint ||
-        unsupportedAuthMethods ||
+        unsupportedMethods.length > 0 ||
         mcpOAuthIssuerHint(advertised)?.restrictedRegistration === true,
       authorizationServer: advertised,
+      ...(unsupportedMethods.length > 0 ? { unsupportedAuthMethods: unsupportedMethods } : {}),
     };
   } catch {
     return none;

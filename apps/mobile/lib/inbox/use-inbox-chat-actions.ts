@@ -37,12 +37,14 @@ type ListUpdate<T> = Dispatch<SetStateAction<T[]>>;
 /** Row actions on inbox chats: read state, pin, archive, delete, organize and sections. */
 export function useInboxChatActions({
   confirmationActive,
+  inboxRequestId,
   loadBots,
   setBots,
   setGroups,
   setSpaces,
 }: {
   confirmationActive?: boolean;
+  inboxRequestId: { current: number };
   loadBots: () => Promise<unknown>;
   setBots: ListUpdate<MobileBot>;
   setGroups: ListUpdate<MobileGroup>;
@@ -133,6 +135,8 @@ export function useInboxChatActions({
         setArchiving((current) => new Set(current).add(key));
         try {
           await chatRpc(chat.spaceId, `${kind}s/archive`, chatTarget(kind, chat.id));
+          // An older roster may still list this chat if the next refresh fails.
+          inboxRequestId.current += 1;
           const others = <T extends { id: string }>(chats: T[]) =>
             chats.filter((item) => item.id !== chat.id);
           if (kind === "bot") setBots(others);
@@ -152,6 +156,8 @@ export function useInboxChatActions({
             kind === "bot" ? t`Could not archive bot` : t`Could not update chat`,
             errorText(err, t`Try again.`),
           );
+          await loadBots();
+          return;
         }
         try {
           await loadBots();
@@ -200,7 +206,7 @@ export function useInboxChatActions({
         Alert.alert(t`Could not update chat`, errorText(err, t`Try again.`)),
       );
     },
-    [beginDelete, loadBots, leaveDeletedChat, t, updateChat],
+    [beginDelete, inboxRequestId, loadBots, leaveDeletedChat, t, updateChat],
   );
   const botAction = useCallback(
     (action: InboxRowAction, bot: MobileBot | SpaceBot) => void runRowAction("bot", bot, action),

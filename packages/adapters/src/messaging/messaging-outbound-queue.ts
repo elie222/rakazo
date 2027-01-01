@@ -4,29 +4,32 @@ import type {
   ArtifactStore,
   BackgroundJobAttempt,
   JobPublisher,
-  MessagingOutboundAttachment,
   MessagingSurface,
 } from "@rakazo/adapter-kit";
 import { messagingSendJob, messagingSendJobKey, RetryJobLaterError } from "@rakazo/adapter-kit";
 import type { DatabaseOutage, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   accountDeactivated,
+  advisoryLock,
   crossSpaceCommunicationAllowed,
   databaseCapacityBackoffMs,
   databaseOutage,
   isDatabaseUnavailable,
+  messagingOutboundLock,
   runAsSystem,
   spacePaused,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { isLinkedChat } from "../threads/linked-chat-thread.js";
 import { MessagingSendError, providerOfThreadId } from "./chat-sdk-surface.js";
+import { messageBotName } from "./message-bot-name.js";
 import {
   applyMessagingOutboundStatus,
   lockDeliveryHandle,
   peekEarlyDeliveryReceipt,
   pruneStaleDeliveryReceipts,
 } from "./messaging-delivery-status.js";
+import { attachmentLoader, fileArtifactId } from "./outbound-files.js";
 
 /**
  * Margin under vendor consecutive-outbound caps (sendblue enforces one hard):
@@ -405,9 +408,7 @@ export class MessagingOutboundQueue {
           await this.retryLater(row, claimedAt, failure?.retryAfterMs ?? null, own, outcome.error);
           return;
         }
-        getLogger().warn("messaging outbound failed", {
-          reason: outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
-        });
+        getLogger().warn("messaging outbound failed", { error: outcome.error });
         await this.settle(row, claimedAt, { kind: "failed" }, outcome.attachmentName);
         continue;
       }
@@ -574,7 +575,10 @@ export class MessagingOutboundQueue {
         await tx.messagingDeliveryReceipt.delete({ where: { id: consumedReceiptId } });
       }
       await this.deps.jobs.cancelIn(tx, messagingSendJobKey(row.id));
-      if (outcome.kind === "failed" && attachmentName) {
+      if (
+        outcome.kind === "failed" &&
+        (attachmentName || (row.kind === "team" && fileArtifactId(row.idempotencyKey)))
+      ) {
         // The reply's text went out on its own rows; say the file did not follow instead of
         // dropping it silently. Keyed so it is recorded once, and given the file's place so the
         // rows queued behind the file still wait for it.
@@ -585,7 +589,9 @@ export class MessagingOutboundQueue {
               kind: row.kind,
               identityId: row.identityId,
               threadId: row.threadId,
-              body: `Could not send "${attachmentName}".`,
+              body: attachmentName
+                ? `Could not send "${attachmentName}".`
+                : "Could not send a file.",
               sourceMessageId: row.sourceMessageId,
               createdAt: row.createdAt,
             },
@@ -656,8 +662,11 @@ export class MessagingOutboundQueue {
       userId: "",
       signal: AbortSignal.timeout(MESSAGING_SEND_TIMEOUT_MS),
     };
+    const attach = attachmentLoader(this.deps, context, row.idempotencyKey, (name) => {
+      attachmentName = name;
+    });
     const work = (async (): Promise<SendOutcome> => {
-      if (row.kind !== "dm") return this.sendToThread(row, context);
+      if (row.kind !== "dm") return this.sendToThread(row, context, attach);
       const identity = row.identityId
         ? await this.deps.prisma.messagingIdentity.findUnique({ where: { id: row.identityId } })
         : null;
@@ -732,30 +741,17 @@ export class MessagingOutboundQueue {
         if (result.kind === "sent") await this.countOutbound(identity);
         return result;
       }
-      let attachment: MessagingOutboundAttachment | undefined;
-      const artifactId = fileArtifactId(row.idempotencyKey);
-      if (artifactId) {
-        // Scoped to the identity's Space: delivery runs across every Space.
-        const artifact = await this.deps.prisma.artifact.findFirst({
-          where: { id: artifactId, spaceId: identity.spaceId },
-          select: { name: true, mimeType: true, storageKey: true, userId: true },
-        });
-        // Deleted since the reply was recorded, or not in this Space.
-        if (!artifact) return { kind: "failed" };
-        attachmentName = artifact.name;
-        const data = await this.deps.artifacts.get(artifact.storageKey, {
-          ...context,
-          spaceId: identity.spaceId,
-          userId: artifact.userId,
-        });
-        attachment = { name: artifact.name, mimeType: artifact.mimeType, data };
-      }
+      // Scoped to the identity's Space: delivery runs across every Space.
+      const attachment = await attach(identity.spaceId, platform?.outbound?.markdown);
+      // Deleted since the reply was recorded, or not in this Space.
+      if (attachment === null) return { kind: "failed" };
       const sent = await this.deps.messaging.sendToThread(
         {
           threadId,
           body: row.body,
           idempotencyKey: row.idempotencyKey,
           ...(attachment ? { attachment } : {}),
+          botName: await messageBotName(this.deps.prisma, platform, row),
         },
         context,
       );
@@ -776,28 +772,47 @@ export class MessagingOutboundQueue {
     return settleBy(work, deadline, late);
   }
 
-  /** Group posts, the group intro, and team-chat replies go straight to their provider thread. */
-  private async sendToThread(row: LaneRow, context: AdapterContext): Promise<SendOutcome> {
+  /**
+   * Group posts, the group intro, and team-chat replies go straight to their provider thread. A
+   * reply's file comes from the Space of the message that holds it.
+   */
+  private async sendToThread(
+    row: LaneRow,
+    context: AdapterContext,
+    attach: ReturnType<typeof attachmentLoader>,
+  ): Promise<SendOutcome> {
     if (!row.threadId) return { kind: "failed" };
-    if (row.kind === "group" || row.kind === "intro") {
-      // A reply a deactivated person's bot queued for a group is not posted after all.
-      const source = row.sourceMessageId
+    const provider = providerOfThreadId(row.threadId);
+    const file = fileArtifactId(row.idempotencyKey) !== null;
+    const group = row.kind === "group" || row.kind === "intro";
+    const source =
+      row.sourceMessageId && (group || file)
         ? await this.deps.prisma.message.findUnique({
             where: { id: row.sourceMessageId },
-            select: { thread: { select: { userId: true } } },
+            select: { botId: true, thread: { select: { userId: true, spaceId: true } } },
           })
-        : null;
-      if (source && (await accountDeactivated(this.deps.prisma, source.thread.userId)))
-        return { kind: "failed" };
-    }
+        : undefined;
+    // A reply a deactivated person's bot queued for a group is not posted after all.
+    if (group && source && (await accountDeactivated(this.deps.prisma, source.thread.userId)))
+      return { kind: "failed" };
+    const platform = file || !group ? await this.resolvePlatform(provider) : undefined;
+    const markdown = platform?.outbound?.markdown;
+    const attachment = file ? source && (await attach(source.thread.spaceId, markdown)) : undefined;
+    if (attachment === null) return { kind: "failed" };
     const sent = await this.deps.messaging.sendToThread(
-      { threadId: row.threadId, body: row.body, idempotencyKey: row.idempotencyKey },
+      {
+        threadId: row.threadId,
+        body: row.body,
+        idempotencyKey: row.idempotencyKey,
+        ...(attachment ? { attachment } : {}),
+        botName: group ? undefined : await messageBotName(this.deps.prisma, platform, row, source),
+      },
       context,
     );
     return {
       kind: "sent",
       handle: sent.handle,
-      provider: providerOfThreadId(row.threadId) || null,
+      provider: provider || null,
       ...(sent.transport ? { transport: sent.transport } : {}),
     };
   }
@@ -903,9 +918,8 @@ export class MessagingOutboundQueue {
 }
 
 /**
- * Every writer and sender of one conversation serializes here: on the person's messaging
- * identity or the group's channel row, which the previous release locks too, and on an advisory
- * lock for threads with no such row (team chat). Always in that order.
+ * Every writer and sender of one conversation serializes here: on the messaging identity or
+ * channel row, and on an advisory lock for threads with no such row (team chat), in that order.
  */
 export async function lockLane(tx: Prisma.TransactionClient, lane: OutboundLane): Promise<Date> {
   if (lane.identityId === null)
@@ -913,9 +927,8 @@ export async function lockLane(tx: Prisma.TransactionClient, lane: OutboundLane)
   else
     await tx.$queryRaw`SELECT id FROM messaging_identities WHERE id = ${lane.identityId} FOR UPDATE`;
   // Stop receipts must use the same clock as inbound arrivals, even across different hosts.
-  const [{ now }] = await tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"
-    FROM pg_advisory_xact_lock(hashtextextended(${`messaging_outbound:${laneKey(lane)}`}, 0))`;
-  return now;
+  await advisoryLock(tx, messagingOutboundLock(laneKey(lane)));
+  return (await tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"`)[0].now;
 }
 
 function laneKey(lane: OutboundLane): string {
@@ -983,8 +996,3 @@ function isUnsolicitedDirectKey(idempotencyKey: string): boolean {
 }
 
 export { applyMessagingOutboundStatus };
-
-/** The artifact a reply's file row sends, from its `msg:<message>:file:<artifact>` key. */
-function fileArtifactId(idempotencyKey: string): string | null {
-  return /^msg:[^:]+:file:([^:]+)$/.exec(idempotencyKey)?.[1] ?? null;
-}

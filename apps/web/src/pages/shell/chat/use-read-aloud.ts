@@ -16,16 +16,16 @@ const READ_ALOUD_TOAST = "read-aloud-error";
 function readAloud(
   text: string,
   opts: { botId: string; messageId: string },
-  openVoiceSettings: RefObject<() => void>,
+  openVoiceSettings: RefObject<(() => void) | null>,
 ) {
   void speaker.speak(text, opts).then((error) => {
-    if (!error) return;
+    if (!error || !openVoiceSettings.current) return;
     toast.error(error, {
       id: READ_ALOUD_TOAST,
       // The toast id is shared and an update keeps unset options, so other failures clear the action.
       action:
         error === voiceNotReadyText()
-          ? { label: t`Open Voice settings`, onClick: () => openVoiceSettings.current() }
+          ? { label: t`Open Voice settings`, onClick: () => openVoiceSettings.current?.() }
           : undefined,
     });
   });
@@ -49,11 +49,14 @@ export function useReadAloud({
   pendingSendBotId: string | undefined;
   openVoiceSettings: () => void;
 }) {
-  const openVoiceSettingsRef = useRef(openVoiceSettings);
-  openVoiceSettingsRef.current = openVoiceSettings;
+  const openVoiceSettingsRef = useRef<(() => void) | null>(openVoiceSettings);
+  useEffect(() => {
+    openVoiceSettingsRef.current = openVoiceSettings;
+  }, [openVoiceSettings]);
   // A space switch remounts the shell, so its toast would act on a shell that is gone.
   useEffect(
     () => () => {
+      openVoiceSettingsRef.current = null;
       toast.dismiss(READ_ALOUD_TOAST);
     },
     [],
@@ -74,19 +77,26 @@ export function useReadAloud({
 
   useEffect(() => {
     if (!active || !snapshot || snapshot.botId !== active.id) return;
-    const lastBot = [...snapshot.messages].reverse().find((message) => message.role === "bot");
+    const findLastBot = () => {
+      for (let i = snapshot.messages.length - 1; i >= 0; i -= 1) {
+        const message = snapshot.messages[i]!;
+        if (message.role === "bot") return message;
+      }
+      return undefined;
+    };
     if (autoSpokenBotId.current !== active.id) {
       hiddenReplyAwaitingReceipt.current = null;
       autoSpokenBotId.current = active.id;
-      autoSpoken.current = lastBot?.id ?? null;
+      autoSpoken.current = findLastBot()?.id ?? null;
       return;
     }
     // An active call owns the speaker; another chat's replies must not cut into it.
     if (callBotId !== undefined || !active.autoSpeak) {
-      autoSpoken.current = lastBot?.id ?? null;
+      autoSpoken.current = findLastBot()?.id ?? null;
       return;
     }
     if (snapshot.run && ["running", "queued", "leased"].includes(snapshot.run.status)) return;
+    const lastBot = findLastBot();
     if (!lastBot || lastBot.id === autoSpoken.current) return;
     const text = speechFromBlocks(lastBot.blocks);
     if (!text) return;
@@ -126,7 +136,13 @@ export function useReadAloud({
     if (callBotIdRef.current !== undefined) return;
     const text = speechFromBlocks(message.blocks);
     const id = message.botId ?? activeBotId.current;
-    if (text && id) readAloud(text, { botId: id, messageId: message.id }, openVoiceSettingsRef);
+    if (!text || !id) return;
+    // A manual read consumes the pending reply even if stopped before the receipt arrives.
+    if (hiddenReplyAwaitingReceipt.current === message.id) {
+      hiddenReplyAwaitingReceipt.current = null;
+      autoSpoken.current = message.id;
+    }
+    readAloud(text, { botId: id, messageId: message.id }, openVoiceSettingsRef);
   }, []);
 
   return { speakingMessageId, speakMessage, callHoldsSpeaker: callBotId !== undefined };

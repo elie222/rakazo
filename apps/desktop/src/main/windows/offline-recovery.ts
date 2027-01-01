@@ -181,7 +181,10 @@ export function enterOfflineRecovery(
     if (disposed) return;
     disposed = true;
     clearTimer();
-    if (!win.isDestroyed()) win.removeListener("focus", onFocus);
+    if (!win.isDestroyed()) {
+      win.removeListener("focus", onFocus);
+      win.removeListener("closed", dispose);
+    }
     if (!contents.isDestroyed()) contents.removeListener("render-process-gone", onGone);
     controllers.delete(contents);
   };
