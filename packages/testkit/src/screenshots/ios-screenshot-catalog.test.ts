@@ -12,6 +12,8 @@ const catalogDir = path.join(mobileDir, "e2e", "ios-screenshots");
 
 /** Screens the catalog cannot reach yet, and why. Capture one and remove it here. */
 const UNCOVERED: Record<string, string> = {
+  "appearance/custom-theme":
+    "opens from the Theme menu's Custom option; the catalog flow does not open it yet",
   "calendar/index": "behind the calendar Labs toggle; the catalog fixtures do not enable it",
   "collections/index": "behind the collections Labs toggle; the catalog fixtures do not enable it",
   "dashboard/index": "behind the dashboard Labs toggle; the catalog fixtures do not enable it",

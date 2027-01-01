@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { deadlineSignal } from "@rakazo/core";
+import { canTakeScreenLease } from "@rakazo/core/node/screen-lease";
 import { getLogger } from "@rakazo/logging";
 import type Docker from "dockerode";
 import { screenPorts } from "./computer-spec.js";
@@ -9,20 +10,25 @@ import { managedContainer } from "./identity.js";
 import { rejoinComputerNetwork } from "./networks.js";
 import type { ScreenAssignment } from "./supervisor-logic.js";
 import {
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
   browserProfilePathForScreen,
   clearComputerScreenRegistry,
+  clearStaleBrowserEgressCommand,
   completeWarmReleasedScreen,
   currentComputerScreens,
   ensureScreenCommand,
+  installBrowserEgressCommand,
   interactiveScreenCommand,
   nextScreenIndex,
   oldestIdleScreen,
   releaseAssignedScreen,
   resetManagedScreensCommand,
+  retireBrowserEgressCommand,
   retryFailedScreenTeardown,
   SCREEN_IDLE_MS,
   screenIsIdle,
   screenRecentlyEnsured,
+  screenReleaseStopCommand,
   stopExtraScreenCommand,
   teardownReleasedScreen,
   withKeyedLock,
@@ -31,6 +37,8 @@ import {
 export const computerScreens = new Map<string, Map<string, ScreenAssignment>>();
 // Container start time each screen registry was built under; see currentComputerScreens.
 export const computerScreenBoots = new Map<string, string>();
+// Active or in-flight browser-egress lease per (containerId, screenKey) on the current boot.
+const computerBrowserEgress = new Map<string, Map<string, string>>();
 const computerScreenLocks = new Map<string, Promise<unknown>>();
 type IdleScreenTimer = {
   slot: ScreenAssignment;
@@ -45,6 +53,7 @@ const IDLE_SCREEN_CLOSE_TIMEOUT_MS = 15_000;
 export function forgetRemovedComputerScreens(id: string) {
   const clear = () => {
     clearComputerScreenRegistry(computerScreens, computerScreenBoots, id);
+    computerBrowserEgress.delete(id);
     armIdleScreenTimers(id);
   };
   clear();
@@ -192,6 +201,15 @@ async function recentManagedScreen(
   if (!assigned || !startedAt || computerScreenBoots.get(id) !== startedAt) return undefined;
   if (!slot?.viewToken || !screenRecentlyEnsured(slot, Date.now())) return undefined;
   // Still fence the lease: an older execution must not drive this screen.
+  if (screenLeaseId && !canTakeScreenLease(slot.leaseId, screenLeaseId)) {
+    throw new Error("This Team Computer screen is owned by a newer execution.");
+  }
+  const activeEgress = computerBrowserEgress.get(id)?.get(screenKey);
+  if (activeEgress && screenLeaseId && !canTakeScreenLease(activeEgress, screenLeaseId)) {
+    throw new Error("This Team Computer screen is owned by a newer execution.");
+  }
+  // A newer lease must run setup so any previous browser-egress route is retired.
+  if (activeEgress && screenLeaseId && activeEgress !== screenLeaseId) return undefined;
   const index = nextScreenIndex(assigned, screenKey, screenLeaseId, teamScreenLimit);
   return {
     container,
@@ -241,16 +259,11 @@ export async function ensureManagedScreen(
   throw new Error("computer restarted during screen setup");
 }
 
-async function ensureManagedScreenAttempt(
+async function ensureScreenRegistry(
   id: string,
   container: Docker.Container,
-  botId: string | undefined,
-  screenId: string | undefined,
-  screenLeaseId: string | undefined,
-  restoreControl = true,
-) {
-  // Callers hold the screen lock: an inspection before waiting can describe an older boot.
-  const info = await container.inspect();
+  info: Docker.ContainerInspectInfo,
+): Promise<Map<string, ScreenAssignment>> {
   let assigned = currentComputerScreens(
     computerScreens,
     computerScreenBoots,
@@ -266,9 +279,110 @@ async function ensureManagedScreenAttempt(
     if (reset.code !== 0) throw new Error(reset.stderr || "computer screens failed to reset");
     assigned = new Map();
     computerScreens.set(id, assigned);
+    computerBrowserEgress.delete(id);
     // Remember the inspected boot even if setup or teardown fails before confirmation.
     if (info.State?.StartedAt) computerScreenBoots.set(id, info.State.StartedAt);
   }
+  return assigned;
+}
+
+function recordBrowserEgressLease(id: string, screenKey: string, leaseId: string) {
+  let byScreen = computerBrowserEgress.get(id);
+  if (!byScreen) {
+    byScreen = new Map();
+    computerBrowserEgress.set(id, byScreen);
+  }
+  byScreen.set(screenKey, leaseId);
+}
+
+function clearBrowserEgressLease(id: string, screenKey: string, expectedLeaseId?: string) {
+  const byScreen = computerBrowserEgress.get(id);
+  if (!byScreen) return;
+  if (expectedLeaseId !== undefined && byScreen.get(screenKey) !== expectedLeaseId) return;
+  byScreen.delete(screenKey);
+  if (byScreen.size === 0) computerBrowserEgress.delete(id);
+}
+
+const BROWSER_EGRESS_TIMEOUT_MS = 60_000;
+
+export async function configureManagedBrowserEgress(
+  id: string,
+  container: Docker.Container,
+  botId: string | undefined,
+  screenId: string | undefined,
+  screenLeaseId: string,
+  route: { relay: string; hosts: string[]; ticket: string },
+  signal?: AbortSignal,
+): Promise<{ active: boolean; operatorProxy?: boolean }> {
+  return withComputerScreenLock(id, async () => {
+    const info = await container.inspect();
+    const assigned = await ensureScreenRegistry(id, container, info);
+    const screenKey = screenId || botId || id;
+    await retryFailedScreenTeardown(assigned, screenKey, screenLeaseId, async (index) =>
+      runContainerCommand(container, ["bash", "-c", stopExtraScreenCommand(index, screenKey)]),
+    );
+    const slot = assigned.get(screenKey);
+    if (slot?.leaseId && !canTakeScreenLease(slot.leaseId, screenLeaseId)) {
+      throw new Error("This Team Computer screen is owned by a newer execution.");
+    }
+    const previousEgress = computerBrowserEgress.get(id)?.get(screenKey);
+    if (previousEgress && !canTakeScreenLease(previousEgress, screenLeaseId)) {
+      throw new Error("This Team Computer screen is owned by a newer execution.");
+    }
+    const previousEnsuredAt = slot?.ensuredAt;
+    if (slot) delete slot.ensuredAt;
+    recordBrowserEgressLease(id, screenKey, screenLeaseId);
+    const restoreUnchanged = () => {
+      if (slot && previousEnsuredAt !== undefined) slot.ensuredAt = previousEnsuredAt;
+      if (previousEgress !== undefined) recordBrowserEgressLease(id, screenKey, previousEgress);
+      else clearBrowserEgressLease(id, screenKey, screenLeaseId);
+    };
+    const deadline = deadlineSignal(BROWSER_EGRESS_TIMEOUT_MS, signal);
+    const result = await runContainerCommand(
+      container,
+      ["bash", "-c", installBrowserEgressCommand(screenKey, screenLeaseId)],
+      {
+        fileInput: Buffer.from(JSON.stringify({ ...route, lease: screenLeaseId })),
+        timeoutMs: BROWSER_EGRESS_TIMEOUT_MS,
+        signal: deadline,
+      },
+    );
+    if (result.code === 78) {
+      restoreUnchanged();
+      return { active: false };
+    }
+    if (result.code === BROWSER_EGRESS_PROXY_CONFIGURED_EXIT) {
+      restoreUnchanged();
+      return { active: false, operatorProxy: true };
+    }
+    if (result.code === 75) {
+      restoreUnchanged();
+      throw new Error("This Team Computer screen is owned by a newer execution.");
+    }
+    if (result.code !== 0) {
+      throw new Error(
+        result.stderr || "Could not confirm the desktop browser route was installed.",
+      );
+    }
+    if (slot) {
+      slot.leaseId = screenLeaseId;
+      delete slot.idleAt;
+    }
+    return { active: true };
+  });
+}
+
+async function ensureManagedScreenAttempt(
+  id: string,
+  container: Docker.Container,
+  botId: string | undefined,
+  screenId: string | undefined,
+  screenLeaseId: string | undefined,
+  restoreControl = true,
+) {
+  // Callers hold the screen lock: an inspection before waiting can describe an older boot.
+  const info = await container.inspect();
+  const assigned = await ensureScreenRegistry(id, container, info);
   const screenKey = screenId || botId || id;
   if (!assigned.has(screenKey)) {
     const usedIndexes = new Set([...assigned.values()].map((slot) => slot.index));
@@ -295,6 +409,26 @@ async function ensureManagedScreenAttempt(
   await retryFailedScreenTeardown(assigned, screenKey, screenLeaseId, async (index) =>
     runContainerCommand(container, ["bash", "-c", stopExtraScreenCommand(index, screenKey)]),
   );
+  const activeEgress = computerBrowserEgress.get(id)?.get(screenKey);
+  if (activeEgress && screenLeaseId) {
+    if (!canTakeScreenLease(activeEgress, screenLeaseId)) {
+      throw new Error("This Team Computer screen is owned by a newer execution.");
+    }
+    if (activeEgress !== screenLeaseId) {
+      const cleared = await runContainerCommand(container, [
+        "bash",
+        "-c",
+        clearStaleBrowserEgressCommand(screenKey, screenLeaseId),
+      ]);
+      if (cleared.code === 75) {
+        throw new Error("This Team Computer screen is owned by a newer execution.");
+      }
+      if (cleared.code !== 0) {
+        throw new Error(cleared.stderr || "computer browser route failed to reset");
+      }
+      clearBrowserEgressLease(id, screenKey, activeEgress);
+    }
+  }
   const index = nextScreenIndex(assigned, screenKey, screenLeaseId, teamScreenLimit);
   const layout = screenPorts(index);
   const slot = assigned.get(screenKey)!;
@@ -332,6 +466,109 @@ async function ensureManagedScreenAttempt(
     browserProfile: browserProfilePathForScreen(screenKey),
     viewToken,
   };
+}
+
+async function retireManagedBrowserEgress(
+  id: string,
+  container: Docker.Container,
+  screenId: string,
+  screenLeaseId: string | undefined,
+): Promise<void> {
+  const result = await runContainerCommand(container, [
+    "bash",
+    "-c",
+    retireBrowserEgressCommand(screenId, screenLeaseId),
+  ]);
+  if (result.code !== 0 && result.code !== 75) {
+    throw new Error(result.stderr || "computer browser route failed to stop");
+  }
+  if (result.code === 0) clearBrowserEgressLease(id, screenId);
+}
+
+export async function releaseManagedScreen(
+  id: string,
+  container: Docker.Container,
+  screenId: string,
+  options: {
+    screenLeaseId?: string;
+    keepScreenWarm: boolean;
+    cancelRunWork: boolean;
+    browserEgressActive: boolean;
+  },
+): Promise<void> {
+  const { screenLeaseId, keepScreenWarm, cancelRunWork, browserEgressActive } = options;
+  await withComputerScreenLock(id, async () => {
+    const info = await container.inspect();
+    const assigned = currentComputerScreens(
+      computerScreens,
+      computerScreenBoots,
+      id,
+      info.State?.StartedAt,
+    );
+    const index = assigned ? releaseAssignedScreen(assigned, screenId, screenLeaseId) : undefined;
+    if (keepScreenWarm) {
+      if (assigned && index !== undefined) {
+        let controlReleased = false;
+        try {
+          const control = await runContainerCommand(container, [
+            "bash",
+            "-c",
+            interactiveScreenCommand(false, undefined, screenPorts(index)),
+          ]);
+          controlReleased = control.code === 0;
+          if (controlReleased && browserEgressActive) {
+            await retireManagedBrowserEgress(id, container, screenId, screenLeaseId);
+          }
+        } catch {
+          // If revocation or route teardown is uncertain, full teardown is safer.
+          controlReleased = false;
+        }
+        if (controlReleased) {
+          completeWarmReleasedScreen(assigned, screenId, index, Date.now());
+        } else {
+          await teardownReleasedScreen(assigned, screenId, index, () =>
+            runContainerCommand(container, ["bash", "-c", stopExtraScreenCommand(index, screenId)]),
+          );
+          clearBrowserEgressLease(id, screenId);
+        }
+      } else if (browserEgressActive && !assigned?.has(screenId)) {
+        await retireManagedBrowserEgress(id, container, screenId, screenLeaseId);
+      }
+      return;
+    }
+    const stop = screenReleaseStopCommand(index, {
+      hasRegistry: Boolean(assigned),
+      cancelRunWork,
+      screenId,
+    });
+    if (assigned && index !== undefined) {
+      await teardownReleasedScreen(
+        assigned,
+        screenId,
+        index,
+        async () => {
+          const result = await runContainerCommand(container, ["bash", "-c", stop]);
+          if (result.code !== 0) return result;
+          if (!cancelRunWork && browserEgressActive) {
+            await retireManagedBrowserEgress(id, container, screenId, screenLeaseId);
+          }
+          return result;
+        },
+        { retainBrowser: !cancelRunWork },
+      );
+      if (cancelRunWork) clearBrowserEgressLease(id, screenId);
+    } else if (stop) {
+      const result = await runContainerCommand(container, ["bash", "-c", stop]);
+      if (result.code !== 0) {
+        throw new Error(result.stderr || "computer screen failed to stop");
+      }
+      if (browserEgressActive && !assigned?.has(screenId)) {
+        await retireManagedBrowserEgress(id, container, screenId, screenLeaseId);
+      }
+    } else if (browserEgressActive && !assigned?.has(screenId)) {
+      await retireManagedBrowserEgress(id, container, screenId, screenLeaseId);
+    }
+  });
 }
 
 export async function setInteractiveScreen(

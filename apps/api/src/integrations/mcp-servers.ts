@@ -11,6 +11,7 @@ import {
   assertSafeRemoteUrl,
   buildMcpCredentialBlob,
   MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+  mcpOAuthRequirementMessage,
   mcpServerHealthDto,
   mcpStdioRefusal,
   recordMcpServerHealth,
@@ -453,7 +454,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
         if (inspected.oauthClientRequired) {
           const required: McpServerHealthUpdate = {
             status: "error",
-            message: MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+            message: mcpOAuthRequirementMessage(inspected.unsupportedAuthMethods),
           };
           if (options?.recordHealth !== false) {
             await recordMcpServerHealth(deps.prisma, server.id, required, server.revision);

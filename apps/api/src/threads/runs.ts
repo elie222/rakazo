@@ -15,6 +15,7 @@ import {
   HELPER_RESULT_TRIGGER,
   isRunWaitingOnUser,
   plainTextFromMarkdown,
+  recordedSpeech,
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -59,7 +60,10 @@ export function activityPreview(
   if (SYSTEM_PROMPT_TRIGGERS.includes(input.trigger))
     return { promptSnippet: "", agentMessage: null };
   if (input.trigger !== "bot_message")
-    return { promptSnippet: promptSnippet(input.prompt, max), agentMessage: null };
+    return {
+      promptSnippet: promptSnippet(recordedSpeech(input.prompt) ?? input.prompt, max),
+      agentMessage: null,
+    };
   const parsed = MessageBlock.array().safeParse(input.sourceBlocks);
   const message = parsed.success ? botMessageContext(parsed.data) : undefined;
   if (!message) {

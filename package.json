@@ -16,8 +16,9 @@
     "verify:web": "node scripts/verify-web.mjs",
     "build": "turbo build",
     "check": "turbo check",
-    "lint": "biome check . && node scripts/checks/client-duplicates.mjs",
+    "lint": "biome check . && node scripts/checks/client-duplicates.mjs && node scripts/checks/repo-duplicates.mjs",
     "duplicates": "node scripts/checks/client-duplicates.mjs",
+    "duplicates:repo": "node scripts/checks/repo-duplicates.mjs",
     "checks": "node --test scripts/checks/*.test.mjs",
     "format": "biome check --write .",
     "db:generate": "pnpm --filter @rakazo/db generate",
@@ -42,18 +43,6 @@
     "test:computer-replay": "tsx packages/testkit/src/cli/computer-replay.ts",
     "test:computer": "tsx packages/testkit/src/cli/computer.ts",
     "test:flows": "tsx packages/testkit/src/cli/flows.ts",
-    "blood-bot:dev": "bash apps/blood-bot/build.sh && bash apps/blood-bot/local.sh",
-    "blood-bot:cloud": "bash apps/blood-bot/build.sh && bash apps/blood-bot/cloud.sh",
-    "blood-bot:showcase": "bash apps/blood-bot/build.sh --verify && bash apps/blood-bot/local.sh --showcase",
-    "blood-bot:electron": "pnpm --filter @rakazo/desktop build && bash apps/blood-bot/local.sh --demo --electron",
-    "blood-bot:compare": "pnpm blood-bot:electron && bash apps/blood-bot/build.sh --verify && bash apps/blood-bot/local.sh --verify --compare",
-    "blood-bot:demo": "bash apps/blood-bot/build.sh && bash apps/blood-bot/local.sh --demo",
-    "blood-bot:record": "bash apps/blood-bot/build.sh --verify && bash apps/blood-bot/local.sh --verify --record",
-    "blood-bot:solo": "bash apps/blood-bot/build.sh --verify && bash apps/blood-bot/local.sh --solo",
-    "blood-bot:verify": "bash apps/blood-bot/build.sh --verify && bash apps/blood-bot/local.sh --verify",
-    "blood-bot:tables": "bash apps/blood-bot/build.sh --verify && bash apps/blood-bot/local.sh --verify --tables",
-    "blood-bot:benchmark": "bash apps/blood-bot/build.sh && bash apps/blood-bot/build.sh --verify && bash apps/blood-bot/benchmark.sh",
-    "blood-bot:perf": "bash apps/blood-bot/build.sh --verify && bash apps/blood-bot/local.sh --perf",
     "perf:desktop": "tsx packages/testkit/src/performance/desktop-performance.ts",
     "perf:compare": "tsx packages/testkit/src/performance/compare-performance.ts",
     "perf:mobile-stack": "tsx packages/testkit/src/performance/mobile-stack.ts",
@@ -64,6 +53,9 @@
     "compose:down": "docker compose --env-file .env -f infra/compose/docker-compose.yml down",
     "intl:extract": "lingui extract --clean",
     "intl:compile": "lingui compile"
+  },
+  "optionalDependencies": {
+    "@ctrl/dom": "0.5.10"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
@@ -76,10 +68,10 @@
     "esbuild": "0.28.2",
     "jscpd": "5.4.4",
     "tla-ts": "0.0.24",
-    "tsrs": "7.1.0-beta.tsrs4",
-    "tsx": "4.23.16",
-    "turbo": "2.11.16",
-    "typescript": "7.0.2",
+    "tsrs": "7.1.0",
+    "tsx": "4.23.18",
+    "turbo": "2.11.18",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

@@ -1,36 +1,30 @@
 import type {
   AdapterContext,
-  ConnectorCall,
   ConnectorCatalogItem,
   ConnectorEvent,
   ConnectorTool,
   ManagedConnectorProvider,
 } from "@rakazo/adapter-kit";
-import { readResponseWithin, withAbort } from "@rakazo/core";
+import { withAbort } from "@rakazo/core";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import { getLogger } from "@rakazo/logging";
-import { catalogToolPrefix } from "../../../approvals/approval-effect.js";
+import type { AccountToolInvocation } from "../../../integrations/connector-accounts.js";
 import {
   approvedAccounts,
+  assertHttpsConnectUrl,
   connectorActorId,
-  resolveAccountToolCall,
+  listForRemoteRevoke,
+  ManagedConnectorBase,
+  resolveSingleConnectedAccountId,
   scopeConnectorTools,
 } from "../../../integrations/connector-accounts.js";
 import { filterCatalog } from "../../../integrations/connector-catalog.js";
 import {
-  combineSignals,
+  classifyConnectorError,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../../../integrations/connector-safety.js";
-import {
-  CATALOG_EXECUTE,
-  catalogEntries,
-  DIRECT_TOOL_LIMIT,
-  executeLazyCatalogControl,
-  isLazyCatalogControlRoute,
-  lazyCatalogTools,
-  resolveCatalogCall,
-} from "../../../tools/lazy-tool-catalog.js";
+import { ProviderHttpError, providerHttpJson } from "../../../network/provider-http.js";
 
 const CONNECTOR_ID = "digitalocean";
 const API_BASE = "https://api.digitalocean.com/v2/action-gateway";
@@ -121,7 +115,8 @@ class DigitalOceanHttpError extends Error {
  * and tool calls through one endpoint per actor that allows every call, since Rakazo asks for
  * approval itself.
  */
-export class DigitalOceanConnector implements ManagedConnectorProvider {
+export class DigitalOceanConnector extends ManagedConnectorBase {
+  protected readonly connectorId = CONNECTOR_ID;
   private directory?: { value: ConnectorCatalogItem[]; expiresAt: number };
   private directoryRequest?: Promise<ConnectorCatalogItem[]>;
   private readonly tools = new Map<string, { value: ConnectorTool[]; expiresAt: number }>();
@@ -130,7 +125,9 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
   constructor(
     private readonly config: DigitalOceanConnectorConfig,
     private readonly dependencies: DigitalOceanConnectorDependencies = {},
-  ) {}
+  ) {
+    super();
+  }
 
   describe() {
     return {
@@ -155,10 +152,6 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
 
   async warmDirectory(): Promise<void> {
     await this.apps();
-  }
-
-  async needsReconnect(context: AdapterContext, externalId: string): Promise<boolean> {
-    return approvedAccounts(context, CONNECTOR_ID, externalId).length === 0;
   }
 
   async listConnectedExternalIds(context: AdapterContext): Promise<string[]> {
@@ -195,52 +188,25 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
     );
     const connectUrl = response.authorization?.connect_url;
     return {
-      authorizationUrl: connectUrl ? secureConnectUrl(connectUrl) : null,
+      authorizationUrl: connectUrl
+        ? assertHttpsConnectUrl(connectUrl, "DigitalOcean").toString()
+        : null,
       state: response.connection.id,
       ...(response.authorization?.expires_at && { expiresAt: response.authorization.expires_at }),
     };
   }
 
-  async complete(request: { state: string }): Promise<{ connectionRef: string }> {
-    return { connectionRef: request.state };
-  }
-
   /** Each actor has one connection per app, so a slug ref resolves to it when it is unclaimed. */
   async resolveConnectedAccountId(
-    userId: string,
-    slug: string,
-    currentRef: string | null | undefined,
-    excludeIds: string[] = [],
-    spaceId?: string,
-    organizationId?: string,
+    ...args: Parameters<NonNullable<ManagedConnectorProvider["resolveConnectedAccountId"]>>
   ): Promise<string | undefined> {
-    const excluded = new Set(excludeIds.filter(Boolean));
-    const current = currentRef?.trim() || undefined;
-    if (current && current !== slug) return excluded.has(current) ? undefined : current;
-    if (!spaceId) return undefined;
-    const context = {
-      userId,
-      spaceId,
-      organizationId,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    } as AdapterContext;
-    const available = (await this.activeConnections(context, slug))
-      .map(({ id }) => id)
-      .filter((id) => !excluded.has(id));
-    return available.length === 1 ? available[0] : undefined;
+    return resolveSingleConnectedAccountId(args, REQUEST_TIMEOUT_MS, async (context, slug) =>
+      (await this.activeConnections(context, slug)).map(({ id }) => id),
+    );
   }
 
   async revoke(ref: string, context: AdapterContext): Promise<void> {
-    let connections: GatewayConnection[];
-    try {
-      connections = await this.connections(context);
-    } catch (error) {
-      // Nothing was deleted yet, so callers can keep the local connection to retry.
-      if (error && typeof error === "object") {
-        (error as { remoteRevokePreDelete?: boolean }).remoteRevokePreDelete = true;
-      }
-      throw error;
-    }
+    const connections = await listForRemoteRevoke(() => this.connections(context));
     const targets = connections.filter(({ id, provider }) => id === ref || provider === ref);
     await Promise.all(targets.map(({ id }) => this.deleteConnection(id, context.signal)));
   }
@@ -259,87 +225,42 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
     return this.appTools(externalId, context.signal);
   }
 
-  async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const tools = await this.connectedTools(context);
-    if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
-    return lazyCatalogTools(
-      catalogToolPrefix(CONNECTOR_ID),
-      CONNECTOR_ID,
-      "app",
-      catalogEntries(tools),
-    );
+  protected loadConnectedTools(context: AdapterContext): Promise<ConnectorTool[]> {
+    return this.connectedTools(context);
   }
 
-  async resolveCall(
-    call: ConnectorCall,
-    context: AdapterContext,
-  ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
-    if (!call.route) return resolveAccountToolCall(call, await this.connectedTools(context));
-    // Wrappers have no resourceId; real tools always do.
-    if (call.route.resourceId || call.route.toolName !== CATALOG_EXECUTE) return undefined;
-    return resolveCatalogCall(call, catalogEntries(await this.connectedTools(context)));
-  }
-
-  async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
-    if (isLazyCatalogControlRoute(call.route)) {
-      try {
-        yield* executeLazyCatalogControl(
-          call,
-          catalogEntries(await this.connectedTools(context)),
-          (resolved) => this.execute(resolved, context),
-        );
-      } catch (error) {
-        yield { type: "error", message: sanitizeConnectorError(error) };
-      }
-      return;
-    }
-    const app = call.route?.resourceId;
-    if (!app) {
-      yield { type: "error", message: "The app route is missing" };
-      return;
-    }
-    const accounts = approvedAccounts(context, CONNECTOR_ID, app);
-    const selected = call.route?.connectionId ?? call.connectionId;
-    const account = selected
-      ? accounts.find(({ connectionId }) => connectionId === selected)
-      : accounts.length === 1
-        ? accounts[0]
-        : undefined;
-    if (
-      !account ||
-      (call.route?.resourceRevision !== undefined && call.route.resourceRevision !== account.id)
-    ) {
-      yield {
-        type: "error",
-        message:
-          accounts.length === 0
-            ? `No connected ${app} account can be identified. Reconnect ${app}.`
-            : "The selected connected account is unavailable. Reload the account's tools.",
-      };
-      return;
-    }
+  protected async invokeAccountTool({
+    app,
+    toolName,
+    args,
+    accountContext,
+  }: AccountToolInvocation): Promise<ConnectorEvent> {
     try {
-      const result = await this.invoke(
-        { ...context, organizationId: account.organizationId },
-        call.route?.toolName ?? call.tool,
-        call.args,
-      );
+      const result = await this.invoke(accountContext, toolName, args);
       if (result?.status === "succeeded") {
-        yield { type: "result", data: redactConnectorPayload(result.output, [this.config.token]) };
-        return;
+        return {
+          type: "result",
+          data: redactConnectorPayload(result.output, [this.config.token]),
+        };
       }
       const step = result?._meta?.status;
-      yield {
+      const needsAuth =
+        step === "requires_authorization" || step === "requires_connection_configuration";
+      return {
         type: "error",
-        message:
-          step === "requires_authorization" || step === "requires_connection_configuration"
-            ? `Reconnect ${app}.`
-            : sanitizeConnectorError(result?.error?.message ?? "The action failed", [
-                this.config.token,
-              ]),
+        reason: needsAuth ? "auth_required" : "tool_error",
+        message: needsAuth
+          ? `Reconnect ${app}.`
+          : sanitizeConnectorError(result?.error?.message ?? "The action failed", [
+              this.config.token,
+            ]),
       };
     } catch (error) {
-      yield { type: "error", message: sanitizeConnectorError(error, [this.config.token]) };
+      return {
+        type: "error",
+        reason: classifyConnectorError(error),
+        message: sanitizeConnectorError(error, [this.config.token]),
+      };
     }
   }
 
@@ -590,32 +511,33 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
     init: RequestInit = {},
     signal?: AbortSignal,
   ): Promise<T> {
-    const requestAbort = combineSignals(signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    const response = await (this.dependencies.fetch ?? globalThis.fetch)(url, {
-      ...init,
-      headers: {
-        authorization: `Bearer ${this.config.token}`,
-        "content-type": "application/json",
-        ...init.headers,
-      },
-      signal: requestAbort,
-    });
-    const bytes = await readResponseWithin(response, {
-      maxBytes: MAX_DIGITALOCEAN_RESPONSE_BYTES,
-      tooLargeMessage: "DigitalOcean response is too large.",
-      signal: requestAbort,
-    });
-    const body = new TextDecoder().decode(bytes);
-    if (!response.ok) {
-      throw new DigitalOceanHttpError(
-        response.status,
-        sanitizeConnectorError(
-          `DigitalOcean returned HTTP ${response.status}: ${errorText(body)}`,
-          [this.config.token],
-        ),
-      );
+    try {
+      return await providerHttpJson<T>({
+        url,
+        method: init.method,
+        bearerToken: this.config.token,
+        headers: { "content-type": "application/json", ...init.headers },
+        rawBody: init.body,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        signal,
+        maxBytes: MAX_DIGITALOCEAN_RESPONSE_BYTES,
+        tooLargeMessage: "DigitalOcean response is too large.",
+        readErrorBody: true,
+        emptyValue: {} as T,
+        fetch: this.dependencies.fetch,
+      });
+    } catch (error) {
+      if (error instanceof ProviderHttpError) {
+        throw new DigitalOceanHttpError(
+          error.status,
+          sanitizeConnectorError(
+            `DigitalOcean returned HTTP ${error.status}: ${errorText(error.bodyText)}`,
+            [this.config.token],
+          ),
+        );
+      }
+      throw error;
     }
-    return (body ? JSON.parse(body) : {}) as T;
   }
 }
 
@@ -628,17 +550,4 @@ function errorText(body: string): string {
     // Not JSON; show the text.
   }
   return body.slice(0, 500);
-}
-
-function secureConnectUrl(value: string): string {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error("DigitalOcean did not return a secure HTTPS connect URL");
-  }
-  if (url.protocol !== "https:" || url.username || url.password) {
-    throw new Error("DigitalOcean did not return a secure HTTPS connect URL");
-  }
-  return url.toString();
 }

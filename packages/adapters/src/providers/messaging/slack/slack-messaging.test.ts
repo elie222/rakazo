@@ -289,6 +289,40 @@ describe("Slack inbound formatting", () => {
     expect(events[0]?.content).toBe(hostile);
   });
 
+  it("keeps Slack's private file address out of an attached file's message", async () => {
+    const surface = createSlackSurface();
+    const events: MessagingInboundMessage[] = [];
+    surface.onInbound(async (event) => {
+      if (event.type === "message") events.push(event);
+    });
+    const outside = "https://docs.example.test/plan";
+    for (const [index, url_private] of [
+      "https://files.slack.com/files-pri/TTEST-F1/report.pdf",
+      outside,
+    ].entries()) {
+      await surface.handleWebhook(
+        "slack",
+        eventWebhook({
+          type: "message",
+          subtype: "file_share",
+          channel_type: "im",
+          channel: "DTEST",
+          user: "USENDER",
+          text: "see this",
+          ts: `1700000000.00001${index}`,
+          files: [{ id: `F${index}`, name: "report.pdf", url_private }],
+        }),
+      );
+    }
+
+    expect(events.map(({ content, mediaUrl }) => ({ content, mediaUrl }))).toEqual([
+      { content: "see this", mediaUrl: null },
+      { content: "see this", mediaUrl: outside },
+    ]);
+    expect(events.map((event) => event.attachments?.length)).toEqual([1, 1]);
+    await surface.shutdown();
+  });
+
   it("still renders link targets in an ordinary message", async () => {
     const surface = createSlackSurface();
     const events: MessagingInboundMessage[] = [];

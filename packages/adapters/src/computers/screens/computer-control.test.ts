@@ -72,6 +72,48 @@ describe("computer control leases", () => {
     expect(harness.setScreenControl).not.toHaveBeenCalled();
   });
 
+  it("defers expiry during a live boot so the boot stamp is not invalidated", async () => {
+    const now = new Date("2026-01-01T00:01:00.000Z");
+    const harness = controlHarness({
+      controlLeaseExpiresAt: new Date(now.getTime() - 1_000),
+      updatedAt: new Date(now.getTime() - 5_000),
+    });
+    harness.computer.state = "booting";
+
+    expect(await expireComputerControl(harness.deps, "computer-id", "lease-1", now)).toBe(false);
+    expect(harness.prisma.computer.updateMany).not.toHaveBeenCalled();
+    expect(harness.setScreenControl).not.toHaveBeenCalled();
+    expect(harness.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "computer.control-expire",
+        payload: { computerId: "computer-id", leaseId: "lease-1" },
+        replaceKey: "computer.control-expire:computer-id:lease-1",
+      }),
+    );
+  });
+
+  it("preserves the abandoned boot stamp when expiring a lapsed lease on an abandoned boot", async () => {
+    const now = new Date("2026-01-01T00:10:00.000Z");
+    const abandonedAt = new Date("2026-01-01T00:00:00.000Z");
+    const harness = controlHarness({
+      controlLeaseExpiresAt: new Date(now.getTime() - 1_000),
+      updatedAt: abandonedAt,
+    });
+    harness.computer.state = "booting";
+
+    expect(await expireComputerControl(harness.deps, "computer-id", "lease-1", now)).toBe(true);
+    expect(harness.prisma.computer.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "computer-id",
+          state: "booting",
+          updatedAt: abandonedAt,
+        }),
+        data: { controlLeaseExpiresAt: new Date(0), updatedAt: abandonedAt },
+      }),
+    );
+  });
+
   it("leaves a parked lease to repair without suppressing ordinary expiry during suspension", async () => {
     const harness = controlHarness({ controlLeaseExpiresAt: new Date(0) });
     harness.computer.state = "suspending";
@@ -582,6 +624,7 @@ function controlHarness(
     controlLeaseId?: string;
     controlLeaseExpiresAt?: Date | null;
     controlBotId?: string | null;
+    updatedAt?: Date;
     revokeError?: Error;
     finalizeError?: Error;
     enqueueError?: Error;
@@ -593,6 +636,7 @@ function controlHarness(
     providerRef: "computer",
     kind: "docker",
     state: "running",
+    updatedAt: options.updatedAt ?? new Date("2026-01-01T00:00:00.000Z"),
     controlHolder: "user",
     controlLeaseId: options.controlLeaseId ?? "lease-1",
     controlBotId: options.controlBotId === undefined ? "bot" : options.controlBotId,

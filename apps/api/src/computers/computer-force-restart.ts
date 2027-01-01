@@ -7,7 +7,7 @@ import {
   hasLiveForeignRunLease,
   isAbandonedLifecycleClaim,
   isSandboxGoneError,
-  needsOriginalDisk,
+  lostComputerDiskUpdate,
   rateLimitEnds,
   scheduleComputerSleep,
   toComputerRef,
@@ -246,21 +246,15 @@ export async function restartComputer(
       }
     }
     const stopped = await (gone
-      ? deps.prisma.$transaction(async (tx) => {
-          // Refusals preserve updatedAt, so lock before reading the recovery decision.
-          await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
-          const latest = await tx.computer.findUnique({ where: { id: computer.id } });
-          return tx.computer.updateMany({
+      ? deps.prisma.$transaction(async (tx) =>
+          tx.computer.updateMany({
             where: ownClaim,
             data: {
-              ...stoppedComputer({
-                machine: needsOriginalDisk(latest ?? computer) ? "kept" : "gone",
-                control: "release",
-              }),
+              ...(await lostComputerDiskUpdate(tx, computer, { control: "release" })),
               updatedAt: claimStamp,
             },
-          });
-        })
+          }),
+        )
       : deps.prisma.computer.updateMany({
           where: ownClaim,
           // Only a provider-confirmed loss clears the reference: a normal stop keeps the machine

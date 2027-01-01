@@ -27,6 +27,41 @@ describe("publicTaskView", () => {
     expect(view).toMatchObject({ status: "needs_input", question: "Post this reply?" });
   });
 
+  it("shows a question's text to review and its options", () => {
+    const ask = {
+      kind: "ask",
+      text: "Which draft should I send?",
+      detail: "Draft A is short.\nDraft B is long.",
+      actions: [
+        { id: "choice-1", label: "Draft A" },
+        { id: "choice-2", label: "Draft B" },
+      ],
+      status: "pending",
+    };
+    const waiting = { ...task, status: "waiting_input", updatedAt: at };
+    expect(publicTaskView(waiting, [{ id: "m1", blocks: [ask] }]).question).toBe(
+      "Which draft should I send?\nDraft A is short.\nDraft B is long.\nA. Draft A\nB. Draft B",
+    );
+    const answered = { ...ask, status: "answered", answer: "choice-1" };
+    expect(publicTaskView(waiting, [{ id: "m1", blocks: [answered] }]).question).toBeNull();
+    // Only its card can answer these, so their detail and buttons stay in the app.
+    for (const guarded of [{ approvalEffectId: "effect-1" }, { input: "secret" }]) {
+      const view = publicTaskView(waiting, [{ id: "m1", blocks: [{ ...ask, ...guarded }] }]);
+      expect(view.question).toBe("Which draft should I send?");
+    }
+  });
+
+  it("says why the bot needs the person on the screen", () => {
+    const waiting = { ...task, status: "waiting_takeover", updatedAt: at };
+    const takeover = { kind: "computer", state: "Needs you", text: "Sign in to the shop." };
+    expect(publicTaskView(waiting, [{ id: "m1", blocks: [takeover] }])).toMatchObject({
+      status: "needs_input",
+      question: "Sign in to the shop.\n(Take over the screen in the app.)",
+    });
+    const done = { ...takeover, state: "Done" };
+    expect(publicTaskView(waiting, [{ id: "m1", blocks: [done] }]).question).toBeNull();
+  });
+
   it("shows an integration's pending question while the run still works", () => {
     const view = publicTaskView({ ...task, status: "running", updatedAt: at }, [
       {

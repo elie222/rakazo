@@ -123,7 +123,7 @@ describe("model setup gate", () => {
       const response = await call(handler, actor, "me", null);
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({
-        json: { maxUploadSizeBytes: maxUploadSizeBytes ?? 10 * 1024 * 1024 },
+        json: { maxUploadSizeBytes: maxUploadSizeBytes ?? 250 * 1024 * 1024 },
       });
     },
   );

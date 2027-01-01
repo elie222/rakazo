@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { AgentRunRequest, JobPublisher } from "@rakazo/adapter-kit";
 import { computerControlExpireJobKey, runJobKey } from "@rakazo/adapter-kit";
@@ -37,6 +38,7 @@ import { MarkdownMemoryStore } from "@rakazo/memory";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { handleRpcError } from "../rpc-errors.js";
 
 const describePostgres =
   process.env.VERIFY_DATABASE === "1" && process.env.DATABASE_URL ? describe : describe.skip;
@@ -224,7 +226,9 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
       sandbox,
       env: { agentRuntime: "scripted" },
     } as unknown as RouterDeps;
-    const handler = new RPCHandler(createRouter(deps));
+    const handler = new RPCHandler(createRouter(deps), {
+      clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
+    });
     const send = async (input: Record<string, unknown> = {}) => {
       const { response } = await handler.handle(
         new Request("http://127.0.0.1/rpc/threads/send", {

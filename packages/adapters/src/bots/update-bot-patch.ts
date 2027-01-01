@@ -161,6 +161,26 @@ export function botSettingsData({
   };
 }
 
+/** Fields read from a bot row when preparing or applying an own `update_bot` call. */
+export const OWN_BOT_UPDATE_SELECT = {
+  name: true,
+  description: true,
+  instructions: true,
+  color: true,
+  notifyOnFinish: true,
+  dailyCheckIns: true,
+  modelProvider: true,
+  modelId: true,
+  thinkingLevel: true,
+  autoSpeak: true,
+  voiceId: true,
+  replyMode: true,
+  teamChatAmbientEnabled: true,
+  teamChatRules: true,
+  memoryScope: true,
+  disabledBuiltinTools: true,
+} as const;
+
 /** The bot's current values that an own `update_bot` call can repeat. */
 export type OwnBotCurrentValues = {
   name: string;

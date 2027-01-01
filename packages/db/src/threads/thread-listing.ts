@@ -4,6 +4,7 @@ import {
   BACKGROUND_RUN_TRIGGERS,
   isDeliveryMessage,
   plainTextFromMarkdown,
+  recordedSpeech,
 } from "@rakazo/core";
 import { businessVisibleWhere } from "../bots/business-chats.js";
 import type { PrismaClient } from "../database/client.js";
@@ -108,7 +109,8 @@ export function previewFromBlocks(blocks: unknown): string {
       "text" in block &&
       typeof (block as { text?: unknown }).text === "string"
     ) {
-      return plainTextFromMarkdown((block as { text: string }).text);
+      const { text } = block as { text: string };
+      return plainTextFromMarkdown(recordedSpeech(text) ?? text);
     }
   }
   return "";

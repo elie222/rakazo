@@ -1,6 +1,9 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BASE64_LENGTH, ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import {
+  GENERATED_IMAGE_MAX_BASE64_LENGTH,
+  GENERATED_IMAGE_MAX_BYTES,
+} from "../../../media/media-generation-provider.js";
 import { OpenAIMediaGenerationProvider } from "./openai-media.js";
 
 const context: AdapterContext = {
@@ -227,13 +230,13 @@ describe("images API media generation", () => {
     });
   });
   it("accepts a near-limit image wrapped with CRLF every 76 characters", async () => {
-    const bytes = Buffer.alloc(ATTACHMENT_MAX_BYTES);
+    const bytes = Buffer.alloc(GENERATED_IMAGE_MAX_BYTES);
     Buffer.from(PNG).copy(bytes);
     const wrapped = bytes.toString("base64").replace(/(.{76})/g, "$1\r\n");
     const { provider } = setup(json({ data: [{ b64_json: wrapped }] }));
     const result = await provider.generateImage({ prompt: "draw" }, context);
     expect(result.mimeType).toBe("image/png");
-    expect(result.bytes.length).toBe(ATTACHMENT_MAX_BYTES);
+    expect(result.bytes.length).toBe(GENERATED_IMAGE_MAX_BYTES);
   });
   it("keeps a linked image download within the generation deadline", async () => {
     const deadline = new AbortController();
@@ -350,14 +353,14 @@ describe("images API media generation", () => {
   });
   it("rejects an image over the attachment limit", async () => {
     const { provider } = setup(
-      json({ data: [{ b64_json: "A".repeat(ATTACHMENT_MAX_BASE64_LENGTH + 4) }] }),
+      json({ data: [{ b64_json: "A".repeat(GENERATED_IMAGE_MAX_BASE64_LENGTH + 4) }] }),
     );
     await expect(provider.generateImage({ prompt: "draw" }, context)).rejects.toMatchObject({
       code: "output_limit",
     });
   });
   it("stops reading a response body past the limit", async () => {
-    const { provider } = setup(new Response(new Uint8Array(ATTACHMENT_MAX_BASE64_LENGTH * 2)));
+    const { provider } = setup(new Response(new Uint8Array(GENERATED_IMAGE_MAX_BASE64_LENGTH * 2)));
     await expect(provider.generateImage({ prompt: "draw" }, context)).rejects.toMatchObject({
       code: "output_limit",
     });

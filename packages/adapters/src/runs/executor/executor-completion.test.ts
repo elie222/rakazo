@@ -19,6 +19,7 @@ import {
 import {
   couldBecomeNoResponse,
   isExactNoResponse,
+  isInvisibleOnlyText,
   isNoResponseReply,
   isPlaceholderReply,
   NO_RESPONSE,
@@ -531,6 +532,24 @@ describe("stripNoResponseReply", () => {
     );
     expect(blocks).toEqual([]);
     expect(completionMarksUnread("routine", completionNotificationBody("", blocks))).toBe(false);
+  });
+
+  it("treats replies made only of invisible format characters as silence, not plain spaces", () => {
+    for (const invisible of ["\u200B", "\u200B\u200B", "\uFEFF", "\u2060", " \u200B "]) {
+      expect(isInvisibleOnlyText(invisible)).toBe(true);
+      expect(isExactNoResponse(invisible)).toBe(true);
+      expect(stripNoResponseReply(invisible, [{ kind: "text", text: invisible }])).toEqual({
+        assembled: "",
+        blocks: [],
+      });
+    }
+    expect(isNoResponseReply("\uFEFF", [{ kind: "text", text: "\uFEFF" }])).toBe(true);
+    expect(isNoResponseReply("\uFEFF", [{ kind: "text", text: "Real reply" }])).toBe(false);
+
+    for (const notInvisible of ["", "   ", "\u200Bdone", "The draft is posted."]) {
+      expect(isInvisibleOnlyText(notInvisible)).toBe(false);
+      expect(isExactNoResponse(notInvisible)).toBe(false);
+    }
   });
 });
 

@@ -1,14 +1,12 @@
 import {
-  CalendarEntryStatusSchema,
-  CollectionFieldSchema,
-  CollectionRecordKeyInputSchema,
-  CollectionRecordValuesSchema,
-  CollectionViewSchema,
   CreateCollectionInput,
   Id,
   IsoDate,
+  SaveCollectionRecordInput,
+  UpdateCalendarEntryInput,
   UpdateCollectionInput,
 } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { CollectionRecordChange } from "@rakazo/db";
 import {
   archiveCollectionRecord,
@@ -55,38 +53,41 @@ const CollectionsArgs = z.object({
     .optional(),
 });
 
+const recordInputFields = SaveCollectionRecordInput.shape;
 const CollectionRecordWriteItem = z.object({
   record_id: Id.optional(),
-  values: CollectionRecordValuesSchema.optional(),
-  starts_at: IsoDate.nullable().optional(),
-  ends_at: IsoDate.nullable().optional(),
-  all_day: z.boolean().optional(),
-  keys: z.array(CollectionRecordKeyInputSchema).max(50).optional(),
-  relations: z.record(z.string(), z.array(Id).max(100)).optional(),
+  values: recordInputFields.values.optional(),
+  starts_at: recordInputFields.startsAt,
+  ends_at: recordInputFields.endsAt,
+  all_day: recordInputFields.allDay,
+  keys: recordInputFields.keys,
+  relations: recordInputFields.relations,
   archived: z.boolean().optional(),
 });
 
+const collectionInputFields = UpdateCollectionInput.shape;
 const SaveCollectionArgs = z.object({
   collection_id: Id.optional(),
-  name: z.string().trim().min(1).max(120).optional(),
-  icon: z.string().trim().max(40).nullable().optional(),
-  fields: z.array(CollectionFieldSchema).min(1).max(60).optional(),
-  views: z.array(CollectionViewSchema).max(20).optional(),
+  name: collectionInputFields.name,
+  icon: collectionInputFields.icon,
+  fields: collectionInputFields.fields,
+  views: collectionInputFields.views,
   records: z.array(CollectionRecordWriteItem).min(1).max(50).optional(),
 });
 
+const calendarInputFields = UpdateCalendarEntryInput.shape;
 const WorkspaceCalendarArgs = z.object({
   action: z.enum(["range", "create", "update", "delete"]).default("range"),
   from: IsoDate.optional(),
   to: IsoDate.optional(),
   include_cancelled: z.boolean().optional(),
   record_id: Id.optional(),
-  title: z.string().trim().min(1).max(200).optional(),
-  starts_at: IsoDate.optional(),
-  ends_at: IsoDate.nullable().optional(),
-  all_day: z.boolean().optional(),
-  notes: z.string().max(4000).nullable().optional(),
-  status: CalendarEntryStatusSchema.optional(),
+  title: calendarInputFields.title,
+  starts_at: calendarInputFields.startsAt,
+  ends_at: calendarInputFields.endsAt,
+  all_day: calendarInputFields.allDay,
+  notes: calendarInputFields.notes,
+  status: calendarInputFields.status,
 });
 
 export const collectionTools: ToolHandlers = {
@@ -166,6 +167,7 @@ export const collectionTools: ToolHandlers = {
 
     const savedRecords = [];
     const recordChanges: CollectionRecordChange[] = [];
+    let refusal: string | undefined;
     try {
       if (records && targetCollectionId) {
         for (const item of records) {
@@ -225,6 +227,12 @@ export const collectionTools: ToolHandlers = {
           }
         }
       }
+    } catch (error) {
+      // A lone record with nothing else kept has no partial result to report.
+      if (!(error instanceof ClientError) || !records || (records.length === 1 && !collection))
+        throw error;
+      // Without what was kept, the bot would create the list and records again.
+      refusal = `Saved ${savedRecords.length} of ${records.length} records. Record ${savedRecords.length + 1} was refused: ${error.message}. Send only that one and any after it, with collection_id ${targetCollectionId}.`;
     } finally {
       if (recordChanges.length > 0) {
         await emitCollectionRecordChanges(
@@ -243,6 +251,8 @@ export const collectionTools: ToolHandlers = {
     }
 
     return call.finish({
+      // First, so clipping a large result cannot drop it.
+      ...(refusal ? { error: refusal } : {}),
       ...(collection ? { collection } : {}),
       ...(records ? { records: savedRecords } : {}),
     });

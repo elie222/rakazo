@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import type {
   AgentHomeStore,
   ArtifactStore,
@@ -55,6 +54,7 @@ import type {
 import { computerProviderRegistry, computerSignInClient } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
 import type { LabFeature, ModelCredential, NavLink } from "@rakazo/contracts";
+import { deriveKey } from "@rakazo/core/node/signed-token";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import type { BillingService } from "./billing/billing.js";
 import type { CreditCode } from "./billing/credit-codes.js";
@@ -321,9 +321,9 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     apiUrl: env.apiUrl,
     privacyPolicyUrl: env.privacyPolicyUrl,
     screenProxySecret: env.screenProxySecret,
-    invitationRecipientKey: createHmac("sha256", env.authSecret)
-      .update("organization-invitation-recipient")
-      .digest("hex"),
+    invitationRecipientKey: deriveKey(env.authSecret, "organization-invitation-recipient").toString(
+      "hex",
+    ),
     sandboxProvider: env.sandboxProvider,
     gitSha: env.gitSha,
     releaseCheckEnabled: env.releaseCheckEnabled,
@@ -338,10 +338,8 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     computerSignInClients: computerProviderRegistry.flatMap(
       (provider) => computerSignInClient(provider.id, env.sandboxOptions) ?? [],
     ),
-    computerSignInKey: createHmac("sha256", env.authSecret)
-      .update("computer-sign-in-state")
-      .digest("hex"),
-    deviceFlowKey: createHmac("sha256", env.authSecret).update("mcp-device-flow").digest("hex"),
+    computerSignInKey: deriveKey(env.authSecret, "computer-sign-in-state").toString("hex"),
+    deviceFlowKey: deriveKey(env.authSecret, "mcp-device-flow").toString("hex"),
     mcpStdioEnabled: env.mcpStdioEnabled,
     mcpStdioAllowedCommands: env.mcpStdioAllowedCommands,
   };

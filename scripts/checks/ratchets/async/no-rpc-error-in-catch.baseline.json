@@ -1,5 +1,4 @@
 {
-  "apps/api/src/billing/billing.ts": 3,
   "apps/api/src/integrations/memory-provider-config.ts": 3,
   "apps/api/src/routes/payment-wallet.ts": 1
 }

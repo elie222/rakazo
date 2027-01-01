@@ -194,7 +194,10 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   await expect(settings.getByTestId("bot-knowledge-skills")).toHaveCount(0);
   const openSkills = async () => {
     await page.getByTestId("user-menu-trigger").click();
-    await page.getByRole("button", { name: "Skills", exact: true }).click();
+    await page
+      .locator('[data-slot="popover-content"]')
+      .getByRole("button", { name: "Skills", exact: true })
+      .click();
   };
   const skillsDialog = page.getByRole("dialog", { name: "Skills", exact: true });
   const closeSkills = () =>

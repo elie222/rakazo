@@ -1,6 +1,6 @@
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
-import { withTransactionRetry } from "../database/transaction-retry.js";
+import { transaction, withTransactionRetry } from "../database/transaction-retry.js";
 
 type CredentialSecretClient = Pick<
   PrismaClient,
@@ -87,7 +87,8 @@ export async function retireModelCredential(
       (!checked || (checked.secret && !(await input.matchesFailedSecret(checked.secret))))
     )
       return false;
-    return prisma.$transaction(
+    return transaction(
+      prisma,
       async (tx) => {
         const credential = await tx.userModelCredential.findFirst({
           where: { id: input.credentialId, userId: input.userId },
@@ -118,7 +119,7 @@ export async function retireModelCredential(
         }
         return true;
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      { serializable: true },
     );
   });
 }

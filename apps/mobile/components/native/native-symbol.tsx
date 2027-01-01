@@ -31,6 +31,9 @@ export function NativeSymbol({
   const tint = color ?? tokens.foreground;
   return (
     <SymbolView
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
       name={ios as never}
       size={size}
       tintColor={tint}
@@ -39,9 +42,23 @@ export function NativeSymbol({
       style={IOS_OPTICAL_OFFSETS[ios]}
       fallback={
         typeof android === "string" ? (
-          <Ionicons name={android} size={size} color={tint} />
+          <Ionicons
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            name={android}
+            size={size}
+            color={tint}
+          />
         ) : (
-          <MaterialDesignIcons name={android.material} size={size} color={tint} />
+          <MaterialDesignIcons
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            name={android.material}
+            size={size}
+            color={tint}
+          />
         )
       }
     />

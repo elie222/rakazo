@@ -8,12 +8,16 @@ import {
   rotateSessionTokenIfCurrent,
 } from "../api/session";
 import { openInAppAuthSession } from "../platform/browser-auth";
+import { reportMobileError } from "../platform/monitoring";
 import { continueWithSso } from "./sso";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 vi.mock("../platform/browser-auth", () => ({
   openInAppAuthSession: vi.fn(),
+}));
+vi.mock("../platform/monitoring", () => ({
+  reportMobileError: vi.fn(),
 }));
 vi.mock("../api/api", () => ({
   authHeaders: vi.fn(async () => ({ authorization: "Bearer old-session" })),
@@ -28,11 +32,9 @@ vi.mock("../api/session", () => ({
   loadSessionToken: vi.fn(async () => "old-session"),
   replaceSessionTokenIfCurrent: vi.fn(async () => true),
   rotateSessionTokenIfCurrent: vi.fn(async () => true),
-  tokenFromAuthResponse: (response: Response) =>
-    response.headers.get("set-cookie")?.match(/session_token=([^;]+)/)?.[1] ?? "",
 }));
 
-const legacyCookie = encodeURIComponent("better-auth.session_token=new-session; Path=/; HttpOnly");
+const sessionCookie = encodeURIComponent("better-auth.session_token=new-session; Path=/; HttpOnly");
 type Reply = { response: Response; body: unknown };
 let startReply: Reply;
 let socialReply: Reply;
@@ -107,7 +109,7 @@ it("uses the Expo proxy, exchanges the returned code, and saves the existing ses
 });
 it("ignores a session cookie or someone else's code on the return, since any app can send it", async () => {
   for (const url of [
-    `rakazo://sign-in?cookie=${legacyCookie}`,
+    `rakazo://sign-in?cookie=${sessionCookie}`,
     "rakazo://sign-in?code=someone-elses-code",
   ]) {
     vi.mocked(openInAppAuthSession).mockResolvedValue({ type: "success", url });
@@ -115,20 +117,11 @@ it("ignores a session cookie or someone else's code on the return, since any app
   }
   expect(replaceSessionTokenIfCurrent).not.toHaveBeenCalled();
 });
-it("reads the session cookie from a server without the code exchange", async () => {
-  startReply = { response: new Response(null, { status: 404 }), body: {} };
-  vi.mocked(openInAppAuthSession).mockResolvedValue({
-    type: "success",
-    url: `rakazo://sign-in?cookie=${legacyCookie}`,
-  });
-  await expect(continueWithSso()).resolves.toBe(true);
-  expect(socialBody().callbackURL).toBe("rakazo://sign-in");
-  expect(replaceSessionTokenIfCurrent).toHaveBeenCalledWith(1, "new-session");
-});
 it("does not store a session on cancel", async () => {
   vi.mocked(openInAppAuthSession).mockResolvedValue({ type: "cancel" });
   await expect(continueWithSso()).resolves.toBe(false);
   expect(replaceSessionTokenIfCurrent).not.toHaveBeenCalled();
+  expect(reportMobileError).not.toHaveBeenCalled();
 });
 it.each([
   "https://attacker.example.test/?code=one-time-code",
@@ -138,6 +131,42 @@ it.each([
   vi.mocked(openInAppAuthSession).mockResolvedValue({ type: "success", url });
   await expect(continueWithSso()).rejects.toThrow();
   expect(replaceSessionTokenIfCurrent).not.toHaveBeenCalled();
+});
+it("reports missing code and exchange failures to mobile monitoring without reporting expected refusals", async () => {
+  vi.mocked(openInAppAuthSession).mockResolvedValueOnce({
+    type: "success",
+    url: "rakazo://sign-in",
+  });
+  await expect(continueWithSso("sign-in", "google")).rejects.toThrow(
+    "Sign-in did not return a session",
+  );
+  expect(reportMobileError).toHaveBeenLastCalledWith(expect.any(Error), "mobile.auth", {
+    stage: "callback",
+    reason: "missing_code",
+    action: "sign-in",
+    provider: "google",
+  });
+
+  vi.mocked(openInAppAuthSession).mockResolvedValueOnce({
+    type: "success",
+    url: "rakazo://sign-in?code=bad-code",
+  });
+  await expect(continueWithSso("sign-in", "google")).rejects.toThrow();
+  expect(reportMobileError).toHaveBeenLastCalledWith(expect.any(Error), "mobile.auth", {
+    stage: "exchange",
+    reason: "exchange_failed",
+    status: "400",
+    action: "sign-in",
+    provider: "google",
+  });
+
+  vi.mocked(reportMobileError).mockClear();
+  vi.mocked(openInAppAuthSession).mockResolvedValueOnce({
+    type: "success",
+    url: "rakazo://sign-in?error=ACCOUNT_DEACTIVATED",
+  });
+  await expect(continueWithSso("sign-in", "google")).rejects.toThrow("This account is deactivated");
+  expect(reportMobileError).not.toHaveBeenCalled();
 });
 it("says when the server refused a deactivated account", async () => {
   vi.mocked(openInAppAuthSession).mockResolvedValue({

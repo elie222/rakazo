@@ -1,4 +1,5 @@
 import { canonicalPiProviderId, GROUP_MEMBER_MIN } from "@rakazo/contracts";
+import { keysetPage, keysetTake } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { botChatMutedFor } from "@rakazo/db";
 import { createdByWhere } from "../../bots/child-bots.js";
@@ -118,18 +119,23 @@ export async function listFleet(
         thinkingLevel: true,
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: FLEET_BOT_LIMIT + 1,
+      take: keysetTake(FLEET_BOT_LIMIT),
     }),
     visibleGroups(prisma, run),
     prisma.botSection.findMany({
       where: { spaceId: run.spaceId },
       select: { name: true },
       orderBy: { position: "asc" },
-      take: FLEET_SECTION_LIMIT + 1,
+      take: keysetTake(FLEET_SECTION_LIMIT),
     }),
     deps.modelChange.defaultModel(),
   ]);
-  const listedBots = bots.slice(0, FLEET_BOT_LIMIT);
+  const { items: listedBots, hasMore: moreBots } = keysetPage(bots, FLEET_BOT_LIMIT);
+  const { items: listedGroups, hasMore: moreGroups } = keysetPage(groups, FLEET_GROUP_LIMIT);
+  const { items: listedSections, hasMore: moreSections } = keysetPage(
+    sections,
+    FLEET_SECTION_LIMIT,
+  );
   // Only the listed bots need the creator flag, so this read is bounded by the bot cap.
   const children = await prisma.bot.findMany({
     where: {
@@ -152,12 +158,9 @@ export async function listFleet(
       model: botModelLabel(bot, fallback),
       thinkingLevel: bot.thinkingLevel ?? "default",
     })),
-    groups: groups.slice(0, FLEET_GROUP_LIMIT),
-    sections: sections.slice(0, FLEET_SECTION_LIMIT).map((section) => singleLine(section.name)),
-    truncated:
-      bots.length > FLEET_BOT_LIMIT ||
-      groups.length > FLEET_GROUP_LIMIT ||
-      sections.length > FLEET_SECTION_LIMIT,
+    groups: listedGroups,
+    sections: listedSections.map((section) => singleLine(section.name)),
+    truncated: moreBots || moreGroups || moreSections,
   };
   let remaining =
     FLEET_ROSTER_MAX_LENGTH -

@@ -1,7 +1,11 @@
 import type { IntegrationCatalogResult, IntegrationCatalogSurface } from "@rakazo/contracts";
 import { deadlineSignal } from "../primitives/async.js";
 import { ClientError } from "../primitives/client-error.js";
-import { cancelResponseBody } from "../primitives/http-response.js";
+import {
+  cancelResponseBody,
+  ResponseTooLargeError,
+  readResponseTextWithin,
+} from "../primitives/http-response.js";
 import { isRecord } from "../primitives/records.js";
 
 export const PUBLIC_INTEGRATION_CATALOG_URL = "https://integrations.sh";
@@ -15,6 +19,59 @@ export class IntegrationCatalogUnavailableError extends ClientError {
   constructor(message = "Integration catalog search failed", options?: ErrorOptions) {
     super("SERVICE_UNAVAILABLE", message, "SERVICE_UNAVAILABLE", options);
     this.name = "IntegrationCatalogUnavailableError";
+  }
+}
+
+/**
+ * Fetches a bounded JSON search response without following redirects, mapping transport, HTTP,
+ * redirect, size, and JSON errors through the caller's unavailable error constructor.
+ */
+export async function fetchDirectorySearchJson(input: {
+  url: URL;
+  signal: AbortSignal;
+  fetch?: typeof globalThis.fetch;
+  maxBytes: number;
+  label: string;
+  unavailableError: (message?: string, options?: ErrorOptions) => Error;
+  timeoutMs?: number;
+}): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await (input.fetch ?? globalThis.fetch)(input.url, {
+      headers: { accept: "application/json" },
+      redirect: "manual",
+      signal: deadlineSignal(input.timeoutMs ?? 5_000, input.signal),
+    });
+  } catch (error) {
+    if (input.signal.aborted) throw error;
+    throw input.unavailableError(undefined, { cause: error });
+  }
+  if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+    cancelResponseBody(response);
+    throw input.unavailableError(`${input.label} redirects are not allowed`);
+  }
+  if (!response.ok) {
+    cancelResponseBody(response);
+    throw input.unavailableError(`${input.label} returned HTTP ${response.status}`);
+  }
+  let body: string;
+  try {
+    body = await readResponseTextWithin(response, {
+      maxBytes: input.maxBytes,
+      tooLargeMessage: `${input.label} response is too large`,
+      signal: input.signal,
+    });
+  } catch (error) {
+    if (error instanceof ResponseTooLargeError) {
+      throw input.unavailableError(error.message);
+    }
+    if (input.signal.aborted) throw error;
+    throw input.unavailableError(undefined, { cause: error });
+  }
+  try {
+    return JSON.parse(body);
+  } catch (error) {
+    throw input.unavailableError(`${input.label} returned an invalid response`, { cause: error });
   }
 }
 
@@ -39,35 +96,15 @@ export async function searchIntegrationCatalog(input: {
   // Admin-configured bases may be private (LAN mirrors). Do not reuse connector
   // SSRF checks that block private hosts. Still refuse redirects so a mirror
   // cannot bounce the server onto cloud metadata or another host.
-  let response: Response;
-  try {
-    response = await (input.fetch ?? globalThis.fetch)(searchUrl, {
-      headers: { accept: "application/json" },
-      redirect: "manual",
-      signal: deadlineSignal(5_000, input.signal),
-    });
-  } catch (error) {
-    if (input.signal.aborted) throw error;
-    throw new IntegrationCatalogUnavailableError(undefined, { cause: error });
-  }
-  if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
-    cancelResponseBody(response);
-    throw new IntegrationCatalogUnavailableError("Integration catalog redirects are not allowed");
-  }
-  if (!response.ok) {
-    cancelResponseBody(response);
-    throw new IntegrationCatalogUnavailableError(
-      `Integration catalog returned HTTP ${response.status}`,
-    );
-  }
-  let body: string;
-  try {
-    body = await readBoundedResponse(response);
-  } catch (error) {
-    if (error instanceof IntegrationCatalogUnavailableError || input.signal.aborted) throw error;
-    throw new IntegrationCatalogUnavailableError(undefined, { cause: error });
-  }
-  const payload = parseJson(body);
+  const payload = await fetchDirectorySearchJson({
+    url: searchUrl,
+    signal: input.signal,
+    fetch: input.fetch,
+    maxBytes: RESPONSE_LIMIT,
+    label: "Integration catalog",
+    unavailableError: (message, options) =>
+      new IntegrationCatalogUnavailableError(message, options),
+  });
   if (!isRecord(payload) || !Array.isArray(payload.results)) {
     throw new IntegrationCatalogUnavailableError(INVALID_RESPONSE);
   }
@@ -75,42 +112,6 @@ export async function searchIntegrationCatalog(input: {
 }
 
 const INVALID_RESPONSE = "Integration catalog returned an invalid response";
-
-function parseJson(body: string): unknown {
-  try {
-    return JSON.parse(body);
-  } catch (error) {
-    throw new IntegrationCatalogUnavailableError(INVALID_RESPONSE, { cause: error });
-  }
-}
-
-async function readBoundedResponse(response: Response): Promise<string> {
-  const declaredLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > RESPONSE_LIMIT) {
-    throw new IntegrationCatalogUnavailableError("Integration catalog response is too large");
-  }
-  if (!response.body) return "";
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let body = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > RESPONSE_LIMIT) {
-        await reader.cancel();
-        throw new IntegrationCatalogUnavailableError("Integration catalog response is too large");
-      }
-      body += decoder.decode(value, { stream: true });
-    }
-    return body + decoder.decode();
-  } finally {
-    reader.releaseLock();
-  }
-}
 
 function normalizeResult(value: unknown): IntegrationCatalogResult[] {
   if (!isRecord(value)) return [];

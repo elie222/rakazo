@@ -6,6 +6,7 @@ import {
   OneTimeCodeTarget,
   VAULT_ALSO_ON_LIMIT,
 } from "../bots/bot-secrets.js";
+import { tryParseUrl } from "../text/try-parse-url.js";
 
 /**
  * What people add and filter by in the vault, on every surface. API credentials of every auth type
@@ -32,8 +33,9 @@ export function vaultKind(type: BotSecretAuthType): VaultKind {
  * check each other site with this.
  */
 export function otherSiteOrigin(site: string): string | undefined {
-  if (site.length > 2048 || !URL.canParse(site)) return undefined;
-  const url = new URL(site);
+  if (site.length > 2048) return undefined;
+  const url = tryParseUrl(site);
+  if (!url) return undefined;
   if (url.username || url.password || url.hostname.includes("*")) return undefined;
   return OneTimeCodeTarget.safeParse({ origin: url.origin }).success ? url.origin : undefined;
 }
@@ -47,7 +49,7 @@ export function typedOtherSites(text: string): string[] | "too_many" | "invalid"
 
 /** A login's other sites as its details show them: each host, or the saved text if it has none. */
 export function otherSitesText(sites: readonly string[]): string {
-  return sites.map((site) => (URL.canParse(site) && new URL(site).host) || site).join(", ");
+  return sites.map((site) => tryParseUrl(site)?.host || site).join(", ");
 }
 
 /** Whether a value being saved is a login carrying an authenticator key. */
@@ -64,8 +66,9 @@ export function hasVaultAccess(kind: VaultKind): boolean {
   return kind !== "contact";
 }
 
-function host(origin: string): string {
-  return URL.canParse(origin) ? new URL(origin).host.replace(/^www\./, "") : origin;
+/** The host a site shows as, without a leading `www.`; the origin itself when it has none. */
+export function siteHost(origin: string): string {
+  return tryParseUrl(origin)?.host.replace(/^www\./, "") || origin;
 }
 
 /**
@@ -79,7 +82,7 @@ export function vaultItemSubtitle(
 ): string {
   if (!item.auth) return "";
   const { preview } = item;
-  const site = host(item.origin);
+  const site = siteHost(item.origin);
   // An item without its own title is already titled by its site, so the site isn't said twice.
   const ownSite = item.title === site ? undefined : site;
   const line = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" · ");

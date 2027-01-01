@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
@@ -43,7 +43,8 @@ vi.mock("../api/user-error", () => ({
   errorText: (cause: unknown, fallback: string) =>
     cause instanceof Error && cause.message ? cause.message : fallback,
 }));
-vi.mock("./routine", () => ({
+vi.mock("./routine", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./routine")>()),
   deviceTimeZone: () => "UTC",
   routineTriggerRows: (routine: { webhookEnabled?: boolean }) => [
     "Every day at 9:00 AM",

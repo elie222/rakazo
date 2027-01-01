@@ -840,7 +840,7 @@ function fleetCall(prompt: string): { name: string; args: Record<string, unknown
     [kind.toLowerCase() === "group" ? "group_name" : "bot_name"]: clean(name),
   });
   const listed = /\blist the bots you manage(?: with bot\s+([A-Za-z0-9_-]+))?/i.exec(prompt);
-  if (listed) return { name: "list_fleet", args: listed[1] ? { bot_id: listed[1] } : {} };
+  if (listed) return { name: "list_bots", args: listed[1] ? { bot_id: listed[1] } : {} };
   const created = /create a group named\s+([^\n<&]+?)\s+with\s+([^\n<&]+)/i.exec(prompt);
   if (created) {
     const names = clean(created[2]!)

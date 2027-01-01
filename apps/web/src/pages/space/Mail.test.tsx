@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { MailLabelDto, MailThreadDetailDto, MailThreadSummaryDto } from "@rakazo/contracts";
@@ -336,6 +336,21 @@ it("archives an open conversation with e while its read receipt is still saving"
   await press("e");
 
   expect(stateChangesSent()).toEqual(readThenArchived(first.id));
+});
+
+it("leaves other conversations alone when e is pressed on one that could not load", async () => {
+  api.mail.threads
+    .mockResolvedValueOnce({ threads: [{ ...first, unread: true }, second] })
+    .mockResolvedValue({ threads: [second] });
+  api.mail.thread.mockRejectedValue(new Error("offline"));
+  await renderMail();
+  await click(() => container.querySelector("li > button"));
+  await act(() => client.invalidateQueries());
+  await settle();
+
+  await press("e");
+
+  expect(stateChangesSent().filter((input) => input.archived)).toEqual([]);
 });
 
 it("archives an open conversation from its header while its read receipt is still saving", async () => {

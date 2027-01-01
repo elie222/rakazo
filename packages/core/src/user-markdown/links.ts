@@ -1,9 +1,22 @@
 /// <reference path="./linkify-it.d.ts" />
 import LinkifyIt from "linkify-it";
+import { LINK_END_PUNCTUATION } from "../primitives/link-end.js";
+
+type LinkifySchema = {
+  validate(
+    text: string,
+    pos: number,
+    self: {
+      re: Partial<Record<"src_auth" | "src_host_port_strict" | "src_path" | "src_ZCc", string>> & {
+        chatHttp?: RegExp;
+      };
+    },
+  ): number;
+};
 
 type LinkifyRules = {
   set(options: { fuzzyLink: boolean }): unknown;
-  add(schema: string, definition: null): unknown;
+  add(schema: string, definition: LinkifySchema | null): unknown;
 };
 
 type LinkifyParser = {
@@ -21,8 +34,21 @@ type ExplicitLinkify = LinkifyRules & {
   match(text: string): ExplicitLinkMatch[] | null;
 };
 
+// linkify-it's own rule for http(s), with the marks that end a link counted as spaces.
+const httpSchema: LinkifySchema = {
+  validate(text, pos, { re }) {
+    const { src_auth, src_host_port_strict, src_path = "", src_ZCc = "" } = re;
+    re.chatHttp ??= new RegExp(
+      `^//${src_auth}${src_host_port_strict}${src_path.replaceAll(src_ZCc, () => `${src_ZCc}|[${LINK_END_PUNCTUATION}]`)}`,
+      "i",
+    );
+    return re.chatHttp.exec(text.slice(pos))?.[0].length ?? 0;
+  },
+};
+
 function applyExplicitLinkRules(linkify: LinkifyRules) {
   linkify.set({ fuzzyLink: false });
+  linkify.add("http:", httpSchema);
   linkify.add("ftp:", null);
   linkify.add("//", null);
 }
@@ -83,7 +109,7 @@ export function plainTextLinkParts(text: string): PlainTextPart[] {
   return parts;
 }
 
-function urlLinkParts(text: string): PlainTextPart[] {
+export function urlLinkParts(text: string): PlainTextPart[] {
   const matches = plainTextLinkify.match(text);
   if (!matches || matches.length === 0) return [{ type: "text", value: text }];
 

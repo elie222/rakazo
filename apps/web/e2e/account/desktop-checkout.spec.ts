@@ -10,8 +10,10 @@ test("desktop can reopen checkout and return from a signed-out browser", async (
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
   });
-  await page.route("**/rpc/me", (route) => enableBilling(route, "me"));
-  await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap"));
+  await page.route("**/rpc/me", (route) => enableBilling(route, "me", { needsSignupSurvey: true }));
+  await page.route("**/rpc/bootstrap", (route) =>
+    enableBilling(route, "bootstrap", { needsSignupSurvey: true }),
+  );
   const status = billingStatus({ funding: null, byokPriceCents: 1500 });
   await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
   await page.route("**/rpc/billing/refresh", (route) => route.fulfill({ json: { json: status } }));
@@ -34,6 +36,16 @@ test("desktop can reopen checkout and return from a signed-out browser", async (
     });
   });
   await signup(page, `handoff-${Date.now()}@rakazo.test`, "password12", "Demo Customer");
+  await expect(page.getByRole("heading", { name: "Meet your AI team" })).toBeVisible();
+  await expect(page.getByTestId("billing-paywall")).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "plan-intro-team");
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Set routines, stay in flow" })).toBeVisible();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Use your own AI or ours" })).toBeVisible();
+  await page.getByRole("button", { name: "Get started", exact: true }).click();
+  await expect(page.getByTestId("billing-paywall")).toBeVisible();
+  await page.reload();
   await page.getByRole("button", { name: "Start 7-day free trial", exact: true }).click();
   await expect(page.getByText("Couldn’t open your browser")).toBeVisible();
   await page.getByRole("button", { name: "Open checkout" }).click();
