@@ -263,7 +263,12 @@ export function sectionMakerRank(section: {
   const vendorPrefix = first?.modelId?.includes("/")
     ? first.modelId.split("/")[0]?.replace(/^~/, "")
     : undefined;
-  const headingVendor = section.heading?.replace(/\s*\([^)]*\)\s*$/, "");
+  const trimmedHeading = section.heading?.trimEnd();
+  const openParen = trimmedHeading?.endsWith(")") ? trimmedHeading.lastIndexOf("(") : -1;
+  const headingVendor =
+    trimmedHeading && openParen !== -1
+      ? trimmedHeading.slice(0, openParen).trimEnd()
+      : trimmedHeading;
   for (const candidate of [vendorPrefix, headingVendor]) {
     if (!candidate) continue;
     const maker = VENDOR_MAKER_ALIASES[candidate.toLowerCase().replace(/[^a-z0-9]/g, "")];
