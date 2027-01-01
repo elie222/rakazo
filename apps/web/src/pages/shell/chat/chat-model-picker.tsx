@@ -36,6 +36,7 @@ import { TextOnlyMark } from "../../../components/models/TextOnlyMark";
  */
 export function ChatModelPicker({
   id,
+  label,
   choices,
   value,
   onChange,
@@ -57,6 +58,8 @@ export function ChatModelPicker({
   recommended,
 }: {
   id?: string;
+  /** Names the settings row when it picks something other than the model in use. */
+  label?: string;
   choices: readonly ChatModelChoice[];
   value: string;
   onChange: (key: string) => void;
@@ -194,9 +197,7 @@ export function ChatModelPicker({
           aria-describedby={textOnly ? imagesHintId : undefined}
           className="flex min-h-12 w-full items-center justify-between gap-3 text-start text-body text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="shrink-0 whitespace-nowrap">
-            <Trans>Model</Trans>
-          </span>
+          <span className="shrink-0 whitespace-nowrap">{label ?? <Trans>Model</Trans>}</span>
           <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
             <span className="min-w-0 wrap-anywhere">{model}</span>
             {textOnly ? <TextOnlyMark /> : null}

@@ -626,6 +626,25 @@ describe("BotSettings model autosave", () => {
     expect(onSave).toHaveBeenCalledTimes(2);
   });
 
+  it("saves the bot's own fallback model on its own", async () => {
+    await renderWithModels();
+    const row = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.startsWith("Fallback model"),
+    )!;
+    expect(row.textContent).toBe("Fallback modelDefault");
+    await act(async () => row.click());
+    const alpha = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+      (option) => option.dataset.value === "openai-compatible::alpha",
+    );
+    await act(async () => alpha!.click());
+    const fallbackModel = { provider: "openai-compatible", modelId: "alpha" };
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fallbackModel });
+
+    // Another device's change arrives with the roster, whatever an earlier detail read said.
+    await render("Billing", { fallbackModel, updatedAt: "2026-09-02T00:00:00.000Z" });
+    expect(row.textContent).toContain("alpha");
+  });
+
   it("saves Own computer at once and puts back a refused change", async () => {
     await render();
     const toggle = () => container.querySelector<HTMLButtonElement>('button[id$="-own-computer"]')!;

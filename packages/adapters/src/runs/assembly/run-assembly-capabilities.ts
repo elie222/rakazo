@@ -38,6 +38,7 @@ import { teamChatRunCapabilities } from "../../messaging/team-chat/team-chat-too
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
 import {
+  botFallbackRole,
   memberHoldsUnspentCreditGrant,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
   selectConfiguredModel,
@@ -196,6 +197,7 @@ export async function startTurnModel(
   const registerRunSecrets = (values: string[]) => runSecrets.push(...values);
   const explicitModelPicker =
     run.trigger === "user" && !parts.records.thread.groupId && parts.records.composerModelPicker;
+  const ownFallback = await botFallbackRole(deps.prisma, run, bot.fallbackModel);
   const backups = runModelBackups(
     deps,
     { ...run, modelPinned: run.modelPinned || modelLocked },
@@ -204,9 +206,9 @@ export async function startTurnModel(
     registerRunSecrets,
     modelLocked ||
       explicitModelPicker ||
-      selected.fixedPersonalConnection ||
+      (selected.fixedPersonalConnection && !ownFallback) ||
       selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX),
-    parts.records.mainRole,
+    ownFallback ?? parts.records.mainRole,
   );
   const started = await startRunModel(
     { ...deps, billingEnabled },

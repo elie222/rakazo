@@ -1432,6 +1432,8 @@ model Bot {
   modelCredentialId String?
   modelCredential   UserModelCredential? @relation(fields: [modelCredentialId], references: [id], onDelete: SetNull)
   thinkingLevel     String?
+  /// The bot's own fallback (`BotFallbackModel`), used in place of its member's fallback list.
+  fallbackModel     Json?
   disabledBuiltinTools String[] @default([])
   /// When true (default), the bot sees every visible skill in the Space. When false, only `allowedSkillIds`.
   allSkills            Boolean  @default(true)

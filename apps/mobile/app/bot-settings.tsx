@@ -9,7 +9,6 @@ import {
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import {
-  botLookState,
   botModelKey,
   botModelState,
   DEFAULT_BOT_AVATAR_COLOR,
@@ -29,6 +28,7 @@ import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from "rea
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotAvatarModal } from "../components/bots/bot-avatar-modal";
 import { BotContextCards } from "../components/bots/bot-context-cards";
+import { BotFallbackModelRow } from "../components/bots/bot-fallback-model-row";
 import { BotPermissionsGroup } from "../components/bots/bot-permissions-group";
 import { BotSharing } from "../components/bots/bot-sharing";
 import { BotSkillsGroup } from "../components/bots/bot-skills-group";
@@ -38,7 +38,6 @@ import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
 import { useComputerMaintenanceRows } from "../components/computers/computer-maintenance-actions";
 import { glassHeaderOptions } from "../components/native/glass-title";
-import { NativeActionButton } from "../components/native/native-action-button";
 import { NativeSymbol } from "../components/native/native-symbol";
 import {
   SettingsGroup,
@@ -716,6 +715,7 @@ function BotSettings() {
                   value={thinkingLevel || defaultThinkingLevel}
                 />
               ) : null}
+              {lockedModel ? null : <BotFallbackModelRow botId={botId} disabled={!canEdit} />}
             </SettingsGroup>
             <SettingsGroup>
               <SettingsSwitch

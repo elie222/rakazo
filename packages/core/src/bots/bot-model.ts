@@ -1,4 +1,5 @@
 import type {
+  BotFallbackModel,
   ModelCatalogEntry,
   ModelCredential,
   ModelRoleChoice,
@@ -278,6 +279,24 @@ export function botModelState({
     defaultThinkingLevel,
     /** The level to save for a pick: none for the model's default, so the bot keeps following it. */
     savedThinkingLevel: (level: ThinkingLevel) => (level === defaultThinkingLevel ? null : level),
+  };
+}
+
+/** The picker for a bot's own fallback; key "" keeps the shared fallbacks. */
+export function botFallbackState(
+  input: Omit<Parameters<typeof botModelState>[0], "modelKey" | "byConnection"> & {
+    fallback: BotFallbackModel | null | undefined;
+    defaultLabel: string;
+  },
+) {
+  const { fallback, defaultLabel, ...models } = input;
+  const modelKey = fallback
+    ? modelOptionKey(fallback.provider, fallback.modelId, fallback.credentialId)
+    : "";
+  const { choices, shownKey } = botModelState({ ...models, modelKey });
+  return {
+    value: modelKey && shownKey,
+    choices: [{ key: "", label: defaultLabel }, ...choices] as ChatModelChoice[],
   };
 }
 

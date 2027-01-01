@@ -91,7 +91,15 @@
     "id": "bots",
     "title": "Bots",
     "flow": "flows/bots.yaml",
-    "screens": ["bot-profile", "routines", "bot-model", "chat-model", "peer-chat", "routine"]
+    "screens": [
+      "bot-profile",
+      "routines",
+      "bot-model",
+      "bot-fallback-model",
+      "chat-model",
+      "peer-chat",
+      "routine"
+    ]
   },
   {
     "id": "files",

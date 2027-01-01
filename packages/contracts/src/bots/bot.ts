@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { ComputerModeSchema } from "../computers/computer.js";
 import { ConversationModeSchema, Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
+import { ModelBackupChoiceSchema } from "../models/model-connections.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
 import { BotAvatarSetSchema, BotAvatarValueSchema } from "./bot-avatar.js";
 import { MemoryScopeSchema } from "./bot-memory.js";
@@ -87,6 +88,12 @@ export const InstructionVersionSchema = z.object({
   createdAt: z.string(),
 });
 
+/** The one model a bot falls back to, on the connection its owner picked, if any. */
+export const BotFallbackModelSchema = ModelBackupChoiceSchema.extend({
+  credentialId: Id.optional(),
+});
+export type BotFallbackModel = z.infer<typeof BotFallbackModelSchema>;
+
 export const BotSchema = z.object({
   meetingVoiceAvailable: z.boolean().optional(),
   meetingsEnabled: z.boolean().optional(),
@@ -133,6 +140,8 @@ export const BotSchema = z.object({
   /** The connection the model runs on, when its owner picked one. */
   modelCredentialId: Id.nullable().optional(),
   thinkingLevel: ThinkingLevelSchema.nullable(),
+  /** Null while the bot uses the shared fallbacks. */
+  fallbackModel: BotFallbackModelSchema.nullable().optional(),
   teamChatAmbientEnabled: z.boolean(),
   teamChatRules: z.string(),
   crossSpaceCommunication: z.boolean().optional(),

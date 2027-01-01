@@ -2,6 +2,7 @@ import type {
   Actor,
   Bot,
   BotAvatarSet,
+  BotFallbackModel,
   BotSection,
   ConversationMode,
   ListedBot,
@@ -9,6 +10,7 @@ import type {
   SpaceBot,
 } from "@rakazo/contracts";
 import {
+  BotFallbackModelSchema,
   canonicalPiProviderId,
   DEFAULT_NEW_BOT_AVATAR_SET,
   FIRST_BOT_SPAWN_KEY,
@@ -120,6 +122,7 @@ function mapBot(
     modelId?: string | null;
     modelCredentialId?: string | null;
     thinkingLevel?: string | null;
+    fallbackModel?: unknown;
     teamChatAmbientEnabled?: boolean;
     teamChatRules?: string;
     crossSpaceCommunication?: boolean;
@@ -177,6 +180,7 @@ function mapBot(
     modelId: bot.modelId ?? null,
     modelCredentialId: bot.modelCredentialId ?? null,
     thinkingLevel: (bot.thinkingLevel as Bot["thinkingLevel"]) ?? null,
+    fallbackModel: BotFallbackModelSchema.safeParse(bot.fallbackModel).data ?? null,
     teamChatAmbientEnabled: bot.teamChatAmbientEnabled ?? false,
     teamChatRules: bot.teamChatRules ?? "",
     crossSpaceCommunication: bot.crossSpaceCommunication ?? true,
@@ -643,6 +647,7 @@ export function createRepos(
         modelId?: string | null;
         modelCredentialId?: string | null;
         thinkingLevel?: string | null;
+        fallbackModel?: BotFallbackModel;
         disabledBuiltinTools?: string[];
         allSkills?: boolean;
         allowedSkillIds?: string[];
@@ -784,6 +789,7 @@ export function createRepos(
                     thinkingLevel: null,
                   }
                 : { modelProvider, modelId, modelCredentialId, thinkingLevel }),
+              fallbackModel: input.fallbackModel,
               disabledBuiltinTools,
               allSkills,
               allowedSkillIds,

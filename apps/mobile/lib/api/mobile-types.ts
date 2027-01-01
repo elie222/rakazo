@@ -36,6 +36,7 @@ export type MobileBot = Pick<
   | "modelId"
   | "modelCredentialId"
   | "thinkingLevel"
+  | "fallbackModel"
   | "autoSpeak"
   | "fleetManagement"
   | "crossSpaceCommunication"

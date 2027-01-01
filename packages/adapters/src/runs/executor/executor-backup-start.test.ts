@@ -21,6 +21,7 @@ vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
 const USER_ID = "user-1";
 const PRIMARY = { provider: "openai-codex", modelId: "gpt-6-luna" };
 const BACKUP = { provider: "openrouter", modelId: "openai/gpt-4o" };
+const OWN = { provider: "anthropic", modelId: "claude-opus-4-6" };
 const stamp = new Date("2026-08-30T00:00:00.000Z");
 
 type Credential = {
@@ -58,22 +59,26 @@ const plaintexts: Record<string, string> = {
     credential: { type: "oauth", access: "fake-access", refresh: "fake-refresh", expires: 1 },
   }),
   "secret-backup": serializeModelSecret({ kind: "api_key", key: "fake-backup-key" }),
+  "secret-own": serializeModelSecret({ kind: "api_key", key: "fake-own-key" }),
 };
 
 /**
  * Runs one unpinned turn for a member whose main model is PRIMARY with BACKUP after it.
- * `primaryConnected` keeps PRIMARY's connection; `backupConnected` keeps BACKUP's.
+ * `primaryConnected` keeps PRIMARY's connection; `backupConnected` keeps BACKUP's. `bot` sets
+ * columns of the bot, whose OWN model is connected too.
  */
 async function runTurn({
   primaryConnected,
   backupConnected = true,
   creditPrimary = false,
   delayVersion = false,
+  bot = {},
 }: {
   primaryConnected: boolean;
   backupConnected?: boolean;
   creditPrimary?: boolean;
   delayVersion?: boolean;
+  bot?: Record<string, unknown>;
 }) {
   if (creditPrimary)
     vi.stubEnv(
@@ -107,8 +112,9 @@ async function runTurn({
     credentials: [
       ...(primaryConnected ? [connection(PRIMARY.provider, "secret-primary")] : []),
       ...(backupConnected ? [connection(BACKUP.provider, "secret-backup")] : []),
+      connection(OWN.provider, "secret-own"),
     ],
-    secrets: ["secret-primary", "secret-backup"].map((id) => ({
+    secrets: ["secret-primary", "secret-backup", "secret-own"].map((id) => ({
       id,
       userId: USER_ID,
       spaceId: null,
@@ -203,6 +209,7 @@ async function runTurn({
           computerSwitching: false,
           memoryScope: null,
           computer: { id: "computer-1", scope: "dedicated" },
+          ...bot,
         })),
         findMany: vi.fn(async () => []),
       },
@@ -464,6 +471,48 @@ describe("a main model that cannot start runs on the member's backup", () => {
     expect(request?.model.oauth).toBeUndefined();
     expect(run).toMatchObject({ modelProvider: BACKUP.provider, modelId: BACKUP.modelId });
     expect(finalizeRun).not.toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
+  });
+
+  it("starts on the bot's own fallback instead of the member's backup", async () => {
+    const { request } = await runTurn({
+      primaryConnected: false,
+      // A connection the member running the bot does not have, as a shared bot's can be.
+      bot: { fallbackModel: { ...OWN, credentialId: "credential-of-another-member" } },
+    });
+    expect(request?.model).toMatchObject({
+      provider: OWN.provider,
+      id: OWN.modelId,
+      apiKey: "fake-own-key",
+    });
+    expect(request?.fallbackModels).toEqual([]);
+  });
+
+  it("offers only the bot's own fallback when its model runs on a chosen connection", async () => {
+    const pinned = {
+      modelProvider: BACKUP.provider,
+      modelId: BACKUP.modelId,
+      modelCredentialId: connection(BACKUP.provider, "secret-backup").id,
+    };
+    const shared = await runTurn({ primaryConnected: false, bot: pinned });
+    expect(shared.request?.fallbackModels).toEqual([]);
+
+    const credentialId = connection(OWN.provider, "secret-own").id;
+    const own = await runTurn({
+      primaryConnected: false,
+      bot: { ...pinned, fallbackModel: { ...OWN, credentialId } },
+    });
+    expect(own.request?.model).toMatchObject({ id: BACKUP.modelId, fixedPersonalConnection: true });
+    expect(own.request?.fallbackModels).toMatchObject([
+      { provider: OWN.provider, id: OWN.modelId, connectionId: credentialId },
+    ]);
+
+    const started = await runTurn({
+      primaryConnected: false,
+      backupConnected: false,
+      bot: { ...pinned, fallbackModel: OWN },
+    });
+    expect(started.request?.model).toMatchObject({ id: OWN.modelId });
+    expect(started.request?.model.fixedPersonalConnection).toBeFalsy();
   });
 
   it("fails as before when no backup can start either", async () => {

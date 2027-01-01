@@ -384,7 +384,7 @@ export const areas = [
         id: "bot-model",
         name: "Bot model",
         web: ["panel:settings"],
-        mobile: ["bot-model"],
+        mobile: ["bot-model", "bot-fallback-model"],
         exact: ["route:botSettings"],
         status: "done",
       },

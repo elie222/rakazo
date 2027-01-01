@@ -38,6 +38,7 @@ export interface ModelCredential {
 export interface Bot {
   id: string;
   name: string;
+  fallbackModel?: object | null;
 }
 
 type AuthorizationHandles = {

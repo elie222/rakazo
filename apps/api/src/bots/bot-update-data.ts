@@ -1,6 +1,6 @@
 import type { Actor, UpdateBotInput } from "@rakazo/contracts";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { botChatMutedFor } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import { botChatMutedFor, Prisma } from "@rakazo/db";
 
 /** The shared bot fields a settings save writes; the caller's own mute is not one of them. */
 export function botUpdateData(
@@ -33,6 +33,7 @@ export function botUpdateData(
     autoSpeak: input.autoSpeak,
     speakInInternalMeetings: input.speakInInternalMeetings,
     speakInExternalMeetings: input.speakInExternalMeetings,
+    fallbackModel: input.fallbackModel === null ? Prisma.DbNull : input.fallbackModel,
     ...resolved.modelPatch,
     thinkingLevel: resolved.thinkingLevel,
     ...(input.teamChatAmbientEnabled !== undefined

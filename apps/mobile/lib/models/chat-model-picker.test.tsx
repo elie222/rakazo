@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ModelConnection from "../../app/(settings)/model-connection";
 import SettingsModelPickerScreen from "../../app/(settings)/model-picker";
 import Models from "../../app/(settings)/models";
+import BotFallbackModelScreen from "../../app/bot-fallback-model";
 import BotModelScreen from "../../app/bot-model";
 import BotSettingsScreen from "../../app/bot-settings";
 import { ModelPickerList } from "../../components/models/model-picker-list";
@@ -64,6 +65,7 @@ const mocks = vi.hoisted(() => ({
   listProps: {} as Record<string, unknown>,
   params: {} as Record<string, string | undefined>,
   update: vi.fn(),
+  fallbackModel: null as { provider: string; modelId: string } | null,
   push: vi.fn(),
   back: vi.fn(),
   replace: vi.fn(),
@@ -139,7 +141,14 @@ vi.mock("../api/session", () => ({
 notifyManager.setScheduler((callback) => callback());
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 const preferenceListeners = new Set<() => unknown>();
+const rosterListeners = new Set<() => unknown>();
 vi.mock("../api/roster-signals", () => ({
+  useRosterSignals: (listener: () => unknown) => {
+    useEffect(() => {
+      rosterListeners.add(listener);
+      return () => void rosterListeners.delete(listener);
+    }, [listener]);
+  },
   useSpaceChanges: (kind: string, listener: () => unknown, enabled: boolean) => {
     useEffect(() => {
       if (kind !== "preferences" || !enabled) return;
@@ -253,7 +262,13 @@ vi.mock("../api/api", () => ({
     }
     if (procedure === "models/setDefault") return result;
     if (procedure === "bots/get")
-      return { id: "bot-fixture", name: "Fixture", title: "", computerMode: "team" };
+      return {
+        id: "bot-fixture",
+        name: "Fixture",
+        title: "",
+        computerMode: "team",
+        fallbackModel: mocks.fallbackModel,
+      };
     if (procedure === "me")
       return {
         ...result,
@@ -781,6 +796,22 @@ describe("chat settings model row", () => {
       expect.objectContaining({ modelProvider: "openrouter", modelId: "vendor/model-3c" }),
     );
   });
+
+  it("shows a fallback model picked on another device while the settings are open", async () => {
+    mocks.params = { botId: "bot-fixture" };
+    await render();
+    const shown = () =>
+      container
+        .querySelector('button[aria-label="Fallback model"]')
+        ?.getAttribute("aria-valuetext");
+    await act(() => vi.waitFor(() => expect(shown()).toBe("Default")));
+    mocks.fallbackModel = { provider: "openrouter", modelId: "vendor/model-3c" };
+    await act(async () => {
+      for (const listener of rosterListeners) await listener();
+    });
+    mocks.fallbackModel = null;
+    expect(shown()).toBe("Model 3 (OpenRouter)");
+  });
 });
 
 describe("chat model list", () => {
@@ -840,6 +871,19 @@ describe("chat model list", () => {
     expect(mocks.dismissTo).toHaveBeenCalledExactlyOnceWith({
       pathname: "/bot-settings",
       params: { botId: "bot-fixture", model: "openrouter::vendor/model-7g" },
+    });
+  });
+
+  it("saves the bot's own fallback model as soon as it is picked", async () => {
+    mocks.params = { botId: "bot-fixture" };
+    await act(async () => root.render(<BotFallbackModelScreen />));
+    const checked = rows().filter((row) => row.getAttribute("aria-selected") === "true");
+    expect(checked.map((row) => row.textContent)).toEqual(["Default"]);
+    search("vendor/model-7g");
+    await act(async () => (rows()[0] as HTMLButtonElement).click());
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+      botId: "bot-fixture",
+      fallbackModel: { provider: "openrouter", modelId: "vendor/model-7g" },
     });
   });
 

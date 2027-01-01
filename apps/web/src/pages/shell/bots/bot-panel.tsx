@@ -46,6 +46,7 @@ import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { PanelHeader } from "../panel-header";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BotAccessSection } from "./bot-access-section";
+import { BotFallbackModelRow } from "./bot-fallback-model";
 import {
   ConversationModeRow,
   DescriptionGroup,
@@ -136,6 +137,7 @@ export function BotSettings({
     modelProvider?: string | null;
     modelId?: string | null;
     thinkingLevel?: ThinkingLevel | null;
+    fallbackModel?: Bot["fallbackModel"];
     disabledBuiltinTools?: string[];
     allSkills?: boolean;
     allowedSkillIds?: string[];
@@ -832,6 +834,9 @@ export function BotSettings({
                 }
                 disabled={saving || !canEdit}
               />
+              {lockedModel ? null : (
+                <BotFallbackModelRow bot={bot} disabled={!canEdit} onSave={onSave} />
+              )}
               <SwitchRow
                 id={`${ids}-notify-finish`}
                 label={<Trans>Notifications</Trans>}

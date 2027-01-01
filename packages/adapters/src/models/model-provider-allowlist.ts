@@ -1,4 +1,4 @@
-import { canonicalPiProviderId } from "@rakazo/contracts";
+import { BotFallbackModelSchema, canonicalPiProviderId } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 
 /**
@@ -45,6 +45,7 @@ export function carriedBotModelPin(source: {
   modelId?: string | null;
   modelCredentialId?: string | null;
   thinkingLevel?: string | null;
+  fallbackModel?: unknown;
 }) {
   const pin =
     source.modelProvider && modelProviderAllowed(modelProviderAllowlist(), source.modelProvider)
@@ -54,7 +55,14 @@ export function carriedBotModelPin(source: {
           ...(source.modelCredentialId ? { modelCredentialId: source.modelCredentialId } : {}),
         }
       : {};
-  return { ...pin, thinkingLevel: source.thinkingLevel };
+  const fallback = BotFallbackModelSchema.safeParse(source.fallbackModel).data;
+  return {
+    ...pin,
+    thinkingLevel: source.thinkingLevel,
+    ...(fallback && modelProviderAllowed(modelProviderAllowlist(), fallback.provider)
+      ? { fallbackModel: fallback }
+      : {}),
+  };
 }
 
 /**

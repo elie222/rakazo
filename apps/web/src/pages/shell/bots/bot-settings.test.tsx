@@ -58,6 +58,7 @@ vi.mock("../../../lib/query/rpc", () => {
       browserEgress: vi.fn(async () => ({ available: false, setting: null })),
       emailAddress: vi.fn(async () => null),
       get: vi.fn(async () => bot),
+      list: vi.fn(async () => []),
       update: (input: unknown) => updateSpeech(input),
     },
   };

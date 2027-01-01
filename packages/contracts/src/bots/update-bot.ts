@@ -7,6 +7,7 @@ import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
+  BotFallbackModelSchema,
 } from "./bot.js";
 import {
   BOT_AVATAR_VALUE_MAX_LENGTH,
@@ -46,6 +47,7 @@ export const UpdateBotInput = z
     ...OptionalModelChoiceFields,
     /** The connection to run the model on; a model change without it clears the pin. */
     modelCredentialId: Id.nullable().optional(),
+    fallbackModel: BotFallbackModelSchema.nullable().optional(),
     teamChatAmbientEnabled: z.boolean().optional(),
     teamChatRules: z.string().max(TEAM_CHAT_RULES_MAX_LENGTH).optional(),
     crossSpaceCommunication: z.boolean().optional(),
