@@ -16,6 +16,10 @@ import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { assertCanChangeLockedBot, transaction } from "@rakazo/db";
 
+// PostgreSQL locks the index page a save looked for its document on, not only the document, so
+// first saves of unrelated documents conflict when they land together.
+const SAVE_TRANSACTION = { serializable: true, contendedAttempts: 6 };
+
 /**
  * Bot and user memory is the Space's: every member's runs read and write the same documents.
  * Member memory is one member's own with a private bot, and only reads for that member.
@@ -134,7 +138,7 @@ export class MarkdownMemoryStore implements MemoryStore {
         });
         return { id: doc.id, path: doc.path, revision: doc.revision, content: doc.content };
       },
-      { serializable: true },
+      SAVE_TRANSACTION,
     );
   }
 
@@ -172,7 +176,7 @@ export class MarkdownMemoryStore implements MemoryStore {
         });
         return { id: doc.id, path: doc.path, revision: doc.revision, content: doc.content };
       },
-      { serializable: true },
+      SAVE_TRANSACTION,
     );
   }
 
