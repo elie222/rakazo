@@ -186,11 +186,7 @@ export function usePageDocument(
   const surface = useMemo(() => (theme ? readSurface(on) : ""), [theme, on]);
   const touch = useMedia("(pointer: coarse)");
   // Fetched again on every mount; the browser revalidates the server's no-cache runtime.
-  const runtime = useQuery({
-    queryKey: ["page-runtime"],
-    queryFn: fetchPageRuntime,
-    refetchOnMount: "always",
-  });
+  const runtime = useQuery({ queryKey: ["page-runtime"], queryFn: fetchPageRuntime });
   const errorTitle = t`This page couldn't be shown.`;
   const commentLabel = review === true ? (reply ? t`Cite` : t`Comment`) : undefined;
   const savedState = useRef(state);
