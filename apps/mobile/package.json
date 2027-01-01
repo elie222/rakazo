@@ -75,6 +75,7 @@
     "expo-speech": "58.0.4",
     "expo-speech-recognition": "58.0.1",
     "expo-splash-screen": "58.0.15",
+    "expo-sqlite": "58.0.18",
     "expo-status-bar": "58.0.6",
     "expo-store-review": "58.0.3",
     "expo-symbols": "58.0.5",

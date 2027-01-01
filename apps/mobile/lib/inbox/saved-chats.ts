@@ -20,6 +20,7 @@ import {
 import type { VerifiedScope } from "../api/verified-scope";
 import { isVerifiedScopeCurrent, verifiedScope, verifiedSpaceId } from "../api/verified-scope";
 import { artifactCacheSession } from "../artifacts/artifact-cache-session";
+import { localCacheDb } from "../cache/local-db";
 import { getActiveUiLocale } from "../i18n/i18n";
 import { cacheFolder } from "../platform/cache-folder";
 import { onConversationCleared } from "../thread/conversation-cleared";
@@ -39,24 +40,52 @@ export const SAVED_CHATS = 200;
 export const SAVED_INBOXES = 10;
 const LEGACY_ROOT = "saved-chats-v1";
 const ROOT = "saved-chats-v2";
+const KIND_INBOX = "saved-inbox";
+const KIND_THREAD = "saved-thread";
 export const SAVED_CHAT_MAX_BYTES = 1024 * 1024;
 export const SAVED_CHATS_MAX_BYTES = 20 * 1024 * 1024;
 const SAVED_INBOX_ROWS = 200;
 const MEMORY_THREAD_LIMIT = 24;
+const SAVED_INBOX_BUDGET = {
+  totalBytes: SAVED_CHATS_MAX_BYTES,
+  maxCount: SAVED_INBOXES,
+  budgetKinds: [KIND_INBOX, KIND_THREAD],
+  evictableKinds: [KIND_THREAD],
+} as const;
+const SAVED_THREAD_BUDGET = {
+  totalBytes: SAVED_CHATS_MAX_BYTES,
+  maxCount: SAVED_CHATS,
+  budgetKinds: [KIND_INBOX, KIND_THREAD],
+  evictableKinds: [KIND_THREAD],
+} as const;
 const folder = cacheFolder(ROOT);
 const createdDirs = new Set<string>();
 const onDiskText = new Map<string, string>();
 const threadMemoryCache = new Map<
   string,
-  { uri: string; mtime: number; size: number; locale: string; snapshot: MobileSnapshot }
+  {
+    uri?: string;
+    target: string;
+    spaceScope: string;
+    mtime: number;
+    size: number;
+    locale: string;
+    snapshot: MobileSnapshot;
+  }
 >();
 
-function rememberThread(key: string, file: File, snapshot: MobileSnapshot): void {
+function sqliteScope(scope: SavedChatsScope): string {
+  return JSON.stringify([scope.namespace, scope.apiBase, scope.userId, scope.spaceId]);
+}
+
+function rememberThread(
+  key: string,
+  meta: { uri?: string; target: string; spaceScope: string; mtime: number; size: number },
+  snapshot: MobileSnapshot,
+): void {
   threadMemoryCache.delete(key);
   threadMemoryCache.set(key, {
-    uri: file.uri,
-    mtime: file.lastModified ?? 0,
-    size: file.size,
+    ...meta,
     locale: getActiveUiLocale(),
     snapshot,
   });
@@ -110,6 +139,23 @@ function readJson(file: File, key: string): Record<string, unknown> | null {
   return data && typeof data === "object" && data.key === key ? data : null;
 }
 
+function readSavedPayload(
+  scope: SavedChatsScope,
+  kind: typeof KIND_INBOX | typeof KIND_THREAD,
+  target: string,
+): Record<string, unknown> | null {
+  const key = scopeKey(scope, target);
+  if (localCacheDb.isAvailable()) {
+    const entry = localCacheDb.get(sqliteScope(scope), kind, target);
+    if (entry) {
+      if (entry.byteSize > SAVED_CHAT_MAX_BYTES) return null;
+      const data = JSON.parse(entry.payload);
+      return data && typeof data === "object" && data.key === key ? data : null;
+    }
+  }
+  return readJson(spaceFile(scope, target, false), key);
+}
+
 function isRows(value: unknown): value is Array<{ id: string }> {
   return (
     Array.isArray(value) &&
@@ -120,7 +166,7 @@ function isRows(value: unknown): value is Array<{ id: string }> {
 export function readSavedInbox(scope: SavedChatsScope): SavedInbox | null {
   if (!isVerifiedScopeCurrent(scope)) return null;
   try {
-    const data = readJson(spaceFile(scope, "inbox"), scopeKey(scope, "inbox"));
+    const data = readSavedPayload(scope, KIND_INBOX, "inbox");
     const inbox = data?.inbox as SavedInbox | undefined;
     const me = inbox?.me;
     if (
@@ -220,7 +266,7 @@ export function writeSavedInbox(
       me: { userId: me.userId, spaceId: me.spaceId, name: me.name },
     };
     if (!isVerifiedScopeCurrent(scope) || me.userId !== scope.userId) return;
-    writeSavedFile(scope, "inbox", { key: scopeKey(scope, "inbox"), inbox });
+    writeSavedEntry(scope, KIND_INBOX, "inbox", { key: scopeKey(scope, "inbox"), inbox });
   } catch {}
 }
 
@@ -321,8 +367,33 @@ export function readSavedThread(
   if (!isVerifiedScopeCurrent(scope)) return null;
   try {
     const key = scopeKey(scope, target);
-    const file = spaceFile(scope, target, false);
+    const spaceScope = sqliteScope(scope);
     const cached = threadMemoryCache.get(key);
+    if (localCacheDb.isAvailable()) {
+      if (cached && cached.uri === undefined && cached.locale === getActiveUiLocale()) {
+        return matchesSavedChat(cached.snapshot, target, threadId) ? cached.snapshot : null;
+      }
+      const data = readSavedPayload(scope, KIND_THREAD, target);
+      const snapshot = data?.snapshot as MobileSnapshot | undefined;
+      if (
+        !snapshot ||
+        !matchesSavedChat(snapshot, target, threadId) ||
+        typeof snapshot.threadId !== "string" ||
+        !isRows(snapshot.messages) ||
+        !snapshot.messages.every(
+          (message) => typeof message.role === "string" && Array.isArray(message.blocks),
+        )
+      )
+        return null;
+      const result = displayIdentityResult(
+        ["threads", "get"],
+        savedThreadSnapshot(snapshot),
+        identityLabels(),
+      ) as MobileSnapshot;
+      rememberThread(key, { target, spaceScope, mtime: 0, size: 0 }, result);
+      return result;
+    }
+    const file = spaceFile(scope, target, false);
     if (
       cached &&
       cached.uri === file.uri &&
@@ -350,24 +421,51 @@ export function readSavedThread(
       savedThreadSnapshot(snapshot),
       identityLabels(),
     ) as MobileSnapshot;
-    rememberThread(key, file, result);
+    rememberThread(
+      key,
+      { uri: file.uri, target, spaceScope, mtime: file.lastModified ?? 0, size: file.size },
+      result,
+    );
     return result;
   } catch {
     return null;
   }
 }
 
-function writeSavedFile(
+function writeSavedEntry(
   scope: SavedChatsScope,
+  kind: typeof KIND_INBOX | typeof KIND_THREAD,
   target: string,
   data: Record<string, unknown>,
-): File | null {
+): { uri?: string; mtime: number; size: number } | null {
   if (!isVerifiedScopeCurrent(scope)) return null;
   const text = JSON.stringify(data);
   const bytes = new TextEncoder().encode(text).length;
   if (bytes > SAVED_CHAT_MAX_BYTES) return null;
+  if (localCacheDb.isAvailable()) {
+    clearLegacySavedChats();
+    const cacheKey = scopeKey(scope, target);
+    if (onDiskText.get(cacheKey) === text) return { mtime: 0, size: bytes };
+    onDiskText.delete(cacheKey);
+    if (
+      localCacheDb.set({
+        scope: sqliteScope(scope),
+        kind,
+        cacheKey: target,
+        payload: text,
+        byteSize: bytes,
+        budget: kind === KIND_INBOX ? SAVED_INBOX_BUDGET : SAVED_THREAD_BUDGET,
+        guard: () => isVerifiedScopeCurrent(scope),
+      })
+    ) {
+      onDiskText.set(cacheKey, text);
+      return { mtime: 0, size: bytes };
+    }
+  }
   const file = spaceFile(scope, target);
-  if (onDiskText.get(file.uri) === text && file.exists && file.size === bytes) return file;
+  if (onDiskText.get(file.uri) === text && file.exists && file.size === bytes) {
+    return { uri: file.uri, mtime: file.lastModified ?? 0, size: file.size };
+  }
   const isInbox = (name: string) => name === "inbox.json";
   // An inbox makes room among inboxes and a chat among chats; only chats give way to bytes.
   onDiskText.delete(file.uri);
@@ -381,7 +479,7 @@ function writeSavedFile(
     ],
   });
   onDiskText.set(file.uri, text);
-  return file;
+  return { uri: file.uri, mtime: file.lastModified ?? 0, size: file.size };
 }
 
 export function writeSavedThread(
@@ -393,14 +491,14 @@ export function writeSavedThread(
   try {
     const key = scopeKey(scope, target);
     const trimmed = savedThreadSnapshot(snapshot);
-    const file = writeSavedFile(scope, target, {
+    const written = writeSavedEntry(scope, KIND_THREAD, target, {
       key,
       snapshot: trimmed,
     });
-    if (file) {
+    if (written) {
       rememberThread(
         key,
-        file,
+        { ...written, target, spaceScope: sqliteScope(scope) },
         displayIdentityResult(["threads", "get"], trimmed, identityLabels()) as MobileSnapshot,
       );
     }
@@ -415,13 +513,18 @@ onConversationCleared((botId) => forgetSavedThread({ botId }));
  * Space selected when the clear finishes need not be the one it was cleared in.
  */
 function forgetSavedThread(target: { botId?: string; groupId?: string }) {
-  const name = savedFileName(savedChatTarget(target));
+  const chatTarget = savedChatTarget(target);
+  const name = savedFileName(chatTarget);
+  const encodedSuffix = `,${JSON.stringify(chatTarget)}]`;
   for (const [key, entry] of threadMemoryCache) {
-    if (entry.uri.endsWith(`/${name}`)) threadMemoryCache.delete(key);
+    if (entry.target === chatTarget || entry.uri?.endsWith(`/${name}`)) {
+      threadMemoryCache.delete(key);
+    }
   }
-  for (const uri of [...onDiskText.keys()]) {
-    if (uri.endsWith(`/${name}`)) onDiskText.delete(uri);
+  for (const key of [...onDiskText.keys()]) {
+    if (key.endsWith(`/${name}`) || key.endsWith(encodedSuffix)) onDiskText.delete(key);
   }
+  localCacheDb.removeByCacheKey(KIND_THREAD, chatTarget);
   const remove = (directory: Directory) => {
     for (const entry of directory.list()) {
       if (entry instanceof File) {
@@ -444,18 +547,40 @@ export function forgetUnlistedThreads(
   if (!isVerifiedScopeCurrent(scope)) return;
   try {
     for (const { id: spaceId, bots, groups } of spaces) {
-      const directory = spaceDirectory({ ...scope, spaceId });
-      const listedKeys = [
-        ...bots.map((bot) => savedFileName(savedChatTarget({ botId: bot.id }))),
-        ...groups.map((group) => savedFileName(savedChatTarget({ groupId: group.id }))),
+      const spaceScopeObj = { ...scope, spaceId };
+      const listedTargets = [
+        ...bots.map((bot) => savedChatTarget({ botId: bot.id })),
+        ...groups.map((group) => savedChatTarget({ groupId: group.id })),
       ];
-      const signature = listedKeys.join("\0");
+      const signature = listedTargets.join("\0");
+      if (localCacheDb.isAvailable()) {
+        const spaceScope = sqliteScope(spaceScopeObj);
+        if (lastListedBySpace.get(spaceScope) !== signature) {
+          localCacheDb.removeUnlisted(spaceScope, KIND_THREAD, listedTargets);
+          const listedSet = new Set(listedTargets);
+          for (const [key, cached] of threadMemoryCache) {
+            if (cached.spaceScope === spaceScope && !listedSet.has(cached.target)) {
+              threadMemoryCache.delete(key);
+            }
+          }
+          const spacePrefix = `${spaceScope.slice(0, -1)},`;
+          const inboxKey = scopeKey(spaceScopeObj, "inbox");
+          for (const key of [...onDiskText.keys()]) {
+            if (key.startsWith(spacePrefix) && key !== inboxKey) {
+              const keyTarget = key.slice(spacePrefix.length, -1);
+              if (!listedSet.has(JSON.parse(keyTarget) as string)) onDiskText.delete(key);
+            }
+          }
+          lastListedBySpace.set(spaceScope, signature);
+        }
+      }
+      const directory = spaceDirectory(spaceScopeObj);
       if (lastListedBySpace.get(directory.uri) === signature) continue;
       if (!directory.exists) {
         lastListedBySpace.set(directory.uri, signature);
         continue;
       }
-      const listed = new Set([savedFileName("inbox"), ...listedKeys]);
+      const listed = new Set([savedFileName("inbox"), ...listedTargets.map(savedFileName)]);
       for (const entry of directory.list()) {
         if (entry instanceof File && !listed.has(entry.name)) {
           folder.remove(entry);
@@ -475,6 +600,7 @@ export function clearSavedChats(): void {
   onDiskText.clear();
   threadMemoryCache.clear();
   lastListedBySpace.clear();
+  localCacheDb.clearKinds([KIND_INBOX, KIND_THREAD]);
   clearLegacySavedChats();
   try {
     folder.clear();
