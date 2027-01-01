@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { isToolQuestionOpen } from "../messages/interactive-card-state.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock } from "../runs/action-approval.js";
 import { speechFromBlocks } from "./speech-text.js";
@@ -120,9 +121,13 @@ function holdsPendingInputCard(message: VoiceChatMessage): boolean {
   if (message.role !== "bot") return false;
   return message.blocks.some(
     (block) =>
-      (block.kind === "ask" && block.status !== "answered" && isApprovalAskBlock(block)) ||
+      (block.kind === "ask" &&
+        block.status !== "answered" &&
+        !block.expired &&
+        !block.dismissed &&
+        isApprovalAskBlock(block)) ||
       (block.kind === "mcp_approval" && (block.status ?? "pending") === "pending") ||
-      (block.kind === "tool_question" && block.status === "pending"),
+      isToolQuestionOpen(block),
   );
 }
 

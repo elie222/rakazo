@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import type {
   JobPublisher,
   MeetingCalendarEvent,
@@ -9,16 +9,24 @@ import { MeetingCalendarScheduleRejected, RetryJobLaterError } from "@rakazo/ada
 import type { Actor, MeetingCalendarUpcoming } from "@rakazo/contracts";
 import type { MeetingCalendarAction } from "@rakazo/core";
 import { ClientError, deadlineSignal } from "@rakazo/core";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
-import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
+import {
+  assertLeaseHeld,
+  isSpaceMember,
+  LeaseHeldError,
+  lockRows,
+  runAsSystem,
+  withLease,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import type { MeetingService } from "../meeting-service.js";
 import {
   countSpaceMeetingsForDay,
   MEETING_DAILY_LIMIT,
-  MEETING_SESSION_DURATION,
   meetingUtcDayStart,
-} from "../meeting-service.js";
+} from "../meeting-quota.js";
+import type { MeetingService } from "../meeting-service.js";
+import { MEETING_SESSION_DURATION } from "../meeting-service.js";
 import type { MeetingCalendarAccountVault } from "./calendar-accounts.js";
 import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-authorization.js";
 import type { AdmissionCandidates, Booking } from "./calendar-bookings.js";
@@ -29,6 +37,11 @@ import {
   removeCalendarBooking,
   syncScheduledTranscriptSharing,
 } from "./calendar-bookings.js";
+import {
+  CONNECT_RECOVERY_MS,
+  CONNECT_RETRY_MS,
+  recoverCalendarConnection,
+} from "./calendar-recovery.js";
 import { scheduleBooking } from "./calendar-release.js";
 import type { CalendarReservation } from "./calendar-rules.js";
 import {
@@ -48,8 +61,6 @@ import {
   selectedCalendarRule,
 } from "./calendar-rules.js";
 
-const CONNECT_RECOVERY_MS = 10 * 60_000;
-const CONNECT_RETRY_MS = 30_000;
 const SYNC_MS = 60_000;
 const CLEANUP_MARGIN_MS = 5_000;
 const ADMISSION_RECHECK_MS = 2 * 60_000;
@@ -69,7 +80,8 @@ type Connection = Owner & {
 export interface MeetingCalendarOptions {
   prisma: PrismaClient;
   jobs: JobPublisher;
-  meetings?: Pick<MeetingService, "prepareLeave">;
+  meetings?: Pick<MeetingService, "prepareLeave"> &
+    Partial<Pick<MeetingService, "startFunded" | "closeForCredits">>;
   provider: MeetingCalendarProvider;
   webOrigin: string;
   enabled: (spaceId: string) => boolean;
@@ -363,18 +375,11 @@ export class MeetingCalendarService {
           if (!connection.disconnecting) await this.scheduleCalendarRefresh(connectionId);
           const recovered = connection.externalCalendarId
             ? null
-            : await this.recoverConnection(connection, lease);
+            : await recoverCalendarConnection(this.options, connection, lease, this.now());
           const calendarId = connection.externalCalendarId ?? recovered?.calendarId;
           if (!calendarId) return;
 
-          const member = await prisma.spaceMember.findFirst({
-            where: {
-              spaceId: connection.spaceId,
-              userId: connection.userId,
-              member: { user: { deactivatedAt: null } },
-              space: { deletionClaimId: null },
-            },
-          });
+          const member = await isSpaceMember(prisma, connection, { activeAccount: true });
           const enabled = this.options.enabled(connection.spaceId);
           // An imported calendar can arrive before the destination permits its Space.
           if (!enabled && member && !connection.disconnecting && provider.schedulesPerSession) {
@@ -445,6 +450,7 @@ export class MeetingCalendarService {
             await remove(booking);
             bookings.delete(booking.eventId);
           }
+          let funded: boolean | undefined;
           for (const event of events) {
             if (retries.has(event.id)) continue;
             if (event.startsAt <= this.now() && bookings.has(event.id)) continue;
@@ -465,6 +471,15 @@ export class MeetingCalendarService {
               lease.signal.throwIfAborted();
               // A valid reservation that started during this pass can already be joining.
               if (event.startsAt <= this.now()) continue;
+              // Checked again by the recheck shortly before the bot joins.
+              funded ??= (await this.options.meetings?.startFunded?.(connection)) ?? true;
+              if (!funded) {
+                if (previous) {
+                  await this.options.meetings?.closeForCredits?.(previous.sessionId);
+                  await remove(previous);
+                }
+                continue;
+              }
               const key = meetingBookingKey(connection.spaceId, bot.id, link.key, event.startsAt);
               const expiresAt = new Date(event.startsAt.getTime() + MEETING_SESSION_DURATION);
               const internalMeeting = isInternalMeeting(event.participantEmails, members);
@@ -574,7 +589,7 @@ export class MeetingCalendarService {
               const cancelled = await prisma.$transaction(async (tx) => {
                 await assertLeaseHeld(tx, lease);
                 const connected = await this.lockConnectedCalendar(tx, connectionId);
-                await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${sessionId} FOR UPDATE`;
+                await lockRows(tx, { meeting_sessions: sessionId });
                 const session = await tx.meetingSession.findFirst({
                   where: { id: sessionId },
                   select: { externalId: true, closedAt: true, status: true },
@@ -713,39 +728,6 @@ export class MeetingCalendarService {
       replaceKey: `meeting-calendar:refresh:${connectionId}:${time}`,
       keepExisting: true,
     });
-  }
-
-  private async recoverConnection(connection: Connection, lease: HeldLease) {
-    const { provider, prisma } = this.options;
-    const remote = await provider.findConnection(
-      signCalendarConnectionRef(this.options.oauthStateKey, connection.id),
-      new Date(connection.createdAt.getTime() - CONNECT_RETRY_MS),
-      lease.signal,
-    );
-    if (remote) {
-      await prisma.$transaction(async (tx) => {
-        await assertLeaseHeld(tx, lease);
-        await tx.meetingCalendarConnection.update({
-          where: { id: connection.id },
-          data: { externalCalendarId: remote.calendarId },
-        });
-      });
-      return remote;
-    }
-    if (this.now().getTime() - connection.createdAt.getTime() < CONNECT_RECOVERY_MS) {
-      throw new RetryJobLaterError(CONNECT_RETRY_MS);
-    }
-
-    // A definite negative lookup after the recovery window lets the user start
-    // a new authorization. A late provider webhook still cleans up this attempt.
-    await prisma.$transaction(async (tx) => {
-      await assertLeaseHeld(tx, lease);
-      await tx.meetingCalendarConnection.deleteMany({
-        where: { id: connection.id, externalCalendarId: null },
-      });
-    });
-    await this.options.publish(connection);
-    return null;
   }
 
   private async publishChanges(
@@ -937,9 +919,7 @@ export class MeetingCalendarService {
   private matchConnectionRef(ref?: string) {
     const id = ref?.split(".", 1)[0];
     if (!id || !ref || !/^[0-9a-f-]{36}$/u.test(id)) return null;
-    const expected = Buffer.from(signCalendarConnectionRef(this.options.oauthStateKey, id));
-    const received = Buffer.from(ref);
-    return expected.length === received.length && timingSafeEqual(expected, received) ? id : null;
+    return secretEquals(ref, signCalendarConnectionRef(this.options.oauthStateKey, id)) ? id : null;
   }
 
   private backup(connectionId: string, workMs = SYNC_MS) {

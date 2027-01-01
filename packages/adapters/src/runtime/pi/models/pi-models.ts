@@ -14,6 +14,7 @@ import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
   trimEndChars,
 } from "@rakazo/contracts";
+import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
 import {
   approvedModelCreditOffering,
   modelCreditOfferings,
@@ -28,9 +29,11 @@ import {
   modelProviderAllowlist,
 } from "../../../models/model-provider-allowlist.js";
 import { modelProviderDefinition } from "../../../models/model-provider-registry.js";
+import { CLAUDE_CODE_PROVIDER_ID } from "../../../providers/cli-model/claude-code/provider-id.js";
 import { MODEL_CONNECT_TIMEOUT_MS } from "../pi-runtime-limits.js";
 import { maximumModelCallCost } from "../usage/pi-usage.js";
 import { piBuiltinModels } from "./pi-builtin-models.js";
+import { isChatModelId } from "./pi-live-model.js";
 import { LOCAL_PROVIDER_ID, registerLocalProvider } from "./pi-local-provider.js";
 import { applyPiModelCompatibility } from "./pi-model-compat.js";
 import { loadProviderOAuth } from "./pi-oauth.js";
@@ -89,8 +92,8 @@ export function catalogModelServesAgents(
   },
 ): boolean {
   const provider = canonicalPiProviderId(model.provider);
-  // OpenRouter's `:batch` variants only exist on its batch endpoint, never on chat completions.
-  if (model.id.endsWith(":batch")) return false;
+  // Batch, voice/audio, image/video, and safety-guard models cannot serve agent chat runs.
+  if (!isChatModelId(model.id)) return false;
   // OpenCode's free tier only answers its own app; the registry prices those models at zero.
   if (provider === "opencode" && model.cost?.input === 0 && model.cost.output === 0) return false;
   return !modelProviderDefinition(provider)?.unservedModels?.includes(model.id);
@@ -109,8 +112,12 @@ export function offeredCatalog<T extends { provider: string; id: string }>(
 /** A bundled model priced in the registry, or a live id judged by its id alone. */
 export function hiddenCatalogModel(entry: { provider: string; id: string }): boolean {
   listPiCatalog();
-  const key = `${canonicalPiProviderId(entry.provider)}:${entry.id}`;
-  return hiddenCatalogKeys.has(key) || !catalogModelServesAgents(entry);
+  const provider =
+    entry.provider === CLAUDE_CODE_PROVIDER_ID
+      ? "anthropic"
+      : canonicalPiProviderId(entry.provider);
+  const key = `${provider}:${entry.id}`;
+  return hiddenCatalogKeys.has(key) || !catalogModelServesAgents({ ...entry, provider });
 }
 
 const hiddenCatalogKeys = new Set<string>();
@@ -153,10 +160,7 @@ export async function verifyCatalogProviderApiKey(
   // Public catalogs cannot establish key validity, so only a provider's own check can.
   const check = modelProviderDefinition(provider)?.keyCheck;
   if (!check) return;
-  const requestSignal = AbortSignal.any([
-    AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
-    ...(signal ? [signal] : []),
-  ]);
+  const requestSignal = deadlineSignal(MODEL_CONNECT_TIMEOUT_MS, signal);
   let response: Response;
   try {
     response = await fetchImpl(check.url, {
@@ -170,7 +174,7 @@ export async function verifyCatalogProviderApiKey(
     return;
   }
   const rejection = await check.rejection(response, requestSignal);
-  void response.body?.cancel().catch(() => undefined);
+  cancelResponseBody(response);
   if (signal?.aborted) throw new ConnectionSetupError(KEY_CHECK_CANCELLED);
   if (rejection) {
     throw new ConnectionSetupError(rejection);
@@ -281,9 +285,20 @@ function buildPiCatalog(): PiCatalogEntry[] {
       ),
     );
     const modelIds = providerModels.map((model) => model.id);
+    const aliasIds = new Set(
+      providerModels
+        .filter(
+          (model) =>
+            catalogModelServesAgents(model) &&
+            !isLatestModelId(model.id) &&
+            latestMarkerStart(model.name || model.id) >= 0,
+        )
+        .map((model) => model.id),
+    );
     const routingFields = definition?.routingFields ?? cloudflareRoutingFields(provider.id);
     for (const model of providerModels) {
-      if (!catalogModelServesAgents(model)) hiddenCatalogKeys.add(`${provider.id}:${model.id}`);
+      if (!catalogModelServesAgents(model) || isDatedSnapshotOfAlias(model.id, aliasIds))
+        hiddenCatalogKeys.add(`${provider.id}:${model.id}`);
       if (maximumModelCallCost(model.cost, 0, 0) !== undefined)
         pricedCatalogKeys.add(`${provider.id}:${model.id}`);
       const thinkingLevels = getSupportedThinkingLevels(model) as ThinkingLevel[];
@@ -367,10 +382,11 @@ function latestMarkerStart(label: string): number {
 }
 
 /**
- * Upstream marks auto-updating alias ids with a trailing "latest". That is an alias marker, not a
+ * Upstream marks floating alias ids with a trailing "latest". That is an alias marker, not a
  * recency claim, so it lands on families like Claude Opus 4.5 while the actually newest models
  * (Claude Opus 5, Claude Fable 5) carry no marker at all. Read straight off a picker it says the
- * opposite of the truth, so state what the id really does instead.
+ * opposite of the truth: strip it on versioned ids (whose dated snapshot twins are hidden from
+ * pickers) and mark explicit `-latest` / `/latest` floating ids as "(auto-updates)".
  *
  * Likewise, when an undated rolling model id (with no dated snapshot sibling) carries a trailing
  * snapshot date in its bundled display name (e.g. `deepseek-v4.1-flash` labeled
@@ -388,13 +404,14 @@ export function catalogModelLabel(
   if (marker >= 0) {
     const base = label.slice(0, marker).trim();
     if (!base) return label;
-    return isAliasModelId(id, providerModelIds) ? `${base} (auto-updates)` : base;
+    return isLatestModelId(id) ? `${base} (auto-updates)` : base;
   }
   const snapshot = trailingSnapshotDate(label);
   if (
     snapshot &&
     !idHasSnapshotDate(id, snapshot.digits) &&
-    !isAliasModelId(id, providerModelIds)
+    !isLatestModelId(id) &&
+    !hasDatedSibling(id, providerModelIds)
   ) {
     return label.slice(0, snapshot.start);
   }
@@ -428,16 +445,31 @@ function idHasSnapshotDate(id: string, digits: string): boolean {
   return false;
 }
 
+const DATED_SNAPSHOT_SUFFIX = /^(.*)-(\d{4,8})$/;
+
+function isLatestModelId(id: string): boolean {
+  return /[-/]latest$/i.test(id);
+}
+
 /**
- * An alias id either ends in `latest` or is the undated prefix of a dated sibling. The suffix has
- * to be a bare date of 4-8 digits (`-2508`, `-260401`, `-20251001`). A variant like `-preview` or
- * `-fast` is its own pinned model, not a snapshot of this one.
+ * Whether an undated id sits beside a dated sibling (`-2508`, `-260401`, `-20251001`). A variant
+ * like `-preview` or `-fast` is its own pinned model, not a snapshot of this one.
  */
-function isAliasModelId(id: string, providerModelIds: readonly string[]): boolean {
-  if (/[-/]latest$/i.test(id)) return true;
+function hasDatedSibling(id: string, providerModelIds: readonly string[]): boolean {
   return providerModelIds.some(
     (other) => other.startsWith(`${id}-`) && /^\d{4,8}$/.test(other.slice(id.length + 1)),
   );
+}
+
+/**
+ * A dated snapshot whose undated sibling is an explicit alias (e.g. `claude-opus-4-5-20251101`
+ * beside `claude-opus-4-5` named "Claude Opus 4.5 (latest)"). Distinct dated releases whose
+ * undated sibling is not marked as an alias (such as `DeepSeek-R1-0528` beside `DeepSeek-R1`)
+ * stay offered.
+ */
+function isDatedSnapshotOfAlias(id: string, aliasIds: ReadonlySet<string>): boolean {
+  const match = DATED_SNAPSHOT_SUFFIX.exec(id);
+  return Boolean(match?.[1] && aliasIds.has(match[1]));
 }
 
 function catalogBilling(

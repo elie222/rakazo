@@ -11,10 +11,11 @@ export const emailDraftAsk: MessageBlock = {
   ],
   outgoingDraft: {
     source: "Gmail",
-    keys: { to: "recipient_email", subject: "subject", body: "body" },
+    keys: { to: "recipient_email", cc: "cc", subject: "subject", body: "body" },
     values: {
       kind: "email",
       to: "sam@example.test",
+      cc: "alex@example.test",
       subject: "Friday handoff",
       body: "Hi Sam,\n\nThe report is ready for review. Could you take a look before Friday?\n\nThanks!",
     },

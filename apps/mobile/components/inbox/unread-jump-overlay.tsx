@@ -50,6 +50,7 @@ export function useUnreadJumpPills<Item>({
   topInset,
   bottomInset,
   restingOffset = -topInset,
+  enabled = true,
 }: {
   signals: readonly InboxSignal[];
   keys: readonly string[];
@@ -58,6 +59,8 @@ export function useUnreadJumpPills<Item>({
   bottomInset: number;
   /** The list's scroll offset at rest: `-topInset` for a native inset, `0` for padded content. */
   restingOffset?: number;
+  /** Skip scroll/layout tracking when a native list renders jump pills itself. */
+  enabled?: boolean;
 }) {
   // Measured rows by key, so a row keeps its layout when rows above it come or go.
   const layouts = useRef(new Map<string, RowLayout>());
@@ -82,10 +85,18 @@ export function useUnreadJumpPills<Item>({
   const keysRef = useRef(keys);
   keysRef.current = keys;
 
+  const rowsBuf = useRef<Array<RowLayout | undefined>>([]);
+
   const refresh = useCallback(() => {
+    if (!enabled) return;
     const { offset, viewportHeight } = scroll.current;
     if (viewportHeight === 0) return;
-    const rows = keysRef.current.slice(0, count).map((key) => layouts.current.get(key));
+    const rows = rowsBuf.current;
+    rows.length = count;
+    const currentKeys = keysRef.current;
+    for (let i = 0; i < count; i += 1) {
+      rows[i] = layouts.current.get(currentKeys[i]!);
+    }
     const next =
       offset < restingOffset - 1
         ? undefined
@@ -96,13 +107,14 @@ export function useUnreadJumpPills<Item>({
     setRange((current) =>
       current?.first === next?.first && current?.last === next?.last ? current : next,
     );
-  }, [count, topInset, bottomInset, restingOffset]);
+  }, [enabled, count, topInset, bottomInset, restingOffset]);
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
   // A row that moved in the list (a section collapsed or rows came in above it) drops its
   // layout: a rendered row reports its new one, and an unrendered one is estimated until then.
   const indexes = useRef(new Map<string, number>());
   useLayoutEffect(() => {
+    if (!enabled) return;
     if (pendingJump.current && !keys.includes(pendingJump.current.key)) pendingJump.current = null;
     const next = new Map(keys.map((key, index) => [key, index]));
     for (const [key, index] of indexes.current) {
@@ -110,7 +122,7 @@ export function useUnreadJumpPills<Item>({
     }
     indexes.current = next;
     refresh();
-  }, [refresh, keys]);
+  }, [enabled, refresh, keys]);
 
   const scrollTo = (direction: JumpDirection, key: string, layout: RowLayout) => {
     const { viewportHeight, contentHeight } = scroll.current;

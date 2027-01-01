@@ -8,24 +8,29 @@ export * from "./account/product-email-sends.js";
 export * from "./account/security-events.js";
 export * from "./account/sessions.js";
 export * from "./artifacts/artifact-versions.js";
-export * from "./artifacts/board.js";
-export * from "./artifacts/board-live.js";
 export * from "./artifacts/calendar.js";
 export * from "./artifacts/collection-reads.js";
 export * from "./artifacts/collections.js";
+export * from "./artifacts/migrate-boards-to-collections.js";
 export * from "./artifacts/page-shares.js";
 export * from "./billing/billing.js";
-export * from "./billing/media-charges.js";
+export * from "./billing/billing-configuration.js";
+export * from "./billing/computer-holds.js";
+export * from "./billing/computer-sizes.js";
+export * from "./billing/media-holds.js";
 export * from "./billing/model-credit-cap.js";
 export * from "./billing/model-credit-grant.js";
 export * from "./billing/model-credits.js";
 export * from "./billing/onboarding-reward.js";
+export * from "./billing/plan-allowance.js";
 export * from "./billing/provider-transactions.js";
-export * from "./billing/sandbox-allowance.js";
+export * from "./billing/session-holds.js";
 export * from "./billing/spending.js";
 export * from "./billing/starter-credit-recovery.js";
+export { timedHoldEndsAt } from "./billing/timed-holds.js";
 export * from "./billing/usage.js";
 export * from "./billing/usage-breakdown.js";
+export * from "./billing/web-search-holds.js";
 export * from "./bots/approval-settings.js";
 export * from "./bots/bot-access.js";
 export * from "./bots/bot-email-address.js";
@@ -34,13 +39,16 @@ export * from "./bots/bot-email-sends.js";
 export * from "./bots/bot-instructions.js";
 export * from "./bots/bot-repository.js";
 export * from "./bots/bot-update.js";
+export * from "./bots/business-chats.js";
 export * from "./bots/member-threads.js";
 export * from "./bots/memory-config.js";
 export * from "./bots/memory-suggestions.js";
 export * from "./bots/roster-changes.js";
 export * from "./bots/teaching-recordings.js";
+export { botEventsVisibleWhere } from "./bots/viewer-threads.js";
 export * from "./computers/computer-runs.js";
 export * from "./computers/computers.js";
+export * from "./database/advisory-locks.js";
 export * from "./database/client.js";
 export * from "./database/database-access.js";
 export * from "./database/database-outage.js";
@@ -48,7 +56,14 @@ export * from "./database/deferred-migrations.js";
 export * from "./database/json-column.js";
 export * from "./database/leases.js";
 export * from "./database/prisma-errors.js";
+export {
+  finishQueryTiming,
+  queryTimingSnapshot,
+  withQueryTiming,
+} from "./database/query-timing.js";
+export * from "./database/read-cache.js";
 export * from "./database/row-id.js";
+export * from "./database/row-locks.js";
 export * from "./database/row-security.js";
 export * from "./database/scope.js";
 export * from "./database/transaction-retry.js";
@@ -67,12 +82,12 @@ export * from "./models/voice-credentials.js";
 export * from "./pages/page-collaboration.js";
 export * from "./pages/page-images.js";
 export * from "./pages/page-reader-state.js";
+export * from "./pages/sidebar-pins.js";
 export * from "./runs/cancel-runs.js";
 export * from "./runs/chat-holding-runs.js";
 export * from "./runs/expire-stuck-run.js";
 export * from "./runs/lease-signals.js";
 export * from "./runs/other-members-runs.js";
-export * from "./runs/routine-items.js";
 export * from "./runs/routine-run-health.js";
 export * from "./runs/run-diagnostics.js";
 export * from "./runs/run-secrets.js";
@@ -112,6 +127,12 @@ export {
 export * from "./threads/events.js";
 export * from "./threads/message-blocks.js";
 export * from "./threads/messages.js";
+export * from "./threads/queue-chat.js";
+export {
+  isPersonalCheckIn,
+  PROACTIVE_PREFIX,
+  STRATEGIC_INITIATIVE_NONCE_PREFIX,
+} from "./threads/run-analytics.js";
 export * from "./threads/thread-ask.js";
 export * from "./threads/thread-ask-batch.js";
 export { botRunStatuses, primaryActiveRun } from "./threads/thread-listing.js";

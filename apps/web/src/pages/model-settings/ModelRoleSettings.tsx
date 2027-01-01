@@ -295,6 +295,7 @@ export function ModelRoleSettings({
     billing: "",
     providerName: t`Organization`,
     credentialId: organizationChoiceKey(connection.id),
+    modelRouter: false,
   }));
   const primaryOptions = [...options, ...cliPrimaryOptions, ...organizationOptions];
   const backupProviders = filterRoleConnectProviders(providers, state.catalog, false);

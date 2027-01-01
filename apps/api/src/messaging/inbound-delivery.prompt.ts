@@ -7,7 +7,7 @@ export function formatUntrustedDeliveryPayload(label: string, payload: unknown):
 }
 
 /** Keep inbound event labels to a short safe token so they cannot break prompt framing. */
-export function inboundEventName(value: unknown): string {
+function inboundEventName(value: unknown): string {
   if (typeof value !== "string") return "webhook";
   const trimmed = value.trim();
   return /^[a-z0-9._-]{1,100}$/i.test(trimmed) ? trimmed : "webhook";

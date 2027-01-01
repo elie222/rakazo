@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Bot, ExternalConversation } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -115,6 +115,7 @@ it("shows the bot's reply mode and rules when inheriting, and saves a room overr
     {
       teamChatAmbientEnabled: false,
       teamChatRules: "Only launch questions.",
+      teamChatAccess: "channel",
       automatedSenderPolicies: {},
     },
     undefined,

@@ -15,6 +15,7 @@ import {
   createThreadMessageInTransaction,
   storedMessageBlocks,
 } from "@rakazo/db";
+import * as Logging from "@rakazo/logging";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
@@ -28,6 +29,7 @@ import { returnHelperOutcome, startBackgroundHelper } from "../tasks/background-
 import { endCallFromTool } from "./call-request.js";
 import { LIVE_VOICE_DELEGATION_REPLIES, LIVE_VOICE_TOOL_REPLIES } from "./live-voice.prompt.js";
 import { LiveVoiceBridge } from "./live-voice-bridge.js";
+import { LiveVoiceDelegations } from "./live-voice-delegations.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
 
@@ -104,6 +106,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
     historySeeded = false,
     resume = false,
     standalone = false,
+    player,
     called,
   }: {
     delegates: boolean;
@@ -111,6 +114,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
     historySeeded?: boolean;
     resume?: boolean;
     standalone?: boolean;
+    player?: string;
     called?: BotCall;
   }) {
     const { prisma, fixture } = db;
@@ -171,7 +175,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       const { task, said, ...request } = called;
       await fixture(async () => {
         const { taskId } = await prisma.run.findUniqueOrThrow({ where: { id: seeded.id } });
-        await prisma.task.update({ where: { id: taskId }, data: { prompt: task } });
+        await prisma.run.update({ where: { taskId: taskId }, data: { prompt: task } });
         const answered = {
           kind: "call_request" as const,
           callId: "call-1",
@@ -224,7 +228,9 @@ postgres("live voice bridge (PostgreSQL)", () => {
       socket.on("message", (raw) => got.push(JSON.parse(raw.toString())));
       return { client: socket, toClient: got };
     };
-    const { client, toClient } = open(resume ? "&resume=offer" : "");
+    const { client, toClient } = open(
+      `${resume ? "&resume=offer" : ""}${player ? `&player=${player}` : ""}`,
+    );
     closers.push(async () => {
       await bridge.close();
       client.terminate();
@@ -353,16 +359,13 @@ postgres("live voice bridge (PostgreSQL)", () => {
             }),
           );
           if (unread) {
-            const task = await prisma.task.create({
-              data: { spaceId, userId, botId, threadId, prompt: "Continue", status: "queued" },
-            });
             const next = await prisma.run.create({
               data: {
                 spaceId,
                 userId,
                 botId,
                 threadId,
-                taskId: task.id,
+                prompt: "Continue",
                 status: "queued",
                 trigger: "follow_up",
                 sourceMessageId: unread.messageId,
@@ -387,7 +390,6 @@ postgres("live voice bridge (PostgreSQL)", () => {
             botId,
             { title: "Rozmowa", farewell },
             "call:call-1:live-words",
-            false,
           ),
         );
         await realtime.publish(`thread:${threadId}`, "1");
@@ -587,7 +589,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       expect(session.toolResults).toEqual([
         {
           callId: "d1",
-          output: resultFor("Jaki dzień był 11 dni temu?", "To był piątek."),
+          output: resultFor("Jaki dzień był 11 dni temu?", "To był piątek.", true),
           respond: true,
         },
       ]),
@@ -650,6 +652,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
   });
 
   it("speaks the results of two subagents as each arrives, under what started them", async () => {
+    const settled = vi.spyOn(LiveVoiceDelegations.prototype, "settled");
     const { session, newestRun, finish, startHelper } = await connect({ delegates: true });
     session.hear("Sprawdź loty do Rzymu.");
     session.emit({ type: "delegation", callId: "d1" });
@@ -663,6 +666,10 @@ postgres("live voice bridge (PostgreSQL)", () => {
     const second = await newestRun(2);
     const bread = await startHelper(second.id, "Przepis na chleb");
     await finish(second.id, "Szukam przepisu.");
+    session.request.onCaption?.("agent", "Szu");
+    session.emit({ type: "speech_started" });
+    session.say("Szu");
+    session.emit({ type: "party_speaking" });
     const breadTurn = await bread.finish("recipe");
     await finish(breadTurn.id, "Mam przepis na chleb.\n\n- mąka\n- woda");
     const flightsTurn = await flights.finish("flights");
@@ -682,6 +689,8 @@ postgres("live voice bridge (PostgreSQL)", () => {
         ]),
       LULL,
     );
+    // Not with the first words about each, since a result was still to come.
+    expect(settled.mock.calls).toEqual([["d2"], ["d1"]]);
   });
 
   it("speaks what the bot answers while it goes on with the work, and then the result", async () => {
@@ -742,6 +751,8 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await setRun(helper.id, { status: "waiting_input" });
     const { needsApproval } = LIVE_VOICE_TOOL_REPLIES;
     await vi.waitFor(() => expect(spoken(session).at(-1)).toEqual(["d1", needsApproval]), LULL);
+    // The model is in the middle of a line when the result comes.
+    session.request.onCaption?.("agent", "Wysłane.");
     const turn = await helper.finish("sent");
     await finish(turn.id, "Mail do Ani wysłany.");
     await vi.waitFor(
@@ -749,7 +760,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
         expect(spoken(session).map(([, text]) => text)).toEqual([
           "Piszę maila.",
           needsApproval,
-          resultFor("Wyślij maila do Ani.", "Mail do Ani wysłany."),
+          resultFor("Wyślij maila do Ani.", "Mail do Ani wysłany.", true),
         ]),
       LULL,
     );
@@ -784,6 +795,39 @@ postgres("live voice bridge (PostgreSQL)", () => {
       LULL,
     );
     expect(spoken(session)).toEqual([["d1", "Do usłyszenia!"]]);
+  });
+
+  it("logs how smoothly a call played for a player that reports its gaps", async () => {
+    const info = vi.fn();
+    const spy = vi
+      .spyOn(Logging, "getLogger")
+      .mockReturnValue({ info, warn: vi.fn(), error: vi.fn() } as never);
+    try {
+      const payload = Buffer.alloc(4_800).toString("base64");
+      for (const player of [undefined, "toaster", "watch"]) {
+        const { session, client, toClient } = await connect({ delegates: true, player });
+        session.emit({ type: "audio", payload, pauseMs: 300 });
+        await vi.waitFor(() =>
+          expect(toClient).toContainEqual({ type: "audio", payload, pauseMs: 300 }),
+        );
+        client.send(JSON.stringify({ type: "gap", ms: 170, lateMs: 20 }));
+        client.send(JSON.stringify({ type: "end" }));
+        await once(client, "close");
+      }
+      const logged = info.mock.calls.filter(([message]) => message === "live voice playback");
+      expect(logged.map(([, bindings]) => bindings)).toEqual([
+        expect.objectContaining({
+          player: "watch",
+          provider: "fake",
+          speechMs: 100,
+          gaps: 1,
+          longestGapMs: 170,
+          gapLateMs: 20,
+        }),
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("keeps the last unfinished words when the caller hangs up", async () => {

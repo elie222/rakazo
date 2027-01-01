@@ -7,10 +7,11 @@ module.exports = async ({ electronPlatformName, appOutDir, packager }) => {
   if (electronPlatformName !== "darwin") return;
   const name = packager.appInfo.productFilename;
   const contents = path.join(appOutDir, `${name}.app`, "Contents");
-  // A local build without Swift omits the helpers. Release CI separately requires all three.
-  const binaries = ["speech", "point", "mac-apps"]
+  // Local builds may omit helpers unsupported by their SDK. Signed releases need all of them.
+  const required = packager.config.forceCodeSigning;
+  const binaries = ["speech", "point", "mac-apps", "mini-chat"]
     .map((helper) => path.join(contents, "Resources", helper, `rakazo-${helper}`))
-    .filter(existsSync);
+    .filter((file) => required || existsSync(file));
   if (!binaries.length) return;
   const architectures = execFileSync("lipo", ["-archs", path.join(contents, "MacOS", name)], {
     encoding: "utf8",

@@ -66,6 +66,7 @@ export async function searchMemoryNotes(
   hide: (text: string) => string,
   context: Pick<AdapterContext, "spaceId" | "botId" | "userId" | "signal">,
   transport?: typeof fetch,
+  indexed: readonly string[] = [],
 ) {
   const rows = documents.flatMap(({ scope, content, path }) =>
     hide(content)
@@ -74,7 +75,8 @@ export async function searchMemoryNotes(
       .map((line) => ({ scope, path, fact: withoutStamp(line), line })),
   );
   const lexical = rankedMatches(rows, query).filter((hit) => hit.score > 0);
-  let matches = lexical;
+  // Reciprocal rank fusion preserves exact codes alongside matches by meaning.
+  const ranks = new Map(lexical.map((hit, i) => [hit.index, 1 / (10 + i)]));
   let weakMatch: number | undefined;
   if (rows.length) {
     try {
@@ -90,21 +92,26 @@ export async function searchMemoryNotes(
           context,
           transport,
         );
-        // Reciprocal rank fusion keeps lexical matches for names and exact codes.
-        const ranks = new Map(lexical.map((hit, i) => [hit.index, 1 / (10 + i)]));
         semanticMatches(scores).forEach(({ index, score }, i) => {
           if (score < strongSimilarity && !ranks.has(index)) weakMatch = index;
           ranks.set(index, (ranks.get(index) ?? 0) + 1 / (10 + i));
         });
-        matches = [...ranks]
-          .map(([index, score]) => ({ index, score, row: rows[index]! }))
-          .sort((a, b) => b.score - a.score);
       }
     } catch {
       context.signal?.throwIfAborted();
       getLogger().warn("Memory embeddings unavailable, using keyword search");
     }
   }
+  // Only rank current, visible lines. A provider copy can be stale or paraphrased.
+  if (indexed.length) {
+    rows.forEach(({ fact }, index) => {
+      const rank = indexed.indexOf(fact);
+      if (rank >= 0) ranks.set(index, (ranks.get(index) ?? 0) + 1 / (10 + rank));
+    });
+  }
+  const matches = [...ranks]
+    .map(([index, score]) => ({ index, score, row: rows[index]! }))
+    .sort((a, b) => b.score - a.score);
   return matches.slice(0, maxMatches).map(({ row, index }) => ({
     ...(index === weakMatch && { weakMatch: true }),
     scope: row.scope,

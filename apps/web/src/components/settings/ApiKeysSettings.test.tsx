@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -67,9 +67,10 @@ function typeInto(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-it("shows a new key once, then lists and deletes it", async () => {
+it("shows a new key until it is deleted", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  rpcMock.apiKeys.list.mockResolvedValueOnce([]).mockResolvedValue([saved]);
+  const other = { ...saved, id: "key-2", name: "ci" };
+  rpcMock.apiKeys.list.mockResolvedValueOnce([]).mockResolvedValue([saved, other]);
   rpcMock.apiKeys.create.mockResolvedValue({ ...saved, key: "rkz_abcdef" });
   rpcMock.apiKeys.revoke.mockResolvedValue({ ok: true });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -99,13 +100,22 @@ it("shows a new key once, then lists and deletes it", async () => {
   expect(rpcMock.apiKeys.create).toHaveBeenCalledWith({ name: "laptop" });
   await vi.waitFor(() => expect(container.textContent).toContain("rkz_ab…"));
 
-  await act(async () =>
-    (container.querySelector("[aria-label='Delete laptop']") as HTMLButtonElement).click(),
-  );
-  await act(async () =>
-    (container.querySelector("[data-testid='confirm-delete']") as HTMLButtonElement).click(),
-  );
-  await vi.waitFor(() => expect(rpcMock.apiKeys.revoke).toHaveBeenCalledWith({ id: "key-1" }));
+  const remove = async (name: string) => {
+    await act(async () =>
+      (container.querySelector(`[aria-label='Delete ${name}']`) as HTMLButtonElement).click(),
+    );
+    await act(async () =>
+      (container.querySelector("[data-testid='confirm-delete']") as HTMLButtonElement).click(),
+    );
+    await vi.waitFor(() =>
+      expect(container.querySelector("[data-testid='confirm-delete']")).toBeNull(),
+    );
+  };
+  await remove("ci");
+  expect(container.querySelector("[data-testid='api-key-created']")).not.toBeNull();
+  await remove("laptop");
+  expect(container.querySelector("[data-testid='api-key-created']")).toBeNull();
+  expect(rpcMock.apiKeys.revoke.mock.calls).toEqual([[{ id: "key-2" }], [{ id: "key-1" }]]);
   await act(async () => root.unmount());
   container.remove();
 });

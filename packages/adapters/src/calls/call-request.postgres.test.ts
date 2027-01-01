@@ -45,16 +45,7 @@ postgres("call isolation and cooldown (PostgreSQL)", () => {
             include: { thread: true },
           });
           const threadId = bot.thread!.id;
-          const task = await prisma.task.create({
-            data: {
-              spaceId,
-              userId,
-              botId: bot.id,
-              threadId,
-              prompt: "Call test",
-              status: "running",
-            },
-          });
+
           runs.push(
             await prisma.run.create({
               data: {
@@ -62,7 +53,7 @@ postgres("call isolation and cooldown (PostgreSQL)", () => {
                 userId,
                 botId: bot.id,
                 threadId,
-                taskId: task.id,
+                prompt: "Call test",
                 status: "running",
                 trigger: "user_message",
               },
@@ -226,16 +217,13 @@ postgres("call isolation and cooldown (PostgreSQL)", () => {
       });
       const run = (threadId: string, userId: string) =>
         fixture(async () => {
-          const task = await prisma.task.create({
-            data: { spaceId, userId, botId, threadId, prompt: "Call test", status: "running" },
-          });
           return prisma.run.create({
             data: {
               spaceId,
               userId,
               botId,
               threadId,
-              taskId: task.id,
+              prompt: "Call test",
               status: "running",
               trigger: "user_message",
             },

@@ -1,5 +1,44 @@
+import type { NotificationResumeReason } from "@rakazo/contracts";
 import type { DataTag, QueryClient, QueryFunction, QueryKey } from "@tanstack/query-core";
 import { hashKey, isCancelledError } from "@tanstack/query-core";
+
+type NotificationResumeState = {
+  cursor: string;
+  attempt: number;
+  reason?: NotificationResumeReason;
+};
+
+/**
+ * A checkpoint covers delivered signals, not the reads they started. Request the opening
+ * signals again if an open screen still needs recovery, including manually loaded queries.
+ */
+export function notificationResumeState(
+  client: QueryClient,
+  cursor: string,
+  attempt = 0,
+): NotificationResumeState {
+  if (!cursor) {
+    return { cursor: "", attempt, reason: attempt > 0 ? "no_checkpoint" : "initial" };
+  }
+  let hasError = false;
+  let hasFetching = false;
+  for (const query of client.getQueryCache().getAll()) {
+    if (query.getObserversCount() <= 0) continue;
+    if (query.state.status === "error") hasError = true;
+    if (query.state.fetchStatus !== "idle") hasFetching = true;
+    if (hasError && hasFetching) break;
+  }
+  if (hasError && hasFetching) {
+    return { cursor: "", attempt, reason: "query_error_and_fetching" };
+  }
+  if (hasError) return { cursor: "", attempt, reason: "query_error" };
+  if (hasFetching) return { cursor: "", attempt, reason: "query_fetching" };
+  return { cursor, attempt };
+}
+
+export function notificationResumeCursor(client: QueryClient, cursor: string): string {
+  return notificationResumeState(client, cursor).cursor;
+}
 
 /**
  * Writes what a save confirmed. An older read still in flight is cancelled first, or it could

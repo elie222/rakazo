@@ -2,16 +2,16 @@ import { useLingui } from "@lingui/react/macro";
 import type { ModelRoleView } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
-  compatibleEndpointPresets,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   providerDisplayName,
   savedCompatibleEndpointMatches,
 } from "@rakazo/contracts";
 import {
+  connectableModelProviders,
+  connectableProviderKey,
   isFirstModelConnection,
   MAIN_MODEL_PROVIDER_OPTIONS,
   modelMark,
-  popularModelProvidersFirst,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import { localizeModelEntry, moreModelsSection } from "@rakazo/i18n/model-provider";
@@ -19,8 +19,8 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { isCancelledError, useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, ScrollView, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MediaModelSettings } from "../../components/models/media-model-settings";
 import { ModelMarkIcon } from "../../components/models/model-mark";
@@ -32,11 +32,12 @@ import type {
 import { ModelRoleSettings } from "../../components/models/model-role-settings";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SpaceBotsModel } from "../../components/settings/space-bots-model";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import type { MobileBot, MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
+import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import type { ModelConnectionRequest } from "../../lib/models/model-connection-request";
 import {
@@ -64,6 +65,7 @@ export default function Models() {
   // A Space's override is read from that Space even when another one is selected.
   const spaceId = target.scope === "space" ? target.spaceId : undefined;
   const sideInsets = useSideInsets();
+  const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const styles = useThemedStyles(createModelsStyles);
   const router = useRouter();
   const { t } = useLingui();
@@ -193,6 +195,7 @@ export default function Models() {
   const connectRoute = (provider: ConnectableProvider, intent: ModelConnectIntent) =>
     connectionRoute({
       provider: provider.id,
+      auth: provider.connectAuth,
       baseUrl: provider.baseUrl,
       credentialId: null,
       target,
@@ -214,26 +217,8 @@ export default function Models() {
       params: { credentialId: credential.id, modelId, ...(spaceId ? { spaceId } : {}) },
     });
 
-  /** Every provider, popular first, plus the hosted presets of the compatible one. */
-  const allProviders = (() => {
-    const grouped = new Map<string, ConnectableProvider>();
-    for (const entry of catalog) {
-      if (grouped.has(entry.provider)) continue;
-      grouped.set(entry.provider, {
-        id: entry.provider,
-        name: providerDisplayName(localizeModelEntry(entry)),
-        ...(entry.auth ? { auth: entry.auth } : {}),
-      });
-    }
-    const all = [...grouped.values()];
-    for (const preset of compatibleEndpointPresets(catalog))
-      all.push({ id: OPENAI_COMPATIBLE_PROVIDER_ID, name: preset.name, baseUrl: preset.baseUrl });
-    return popularModelProvidersFirst(
-      all,
-      (provider) => provider.id,
-      (provider) => provider.name,
-    );
-  })();
+  /** Every provider, matching sign-up order, plus the hosted presets of the compatible one. */
+  const allProviders = connectableModelProviders(catalog, localizeModelEntry);
 
   // Deployment-funded providers stay listed so people can still add their own key.
   const providers = (() => {
@@ -252,7 +237,7 @@ export default function Models() {
   })();
 
   const providerKey = (provider: ConnectableProvider) =>
-    `connect:${provider.id}:${provider.baseUrl ?? ""}`;
+    `connect:${connectableProviderKey(provider)}`;
   /** Adds a connection, even for a provider that has one, without touching any list. */
   function addProvider() {
     pushModelPicker({
@@ -260,6 +245,7 @@ export default function Models() {
       selectedKey: "",
       choices: allProviders.map((provider) => ({
         key: providerKey(provider),
+        provider: provider.id,
         label: provider.name,
         modelLabel: provider.name,
       })),
@@ -269,6 +255,7 @@ export default function Models() {
         return provider
           ? connectionRoute({
               provider: provider.id,
+              auth: provider.connectAuth,
               baseUrl: provider.baseUrl,
               credentialId: null,
               makeDefault: false,
@@ -326,6 +313,7 @@ export default function Models() {
       selectedKey: "",
       choices: allProviders.map((provider) => ({
         key: providerKey(provider),
+        provider: provider.id,
         label: provider.name,
         modelLabel: provider.name,
       })),
@@ -335,6 +323,7 @@ export default function Models() {
         return provider
           ? connectionRoute({
               provider: provider.id,
+              auth: provider.connectAuth,
               baseUrl: provider.baseUrl,
               credentialId: null,
               makeDefault: true,
@@ -394,6 +383,9 @@ export default function Models() {
         style={sideInsets}
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
       >
         {failure && !me ? (
           <LoadFailure
@@ -405,16 +397,11 @@ export default function Models() {
             }}
           />
         ) : shownError ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {shownError}
-          </Text>
+          <ErrorText>{shownError}</ErrorText>
         ) : null}
         {me ? (
           <>
-            {firstConnection &&
-            !me.classicModelPicker &&
-            !hasOrganizationModels &&
-            popularFirstOptions.length > 0 ? (
+            {firstConnection && !hasOrganizationModels && popularFirstOptions.length > 0 ? (
               <>
                 <SettingsGroup label={t`Connect a model`}>
                   {popularFirstOptions.map((option) => (
@@ -534,7 +521,6 @@ export default function Models() {
 }
 
 function createModelsStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
     screen: {
       flex: 1,
@@ -549,10 +535,6 @@ function createModelsStyles() {
       padding: 20,
       gap: 24,
       paddingBottom: 40,
-    },
-    error: {
-      color: tokens.destructive,
-      fontSize: 14,
     },
   });
 }

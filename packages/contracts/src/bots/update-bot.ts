@@ -1,8 +1,9 @@
 import * as z from "zod";
-import { ConversationModeSchema, Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
+import { ConversationModeSchema, Id, OptionalModelChoiceFields, ReplyModeSchema } from "../ids.js";
 import { TEAM_CHAT_RULES_MAX_LENGTH } from "../threads/external-conversations.js";
 import { BotSettingsValuesSchema } from "../threads/message-blocks.js";
 import {
+  AllowedSkillIdsSchema,
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
@@ -24,6 +25,10 @@ export const UpdateBotInput = z
     expectedInstructions: z.string().max(BOT_INSTRUCTIONS_MAX_LENGTH).optional(),
     /** Ignored; installed mobile apps may still send it. */
     selfUpdateInstructions: z.boolean().optional(),
+    /**
+     * Unmutes (true) or mutes (false) the bot's chat for the caller, like `threads.mute`. A value
+     * that matches the caller's current setting records nothing; installed apps still send it.
+     */
     notifyOnFinish: z.boolean().optional(),
     color: BotAvatarValueSchema.optional(),
     /** The exact stored value the avatar editor opened, including older encodings. */
@@ -38,21 +43,23 @@ export const UpdateBotInput = z
     autoSpeak: z.boolean().optional(),
     speakInInternalMeetings: z.boolean().optional(),
     speakInExternalMeetings: z.boolean().optional(),
-    modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
-    modelId: z.string().trim().min(1).max(200).nullable().optional(),
+    ...OptionalModelChoiceFields,
     /** The connection to run the model on; a model change without it clears the pin. */
     modelCredentialId: Id.nullable().optional(),
-    thinkingLevel: ThinkingLevelSchema.nullable().optional(),
     teamChatAmbientEnabled: z.boolean().optional(),
     teamChatRules: z.string().max(TEAM_CHAT_RULES_MAX_LENGTH).optional(),
     crossSpaceCommunication: z.boolean().optional(),
     dailyCheckIns: z.boolean().optional(),
+    isPrimary: z.boolean().optional(),
+    proactiveEnabled: z.boolean().optional(),
     fleetManagement: z.boolean().optional(),
     replyMode: ReplyModeSchema.optional(),
     conversationMode: ConversationModeSchema.optional(),
     disabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
     /** Replace the disabled tools only while this set still holds. */
     expectedDisabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
+    allSkills: z.boolean().optional(),
+    allowedSkillIds: AllowedSkillIdsSchema.optional(),
     /** Write only while these settings still hold, as an undo does. */
     expectedSettings: BotSettingsValuesSchema.optional(),
   })

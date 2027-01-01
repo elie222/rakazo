@@ -1,28 +1,17 @@
-import { createHmac } from "node:crypto";
 import type {
-  AgentContextStrategy,
   AgentRuntime,
-  BillingProvider,
-  BrowserProvider,
-  ConnectorProvider,
   JobPublisher,
   ManagedConnectorProvider,
   MessagingSurface,
   NotificationProvider,
-  RealtimeFanout,
   SandboxProvider,
   TransactionalEmailProvider,
-  WebProvider,
 } from "@rakazo/adapter-kit";
 import type {
   ComposioProvider,
   ConnectorRegistry,
   createRunExecutor,
-  PluginRepoFetcher,
-  PluginTextReader,
-  RemoteConnectorDependencies,
   RunRuntimeEnv,
-  UserDeviceGateway,
 } from "@rakazo/adapters";
 import {
   CodexCatalogCache,
@@ -38,13 +27,13 @@ import {
   createLifecycleEmailSender,
   createMediaGenerationProvider,
   createMeetingServices,
+  createModelOAuthLogin,
   createPaymentWalletProvider,
   createPluginMarketplace,
   createPushDelivery,
   createRunReconciler,
   createRunRuntime,
   createRunSandbox,
-  createTicketChangeNotifier,
   drainRunAttempts,
   fetchGitHubRepo,
   GraphileJobPublisher,
@@ -60,6 +49,7 @@ import {
   RunJobPublisher,
   RunStarter,
   resolveDeploymentModel,
+  resumeCreditPausedRoutines,
   ScriptedAgentRuntime,
   SpaceMemoryProviderResolver,
   startServerFoundation,
@@ -67,21 +57,21 @@ import {
   verifyModelServesAgents,
   withHostComputerScreen,
 } from "@rakazo/adapters";
+import type { AuthEnv } from "@rakazo/auth";
 import { createAuth, emailCopyAvailable, isBlockedAuthPath } from "@rakazo/auth";
 import type { ModelCredential } from "@rakazo/contracts";
 import { settleWithTimeout } from "@rakazo/core";
 import { encryptionKeyWarning } from "@rakazo/core/node/secrets-guard";
+import { deriveKey } from "@rakazo/core/node/signed-token";
 import type { Pool, PrismaClient } from "@rakazo/db";
 import {
   configureProviderTransactionPool,
-  createBoardEvents,
   createDb,
   createPool,
   databaseOutage,
   parsePositiveInteger,
   runAsSystem,
 } from "@rakazo/db";
-import type { Logger } from "@rakazo/logging";
 import {
   bestEffort,
   createServiceLogger,
@@ -111,6 +101,7 @@ import { mountWatchCallRoute, watchCallAccess } from "./auth/watch-call-access.j
 import { createBillingService } from "./billing/billing.js";
 import { mountBillingRoutes } from "./billing/billing-webhook.js";
 import { billingProviders } from "./billing/provider.js";
+import { mountPublicPlans } from "./billing/public-plans.js";
 import { migratedSeatPool, startSeatWorker } from "./billing/seat-count.js";
 import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
 import { mountBotAvatarFiles } from "./bots/bot-avatar-file.js";
@@ -120,6 +111,7 @@ import { mountBrowserSync } from "./computers/browser-sync-http.js";
 import { startHomeCleanup } from "./computers/home-cleanup.js";
 import { localSignupAdmitter, mountLocalComputerHost } from "./computers/local-settings.js";
 import { mountScreenTarget } from "./computers/screen-proxy.js";
+import { sweepExpiredArtifactUploadParts } from "./content/artifact-chunked-uploads.js";
 import { mountArtifactHttpRoutes } from "./content/artifact-routes.js";
 import { storeInboundAttachment } from "./content/artifacts.js";
 import { mountPageAppRoutes } from "./content/page-app-routes.js";
@@ -133,7 +125,7 @@ import { sendReferralEmails } from "./email/referral-email.js";
 import type { AppEnv } from "./env.js";
 import { loadEnv, withEnvOverrides } from "./env.js";
 import { mountAppAssociation } from "./http/app-association.js";
-import type { AppLifecycle } from "./http/app-lifecycle.js";
+import type { AppLifecycle, AppTestOverrides } from "./http/app-lifecycle.js";
 import { clientSurfaceLogging } from "./http/client-build.js";
 import {
   clientIpMiddleware,
@@ -167,10 +159,12 @@ import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { desktopSsoRoutes } from "./telemetry/desktop-sso.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
-import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
+import { createAppTriggerService, mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
 const REQUEST_DRAIN_MS = 20_000;
+// Leave a margin before trackConnections' hard socket destroy so 1001 close frames land.
+const DEVICE_DRAIN_MS = 15_000;
 
 export interface AppHandles extends AppLifecycle {
   app: Hono;
@@ -194,34 +188,13 @@ export function createApp(overrides: CreateAppOverrides = {}): Promise<AppHandle
   return runAsSystem("api startup and background work", () => buildApp(overrides));
 }
 
-type CreateAppOverrides = Partial<AppEnv> & {
-  prisma?: PrismaClient;
-  realtime?: RealtimeFanout;
-  sandbox?: SandboxProvider;
-  composio?: ComposioProvider;
-  /** Test-only connector providers registered beside the configured ones. */
-  connectors?: ConnectorProvider[];
-  pipedream?: ManagedConnectorProvider;
-  messaging?: MessagingSurface;
-  email?: TransactionalEmailProvider;
-  notifications?: NotificationProvider;
-  billing?: BillingProvider;
-  remoteConnectors?: RemoteConnectorDependencies;
-  pluginRepoFetcher?: PluginRepoFetcher;
-  pluginMarketplaceRead?: PluginTextReader;
-  modelConnectionFetch?: typeof fetch;
-  logger?: Logger;
-  runtime?: AgentRuntime;
-  contextStrategy?: AgentContextStrategy;
-  /** Test-only stand-in for desktops connected to this server. */
-  userDevices?: UserDeviceGateway;
-  /** Test-only present moment the agent is told. */
-  now?: () => Date;
-  /** Test-only web search and fetch. */
-  web?: WebProvider;
-  /** Test-only page browser. */
-  browser?: BrowserProvider;
-};
+type CreateAppOverrides = Partial<AppEnv> &
+  AppTestOverrides & {
+    composio?: ComposioProvider;
+    pipedream?: ManagedConnectorProvider;
+    /** Test-only password hasher override; defaults to Better Auth's built-in scrypt. */
+    passwordHasher?: AuthEnv["passwordHasher"];
+  };
 
 async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const {
@@ -237,6 +210,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     billing: billingOverride,
     remoteConnectors,
     modelConnectionFetch,
+    modelOAuthFetch,
     pluginRepoFetcher,
     pluginMarketplaceRead,
     logger: loggerOverride,
@@ -245,6 +219,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     userDevices: userDevicesOverride,
     web,
     browser,
+    cloudAgent: cloudAgentOverride,
+    passwordHasher,
     now,
     ...envOverrides
   } = overrides;
@@ -291,7 +267,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   });
   const { prisma, realtime, secrets, analytics, experiments, events } = foundation;
   const partnerProgram = env.dubApiKey ? createDubPartnerProgram(env.dubApiKey) : undefined;
-  const boardEvents = createBoardEvents(realtime);
   const inMemoryJobs = env.wakeupDriver === "memory" ? new InMemoryJobQueue() : undefined;
   // prismaOverride skips createDb, so there is no shared pool; keep a bounded one for jobs.
   let ownedJobPool: Pool | undefined;
@@ -312,12 +287,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const jobs =
     inMemoryJobs ?? new RunJobPublisher(prisma, new GraphileJobPublisher(jobPool!, prisma), runs!);
   foundation.useJobs(jobs);
-  const ticketChanges = createTicketChangeNotifier({
-    boardEvents,
-    jobs,
-    prisma,
-    deploymentLabs: env.deploymentLabs,
-  });
   const home = createAgentHomeStore(env.dataDir, prisma, process.env, {
     saveLimits: env.workspaceSaveLimits,
     pool: created.pool,
@@ -334,9 +303,16 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       unreferencedMachines: machineCleanupRecords(jobs),
       remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
     }));
-  const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
-  const oauthLogins = new PiOAuthLogins<ModelCredential>(undefined, { prisma, secrets }, (ended) =>
-    recordSignInEnded(analytics, ended),
+  const memoryProviders = new SpaceMemoryProviderResolver(
+    prisma,
+    secrets,
+    env.mcpAllowPrivateEndpoint,
+    events,
+  );
+  const oauthLogins = new PiOAuthLogins<ModelCredential>(
+    modelOAuthFetch ? createModelOAuthLogin({ fetch: modelOAuthFetch }) : undefined,
+    { prisma, secrets },
+    (ended) => recordSignInEnded(analytics, ended),
   );
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const memory = new MarkdownMemoryStore(prisma);
@@ -359,11 +335,21 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const onEmailError = emailErrorLogger("transactional email delivery failed");
   // One instance: chat runs submit videos and, in single-process mode, background polls finish them.
   const mediaGeneration = createMediaGenerationProvider();
+  const scheduleLifecycleEmail =
+    lifecycleEmailKinds.length > 0
+      ? lifecycleEmailScheduler({
+          kinds: lifecycleEmailKinds,
+          prisma,
+          jobs,
+          webOrigin: env.webOrigin,
+          origin: env.authUrl,
+          secret: env.authSecret,
+        })
+      : undefined;
   const billing = billingProvider
     ? createBillingService({
         prisma,
         provider: billingProvider,
-        experiments,
         stores,
         seatBackups: Boolean(seatPool),
         sandbox,
@@ -372,18 +358,14 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         webOrigin: env.webOrigin,
         managedModelsAvailable: resolveDeploymentModel().configured,
         analytics,
+        experiments,
         partnerProgram,
-        scheduleLifecycleEmail:
-          lifecycleEmailKinds.length > 0
-            ? lifecycleEmailScheduler({
-                kinds: lifecycleEmailKinds,
-                prisma,
-                jobs,
-                webOrigin: env.webOrigin,
-                origin: env.authUrl,
-                secret: env.authSecret,
-              })
-            : undefined,
+        scheduleLifecycleEmail,
+        blockedTrialCards: env.billingBlockedTrialCards,
+        onCreditsAdded: (organizationId) =>
+          resumeCreditPausedRoutines({ prisma, events, jobs }, organizationId).then(
+            () => undefined,
+          ),
       })
     : undefined;
   const modelCreditsEnabled = billing?.modelCreditsEnabled ?? false;
@@ -415,6 +397,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     jobs,
     encryptionKey: env.encryptionKey,
     expoAccessToken: env.expoAccessToken,
+    pushPreviewsEnabled: env.pushPreviewsEnabled,
     apnsVoip: env.apnsVoip,
     notifications: notificationsOverride,
   });
@@ -425,8 +408,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetings,
     calendar: meetingCalendar,
   } = await createMeetingServices({ prisma, jobs, events, env });
-  // Every Space deletion, from account deletion, the organization sweep or an import rollback,
-  // tears down the same bots, computers, meetings and secrets.
+  const appTriggers = createAppTriggerService(prisma, env);
   const spaceDeletionDeps: SpaceDeletionDeps = {
     prisma,
     sandbox,
@@ -439,6 +421,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     secrets,
     meetings,
     meetingCalendar,
+    appTriggers,
   };
   const { userDeviceSecret, userDeviceHub, userDevices, deviceUpgrade } = await appUserDevices(
     prisma,
@@ -463,6 +446,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     analytics,
     partnerProgram,
     passwordAuth: env.passwordAuth,
+    passwordHasher,
     breachedPasswordCheck: env.breachedPasswordCheck,
     oidc: env.oidc,
     social: env.social,
@@ -486,6 +470,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
                 email,
                 origin: env.authUrl,
                 secret: env.authSecret,
+                schedule: scheduleLifecycleEmail,
                 onError: emailErrorLogger("welcome email delivery failed"),
               },
               userId,
@@ -514,11 +499,14 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       if (!shutdown.signal.aborted) getLogger().error("mcp server arguments move failed", error);
     });
   // One provider instance so emulator launches and polls share the same Map.
-  const cloudAgent = createCloudAgentConnection({
-    CLOUD_AGENT_PROVIDER: env.cloudAgentProvider,
-    CURSOR_API_KEY: env.cursorApiKey,
-    CLOUD_AGENT_SPACE_ID: env.cloudAgentSpaceId,
-  });
+  const cloudAgent =
+    cloudAgentOverride !== undefined
+      ? cloudAgentOverride
+      : createCloudAgentConnection({
+          CLOUD_AGENT_PROVIDER: env.cloudAgentProvider,
+          CURSOR_API_KEY: env.cursorApiKey,
+          CLOUD_AGENT_SPACE_ID: env.cloudAgentSpaceId,
+        });
   const paymentWallet = await createPaymentWalletProvider({
     PAYMENT_WALLET_PROVIDER: env.paymentWalletProvider,
     PAYMENT_WALLET_CLIENT_ID: env.paymentWalletClientId,
@@ -540,6 +528,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       billingEnabled: modelCreditsEnabled,
       phoneCalls: phoneCalls.service,
       analytics,
+      appTriggers,
       experiments,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
@@ -559,7 +548,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       notifications,
       jobs,
       events,
-      onTicketChange: ticketChanges,
       email: botEmail,
       // Single-process mode answers the job here; otherwise the worker does.
       lifecycleEmail:
@@ -651,6 +639,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     notifyExpiringModelSignIns({ prisma, secretStore: secrets, events, notifications }),
     (error) => getLogger().error("expiring model sign-in notice sweep failed", error),
   );
+  const stopExpiredUploadPartCleanup = startPeriodicSweep(
+    async (signal) => {
+      await sweepExpiredArtifactUploadParts({ prisma, artifacts })(signal);
+    },
+    (error) => getLogger().error("expired artifact upload part sweep failed", error),
+  );
   const meetingRuntime = new PiAgentRuntime();
   const meetingMedia =
     meetingMediaConfig &&
@@ -681,6 +675,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     pageRevisions,
     meetings,
     meetingCalendar,
+    appTriggers,
     meetingAnswers: createMeetingAnswers({
       prisma,
       runtime: meetingRuntime,
@@ -713,8 +708,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     pushTokens,
     workActivities,
     events,
-    ticketChanges,
-    boardEvents,
     auth,
     jobs,
     sandbox,
@@ -813,9 +806,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     devices: deviceSessions,
     meetingCalendar,
     afterDeparture: (actor, departure) =>
-      afterSpaceDeparture({ ...departureDeps, meetingCalendar }, actor, departure),
+      afterSpaceDeparture({ ...departureDeps, meetingCalendar, appTriggers }, actor, departure),
   });
   mountAuthCapabilities(app, { env, auth, email, billing, prisma });
+  mountPublicPlans(app);
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
     const path = new URL(c.req.url).pathname.replace("/api/auth", "");
     if (isBlockedAuthPath(path)) {
@@ -841,9 +835,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       forwardSecret: userDeviceSecret,
       browserEgressEnabled,
       publishSpaceChange: events.publishSpaceChange,
-      pairingSecret: createHmac("sha256", env.encryptionKey)
-        .update("rakazo:user-device-pair:v1")
-        .digest("hex"),
+      pairingSecret: deriveKey(env.encryptionKey, "rakazo:user-device-pair:v1").toString("hex"),
       session: async (request) => {
         const found = await readSession(request);
         return found ? { userId: found.user.id, sessionId: found.session.id } : null;
@@ -867,7 +859,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   if (meetingProvider) mountMeetingWebhook(app, meetings);
   meetingMedia?.mount(app);
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
-  mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
+  mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs, appTriggers }, sessionActor);
   if (env.inboundEmail) {
     mountEmailInboundRoute(app, {
       prisma,
@@ -962,17 +954,26 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         const stoppingSeats = bestEffort("stop seat worker", seatWorker?.stop());
         // Aborted runs and live phone calls hand themselves back while realtime is still open.
         const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
+        const devicesClosed = userDeviceHub?.close(
+          options.letRunsFinish
+            ? { graceMs: DEVICE_DRAIN_MS, signal: runDrain.signals.shutdownSignal }
+            : undefined,
+        );
         // The next release polls for chat messages now; replies from turns still running send.
         await messagingRuntime?.stopReceiving();
         await options.connectionsClosed;
         // Handlers still running would otherwise query the pool after it ends.
         const requestsSettled = settleWithTimeout(inFlight.settled(), REQUEST_DRAIN_MS);
         auth.disposeOidcDiscovery();
-        await userDeviceHub?.close();
+        await devicesClosed;
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
         const cacheCleanup = await stoppingHomeCleanup;
-        await Promise.all([stopOrganizationDeletions(), stopExpiringSignInNotices()]);
+        await Promise.all([
+          stopOrganizationDeletions(),
+          stopExpiringSignInNotices(),
+          stopExpiredUploadPartCleanup(),
+        ]);
         await reconciler?.stop();
         await oauthTokenUpgrade;
         await mcpArgsMove;

@@ -16,8 +16,8 @@ import type {
 } from "@rakazo/adapter-kit";
 import { PaymentWalletDisconnected, PaymentWalletRequestRejected } from "@rakazo/adapter-kit";
 import {
-  readStripeChargeChallenge,
-  stripeChargeAuthorization,
+  authorizeStripeHttpPayment,
+  readStripeHttpPaymentChallenge,
   stripeChargeTerms,
 } from "../providers/payment-wallet/link/mpp-stripe.js";
 
@@ -142,11 +142,8 @@ export class EmulatorPaymentWalletProvider implements PaymentWalletProvider {
     return `emulator_pay_token_${this.approved(credential, id, "pay_token", context)}`;
   }
 
-  async readHttpPaymentChallenge(wwwAuthenticate: string): Promise<HttpPaymentChallenge | null> {
-    const charge = await readStripeChargeChallenge(wwwAuthenticate);
-    return (
-      charge && { challenge: charge.challenge, amount: charge.amount, currency: charge.currency }
-    );
+  readHttpPaymentChallenge(wwwAuthenticate: string): Promise<HttpPaymentChallenge | null> {
+    return readStripeHttpPaymentChallenge(wwwAuthenticate);
   }
 
   async authorizeHttpPayment(
@@ -157,10 +154,7 @@ export class EmulatorPaymentWalletProvider implements PaymentWalletProvider {
     context: AdapterContext,
   ): Promise<HttpPaymentAuthorization> {
     const token = `spt_emulator_${this.approved(credential, id, "http_payment", context)}`;
-    return {
-      headers: { authorization: await stripeChargeAuthorization(approved, wwwAuthenticate, token) },
-      secrets: [token],
-    };
+    return authorizeStripeHttpPayment(approved, wwwAuthenticate, token);
   }
 
   private approved(

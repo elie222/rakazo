@@ -8,6 +8,7 @@ import {
   threadEdgeOptions,
   threadHeaderClearance,
   threadHeaderFloats,
+  threadHeaderSidePadding,
   threadScrollEdgeEffects,
 } from "./thread-edges";
 
@@ -97,5 +98,37 @@ it("keeps a physical cutout on its own side when the layout is right to left", (
   expect(threadColumnPadding({ left: 40, right: 8 }, true)).toEqual({
     paddingStart: 28,
     paddingEnd: 60,
+  });
+});
+
+describe("threadHeaderSidePadding", () => {
+  it("pads the physical rail side by one column gutter on iOS side-rail displays", () => {
+    expect(threadHeaderSidePadding({ top: 0, left: 0, right: 84 }, { rtl: false })).toEqual({
+      paddingEnd: 20,
+    });
+    expect(threadHeaderSidePadding({ top: 0, left: 0, right: 84 }, { rtl: true })).toEqual({
+      paddingStart: 20,
+    });
+    expect(threadHeaderSidePadding({ top: 0, left: 84, right: 0 }, { rtl: false })).toEqual({
+      paddingStart: 20,
+    });
+    expect(threadHeaderSidePadding({ top: 0, left: 84, right: 0 }, { rtl: true })).toEqual({
+      paddingEnd: 20,
+    });
+  });
+
+  it("leaves regular portrait, landscape, tablet, Android, and inbox-side rails unpadded", () => {
+    expect(threadHeaderSidePadding({ top: 62, left: 0, right: 0 })).toEqual({});
+    expect(threadHeaderSidePadding({ top: 0, left: 62, right: 62 })).toEqual({});
+    expect(threadHeaderSidePadding({ top: 24, left: 0, right: 0 })).toEqual({});
+    expect(
+      threadHeaderSidePadding({ top: 0, left: 0, right: 84 }, { platform: "android" }),
+    ).toEqual({});
+    expect(
+      threadHeaderSidePadding({ top: 0, left: 84, right: 0 }, { besideInbox: true, rtl: false }),
+    ).toEqual({});
+    expect(
+      threadHeaderSidePadding({ top: 0, left: 0, right: 84 }, { besideInbox: true, rtl: false }),
+    ).toEqual({ paddingEnd: 20 });
   });
 });

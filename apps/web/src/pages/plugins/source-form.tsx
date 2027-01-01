@@ -249,7 +249,9 @@ export function SourceFormView({
         {authType === "bearer" || authType === "header" ? (
           <Field>
             <FieldLabel htmlFor="source-credential">
-              {sourcePreset?.credentialHelpUrl ? (
+              {sourcePreset?.kind === "api" ? (
+                <Trans>API key</Trans>
+              ) : sourcePreset?.credentialHelpUrl ? (
                 <Trans>Personal access token</Trans>
               ) : sourcePreset ? (
                 <Trans>Bearer token</Trans>
@@ -273,7 +275,11 @@ export function SourceFormView({
                   rel="noreferrer"
                   className="underline"
                 >
-                  <Trans>Create a personal access token</Trans>
+                  {sourcePreset.kind === "api" ? (
+                    <Trans>Get your API key</Trans>
+                  ) : (
+                    <Trans>Create a personal access token</Trans>
+                  )}
                 </a>
               ) : (
                 <Trans>Credentials are encrypted and never sent to the model.</Trans>

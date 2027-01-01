@@ -15,12 +15,14 @@ export function VideoPreview({
   name,
   autoPlay,
   preview,
+  fullscreenRequest,
   onError,
 }: {
   uri: string;
   name: string;
   autoPlay?: boolean;
   preview?: boolean;
+  fullscreenRequest?: number;
   onError?: () => void;
 }) {
   const { t } = useLingui();
@@ -34,7 +36,14 @@ export function VideoPreview({
   }
   return (
     <Suspense fallback={null}>
-      <VideoPlayer uri={uri} name={name} autoPlay={autoPlay} preview={preview} onError={onError} />
+      <VideoPlayer
+        uri={uri}
+        name={name}
+        autoPlay={autoPlay}
+        preview={preview}
+        fullscreenRequest={fullscreenRequest}
+        onError={onError}
+      />
     </Suspense>
   );
 }

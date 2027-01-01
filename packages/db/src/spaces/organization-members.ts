@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { OrganizationMember, OrganizationRole } from "@rakazo/contracts";
 import {
   ClientError,
+  DAY_MS,
   emailMatchesAllowedDomains,
   MAX_ORGANIZATION_ALLOWED_DOMAINS,
   normalizeAllowedDomain,
@@ -14,8 +15,16 @@ import {
 } from "../account/bootstrap-user.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
 import { MemberBudgetPermissionError, monthlyMemberUsage } from "../billing/member-budget.js";
+import {
+  advisoryLock,
+  invitationRecipientLock,
+  invitationSenderLock,
+  organizationJoinLock,
+  organizationMembersLock,
+} from "../database/advisory-locks.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import {
@@ -33,7 +42,6 @@ export const MAX_PENDING_INVITATIONS = 50;
 export const MAX_INVITATION_EMAILS_PER_RECIPIENT_PER_DAY = 3;
 /** Invitation emails one person sends per day across every organization they manage. */
 export const MAX_INVITATION_EMAILS_PER_INVITER_PER_DAY = 50;
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** Each invitation email, kept in the security log: no foreign keys, so deleting an organization
  * or an invitation never resets the counts. The address appears only as a keyed hash. */
 const INVITATION_SENT = "organization.invitation.sent";
@@ -164,7 +172,7 @@ export async function lockOrganizationMembers(
   tx: Prisma.TransactionClient,
   organizationId: string,
 ) {
-  await lockKey(tx, `organization-members:${organizationId}`);
+  await advisoryLock(tx, organizationMembersLock(organizationId));
 }
 
 async function memberRole(
@@ -209,7 +217,7 @@ export async function setMemberBudget(
     if (!role) throw new OrganizationMemberNotFoundError();
     if (actor !== "owner" && (role === "owner" || userId === memberUserId))
       throw new MemberBudgetPermissionError();
-    await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await lockRows(tx, { model_credit_accounts: organizationId });
     await tx.member.update({
       where: { organizationId_userId: { organizationId, userId: memberUserId } },
       data: { monthlyCreditBudgetCents: budgetCents },
@@ -379,7 +387,7 @@ export async function lockJoinChecks(
   tx: Prisma.TransactionClient,
   input: { organizationId: string; userId: string },
 ) {
-  await lockKey(tx, `organization-join:${input.organizationId}:${input.userId}`);
+  await advisoryLock(tx, organizationJoinLock(input.organizationId, input.userId));
   const [organization] = await tx.$queryRaw<
     Array<{ allowedDomains: string[]; allowGuests: boolean }>
   >`
@@ -455,13 +463,6 @@ export async function enforceSpaceInvitePolicy(
     throw new OrganizationInvitationEmailError(true);
 }
 
-/** Holds a transaction-scoped lock on `key` until the transaction ends. */
-async function lockKey(tx: Prisma.TransactionClient, key: string) {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text AS "lock"
-  `);
-}
-
 /**
  * Whether one more invitation email may go to an address now, from an organization or a Space:
  * the daily limits count every one. Only someone whose own address is proven sends mail in the
@@ -478,8 +479,8 @@ export async function invitationEmailAllowance(
     sendsEmail: boolean;
   },
 ): Promise<{ mayEmail: boolean; send: boolean }> {
-  await lockKey(tx, `invitation-sender:${input.userId}`);
-  await lockKey(tx, `invitation-recipient:${input.recipient}`);
+  await advisoryLock(tx, invitationSenderLock(input.userId));
+  await advisoryLock(tx, invitationRecipientLock(input.recipient));
   const today = { gt: new Date(Date.now() - DAY_MS) };
   const [inviter, toRecipient, byInviter] = await Promise.all([
     tx.user.findUniqueOrThrow({ where: { id: input.userId }, select: { emailVerified: true } }),
@@ -852,27 +853,24 @@ export async function acceptOrganizationInvitation(
 /** Owner and admins, between admin and member. The owner's role never changes. */
 export async function setOrganizationMemberRole(
   prisma: PrismaClient,
-  input: {
-    organizationId: string;
-    userId: string;
-    memberUserId: string;
-    role: Exclude<OrganizationRole, "owner">;
-  },
-): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+  input: { organizationId: string; userId: string; memberUserId: string; role: "admin" | "member" },
+): Promise<{ email: string; previousRole: OrganizationRole }> {
+  return prisma.$transaction(async (tx) => {
     await lockOrganizationMembers(tx, input.organizationId);
     await requireOrganizationManager(tx, input.organizationId, input.userId);
     const target = await memberRole(tx, input.organizationId, input.memberUserId);
     if (!target) throw new OrganizationMemberNotFoundError();
     if (target === "owner") throw new OrganizationOwnerUnchangeableError();
-    await tx.member.update({
+    const { user } = await tx.member.update({
       where: {
         organizationId_userId: { organizationId: input.organizationId, userId: input.memberUserId },
       },
       data: { role: input.role },
+      select: { user: { select: { email: true } } },
     });
     // Someone who can no longer invite leaves no invitation of theirs open.
     if (input.role === "member") await cancelInvitationsBy(tx, input);
+    return { email: user.email, previousRole: target };
   });
 }
 

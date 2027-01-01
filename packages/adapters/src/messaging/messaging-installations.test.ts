@@ -26,7 +26,7 @@ function fixture(remote = true) {
   let installation: Record<string, unknown> | null = null;
   const prisma = {
     bot: { findFirst: vi.fn(async () => ({ id: "bot-a", spaceId: "space-a" })) },
-    spaceMember: { findFirst: vi.fn(async () => ({ id: "member-a" })) },
+    spaceMember: { findUnique: vi.fn(async () => ({ id: "member-a" })) },
     messagingInstallSession: {
       create: vi.fn(async ({ data }) => {
         session = data;
@@ -173,7 +173,7 @@ it("only lets the user who started the install finish it", async () => {
 it("rechecks membership and bot ownership after authorization", async () => {
   const f = fixture();
   const state = await begin(f);
-  f.prisma.spaceMember.findFirst.mockResolvedValueOnce(null as never);
+  f.prisma.spaceMember.findUnique.mockResolvedValueOnce(null as never);
   await expect(f.manager.complete(actor, state, "code")).rejects.toThrow("owner");
   expect(f.provider.exchange).not.toHaveBeenCalled();
 });
@@ -211,7 +211,7 @@ it("connects the user's first bot in the current space when no bot is chosen", a
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
   );
-  expect(f.prisma.spaceMember.findFirst).not.toHaveBeenCalled();
+  expect(f.prisma.spaceMember.findUnique).not.toHaveBeenCalled();
   expect(f.getSession()).toMatchObject({ botId: "bot-work", spaceId: "space-work" });
 });
 it("moves a workspace and its channels to another of the owner's bots in its space", async () => {
@@ -305,7 +305,7 @@ it("does not load credentials after the installation owner loses membership", as
     botId: "bot-a",
     ciphertext: "sealed",
   });
-  f.prisma.spaceMember.findFirst.mockResolvedValueOnce(null as never);
+  f.prisma.spaceMember.findUnique.mockResolvedValueOnce(null as never);
   expect(await f.manager.getById("installation-a")).toBeNull();
   expect(f.secrets.load).not.toHaveBeenCalled();
 });

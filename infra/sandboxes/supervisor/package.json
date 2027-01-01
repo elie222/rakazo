@@ -9,23 +9,24 @@
   },
   "scripts": {
     "dev": "node ../../../scripts/dev-watch.mjs src/index.ts",
-    "start": "tsx src/index.ts",
+    "build": "node ../../../scripts/build-server.mjs --no-viewer-runtimes src/index.ts",
+    "start": "node --enable-source-maps dist/index.js",
     "egress": "tsx src/egress-report.ts",
     "check": "tsrs --noEmit -p tsconfig.json",
     "test": "vitest run --root ../../.. infra/sandboxes/supervisor/src"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.13",
+    "@hono/node-server": "2.2.0",
     "@rakazo/core": "workspace:*",
     "@rakazo/logging": "workspace:*",
     "dockerode": "5.0.1",
-    "hono": "4.13.27",
-    "tsx": "4.23.16",
+    "hono": "5.0.7",
+    "tsx": "4.23.18",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/dockerode": "4.0.2",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Messages } from "@lingui/core";
 import { i18n } from "@lingui/core";

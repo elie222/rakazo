@@ -1,5 +1,4 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { devSandboxTemplateDeleteJob } from "@rakazo/adapter-kit";
 import {
   destroyBot,
   forgetPageShareSecrets,
@@ -40,7 +39,10 @@ import { DELETABLE_COMPUTER_SELECT, deleteUnusedComputer } from "../computers/co
 import { cleanOrganizationConnections } from "../integrations/organization-connection-deletion.js";
 import type { RouterDeps } from "../router.js";
 import type { SpaceDeletionDeps } from "../spaces/space-deletion.js";
-import { disconnectMeetingCalendarsForDeletion } from "../spaces/space-deletion.js";
+import {
+  cleanupDeletedSpaceResources,
+  disconnectMeetingCalendarsForDeletion,
+} from "../spaces/space-deletion.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
 
 /** Bounds one account or organization deletion attempt. Providers may ignore the abort signal, so
@@ -518,18 +520,7 @@ async function deleteClaimedSpaces(
       input.onReleased?.(spaceId);
       continue;
     }
-    const cleanup = await Promise.allSettled([
-      ...deleted.artifactKeys.map((storageKey) =>
-        deps.artifacts.remove(storageKey, context(spaceId)),
-      ),
-      ...(deleted.devSandboxTemplates ?? []).map((template) =>
-        deps.jobs.enqueue(devSandboxTemplateDeleteJob(template)),
-      ),
-    ]);
-    for (const result of cleanup) {
-      if (result.status === "rejected") getLogger().error("space file cleanup", result.reason);
-    }
-    if (deps.secrets) await forgetPageShareSecrets(deps.secrets, deleted.pageShareSecrets);
+    await cleanupDeletedSpaceResources(deps, deleted, context(spaceId));
   }
 }
 

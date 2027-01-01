@@ -22,7 +22,7 @@ import {
 } from "./phone-access.js";
 import { desktopServerEnv, hostConfigIdentity, STACK_HOST_CONFIG_FILE } from "./stack-config.js";
 
-export const STACK_DIR_NAME = "stack";
+const STACK_DIR_NAME = "stack";
 export const STACK_PROJECT_NAME = "rakazo-desktop";
 export const STACK_COMPOSE_FILE = "docker-compose.images.yml";
 export const STACK_ENV_TEMPLATE = ".env.images.example";
@@ -245,7 +245,7 @@ export async function ensureStackToken(
   return token;
 }
 
-export type LocalStackEvent =
+type LocalStackEvent =
   | { type: "check-start" }
   | { type: "docker-missing"; message: string }
   | { type: "docker-not-running"; message: string }
@@ -484,7 +484,7 @@ export abstract class StackLifecycle implements StackController {
   protected abstract attemptFailed(error: unknown, signal: AbortSignal): Promise<void>;
   protected abstract shutdown(): Promise<void>;
 
-  protected abstract recordAliasOwnership(): void;
+  protected abstract recordAliasOwnership(): boolean;
 
   async servesAddress(url: string): Promise<boolean> {
     if (this.stopInFlight()) return false;
@@ -493,7 +493,7 @@ export abstract class StackLifecycle implements StackController {
     const verified = await this.alias?.verifyAlias?.(url, origin);
     if (!verified || revision !== this.stopRevision || origin !== this.currentWebUrl) return false;
     const alreadyOwned = this.managedStackRunning();
-    this.recordAliasOwnership();
+    if (!this.recordAliasOwnership()) return false;
     if (!alreadyOwned) this.alias?.onReuseConfirmed?.();
     return true;
   }
@@ -612,6 +612,7 @@ export class LocalStackController extends StackLifecycle {
 
   protected recordAliasOwnership() {
     this.managedStackMayRun = true;
+    return true;
   }
 
   /** Fast path for launch: only a stack with our private token and desired image may be reused. */

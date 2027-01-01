@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import type { RakazoDesktop, WorkspaceAppDescriptor } from "@rakazo/contracts";
@@ -96,16 +96,13 @@ it("marks the section on screen", async () => {
   await render("/app", WORKSPACE_APPS);
   expect(host.textContent).toContain("chats");
   expect(current()).toBe("Chats");
-  await render("/app/board", WORKSPACE_APPS);
-  expect(host.textContent).toContain("board");
-  expect(current()).toBe("Tasks");
-  await render("/app/board/", WORKSPACE_APPS);
-  expect(current()).toBe("Tasks");
   await render("/app/mail", WORKSPACE_APPS);
   expect(host.textContent).toContain("mail");
   expect(current()).toBe("Mail");
   await render("/app/calendar", WORKSPACE_APPS);
   expect(host.textContent).toContain("calendar");
+  expect(current()).toBe("Calendar");
+  await render("/app/calendar/", WORKSPACE_APPS);
   expect(current()).toBe("Calendar");
   await render("/app/collections/col-1", WORKSPACE_APPS);
   expect(host.textContent).toContain("collection");

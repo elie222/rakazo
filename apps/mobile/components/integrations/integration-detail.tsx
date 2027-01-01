@@ -9,6 +9,7 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
+import { ErrorText } from "../ui/error-text";
 import { ConnectionOwnerPicker } from "./connection-owner-picker";
 import { ConnectorIcon } from "./connector-icon";
 import { createIntegrationsStyles, LOGO_SIZE } from "./integrations-styles";
@@ -155,9 +156,7 @@ export function IntegrationDetail({
       </View>
 
       {toolsFailed ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {t`Could not load permissions`}
-        </Text>
+        <ErrorText>{t`Could not load permissions`}</ErrorText>
       ) : toolsLoading ? (
         <ActivityIndicator
           accessible

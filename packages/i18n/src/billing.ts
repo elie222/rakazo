@@ -1,13 +1,15 @@
 import { i18n } from "@lingui/core";
 import { msg, ph, plural, t } from "@lingui/core/macro";
 import type {
+  BillingKind,
   BillingStatus,
   SpendingLimit,
   SpendingPeriod,
+  UsageBillingSource,
   UsageBreakdown,
 } from "@rakazo/contracts";
 import { planUsageMultiple } from "@rakazo/contracts";
-import { billingDate, formatMinorAmount, futureTimeUntilParts } from "@rakazo/core";
+import { billingDate, formatMinorAmount, futureTimeUntilParts, transcriptTime } from "@rakazo/core";
 import { usageModelKey } from "@rakazo/core/usage-model-labels";
 
 /**
@@ -59,6 +61,22 @@ export function planUsageLabel(cents: number, locale: string): string | null {
     id: "B9XMpo",
     message: "{multiple}× usage",
     values: { multiple: new Intl.NumberFormat(locale).format(multiple) },
+  });
+}
+
+/** "3× AI usage" for a tier multiple > 1; null for 1×. */
+export function tierAiUsageLabel(multiple: number | undefined, locale: string): string | null {
+  if (!multiple || multiple <= 1) return null;
+  return t`${ph({ multiple: new Intl.NumberFormat(locale).format(multiple) })}× AI usage`;
+}
+
+/** "2,000 credits" formatted with the locale's grouping separator. */
+export function formatCredits(credits: number, locale: string): string {
+  const rounded = Math.round(credits);
+  const formatted = new Intl.NumberFormat(locale).format(rounded);
+  return plural(rounded, {
+    one: `${formatted} credit`,
+    other: `${formatted} credits`,
   });
 }
 
@@ -145,4 +163,87 @@ export function spendingSpentSummary(
   if (period === "week") return t`${ph({ amount: shown })} spent this week`;
   if (period === "month") return t`${ph({ amount: shown })} spent this month`;
   return t`${ph({ amount: shown })} spent`;
+}
+
+/** Short label for who paid for a usage row, or null when unrecorded. */
+export function usageBillingLabel(billing: UsageBillingSource | null | undefined): string | null {
+  switch (billing) {
+    case "subscription":
+      return t`Subscription`;
+    case "credits":
+      return t`Credits`;
+    case "organization":
+      return t`Organization`;
+    case "api_key":
+      return t`API key`;
+    case "custom_endpoint":
+      return t`Custom endpoint`;
+    case "deployment":
+      return t`Included`;
+    default:
+      return null;
+  }
+}
+
+/** What a kind of spend is called on screen. */
+function billingKindLabel(kind: BillingKind): string {
+  switch (kind) {
+    case "model":
+      return t`Chat`;
+    case "paid_service":
+      return t`Paid services`;
+    case "speech":
+      return t`Voice`;
+    case "image":
+      return t`Images`;
+    case "video":
+      return t`Video`;
+    case "computer":
+      return t`Computers`;
+    case "meeting":
+      return t`Meeting bots`;
+    case "telephony":
+      return t`Phone calls`;
+    case "web_search":
+      return t`Web search`;
+  }
+}
+
+/**
+ * One notice per kind whose included limit is used up, such as "Images" with "This plan's included
+ * usage is used up until Feb 1." Bought credits still pay for it, which only matters to an
+ * organization that can buy them.
+ */
+export function usedUpKindNotices(
+  usedUp: NonNullable<BillingStatus["usedUpKinds"]>,
+  locale: string,
+  canAddCredits: boolean,
+) {
+  return usedUp.map(({ kind, resetsAt }) => {
+    const date = formatBillingDate(resetsAt, locale);
+    return {
+      kind,
+      label: billingKindLabel(kind),
+      text: canAddCredits
+        ? t`This plan's included usage is used up until ${ph({ date })}. Added credits still pay for it.`
+        : t`This plan's included usage is used up until ${ph({ date })}.`,
+    };
+  });
+}
+
+/** Shown before an action of unknown length starts, such as "About 12 minutes available". */
+export function timeAvailableLabel(seconds: number): string {
+  const minutes = Math.max(1, Math.floor(seconds / 60));
+  return plural(minutes, { one: "About # minute available", other: "About # minutes available" });
+}
+
+/** The countdown near an action's time limit, such as "0:42 left". */
+export function countdownLabel(seconds: number): string {
+  return t`${ph({ clock: transcriptTime(seconds * 1000) })} left`;
+}
+
+/** The countdown once it runs, else the time available, else null, as once the time is over. */
+export function timeLimitLine(countdown: number | null, availableSeconds?: number): string | null {
+  if (countdown !== null) return countdownLabel(countdown);
+  return availableSeconds ? timeAvailableLabel(availableSeconds) : null;
 }

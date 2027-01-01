@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { McpServer } from "@rakazo/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED, mcpServerSignInUnsupported } from "@rakazo/contracts";
 import type { CatalogMcpServer, McpToolDraft } from "@rakazo/core";
 import {
   canShareWithOrganization,
@@ -474,7 +474,9 @@ export function McpServersOverlay({
 
   function renderServer(server: McpServer, account = false) {
     const oauth =
-      (server.transport !== "stdio" || server.oauthClientId) && !needsOAuthClient(server);
+      (server.transport !== "stdio" || server.oauthClientId) &&
+      !needsOAuthClient(server) &&
+      !mcpServerSignInUnsupported(server);
     // A working server does not need signing in up front, so the action waits in its menu.
     const signInFirst =
       oauth &&

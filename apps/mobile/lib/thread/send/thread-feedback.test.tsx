@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import * as core from "@rakazo/core";
 import {
@@ -8,7 +8,7 @@ import {
   resolveComposerSendPlan,
 } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { sendRaces } from "@rakazo/core/test-send";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
@@ -18,9 +18,11 @@ import { createRoot } from "react-dom/client";
 import { Alert, Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FailedSendBubble } from "../../../components/thread/failed-send-bubble";
-import { isServerReachable, noteServerReachable, rpc } from "../../api/api";
+import { currentApiBase, isServerReachable, noteServerReachable, rpc } from "../../api/api";
 import { jsonResponse } from "../../api/api-test-helpers";
 import type { MobileSnapshot } from "../../api/mobile-types";
+import { currentSessionGeneration } from "../../api/session";
+import { base64Source, uploadLargeAttachment } from "../../artifacts/artifact-upload";
 import { filterPickedAttachments } from "../../composer/pick-attachments-filter";
 import { showIOSActionSheet } from "../../native/ios-action-sheet";
 import type { ThreadJumpAnchor } from "../thread-jump";
@@ -1505,6 +1507,147 @@ describe("scoped mobile outbox", () => {
     const [send] = request.mock.calls.filter(([proc]) => proc === "threads/send");
     expect(send?.[3]).toBe("space-a");
     expect(attempt.acceptedSeq).toBe(42);
+  });
+  describe("an attachment over the RPC limit", () => {
+    const bytes = new Uint8Array(12 * 1024 * 1024).map((_, index) => index % 251);
+    const video: SendPayload["attachments"][number] = {
+      id: "attachment-2",
+      name: "clip.mp4",
+      mimeType: "video/mp4",
+      contentBase64: Buffer.from(bytes).toString("base64"),
+    };
+    let reply: (url: string) => Response;
+    let recipients: unknown[];
+    const fetched = vi.fn(async (url: string, _init: RequestInit) =>
+      url.includes("/rpc/aiConsent/")
+        ? jsonResponse({ json: { scope: "account-space", version: "test", recipients } })
+        : reply(url),
+    );
+    const uploads = () => fetched.mock.calls.filter(([url]) => url.includes("/api/artifacts"));
+    const sentThroughRpc = (proc: string) => request.mock.calls.filter(([name]) => name === proc);
+    beforeEach(() => {
+      reply = () => jsonResponse({ id: "artifact-big" });
+      recipients = [];
+      vi.stubGlobal("fetch", fetched);
+      configureUnsentSends({
+        request,
+        upload: (file, spaceId) =>
+          uploadLargeAttachment(file, async () => ({
+            apiBase: currentApiBase(),
+            headers: { authorization: "Bearer token", "x-rakazo-space-id": spaceId! },
+            sessionGeneration: currentSessionGeneration(),
+          })),
+        scope: () => scope,
+        serverReachable: () => reachable,
+        passwordChanging: () => false,
+        disk,
+        errorText: String,
+        notDelivered,
+      });
+    });
+    async function send(attachments: SendPayload["attachments"] = [video]) {
+      const attempt = feedback.sendAttempt({ ...payload(), attachments });
+      await act(async () => {
+        await feedback.send(attempt);
+      });
+      return attempt;
+    }
+
+    it("streams its bytes, and leaves a small one to artifacts/create", async () => {
+      const attempt = await send([...payload().attachments, video]);
+      expect(sentThroughRpc("artifacts/create")).toHaveLength(1);
+      const [[url, init]] = uploads() as [[string, RequestInit]];
+      expect(url).toBe(
+        `${currentApiBase()}/api/artifacts?botId=bot-1&mimeType=video%2Fmp4&clientNonce=${attempt.clientNonce}%3A1`,
+      );
+      expect(init.headers).toEqual({
+        origin: "rakazo://",
+        authorization: "Bearer token",
+        "x-rakazo-space-id": "space-a",
+        "content-type": "application/octet-stream",
+        "x-rakazo-file-name": "clip.mp4",
+      });
+      expect(Buffer.from(init.body as Uint8Array).equals(bytes)).toBe(true);
+      expect(sentThroughRpc("threads/send")[0]?.[1].artifactIds).toEqual([
+        "artifact-a",
+        "artifact-big",
+      ]);
+      expect(attempt.acceptedSeq).toBe(42);
+    });
+
+    it.each([
+      [503, "queued"],
+      [413, "refused"],
+    ])("leaves the message after a %i answer %s", async (status, state) => {
+      reply = () => jsonResponse({ error: "Refused upload" }, { status });
+      const attempt = await send();
+      expect(attempt.state).toBe(state);
+      expect(attempt.error).toContain("Refused upload");
+      expect(sentThroughRpc("threads/send")).toHaveLength(0);
+    });
+
+    it("queues the message when the connection drops while the answer arrives", async () => {
+      reply = () =>
+        new Response(
+          new ReadableStream({
+            start: (controller) => controller.error(new TypeError("Network request failed")),
+          }),
+        );
+      expect((await send()).state).toBe("queued");
+      expect(isServerReachable()).toBe(false);
+    });
+
+    it("stays unreachable after a failed part, though the cleanup is answered", async () => {
+      const contentBase64 = Buffer.alloc(51 * 1024 * 1024).toString("base64");
+      reply = (url) => {
+        if (url.endsWith("/uploads"))
+          return jsonResponse({
+            uploadId: "up-1",
+            uploadToken: "token",
+            chunkSize: 16 * 1024 * 1024,
+            partCount: 4,
+          });
+        if (url.endsWith("/parts/2")) return jsonResponse({}, { status: 503 });
+        return jsonResponse({ partNumber: 1, receipt: "receipt-1" });
+      };
+      expect((await send([{ ...video, contentBase64 }])).state).toBe("queued");
+      expect(uploads().at(-1)?.[1].method).toBe("DELETE");
+      await flush();
+      expect(isServerReachable()).toBe(false);
+    });
+
+    it("uses artifacts/create only for a server without the upload route", async () => {
+      reply = () => jsonResponse({ error: "Not found" }, { status: 404 });
+      expect((await send()).state).toBe("refused");
+      expect(sentThroughRpc("artifacts/create")).toHaveLength(0);
+
+      reply = () => new Response("404 Not Found", { status: 404 });
+      expect((await send()).acceptedSeq).toBe(42);
+      expect(sentThroughRpc("artifacts/create")).toHaveLength(1);
+    });
+
+    it("sends none of its bytes without AI data consent", async () => {
+      recipients = [{ use: "model", key: "model-key", name: "Model", allowed: false }];
+      vi.mocked(Alert.alert).mockImplementationOnce((_title, _message, buttons) =>
+        buttons?.find((button) => button.style === "cancel")?.onPress?.(),
+      );
+      const attempt = await send();
+      expect(uploads()).toHaveLength(0);
+      expect(attempt.acceptedSeq).toBeUndefined();
+    });
+
+    it("decodes any slice of its base64 to the original bytes", () => {
+      for (const length of [1, 2, 3, 10]) {
+        const original = Uint8Array.from({ length }, (_, index) => 250 - index);
+        const source = base64Source(Buffer.from(original).toString("base64"));
+        expect(source.size).toBe(length);
+        for (let start = 0; start < length; start += 1) {
+          for (let end = start + 1; end <= length; end += 1) {
+            expect(source.slice(start, end)).toEqual(original.slice(start, end));
+          }
+        }
+      }
+    });
   });
 });
 

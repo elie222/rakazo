@@ -137,4 +137,37 @@ describe("waitForModelOAuthCompletion", () => {
       }
     },
   );
+
+  it("polls auth-url completions every 500ms while keeping device-code at 5s", async () => {
+    vi.useFakeTimers();
+    try {
+      const authUrlComplete = vi
+        .fn()
+        .mockResolvedValueOnce({ status: "pending" as const })
+        .mockResolvedValueOnce({ status: "ready" as const });
+      const authUrl = waitForModelOAuthCompletion(authUrlComplete, {
+        expiresInSeconds: 60,
+        mode: "auth-url",
+      });
+      await vi.advanceTimersByTimeAsync(500);
+      await expect(authUrl).resolves.toEqual({ status: "ready" });
+      expect(authUrlComplete).toHaveBeenCalledTimes(2);
+
+      const deviceComplete = vi
+        .fn()
+        .mockResolvedValueOnce({ status: "pending" as const })
+        .mockResolvedValueOnce({ status: "ready" as const });
+      const device = waitForModelOAuthCompletion(deviceComplete, {
+        expiresInSeconds: 60,
+        mode: "device-code",
+      });
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(deviceComplete).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(device).resolves.toEqual({ status: "ready" });
+      expect(deviceComplete).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

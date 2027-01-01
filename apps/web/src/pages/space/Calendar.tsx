@@ -6,6 +6,8 @@ import {
   entryDayKeys,
   entryLastDay,
   followStream,
+  formatEntryDetails,
+  formatEntryTime,
   localDateKey,
   monthGridDays,
   startOfDayLocal,
@@ -36,17 +38,10 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   toast,
+  WorkspaceAppIllustration,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Calendar as CalendarIcon,
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -88,14 +83,21 @@ function parseEndInputToIso(value: string, allDay: boolean): string | null {
   return iso && allDay ? addDaysLocal(new Date(iso), 1).toISOString() : iso;
 }
 
-function formatEntryTime(entry: CalendarEntry, allDayLabel: string): string {
-  if (entry.allDay) return allDayLabel;
-  const start = new Date(entry.startsAt);
-  const startLabel = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  if (!entry.endsAt) return startLabel;
-  const end = new Date(entry.endsAt);
-  const endLabel = end.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  return `${startLabel} - ${endLabel}`;
+function editValues(entry: CalendarEntry) {
+  return {
+    title: entry.title,
+    allDay: entry.allDay,
+    startsAt: entry.allDay
+      ? toLocalDateInput(entry.startsAt)
+      : toLocalDateTimeInput(entry.startsAt),
+    endsAt: entry.endsAt
+      ? entry.allDay
+        ? localDateKey(entryLastDay(entry.startsAt, entry.endsAt))
+        : toLocalDateTimeInput(entry.endsAt)
+      : "",
+    status: entry.status ?? "planned",
+    notes: entry.notes ?? "",
+  };
 }
 
 function entryPillClasses(entry: CalendarEntry): string {
@@ -129,8 +131,7 @@ function entryDotClasses(entry: CalendarEntry): string {
 export function CalendarPage() {
   const { t, i18n } = useLingui();
   const rail = useAppRail();
-  const workspaceApps = useWorkspaceApps();
-  const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
+  const collectionsEnabled = true;
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<CalendarMode>("month");
@@ -194,8 +195,8 @@ export function CalendarPage() {
   const todayKey = localDateKey(new Date());
   const headerRangeLabel =
     mode === "month"
-      ? anchor.toLocaleDateString(undefined, { month: "long", year: "numeric" })
-      : `${anchor.toLocaleDateString(undefined, { month: "short", day: "numeric" })} - ${addDaysLocal(anchor, 13).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+      ? i18n.date(anchor, { month: "long", year: "numeric" })
+      : `${i18n.date(anchor, { month: "short", day: "numeric" })} - ${i18n.date(addDaysLocal(anchor, 13), { month: "short", day: "numeric" })}`;
 
   function stepRange(delta: number) {
     if (mode === "month") {
@@ -362,8 +363,8 @@ export function CalendarPage() {
         ) : entries.length === 0 ? (
           <Empty className="py-16">
             <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <CalendarIcon aria-hidden="true" />
+              <EmptyMedia>
+                <WorkspaceAppIllustration app="calendar" />
               </EmptyMedia>
               <EmptyTitle>
                 <Trans>Nothing scheduled</Trans>
@@ -386,7 +387,7 @@ export function CalendarPage() {
               return (
                 <section key={key} className="flex flex-col gap-2">
                   <div className="text-label font-medium text-muted-foreground">
-                    {day.toLocaleDateString(undefined, {
+                    {i18n.date(day, {
                       weekday: "long",
                       month: "short",
                       day: "numeric",
@@ -424,8 +425,8 @@ export function CalendarPage() {
                                 ? t`Meeting`
                                 : t`Entry`}
                           </Badge>
-                          <span className="text-body-sm tabular-nums text-muted-foreground">
-                            {formatEntryTime(entry, t`All day`)}
+                          <span className="max-w-40 text-end text-body-sm tabular-nums text-muted-foreground sm:max-w-none">
+                            {formatEntryTime(entry, t`All day`, i18n.locale)}
                           </span>
                         </div>
                       </button>
@@ -616,7 +617,7 @@ function CalendarEntryDetailDialog({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const statusLabels: Record<CalendarEntryStatus, string> = {
     planned: t`Planned`,
     done: t`Done`,
@@ -630,22 +631,17 @@ function CalendarEntryDetailDialog({
   const [endsAt, setEndsAt] = useState("");
   const [status, setStatus] = useState<CalendarEntryStatus>("planned");
   const [notes, setNotes] = useState("");
+  const [opened, setOpened] = useState(() => editValues(entry));
 
   function beginEdit() {
-    setTitle(entry.title);
-    setAllDay(entry.allDay);
-    setStartsAt(
-      entry.allDay ? toLocalDateInput(entry.startsAt) : toLocalDateTimeInput(entry.startsAt),
-    );
-    setEndsAt(
-      entry.endsAt
-        ? entry.allDay
-          ? localDateKey(entryLastDay(entry.startsAt, entry.endsAt))
-          : toLocalDateTimeInput(entry.endsAt)
-        : "",
-    );
-    setStatus(entry.status ?? "planned");
-    setNotes(entry.notes ?? "");
+    const values = editValues(entry);
+    setOpened(values);
+    setTitle(values.title);
+    setAllDay(values.allDay);
+    setStartsAt(values.startsAt);
+    setEndsAt(values.endsAt);
+    setStatus(values.status);
+    setNotes(values.notes);
     setEditing(true);
   }
 
@@ -656,15 +652,17 @@ function CalendarEntryDetailDialog({
       if (!startIso) throw new ClientError("BAD_REQUEST", t`Choose a valid start date`);
       const endIso = endsAt ? parseEndInputToIso(endsAt, allDay) : null;
       if (endsAt && !endIso) throw new ClientError("BAD_REQUEST", t`Choose a valid end date`);
-      await client.calendar.updateEntry({
-        recordId: entry.recordId,
-        title: title.trim(),
-        startsAt: startIso,
-        endsAt: endIso,
-        allDay,
-        status,
-        notes: notes.trim() || null,
-      });
+      const timesChanged =
+        allDay !== opened.allDay || startsAt !== opened.startsAt || endsAt !== opened.endsAt;
+      // Send only what was changed here, so a change made elsewhere meanwhile is not undone.
+      const changes = {
+        ...(title.trim() !== opened.title.trim() ? { title: title.trim() } : {}),
+        ...(timesChanged ? { startsAt: startIso, endsAt: endIso, allDay } : {}),
+        ...(status !== opened.status ? { status } : {}),
+        ...(notes.trim() !== opened.notes.trim() ? { notes: notes.trim() || null } : {}),
+      };
+      if (Object.keys(changes).length === 0) return;
+      await client.calendar.updateEntry({ recordId: entry.recordId, ...changes });
     },
     failed: t`Could not update entry`,
     onSaved: () => {
@@ -696,15 +694,9 @@ function CalendarEntryDetailDialog({
           {!editing ? (
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-2 text-body-sm text-muted-foreground">
-                <span>
-                  {new Date(entry.startsAt).toLocaleDateString(undefined, {
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
-                </span>
-                <span>{formatEntryTime(entry, t`All day`)}</span>
+                {formatEntryDetails(entry, t`All day`, i18n.locale).map((label) => (
+                  <span key={label}>{label}</span>
+                ))}
                 {entry.status ? (
                   <Badge variant="secondary">{statusLabels[entry.status]}</Badge>
                 ) : null}
