@@ -442,15 +442,25 @@ describe("a live source on a custom MCP server", () => {
     args: [],
     revision: 1,
   };
+  const other = {
+    ...server,
+    id: "server-2",
+    slug: "notes",
+    endpoint: "https://notes.example.test",
+  };
 
-  /** Alice's page from `bot-1`, shared with Bob. `grants` lists who turned the server on for it. */
+  /** Alice's page from `bot-1`, shared with Bob. `grants` lists who turned `server` on for it. */
   function shared(grants: string[]) {
     const called: string[] = [];
+    const asked = new Set<string | null>();
+    const ask = async () => void asked.add("connected apps");
+    const apps = { describe: () => ({ id: "apps", capabilities: {} }), resolveCall: ask };
     const reply = (id: unknown, result: unknown) => Response.json({ jsonrpc: "2.0", id, result });
     const fetch = async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
       if (request.method !== "POST") return new Response(null, { status: 405 });
       const message = (await request.json()) as { id?: number; method: string };
+      asked.add(request.headers.get("host"));
       called.push(message.method);
       if (message.method === "initialize")
         return reply(message.id, {
@@ -472,10 +482,16 @@ describe("a live source on a custom MCP server", () => {
         return reply(message.id, { content: [{ type: "text", text: "Savings" }] });
       return new Response(null, { status: 202 });
     };
-    const assigned = ({ where }: { where: { botId: string; userId: string } }) =>
-      where.botId === "bot-1" && grants.includes(where.userId)
-        ? [{ ...where, serverId: server.id, allowAllTools: true, allowedTools: [], server }]
-        : [];
+    const assigned = ({ where }: { where: { botId: string; userId: string; serverId?: string } }) =>
+      (where.botId !== "bot-1" ? [] : grants.includes(where.userId) ? [server, other] : [other])
+        .filter(({ id }) => id === (where.serverId ?? id))
+        .map((item) => ({
+          ...where,
+          serverId: item.id,
+          allowAllTools: true,
+          allowedTools: [],
+          server: item,
+        }));
     const source = { sales: { snapshot: 1, live: { tool: TOOL } } };
     const prisma = {
       page: {
@@ -513,20 +529,22 @@ describe("a live source on a custom MCP server", () => {
     });
     const context = vi.fn(async () => ({ connectedConnections: [] }));
     const read = createPageSourceReader({
-      connector: new ConnectorRegistry([connector]),
+      connector: new ConnectorRegistry([apps as never, connector]),
       binding: storedPageBinding(prisma as never),
       context,
       rules: async () => [],
     });
-    return { read, called, context };
+    return { read, called, asked, context };
   }
 
   it("reads through the page's bot for its owner, who has no connected app", async () => {
-    const { read, called } = shared(["alice"]);
+    const { read, called, asked } = shared(["alice"]);
     expect((await read(ALICE, INPUT)).value).toEqual({
       content: [{ type: "text", text: "Savings" }],
     });
     expect(called).toContain("tools/call");
+    // Nothing else is asked, so nothing else can hold the page up.
+    expect([...asked]).toEqual(["mcp.example.test"]);
   });
 
   it("answers not_connected, without reaching a server, for anyone else or once it is turned off", async () => {
@@ -536,9 +554,9 @@ describe("a live source on a custom MCP server", () => {
       [BOB, ["alice", "bob"], 0],
       [ALICE, [], 1],
     ] as const) {
-      const { read, called, context } = shared([...grants]);
+      const { read, asked, context } = shared([...grants]);
       expect((await refusal(read(viewer, INPUT))).code).toBe(PAGE_SOURCE_ERROR_CODES.not_connected);
-      expect(called).toEqual([]);
+      expect([...asked]).toEqual([]);
       expect(context).toHaveBeenCalledTimes(lookups);
     }
   });

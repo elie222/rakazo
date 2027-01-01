@@ -121,7 +121,8 @@ export function createPageSourceReader(
     input: PageSourceReadInput,
     binding: StoredBinding,
   ): Promise<PageSourceRead> {
-    if (binding.tool.startsWith("mcp__") && !binding.botId) throw refuse("not_connected");
+    const customMcp = binding.tool.startsWith("mcp__");
+    if (customMcp && !binding.botId) throw refuse("not_connected");
     const operationId = `page-source:${input.pageId}:${Date.now()}`;
     const signal = deadlineSignal(timeoutMs);
     const connected = await deps.context(viewer);
@@ -137,7 +138,8 @@ export function createPageSourceReader(
     const args = binding.args ?? {};
     let tools: ConnectorTool[];
     try {
-      tools = await withAbort(deps.connector.discoverTools(ctx), signal);
+      // A custom MCP tool is looked up by name below, which asks only its own server.
+      tools = customMcp ? [] : await withAbort(deps.connector.discoverTools(ctx), signal);
     } catch {
       throw refuse("failed");
     }
