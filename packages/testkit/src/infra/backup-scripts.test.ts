@@ -2,10 +2,13 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  linkSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -888,6 +891,64 @@ PATH=/usr/bin:/bin exec mv "$@"
     expect(readFileSync(path.join(f.checkout, "data/home.txt"), "utf8")).toBe("current home");
     expect(readFileSync(path.join(outside, "keep.txt"), "utf8")).toBe("untouched");
     expect(f.serviceStates()).toEqual(runningWriters);
+  });
+
+  it.each(["absolute symlink", "relative symlink", "special file"])(
+    "rejects %s archive members before SQL",
+    (kind) => {
+      const f = restoreFixture();
+      const source = path.join(f.root, "invalid-snapshot");
+      const outside = path.join(f.root, "outside");
+      write(path.join(outside, "keep.txt"), "untouched");
+      write(path.join(source, "data/home.txt"), "backed-up home");
+      if (kind === "absolute symlink") symlinkSync(outside, path.join(source, "data/link"));
+      if (kind === "relative symlink")
+        symlinkSync(
+          path.relative(path.join(source, "data"), outside),
+          path.join(source, "data/link"),
+        );
+      if (kind === "special file") execFileSync("mkfifo", [path.join(source, "data/fifo")]);
+      const snapshot = path.join(f.checkout, "backups/example");
+      execFileSync("/usr/bin/tar", [
+        "-czf",
+        path.join(snapshot, "homes.tgz"),
+        "-C",
+        source,
+        "data",
+      ]);
+
+      const result = f.run("scripts/restore.sh", [snapshot]);
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/link|special/i);
+      expect(existsSync(f.env.SQL_INPUT)).toBe(false);
+      expect(f.commands().some((args) => args.includes("psql"))).toBe(false);
+      expect(readFileSync(path.join(f.checkout, "data/home.txt"), "utf8")).toBe("current home");
+      expect(readFileSync(path.join(outside, "keep.txt"), "utf8")).toBe("untouched");
+      expect(f.serviceStates()).toEqual(runningWriters);
+    },
+  );
+
+  it("restores symlinks and hard links that stay inside data", () => {
+    const f = restoreFixture();
+    const source = path.join(f.root, "valid-snapshot");
+    write(path.join(source, "data/home.txt"), "backed-up home");
+    write(path.join(source, "data/bin/tool.js"), "console.log(1);\n");
+    symlinkSync("tool.js", path.join(source, "data/bin/tool"));
+    linkSync(path.join(source, "data/home.txt"), path.join(source, "data/alias.txt"));
+    const snapshot = path.join(f.checkout, "backups/example");
+    execFileSync("/usr/bin/tar", ["-czf", path.join(snapshot, "homes.tgz"), "-C", source, "data"]);
+
+    const result = f.run("scripts/restore.sh", [snapshot]);
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(path.join(f.checkout, "data/home.txt"), "utf8")).toBe("backed-up home");
+    expect(readFileSync(path.join(f.checkout, "data/alias.txt"), "utf8")).toBe("backed-up home");
+    expect(lstatSync(path.join(f.checkout, "data/bin/tool")).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(path.join(f.checkout, "data/bin/tool"))).toBe("tool.js");
+    expect(readFileSync(path.join(f.checkout, "data/bin/tool.js"), "utf8")).toBe(
+      "console.log(1);\n",
+    );
   });
 
   it.each(["file", "directory link"])("rejects active data %s", (kind) => {

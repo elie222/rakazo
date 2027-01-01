@@ -47,6 +47,22 @@ if [[ -e "$SRC/homes.tgz" || -L "$SRC/homes.tgz" ]]; then
       echo "homes archive must contain a data directory, not a symlink" >&2
       exit 1
     }
+    # Bot homes mount live into computers, so tools inside them create links. A link may
+    # point around inside data, never out of it.
+    data_root="$(realpath -m -- "$STAGE/data")"
+    while IFS= read -r -d '' link; do
+      target="$(readlink -- "$link")"
+      resolved=""
+      if [[ "$target" == /* ]] || ! resolved="$(realpath -m -- "$link" 2>/dev/null)" ||
+        [[ "$resolved" != "$data_root" && "$resolved" != "$data_root/"* ]]; then
+        echo "homes archive contains a link outside data" >&2
+        exit 1
+      fi
+    done < <(find "$STAGE/data" -type l -print0)
+    if [[ -n "$(find "$STAGE/data" \( ! -type f ! -type d ! -type l \) -print -quit)" ]]; then
+      echo "homes archive contains a special file" >&2
+      exit 1
+    fi
   fi
 fi
 objects=""
