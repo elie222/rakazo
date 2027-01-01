@@ -235,8 +235,8 @@ async function switchNow(
 }
 
 /**
- * Whether the newest list read, from any Space, puts this one in the selected organization. Older
- * lists and ones the server has since changed may not: a guest Space moves when its guest joins.
+ * Whether the newest cached list read, from any Space, puts this one in the selected organization.
+ * Background invalidations keep the cache current without blocking chat taps on a live RPC.
  */
 function inSelectedOrganization(spaceId: string): boolean {
   const [newest] = queryClient
@@ -245,7 +245,7 @@ function inSelectedOrganization(spaceId: string): boolean {
       predicate: ({ queryKey, state }) => queryKey[3] === "organizations/list" && !!state.data,
     })
     .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
-  if (!newest || newest.state.isInvalidated) return false;
+  if (!newest) return false;
   const { organizations } = newest.state.data as OrganizationList;
   return !!organizationOfSpace(organizations, selectedSpaceId())?.spaceIds.includes(spaceId);
 }
