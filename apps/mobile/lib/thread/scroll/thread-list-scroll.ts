@@ -146,16 +146,19 @@ export function useThreadListScroll({
     if (reconcileThreadScrollState(previous, next) !== previous) publish(next);
   }
 
+  function eventDistanceFromEnd({ nativeEvent }: ScrollEvent) {
+    return threadScrollDistanceFromEnd({
+      contentOffsetY: nativeEvent.contentOffset.y,
+      contentHeight: nativeEvent.contentSize.height,
+      viewportHeight: nativeEvent.layoutMeasurement.height,
+    });
+  }
+
   function updateUserScroll(event: ScrollEvent) {
-    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const distance = eventDistanceFromEnd(event);
     scheduleScrollIdle();
-    trackUserScroll(
-      threadScrollDistanceFromEnd({
-        contentOffsetY: contentOffset.y,
-        contentHeight: contentSize.height,
-        viewportHeight: layoutMeasurement.height,
-      }),
-    );
+    behavior.current.onScroll(distance);
+    trackUserScroll(distance);
   }
 
   /** Keeps an opened or closed helper card's header where it was tapped. */
@@ -258,6 +261,7 @@ export function useThreadListScroll({
       };
       dismissKeyboardOnScrollBack(liveScrollBack.current, event);
       if (behavior.current.isTrackingUserScroll()) updateUserScroll(event);
+      else behavior.current.onScroll(eventDistanceFromEnd(event));
     },
     // Keep tracking after release: a fling can cross the threshold mid-momentum.
     onScrollEndDrag: (event: ScrollEvent) => {
