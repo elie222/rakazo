@@ -1,6 +1,14 @@
 import { getJscpdReport } from "jscpd";
 
-export function scanClients(paths, base) {
+const DEFAULT_IGNORES = [
+  "**/*.test.*",
+  "**/*.spec.*",
+  "**/*.test-support.*",
+  "**/*.d.ts",
+  "**/__tests__/**",
+];
+
+export function scanClients(paths, base, extraIgnore = []) {
   const report = getJscpdReport([
     ...paths,
     ...(base ? ["--baseline-from-ref", base] : []),
@@ -11,7 +19,7 @@ export function scanClients(paths, base) {
     "--pattern",
     "**/*.{ts,tsx}",
     "--ignore",
-    "**/*.test.*,**/*.spec.*,**/*.test-support.*,**/*.d.ts,**/__tests__/**",
+    [...DEFAULT_IGNORES, ...extraIgnore].join(","),
     "--skip-comments",
     "--min-lines",
     "6",

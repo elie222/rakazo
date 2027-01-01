@@ -1,8 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, MailFolderView, MailLabelDto, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
-import { botsForMailboxClaim, followStream, selectedMailbox, uniquePages } from "@rakazo/core";
-import { keepFirstPage, writeSaved } from "@rakazo/core/query";
+import { botsForMailboxClaim, followStream, selectedMailbox } from "@rakazo/core";
+import { writeSaved } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
@@ -28,14 +28,14 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   toast,
+  WorkspaceAppIllustration,
 } from "@rakazo/ui-web";
-import { hashKey, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   Check,
   Columns2,
   Inbox,
-  Mail as MailIcon,
   MailOpen,
   PanelLeftClose,
   PanelLeftOpen,
@@ -63,6 +63,7 @@ import { LoadMoreButton } from "./artifact-list";
 import type { MailLayoutMode } from "./mail/MailThreadList";
 import { MailThreadList } from "./mail/MailThreadList";
 import { ComposeMailDialog, ThreadViewer } from "./mail/MailViewers";
+import { useMailThreads } from "./mail/use-mail-threads";
 
 const MAIL_LAYOUT_STORAGE_KEY = "rakazo:mail:layout";
 const MAIL_SIDEBAR_STORAGE_KEY = "rakazo:mail:sidebar-collapsed";
@@ -177,22 +178,10 @@ export function MailPage() {
   const labels = labelsQuery.data ?? [];
   const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
 
-  const threadsRead = queries.mail.threads.infiniteOptions({
-    input: (cursor: string | null) => ({
-      ...(activeMailboxId ? { mailboxId: activeMailboxId } : {}),
-      folder,
-      ...(selectedLabelId ? { labelId: selectedLabelId } : {}),
-      ...(search.trim() ? { search: search.trim() } : {}),
-      ...(cursor ? { cursor } : {}),
-    }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.nextCursor,
-  });
-  const threadsQuery = useInfiniteQuery({ ...threadsRead, enabled: mailboxes.length > 0 });
-  const threads = uniquePages(threadsQuery.data?.pages.flatMap((page) => page.threads) ?? []);
-
-  const listKey = hashKey(threadsRead.queryKey);
-  useEffect(() => () => void keepFirstPage(queryClient, listKey), [queryClient, listKey]);
+  const { threadsQuery, threads, shownListKey } = useMailThreads(
+    { mailboxId: activeMailboxId, folder, labelId: selectedLabelId, search },
+    { enabled: mailboxes.length > 0 },
+  );
 
   const activeThreadMailboxId = selectedThreadMailboxId ?? activeMailboxId;
   const threadDetailQuery = useQuery({
@@ -403,7 +392,10 @@ export function MailPage() {
           if (layoutMode === "list") setSelectedThreadId(null);
           return;
         }
-        const focusedThread = clampedFocusIndex >= 0 ? threads[clampedFocusIndex] : undefined;
+        // While the open conversation loads, or fails to, the row under the focus may be another one.
+        const focusedThread = selectedThreadId
+          ? threads.find((thread) => thread.id === selectedThreadId)
+          : threads[clampedFocusIndex];
         if (focusedThread) {
           event.preventDefault();
           archiveSave.run({
@@ -639,8 +631,8 @@ export function MailPage() {
         <div className="flex flex-1 items-center justify-center p-6">
           <Empty>
             <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <MailIcon className="size-5" />
+              <EmptyMedia>
+                <WorkspaceAppIllustration app="mail" />
               </EmptyMedia>
               <EmptyTitle>
                 <Trans>No bot mailboxes yet</Trans>
@@ -772,7 +764,7 @@ export function MailPage() {
                 ))}
               </div>
 
-              <div key={listKey} className="flex-1 overflow-y-auto">
+              <div key={shownListKey} className="flex-1 overflow-y-auto">
                 {threadsQuery.isRefetchError ? (
                   <div className="p-4">
                     <Notice tone="error">

@@ -11,6 +11,10 @@ import {
 } from "../models/model-secret.js";
 import { validateModelAuthAvailability } from "../models/model-selection.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
+import { KIMI_CODE_CLI_PROVIDER_ID } from "../providers/agent-cli/kimi-code/provider-id.js";
+import { MISTRAL_VIBE_CLI_PROVIDER_ID } from "../providers/agent-cli/mistral-vibe/provider-id.js";
+import { OPENCODE_CLI_PROVIDER_ID } from "../providers/agent-cli/opencode/provider-id.js";
+import { CLAUDE_CODE_PROVIDER_ID } from "../providers/cli-model/claude-code/provider-id.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
 import {
   connectablePersonalCli,
@@ -42,6 +46,16 @@ describe("personalCliCatalogEntries", () => {
 
     expect(entries).toEqual([
       expect.objectContaining({
+        provider: OPENCODE_CLI_PROVIDER_ID,
+        providerName: "OpenCode (CLI)",
+        auth: "cli",
+        placeholder: true,
+        images: true,
+        cliSetup: {
+          signInCommand: "opencode auth login",
+        },
+      }),
+      expect.objectContaining({
         provider: ANTIGRAVITY_CLI_PROVIDER_ID,
         providerName: "Gemini (Antigravity CLI)",
         auth: "cli",
@@ -49,6 +63,36 @@ describe("personalCliCatalogEntries", () => {
         images: true,
         cliSetup: {
           signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+        },
+      }),
+      expect.objectContaining({
+        provider: KIMI_CODE_CLI_PROVIDER_ID,
+        providerName: "Kimi Code (CLI)",
+        auth: "cli",
+        placeholder: true,
+        images: true,
+        cliSetup: {
+          signInCommand: 'KIMI_CODE_HOME="$HOME/.rakazo-kimi-code" kimi login',
+        },
+      }),
+      expect.objectContaining({
+        provider: MISTRAL_VIBE_CLI_PROVIDER_ID,
+        providerName: "Mistral Vibe (CLI)",
+        auth: "cli",
+        placeholder: true,
+        images: true,
+        cliSetup: {
+          signInCommand: 'VIBE_HOME="$HOME/.rakazo-mistral-vibe" vibe-acp --setup',
+        },
+      }),
+      expect.objectContaining({
+        provider: CLAUDE_CODE_PROVIDER_ID,
+        providerName: "Claude Code (CLI)",
+        auth: "cli",
+        placeholder: true,
+        images: true,
+        cliSetup: {
+          signInCommand: "claude auth login",
         },
       }),
     ]);

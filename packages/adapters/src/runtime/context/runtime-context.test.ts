@@ -397,10 +397,10 @@ describe("runtime context policy", () => {
     context.messages.push(
       call("read", "skill_read"),
       result("read", "skill_read", skill),
-      call("fleet", "list_fleet"),
+      call("fleet", "list_bots"),
       result(
         "fleet",
-        "list_fleet",
+        "list_bots",
         JSON.stringify({ bot: { instructionsVersion: "v2", instructions: "0".repeat(20_000) } }),
       ),
       call("shell-1", "shell"),

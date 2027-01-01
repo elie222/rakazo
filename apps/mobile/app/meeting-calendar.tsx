@@ -15,7 +15,7 @@ import {
 } from "@rakazo/i18n/meeting";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, Platform, ScrollView } from "react-native";
+import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet } from "react-native";
 import {
   SettingsFooter,
   SettingsGroup,
@@ -154,7 +154,11 @@ export default function MeetingCalendarScreen() {
   }
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={sideInsets}>
+    <ScrollView
+      style={sideInsets}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}
+    >
       {error ? (
         <SettingsGroup label={t`Could not load calendar`}>
           <SettingsRow title={t`Try again`} onPress={() => void refetch()} />
@@ -329,3 +333,7 @@ function CalendarAccountForm({
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32, gap: 20 },
+});

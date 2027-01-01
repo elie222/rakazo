@@ -33,6 +33,7 @@ import {
   modelImageLimitError,
   normalizeRunError,
   parseModelFallbackFailure,
+  runErrorDisplay,
   runErrorOffersRetry,
   userRunError,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
@@ -55,6 +56,63 @@ it("returns the provider's status and the message unwrapped from its envelope", 
   const plain = normalizeRunError("Request timed out.");
   expect(plain.status).toBeUndefined();
   expect(plain.providerMessage).toBe("Request timed out.");
+});
+
+it("promotes clean specific provider messages to the headline and only keeps Details when more exists", () => {
+  expect(
+    runErrorDisplay(
+      normalizeRunError(
+        '401: {"error":{"message":"Your authentication token has expired. Please try refreshing it."}}',
+      ),
+    ),
+  ).toEqual({
+    headline: "Your authentication token has expired. Please try refreshing it.",
+    hasMoreDetails: false,
+  });
+  expect(
+    runErrorDisplay(
+      normalizeRunError('404: {"error":{"message":"Model claude-3-opus not found"}}'),
+    ),
+  ).toEqual({
+    headline: "Model claude-3-opus not found",
+    hasMoreDetails: false,
+  });
+  expect(runErrorDisplay(normalizeRunError("401: Unauthorized"))).toEqual({
+    headline: "Your model provider rejected the API key. Check your connection settings.",
+    hasMoreDetails: false,
+  });
+  expect(runErrorDisplay(normalizeRunError('{"error":{"code":"model_not_found"}}'))).toEqual({
+    headline: "Your model provider can't run this model.",
+    hasMoreDetails: true,
+  });
+  expect(
+    runErrorDisplay(
+      normalizeRunError(
+        '403: {"message":"Key limit exceeded (weekly limit). Manage it using https://openrouter.ai/workspaces/default/keys/abc $20.05 of $20.00 used; resets 2099-10-12T00:00:00.000Z.","code":403,"metadata":{"limit_source":"openrouter_key_limit"}}',
+      ),
+    ),
+  ).toEqual({
+    headline: "Your OpenRouter key hit its weekly limit. Resets Oct 12.",
+    hasMoreDetails: true,
+  });
+  expect(runErrorDisplay(normalizeRunError(MODEL_SIGN_IN_EXPIRED_ERROR))).toEqual({
+    headline: "Your model provider signed you out. Sign in again to keep using it.",
+    hasMoreDetails: false,
+  });
+  expect(
+    runErrorDisplay(
+      normalizeRunError(
+        modelFallbackFailure('401: {"message":"Invalid API key"}', [
+          {
+            provider: "openai",
+            modelId: "gpt-5",
+            status: "failed",
+            reason: "429: Too many requests",
+          },
+        ]),
+      ),
+    )?.hasMoreDetails,
+  ).toBe(true);
 });
 
 it("keeps the provider's status and message on unusable-output errors", () => {
@@ -1194,4 +1252,22 @@ it("reads a reset date after spacing and a separator, and stays fast on long spa
   expectLinearTime(() =>
     normalizeRunError(`429: weekly limit reached, resets${" \t".repeat(100_000)}x`),
   );
+});
+
+it("classifies Azure missing base URL, Bedrock invalid model id, and xAI beta access errors", () => {
+  expect(
+    normalizeRunError(
+      "Azure OpenAI base URL is required. Set AZURE_OPENAI_BASE_URL or AZURE_OPENAI_RESOURCE_NAME, or pass azureBaseUrl, azureResourceName, or model.baseUrl.",
+    ),
+  ).toMatchObject({ kind: "auth", recovery: "connection" });
+
+  expect(
+    normalizeRunError("Validation error: The provided model identifier is invalid."),
+  ).toMatchObject({ kind: "model", recovery: "model" });
+
+  expect(
+    normalizeRunError(
+      'xai API error (400): 400 "Client-side tools for multi-agent models require beta access"',
+    ),
+  ).toMatchObject({ kind: "access", recovery: "model" });
 });

@@ -22,6 +22,7 @@ import {
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import {
   ClientError,
+  cancelResponseBody,
   isRetryableError,
   parseRetryAfter,
   readBoundedJsonResponse,
@@ -461,7 +462,7 @@ export function createUserDeviceAccess(deps: {
         redirect: "error",
         signal: AbortSignal.timeout(10_000),
       });
-      await response.body?.cancel();
+      cancelResponseBody(response);
       return response.status === 204;
     } catch {
       return false;
@@ -500,7 +501,7 @@ export function createUserDeviceAccess(deps: {
         signal: AbortSignal.timeout(15_000),
       });
       if (!response.ok) {
-        await response.body?.cancel();
+        cancelResponseBody(response);
         // A server error, timeout or rate limit can clear up, so a later page load asks again; any
         // other answer won't change on retry. Signed out (401): the next load after sign-in retries.
         if (isRetryableError({ status: response.status })) {
@@ -558,7 +559,7 @@ export function createUserDeviceAccess(deps: {
         redirect: "error",
         signal: AbortSignal.timeout(10_000),
       });
-      await response.body?.cancel();
+      cancelResponseBody(response);
     } catch {
       /* The local token is deleted regardless. */
     }
@@ -581,7 +582,7 @@ export function createUserDeviceAccess(deps: {
         signal,
       });
       if (!response.ok) {
-        await response.body?.cancel();
+        cancelResponseBody(response);
         return null;
       }
       return BrowserEgressConsent.safeParse(
@@ -615,7 +616,7 @@ export function createUserDeviceAccess(deps: {
               redirect: "error",
               signal: AbortSignal.any([lifetime, AbortSignal.timeout(5_000)]),
             });
-            await result.body?.cancel();
+            cancelResponseBody(result);
             if (result.status >= 500) throw new Error("Could not activate browser routing.");
             return result.status;
           },
@@ -638,7 +639,7 @@ export function createUserDeviceAccess(deps: {
           redirect: "error",
           signal: AbortSignal.any([connection.signal, AbortSignal.timeout(5_000)]),
         });
-        await response.body?.cancel();
+        cancelResponseBody(response);
         if (!response.ok) throw new Error("Could not withdraw browser routing approval.");
       },
     };

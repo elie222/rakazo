@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -10,6 +10,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Integrations from "../../app/(settings)/integrations";
 import { ConnectorIcon } from "../../components/integrations/connector-icon";
+// Preload the react-native wrapper before ctrl-dom's VirtualClock runs so the dynamic
+// import in browser-auth resolves on the next microtask instead of racing Vite's first transform.
+import "../platform/browser-auth-native";
 import { queryClient, rpcQuery } from "../query/query";
 
 const state = vi.hoisted(() => ({
@@ -31,6 +34,7 @@ const state = vi.hoisted(() => ({
   organization: null as { name: string; role: string; memberCount: number } | null,
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../layout/content-bottom-inset", () => ({ useContentBottomInset: () => 0 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../api/roster-signals", () => ({ useLiveStream: () => {} }));
 vi.mock("expo-router", () => ({

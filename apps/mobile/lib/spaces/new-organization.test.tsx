@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
@@ -39,6 +39,7 @@ vi.mock("./organizations", () => ({
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("expo-router", () => ({

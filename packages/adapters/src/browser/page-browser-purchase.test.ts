@@ -528,6 +528,20 @@ describe("purchase detection in the page helper", () => {
     expect(intent("הוסף לסל")).toBeNull();
   });
 
+  it("leaves report and export controls alone on a billing or merchant portal page", () => {
+    const { intent } = page(`<input autocomplete="cc-number" aria-label="Card">
+      <button type="button">Download</button>
+      <button type="button">Export CSV</button>
+      <button type="button">Create report</button>
+      <button type="button">Generate report</button>
+      <button type="button">Pay now</button>`);
+    expect(intent("Download")).toBeNull();
+    expect(intent("Export CSV")).toBeNull();
+    expect(intent("Create report")).toBeNull();
+    expect(intent("Generate report")).toBeNull();
+    expect(intent("Pay now")?.reason).toBe("final_step");
+  });
+
   it("finds card fields a checkout draws in an open shadow tree", () => {
     const { win, helper } = page(`<div id="host"></div><div onclick="go()" id="go">Continue</div>`);
     const shadow = win.document.getElementById("host")!.attachShadow({ mode: "open" });

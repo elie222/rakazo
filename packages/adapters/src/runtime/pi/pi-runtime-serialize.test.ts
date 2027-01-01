@@ -30,7 +30,7 @@ describe("serializeToolResult", () => {
         truncated: false,
       };
       expect(
-        JSON.parse(serializeToolResult(listing, strategy, "list_fleet", { bot_id: "child" })),
+        JSON.parse(serializeToolResult(listing, strategy, "list_bots", { bot_id: "child" })),
       ).toEqual(listing);
     },
   );

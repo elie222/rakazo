@@ -60,6 +60,7 @@ import {
   serverWindowClosed,
   showSetupWindow,
 } from "./setup/setup-window.js";
+import { withDeferredThemeSync } from "./system/appearance.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import "./system/desktop-push-install.js";
 import { liveWindowFrames, macControlHelper } from "./point-ask/point-backend.js";
@@ -229,6 +230,8 @@ const persistHostChoice = localComputerChoice.persist;
 const revokeLocalComputerAccess = localComputerChoice.revoke;
 const installApplicationMenu = applicationMenuInstaller({
   activatePointAsk: () => deepLinks?.activatePointAsk(),
+  isOpening: () => appOpener.busy(),
+  reopen: reopenAppWindow,
   revokeLocalComputerAccess,
   updaterEnvironment,
 });
@@ -501,7 +504,7 @@ function commitServerSession(win: BrowserWindow) {
 
 function commitPendingAppSwitch(alongside = false) {
   const win = desktop.mainWindow;
-  commitServerWindow(alongside, reconcileServerWindows, serverWindowClosed);
+  commitServerWindow(alongside, reconcileServerWindows, serverWindowClosed, withDeferredThemeSync);
   if (win && !isSetupSaveInProgress()) commitServerSession(win);
   syncHostComputerAccess();
   void commitAppAppearance();
@@ -563,12 +566,11 @@ async function recoverFromCrashedSave(
 }
 function reopenAppWindow(focusComposer = false, afterOpen?: (win: BrowserWindow) => void) {
   if (isSetupSaveInProgress()) return;
-  if (desktop.currentTargetUrl === null) {
-    showSetupWindow(desktop.setupError);
-    return;
-  }
-  const joining = appOpener.busy();
-  void appOpener.open(desktop.currentTargetUrl).then((opened) => {
+  const joining = appOpener.pending();
+  const url = desktop.currentTargetUrl;
+  const opening = joining ?? (url === null ? null : appOpener.open(url));
+  if (opening === null) return showSetupWindow(desktop.setupError);
+  void opening.then((opened) => {
     if (!opened || desktop.quitting) return;
     if (!joining) commitPendingAppSwitch();
     deepLinks?.applyPending();
@@ -609,11 +611,30 @@ app.whenReady().then(async () => {
   if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
   installPermissions(session.defaultSession);
   const userDataDir = app.getPath("userData");
-  startDesktopLocale(
-    await readUiLocale(userDataDir),
-    app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
-  );
-  await startAppAppearance(userDataDir);
+  const userStackDir = stackDir(userDataDir);
+  const [savedLocale, , savedSetupState, localWebUrl, serverBundle] = await Promise.all([
+    readUiLocale(userDataDir),
+    startAppAppearance(userDataDir),
+    readSavedSetup(userDataDir),
+    process.env.RAKAZO_LOCAL_WEB_URL?.trim()
+      ? Promise.resolve(process.env.RAKAZO_LOCAL_WEB_URL.trim())
+      : readStackWebUrl(userStackDir, LOCAL_WEB_URL),
+    nativeStackEligible({
+      platform: process.platform,
+      arch: process.arch,
+      release: os.release(),
+    })
+      ? readServerBundle({
+          resourcesPath: process.resourcesPath,
+          packaged: app.isPackaged,
+          override: process.env.RAKAZO_SERVER_BUNDLE,
+        })
+      : Promise.resolve(null),
+    startAppIcon(userDataDir),
+  ]);
+  startDesktopLocale(savedLocale, app.getPreferredSystemLanguages()[0] ?? app.getLocale());
+  desktop.currentSetup = savedSetupState.setup;
+  desktop.savedServers = savedSetupState.servers;
   desktop.desktopUpdater = new DesktopUpdateController(
     updaterEnvironment,
     // Loaded only when a packaged build actually checks for updates.
@@ -720,17 +741,11 @@ app.whenReady().then(async () => {
       });
     },
   });
-  ({ setup: desktop.currentSetup, servers: desktop.savedServers } =
-    await readSavedSetup(userDataDir));
-  const userStackDir = stackDir(userDataDir);
   const resourceDir = stackResourceDir({
     packaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
     appPath: app.getAppPath(),
   });
-  const localWebUrl =
-    process.env.RAKAZO_LOCAL_WEB_URL?.trim() ||
-    (await readStackWebUrl(userStackDir, LOCAL_WEB_URL));
   const imageTag = resolveImageTag({
     version: app.getVersion(),
     packaged: app.isPackaged,
@@ -749,17 +764,6 @@ app.whenReady().then(async () => {
     // the stop item.
     stopStackMenu.stackChanged(state.phase);
   };
-  const serverBundle = nativeStackEligible({
-    platform: process.platform,
-    arch: process.arch,
-    release: os.release(),
-  })
-    ? await readServerBundle({
-        resourcesPath: process.resourcesPath,
-        packaged: app.isPackaged,
-        override: process.env.RAKAZO_SERVER_BUNDLE,
-      })
-    : null;
   // Read again when the choice is settled later: Docker or either stack may have changed since.
   const stackFacts = async () => ({
     ...stackExists(userStackDir, existsSync),
@@ -850,7 +854,6 @@ app.whenReady().then(async () => {
     );
     markOnce("rk:main:caches-cleared");
   }
-  await startAppIcon(userDataDir);
   installApplicationMenu();
   // Signing an MCP server in again with another account starts from an empty
   // browser: no cookies, no cached login pages, no stored site data.

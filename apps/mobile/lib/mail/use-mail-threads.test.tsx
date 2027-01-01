@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { MailFolderView } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
 import { act } from "react";

@@ -8,7 +8,7 @@ import {
   spaceHasModelAccess,
   trialTerms,
 } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBillingService, TRIAL_DAYS } from "./billing.js";
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
@@ -27,6 +27,7 @@ dbTests.each(["desktop", "mobile"] as const)("own-key trial on %s", (client) => 
   let prisma: PrismaClient,
     db: ReturnType<typeof createDb>,
     service: ReturnType<typeof createBillingService>;
+  const onCreditsAdded = vi.fn();
   beforeAll(async () => {
     db = createDb(process.env.DATABASE_URL!);
     prisma = asSystem(db.prisma);
@@ -43,7 +44,12 @@ dbTests.each(["desktop", "mobile"] as const)("own-key trial on %s", (client) => 
     await prisma.member.create({
       data: { id: `member-${stamp}`, organizationId, userId, role: "owner", createdAt },
     });
-    service = createBillingService({ prisma, provider, webOrigin: "https://example.test" });
+    service = createBillingService({
+      prisma,
+      provider,
+      webOrigin: "https://example.test",
+      onCreditsAdded,
+    });
   });
   afterAll(async () => {
     await prisma.organization.delete({ where: { id: organizationId } });
@@ -66,6 +72,7 @@ dbTests.each(["desktop", "mobile"] as const)("own-key trial on %s", (client) => 
     });
     provider.completeByokCheckout(customer);
     await Promise.all([service.syncForActor(actor), service.sync(customer)]);
+    expect(onCreditsAdded).toHaveBeenCalledWith(organizationId);
     await expect(service.status(actor)).resolves.toMatchObject({
       access: true,
       funding: "byok",

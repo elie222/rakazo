@@ -9,6 +9,8 @@ import {
   cancelRunsInTransaction,
   createPendingSteeringRun,
   databaseOutage,
+  isSpaceMember,
+  lockRows,
   RunHistoryWriteError,
   retryWhileDatabaseUnavailable,
   runTimingFields,
@@ -85,15 +87,8 @@ export async function findContinuableRun(
         })
       : null,
     row.trigger === "user" && row.status === "queued" && row.leaseFence === 0
-      ? deps.prisma.spaceMember.findUnique({
-          where: {
-            spaceId_userId: { spaceId: row.spaceId, userId: row.userId },
-            space: { pausedAt: null },
-            member: { user: { deactivatedAt: null } },
-          },
-          select: { id: true },
-        })
-      : null,
+      ? isSpaceMember(deps.prisma, row, { activeAccount: true, notPaused: true })
+      : false,
   ]);
   const run = { ...row, sourceMessage, routine };
   // Logs and security events raised by this run's tools name its account and space.
@@ -116,11 +111,9 @@ export async function findContinuableRun(
   }
   // A miss still needs the individual checks and the cancellation locks below.
   if (eligible) return run;
-  const membership = () =>
-    deps.prisma.spaceMember.findUnique({
-      where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
-      select: { id: true },
-    });
+  // A Space being deleted holds follow-ups queued until deletion commits or rolls back; only a
+  // departed member's runs are cancelled here.
+  const membership = () => isSpaceMember(deps.prisma, run, { includeDeleting: true });
   const [deactivated, paused, member] = await Promise.all([
     accountDeactivated(deps.prisma, run.userId),
     spacePaused(deps.prisma, run.spaceId),
@@ -560,7 +553,7 @@ async function cancelRunOfFormerMember(
   },
 ): Promise<void> {
   const cancelled = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
+    await lockRows(tx, { threads: run.threadId }, { mode: "noKeyUpdate" });
     const current = await tx.run.findUnique({
       where: { id: run.id },
       select: {

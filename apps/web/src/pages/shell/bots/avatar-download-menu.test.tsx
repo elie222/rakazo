@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { describe, expect, it, vi } from "vitest";
 import { downloadAvatarFromElement } from "./avatar-download";
 

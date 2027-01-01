@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";

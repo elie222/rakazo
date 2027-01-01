@@ -17,18 +17,17 @@ import { byteLength, deadlineSignal, sliceWellFormed, truncateUtf8 } from "@raka
 import { getLogger } from "@rakazo/logging";
 import { warnMemoryAccountRefused } from "../../../memory/memory-failures.js";
 import { memoryConnectionIdentity } from "../../../memory/memory-provider-descriptor.js";
+import type { LocalServicePrepareOptions } from "../../../network/local-service-endpoint.js";
 import {
-  assertLocalServiceBaseUrlSync,
   LocalServiceHost,
-  localServiceTrust,
   localServiceTrustSettings,
-  parseServiceBaseUrl,
-  pinLocalServiceHost,
+  parseLocalOrCloudBaseUrl,
+  preparePinnedLocalService,
 } from "../../../network/local-service-endpoint.js";
-import type { ResolveHostname } from "../../../network/network-address.js";
 import type { HindsightConnectionConfig, HindsightWriteResponse } from "./hindsight-client.js";
 import {
   appendHindsightSession,
+  deleteHindsightBank,
   deleteHindsightDocument,
   deleteHindsightSession,
   HINDSIGHT_CLOUD_BASE_URL,
@@ -127,15 +126,6 @@ function conversationContext(request: SemanticMemoryConversationRequest): string
   return `Chat in Rakazo between ${request.userName} and ${request.botName}, an AI assistant`;
 }
 
-/**
- * A self-hosted server needs the operator's setting unless it was checked to be public.
- * Fails closed: any mode other than an absent one or "cloud" needs the owner otherwise.
- */
-export function hindsightRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
-  if (settings.mode === undefined || settings.mode === "cloud") return false;
-  return settings.mode !== "local" || localServiceTrust(settings) === "private";
-}
-
 interface HindsightOptions {
   /** Other apps' banks, recalled read-only after the bot's own. */
   recallBanks: string[];
@@ -179,19 +169,12 @@ function parseHindsightConnection(
   settings: Record<string, string>,
   credentials: Record<string, string>,
 ): { connection: HindsightConnectionConfig; options: HindsightOptions; local: boolean } {
-  const mode = settings.mode ?? "cloud";
-  if (mode !== "cloud" && mode !== "local") throw new Error("mode must be cloud or local");
-  const local = mode === "local";
   // Preserve the stored URL spelling: queued erasures hash it into their connection identity.
-  const baseUrl = local ? settings.baseUrl?.trim() : HINDSIGHT_CLOUD_BASE_URL;
-  if (!baseUrl) throw new Error("baseUrl is required");
-  if (local) {
-    // The cloud origin takes the unpinned cloud transport, so it cannot be a local endpoint.
-    if (parseServiceBaseUrl(baseUrl).origin === HINDSIGHT_CLOUD_BASE_URL) {
-      throw new Error("Local mode cannot use the Hindsight Cloud URL.");
-    }
-    assertLocalServiceBaseUrlSync(baseUrl);
-  }
+  const { local, baseUrl, trust } = parseLocalOrCloudBaseUrl(settings, {
+    cloudBaseUrl: HINDSIGHT_CLOUD_BASE_URL,
+    cloudLabel: "Hindsight Cloud",
+    defaultMode: "cloud",
+  });
   const apiKey = credentials.apiKey?.trim() ?? "";
   const keyFits = apiKey.length >= 8 && apiKey.length <= 4096;
   if (!local && !keyFits) throw new Error("apiKey must contain 8–4096 characters");
@@ -209,7 +192,7 @@ function parseHindsightConnection(
   const useSessions = settings.retainConversations !== "false" && settings.useSessions === "true";
   const liveThoughts = useSessions && (settings.liveThoughts ?? "true") === "true";
   return {
-    connection: { baseUrl, apiKey, ...(local ? { trust: localServiceTrust(settings) } : {}) },
+    connection: { baseUrl, apiKey, ...(trust ? { trust } : {}) },
     options: {
       recallBanks: parseRecallBanks(settings.recallBanks),
       retainConversations: settings.retainConversations !== "false",
@@ -228,23 +211,14 @@ function parseHindsightConnection(
 export async function prepareHindsightConnection(
   settings: Record<string, string>,
   credentials: Record<string, string>,
-  options?: {
-    allowPrivateEndpoint?: boolean;
-    resolveHostname?: ResolveHostname;
-    fetch?: typeof globalThis.fetch;
-  },
+  options?: Omit<LocalServicePrepareOptions, "signal">,
 ): Promise<{ settings: Record<string, string>; credentials: Record<string, string> }> {
   const { connection, options: parsed, local } = parseHindsightConnection(settings, credentials);
   const signal = AbortSignal.timeout(HINDSIGHT_CONNECTION_TIMEOUT_MS);
-  const pin = local
-    ? await pinLocalServiceHost(connection.baseUrl, { ...options, signal })
-    : undefined;
-  const probeConnection: HindsightConnectionConfig = {
-    ...connection,
-    fetch: options?.fetch,
-    resolveHostname: options?.resolveHostname,
-    ...pin,
-  };
+  const { pin, probeConnection } = await preparePinnedLocalService(connection, local, {
+    ...options,
+    signal,
+  });
   const probe = await probeHindsightKey(probeConnection, signal);
   if (!probe.ok) throw new Error(probe.error);
   const { recallBanks, retainConversations, autoRecall, recallBudget, recallFacts, skipUnrelated } =
@@ -472,6 +446,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
         purgeHistory: true,
         // Clearing a chat purges what was learned there even after learning is turned off.
         purgesByThread: true,
+        deletesBotStore: true,
         sharedScope: true,
         ...(this.options.autoRecall
           ? { recallEachRun: true as const }
@@ -786,7 +761,8 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
 
   /**
    * Bots may have written either bank, so both lose the cleared conversation: its appended
-   * document and any per-turn documents tagged with it.
+   * document and any per-turn documents tagged with it. A deleted bot's own bank goes whole,
+   * because facts it saved on request carry no conversation to find them by.
    */
   async purgeHistory(
     request: SemanticMemoryPurgeHistoryRequest,
@@ -795,7 +771,9 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     const signal = deadlineSignal(HINDSIGHT_PURGE_TIMEOUT_MS, context.signal);
     const connection = await this.connectionForRequest(signal);
     if (!connection.ok) return connection;
-    const banks = [ownBank(context.spaceId, request.botId), teamBank(context.spaceId)];
+    const own = ownBank(context.spaceId, request.botId);
+    const team = teamBank(context.spaceId);
+    const banks = request.botDeleted ? [team] : [own, team];
     const purge = async (
       bank: string,
       session: string,
@@ -827,11 +805,12 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
       }
       return { ok: false, error: "Hindsight still lists documents of this conversation." };
     };
-    const purged = await Promise.all(
-      [...new Set(request.generations)].flatMap((generation) =>
+    const purged = await Promise.all([
+      ...(request.botDeleted ? [deleteHindsightBank(connection.value, own, signal)] : []),
+      ...[...new Set(request.generations)].flatMap((generation) =>
         banks.map((bank) => purge(bank, sessionId(request.threadId, generation, request.botId))),
       ),
-    );
+    ]);
     const errors = purged.flatMap((result) => (result.ok ? [] : [result.error]));
     if (errors.length) return { ok: false, error: errors.join("; "), recheck: true };
     // A live request can still be in flight when the first delete finds no session.

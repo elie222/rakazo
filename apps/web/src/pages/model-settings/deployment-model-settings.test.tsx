@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import type { DeploymentModelSettings as Settings } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";

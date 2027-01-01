@@ -1,3 +1,6 @@
+import type { MessageBlock } from "@rakazo/contracts";
+import { isToolActivityBlock } from "@rakazo/core";
+
 type Point = { x: number; y: number; time: number };
 
 // Close to the platform feel: each tap is short and still, and the second tap starts within
@@ -52,13 +55,15 @@ export function createDoubleTapDetector() {
 
 export function canDoubleTapReact(
   includeReact: boolean,
-  blocks: readonly { kind: string }[],
+  blocks: readonly MessageBlock[],
   waitingForUser: boolean,
 ) {
+  // The bubble never draws tool activity, so a reply that used tools still reads as plain content.
+  const drawn = blocks.filter((block) => !isToolActivityBlock(block));
   return (
     includeReact &&
     !waitingForUser &&
-    blocks.length > 0 &&
-    blocks.every((block) => ["text", "image", "file", "chart", "page"].includes(block.kind))
+    drawn.length > 0 &&
+    drawn.every((block) => ["text", "image", "file", "chart", "page"].includes(block.kind))
   );
 }

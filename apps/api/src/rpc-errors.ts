@@ -14,7 +14,7 @@ import {
 } from "@rakazo/adapter-kit";
 import { ComputerRecoveryRequiredError } from "@rakazo/adapters";
 import { ConnectionSetupError } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, errorMessage } from "@rakazo/core";
 import { databaseOutage, IsolationError, ProviderTransactionBusyError } from "@rakazo/db";
 import { enrichLogContext, getLogContext, getLogger, wasReportedError } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
@@ -175,7 +175,7 @@ export function handleRpcError(
   // The client went away mid-request, so whatever failed next has no one waiting for it.
   if (signal?.aborted && !(error instanceof ORPCError)) {
     getLogger().warn(`rpc ${path.join("/")} client disconnected`, {
-      reason: error instanceof Error ? error.message : String(error),
+      reason: errorMessage(error),
     });
     markExpectedFailure();
     return;

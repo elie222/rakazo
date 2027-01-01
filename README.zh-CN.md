@@ -239,10 +239,12 @@ Railway 沙箱按用量计费。
 
 ## 桌面端与移动端
 
+[BloodBot](https://github.com/rakazobot/bloodbot) 是实验性的 macOS 客户端。
+
 Electron 和 Expo 应用都是 Rakazo API 的客户端，与网页版使用同一套 API。
 
-Rakazo Exact 是基于 [Exact](https://github.com/expo/exact) 构建的客户端，目前处于 macOS、iOS 和网页端的 **alpha** 阶段。
-参见 [macOS alpha 打包说明](./apps/exact/README.md#build-a-macos-alpha-download) 或[从源码运行 Exact 客户端](./apps/exact/README.md#run-the-macos-alpha)。
+[ExactBot](https://github.com/rakazobot/exactbot) 是基于 [Exact](https://github.com/expo/exact) 构建的客户端，目前处于 macOS、iOS 和网页端的 **alpha** 阶段。
+参见 [macOS alpha 打包说明](https://github.com/rakazobot/exactbot/blob/main/apps/exact/README.md#build-a-macos-alpha-download) 或[从源码运行 Exact 客户端](https://github.com/rakazobot/exactbot/blob/main/apps/exact/README.md#run-the-macos-alpha)。
 
 开发服务启动后，使用以下命令启动 Electron：
 

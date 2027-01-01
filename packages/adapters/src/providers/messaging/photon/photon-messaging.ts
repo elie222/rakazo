@@ -1,5 +1,5 @@
 import type { MessagingCapabilities } from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
+import { asRecord } from "@rakazo/core";
 import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
 import {
   IMESSAGE_BASE_CAPABILITIES,
@@ -7,8 +7,9 @@ import {
 } from "../../../messaging/imessage-platform.js";
 import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
 import {
-  asRecord,
   defineMessagingPlatform,
+  mountNamedPlatforms,
+  readNamedEnvEntries,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
 import { LazyPhotonAdapter } from "./lazy-adapter.js";
@@ -46,21 +47,15 @@ export const photonMessaging = defineMessagingPlatform({
   },
   named(env, options) {
     // Two providers on one project would both consume its single stream.
-    const projectIds = new Set<string>();
-    if (options.defaultMounted && env.photonProjectId) projectIds.add(env.photonProjectId);
-    const platforms: MessagingPlatform[] = [];
-    for (const project of env.photonProjects ?? []) {
-      const provider = `photon-${project.name}`;
-      if (projectIds.has(project.projectId)) {
-        getLogger().warn("skipping Photon project that reuses another provider's project", {
-          provider,
-        });
-        continue;
-      }
-      projectIds.add(project.projectId);
-      platforms.push(photonPlatform(provider, project, options));
-    }
-    return platforms;
+    return mountNamedPlatforms({
+      prefix: "photon",
+      defaultMounted: options.defaultMounted,
+      defaultKey: env.photonProjectId,
+      entries: env.photonProjects,
+      keyOf: (project) => project.projectId,
+      duplicateWarning: "skipping Photon project that reuses another provider's project",
+      mount: (provider, project) => photonPlatform(provider, project, options),
+    });
   },
 });
 
@@ -85,18 +80,16 @@ const PHOTON_NAMED_PROJECT = /^PHOTON_PROJECT_ID_([A-Z0-9]+)$/;
 export function photonProjectsFromEnv(
   env: Record<string, string | undefined>,
 ): PhotonProjectCredentials[] {
-  const projects: PhotonProjectCredentials[] = [];
-  for (const [key, value] of Object.entries(env)) {
-    const suffix = PHOTON_NAMED_PROJECT.exec(key)?.[1];
-    if (!suffix) continue;
-    const projectId = value?.trim();
-    const projectSecret = env[`PHOTON_PROJECT_SECRET_${suffix}`]?.trim();
-    if (!projectId || !projectSecret) continue;
-    const webhookSecret = env[`PHOTON_WEBHOOK_SECRET_${suffix}`]?.trim() || undefined;
-    projects.push({ name: suffix.toLowerCase(), projectId, projectSecret, webhookSecret });
-  }
-  projects.sort((a, b) => a.name.localeCompare(b.name));
-  return projects;
+  return readNamedEnvEntries<PhotonProjectCredentials>(
+    env,
+    PHOTON_NAMED_PROJECT,
+    (suffix, projectId) => {
+      const projectSecret = env[`PHOTON_PROJECT_SECRET_${suffix}`]?.trim();
+      if (!projectSecret) return undefined;
+      const webhookSecret = env[`PHOTON_WEBHOOK_SECRET_${suffix}`]?.trim() || undefined;
+      return { projectId, projectSecret, webhookSecret };
+    },
+  );
 }
 
 function photonPlatform(

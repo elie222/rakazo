@@ -1,46 +1,78 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { verifyPassword } from "@rakazo/auth";
-import { asSystem, bootstrapUserSpace, createDb } from "@rakazo/db";
+import { ClientError } from "@rakazo/core";
+import {
+  asSystem,
+  bootstrapUserSpace,
+  createDb,
+  installAuditEventStore,
+  installSecurityEventStore,
+  runAsSystem,
+} from "@rakazo/db";
 import { describe, expect, it } from "vitest";
+import { loadEnv } from "../../env.js";
+import type { PasswordResetIO } from "./account-password-reset.js";
+import type { AdminContext } from "./admin-command.js";
+import { AdminCommandError } from "./admin-command.js";
+import { ADMIN_USAGE, formatAdminResult, parseAdminArgs } from "./commands.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const dbTests = databaseUrl ? describe : describe.skip;
 
-function runCli(
-  args: readonly string[],
-  input?: string,
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      ["--import", "tsx", "apps/api/src/cli/admin.ts", ...args],
-      { env: { ...process.env } },
-    );
-    const stdout: Buffer[] = [];
-    const stderr: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
-    child.on("error", reject);
-    child.on("close", (code) => {
-      resolve({
-        code: code ?? 1,
-        stdout: Buffer.concat(stdout).toString("utf8"),
-        stderr: Buffer.concat(stderr).toString("utf8"),
-      });
-    });
-    if (input !== undefined) child.stdin.end(input);
-    else child.stdin.end();
+function createStdinIO(input?: string): PasswordResetIO {
+  const emitter = new EventEmitter();
+  const stdin = Object.assign(emitter, {
+    isTTY: false,
+    isRaw: false,
+    setRawMode: undefined,
+    resume: () => stdin,
+    pause: () => stdin,
+    async *[Symbol.asyncIterator]() {
+      if (input !== undefined && input.length > 0) yield Buffer.from(input, "utf8");
+    },
   });
+  return {
+    stdin: stdin as unknown as PasswordResetIO["stdin"],
+    stderr: { write: () => true },
+  };
 }
 
 dbTests("operator account password reset", () => {
   it("upserts credential, revokes sessions and page apps, records events, and validates input", async () => {
     const db = createDb(databaseUrl!);
     const prisma = asSystem(db.prisma);
+    installSecurityEventStore(db.prisma);
+    installAuditEventStore(db.prisma);
+    const env = loadEnv(process.env);
     const id = randomUUID();
     const email = `${id}@example.test`;
     const firstPassword = "operator-reset-password-1";
+
+    async function runCli(
+      args: readonly string[],
+      input?: string,
+    ): Promise<{ code: number; stdout: string; stderr: string }> {
+      const invocation = parseAdminArgs(args);
+      if (!invocation) return { code: 2, stdout: "", stderr: ADMIN_USAGE };
+      try {
+        const result = await runAsSystem("run an operator admin command", () =>
+          invocation.run({
+            prisma: db.prisma,
+            env,
+            pool: db.pool,
+            apiUrl: env.apiUrl,
+            inboundOrigin: env.publishedInboundOrigin,
+            signal: new AbortController().signal,
+            io: createStdinIO(input),
+          } as unknown as AdminContext),
+        );
+        return { code: 0, stdout: formatAdminResult(result, invocation.json), stderr: "" };
+      } catch (error) {
+        if (!(error instanceof AdminCommandError || error instanceof ClientError)) throw error;
+        return { code: 1, stdout: "", stderr: `${error.message}\n` };
+      }
+    }
 
     try {
       await prisma.user.create({ data: { id, email, name: "Fixture" } });
@@ -155,6 +187,8 @@ dbTests("operator account password reset", () => {
         { action: "auth.password.changed", actorType: "system", actorLabel: "operator" },
       ]);
     } finally {
+      installAuditEventStore(undefined);
+      installSecurityEventStore(undefined);
       await prisma.auditEvent.deleteMany({ where: { targetType: "user", targetId: id } });
       await prisma.securityEvent.deleteMany({ where: { userId: id } });
       await prisma.organization.deleteMany({

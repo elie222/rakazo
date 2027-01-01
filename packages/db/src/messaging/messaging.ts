@@ -6,9 +6,14 @@ import { bootstrapSessionSpace } from "../account/bootstrap-user.js";
 import { isOwnerRole } from "../billing/billing.js";
 import { createRepos } from "../bots/bot-repository.js";
 import { isPrivateBot } from "../bots/member-threads.js";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import {
+  advisoryLock,
+  messagingLinkCodeLock,
+  messagingLinkHoldLock,
+} from "../database/advisory-locks.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { spaceMemberRole } from "../spaces/space-members.js";
 import { spacePaused } from "../spaces/space-pause.js";
 import { DEFAULT_MESSAGING_BOT_INSTRUCTIONS } from "./messaging-bot.prompt.js";
 
@@ -248,12 +253,9 @@ export async function lockLinkableBot(
   if (!bot) return false;
   if (bot.userId === input.userId) return true;
   if (!isPrivateBot(bot)) return false;
-  const member = await tx.spaceMember.findFirst({
-    where: { spaceId: input.spaceId, userId: input.userId },
-    select: { role: true },
-  });
-  if (!member) return false;
-  if (bot.access !== "selected" || isOwnerRole(member.role)) return true;
+  const role = await spaceMemberRole(tx, input);
+  if (!role) return false;
+  if (bot.access !== "selected" || isOwnerRole(role)) return true;
   const botMember = await tx.botMember.findFirst({
     where: { botId: input.botId, spaceId: input.spaceId, userId: input.userId },
     select: { userId: true },
@@ -331,9 +333,7 @@ export async function issueMessagingLinkCode(
   const expiresAt = new Date(Date.now() + MESSAGING_LINK_CODE_TTL_MS);
   // One active code per user: a fresh request supersedes the previous one.
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw(Prisma.sql`
-      SELECT pg_advisory_xact_lock(hashtextextended(${`messaging-link-code:${request.userId}`}, 0))::text AS "lock"
-    `);
+    await advisoryLock(tx, messagingLinkCodeLock(request.userId));
     // A caller may disconnect while waiting for the lock. Do not let that old
     // request replace a code issued by another request in the meantime.
     options?.signal?.throwIfAborted();
@@ -400,8 +400,7 @@ export async function redeemMessagingLinkCode(
       // The bot first, as a switch to shared chats takes it before members' codes and links.
       if (!(await lockLinkableBot(tx, row))) return "refused";
       // Then the address, so its holds and their claim go one at a time: one held code each.
-      const holdLock = JSON.stringify(["messaging-link-hold", request.provider, request.address]);
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${holdLock}, 0))::text AS "lock"`;
+      await advisoryLock(tx, messagingLinkHoldLock(request.provider, request.address));
       const existing = await tx.messagingIdentity.findUnique({
         where: { provider_address: { provider: request.provider, address: request.address } },
       });

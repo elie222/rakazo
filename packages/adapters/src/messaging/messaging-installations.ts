@@ -7,8 +7,15 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
 import type { Actor, MessagingInstallationSummary } from "@rakazo/contracts";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError, isUniqueViolation, runAsSystem } from "@rakazo/db";
+import {
+  IsolationError,
+  isSpaceMember,
+  isUniqueViolation,
+  ownerStillActive,
+  runAsSystem,
+} from "@rakazo/db";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup.js";
 import {
@@ -57,7 +64,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
         )
       : await this.defaultBot(actor);
     if (!bot) throw new IsolationError("Bot not found");
-    const state = randomBytes(32).toString("base64url");
+    const state = mintToken();
     await runAsSystem("start messaging workspace installation", async () => {
       await this.prisma.messagingInstallSession.deleteMany({
         where: { userId: actor.userId, expiresAt: { lt: new Date() } },
@@ -109,9 +116,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
       const bot = await this.prisma.bot.findFirst({
         where: { id: session.botId, spaceId: session.spaceId, ...ownBotsWhere(session.userId) },
       });
-      const member = await this.prisma.spaceMember.findFirst({
-        where: { spaceId: session.spaceId, userId: session.userId },
-      });
+      const member = await isSpaceMember(this.prisma, session);
       if (!bot || !member)
         throw new MessagingInstallRefusedError("Installation owner is no longer available");
       const external = await this.provider.exchange(code);
@@ -409,17 +414,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
   ) {
     const row = await this.prisma.messagingInstallation.findUnique({ where });
     if (!row) return null;
-    const [bot, member] = await Promise.all([
-      this.prisma.bot.findFirst({
-        where: { id: row.botId, spaceId: row.spaceId, userId: row.userId, archivedAt: null },
-        select: { id: true },
-      }),
-      this.prisma.spaceMember.findFirst({
-        where: { spaceId: row.spaceId, userId: row.userId },
-        select: { id: true },
-      }),
-    ]);
-    return bot && member ? row : null;
+    return (await ownerStillActive(this.prisma, row, { ownBot: true })) ? row : null;
   }
 }
 

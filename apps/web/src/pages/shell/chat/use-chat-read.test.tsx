@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { Bot, Group } from "@rakazo/contracts";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";

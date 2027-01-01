@@ -1,6 +1,7 @@
 import type * as TimersPromises from "node:timers/promises";
 import { FetchError, ResponseError } from "@boatdev/sdk";
 import {
+  isSandboxProviderOutage,
   SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxUnavailableError,
@@ -189,6 +190,20 @@ describe("Boat API errors", () => {
     });
     const error = await wrapBoatCall(call, "fake-key")().catch((failure: unknown) => failure);
     expect(error).toBeInstanceOf(SandboxUnavailableError);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a sandbox node Boat cannot reach as a provider outage with nothing run", async () => {
+    const call = vi.fn(async () => {
+      throw new ResponseError(
+        Response.json({ code: "node_unreachable", message: "Node unreachable" }, { status: 409 }),
+      );
+    });
+    const error = await wrapBoatCall(call, "fake-key")().catch((failure: unknown) => failure);
+    // Work waits out an outage and tries again rather than treating the start as a failure.
+    expect(error).toBeInstanceOf(SandboxUnresponsiveError);
+    expect(isSandboxProviderOutage(error)).toBe(true);
+    expect((error as Error).cause).toMatchObject({ code: "node_unreachable" });
     expect(call).toHaveBeenCalledTimes(1);
   });
 
@@ -536,6 +551,7 @@ describe("Boat API errors", () => {
       "Sandbox is still starting (current state: provisioned). Retry when the sandbox is ready.",
       undefined,
     ],
+    ["publication_conflict", "Publication changed during route registration", undefined],
   ])(
     "marks HTTP 409 %s as a retryable refusal even without a retryable flag",
     async (code, message, retryAfterMs) => {

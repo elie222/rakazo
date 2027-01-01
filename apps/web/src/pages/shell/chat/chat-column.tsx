@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 import { useRef, useState } from "react";
-import { CallReturnBar } from "../../../components/call/CallCard";
+import { LazyCallReturnBar } from "../../../components/call/LazyCallCard";
 import type { CartComposer } from "../../../lib/composer/cart-composer";
 import { CartComposerContext } from "../../../lib/composer/cart-composer";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
@@ -80,7 +80,7 @@ export function ChatColumn({
           className="absolute bottom-20 start-0 top-16 z-20 w-8 touch-none md:hidden"
         />
       ) : null}
-      <CallReturnBar />
+      <LazyCallReturnBar />
       {/* The header floats so the transcript scrolls under its buttons. */}
       <div
         ref={chatColumnRef}

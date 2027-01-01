@@ -1,3 +1,4 @@
+import { HOUR_MS } from "@rakazo/core";
 /**
  * Models have no clock. Without an explicit anchor they infer "now" from training data
  * or from timestamps that happen to appear in the conversation, and then reason about
@@ -44,8 +45,6 @@ export function unknownTimeZoneInstruction(
   if (timeZone === undefined || (timeZone && localDateTime(new Date(), timeZone))) return undefined;
   return "If the user asks for something at a clock time and neither they nor your memory give their time zone, use UTC and say so instead of asking first.";
 }
-
-const HOUR_MS = 3_600_000;
 
 function previousMessageNote(now: Date, sentAt: Date, timeZone?: string | null) {
   const gap = now.getTime() - sentAt.getTime();

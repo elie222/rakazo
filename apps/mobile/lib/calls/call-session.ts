@@ -243,6 +243,8 @@ export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): s
       }
       liveMode = false;
       liveClient = null;
+      // Only a live call has an end.
+      set({ endsAt: undefined });
       const needsGreeting = call.answered ? !liveStarted : !reason;
       void openCall(watchedCallId, needsGreeting ? call.greeting : undefined, reason);
     };
@@ -383,16 +385,14 @@ function guardThenListen(): void {
 
 /**
  * Hangs up while the session still exists, waiting at most `CALL_HANG_UP_WAIT_MS` for pending
- * sends and the hang-up. What follows — a sign-out or a server switch — discards the session,
- * so a hang-up still queued after that is dropped: by then its request may carry no one's or
- * another user's token.
+ * sends and the hang-up. What follows discards the session, so a hang-up still queued after that
+ * is dropped: by then its request may carry no one's or another user's token.
  */
 export async function endCallBeforeSessionEnd(): Promise<void> {
   endCall();
   await callSends.closesSettled();
 }
 
-// A server switch discards the old server's session; the call hangs up on it first.
 configureSessionEndHangUp(endCallBeforeSessionEnd);
 
 export function toggleMute(): void {

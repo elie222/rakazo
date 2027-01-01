@@ -21,8 +21,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderFilterMenuFallback } from "../../components/native/header-filter-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { EmptyState } from "../../components/ui/empty-state";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import { WorkspaceAppIllustration } from "../../components/ui/workspace-app-illustration";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
@@ -343,6 +345,7 @@ export default function MailScreen() {
           : undefined;
     return (
       <EmptyState
+        media={<WorkspaceAppIllustration app="mail" />}
         title={t`No bot mailboxes yet`}
         message={
           emailAddressesQuery.isSuccess && emailAddressesQuery.data === null
@@ -464,9 +467,7 @@ export default function MailScreen() {
             conversations.hasOlder ? (
               <View style={styles.footer}>
                 {conversations.olderFailed ? (
-                  <Text accessibilityRole="alert" style={styles.footerError}>
-                    {errorText(conversations.error, t`Couldn't load mail`)}
-                  </Text>
+                  <ErrorText>{errorText(conversations.error, t`Couldn't load mail`)}</ErrorText>
                 ) : null}
                 <NativeActionButton
                   label={t`Load more`}
@@ -524,7 +525,6 @@ function createStyles() {
       borderColor: native.separator,
     },
     footer: { padding: 16, gap: 8, alignItems: "center" },
-    footerError: { fontSize: 13, color: native.secondaryLabel, textAlign: "center" },
     rowBetween: {
       flexDirection: "row",
       alignItems: "center",

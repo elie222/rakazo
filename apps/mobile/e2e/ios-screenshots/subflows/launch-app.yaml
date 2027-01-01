@@ -4,8 +4,18 @@ appId: com.rakazo.app
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
-    visible: "Account|Settings|Sign up for Rakazo|Sign in to Rakazo"
+    visible: "Account|Settings|Create your account|Sign in to Rakazo|Message .*"
     timeout: 40000
+# If a previous flow exited inside a 1:1 or group thread, openChat restores it on launch;
+# navigate back to the root inbox once the app has mounted.
+- runFlow:
+    when:
+      visible: "Message .*"
+    commands:
+      - openLink: "rakazo:///"
+      - extendedWaitUntil:
+          visible: "Account|Settings|Create your account|Sign in to Rakazo"
+          timeout: 20000
 - runFlow:
     when:
       visible: "Account|Settings"
@@ -18,5 +28,5 @@ appId: com.rakazo.app
           timeout: 30000
       - tapOn: "Sign out"
 - extendedWaitUntil:
-    visible: "Sign up for Rakazo|Sign in to Rakazo"
+    visible: "Create your account|Sign in to Rakazo"
     timeout: 20000

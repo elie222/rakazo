@@ -233,17 +233,7 @@ export async function deleteSpaceWithContent(
     // Cleaned up here rather than after the lease, so a deletion that commits just as the attempt
     // is cut off still removes what it left behind. The rows are gone and leftover stored files are
     // unreachable, so cleanup failures only log.
-    const cleanup = await Promise.allSettled([
-      ...deleted.artifactKeys.map((storageKey) => deps.artifacts.remove(storageKey, context())),
-      ...deleted.homeKeys.map((homeKey) => removeAgentHome(deps.home, homeKey, deps.dataDir)),
-      ...(deleted.devSandboxTemplates ?? []).map((template) =>
-        deps.jobs.enqueue(devSandboxTemplateDeleteJob(template)),
-      ),
-    ]);
-    for (const result of cleanup) {
-      if (result.status === "rejected") getLogger().error("space file cleanup", result.reason);
-    }
-    if (deps.secrets) await forgetPageShareSecrets(deps.secrets, deleted.pageShareSecrets);
+    await cleanupDeletedSpaceResources(deps, deleted, context());
     return deleted.id;
   };
 
@@ -270,4 +260,28 @@ export async function deleteSpaceWithContent(
     throw error;
   }
   return { activeSpaceId };
+}
+
+/** Removes artifacts, agent homes, dev sandbox templates, and page share secrets after a space row is gone. */
+export async function cleanupDeletedSpaceResources(
+  deps: Pick<SpaceDeletionDeps, "artifacts" | "home" | "jobs" | "dataDir" | "secrets">,
+  deleted: {
+    artifactKeys: readonly string[];
+    homeKeys?: readonly string[];
+    devSandboxTemplates?: ReadonlyArray<Parameters<typeof devSandboxTemplateDeleteJob>[0]>;
+    pageShareSecrets: Parameters<typeof forgetPageShareSecrets>[1];
+  },
+  context: AdapterContext,
+): Promise<void> {
+  const cleanup = await Promise.allSettled([
+    ...deleted.artifactKeys.map((storageKey) => deps.artifacts.remove(storageKey, context)),
+    ...(deleted.homeKeys ?? []).map((homeKey) => removeAgentHome(deps.home, homeKey, deps.dataDir)),
+    ...(deleted.devSandboxTemplates ?? []).map((template) =>
+      deps.jobs.enqueue(devSandboxTemplateDeleteJob(template)),
+    ),
+  ]);
+  for (const result of cleanup) {
+    if (result.status === "rejected") getLogger().error("space file cleanup", result.reason);
+  }
+  if (deps.secrets) await forgetPageShareSecrets(deps.secrets, deleted.pageShareSecrets);
 }

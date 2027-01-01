@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { MailLabelDto, MailThreadDetailDto, MailThreadSummaryDto } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -321,6 +321,21 @@ it("archives an open conversation with e while its read receipt is still saving"
   expect(stateChangesSent()).toEqual(readThenArchived(first.id));
 });
 
+it("leaves other conversations alone when e is pressed on one that could not load", async () => {
+  api.mail.threads
+    .mockResolvedValueOnce({ threads: [{ ...first, unread: true }, second] })
+    .mockResolvedValue({ threads: [second] });
+  api.mail.thread.mockRejectedValue(new Error("offline"));
+  await renderMail();
+  await click(() => container.querySelector("li > button"));
+  await act(() => client.invalidateQueries());
+  await settle();
+
+  await press("e");
+
+  expect(stateChangesSent().filter((input) => input.archived)).toEqual([]);
+});
+
 it("archives an open conversation from its header while its read receipt is still saving", async () => {
   await openUnread();
 
@@ -639,4 +654,62 @@ it("keeps the conversations on screen when an older page fails to load", async (
   expect(container.querySelectorAll("li")).toHaveLength(2);
   expect(container.querySelector('[role="alert"]')).not.toBeNull();
   expect(loadMore()?.disabled).toBe(false);
+});
+
+it("keeps older pages on screen while a search loads, then starts the list again", async () => {
+  const older = conversation("thread-3", "Older budget");
+  const searching = deferred<{ threads: MailThreadSummaryDto[]; nextCursor: null }>();
+  api.mail.threads.mockImplementation(async ({ search, cursor }) =>
+    search
+      ? searching.promise
+      : cursor
+        ? { threads: [older], nextCursor: null }
+        : { threads: [first, second], nextCursor: "page-2" },
+  );
+  const rows = () => container.querySelectorAll("li").length;
+  const searchFor = async (text: string) => {
+    const field = container.querySelector<HTMLInputElement>("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+  };
+  await renderMail();
+  await click(() => container.querySelector('[aria-label="Load more"]'));
+  await settle();
+
+  await searchFor("bud");
+  await searchFor("budget");
+  expect(api.mail.threads.mock.lastCall![0]).toMatchObject({ search: "budget" });
+  expect(rows()).toBe(3);
+
+  await act(async () => searching.resolve({ threads: [older], nextCursor: null }));
+  await settle();
+  expect(rows()).toBe(1);
+
+  await searchFor("");
+  expect(rows()).toBe(2);
+});
+
+it("archives the open conversation from an older page with e while it is still loading", async () => {
+  const older = conversation("thread-3", "Older budget");
+  api.mail.threads.mockImplementation(async ({ cursor }) =>
+    cursor
+      ? { threads: [older], nextCursor: null }
+      : { threads: [first, second], nextCursor: "page-2" },
+  );
+  conversationsStopAnswering();
+  await renderMail();
+  await click(() => container.querySelector('button[aria-label="Split view"]'));
+  await click(() => container.querySelector('[aria-label="Load more"]'));
+  await settle();
+  await click(() => container.querySelector("li:last-child > button"));
+  await press("k");
+
+  await press("e");
+
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: older.id, archived: true }),
+  ]);
 });
