@@ -130,6 +130,7 @@ it("falls back to mounting all rows when clientHeight is 0 in unmeasured DOMs", 
 
 it("scrolls an unmounted target row into the virtual window on scrollRequest", () => {
   mockViewportHeight(600);
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(16_000);
   const messages = makeMessages(200);
   const props = baseProps(messages);
   act(() => root.render(<Transcript {...props} />));
@@ -141,10 +142,14 @@ it("scrolls an unmounted target row into the virtual window on scrollRequest", (
   expect(container.querySelector('[data-message-id="m5"]')).toBeNull();
 
   act(() => root.render(<Transcript {...props} scrollRequest={{ messageId: "m5", nonce: 1 }} />));
-  const target = container.querySelector('[data-message-id="m5"]');
-  expect(target).not.toBeNull();
-  expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toContain(target);
+  expect(container.querySelector('[data-message-id="m5"]')).not.toBeNull();
+  // Five rows of 72px and their 8px gaps above it, centered in 600px.
+  expect(scroller.scrollTop).toBe(5 * 80 - (600 - 72) / 2);
   expect(props.onScrollRequestHandled).toHaveBeenCalledTimes(1);
+
+  // A mounted row goes through the list too: its neighbours can still change height.
+  act(() => root.render(<Transcript {...props} scrollRequest={{ messageId: "m7", nonce: 2 }} />));
+  expect(scroller.scrollTop).toBe(7 * 80 - (600 - 72) / 2);
 });
 
 it("temporarily mounts all rows while in-chat Find is open and re-virtualizes on close", () => {

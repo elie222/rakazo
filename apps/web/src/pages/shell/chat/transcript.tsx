@@ -283,8 +283,6 @@ export const Transcript = memo(function Transcript({
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
   const [tailOnly, setTailOnly] = useState(true);
   useEffect(() => startTransition(() => setTailOnly(false)), []);
-  // A jump needs older rows, and must keep them after it clears its request.
-  if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
   const shownItems = useMemo(() => {
     const exchangeItems = pointPanel
@@ -547,29 +545,24 @@ export const Transcript = memo(function Transcript({
     if (!element) return;
     const targetId = exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId;
     const row = element.querySelector(`[data-message-id="${CSS.escape(targetId)}"]`);
-    if (!row) {
-      const targetIndex = findTranscriptItemIndex(shownItems, targetId);
-      if (virtual.enabled && targetIndex !== -1) {
-        previewWheelTop.current = null;
-        following.current = false;
-        messagesBeforeReply.current = null;
-        autoScrolling.current = false;
-        jumpScrolling.current = true;
-        setJumpScroll(scrollRequest.nonce);
-        virtual.scrollToIndex(targetIndex, { align: "center", behavior: "auto" });
-      }
-      return;
-    }
-    scrolledJump.current = scrollRequest.nonce;
+    const targetIndex = virtual.enabled ? findTranscriptItemIndex(shownItems, targetId) : -1;
+    if (!row && targetIndex === -1) return;
     previewWheelTop.current = null;
     following.current = false;
     messagesBeforeReply.current = null;
     autoScrolling.current = false;
     jumpScrolling.current = true;
     setJumpScroll(scrollRequest.nonce);
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Streaming layout updates can interrupt a smooth jump before it reaches the row.
-    row.scrollIntoView({ behavior: "auto", block: "center" });
+    if (row && shownItems[targetIndex]?.kind !== "message") {
+      row.scrollIntoView({ behavior: "auto", block: "center" });
+    } else {
+      // Rows get their real height once mounted; the list's own scroll stays on its row meanwhile.
+      virtual.scrollToIndex(targetIndex, { align: "center", behavior: "auto" });
+    }
+    if (!row) return;
+    scrolledJump.current = scrollRequest.nonce;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     row.animate(
       reducedMotion
         ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
@@ -580,6 +573,8 @@ export const Transcript = memo(function Transcript({
           ],
       { duration: 1200 },
     );
+    // The jump needed older rows, so keep them once its request is cleared.
+    setTailOnly(false);
     onScrollRequestHandled();
   }, [
     scrollRequest,
