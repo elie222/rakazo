@@ -59,12 +59,16 @@ export function OnboardingPage() {
     const leaving = new AbortController();
     const { signal } = leaving;
     const loadApps = async () => {
-      if (!rpc.connections?.catalog || !rpc.connections?.list) return { catalog: [], rows: [] };
-      const [items, rows] = await Promise.all([
+      if (!rpc.connections?.catalog || !rpc.connections?.list)
+        return { catalog: [], rows: [], firstBotDue: true };
+      const [items, rows, nav] = await Promise.all([
         bestEffort("load onboarding app catalog", rpc.connections.catalog({}, { signal })),
         bestEffort("load onboarding connections", rpc.connections.list(undefined, { signal })),
+        rpc.spaces?.list
+          ? bestEffort("load onboarding space navigation", rpc.spaces.list(undefined, { signal }))
+          : Promise.resolve(null),
       ]);
-      return { catalog: items ?? [], rows: rows ?? [] };
+      return { catalog: items ?? [], rows: rows ?? [], firstBotDue: nav ? nav.firstBotDue : true };
     };
     void Promise.all([rpc.me(undefined, { signal }), loadCatalog(), loadApps()])
       .then(([me, , apps]) => {
@@ -74,7 +78,8 @@ export function OnboardingPage() {
         setAppsCatalog(apps.catalog);
         setAppConnections(apps.rows);
         setAppsLoaded(true);
-        const hasFeaturedApps = pickOnboardingApps(apps.catalog, apps.rows).length > 0;
+        const hasFeaturedApps =
+          apps.firstBotDue && pickOnboardingApps(apps.catalog, apps.rows).length > 0;
         appsAvailableRef.current = hasFeaturedApps;
         const afterModel: "apps" | "bot" = hasFeaturedApps ? "apps" : "bot";
         const next: "model" | "apps" | "bot" =
