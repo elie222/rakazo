@@ -690,15 +690,18 @@ export async function forgetSavedServer(apiBase: string): Promise<boolean> {
 /** Returns the restored token, or "" when it is kept only in memory and a restart would lose it. */
 async function restoreCredentials(previousToken: string, previousSpace: string): Promise<string> {
   if (previousSpace) setSelectedSpace(previousSpace);
+  const persistSpace = async () => {
+    if (!previousSpace) return;
+    try {
+      await SecureStore.setItemAsync(SPACE_KEY, previousSpace);
+      await clearStoredValue(SPACE_ROLLBACK_KEY);
+    } catch {
+      // The endpoint-bound rollback record restores this selection after restart.
+    }
+  };
   const [tokenPersisted] = await Promise.all([
     !previousToken ? Promise.resolve(true) : restoreSessionToken(previousToken),
-    previousSpace
-      ? SecureStore.setItemAsync(SPACE_KEY, previousSpace)
-          .then(() => clearStoredValue(SPACE_ROLLBACK_KEY))
-          .catch(() => {
-            // The endpoint-bound rollback record restores this selection after restart.
-          })
-      : Promise.resolve(),
+    persistSpace(),
   ]);
   let persisted = tokenPersisted;
   if (!persisted) {
