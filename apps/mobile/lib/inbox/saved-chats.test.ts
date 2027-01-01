@@ -1,7 +1,10 @@
+import { DatabaseSync } from "node:sqlite";
 import { displayIdentityResult, displayMessageBlock } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { MobileMe, MobileSnapshot, MobileSpaceNavigation } from "../api/mobile-types";
+import type { LocalDbConnection, LocalDbParam } from "../cache/local-db";
+import { localCacheDb } from "../cache/local-db";
 import { resetI18nForTests } from "../i18n/i18n";
 import type { SavedChatsScope } from "./saved-chats";
 import {
@@ -419,5 +422,41 @@ it("stores source names and relocalizes inbox and thread fallbacks after an offl
     expect(readSavedInbox(scope)?.groups[0]?.name).toBe("Группа");
   } finally {
     resetI18nForTests();
+  }
+});
+
+it("uses SQLite when available without touching expo-file-system", () => {
+  const raw = new DatabaseSync(":memory:");
+  const connection: LocalDbConnection = {
+    execSync: (source) => raw.exec(source),
+    runSync: (source, ...params: LocalDbParam[]) => raw.prepare(source).run(...params),
+    getFirstSync: <T>(source: string, ...params: LocalDbParam[]) =>
+      (raw.prepare(source).get(...params) as T | undefined) ?? null,
+    getAllSync: <T>(source: string, ...params: LocalDbParam[]) =>
+      raw.prepare(source).all(...params) as T[],
+    withTransactionSync: (task) => {
+      raw.exec("BEGIN");
+      try {
+        task();
+        raw.exec("COMMIT");
+      } catch (error) {
+        raw.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+  localCacheDb.setConnectionForTests(connection);
+  try {
+    writeSavedInbox(scope, navigation, me);
+    writeSavedThread(scope, "bot:bot-a", thread(2));
+    localCacheDb.flushPendingWrites();
+    expect(state.files.size).toBe(0);
+    expect(readSavedInbox(scope)?.bots).toEqual([bot]);
+    expect(readSavedThread(scope, "bot:bot-a")?.messages).toHaveLength(2);
+    clearSavedChats();
+    expect(readSavedInbox(scope)).toBeNull();
+    expect(readSavedThread(scope, "bot:bot-a")).toBeNull();
+  } finally {
+    localCacheDb.setConnectionForTests(undefined);
   }
 });
