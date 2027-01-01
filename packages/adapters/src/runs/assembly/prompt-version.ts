@@ -13,6 +13,7 @@ import { HISTORY_FORMAT_VERSION } from "../../runtime/pi/pi-runtime-history.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { attachFileWithScreenshot } from "../../tools/builtin-computer.tool-definition.js";
+import { messageUserFromDelegatedTurn } from "../../tools/builtin-conversation.tool-definition.js";
 import { searchHistoryThisChat } from "../../tools/builtin-memory.tool-definition.js";
 import { messageToAgentHistoryText } from "./reply-context.js";
 import {
@@ -51,11 +52,12 @@ export function promptVersionParts() {
         : promptSourceVersion(fileURLToPath(new URL("../../../../../", import.meta.url))),
     historyFormat: HISTORY_FORMAT_VERSION,
     context: CONTEXT_POLICY_SETTINGS,
-    tools: [...builtinAgentTools, searchHistoryThisChat, attachFileWithScreenshot].map((tool) => [
-      tool.name,
-      tool.description,
-      tool.inputSchema,
-    ]),
+    tools: [
+      ...builtinAgentTools,
+      searchHistoryThisChat,
+      attachFileWithScreenshot,
+      messageUserFromDelegatedTurn,
+    ].map((tool) => [tool.name, tool.description, tool.inputSchema]),
     computerUse: COMPUTER_USE_INSTRUCTION,
     resumableServices: RESUMABLE_SERVICES_INSTRUCTION,
     computers: toolSets.flatMap((disabled) =>

@@ -182,10 +182,12 @@ describe("native host computer transport", () => {
 
   it("uses the host shell for the real shell tool, including PowerShell on Windows", async () => {
     const environment = await client.environment(computer, context);
+    // Windows PowerShell has two switches: one for its own output, one for what it pipes to a program.
+    const text = "native-shell-ok Réunion שלום Привет 你好";
     const command =
       environment.platform === "win32"
-        ? "Write-Output 'native-shell-ok'"
-        : "printf 'native-shell-ok\\n'";
+        ? `Write-Output '${text}'; '${text}' | findstr .`
+        : `printf '%s\\n' '${text}' '${text}'`;
     const events = await collect(
       client.execute(computer, { argv: nativeShellCommandArgv(command, environment) }, context),
     );
@@ -194,10 +196,22 @@ describe("native host computer transport", () => {
         .filter((event) => event.type === "stdout")
         .map((event) => event.data)
         .join("")
-        .trim(),
+        .trimEnd()
+        .split(/\r?\n/),
       JSON.stringify(events),
-    ).toBe("native-shell-ok");
+    ).toEqual([text, text]);
     expect(events.at(-1), JSON.stringify(events)).toEqual({ type: "exit", code: 0 });
+    if (environment.platform === "win32") {
+      const run = async (command: string) => {
+        const argv = nativeShellCommandArgv(command, environment);
+        return JSON.stringify(await collect(client.execute(computer, { argv }, context)));
+      };
+      const failed = await run("Get-Item no-such-file");
+      expect(failed).toContain("no-such-file");
+      expect(failed).not.toContain("OutputEncoding");
+      expect(await run("param($name = 'param-ok') $name")).toContain("param-ok");
+      expect(await run("using namespace System.Text; [Encoding]::UTF8.WebName")).toContain("utf-8");
+    }
   });
 
   it("creates and cleans Team folders without Unix command tools", async () => {

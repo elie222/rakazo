@@ -12,6 +12,7 @@ import {
   isQuietPeerRequest,
   isQuietPeerUpdate,
   isToolActivityBlock,
+  messageDeliveryHop,
   nextBotMessageHop,
   resolveBotAddress,
   retry,
@@ -24,6 +25,7 @@ import {
   ensureMemberThread,
   isPrivateBot,
   isUniqueViolation,
+  lockRows,
   privateMemberOfRun,
   readMessageBlocks,
   spaceTakesWork,
@@ -55,7 +57,7 @@ export async function currentBotMessageHop(
     select: { blocks: true },
   });
   const blocks = source ? storedMessageBlocks({ id: sourceMessageId, blocks: source.blocks }) : [];
-  return botMessageContext(blocks)?.hop ?? 0;
+  return messageDeliveryHop(blocks);
 }
 
 export async function loadBotMessageContext(
@@ -201,7 +203,7 @@ export async function messageBot(
     hasSharedFiles?: boolean;
   },
   /** An automatic return to the requester, with the sender's expected run status. */
-  options?: { returnFrom?: "running" | "ended" | "waiting"; forceUnread?: boolean },
+  options?: { returnFrom?: "running" | "ended" | "waiting" },
 ) {
   const message = String(input.message ?? "").trim();
   if (!message) return { ok: false as const, error: "message is required" };
@@ -210,8 +212,10 @@ export async function messageBot(
   }
 
   const sourceContext = await loadBotMessageContext(deps.prisma, run.sourceMessageId);
+  const sourceHop =
+    sourceContext?.hop ?? (await currentBotMessageHop(deps.prisma, run.sourceMessageId));
   const intent = input.intent ?? "request";
-  const hop = nextBotMessageHop(sourceContext?.hop);
+  const hop = nextBotMessageHop(sourceHop);
 
   const candidates = await deps.prisma.bot.findMany({
     where: { spaceId: run.spaceId, archivedAt: null },
@@ -281,7 +285,6 @@ export async function messageBot(
     sourceContext.repliesToOwnUpdate &&
     quietSource &&
     isQuietPeerUpdate(intent);
-  const returningFyi = intent === "fyi" && returningUpdate;
   const proposedReplyTo =
     sourceContext?.fromBotId === target.id && (intent !== "fyi" || quietSource)
       ? sourceContext.returnToMessageId
@@ -292,7 +295,6 @@ export async function messageBot(
     toBotName: target.name,
     text: message,
     intent,
-    ...(options?.forceUnread ? { markUnread: true } : {}),
   };
 
   let committed:
@@ -316,9 +318,7 @@ export async function messageBot(
       deps.prisma.$transaction(async (tx) => {
         if (!(await spaceTakesWork(tx, run.spaceId)))
           return { ok: false as const, error: "this Space is being deleted" };
-        for (const threadId of [run.threadId, targetThreadId].sort()) {
-          await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-        }
+        await lockRows(tx, { threads: [run.threadId, targetThreadId] });
         // Claim the delivery key inside the transaction so a concurrent retry
         // either sees the winner or loses on the unique (threadId, clientNonce).
         if (deliveryKey) {
@@ -356,7 +356,7 @@ export async function messageBot(
             spaceId: run.spaceId,
             archivedAt: null,
           },
-          select: { id: true, conversationMode: true, replyMode: true, access: true },
+          select: { id: true, conversationMode: true, access: true },
         });
         if (!stillAddressable || stillAddressable.access === "selected")
           return { ok: false as const, error: `${target.name} is no longer available` };
@@ -385,7 +385,7 @@ export async function messageBot(
           botId: run.botId,
           runId: run.id,
           clientNonce: returnFrom === "running" ? quietReplyNonce(run.id) : undefined,
-          markUnread: options?.forceUnread === true,
+          markUnread: false,
           allowCancelledRun: returnFrom === "ended",
           lease: runLeaseFor(deps, run.id),
         });
@@ -457,14 +457,16 @@ export async function messageBot(
         const queuedStatus =
           intent === "status" &&
           !hasFiles &&
-          !options?.forceUnread &&
           returnFrom === undefined &&
           repliesToRequest &&
           replyToPeer !== undefined &&
           (await hasQueuedStatus(tx, targetThreadId, sender.id, run.userId, replyToPeer, message));
-        const markUnread =
-          options?.forceUnread === true ||
-          (openRequest === "unknown" && (stopUpdateLoop || returningFyi));
+        const inReplyTo =
+          repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
+        const senderMessagedUser =
+          inReplyTo === "request" &&
+          (intent === "result" || intent === "status" || intent === "fyi") &&
+          (await runMessagedUser(tx, run));
         const inboundBlock: MessageBlock = {
           kind: "bot_message_received",
           fromBotId: sender.id,
@@ -474,7 +476,7 @@ export async function messageBot(
           intent,
           returnToMessageId: outbound.id,
           ...(input.hasSharedFiles ? { hasSharedFiles: true } : {}),
-          ...(markUnread ? { markUnread: true } : {}),
+          ...(senderMessagedUser ? { senderMessagedUser: true } : {}),
         };
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,
@@ -482,19 +484,17 @@ export async function messageBot(
           blocks: [inboundBlock, ...files],
           replyToMessageId,
           clientNonce: deliveryKey,
-          markUnread,
+          markUnread: false,
         });
         let nextRunId: string | undefined;
         if (!stopUpdateLoop && !queuedStatus) {
-          const inReplyTo =
-            repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
           const prompt = buildBotMessageWakePrompt({
             from: sender,
             text: message,
             intent,
             inReplyTo,
             alwaysShown: openRequest === "unknown",
-            allowSilentRequestReply: stillAddressable.replyMode === "messages",
+            senderMessagedUser,
           });
           const recipient = {
             spaceId: run.spaceId,
@@ -503,11 +503,10 @@ export async function messageBot(
             userId: run.userId,
             status: "queued",
           };
-          const task = await tx.task.create({ data: { ...recipient, prompt } });
           const nextRun = await tx.run.create({
             data: {
               ...recipient,
-              taskId: task.id,
+              prompt,
               trigger: "bot_message",
               sourceMessageId: inbound.id,
             },
@@ -540,8 +539,7 @@ export async function messageBot(
           lease: runLeaseFor(deps, run.id),
           payload: {
             messageId: outbound.id,
-            // Quiet sends do not anchor the New divider in a live chat.
-            ...(options?.forceUnread ? { seq: outbound.seq } : {}),
+            // No seq: a send does not anchor the New divider in a live chat.
             role: "bot",
             blocks: [outboundBlock],
           },
@@ -665,32 +663,62 @@ async function runTurnedToUser(
       !intact ||
       blocks.some((block) =>
         block.kind === "bot_message_sent"
-          ? quietReply !== undefined &&
-            block.toBotId === quietReply.requesterId &&
-            block.intent === "result" &&
-            !(message.clientNonce === quietReplyNonce(run.id) && block.text === quietReply.text)
-          : !isToolActivityBlock(block),
+          ? false
+          : // What the bot chose to tell the user stands beside the answer it returns.
+            !isToolActivityBlock(block) && !(quietReply && block.kind === "text"),
       )
     );
   });
+}
+
+async function runMessagedUser(
+  prisma: Pick<PrismaClient, "message">,
+  run: Pick<DelegatedRun, "id" | "threadId">,
+): Promise<boolean> {
+  const posted = await prisma.message.findMany({
+    where: { threadId: run.threadId, runId: run.id, role: "bot" },
+    select: { id: true, blocks: true },
+  });
+  return posted.some((message) =>
+    storedMessageBlocks(message).some(
+      (block) => block.kind === "text" && block.peerInline !== true && block.text.trim().length > 0,
+    ),
+  );
 }
 
 /**
  * Whether a teammate's request or question can be answered quietly: it does not reply to a
  * request or question of this bot, and the run did not turn to the user.
  */
-async function answersQuietly(
+async function quietAnswerState(
   prisma: PrismaClient,
   run: DelegatedRun,
   text: string,
-): Promise<boolean> {
+): Promise<"send" | "already_sent" | "skip"> {
   const source = await loadBotMessageContext(prisma, run.sourceMessageId);
   // Connected agents in another Space use a different delivery path and have no return link.
   if (!source?.returnToMessageId || !isQuietPeerRequest(source.intent, source.repliesToOwnRequest))
-    return false;
-  return !(await runTurnedToUser(prisma, run, {
-    quietReply: { requesterId: source.fromBotId, text },
-  }));
+    return "skip";
+  if (
+    await runTurnedToUser(prisma, run, {
+      quietReply: { requesterId: source.fromBotId, text },
+    })
+  )
+    return "skip";
+  const sent = await prisma.message.findMany({
+    where: { threadId: run.threadId, runId: run.id, role: "bot" },
+    select: { id: true, blocks: true, clientNonce: true },
+  });
+  const alreadyReturned = sent.some((message) =>
+    storedMessageBlocks(message).some(
+      (block) =>
+        block.kind === "bot_message_sent" &&
+        block.toBotId === source.fromBotId &&
+        block.intent === "result" &&
+        !(message.clientNonce === quietReplyNonce(run.id) && block.text === text),
+    ),
+  );
+  return alreadyReturned ? "already_sent" : "send";
 }
 
 /**
@@ -722,7 +750,9 @@ export async function returnDelegatedReplyQuietly(
 ): Promise<"sent" | "skipped" | "undelivered"> {
   const message = text.trim();
   if (!message) return "skipped";
-  if (!(await answersQuietly(deps.prisma, run, message))) return "skipped";
+  const state = await quietAnswerState(deps.prisma, run, message);
+  if (state === "skip") return "skipped";
+  if (state === "already_sent") return "sent";
   if (message.length > BOT_MESSAGE_MAX_LENGTH) return "undelivered";
   const requesterId = await requesterBotId(deps.prisma, run);
   if (!requesterId) return "undelivered";
@@ -744,7 +774,6 @@ export async function returnBotMessageOutcome(
   text: string,
   intent: "result" | "status" = "result",
   options?: {
-    forceUnread?: boolean;
     /** The run failed even though it may already have sent a result. */
     failed?: boolean;
   },
@@ -780,7 +809,7 @@ export async function returnBotMessageOutcome(
         intent: "status",
         deliveryKey: `auto-outcome-after-result:${run.id}`,
       },
-      { returnFrom: "ended", forceUnread: options.forceUnread },
+      { returnFrom: "ended" },
     );
     if (notice.ok) await markBotOutcomeReturned(deps.prisma, run.id);
     return notice.ok;
@@ -800,7 +829,7 @@ export async function returnBotMessageOutcome(
       // One key per run so status vs result (executor vs reconciler) cannot double-deliver.
       deliveryKey: `auto-outcome:${run.id}`,
     },
-    { returnFrom: "ended", forceUnread: options?.forceUnread },
+    { returnFrom: "ended" },
   );
   if (outcome.ok) await markBotOutcomeReturned(deps.prisma, run.id);
   return outcome.ok;
@@ -847,7 +876,7 @@ async function sendWaitNotice(
       intent: "status",
       deliveryKey: `waiting:${waitId}`,
     },
-    { returnFrom: "waiting", forceUnread: true },
+    { returnFrom: "waiting" },
   );
   if (!sent.ok) getLogger().warn("bot message wait notice not sent", { error: sent.error });
 }

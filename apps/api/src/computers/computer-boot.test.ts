@@ -173,6 +173,8 @@ describe("computer boot", () => {
       id: "computer-1",
       homeKey: "home",
       kind: "fake",
+      state: "running",
+      screenGeneration: 2,
       providerRef: "box",
       runningSince: new Date(),
       spaceId: actor.spaceId,
@@ -184,7 +186,9 @@ describe("computer boot", () => {
     expect(updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         id: computer.id,
+        kind: "fake",
         state: "running",
+        screenGeneration: 2,
         providerRef: "box",
         homeDiskMountTokenId: null,
         updatedAt: computer.updatedAt,
@@ -198,6 +202,55 @@ describe("computer boot", () => {
     });
     await recordUnavailableSandbox(deps, computer, error);
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a gone sandbox read while booting and fences running gone updates by screenGeneration", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const end = vi.fn();
+    const prisma = {
+      computer: { updateMany, findUnique: vi.fn().mockResolvedValue(null) },
+      $executeRaw: end,
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({ ...prisma })),
+    } as unknown as PrismaClient;
+    const deps = routerDeps(prisma);
+    const base = {
+      id: "computer-1",
+      homeKey: "home",
+      kind: "fake",
+      providerRef: "box",
+      screenGeneration: 3,
+      runningSince: new Date(),
+      spaceId: actor.spaceId,
+      controlLeaseId: null,
+      updatedAt: new Date(),
+    };
+
+    const gone = () => Object.assign(new Error("Sandbox gone"), { name: "SandboxNotFoundError" });
+
+    expect(await recordUnavailableSandbox(deps, { ...base, state: "booting" }, gone())).toBe(
+      "stale",
+    );
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(end).not.toHaveBeenCalled();
+
+    expect(await recordUnavailableSandbox(deps, { ...base, state: "running" }, gone())).toBe(
+      "stale",
+    );
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: base.id,
+        providerRef: "box",
+        kind: "fake",
+        state: "running",
+        screenGeneration: 3,
+        maintenanceId: null,
+      },
+      data: expect.objectContaining({
+        state: "stopped",
+      }),
+    });
+    expect(end).not.toHaveBeenCalled();
   });
 
   it("ends screen access on a mounted pause and keeps the lease for resume", async () => {
@@ -221,6 +274,8 @@ describe("computer boot", () => {
           id: "computer-1",
           homeKey: "home",
           kind: "fake",
+          state: "running",
+          screenGeneration: 1,
           providerRef: "box",
           updatedAt: new Date(),
           runningSince,
@@ -311,9 +366,9 @@ describe("computer boot", () => {
       computer: { findUniqueOrThrow: vi.fn().mockResolvedValue(stoppedBot.computer) },
       computerExecutionLease: {
         updateManyAndReturn: vi.fn().mockResolvedValue([]),
-        create: busy
-          ? vi.fn().mockRejectedValue(Object.assign(new Error("unique"), { code: "P2002" }))
-          : vi.fn().mockResolvedValue({ fence: 1 }),
+        createManyAndReturn: busy
+          ? vi.fn().mockResolvedValue([])
+          : vi.fn().mockResolvedValue([{ fence: 1 }]),
         findUnique: vi.fn().mockResolvedValue({
           runId: "run-1",
           expiresAt: new Date(Date.now() + 60_000),

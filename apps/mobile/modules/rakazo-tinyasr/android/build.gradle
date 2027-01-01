@@ -1,0 +1,36 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.rakazo.tinyasr'
+version = '0.1.0'
+
+def hasNativeTinyAsr = ['arm64-v8a', 'armeabi-v7a', 'x86_64'].any { abi ->
+  file("src/main/jniLibs/${abi}/libtinyasr.a").exists()
+}
+
+android {
+  namespace 'com.rakazo.tinyasr'
+  defaultConfig {
+    versionName '0.1.0'
+    if (hasNativeTinyAsr) {
+      externalNativeBuild {
+        cmake {
+          arguments "-DTINYASR_JNI_LIBS=${file('src/main/jniLibs').absolutePath}"
+        }
+      }
+    }
+  }
+  if (hasNativeTinyAsr) {
+    externalNativeBuild {
+      cmake {
+        path "src/main/cpp/CMakeLists.txt"
+      }
+    }
+  }
+}
+
+dependencies {
+  testImplementation 'junit:junit:4.13.2'
+}

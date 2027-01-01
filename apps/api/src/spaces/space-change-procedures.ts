@@ -22,9 +22,11 @@ const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
   "threads.addCartItem": ["cart"],
   "threads.clearCart": ["cart"],
   "threads.clear": ["messagePins", "cart"],
-  "threads.endCall": ["runs"],
   "threads.followUp": ["runs"],
   "skills.testRun": ["runs"],
+  // The Dashboard lists the unanswered card these close.
+  "onboarding.choose": ["runs"],
+  "onboarding.dismissFocus": ["runs"],
   // Activity leaves out archived bots.
   "bots.distribute": ["runs", "routines", "artifacts", "memory"],
   "bots.setAccess": ["runs", "routines", "artifacts", "memory"],

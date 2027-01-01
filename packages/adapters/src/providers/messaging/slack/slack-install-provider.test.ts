@@ -26,6 +26,7 @@ it("builds a workspace OAuth request with state and the configured callback", ()
   expect(url.searchParams.get("redirect_uri")).toBe(config.redirectUri);
   expect(url.searchParams.get("scope")).toContain("reactions:write");
   expect(url.searchParams.get("scope")).toContain("files:write");
+  expect(url.searchParams.get("scope")?.split(",")).toContain("chat:write.customize");
 });
 it("verifies Slack signatures, body and replay window before exposing routing metadata", async () => {
   const provider = new SlackInstallProvider(config);

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -233,6 +233,17 @@ describe("web markdown website links", () => {
     expect(view.container.querySelector("a")?.getAttribute("href")).toBe(
       "https://www.icon-b.example.test/status/123?s=20",
     );
+    await view.cleanup();
+  });
+
+  it("ends a bare URL at the CJK punctuation after it", async () => {
+    const view = await renderLinks("已合并（https://example.test/pull/1）。之后再看", {
+      load: async () => ({ icon: null }),
+    });
+    expect(view.container.querySelector("a")?.getAttribute("href")).toBe(
+      "https://example.test/pull/1",
+    );
+    expect(view.container.textContent).toBe("已合并（example.test/pull/1）。之后再看");
     await view.cleanup();
   });
 

@@ -91,7 +91,7 @@ export class ConnectorRegistry implements ConnectorProvider {
     const connectorId = call.route?.connectorId ?? this.defaultConnectorId;
     const provider = this.providers.get(connectorId);
     if (!provider) {
-      yield { type: "error", message: `unknown connector ${connectorId}` };
+      yield { type: "error", reason: "unavailable", message: `unknown connector ${connectorId}` };
       return;
     }
     const connectionId = call.route?.connectionId ?? call.connectionId;
@@ -101,7 +101,11 @@ export class ConnectorRegistry implements ConnectorProvider {
         (connection) => connection.id === connectionId && connection.connectorId === connectorId,
       )
     ) {
-      yield { type: "error", message: "The selected connected account is unavailable." };
+      yield {
+        type: "error",
+        reason: "not_connected",
+        message: "The selected connected account is unavailable.",
+      };
       return;
     }
     const scopedContext = connectionId

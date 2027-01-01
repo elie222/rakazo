@@ -7,6 +7,7 @@ import {
   managedLocalOpenUrl,
   maySendDesktopStackToken,
   normalizeServerUrl,
+  openCheckout,
   PROBE_RESPONSE_LIMIT_BYTES,
   parseSetupInput,
   parseStoredServers,
@@ -313,6 +314,19 @@ describe("remote-content isolation", () => {
     expect(first).toMatch(/^persist:rakazo-[a-f0-9]{24}$/);
     expect(first).not.toContain("one.example.com");
     expect(sessionPartitionForServerUrl("data:text/html,fixture")).toBeNull();
+  });
+
+  it("rejects non-web checkout links and reports OS launch failures", async () => {
+    const launched: string[] = [];
+    const launch = async (url: string) => {
+      launched.push(url);
+      throw new Error("No browser");
+    };
+    expect(await openCheckout("file:///local", launch)).toBe(false);
+    expect(await openCheckout("sms:+15550001111", launch)).toBe(false);
+    expect(await openCheckout("https://checkout.example/session", launch)).toBe(false);
+    expect(launched).toEqual(["https://checkout.example/session"]);
+    expect(await openCheckout("https://checkout.example/session", async () => {})).toBe(true);
   });
 
   it("opens only web URLs and strict E.164 SMS drafts outside Electron", () => {

@@ -1,5 +1,8 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { ClientError } from "@rakazo/core";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../bots/bot-repository.js";
+import { assertCanRestoreLockedBot } from "../bots/member-threads.js";
 import { ComputerLimitError } from "../computers/computers.js";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
@@ -19,6 +22,7 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
   let owner: { userId: string; spaceId: string };
   let actor: { userId: string; spaceId: string; email: string; isDeploymentOwner: boolean };
   let computers = 0;
+  const memberId = randomUUID();
 
   /** A bot on a computer of its own, so each live one counts toward the computer quota. */
   async function bot(name: string) {
@@ -70,10 +74,6 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
     actor = { ...owner, email: "groups@example.test", isDeploymentOwner: false };
   });
 
-  afterEach(() => {
-    delete process.env.SANDBOX_MAX_COMPUTERS_PER_USER;
-  });
-
   afterAll(async () => {
     if (prisma) {
       const system = asSystem(prisma, "test fixture cleanup");
@@ -82,7 +82,7 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
         await system.chatGroup.deleteMany({ where: { spaceId: owner.spaceId } });
         await system.bot.deleteMany({ where: { spaceId: owner.spaceId } });
         await system.organization.deleteMany({ where: { id: owner.spaceId } });
-        await system.user.deleteMany({ where: { id: owner.userId } });
+        await system.user.deleteMany({ where: { id: { in: [owner.userId, memberId] } } });
       }
     }
     await close?.();
@@ -108,7 +108,7 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
         (await groups.listGroups(actor, { archived: true })).map((group) => group.id),
       ).toContain(crew.id);
 
-      await groups.restoreGroup(actor, crew.id);
+      await groups.restoreGroup(actor, crew.id, assertCanRestoreLockedBot);
       expect(await archivedAt([ada.id, ben.id])).toEqual([false, false]);
       expect((await groups.listGroups(actor)).map((group) => group.id)).toContain(crew.id);
       expect(
@@ -130,17 +130,64 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
       await groups.archiveGroup(actor, pair.id);
       await archive([dee.id, eve.id]);
       // Cy uses one computer; Dee would take the second and Eve has no room left.
-      process.env.SANDBOX_MAX_COMPUTERS_PER_USER = "2";
+      vi.stubEnv("SANDBOX_MAX_COMPUTERS_PER_USER", "2");
 
-      await expect(groups.restoreGroup(actor, pair.id)).rejects.toBeInstanceOf(ComputerLimitError);
+      await expect(
+        groups.restoreGroup(actor, pair.id, assertCanRestoreLockedBot),
+      ).rejects.toBeInstanceOf(ComputerLimitError);
       expect(await archivedAt([dee.id, eve.id])).toEqual([true, true]);
       expect(
         (await asSystem(prisma).chatGroup.findUniqueOrThrow({ where: { id: pair.id } })).archivedAt,
       ).not.toBeNull();
       expect(await archivedAt([live.id])).toEqual([false]);
 
-      process.env.SANDBOX_MAX_COMPUTERS_PER_USER = "3";
-      await groups.restoreGroup(actor, pair.id);
+      vi.stubEnv("SANDBOX_MAX_COMPUTERS_PER_USER", "3");
+      await groups.restoreGroup(actor, pair.id, assertCanRestoreLockedBot);
       expect(await archivedAt([dee.id, eve.id])).toEqual([false, false]);
     }));
+
+  it("refuses a member who couldn't restore one of the group's bots on its own", async () => {
+    const system = asSystem(prisma);
+    const { organizationId } = await system.space.findUniqueOrThrow({
+      where: { id: owner.spaceId },
+    });
+    const createdAt = new Date();
+    await system.user.create({
+      data: {
+        id: memberId,
+        name: "Member",
+        email: `${memberId}@example.test`,
+        emailVerified: false,
+      },
+    });
+    // Joining the organization also joins its default Space.
+    await system.member.create({
+      data: { id: randomUUID(), organizationId, userId: memberId, role: "member", createdAt },
+    });
+    const { fay, gil, team } = await runAsTenant(owner, async () => {
+      const [fay, gil] = [await bot("Fay"), await bot("Gil")];
+      const team = await createGroupRepos(prisma).createGroup(actor, {
+        name: "Team",
+        botIds: [fay.id, gil.id],
+      });
+      await createGroupRepos(prisma).archiveGroup(actor, team.id);
+      return { fay, gil, team };
+    });
+    await archive([gil.id]);
+
+    const member = { userId: memberId, spaceId: owner.spaceId };
+    await runAsTenant(member, async () => {
+      const restore = createGroupRepos(prisma).restoreGroup(
+        { ...member, email: "member@example.test", isDeploymentOwner: false },
+        team.id,
+        assertCanRestoreLockedBot,
+      );
+      await expect(restore).rejects.toBeInstanceOf(ClientError);
+      await expect(restore).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+    expect(await archivedAt([fay.id, gil.id])).toEqual([false, true]);
+    expect(
+      (await system.chatGroup.findUniqueOrThrow({ where: { id: team.id } })).archivedAt,
+    ).not.toBeNull();
+  });
 });

@@ -1,3 +1,4 @@
+import { tryParseUrl } from "@rakazo/contracts";
 import { MCP_SOURCE_PRESETS } from "./mcp-source-presets.js";
 
 /**
@@ -12,6 +13,8 @@ export type McpOAuthIssuerHint = {
   name: string;
   /** Console URL where a user can register a web OAuth client. */
   helpUrl: string;
+  /** Console URL for a one-step personal-use client (single account), when offered. */
+  personalHelpUrl?: string;
   /** Whether the authorization server requires a client secret for web clients. */
   requiresClientSecret: boolean;
   /** Registration is advertised but restricted to approved clients. */
@@ -27,8 +30,17 @@ export const MCP_OAUTH_CLIENT_GUIDE_URL =
   "https://rakazo.com/docs/self-host-integrations/#servers-that-need-your-own-oauth-client";
 
 const META_ADS_ISSUER = "https://www.facebook.com/ads";
+const X_ISSUER = "https://api.x.com";
 
 const KNOWN_OAUTH_ISSUERS = new Map<string, McpOAuthIssuerHint>([
+  [
+    X_ISSUER,
+    {
+      name: "X",
+      helpUrl: "https://developer.x.com",
+      requiresClientSecret: false,
+    },
+  ],
   [
     META_ADS_ISSUER,
     {
@@ -44,6 +56,8 @@ const KNOWN_OAUTH_ISSUERS = new Map<string, McpOAuthIssuerHint>([
     {
       name: "Google",
       accountPicker: true,
+      personalHelpUrl:
+        "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true",
       helpUrl: "https://console.cloud.google.com/auth/clients/create",
       requiresClientSecret: true,
       defaultAuthorizationParams: "access_type=offline&prompt=consent",
@@ -72,8 +86,8 @@ export function mcpOAuthIssuerHint(
   authorizationServer: string | null | undefined,
 ): McpOAuthIssuerHint | undefined {
   const trimmed = authorizationServer?.trim();
-  if (!trimmed || !URL.canParse(trimmed)) return undefined;
-  const url = new URL(trimmed);
+  const url = trimmed ? tryParseUrl(trimmed) : undefined;
+  if (!url) return undefined;
   return KNOWN_OAUTH_ISSUERS.get(url.href) ?? KNOWN_OAUTH_ISSUERS.get(url.origin);
 }
 
@@ -98,10 +112,11 @@ const PRE_REGISTERED_MCP_HOSTS = new Set([
 /** Setup guidance before discovery. Never use a preset to choose where credentials go. */
 export function mcpPresetClientRequirement(endpoint: string | null | undefined) {
   const trimmed = endpoint?.trim();
-  if (!trimmed || !URL.canParse(trimmed)) return;
-  const url = new URL(trimmed);
+  const url = trimmed ? tryParseUrl(trimmed) : undefined;
+  if (!url) return;
   if (url.protocol !== "https:") return;
   if (url.href === "https://mcp.facebook.com/ads") return mcpOAuthIssuerHint(META_ADS_ISSUER);
+  if (url.hostname === "api.x.com") return mcpOAuthIssuerHint(X_ISSUER);
   if (PRE_REGISTERED_MCP_HOSTS.has(url.hostname)) return { requiresClientSecret: true };
 }
 

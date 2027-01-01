@@ -186,3 +186,21 @@ export function appendOutsideText(kept: string, content: unknown): string {
   if (!text.trim()) return kept;
   return (kept ? `${kept}\n${text}` : text).slice(-MAX_OUTSIDE_TEXT_CHARS);
 }
+
+/** Same suffix as sequential appends, without copying the window for every result. */
+export function replayOutsideText(prefix: string[], newestFirst: Iterable<unknown>): string {
+  const parts: string[] = [];
+  let remaining = MAX_OUTSIDE_TEXT_CHARS;
+  for (const content of newestFirst) {
+    const text = outsideTextOf(content);
+    if (!text.trim()) continue;
+    parts.push(text);
+    remaining -= text.length + 1;
+    if (remaining < 0) break;
+  }
+  if (remaining >= 0) {
+    const earlier = prefix.reduce<string>(appendOutsideText, "");
+    if (earlier) parts.push(earlier);
+  }
+  return parts.reverse().join("\n").slice(-MAX_OUTSIDE_TEXT_CHARS);
+}

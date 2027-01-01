@@ -1,7 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { BotSecretMetadata, CredentialProvidersStatus } from "@rakazo/contracts";
-import { CREDENTIAL_PROVIDER_LIMIT } from "@rakazo/contracts";
+import { CREDENTIAL_PROVIDER_LIMIT, providerLoginSources } from "@rakazo/contracts";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { Alert } from "react-native";
 import { accountRpcQuery, targetRpcQuery } from "../../lib/query/query";
@@ -72,9 +72,8 @@ export function useCredentialProviderVault({
   );
   const known = Array.isArray(logins) ? logins : [];
   const sources = useMemo(
-    () =>
-      status ? status.connections.filter((entry) => entry.allowed && entry.paired) : ([] as const),
-    [status],
+    () => (status ? providerLoginSources(status.connections, scope) : ([] as const)),
+    [status, scope],
   );
   const menuActions: MenuAction[] = useMemo(
     () =>
@@ -190,7 +189,8 @@ function ProvidersGroup({
             onPress={() => setOpened(entry.id)}
           />
         ))}
-        {status.connections.length < CREDENTIAL_PROVIDER_LIMIT ? (
+        {(status.origins.length > 0 || status.tokenProviders?.length) &&
+        status.connections.length < CREDENTIAL_PROVIDER_LIMIT ? (
           <SettingsRow
             key="connect"
             accessibilityRole="button"
@@ -212,8 +212,12 @@ function ProvidersGroup({
         {connecting ? (
           <ConnectSheet
             origins={status.origins}
+            tokenProviders={status.tokenProviders}
             onClose={() => setConnecting(false)}
-            onConnected={() => setConnecting(false)}
+            onConnected={() => {
+              setConnecting(false);
+              onChanged();
+            }}
           />
         ) : null}
       </Suspense>

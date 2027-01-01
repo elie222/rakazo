@@ -113,10 +113,15 @@ export async function saveRunTurnCheckpoint(
         status: RUN_TURN_CHECKPOINT_KIND,
         idempotencyKey: keyOf(run.id),
         request: {},
-        result,
       },
-      update: { result },
+      update: {},
     });
+    // Prisma keeps the text of its last 1,000 distinct queries, and a string written to a JSON
+    // column is part of that text, so each saved transcript would stay in memory. Raw SQL sends
+    // it as a parameter.
+    await tx.$executeRaw`
+      UPDATE external_effects SET result = ${JSON.stringify(result)}::jsonb, "updatedAt" = now()
+      WHERE "idempotencyKey" = ${keyOf(run.id)}`;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }
 

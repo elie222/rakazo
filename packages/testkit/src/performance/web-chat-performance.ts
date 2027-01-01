@@ -283,7 +283,7 @@ async function prepareAccount(bench: Bench, sizes: number[]): Promise<Account> {
     if (!response.ok()) throw new Error(`sign-up ${response.status()}: ${await response.text()}`);
     await page.goto("/onboarding");
     const skip = page.getByRole("button", { name: "Skip", exact: true });
-    const composer = page.getByRole("combobox", { name: "Message Chief" });
+    const composer = page.getByRole("combobox", { name: "Message Rakazo" });
     await skip.or(composer).first().waitFor({ timeout: 30_000 });
     if (await skip.isVisible()) await skip.click();
     await composer.waitFor({ timeout: 30_000 });
@@ -314,7 +314,7 @@ async function prepareAccount(bench: Bench, sizes: number[]): Promise<Account> {
     return {
       storageState: await context.storageState(),
       userId: user.id,
-      homeBotName: "Chief",
+      homeBotName: "Rakazo",
       threads,
       unopened,
       elsewhere,
@@ -546,22 +546,12 @@ async function measureStream(
 ) {
   const { prisma, events } = bench;
   const run = await runAsSystem("benchmark stream", async () => {
-    const task = await prisma.task.create({
-      data: {
-        spaceId: thread.spaceId,
-        botId: thread.botId,
-        threadId: thread.threadId,
-        userId: account.userId,
-        prompt: "Benchmark streaming reply",
-        status: "running",
-      },
-    });
     return prisma.run.create({
       data: {
         spaceId: thread.spaceId,
         botId: thread.botId,
         threadId: thread.threadId,
-        taskId: task.id,
+        prompt: "Benchmark streaming reply",
         userId: account.userId,
         status: "running",
         trigger: "user",

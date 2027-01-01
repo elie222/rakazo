@@ -1,6 +1,7 @@
 import { ClientError } from "@rakazo/core";
 import { GUEST_ROLE, LIVE_ORGANIZATION } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { availableInSpace, itemSecretIn } from "./availability.js";
 import { lockOrganizationMembers, organizationRole } from "./organization-members.js";
@@ -94,13 +95,23 @@ export async function sharingOrganizationId(
 
 /** `connectionIn` for lists: the same rows, read through indexes. */
 export async function connectionListIn(db: Pick<PrismaClient, "space">, scope: Scope) {
-  const organizationId = await sharingOrganizationId(db, scope);
-  return {
+  return (await agentListFilters(db, scope)).connections;
+}
+
+/** One membership and plugin policy snapshot for both lists in a turn. */
+export async function agentListFilters(db: Pick<PrismaClient, "space">, scope: Scope) {
+  const { organizationId, allowPersonalPlugins } = await sharingContext(db, scope);
+  const connections = {
     OR: [
       { spaceId: scope.spaceId, userId: scope.userId },
       ...(organizationId ? [{ organizationId }] : []),
     ],
   };
+  const skills = {
+    ...personalOrManagedOrganizationItemIn(scope, organizationId),
+    ...(!allowPersonalPlugins ? { NOT: { source: "plugin", organizationId: null } } : {}),
+  };
+  return { connections, skills };
 }
 
 /** The items a member's agents can use in this Space: their own and the organization's. */
@@ -152,11 +163,7 @@ export async function managedOrganizationId(
 
 /** Filter before resolving a name, so a disabled personal plugin cannot shadow a shared skill. */
 export async function availableSkillsIn(db: Pick<PrismaClient, "space">, scope: Scope) {
-  const { organizationId, allowPersonalPlugins } = await sharingContext(db, scope);
-  return {
-    ...personalOrManagedOrganizationItemIn(scope, organizationId),
-    ...(!allowPersonalPlugins ? { NOT: { source: "plugin", organizationId: null } } : {}),
-  };
+  return (await agentListFilters(db, scope)).skills;
 }
 
 /** Hold authorization through an organization item write. */
@@ -167,11 +174,16 @@ export async function lockManagedOrganization(tx: Prisma.TransactionClient, scop
   });
   if (!space) return null;
   await lockOrganizationMembers(tx, space.organizationId);
-  const [live] = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM "spaces"
-    WHERE "organizationId" = ${space.organizationId} AND "isDefault" AND "deletingAt" IS NULL
-    FOR SHARE
-  `;
+  const defaultSpace = await tx.space.findFirst({
+    where: { organizationId: space.organizationId, isDefault: true, deletingAt: null },
+    select: { id: true },
+  });
+  if (!defaultSpace) return null;
+  await lockRows(tx, { spaces: defaultSpace.id }, { mode: "share" });
+  const live = await tx.space.findFirst({
+    where: { id: defaultSpace.id, isDefault: true, deletingAt: null },
+    select: { id: true },
+  });
   return live ? managedOrganizationId(tx, scope) : null;
 }
 

@@ -23,34 +23,16 @@ export async function openExternalUrl(url: string): Promise<void> {
 /**
  * Opens a model provider's web page. Android hands provider links to the provider's own app
  * (chatgpt.com opens the ChatGPT app), which has neither the web security settings nor the
- * device-code page, so they open in a browser tab there: a sheet over the lower half of the
- * screen where the browser supports it, so Rakazo stays readable above the page. Resolves true
- * while that sheet is open; `onClose` runs once it closes.
+ * device-code page, so they open in a browser tab there.
  */
-export async function openProviderPage(url: string, onClose?: () => void): Promise<boolean> {
-  if (Platform.OS !== "android") {
-    await Linking.openURL(url);
-    return false;
+export async function openProviderPage(url: string): Promise<void> {
+  if (Platform.OS === "android") {
+    const browser = await import("expo-web-browser");
+    await browser.openBrowserAsync(url);
+    return;
   }
-  const { requireOptionalNativeModule } = await import("expo-modules-core");
-  const sheet = requireOptionalNativeModule<PartialTabModule>("RakazoPartialTab");
-  if (sheet) {
-    const closed = sheet.addListener("onClose", () => {
-      closed.remove();
-      onClose?.();
-    });
-    if (await bestEffort("open sign-in sheet", sheet.open(url))) return true;
-    closed.remove();
-  }
-  const browser = await import("expo-web-browser");
-  await browser.openBrowserAsync(url);
-  return false;
+  await Linking.openURL(url);
 }
-
-type PartialTabModule = {
-  open(url: string): Promise<boolean>;
-  addListener(event: "onClose", listener: () => void): { remove(): void };
-};
 
 /** Opens the system mail composer for a fixed support address. Returns false if unavailable. */
 export async function openMailto(address: string): Promise<boolean> {

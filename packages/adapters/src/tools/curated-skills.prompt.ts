@@ -31,7 +31,7 @@ Tell the user they can add any of them in **Skills** by searching for the name o
 
 ## If nothing fits
 
-Offer to create a custom skill for the workflow right here using \`skill_create\`.`,
+Offer to create a custom skill for the workflow right here using \`skill_manage\`.`,
   "find-a-domain": `Help the user find an available domain for their project and compare registration and renewal prices.
 
 ## Read-only lookup workflow

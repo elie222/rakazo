@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
+import type { TelephonyProvider } from "@rakazo/adapter-kit";
 import { phoneCallRecoverJobKey, phoneCallWakeJobKey } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
-import { clearThread, LeaseLostError, withLease } from "@rakazo/db";
+import { clearThread, LeaseLostError, reconcileCreditPurchase, withLease } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
 import {
@@ -23,7 +25,7 @@ postgres("phone calls (PostgreSQL)", () => {
     fixture(() =>
       db.prisma.run.findMany({
         where: { threadId: run.threadId, trigger: "phone_call" },
-        include: { task: { select: { prompt: true } } },
+        omit: { prompt: false },
       }),
     );
 
@@ -74,6 +76,65 @@ postgres("phone calls (PostgreSQL)", () => {
     expect(dial).toHaveBeenCalledTimes(2);
   });
 
+  it("places a call only when it can be funded and ends it when its hold cannot renew", async () => {
+    const run = await seed();
+    const { calls, telephony } = service();
+    const description = telephony.describe();
+    // The deployment pays $0.36 an hour: 100 micros a second.
+    vi.spyOn(telephony as TelephonyProvider, "describe").mockReturnValue({
+      ...description,
+      capabilities: { ...description.capabilities, minuteCostUsd: 0.006 },
+    });
+    const hangUp = vi.spyOn(telephony, "hangUp");
+    const settings = await fixture(() =>
+      db.prisma.deploymentSettings.findUnique({ where: { id: "default" } }),
+    );
+    const billed = (modelCreditsEnabled: boolean) =>
+      fixture(() =>
+        db.prisma.deploymentSettings.upsert({
+          where: { id: "default" },
+          create: { id: "default", modelCreditsEnabled },
+          update: { modelCreditsEnabled },
+        }),
+      );
+    await billed(true);
+    try {
+      const { organizationId } = await fixture(() =>
+        db.prisma.space.findUniqueOrThrow({ where: { id: run.spaceId } }),
+      );
+      expect(await place(calls, run)).toEqual({
+        error: "Not enough credits for a call. Add credits in Billing.",
+      });
+      // Three cents fund 300 seconds.
+      await fixture(() =>
+        reconcileCreditPurchase(db.prisma, organizationId, { id: randomUUID(), amountCents: 3 }),
+      );
+      const callId = await placed(calls, run);
+      await calls.answered({ id: callId, threadId: run.threadId });
+
+      // Time passes until half a minute of the hold is left, and nothing more can be funded.
+      await fixture(() =>
+        db.prisma.phoneCall.update({
+          where: { id: callId },
+          data: { heldUntil: new Date(Date.now() + 30_000) },
+        }),
+      );
+      await calls.checkHold(callId);
+      expect(await row(callId)).toMatchObject({ status: "ended", endReason: "time_limit" });
+      expect((await card(run, callId))?.endReason).toBe("time_limit");
+      expect(hangUp).toHaveBeenCalledOnce();
+      const entries = await fixture(() =>
+        db.prisma.billingEntry.findMany({ where: { organizationId, kind: "telephony" } }),
+      );
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({ pending: false, reconciliationState: "complete" });
+      // Charged the seconds it was answered, not the whole hold.
+      expect(Number(-entries[0]!.amountMicros)).toBeLessThan(1_000);
+    } finally {
+      await billed(settings?.modelCreditsEnabled ?? false);
+    }
+  });
+
   it("follows the provider's status to the end and wakes the bot once", async () => {
     const run = await seed();
     const { calls, jobs } = service();
@@ -95,7 +156,7 @@ postgres("phone calls (PostgreSQL)", () => {
     });
     const wake = await wakes(run);
     expect(wake).toHaveLength(1);
-    expect(wake[0]?.task?.prompt).toContain("to Corner Bistro ended (completed)");
+    expect(wake[0]?.prompt).toContain("to Corner Bistro ended (completed)");
     expect(jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), phoneCallRecoverJobKey(callId));
     expect(jobs.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ payload: expect.objectContaining({ runId: wake[0]!.id }) }),

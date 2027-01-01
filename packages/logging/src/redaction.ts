@@ -33,13 +33,16 @@ const SECRET_NAMES = [
   "credential",
   "api[_-]?key",
 ].join("|");
+// Keys whose values are secret but whose names are too long to add to the pattern above.
+const EXTRA_SECRET_KEY = /passphrase|(?:private|signing)[_-]?key/;
 const SECRET_KEY = new RegExp(SECRET_NAMES);
 const SECRET_WORD = new RegExp(`${SECRET_NAMES}|email`, "i");
-const TOKEN_BUDGET_KEYS = new Set([
+const TOKEN_COUNT_KEYS = new Set([
   "configuredmaxtokens",
   "requestedmaxtokens",
   "effectivemaxtokens",
   "fixedtokens",
+  "outputtokens",
   "protectedtokens",
   "protectedtoolsteptokens",
 ]);
@@ -284,6 +287,11 @@ const BARE_SECRET_CANDIDATE = new RegExp(
   String.raw`${BARE_SECRET.source}|(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)?\b`,
   "g",
 );
+// Provider token formats and private keys that carry no sk_/ak_ prefix.
+const PEM_PRIVATE_KEY =
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
+const PROVIDER_TOKEN =
+  /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|(?:rk|whsec)_(?:live_|test_)?[A-Za-z0-9]{16,})\b/g;
 
 const WINDOWS_PROFILE_PATH = new RegExp(WINDOWS_PROFILE, "gi");
 const POSIX_PROFILE_PATH = new RegExp(POSIX_PROFILE, "g");
@@ -317,6 +325,16 @@ const RULES: Rule[] = [
               : `${key}${keyQuote}${separator}${quotedField}${REDACTED_MARK}${quotedField}`;
         })
       : text,
+  (text) =>
+    text.replace(
+      /((?:["']?)(?:(?:private|signing)[_-]?key|passphrase))((?:["']?)\s*(?::|=>?|=)\s*)(?:(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|[^\s,;}]+)/gi,
+      (_m, key: string, sep: string) => {
+        const value = _m.slice(key.length + sep.length);
+        const quote = value.startsWith('"') || value.startsWith("'") ? value[0] : "";
+        return `${key}${sep}${quote}${REDACTED_MARK}${quote}`;
+      },
+    ),
+  (text) => text.replace(PEM_PRIVATE_KEY, REDACTED_MARK),
   (text) => text.replace(BEARER, `Bearer ${REDACTED_MARK}`),
   (text) => text.replace(URL_CREDENTIALS, `$1${REDACTED_MARK}@`),
   (text) => text.replace(PAGE_SHARE_LINK, `$1${REDACTED_MARK}`),
@@ -326,6 +344,7 @@ const RULES: Rule[] = [
           REDACTED_MARK.repeat(addresses.match(EMAIL)?.length ?? 1),
         )
       : text,
+  (text) => text.replace(PROVIDER_TOKEN, REDACTED_MARK),
   (text) =>
     text.replace(BARE_SECRET_CANDIDATE, (candidate) =>
       candidate.startsWith("eyJ")
@@ -360,12 +379,14 @@ function shouldRedactKey(key: string, value: unknown): boolean {
   const normalized = key.toLowerCase().replace(/[^a-z0-9_]/g, "");
   // Only known numeric counters bypass token redaction; strings and containers may be secrets.
   if (
-    TOKEN_BUDGET_KEYS.has(normalized.replaceAll("_", "")) &&
+    TOKEN_COUNT_KEYS.has(normalized.replaceAll("_", "")) &&
     typeof value === "number" &&
     Number.isSafeInteger(value) &&
     value >= 0
   ) {
     return false;
   }
-  return REDACT_KEYS.has(normalized) || SECRET_KEY.test(normalized);
+  return (
+    REDACT_KEYS.has(normalized) || SECRET_KEY.test(normalized) || EXTRA_SECRET_KEY.test(normalized)
+  );
 }

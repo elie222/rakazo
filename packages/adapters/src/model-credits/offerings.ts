@@ -1,4 +1,6 @@
 import type { AgentUsage } from "@rakazo/adapter-kit";
+import { createCachedJsonParser } from "@rakazo/core";
+import { customerPriceUsd } from "@rakazo/db";
 import { z } from "zod";
 import {
   modelProviderAllowed,
@@ -47,21 +49,13 @@ const configuration = z
   });
 export type ModelCreditOffering = z.infer<typeof offering>;
 
-let cached: { raw: string; value: z.infer<typeof configuration> } | undefined;
+const parseModelCreditOfferings = createCachedJsonParser("MODEL_CREDIT_OFFERINGS", (value) =>
+  configuration.parse(value),
+);
 
 /** Deployment-owned allowlist. Never include key material or endpoints in this JSON. */
 export function modelCreditOfferings(env: NodeJS.ProcessEnv = process.env) {
-  const raw = env.MODEL_CREDIT_OFFERINGS;
-  if (raw === undefined) return undefined;
-  if (cached?.raw === raw) return cached.value;
-  try {
-    const value = configuration.parse(JSON.parse(raw));
-    cached = { raw, value };
-    return value;
-  } catch {
-    // Configuration errors must not echo input, which could contain misplaced secrets.
-    throw new Error("Invalid MODEL_CREDIT_OFFERINGS configuration");
-  }
+  return parseModelCreditOfferings(env.MODEL_CREDIT_OFFERINGS);
 }
 
 export function approvedModelCreditOffering(provider: string, modelId: string) {
@@ -81,6 +75,15 @@ export function cheapestModelCreditOffering(env: NodeJS.ProcessEnv = process.env
       (cheapest, entry) => (cheapest && total(cheapest) <= total(entry) ? cheapest : entry),
       undefined,
     );
+}
+
+/** Provider-priced model usage at the deployment's `model` multiple. */
+export function atModelMultiple(usage: AgentUsage): AgentUsage;
+export function atModelMultiple(usage: AgentUsage | null): AgentUsage | null;
+export function atModelMultiple(usage: AgentUsage | null): AgentUsage | null {
+  if (usage?.costUsd == null) return usage;
+  const costUsd = customerPriceUsd("model", usage.costUsd);
+  return costUsd === usage.costUsd ? usage : { ...usage, costUsd };
 }
 
 /** Price measured buckets at the snapshotted customer tariff, or pass through provider cost when no tariff is set. */

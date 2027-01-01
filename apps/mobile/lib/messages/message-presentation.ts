@@ -1,6 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
-import { isRetiredImportSetup, isToolActivityBlock } from "@rakazo/core";
+import { isInvisibleTextBlock, isRetiredImportSetup, isToolActivityBlock } from "@rakazo/core";
 import {
   MAX_QUOTABLE_SOURCE_LENGTH,
   visibleTextFromMarkdown,
@@ -25,6 +25,7 @@ export function messageHasInlineControls(blocks: readonly MessageBlock[]): boole
       block.kind === "ask" ||
       block.kind === "app_connect" ||
       block.kind === "mcp_approval" ||
+      block.kind === "trial_upgrade" ||
       block.kind === "tool_question" ||
       block.kind === "import_setup" ||
       block.kind === "phone_call" ||
@@ -43,6 +44,7 @@ function isCardBlock(block: MessageBlock): boolean {
     block.kind === "app_connect" ||
     block.kind === "choice" ||
     block.kind === "computer" ||
+    block.kind === "trial_upgrade" ||
     block.kind === "import_setup"
   );
 }
@@ -50,7 +52,9 @@ function isCardBlock(block: MessageBlock): boolean {
 export function messagePresentationSegments(
   blocks: readonly MessageBlock[],
 ): MessagePresentationSegment[] {
-  const content = blocks.filter((block) => !isCardBlock(block) && !isToolActivityBlock(block));
+  const content = blocks.filter(
+    (block) => !isCardBlock(block) && !isToolActivityBlock(block) && !isInvisibleTextBlock(block),
+  );
   return content.length > 0 ? [{ kind: "content", blocks: content }] : [];
 }
 
@@ -74,7 +78,14 @@ export function splitMessageBlocks(
 
 export function hasMessageSenderContent(blocks: readonly MessageBlock[]): boolean {
   if (blocks.some((block) => block.kind === "ask") || isCenteredAgentEvent(blocks)) return false;
-  if (blocks.every((block) => block.kind === "app_connect" || block.kind === "mcp_approval")) {
+  if (
+    blocks.every(
+      (block) =>
+        block.kind === "app_connect" ||
+        block.kind === "mcp_approval" ||
+        block.kind === "trial_upgrade",
+    )
+  ) {
     return false;
   }
   return messagePresentationSegments(blocks).length > 0;
@@ -83,7 +94,10 @@ export function hasMessageSenderContent(blocks: readonly MessageBlock[]): boolea
 export function hasVisibleMessagePresentation(blocks: readonly MessageBlock[]): boolean {
   return blocks.some(
     (block) =>
-      !isToolActivityBlock(block) && !isDismissedChoice(block) && !isRetiredImportSetup(block),
+      !isToolActivityBlock(block) &&
+      !isDismissedChoice(block) &&
+      !isRetiredImportSetup(block) &&
+      !isInvisibleTextBlock(block),
   );
 }
 

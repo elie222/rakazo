@@ -200,19 +200,18 @@ describe("contracts", () => {
     ).toBe(false);
   });
 
-  it("rejects unknown built-in tool names and keeps a known denylist", () => {
+  it("accepts unknown built-in tool slugs and rejects malformed names", () => {
     expect(
-      UpdateBotInput.parse({ botId: "bot-1", disabledBuiltinTools: ["web_search", "web_search"] })
-        .disabledBuiltinTools,
-    ).toEqual(["web_search"]);
-    const unknown = UpdateBotInput.safeParse({
+      UpdateBotInput.parse({
+        botId: "bot-1",
+        disabledBuiltinTools: ["web_search", "web_search", "future_tool_v2"],
+      }).disabledBuiltinTools,
+    ).toEqual(["web_search", "future_tool_v2"]);
+    const malformed = UpdateBotInput.safeParse({
       botId: "bot-1",
-      disabledBuiltinTools: ["not_a_tool"],
+      disabledBuiltinTools: ["not a tool!"],
     });
-    expect(unknown.success).toBe(false);
-    if (!unknown.success) {
-      expect(unknown.error.issues.some((issue) => issue.message.includes("not_a_tool"))).toBe(true);
-    }
+    expect(malformed.success).toBe(false);
   });
 
   it("drops a title that installed apps still send", () => {

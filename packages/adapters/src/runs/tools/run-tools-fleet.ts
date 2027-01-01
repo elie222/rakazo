@@ -4,6 +4,7 @@ import {
   appendEventInTransaction,
   assertCanChangeBot,
   assertCanChangeLockedBot,
+  botChatMutedFor,
   canManageBotConversationMode,
   commitBotUpdate,
   createSpaceForMember,
@@ -12,6 +13,7 @@ import {
   IsolationError,
   isPrivateBot,
   isRecordNotFound,
+  lockRows,
   recordAuditEvent,
   runAsSystem,
   SpaceLimitError,
@@ -26,23 +28,25 @@ import {
   listDefaultVoices,
   prepareOwnBotSettings,
   readOwnBotSettings,
+  updateOwnBotFromTool,
 } from "../../bots/own-bot-settings.js";
 import {
   argumentGiven,
   botSettingsData,
   ignoredFieldsNote,
+  OWN_BOT_UPDATE_SELECT,
   parseBotSettingsPatch,
 } from "../../bots/update-bot-patch.js";
 import {
   createChildRoutine,
   createFleetGroup,
+  isMuteOnlyToolChange,
   listFleet,
   modelLabel,
   organizeBot,
   setChildBotModel,
   setChildInstructions,
   updateFleetGroup,
-  updateOwnBotFromTool,
 } from "../../tools/fleet-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
@@ -116,8 +120,7 @@ async function commitOwnInstructions(
   const botId = ctx.bot.id;
   const previousInstructions = input.previousInstructions;
   const committed = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
-    await tx.$queryRaw`SELECT id FROM runs WHERE id = ${runId} FOR UPDATE`;
+    await lockRows(tx, { threads: run.threadId, runs: runId });
     const live = await tx.run.findUnique({ where: { id: runId } });
     if (!mayOpenModelStream(live, ctx.workerId, ctx.fence, context.signal.aborted)) {
       throw new Error("Instruction update run is no longer active.");
@@ -256,7 +259,7 @@ export const fleetTools: ToolHandlers = {
     }
     return spawned;
   },
-  async list_fleet(ctx, call) {
+  async list_bots(ctx, call) {
     const { deps } = ctx;
     const { args } = call;
     return call.finish(await listFleet(await fleetPrepareDeps(deps, ctx.run), ctx.fleetRun, args));
@@ -300,7 +303,9 @@ export const fleetTools: ToolHandlers = {
     // owner changes them, from a private chat or a group chat alike.
     const member = ctx.privateMemberUserId;
     const actor = { spaceId: run.spaceId, userId: member ?? run.userId };
+    // A member's own mute is theirs to change, as the API treats it.
     if (
+      !isMuteOnlyToolChange(args) &&
       (member || isPrivateBot(bot)) &&
       !(await canManageBotConversationMode(deps.prisma, actor, bot))
     )
@@ -316,12 +321,18 @@ export const fleetTools: ToolHandlers = {
         !call.bypassApproval
       )
         return call.finish({ error: "This settings change needs the owner's approval." });
+      // As for this bot's own settings, a private chat's member acts, including on their own mute.
       return call.finish(
-        await updateChildBot({ ...deps, runSecrets: ctx.secrets }, ctx.fleetRun, args, ctx.context),
+        await updateChildBot(
+          { ...deps, runSecrets: ctx.secrets },
+          { ...ctx.fleetRun, userId: actor.userId },
+          args,
+          ctx.context,
+        ),
       );
     }
     try {
-      await assertCanChangeBot(deps.prisma, actor, bot);
+      if (!isMuteOnlyToolChange(args)) await assertCanChangeBot(deps.prisma, actor, bot);
     } catch (error) {
       if (error instanceof ClientError || error instanceof IsolationError) {
         return call.finish({ error: error.message });
@@ -358,27 +369,19 @@ export const fleetTools: ToolHandlers = {
       ...profile
     } = args;
     const modelDeps = await fleetPrepareDeps(deps, run);
-    const live = await deps.prisma.bot.findUniqueOrThrow({
+    const stored = await deps.prisma.bot.findUniqueOrThrow({
       where: { id: bot.id },
-      select: {
-        name: true,
-        description: true,
-        instructions: true,
-        color: true,
-        notifyOnFinish: true,
-        dailyCheckIns: true,
-        modelProvider: true,
-        modelId: true,
-        thinkingLevel: true,
-        autoSpeak: true,
-        voiceId: true,
-        replyMode: true,
-        teamChatAmbientEnabled: true,
-        teamChatRules: true,
-        memoryScope: true,
-        disabledBuiltinTools: true,
-      },
+      select: OWN_BOT_UPDATE_SELECT,
     });
+    // Notifications are each member's own: these are the acting member's.
+    const live = {
+      ...stored,
+      notifyOnFinish: !(await botChatMutedFor(
+        deps.prisma,
+        { botId: bot.id, userId: actor.userId },
+        stored,
+      )),
+    };
     // `instructions_offset` pages through long instructions on a read; it is not a write field.
     const instructionsOffsetArg = args.instructions_offset ?? args.instructionsOffset;
     const writeArgs = { ...args, instructions_offset: undefined, instructionsOffset: undefined };

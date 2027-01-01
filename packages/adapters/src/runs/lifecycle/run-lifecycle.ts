@@ -22,6 +22,7 @@ import type { Bot, Prisma, PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
   databaseOutage,
+  lockRows,
   retryWhileDatabaseUnavailable,
   spaceTakesWork,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -57,7 +58,7 @@ import { wakeRun } from "../wakeups/wake-run.js";
 import {
   claimWaitsForChat,
   isWaitingForFirstChatTurn,
-  startRunsWaitingOnChat,
+  startNextRunWaitingOnChat,
 } from "./chat-wait.js";
 import { notifyRun } from "./run-notifications.js";
 import { RunOriginUnauthorizedError } from "./run-origin.js";
@@ -187,7 +188,6 @@ export async function failRunBeforeTurn(
       { id: run.botId, name: botName },
       `Could not complete the delegated request: ${message}`,
       "status",
-      { forceUnread: true },
     ).catch((error) => getLogger().error("bot message failure return", error));
   }
   if (run.trigger === BACKGROUND_HELPER_TRIGGER) {
@@ -304,11 +304,14 @@ export async function startNextWaitingRun(
   botId: string,
   releasedBy: string,
 ): Promise<void> {
-  const due = {
+  const now = new Date();
+  const due: Prisma.RunWhereInput = {
     botId,
-    status: "queued" as const,
     id: { not: releasedBy },
-    OR: [{ wakeAt: null }, { wakeAt: { lte: new Date() } }],
+    OR: [
+      { status: "queued", OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
+      { status: "waiting_takeover", wakeAt: { lte: now } },
+    ],
   };
   const oldest = (where: Prisma.RunWhereInput) =>
     deps.prisma.run.findFirst({
@@ -348,8 +351,8 @@ function computerRunRequeueData(
   };
 }
 
-export async function writeComputerRunRequeue(
-  deps: ExecutorDeps,
+async function writeComputerRunRequeue(
+  db: Prisma.TransactionClient,
   runId: string,
   workerId: string,
   fence: number,
@@ -364,16 +367,17 @@ export async function writeComputerRunRequeue(
     leaseOwner: workerId,
     leaseFence: fence,
   };
-  // With no retry timer a queued run is due now.
-  const queuedWakeAt = retryAt ?? new Date();
+  // With no retry timer a parked run (including a due waiting_takeover steering turn)
+  // stays due for the release instead of dropping its wake.
+  const wakeAt = retryAt ?? new Date();
   const releasedHold = {
     status: "queued" as const,
-    wakeAt: queuedWakeAt,
+    wakeAt,
     error,
     leaseOwner: null,
     leaseExpiresAt: null,
   };
-  const preserve = await deps.prisma.run.updateMany({
+  const preserve = await db.run.updateMany({
     where: {
       ...whereLease,
       checkpoint: { in: [...TAKEOVER_RESUME_CHECKPOINTS] },
@@ -382,12 +386,12 @@ export async function writeComputerRunRequeue(
   });
   if (preserve.count === 1) return true;
   const requeue = computerRunRequeueData(resumeCheckpoint, error, heldForTakeover);
-  const planned = await deps.prisma.run.updateMany({
+  const planned = await db.run.updateMany({
     where: { ...whereLease, checkpoint: null },
-    data: { ...requeue, wakeAt: requeue.status === "queued" ? queuedWakeAt : retryAt },
+    data: { ...requeue, wakeAt },
   });
   if (planned.count === 1) return true;
-  const retried = await deps.prisma.run.updateMany({
+  const retried = await db.run.updateMany({
     where: {
       ...whereLease,
       checkpoint: { in: [...TAKEOVER_RESUME_CHECKPOINTS] },
@@ -395,6 +399,13 @@ export async function writeComputerRunRequeue(
     data: releasedHold,
   });
   return retried.count === 1;
+}
+
+async function interruptAttempt(tx: Prisma.TransactionClient, runId: string, fence: number) {
+  await tx.attempt.updateMany({
+    where: { runId, fence, status: "running" },
+    data: { status: "interrupted", finishedAt: new Date() },
+  });
 }
 
 /**
@@ -412,28 +423,52 @@ export async function requeueInterruptedRun(
     threadId: string;
     bot: Pick<Bot, "id" | "spaceId" | "modelProvider" | "modelId" | "modelCredentialId">;
   },
+  heldForTakeover = false,
 ): Promise<boolean> {
-  const release = (db: Prisma.TransactionClient, at: Date, waiting = false) =>
-    db.run.updateMany({
+  const leaseMatch = { id: runId, leaseOwner: workerId, leaseFence: fence };
+  const release = async (db: Prisma.TransactionClient, at: Date, waiting = false) => {
+    const baseData = { error: null, leaseOwner: null, leaseExpiresAt: null, wakeAt: at };
+    const releaseAnswered = () =>
+      db.run.updateMany({
+        where: {
+          ...leaseMatch,
+          status: "running",
+          checkpoint: { in: [...TAKEOVER_RESUME_CHECKPOINTS] },
+        },
+        data: { status: "queued", ...baseData },
+      });
+    // Preserve a takeover answer stamped while this turn ran instead of returning to
+    // waiting_takeover or overwriting the resume checkpoint with a quota marker.
+    if (heldForTakeover || waiting) {
+      const answered = await releaseAnswered();
+      if (answered.count === 1) return answered;
+    }
+    const released = await db.run.updateMany({
       where: {
-        id: runId,
+        ...leaseMatch,
         status: "running",
-        leaseOwner: workerId,
-        leaseFence: fence,
+        ...(heldForTakeover || waiting
+          ? {
+              OR: [
+                { checkpoint: null },
+                { checkpoint: { notIn: [...TAKEOVER_RESUME_CHECKPOINTS] } },
+              ],
+            }
+          : {}),
       },
       data: {
-        status: "queued",
-        error: null,
-        leaseOwner: null,
-        leaseExpiresAt: null,
-        wakeAt: at,
+        status: heldForTakeover ? "waiting_takeover" : "queued",
+        ...baseData,
         ...(waiting && { checkpoint: "quota" }),
       },
     });
+    if (released.count === 1 || (!heldForTakeover && !waiting)) return released;
+    return releaseAnswered();
+  };
 
   if (quotaWait) {
     const result = await deps.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${quotaWait.threadId} FOR UPDATE`;
+      await lockRows(tx, { threads: quotaWait.threadId });
       // A switch before this lock has already tried to wake the still-running turn.
       // A later switch waits for commit and can see the queued quota wait.
       const { bot } = quotaWait;
@@ -451,6 +486,7 @@ export async function requeueInterruptedRun(
       const released = await release(tx, at, waiting);
       if (released.count !== 1) return null;
 
+      await interruptAttempt(tx, runId, fence);
       if (!waiting) return { at };
       const event = await appendEventInTransaction(tx, {
         spaceId: bot.spaceId,
@@ -475,7 +511,11 @@ export async function requeueInterruptedRun(
         deps.events.notify(quotaWait.threadId, result.event.seq),
       );
   } else {
-    const released = await release(deps.prisma, wakeAt);
+    const released = await deps.prisma.$transaction(async (tx) => {
+      const result = await release(tx, wakeAt);
+      if (result.count === 1) await interruptAttempt(tx, runId, fence);
+      return result;
+    });
     if (released.count !== 1) return false;
   }
 
@@ -497,16 +537,20 @@ export async function requeueComputerRun(
   untilReleased = false,
 ): Promise<void> {
   const retryAt = new Date(Date.now() + computerRetryDelay(fence));
-  const released = await writeComputerRunRequeue(
-    deps,
-    runId,
-    workerId,
-    fence,
-    resumeCheckpoint,
-    heldForTakeover,
-    null,
-    untilReleased ? null : retryAt,
-  );
+  const released = await deps.prisma.$transaction(async (tx) => {
+    const changed = await writeComputerRunRequeue(
+      tx,
+      runId,
+      workerId,
+      fence,
+      resumeCheckpoint,
+      heldForTakeover,
+      null,
+      untilReleased ? null : retryAt,
+    );
+    if (changed) await interruptAttempt(tx, runId, fence);
+    return changed;
+  });
   if (!released || untilReleased) return;
   await wakeRun(deps.jobs, runId, { at: retryAt });
 }
@@ -528,6 +572,7 @@ export async function claimRun(
     checkpoint: string | null;
     leaseFence: number;
     startedAt: Date | null;
+    lateSince: Date | null;
     createdAt: Date;
   },
   workerId: string,
@@ -535,15 +580,22 @@ export async function claimRun(
   const fence = nextFence(run.leaseFence);
   // A Space being deleted starts nothing; its runs wait for the deletion to end or be called
   // off. Lock in Space, thread, run order.
+  const firstChat =
+    run.status === "queued" &&
+    run.trigger === "user" &&
+    run.leaseFence === 0 &&
+    run.checkpoint === null &&
+    run.startedAt === null;
   const waitsForChat = isWaitingForFirstChatTurn(run);
   const leaseRun = () =>
     deps.prisma.$transaction(
       async (tx) => {
-        if (!(await spaceTakesWork(tx, run.spaceId))) return { count: 0 };
+        if (!(await spaceTakesWork(tx, run.spaceId)))
+          return { count: 0, startedAt: null as Date | null };
         // A human follow-up is created under the thread lock. Take it before checking the queue
         // so the run sees the committed follow-up, or its own claim is seen by follow-up creation.
         if (waitsForChat) {
-          await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
+          await lockRows(tx, { threads: run.threadId }, { mode: "noKeyUpdate" });
         }
         const now = new Date();
         const claimed = await tx.run.updateMany({
@@ -562,7 +614,10 @@ export async function claimRun(
             ],
           },
           data: {
-            status: "leased",
+            // A fresh chat has no interrupted attempt to retire. Publish its lease,
+            // running state and start time atomically under the original claim predicate.
+            status: firstChat ? "running" : "leased",
+            ...(firstChat ? { computerUseStartedAt: null, startedAt: now } : {}),
             leaseOwner: workerId,
             leaseFence: fence,
             leaseExpiresAt: new Date(Date.now() + 5 * 60_000),
@@ -579,18 +634,52 @@ export async function claimRun(
             data: { status: "interrupted", finishedAt: now },
           });
         }
-        return claimed;
+        // For an ordinary first-turn user chat, read computerSwitching while we already hold
+        // the transaction connection so startClaimedAttempt skips a separate bot lookup, while
+        // keeping attempt creation after claim commit so post-claim DB failovers still recover.
+        let computerSwitching: boolean | undefined;
+        if (
+          claimed.count === 1 &&
+          firstChat &&
+          typeof tx.$queryRaw === "function" &&
+          typeof deps.prisma.$connect === "function"
+        ) {
+          const [row] = await tx.$queryRaw<Array<{ computerSwitching: boolean }>>`
+            SELECT "computerSwitching" FROM bots WHERE id = ${run.botId}
+          `;
+          if (row) computerSwitching = row.computerSwitching;
+        }
+        return {
+          count: claimed.count,
+          startedAt: firstChat ? now : null,
+          computerSwitching,
+        };
       },
       waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
     );
   const leased = await withTransactionRetry(leaseRun);
   if (leased.count !== 1) return undefined;
 
-  const current = await deps.prisma.run.findUniqueOrThrow({
-    where: { id: run.id },
-  });
-  if (current.status !== "leased") return undefined;
-  assertTransition(current.status as RunStatus, "running");
+  // A first user turn cannot start without advancing the lease fence checked above.
+  // Re-read on retries and takeovers to preserve the original start and lateness.
+  // Keep `current.startedAt` as the prior value (`null` for fresh chats) so assembly's
+  // recovery checks still distinguish a fresh chat from a resumed attempt.
+  const current =
+    run.status === "queued" && run.trigger === "user" && run.leaseFence === 0
+      ? { startedAt: run.startedAt, lateSince: run.lateSince }
+      : await deps.prisma.run.findUniqueOrThrow({
+          where: { id: run.id },
+          select: { startedAt: true, lateSince: true },
+        });
+  assertTransition("leased", "running");
+  if (firstChat) {
+    return {
+      fence,
+      current,
+      stampedStartedAt: leased.startedAt,
+      computerSwitching: leased.computerSwitching,
+    };
+  }
   const started = await deps.prisma.run.updateMany({
     where: {
       id: run.id,
@@ -601,7 +690,12 @@ export async function claimRun(
     data: { status: "running", computerUseStartedAt: null },
   });
   if (started.count !== 1) return undefined;
-  return { fence, current };
+  return {
+    fence,
+    current,
+    stampedStartedAt: null as Date | null,
+    computerSwitching: undefined as boolean | undefined,
+  };
 }
 
 /**
@@ -698,22 +792,22 @@ export async function retryRunSetup(
     : computerRetryDelay(fence);
   // One instant for the run and its wake-up job, so neither runs before the other.
   const retryAt = new Date(Date.now() + retryDelay);
+  // The next claim must see this attempt when it computes the failure streak.
   const released = await whileDatabaseDown("run requeue", () =>
-    writeComputerRunRequeue(
-      deps,
-      runId,
-      workerId,
-      fence,
-      resumeCheckpoint,
-      heldForTakeover,
-      retryForever ? null : "Run setup failed; retrying",
-      retryAt,
-    ),
-  );
-  if (released) {
-    await whileDatabaseDown("run requeue", () =>
-      deps.prisma.attempt.update({
-        where: { id: attempt.id },
+    deps.prisma.$transaction(async (tx) => {
+      const releasedLease = await writeComputerRunRequeue(
+        tx,
+        runId,
+        workerId,
+        fence,
+        resumeCheckpoint,
+        heldForTakeover,
+        retryForever ? null : "Run setup failed; retrying",
+        retryAt,
+      );
+      if (!releasedLease) return false;
+      await tx.attempt.update({
+        where: { id: attempt.id, runId, fence, status: "running" },
         data: {
           status: "setup_failed",
           error: retryForever
@@ -721,8 +815,11 @@ export async function retryRunSetup(
             : truncatePlainText(setupMessage, RUN_SETUP_FAILURE_REASON_MAX),
           finishedAt: new Date(),
         },
-      }),
-    );
+      });
+      return true;
+    }),
+  );
+  if (released) {
     if (retryForever || dispatchHandedOff) {
       await wakeRun(deps.jobs, runId, { at: retryAt });
       return;
@@ -740,6 +837,7 @@ export async function finishRunAttempt(
     lease: RunLeaseState;
     computerUse: RunComputerUseState;
     computerLease: ComputerExecutionLease | null;
+    heldForTakeover?: boolean;
   },
   cleanup: { endRunConnectorState: (runId: string) => void; settleHelpers: () => Promise<void> },
 ): Promise<void> {
@@ -803,14 +901,20 @@ export async function finishRunAttempt(
     }
   }
   if (!deps.shutdownSignal?.aborted && !lease.handedBack) {
-    await bestEffort("start runs waiting on the chat", startRunsWaitingOnChat(deps, run));
+    await bestEffort("start next run waiting on the chat", startNextRunWaitingOnChat(deps, run));
   }
   if (deps.shutdownSignal?.aborted) {
     // A renewal still in flight must not treat this release as a lost lease.
     lease.completed = true;
-    await requeueInterruptedRun(deps, runId, workerId, fence).catch((error) =>
-      getLogger().error("shutdown run requeue", error),
-    );
+    await requeueInterruptedRun(
+      deps,
+      runId,
+      workerId,
+      fence,
+      undefined,
+      undefined,
+      state.heldForTakeover,
+    ).catch((error) => getLogger().error("shutdown run requeue", error));
   }
   await deps.prisma.attempt
     .updateMany({

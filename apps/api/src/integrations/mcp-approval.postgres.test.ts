@@ -128,15 +128,12 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
   ) {
     return runAsSystem("mcp approval fixture", async () => {
       const { botId, serverId, threadId } = chat;
-      const task = await prisma.task.create({
-        data: { spaceId, botId, threadId, userId, prompt: "File the bug", status: "completed" },
-      });
       const run = await prisma.run.create({
         data: {
           spaceId,
           botId,
           threadId,
-          taskId: task.id,
+          prompt: "File the bug",
           userId,
           status: "completed",
           trigger: "user",

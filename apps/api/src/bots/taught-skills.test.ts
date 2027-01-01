@@ -17,7 +17,6 @@ const actor = {
 };
 
 function testRunFixture(bot: Record<string, unknown>) {
-  const task = vi.fn(async () => ({ id: "task-1" }));
   const run = vi.fn(async () => ({ id: "run-1" }));
   const enqueue = vi.fn();
   const prisma = {
@@ -33,32 +32,29 @@ function testRunFixture(bot: Record<string, unknown>) {
     },
     bot: { findUnique: vi.fn(async () => ({ id: "bot-1", thread: { id: "thread-1" }, ...bot })) },
     thread: { findMany: vi.fn(async () => [{ id: "member-chat", memberBotId: "bot-1" }]) },
-    task: { create: task },
     run: { create: run },
   };
   const skills = createTaughtSkillsService({
     prisma,
     jobs: { enqueue },
   } as unknown as TaughtSkillsDeps);
-  return { skills, task, run, enqueue };
+  return { skills, run, enqueue };
 }
 
 it("refuses a skill test run on an archived bot without creating a task or run", async () => {
-  const { skills, task, run, enqueue } = testRunFixture({ archivedAt: new Date() });
+  const { skills, run, enqueue } = testRunFixture({ archivedAt: new Date() });
 
   await expect(skills.testRun(actor, "skill-1")).rejects.toThrow(IsolationError);
 
-  expect(task).not.toHaveBeenCalled();
   expect(run).not.toHaveBeenCalled();
   expect(enqueue).not.toHaveBeenCalled();
 });
 
 it("runs a private bot's skill test in the tester's own chat", async () => {
-  const { skills, task, run } = testRunFixture({ archivedAt: null, conversationMode: "private" });
+  const { skills, run } = testRunFixture({ archivedAt: null, conversationMode: "private" });
 
   await expect(skills.testRun(actor, "skill-1")).resolves.toEqual({ runId: "run-1" });
 
-  expect(task).toHaveBeenCalledWith({ data: expect.objectContaining({ threadId: "member-chat" }) });
   expect(run).toHaveBeenCalledWith({ data: expect.objectContaining({ threadId: "member-chat" }) });
 });
 
@@ -145,7 +141,6 @@ it("starts a skill test run even when waking it fails", async () => {
       })),
     },
     bot: { findUnique: vi.fn(async () => ({ id: "bot-1", thread: { id: "thread-1" } })) },
-    task: { create: vi.fn(async () => ({ id: "task-1" })) },
     run: {
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         runs.push(data);
@@ -164,7 +159,7 @@ it("starts a skill test run even when waking it fails", async () => {
   await expect(skills.testRun(actor, "skill-1")).resolves.toEqual({ runId: "run-1" });
 
   expect(runs).toEqual([
-    expect.objectContaining({ taskId: "task-1", status: "queued", trigger: "skill" }),
+    expect.objectContaining({ prompt: expect.any(String), status: "queued", trigger: "skill" }),
   ]);
   expect(enqueue).toHaveBeenCalledExactlyOnceWith(runContinueJob("run-1"));
   expect(sink.events).toEqual([

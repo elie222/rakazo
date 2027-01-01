@@ -3931,6 +3931,13 @@ describe("Pi runtime reasoning efforts an endpoint refuses", () => {
     ],
     [refused, "minimal", ["minimal", "low", "low"]],
     [refused, "off", ["off", "off", "off"]],
+    ["400: Unsupported reasoning effort", "off", ["off", "off", "off"]],
+    [
+      "400: reasoning_effort must be one of: medium, high",
+      "off",
+      ["minimal", "medium", "medium"],
+      null,
+    ],
     [
       'Compatible API error (400): {"message":"Unsupported value: \'minimal\' is not supported with this model. Supported values are: \'medium\'.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"}',
       "minimal",
@@ -3943,11 +3950,11 @@ describe("Pi runtime reasoning efforts an endpoint refuses", () => {
     ],
   ] as const)(
     "retries %s at %s with an accepted effort for the rest of the run",
-    async (errorMessage, thinkingLevel, sentLevels) => {
+    async (errorMessage, thinkingLevel, sentLevels, off: "none" | null = "none") => {
       providerState.models.set(`${primary.provider}/${primary.id}`, {
         ...primary,
         reasoning: true,
-        thinkingLevelMap: { off: "none", xhigh: "xhigh", max: "max" },
+        thinkingLevelMap: { off, xhigh: "xhigh", max: "max" },
       });
       const input = request();
       input.model.thinkingLevel = thinkingLevel;
@@ -3977,13 +3984,10 @@ describe("Pi runtime reasoning efforts an endpoint refuses", () => {
         unknown,
         { reasoning?: ModelThinkingLevel } | undefined,
       ][];
-      expect(
-        calls.map(([target, , options]) => clampThinkingLevel(target, options?.reasoning ?? "off")),
-      ).toEqual(sentLevels);
-      expect(calls.slice(1).map(([target]) => target.thinkingLevelMap?.off)).toEqual([
-        undefined,
-        undefined,
-      ]);
+      expect(calls.map(([, , options]) => options?.reasoning ?? "off")).toEqual(sentLevels);
+      expect(calls.slice(1).map(([target]) => target.thinkingLevelMap?.off)).toEqual(
+        thinkingLevel === "off" ? [null, null] : [undefined, undefined],
+      );
     },
   );
 
@@ -4215,6 +4219,26 @@ describe("Pi runtime empty replies", () => {
       backupA.provider,
     ]);
     expect(events.at(-1)).toEqual({ type: "done", text: "from backup" });
+  });
+
+  it("reports empty replies alongside the last backup's credit failure", async () => {
+    const credit = "Your credit balance is too low to access the Anthropic API";
+    providerState.stream.mockImplementation((target: Model<"openai-completions">) =>
+      target.provider === backupB.provider
+        ? stream(target, message(target, [], "error", credit))
+        : stream(target, message(target, thinkingOnly, "stop")),
+    );
+    const failure = await run(
+      request([backupA, backupB].map(({ provider, id }) => ({ provider, id, apiKey: "fake-key" }))),
+    ).catch((error: Error) => error);
+    expect(failure).toMatchObject({ name: "ModelAccountError" });
+    const { details, kind } = normalizeRunError((failure as Error).message);
+    expect(kind).toBe("output");
+    expect(details.split("\n")).toEqual([
+      `Provider returned an empty response (${primary.provider} ${primary.id})`,
+      `${backupA.provider} ${backupA.id}: Provider returned an empty response`,
+      `${backupB.provider} ${backupB.id}: ${credit}`,
+    ]);
   });
 
   it("shows the empty-response text only after every attempt is empty", async () => {

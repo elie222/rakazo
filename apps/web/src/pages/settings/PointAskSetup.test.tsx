@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -25,7 +25,7 @@ it("enables computer access inline and offers voice setup only when needed", asy
   });
   const setAllowed = vi.fn(async () => {});
   client.setQueryData([...spaceQueries(null, null).me.queryKey()], { phoneCallsEnabled: true });
-  async function show(allowed: boolean, realtime: boolean) {
+  async function show(allowed: boolean, realtime: boolean, realtimeOnly?: boolean) {
     client.setQueryData(["user:", "thisComputer"], { allowed, setAllowed });
     client.setQueryData(spaceQueries(null, null).voice.status.queryKey(), {
       ready: true,
@@ -34,12 +34,16 @@ it("enables computer access inline and offers voice setup only when needed", asy
       provider: "test",
       voiceId: "test",
       realtime,
+      realtimeOnly,
     });
     await act(async () =>
       root.render(
         <I18nProvider i18n={i18n}>
           <QueryClientProvider client={client}>
-            <PointAskSettings key={String(allowed) + String(realtime)} onSectionChange={open} />
+            <PointAskSettings
+              key={[allowed, realtime, realtimeOnly].join()}
+              onSectionChange={open}
+            />
           </QueryClientProvider>
         </I18nProvider>,
       ),
@@ -58,6 +62,8 @@ it("enables computer access inline and offers voice setup only when needed", asy
     voice[0]!.click();
     expect(open).toHaveBeenLastCalledWith("voice");
     expect(await show(true, true)).toHaveLength(0);
+    // Calls on a ChatGPT sign-in cannot act on the screen.
+    expect(await show(true, true, true)).toHaveLength(1);
   } finally {
     await act(async () => root.unmount());
     client.clear();

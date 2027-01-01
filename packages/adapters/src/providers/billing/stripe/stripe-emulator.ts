@@ -78,7 +78,12 @@ export class StripeEmulator {
   };
 
   /** The customer finishes their open checkout. An expired session cannot be paid. */
-  completeCheckout(customerId: string, status?: string, cardFingerprint = "fp_fake_card") {
+  completeCheckout(
+    customerId: string,
+    status?: string,
+    cardFingerprint = "fp_fake_card",
+    card?: { brand?: string; funding?: string; country?: string },
+  ) {
     const checkout = this.sessions.findLast(
       (session) => session.customer === customerId && session.status === "open",
     );
@@ -100,6 +105,7 @@ export class StripeEmulator {
       ended_at: null,
       default_payment_method: `pm_fake_${n}`,
       cardFingerprint,
+      ...(card ? { card } : {}),
       // A trial's first invoice is free; without one the checkout charged the first period.
       latestInvoice: {
         id: `in_fake_${n}`,
@@ -184,7 +190,7 @@ export class StripeEmulator {
     const namesCustomer =
       path === "/v1/checkout/sessions" ||
       path === "/v1/billing_portal/sessions" ||
-      path === "/v1/subscriptions";
+      (path === "/v1/subscriptions" && !!customer);
     if (namesCustomer && this.customers.get(customer)?.deleted !== false) {
       return stripeError({
         status: 400,
@@ -240,7 +246,7 @@ export class StripeEmulator {
         url: `https://billing.stripe.com/p/session/${customer}`,
       });
     if (method === "GET" && path === "/v1/subscriptions") {
-      const matching = this.forCustomer(customer).filter(
+      const matching = (customer ? this.forCustomer(customer) : this.subscriptions).filter(
         (s) => form.status === "all" || s.status !== "canceled",
       );
       const start = form.starting_after
@@ -255,15 +261,16 @@ export class StripeEmulator {
       );
       const data = matching
         .slice(start, start + limit)
-        .map(({ cardFingerprint, latestInvoice, ...subscription }) => ({
+        .map(({ cardFingerprint, card, latestInvoice, ...subscription }) => ({
           ...subscription,
+          trial_start: subscription.trial_end == null ? null : subscription.created,
           latest_invoice: expandInvoice ? latestInvoice : latestInvoice.id,
           ...(expandCard && subscription.default_payment_method
             ? {
                 default_payment_method: {
                   id: subscription.default_payment_method,
                   object: "payment_method",
-                  card: { fingerprint: cardFingerprint },
+                  card: { fingerprint: cardFingerprint, ...card },
                 },
               }
             : {}),
@@ -388,6 +395,8 @@ export interface StripeSubscriptionRecord {
   default_payment_method?: string | null;
   /** Emulator-only: the card's fingerprint, returned when the payment method is expanded. */
   cardFingerprint?: string;
+  /** Emulator-only: optional card attributes returned when the payment method is expanded. */
+  card?: { brand?: string; funding?: string; country?: string };
   /** Emulator-only: the latest invoice, returned whole when expanded and as its id otherwise. */
   latestInvoice: StripeInvoice;
   items: {

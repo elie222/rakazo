@@ -9,6 +9,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
+  lockRows,
   touchGroupUpdatedAt,
 } from "@rakazo/db";
 import { buildUserMessageBlocks } from "../content/artifacts.js";
@@ -60,8 +61,6 @@ export async function sendHelperReply(
     "This helper is no longer working. Check the chat for updates.",
   );
   if (!replyToMessageId || !repliedBotId || !bots.includes(repliedBotId)) throw unavailable;
-  // Lock the parent before the helper, then recheck after any concurrent finalization.
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
   const where = {
     spaceId: actor.spaceId,
     botId: repliedBotId,
@@ -73,7 +72,8 @@ export async function sendHelperReply(
   };
   const found = await tx.run.findFirst({ where, select: { id: true, threadId: true } });
   if (!found) throw unavailable;
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${found.threadId} FOR UPDATE`;
+  // Recheck after any concurrent finalization.
+  await lockRows(tx, { threads: [target.threadId, found.threadId] });
   const helper = await tx.run.findFirst({
     where: { ...where, id: found.id },
     select: {

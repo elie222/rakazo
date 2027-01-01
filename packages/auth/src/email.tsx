@@ -4,20 +4,7 @@ import { displayName, matchUiLocale, textDirectionForLocale, translate } from "@
 import { webLightTokens as lightTokens, webDarkTokens } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { Fragment } from "react";
-import {
-  Body,
-  Container,
-  Button as EmailButton,
-  Head,
-  Hr,
-  Html,
-  Img,
-  Link,
-  render,
-  Section,
-  Text,
-  toPlainText,
-} from "react-email";
+import { EmailButton, Img, Link, loadEmailLibrary, Section, Text } from "./email-elements.js";
 import { AR_MESSAGES } from "./locales/ar.js";
 import { DE_MESSAGES } from "./locales/de.js";
 import { ES_MESSAGES } from "./locales/es.js";
@@ -32,8 +19,10 @@ import { NL_MESSAGES } from "./locales/nl.js";
 import { PL_MESSAGES } from "./locales/pl.js";
 import { PT_BR_MESSAGES } from "./locales/pt-BR.js";
 import { RU_MESSAGES } from "./locales/ru.js";
+import { TH_MESSAGES } from "./locales/th.js";
 import { TR_MESSAGES } from "./locales/tr.js";
 import { UK_MESSAGES } from "./locales/uk.js";
+import { VI_MESSAGES } from "./locales/vi.js";
 import { ZH_CN_MESSAGES } from "./locales/zh-CN.js";
 import { ZH_TW_MESSAGES } from "./locales/zh-TW.js";
 
@@ -53,8 +42,10 @@ export const CATALOGS: Readonly<Record<string, Readonly<Record<string, string>>>
   pl: PL_MESSAGES,
   "pt-BR": PT_BR_MESSAGES,
   ru: RU_MESSAGES,
+  th: TH_MESSAGES,
   tr: TR_MESSAGES,
   uk: UK_MESSAGES,
+  vi: VI_MESSAGES,
   "zh-CN": ZH_CN_MESSAGES,
   "zh-TW": ZH_TW_MESSAGES,
 };
@@ -115,6 +106,7 @@ export async function message(
   unsubscribeUrl?: string,
   image?: { src: string; alt: string },
 ): Promise<TransactionalEmail> {
+  const { Body, Container, Head, Hr, Html, render, toPlainText } = await loadEmailLibrary();
   const html = await render(
     <Html lang={locale} dir={textDirectionForLocale(locale)}>
       <Head>
@@ -192,16 +184,15 @@ export async function message(
     subject,
     html,
     text: toPlainText(html),
-    ...(unsubscribeUrl
-      ? {
-          headers: {
-            "List-Unsubscribe": `<${unsubscribeUrl}>`,
-            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-          },
-        }
-      : {}),
+    ...(unsubscribeUrl ? { headers: unsubscribeHeaders(unsubscribeUrl) } : {}),
   };
 }
+
+/** Lets mail apps show their own unsubscribe button. */
+export const unsubscribeHeaders = (url: string) => ({
+  "List-Unsubscribe": `<${url}>`,
+  "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+});
 
 export const linkStyle = { color: lightTokens.primary, textDecoration: "underline" };
 
@@ -267,24 +258,43 @@ export function withNodes(
   ));
 }
 
+/** A single-button confirmation email with a short follow-up note and expiry fine print. */
+export function actionEmail(
+  email: string,
+  locale: string,
+  content: {
+    subject: string;
+    url: string;
+    button: string;
+    note: string;
+    finePrint: string;
+  },
+): Promise<TransactionalEmail> {
+  return message(
+    email,
+    locale,
+    content.subject,
+    <>
+      <Button href={content.url}>{content.button}</Button>
+      <Text>{content.note}</Text>
+      <FinePrint>{content.finePrint}</FinePrint>
+    </>,
+  );
+}
+
 export function verificationEmail(
   email: string,
   url: string,
   locale = "en",
 ): Promise<TransactionalEmail> {
   const say = emailText(locale);
-  return message(
-    email,
-    locale,
-    say("Verify your Rakazo email"),
-    <>
-      <Button href={url}>{say("Verify email")}</Button>
-      <Text>{say("Then return to Rakazo to sign in.")}</Text>
-      <FinePrint>
-        {say("This link expires in one hour. If you did not register, ignore this email.")}
-      </FinePrint>
-    </>,
-  );
+  return actionEmail(email, locale, {
+    subject: say("Verify your Rakazo email"),
+    url,
+    button: say("Verify email"),
+    note: say("Then return to Rakazo to sign in."),
+    finePrint: say("This link expires in one hour. If you did not register, ignore this email."),
+  });
 }
 
 export function signInCodeEmail(
