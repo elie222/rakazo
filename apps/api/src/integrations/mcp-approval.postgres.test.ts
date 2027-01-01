@@ -812,6 +812,48 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
       expect(await statuses([chat.cardId, own.id])).toEqual(["pending", "dismissed"]);
     },
   );
+  it("dismisses the member's own card after its server is deleted", async () => {
+    const chat = await reconnectCard();
+    const actor = member(askerId);
+    await runAsSystem("mcp approval fixture", async () => {
+      await prisma.botMcpServer.deleteMany({ where: { serverId: chat.serverId } });
+      await prisma.mcpServer.delete({ where: { id: chat.serverId } });
+    });
+
+    await expect(
+      runAsTenant(actor, () =>
+        client(actor, { enqueue: vi.fn(async () => undefined) }).mcp.assignments.dismiss({
+          botId: chat.botId,
+          serverId: chat.serverId,
+          threadId: chat.threadId,
+          messageId: chat.cardId,
+        }),
+      ),
+    ).resolves.toEqual({ ok: true });
+    expect(await statuses([chat.cardId])).toEqual(["dismissed"]);
+  });
+
+  it("still refuses another member's card after its server is deleted", async () => {
+    const chat = await reconnectCard();
+    const other = member(otherId);
+    await runAsSystem("mcp approval fixture", async () => {
+      await prisma.botMcpServer.deleteMany({ where: { serverId: chat.serverId } });
+      await prisma.mcpServer.delete({ where: { id: chat.serverId } });
+    });
+
+    await expect(
+      runAsTenant(other, () =>
+        client(other, { enqueue: vi.fn(async () => undefined) }).mcp.assignments.dismiss({
+          botId: chat.botId,
+          serverId: chat.serverId,
+          threadId: chat.threadId,
+          messageId: chat.cardId,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await statuses([chat.cardId])).toEqual(["pending"]);
+  });
+
   it("connects a card in a member's own chat with a private bot", async () => {
     const chat = await runAsSystem("mcp approval fixture", async () => {
       const bot = await prisma.bot.create({
