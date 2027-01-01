@@ -23,6 +23,7 @@ import {
   View,
 } from "react-native";
 import { InlineImageAttachment } from "../components/media/inline-image-attachment";
+import { ChartCard } from "../components/messages/chart-card";
 import { GlassSurface } from "../components/native/glass-surface";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -184,7 +185,9 @@ export default function PeerChat() {
                 key={`${item.messageId}-${index}`}
                 style={[
                   styles.message,
-                  item.blocks?.some((block) => block.kind === "page") && { width: "85%" },
+                  item.blocks?.some((block) => block.kind === "page" || block.kind === "chart") && {
+                    width: "85%",
+                  },
                   sent ? styles.sent : styles.received,
                   hasInlineImages ? { gap: 8 } : styles.bubble,
                 ]}
@@ -212,8 +215,7 @@ export default function PeerChat() {
                         <PageCard block={block} messageId={item.messageId} />
                       </NewestPageCards.Provider>
                     );
-                  if (block.kind === "chart")
-                    return <Text key={index} style={styles.muted}>{`[chart: ${block.name}]`}</Text>;
+                  if (block.kind === "chart") return <ChartCard key={index} block={block} />;
                   if (block.kind === "products")
                     return (
                       <Text key={index} style={styles.muted}>
