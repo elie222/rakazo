@@ -636,6 +636,8 @@ function ChartCanvas({
         );
         if (cancelled || !ref.current) return;
         const parts = buildPlotParts(interactivePlotSpec(spec), data, document, { width, height });
+        // Plot fills tooltips and outlines labels in white, whatever the theme, unless given a surface.
+        (parts.svg as SVGSVGElement).style.setProperty("--plot-background", "var(--popover)");
         setMeta({ title: parts.title, swatches: parts.swatches });
         setError(null);
         ref.current.replaceChildren(parts.plotted);
