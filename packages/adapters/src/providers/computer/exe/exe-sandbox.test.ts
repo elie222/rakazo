@@ -253,6 +253,18 @@ describe("ExeSandboxProvider", () => {
     expect(fake.vms.size).toBe(0);
   });
 
+  it("redacts links and credentials from a failed boot output", async () => {
+    const fake = new FakeExe();
+    fake.failBoot =
+      "boot failed: see https://exe.dev/x?ticket=private-value Bearer other-credential";
+    const error = await providerFor(fake)
+      .provision({ botId: "bot-a", homePath: "/unused" }, context)
+      .catch((e: Error) => e);
+    expect(String(error)).toContain("did not start");
+    expect(String(error)).not.toContain("private-value");
+    expect(String(error)).not.toContain("other-credential");
+  });
+
   it("removes a new VM that does not become ready", async () => {
     const fake = new FakeExe((command) =>
       command.some((arg) => arg.includes("/dev/tcp")) ? { code: 1 } : {},

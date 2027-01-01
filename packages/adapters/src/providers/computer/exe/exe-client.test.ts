@@ -234,6 +234,22 @@ describe("ExeSdkClient", () => {
     await expect(client.remove("rakazo-box", signal)).rejects.toThrow("busy");
   });
 
+  it("redacts the API key, URLs and credentials echoed in a delete error", async () => {
+    const api = fakeApi(() => ({
+      deleted: [],
+      failed: ["rakazo-box"],
+      errors: {
+        "rakazo-box":
+          "rejected exe1.token via https://exe.dev/x?ticket=private-value Bearer other-credential",
+      },
+    }));
+    const client = await ExeSdkClient.create("exe1.token", api.fetch);
+    const error = await client.remove("rakazo-box", signal).catch((e: Error) => e);
+    expect(String(error)).toContain("exe.dev did not delete rakazo-box");
+    for (const secret of ["exe1.token", "private-value", "other-credential", "exe.dev/x"])
+      expect(String(error)).not.toContain(secret);
+  });
+
   it("streams a script's output and returns its exit status", async () => {
     const api = fakeApi(() => [
       { stdout: Buffer.from("out").toString("base64") },

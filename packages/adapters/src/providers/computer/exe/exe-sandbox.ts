@@ -22,6 +22,7 @@ import {
 import { computerGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 import { BOOT_SCRIPT, EXEC_WRAPPER } from "./exe-boot.js";
 import type { ExeClient, ExeVm } from "./exe-client.js";
+import { redactExeDetail } from "./exe-client.js";
 
 // Pin a release tag or digest with EXE_SANDBOX_COMPUTER_IMAGE in production.
 const DEFAULT_COMPUTER_IMAGE = "ghcr.io/elie222/rakazo/computer:edge";
@@ -266,7 +267,7 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     );
     if (code !== 0) {
       throw new Error(
-        `exe.dev computer ${name} did not start: ${Buffer.concat(output).toString("utf8").trim()}`,
+        `exe.dev computer ${name} did not start: ${redactExeDetail(Buffer.concat(output).toString("utf8"))}`,
       );
     }
   }
