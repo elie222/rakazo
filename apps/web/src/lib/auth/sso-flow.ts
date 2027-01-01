@@ -121,6 +121,7 @@ export async function runSessionSsoFlow(
   try {
     popup = window.open("about:blank", SSO_CHANNEL, "popup,width=560,height=720");
     if (!popup) throw new Error(t`Could not continue`);
+    popup.opener = null;
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new Error(t`Could not continue`)), SSO_TIMEOUT_MS);
     });

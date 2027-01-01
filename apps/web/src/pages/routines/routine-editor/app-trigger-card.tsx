@@ -184,7 +184,7 @@ export function useAppTriggerCatalog(enabled: boolean): AppTriggerCatalog {
         const popup = window.open(
           data.authorizationUrl,
           "rakazo-app-trigger-oauth",
-          "popup,width=560,height=700",
+          "popup,width=560,height=700,noopener,noreferrer",
         );
         if (!popup) {
           setError("Allow pop-ups to connect an account without losing your edits.");
