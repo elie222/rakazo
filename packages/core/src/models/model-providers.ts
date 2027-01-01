@@ -1,5 +1,6 @@
 import type {
   Bot,
+  CompatibleEndpointPreset,
   ModelApiProtocol,
   ModelCatalogEntry,
   ModelSettings,
@@ -12,6 +13,7 @@ import {
   compatibleModelLabel,
   connectionProviderName,
   distinctConnectionNames,
+  matchCompatibleEndpointPreset,
   modelConnectionNames,
   normalizeOpenAiCompatibleBaseUrl,
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -288,6 +290,8 @@ export type ConnectedModelChoice = {
   modelLabel?: string;
   /** The catalog says whether the model reads images; unknown for free-form ids. */
   images?: boolean;
+  /** True when the serving connection is a multi-vendor model router (e.g. OpenRouter, Concentrate). */
+  modelRouter?: boolean;
 };
 
 type CatalogModelRef = {
@@ -300,6 +304,7 @@ type CatalogModelRef = {
   auth?: ModelCatalogEntry["auth"];
   placeholder?: boolean;
   images?: boolean;
+  endpointPresets?: CompatibleEndpointPreset[];
   /** The connections that serve the model, when not every connection of its provider does. */
   credentialIds?: readonly string[];
 };
@@ -310,6 +315,8 @@ type CredentialModelRef = {
   authKind?: string;
   provider: string;
   label: string;
+  baseUrl?: string;
+  endpointName?: string;
   modelId?: string | null;
   enabledModelIds?: readonly string[] | null;
   modelLabels?: Readonly<Record<string, string>>;
@@ -599,6 +606,16 @@ export function connectedModelChoices(
     const label = original.id && names.get(original.id);
     return label && label !== original.label ? { ...original, label } : original;
   });
+  const endpointPresets = compatibleEndpointPresets(catalog);
+  const isCredentialRouter = (credential: CredentialModelRef): boolean => {
+    if (canonicalPiProviderId(credential.provider) === "openrouter") return true;
+    if (credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) return false;
+    const preset = matchCompatibleEndpointPreset(endpointPresets, credential.baseUrl);
+    if (preset?.modelRouter || preset?.id === "concentrate") return true;
+    if (credential.endpointName?.toLowerCase().includes("concentrate")) return true;
+    if (credential.baseUrl?.toLowerCase().includes("concentrate.ai")) return true;
+    return false;
+  };
   for (const credential of namedCredentials) {
     const allProviderModels =
       modelsByProvider.get(canonicalPiProviderId(credential.provider)) ?? [];
@@ -642,6 +659,10 @@ export function connectedModelChoices(
           : catalogChoices(providerModels, credential.preserveModelOrder);
     if (credential.displayOnlyModelId)
       next = next.filter((row) => row.modelId !== credential.displayOnlyModelId);
+    const router = isCredentialRouter(credential);
+    if (router) {
+      next = next.map((choice) => ({ ...choice, modelRouter: true }));
+    }
     choices.push(
       ...(ownRows(credential)
         ? next.map((choice) => ({
@@ -811,6 +832,8 @@ export type ChatModelChoice = {
   title?: string;
   detail?: string;
   images?: boolean;
+  /** True when this choice comes from a multi-vendor model router (e.g. OpenRouter, Concentrate). */
+  modelRouter?: boolean;
 };
 
 function modelHeading(choice: ChatModelChoice) {

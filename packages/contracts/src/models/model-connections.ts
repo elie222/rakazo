@@ -505,6 +505,8 @@ export const CompatibleEndpointPresetSchema = z.object({
   publicModels: z.boolean().optional(),
   /** The protocol a new connection to this service starts on. */
   apiProtocol: ModelApiProtocolSchema.optional(),
+  /** Routes models across multiple upstream makers (e.g. Concentrate AI). */
+  modelRouter: z.literal(true).optional(),
 });
 export type CompatibleEndpointPreset = z.infer<typeof CompatibleEndpointPresetSchema>;
 

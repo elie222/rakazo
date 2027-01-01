@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { listSearch } from "../primitives/list-search.js";
+import { buildModelPickerView, isRouterChoice } from "./model-picker-view.js";
 import {
   botsWithOwnModel,
   canUseCompatibleModelAsDefault,
@@ -1330,4 +1331,155 @@ it("keeps a saved preference outside a legacy default's explicit list", () => {
     { provider, label: "Saved", modelId: "other", preferenceModelId: "saved" },
   ];
   expect(connectionForModelChoice(servers, { provider, modelId: "saved" })).toBe(servers[1]);
+});
+
+describe("buildModelPickerView router drill-down", () => {
+  it("tags OpenRouter and Concentrate AI choices as routers in connectedModelChoices", () => {
+    const choices = connectedModelChoices(
+      [
+        { id: "c-ant", provider: "anthropic", label: "Anthropic", modelId: "claude-sonnet-4.5" },
+        { id: "c-or", provider: "openrouter", label: "OpenRouter" },
+        {
+          id: "c-conc",
+          provider: "openai-compatible",
+          label: "Concentrate AI",
+          baseUrl: "https://api.concentrate.ai/v1",
+          enabledModelIds: ["anthropic/claude-opus-4.5", "openai/gpt-5"],
+        },
+        {
+          id: "c-local",
+          provider: "openai-compatible",
+          label: "Local Ollama",
+          baseUrl: "http://localhost:11434/v1",
+          enabledModelIds: ["llama3.2"],
+        },
+      ],
+      [
+        {
+          provider: "anthropic",
+          providerName: "Anthropic",
+          id: "claude-sonnet-4.5",
+          label: "Claude Sonnet 4.5",
+        },
+        {
+          provider: "openrouter",
+          providerName: "OpenRouter",
+          id: "anthropic/claude-opus-5.5",
+          label: "Anthropic: Claude Opus 5.5",
+        },
+        {
+          provider: "openai-compatible",
+          providerName: "OpenAI-compatible",
+          id: "custom",
+          label: "Custom",
+          placeholder: true,
+          endpointPresets: [
+            {
+              id: "concentrate",
+              name: "Concentrate AI",
+              baseUrl: "https://api.concentrate.ai/v1",
+              modelRouter: true,
+            },
+          ],
+        },
+      ],
+    );
+    expect(isRouterChoice(choices.find((c) => c.provider === "anthropic")!)).toBe(false);
+    expect(isRouterChoice(choices.find((c) => c.provider === "openrouter")!)).toBe(true);
+    expect(isRouterChoice(choices.find((c) => c.providerLabel === "Concentrate AI")!)).toBe(true);
+    expect(isRouterChoice(choices.find((c) => c.providerLabel === "Local Ollama")!)).toBe(false);
+  });
+
+  it("drills root -> router -> vendor -> models, skips vendor when <= 1 vendor, and flattens search", () => {
+    const choices = [
+      {
+        key: "anthropic::claude-sonnet-4.5",
+        label: "Claude Sonnet 4.5 (Anthropic)",
+        provider: "anthropic",
+        providerLabel: "Anthropic",
+        modelLabel: "Claude Sonnet 4.5",
+        modelId: "claude-sonnet-4.5",
+      },
+      {
+        key: "openrouter::anthropic/claude-opus-5.5",
+        label: "Anthropic: Claude Opus 5.5 (OpenRouter)",
+        provider: "openrouter",
+        providerLabel: "OpenRouter",
+        modelLabel: "Anthropic: Claude Opus 5.5",
+        modelId: "anthropic/claude-opus-5.5",
+      },
+      {
+        key: "openrouter::deepseek/deepseek-v4.1-flash",
+        label: "DeepSeek: DeepSeek V4.1 Flash (OpenRouter)",
+        provider: "openrouter",
+        providerLabel: "OpenRouter",
+        modelLabel: "DeepSeek: DeepSeek V4.1 Flash",
+        modelId: "deepseek/deepseek-v4.1-flash",
+      },
+      {
+        key: "openai-compatible::bare-model",
+        label: "bare-model (Concentrate AI)",
+        provider: "openai-compatible",
+        providerLabel: "Concentrate AI",
+        modelLabel: "bare-model",
+        modelId: "bare-model",
+        modelRouter: true,
+      },
+    ];
+
+    const root = buildModelPickerView(choices, {
+      selectedKey: "openrouter::anthropic/claude-opus-5.5",
+      path: {},
+      searching: false,
+      expanded: new Set(),
+    });
+    expect(root.sections.map((s) => s.heading)).toEqual(["Anthropic"]);
+    expect(root.drillRows.map((d) => [d.label, d.selectedLabel])).toEqual([
+      ["OpenRouter", "Claude Opus 5.5"],
+      ["Concentrate AI", undefined],
+    ]);
+
+    const openRouter = buildModelPickerView(choices, {
+      selectedKey: "openrouter::anthropic/claude-opus-5.5",
+      path: root.drillRows[0]!.nextPath,
+      searching: false,
+      expanded: new Set(),
+    });
+    expect(openRouter.title).toBe("OpenRouter");
+    expect(openRouter.parentPath).toEqual({});
+    expect(openRouter.drillRows.map((d) => [d.label, d.selectedLabel])).toEqual([
+      ["Anthropic", "Claude Opus 5.5"],
+      ["DeepSeek", undefined],
+    ]);
+
+    const anthropic = buildModelPickerView(choices, {
+      selectedKey: "openrouter::anthropic/claude-opus-5.5",
+      path: openRouter.drillRows[0]!.nextPath,
+      searching: false,
+      expanded: new Set(),
+    });
+    expect(anthropic.title).toBe("Anthropic");
+    expect(anthropic.parentPath).toEqual(root.drillRows[0]!.nextPath);
+    expect(anthropic.sections[0]?.data.map((c) => c.title)).toEqual(["Claude Opus 5.5"]);
+
+    // Concentrate with 0/1 vendor skips directly to models.
+    const concentrate = buildModelPickerView(choices, {
+      selectedKey: "",
+      path: root.drillRows[1]!.nextPath,
+      searching: false,
+      expanded: new Set(),
+    });
+    expect(concentrate.drillRows).toEqual([]);
+    expect(concentrate.sections[0]?.data.map((c) => c.title)).toEqual(["bare-model"]);
+
+    // Searching at root flattens all matches.
+    const searchRoot = buildModelPickerView(choices, {
+      selectedKey: "",
+      path: {},
+      searching: true,
+      expanded: new Set(),
+    });
+    expect(searchRoot.drillRows).toEqual([]);
+    expect(searchRoot.sections.flatMap((s) => s.data.map((c) => c.key))).toHaveLength(4);
+  });
 });

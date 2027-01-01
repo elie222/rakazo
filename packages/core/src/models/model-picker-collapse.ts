@@ -255,7 +255,10 @@ export function collapseOlderModels<
   });
 }
 
-function sectionMakerRank(section: { heading?: string; data: readonly ChatModelChoice[] }): number {
+export function sectionMakerRank(section: {
+  heading?: string;
+  data: readonly ChatModelChoice[];
+}): number {
   const first = section.data[0];
   const vendorPrefix = first?.modelId?.includes("/")
     ? first.modelId.split("/")[0]?.replace(/^~/, "")
@@ -272,7 +275,7 @@ function sectionMakerRank(section: { heading?: string; data: readonly ChatModelC
   return FEATURED_MAKER_ORDER.length;
 }
 
-function sectionHasPrimaryModel(section: { data: readonly ChatModelChoice[] }): boolean {
+export function sectionHasPrimaryModel(section: { data: readonly ChatModelChoice[] }): boolean {
   return section.data.some((choice) => {
     if (!choice.modelId || choice.preserveModelOrder) return true;
     const release = parseModelRelease(choice.modelId);
