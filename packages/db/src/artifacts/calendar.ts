@@ -240,6 +240,7 @@ function createMeetingsCalendarSource(prisma: PrismaClient): CalendarSource {
             platform: true,
             status: true,
             scheduledFor: true,
+            receivedAt: true,
             closedAt: true,
           },
           orderBy: [{ scheduledFor: "asc" }],
@@ -268,7 +269,13 @@ function createMeetingsCalendarSource(prisma: PrismaClient): CalendarSource {
       const seenSessionIds = new Set<string>();
 
       for (const session of sessions) {
-        if (!session.scheduledFor) continue;
+        const { scheduledFor, receivedAt, closedAt } = session;
+        if (!scheduledFor) continue;
+        // Skipped, removed or moved before anyone joined, so no meeting took place.
+        if (session.status === "ended" && (!receivedAt || (closedAt && closedAt < scheduledFor))) {
+          seenSessionIds.add(session.id);
+          continue;
+        }
         const status = meetingSessionCalendarStatus(session.status);
         if (!query.includeCancelled && status === "cancelled") continue;
         seenSessionIds.add(session.id);
@@ -276,8 +283,8 @@ function createMeetingsCalendarSource(prisma: PrismaClient): CalendarSource {
           id: `meeting:${session.id}`,
           source: "meeting",
           title: meetingPlatformNames[MeetingPlatformSchema.parse(session.platform)],
-          startsAt: session.scheduledFor.toISOString(),
-          endsAt: session.closedAt ? session.closedAt.toISOString() : null,
+          startsAt: scheduledFor.toISOString(),
+          endsAt: closedAt ? closedAt.toISOString() : null,
           allDay: false,
           status,
           notes: null,
