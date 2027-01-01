@@ -177,13 +177,9 @@ export function useBotEmailRows({
             />,
             ...(unlink.error
               ? [
-                  <Text
-                    key="unlinkError"
-                    accessibilityRole="alert"
-                    style={{ color: tokens.destructive, padding: 16 }}
-                  >
+                  <ErrorText key="unlinkError" style={{ padding: 16 }}>
                     {errorText(unlink.error, t`Could not unlink email address`)}
-                  </Text>,
+                  </ErrorText>,
                 ]
               : []),
           ]
