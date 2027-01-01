@@ -155,13 +155,18 @@ export class LiveVoiceBridge {
     socket.on("error", onSocketError);
 
     const origin = request.headers.origin;
+    const screen = parsed.searchParams.get("screen") === "1";
+    // A browser WebSocket always sends Origin; reject screen control from clients that hide it.
+    if (screen && (!origin || !this.deps.trustedOrigin(origin))) {
+      rejectUpgrade(socket, 403, "Forbidden");
+      return true;
+    }
     if (origin && !this.deps.trustedOrigin(origin)) {
       rejectUpgrade(socket, 403, "Forbidden");
       return true;
     }
 
     const botId = parsed.searchParams.get("botId")?.trim() ?? "";
-    const screen = parsed.searchParams.get("screen") === "1";
     // Disconnecting must stop screen control, even if a client requests call recovery.
     if ((!botId && !screen) || (screen && parsed.searchParams.has("resume"))) {
       rejectUpgrade(socket, 400, "Bad Request");
