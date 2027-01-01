@@ -9,6 +9,7 @@ import path from "node:path";
 import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import { getLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
@@ -33,6 +34,7 @@ describe("user device client", () => {
   let serverUrl: string;
   let upgrades: IncomingMessage[];
   let reject401: boolean;
+  let rejectStatus: number | undefined;
   let refusedBecause: string | undefined;
   let client: UserDeviceClient | undefined;
   let revoked: ReturnType<typeof vi.fn<(reason?: string) => void>>;
@@ -42,12 +44,17 @@ describe("user device client", () => {
     root = await realpath(await mkdtemp(path.join(tmpdir(), "rakazo-device-test-")));
     upgrades = [];
     reject401 = false;
+    rejectStatus = undefined;
     refusedBecause = undefined;
     revoked = vi.fn<(reason?: string) => void>();
     http = createServer();
     wss = new WebSocketServer({ noServer: true });
     http.on("upgrade", (request, socket, head) => {
       upgrades.push(request);
+      if (rejectStatus !== undefined) {
+        socket.end(`HTTP/1.1 ${rejectStatus} Error\r\nContent-Length: 0\r\n\r\n`);
+        return;
+      }
       if (
         reject401 ||
         request.url !== USER_DEVICE_CONNECT_PATH ||
@@ -68,6 +75,7 @@ describe("user device client", () => {
   afterEach(async () => {
     client?.close();
     client = undefined;
+    vi.restoreAllMocks();
     for (const ws of wss.clients) ws.terminate();
     sockets.length = 0;
     wss.close();
@@ -463,6 +471,125 @@ describe("user device client", () => {
       );
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("logs close context with in-flight count and non-401 unexpected responses", async () => {
+    const warn = vi.spyOn(getLogger(), "warn");
+    start();
+    const ws = await connection();
+    const received = frames(ws);
+    ws.send(
+      JSON.stringify({ type: "request", id: "p", request: { method: "provision", botId: "bot" } }),
+    );
+    await until(() => received.some((frame) => frame.id === "p" && "done" in frame.frame));
+    ws.send(
+      JSON.stringify({
+        type: "request",
+        id: "long",
+        request: {
+          method: "execute",
+          botId: "bot",
+          command: {
+            env: nodeEnv,
+            argv: [process.execPath, "-e", "console.log('started'); setInterval(() => {}, 1000)"],
+          },
+        },
+      }),
+    );
+    await until(() =>
+      received.some(
+        (frame) =>
+          frame.id === "long" && (frame.frame.value as { type?: string })?.type === "stdout",
+      ),
+    );
+    rejectStatus = 503;
+    ws.close(1012, "Server\r\nrestarting");
+    await until(() =>
+      warn.mock.calls.some(([message]) => message === "user device client socket closed"),
+    );
+    expect(warn).toHaveBeenCalledWith("user device client socket closed", {
+      code: 1012,
+      reason: "Server restarting",
+      durationMs: expect.any(Number),
+      inFlightCount: 1,
+    });
+    await until(() =>
+      warn.mock.calls.some(([message]) => message === "user device client unexpected response"),
+    );
+    expect(warn).toHaveBeenCalledWith("user device client unexpected response", {
+      statusCode: 503,
+    });
+    expect(revoked).not.toHaveBeenCalled();
+  });
+
+  it("logs socket errors when the server is unreachable", async () => {
+    const warn = vi.spyOn(getLogger(), "warn");
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+    start();
+    await until(() =>
+      warn.mock.calls.some(([message]) => message === "user device client socket error"),
+    );
+    expect(warn).toHaveBeenCalledWith("user device client socket error", {
+      error: expect.any(Error),
+    });
+  });
+
+  it("refreshes liveness on incoming ping and logs ping timeouts when silent", async () => {
+    const warn = vi.spyOn(getLogger(), "warn");
+    const silentServer = createServer();
+    const silentWss = new WebSocketServer({ noServer: true, autoPong: false });
+    const silentSockets: WebSocket[] = [];
+    silentServer.on("upgrade", (request, socket, head) => {
+      silentWss.handleUpgrade(request, socket, head, (ws) => {
+        silentSockets.push(ws);
+        silentWss.emit("connection", ws);
+      });
+    });
+    await new Promise<void>((resolve) => silentServer.listen(0, "127.0.0.1", resolve));
+    serverUrl = `http://127.0.0.1:${(silentServer.address() as AddressInfo).port}`;
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      start();
+      while (silentSockets.length < 1) await once(silentWss, "connection");
+      const first = silentSockets[0]!;
+      // Wait for a pong from the client so its "open" handler has registered the ping interval.
+      const ready = once(first, "pong");
+      first.ping();
+      await ready;
+
+      const pingReceived = once(first, "ping");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await pingReceived;
+
+      // Incoming server ping refreshes client liveness even without a pong to the client's ping.
+      const pingPong = once(first, "pong");
+      first.ping();
+      await pingPong;
+      const secondPing = once(first, "ping");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await secondPing;
+      expect(silentSockets).toHaveLength(1);
+      expect(warn).not.toHaveBeenCalledWith("user device client ping timeout", expect.anything());
+
+      // Without any pong, ping, or message, the next interval terminates and logs.
+      await vi.advanceTimersByTimeAsync(30_000);
+      await until(() =>
+        warn.mock.calls.some(([message]) => message === "user device client ping timeout"),
+      );
+      expect(warn).toHaveBeenCalledWith("user device client ping timeout", {
+        durationMs: expect.any(Number),
+        inFlightCount: 0,
+      });
+      while (silentSockets.length < 2) await once(silentWss, "connection");
+    } finally {
+      vi.useRealTimers();
+      client?.close();
+      client = undefined;
+      for (const ws of silentWss.clients) ws.terminate();
+      silentWss.close();
+      silentServer.closeAllConnections();
+      await new Promise<void>((resolve) => silentServer.close(() => resolve()));
     }
   });
 });

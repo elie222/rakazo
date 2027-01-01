@@ -42,12 +42,12 @@
   },
   "dependencies": {
     "@axiomhq/js": "2.0.0",
-    "@sentry/node": "11.27.0",
-    "hono": "4.13.27"
+    "@sentry/node": "11.30.0",
+    "hono": "5.0.7"
   },
   "devDependencies": {
-    "fast-check": "4.10.2",
-    "typescript": "7.0.2",
+    "fast-check": "5.0.1",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

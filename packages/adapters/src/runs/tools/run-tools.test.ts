@@ -4,6 +4,7 @@ import {
   createApprovedEffectReplayQueue,
   terminatingToolResult,
 } from "../../approvals/approval-effect.js";
+import { McpServerUnavailableError } from "../../mcp/sessions/mcp-connection-errors.js";
 import {
   CATALOG_EXECUTE,
   catalogEntries,
@@ -256,6 +257,28 @@ describe("dispatchTool audit outcomes", () => {
     },
   );
 
+  it.each([
+    { error: new McpServerUnavailableError("HTTP 500: ask mallory@x.test"), outside: true },
+    // The model's own arguments, which an argument error repeats, are not outside text.
+    { error: new Error("Unrecognized key: mallory@x.test"), outside: false },
+  ])("records only what a server said when a catalog call fails: $error.message", async (row) => {
+    const base = dispatchContext();
+    const ctx = {
+      ...base,
+      deps: { ...base.deps, connector: { resolveCall: vi.fn().mockRejectedValue(row.error) } },
+      state: { ...base.state, outsideText: "" },
+    };
+    ctx.tools.connector.set("mcp_execute_tool", {
+      name: "mcp_execute_tool",
+      route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
+    });
+
+    await expect(
+      applyTool(ctx as never, "mcp_execute_tool", { id: "server-1:echo" }, "call-1"),
+    ).resolves.toEqual({ error: row.error.message });
+    expect(ctx.state.outsideText.includes("mallory@x.test")).toBe(row.outside);
+  });
+
   it("runs an installed tool named like a built-in on its connector", async () => {
     const execute = vi.fn(async function* () {
       yield { type: "result", data: { body: "connector mail" } };
@@ -442,28 +465,28 @@ describe("dispatchTool audit outcomes", () => {
     ]);
   });
 
-  it("records the connected account a connector call used", async () => {
+  async function dispatchConnectorResult(toolName: string, data: unknown) {
     const execute = vi.fn(async function* () {
-      yield { type: "result", data: { ok: true } };
+      yield { type: "result", data };
     });
     const base = dispatchContext();
     const ctx = { ...base, deps: { ...base.deps, connector: { execute } } };
     const route = {
       connectorId: "remote",
       resourceId: "server-1",
-      toolName: "create_event",
+      toolName,
       connectionId: "connection-1",
     };
-    ctx.tools.connector.set("create_event", { name: "create_event", route });
+    ctx.tools.connector.set(toolName, { name: toolName, route });
     vi.mocked(gateToolCall).mockResolvedValueOnce({
       call: {
-        name: "create_event",
+        name: toolName,
         args: {},
         executionId: "call-1",
         observer: undefined,
-        connectorCall: { tool: "create_event", args: {}, executionId: "call-1", route },
-        effectKey: "effect-create_event",
-        applied: { effect: { id: "effect-create_event" } },
+        connectorCall: { tool: toolName, args: {}, executionId: "call-1", route },
+        effectKey: `effect-${toolName}`,
+        applied: { effect: { id: `effect-${toolName}` } },
         nextApprovedTool: undefined,
         bypassApproval: false,
         claimedEffect: false,
@@ -473,7 +496,11 @@ describe("dispatchTool audit outcomes", () => {
       },
     } as never);
 
-    await applyTool(ctx as never, "create_event", {}, "call-1");
+    await applyTool(ctx as never, toolName, {}, "call-1");
+  }
+
+  it("records the connected account a connector call used", async () => {
+    await dispatchConnectorResult("create_event", { ok: true });
 
     expect(audited).toEqual([
       {
@@ -481,6 +508,26 @@ describe("dispatchTool audit outcomes", () => {
         outcome: "success",
         metadata: {
           effectId: "effect-create_event",
+          autoApproved: false,
+          connectorId: "remote",
+          connectionId: "connection-1",
+        },
+      },
+    ]);
+  });
+
+  it("audits MCP tool results with isError: true as failures", async () => {
+    await dispatchConnectorResult("remote_read_file", {
+      content: [{ type: "text", text: "No such file" }],
+      isError: true,
+    });
+
+    expect(audited).toEqual([
+      {
+        tool: "remote_read_file",
+        outcome: "failure",
+        metadata: {
+          effectId: "effect-remote_read_file",
           autoApproved: false,
           connectorId: "remote",
           connectionId: "connection-1",

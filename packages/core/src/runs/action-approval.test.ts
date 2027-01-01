@@ -127,7 +127,7 @@ describe("toolRequiresApproval", () => {
   });
 
   it("never asks before reading the bots it manages or organizing the sidebar", () => {
-    for (const name of ["list_fleet", "organize_bot", "update_bot"]) {
+    for (const name of ["list_bots", "organize_bot", "update_bot"]) {
       expect(toolRequiresApproval(name, false)).toBe(false);
       expect(toolRequiresExplicitApproval(name)).toBe(false);
     }

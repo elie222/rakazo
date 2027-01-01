@@ -4,7 +4,7 @@
     "slug": "rakazo",
     "owner": "inbox-zero",
     "scheme": "rakazo",
-    "version": "1.0.35",
+    "version": "1.0.36",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -152,7 +152,8 @@
           "NSAllowsLocalNetworking": true
         },
         "UIBackgroundModes": ["voip", "audio", "remote-notification"],
-        "NSUserActivityTypes": ["INSendMessageIntent"]
+        "NSUserActivityTypes": ["INSendMessageIntent"],
+        "LSApplicationQueriesSchemes": ["mailto", "tel"]
       },
       "entitlements": {
         "com.apple.developer.usernotifications.time-sensitive": true,

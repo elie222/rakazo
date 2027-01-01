@@ -47,7 +47,7 @@ import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
 import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
 import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
-import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
+import { COMPUTER_MODE_TOOLS, computerModeFindTools } from "./pi-runtime-computer-mode.js";
 import { canonicalTools, normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
 import { runsInOrder } from "./pi-runtime-tool-order.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
@@ -87,14 +87,24 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
   return Number(raw);
 }
 
+// Built-in tools with no way to read on from a shortened result. Running a paid one again costs more.
+const RECOVERABLE_BUILTINS: ReadonlySet<string> = new Set([
+  "collections",
+  "list_files",
+  "list_reminders",
+  "paid_request",
+  "read_mac_mail",
+  "read_mac_messages",
+  "read_note",
+  "read_phone_call",
+  "save_page",
+  "scratchpad_list",
+  "service_call",
+  "task_catalog",
+]);
+
 function supportsResultRecovery(tool: ConnectorTool) {
-  return (
-    !!tool.route ||
-    tool.name === "save_page" ||
-    tool.name === "read_note" ||
-    tool.name === "read_mac_mail" ||
-    tool.name === "read_mac_messages"
-  );
+  return !!tool.route || RECOVERABLE_BUILTINS.has(tool.name);
 }
 
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
@@ -540,15 +550,16 @@ function toAgentTool(
                 };
               }
               if (tool.name === FIND_TOOL) {
-                // Outside computer mode, screen tools are reached by entering it, not by search.
-                const findable =
-                  host.computerModeAllowed && !host.computerModeAllowed()
-                    ? deferred.filter((candidate) => !COMPUTER_MODE_TOOLS.has(candidate.name))
-                    : deferred;
-                const { hits, result } = await findTools(
-                  { deferred: findable, listed, search: host.request.searchTools },
-                  args,
+                const scoped = computerModeFindTools(
+                  deferred,
+                  listed,
                   host.request.unavailableToolReasons,
+                  host.computerModeAllowed,
+                );
+                const { hits, result } = await findTools(
+                  { deferred: scoped.deferred, listed, search: host.request.searchTools },
+                  args,
+                  scoped.unavailableToolReasons,
                 );
                 host.findToolCalls = (host.findToolCalls ?? 0) + 1;
                 for (const hit of hits) {

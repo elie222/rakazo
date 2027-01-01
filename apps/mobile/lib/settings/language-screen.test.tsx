@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { APP_LOCALE_LABELS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -38,6 +38,7 @@ vi.mock("../i18n/ui-direction", () => ({ applyMobileUiDirection: vi.fn() }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../../components/native/native-symbol", () => ({

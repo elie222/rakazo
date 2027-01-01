@@ -3,8 +3,10 @@ import type {
   ModelCredential,
   ModelRoleChoice,
   ThinkingLevel,
+  ThreadMessage,
 } from "@rakazo/contracts";
 import { modelRoleConnectionId, OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+import { isDurableMessage } from "../messages/message-pages.js";
 import { modelMark } from "../models/model-marks.js";
 import type { ChatModelChoice, ConnectedModelChoice } from "../models/model-providers.js";
 import {
@@ -271,6 +273,7 @@ export function botModelState({
     },
     /** No connected provider offers a model, so a picker should offer to connect one. */
     nothingConnected: connected.length === 0,
+    selectedProvider: provider,
     selectedName,
     selectedMark,
     thinkingLevels,
@@ -418,4 +421,58 @@ export function fallbackModelOffer({
     return { label, key: state.savedModelKey(choice.key) };
   }
   return null;
+}
+
+const PROMPT_CACHE_WINDOW_MS: Record<string, number> = {
+  deepseek: 60 * 60_000,
+  "openai-codex": 30 * 60_000,
+  openai: 10 * 60_000,
+};
+const DEFAULT_PROMPT_CACHE_WINDOW_MS = 5 * 60_000;
+
+/** Latest bot reply timestamp in a thread snapshot, ignoring live progress placeholders. */
+export function lastAssistantReplyAt(
+  snapshot:
+    | {
+        messages?: readonly {
+          id: string;
+          role: ThreadMessage["role"];
+          runId?: string | null;
+          createdAt?: string | null;
+        }[];
+        latestTerminal?: { completedAt?: string | null };
+      }
+    | null
+    | undefined,
+): string | null {
+  if (!snapshot) return null;
+  const messages = snapshot.messages;
+  if (messages) {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const message = messages[i];
+      // A message without a run, such as a greeting, did not come from a model.
+      if (
+        message?.role === "bot" &&
+        message.runId &&
+        message.createdAt &&
+        isDurableMessage(message)
+      )
+        return message.createdAt;
+    }
+  }
+  return snapshot.latestTerminal?.completedAt ?? null;
+}
+
+/** Whether the active thread likely still has a warm prompt cache for the current provider. */
+export function hasWarmPromptCache(
+  lastReplyAt: string | null | undefined,
+  provider?: string | null,
+  now = Date.now(),
+): boolean {
+  if (!lastReplyAt) return false;
+  const ts = Date.parse(lastReplyAt);
+  if (!Number.isFinite(ts)) return false;
+  const windowMs = (provider && PROMPT_CACHE_WINDOW_MS[provider]) || DEFAULT_PROMPT_CACHE_WINDOW_MS;
+  const ageMs = now - ts;
+  return ageMs >= -60_000 && ageMs < windowMs;
 }

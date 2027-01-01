@@ -24,6 +24,7 @@ import { useMobileTokens } from "../../lib/native/native";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { ErrorText } from "../ui/error-text";
 
 const sheetPadding = 24;
 
@@ -136,11 +137,7 @@ export function ComputerUpdateProgress() {
                 );
               })
             )}
-            {errorId === selected.id ? (
-              <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-                {t`Could not complete action`}
-              </Text>
-            ) : null}
+            {errorId === selected.id ? <ErrorText>{t`Could not complete action`}</ErrorText> : null}
             {selected.status === "failed" ? (
               <NativeActionButton
                 label={t`Restore last save`}

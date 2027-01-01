@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -373,6 +373,19 @@ describe("native markdown view", () => {
       rowEvenBackgroundColor: "transparent",
       rowOddBackgroundColor: "transparent",
     });
+  });
+
+  it("marks bare links in CJK text, which the native parser would leave as plain text", () => {
+    renderToStaticMarkup(
+      <ChatMarkdown>
+        {
+          "见（https://example.test/a）。**重点** [甲](https://example.test/b) `https://example.test/码`"
+        }
+      </ChatMarkdown>,
+    );
+    expect(nativeProps().markdown).toBe(
+      "见（<https://example.test/a>）。**重点** [甲](https://example.test/b) `https://example.test/码`",
+    );
   });
 
   it("reverses RTL table columns for the native view", () => {

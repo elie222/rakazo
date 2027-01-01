@@ -31,6 +31,7 @@ import {
   confirmUnchanged,
   downloadHome,
   exportsDiffer,
+  isMissingObjectError,
   objectKey,
   packCheckpoint,
   planHomeBlocks,
@@ -233,10 +234,17 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         const index = teamEntries(key);
         const wanted = new Set(targets);
         present = false;
-        await checkHomeArchive(downloadHome(this.storage, home, stored), this.limits, (entry) => {
-          index.record(entry);
-          if (wanted.has(entry)) present = true;
-        });
+        try {
+          await checkHomeArchive(downloadHome(this.storage, home, stored), this.limits, (entry) => {
+            index.record(entry);
+            if (wanted.has(entry)) present = true;
+          });
+        } catch (error) {
+          if (!isMissingObjectError(error)) throw error;
+          const current = await this.records.load(botId);
+          if (!current) return false;
+          throw current.revision !== stored ? new StaleHomeCacheError() : error;
+        }
         this.lastTeamEntries = index;
       }
       if (!present) return false;
@@ -522,13 +530,13 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
                 );
               } catch (error) {
                 signal?.throwIfAborted();
-                // Another host can prune this revision before we reach the publish check.
+                // Another host can prune this revision or delete the home before we reach publish.
                 const latest = await this.records.load(botId);
-                if (
+                const pruned =
                   latest?.storageId === stored.storageId &&
                   latest.revision &&
-                  latest.revision !== revision
-                )
+                  latest.revision !== revision;
+                if ((!latest && isMissingObjectError(error)) || pruned)
                   throw new StaleHomeCacheError();
                 throw error;
               } finally {

@@ -3,6 +3,7 @@ import { isDesktopMenuCommand } from "@rakazo/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { hasOpenDialog } from "../../lib/platform/has-open-dialog";
+import { shortcutLetter } from "../../lib/platform/shortcut-letter";
 import { useEventListener } from "../../lib/use-event-listener";
 
 export type ShellShortcut =
@@ -67,7 +68,7 @@ export function quoteShortcutKeys(host: ShortcutHost) {
 export function isQuoteShortcut(event: KeyboardEvent, host: ShortcutHost) {
   if (!primaryModifier(event, host.apple) || event.altKey || event.repeat) return false;
   const chord = quoteChord(host);
-  return event.key.toUpperCase() === chord.key && event.shiftKey === chord.shift;
+  return shortcutLetter(event).toUpperCase() === chord.key && event.shiftKey === chord.shift;
 }
 
 /** The chord `isQuoteShortcut` answers, written the way the pill shows it. */
@@ -119,7 +120,7 @@ export function shouldIgnoreDismissEscape(event: KeyboardEvent): boolean {
  */
 export function shellShortcut(event: KeyboardEvent, host: ShortcutHost): ShellShortcut | null {
   if (event.repeat || !event.key || isComposingKey(event)) return null;
-  const key = event.key.toLowerCase();
+  const key = shortcutLetter(event);
   if (key === "l" && isQuoteShortcut(event, host)) {
     return { type: "quote-selection" };
   }

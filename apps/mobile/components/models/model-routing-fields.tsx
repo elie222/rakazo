@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { TextStyle } from "react-native";
-import { Text, TextInput } from "react-native";
+import { SettingsGroup, SettingsInputRow } from "../settings/settings-group";
 
 export function ModelRoutingFields({
   needsProject,
@@ -10,8 +9,6 @@ export function ModelRoutingFields({
   projectId,
   region,
   busy,
-  sectionTitleStyle,
-  keyInputStyle,
   onChangeAccountId,
   onChangeGatewayId,
   onChangeProjectId,
@@ -25,8 +22,6 @@ export function ModelRoutingFields({
   projectId: string;
   region: string;
   busy: boolean;
-  sectionTitleStyle: TextStyle;
-  keyInputStyle: TextStyle;
   onChangeAccountId: (value: string) => void;
   onChangeGatewayId: (value: string) => void;
   onChangeProjectId: (value: string) => void;
@@ -38,33 +33,33 @@ export function ModelRoutingFields({
     setter(value);
     onClearFeedback();
   };
+  const primaryLabel = needsProject ? t`Project ID` : t`Account ID`;
+  const secondaryLabel = needsProject ? t`Region` : t`Gateway ID`;
   return (
     <>
-      <Text style={sectionTitleStyle}>{needsProject ? t`Project ID` : t`Account ID`}</Text>
-      <TextInput
-        accessibilityLabel={needsProject ? t`Project ID` : t`Account ID`}
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="off"
-        editable={!busy}
-        onChangeText={update(needsProject ? onChangeProjectId : onChangeAccountId)}
-        style={keyInputStyle}
-        value={needsProject ? projectId : accountId}
-      />
+      <SettingsGroup label={primaryLabel}>
+        <SettingsInputRow
+          accessibilityLabel={primaryLabel}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          editable={!busy}
+          onChangeText={update(needsProject ? onChangeProjectId : onChangeAccountId)}
+          value={needsProject ? projectId : accountId}
+        />
+      </SettingsGroup>
       {needsGateway || needsProject ? (
-        <>
-          <Text style={sectionTitleStyle}>{needsProject ? t`Region` : t`Gateway ID`}</Text>
-          <TextInput
-            accessibilityLabel={needsProject ? t`Region` : t`Gateway ID`}
+        <SettingsGroup label={secondaryLabel}>
+          <SettingsInputRow
+            accessibilityLabel={secondaryLabel}
             autoCapitalize="none"
             autoCorrect={false}
             autoComplete="off"
             editable={!busy}
             onChangeText={update(needsProject ? onChangeRegion : onChangeGatewayId)}
-            style={keyInputStyle}
             value={needsProject ? region : gatewayId}
           />
-        </>
+        </SettingsGroup>
       ) : null}
     </>
   );

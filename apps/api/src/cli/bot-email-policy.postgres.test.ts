@@ -1,10 +1,8 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { promisify } from "node:util";
 import { asSystem, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runBotEmailPolicy } from "./bot-email-policy.js";
 
-const run = promisify(execFile);
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const dbTests = databaseUrl ? describe : describe.skip;
 
@@ -17,10 +15,17 @@ dbTests("operator bot email policy command", { timeout: 120_000 }, () => {
     await db.prisma.$disconnect();
     await db.pool.end();
   });
-  const command = (...args: string[]) =>
-    run(process.execPath, ["--import", "tsx", "apps/api/src/cli/bot-email-policy.ts", ...args], {
-      env: process.env,
-    });
+  async function command(...args: string[]) {
+    const result = await runBotEmailPolicy(args, process.env);
+    if (result.status !== 0) {
+      throw Object.assign(new Error(result.stderr || `Exited with ${result.status}`), {
+        code: result.status,
+        stdout: result.stdout,
+        stderr: result.stderr,
+      });
+    }
+    return result;
+  }
 
   it("changes limits and reply access, records the operator change, and does not reactivate an account", async () => {
     const prisma = asSystem(db.prisma);
@@ -118,7 +123,7 @@ dbTests("operator bot email policy command", { timeout: 120_000 }, () => {
                 const [row] = await prisma.$queryRaw<{ waiting: bigint }[]>`
             SELECT count(*) AS waiting FROM pg_stat_activity
             WHERE datname = current_database() AND wait_event_type = 'Lock'
-              AND query LIKE 'SELECT id FROM "user"%FOR NO KEY UPDATE%'`;
+              AND query LIKE '%FROM "user"%FOR NO KEY UPDATE%'`;
                 return Number(row!.waiting);
               },
               { timeout: 30_000 },

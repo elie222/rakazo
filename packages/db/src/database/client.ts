@@ -1,7 +1,7 @@
 import { hostname } from "node:os";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { KeyProvider } from "@rakazo/adapter-kit";
-import { retry } from "@rakazo/core";
+import { errorMessage, retry } from "@rakazo/core";
 import { resolveContentEncryption } from "@rakazo/core/node/secrets-guard";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { ClientConfig, PoolClient } from "pg";
@@ -77,18 +77,66 @@ export async function setServerKeepalive(client: {
 const QUERY_TIMEOUT_MS = WRAPPED_OPERATION_OPTIONS.timeout + 30_000;
 
 export function createPool(connectionString: string, options: DbClientOptions = {}): Pool {
-  const pool = connectionPool(connectionString, options);
-  installDbContext(pool);
+  const opening = new WeakMap<object, number>();
+  class TrackedClient extends Client {
+    constructor(config?: ClientConfig) {
+      super(config);
+      opening.set(this, performance.now());
+    }
+  }
+  const pool = connectionPool(connectionString, options, TrackedClient);
+  const instance = hostname();
+  const reportCheckout = saturationReporter(pool, options.applicationName, Date.now);
+  installDbContext(pool, (startedAt, result) => {
+    const finishedAt = performance.now();
+    const waitMs = finishedAt - startedAt;
+    if ("acquireError" in result) {
+      const { acquireError } = result;
+      const failure = isPoolCheckoutTimeout(acquireError)
+        ? "pool_timeout"
+        : acquireError instanceof Error &&
+            acquireError.message === "Connection terminated due to connection timeout"
+          ? "connect_timeout"
+          : "acquire";
+      return reportCheckout(waitMs, {
+        "db.pool.instance": instance,
+        "db.pool.acquire_ms": Math.round(waitMs),
+        "db.pool.failure": failure,
+      });
+    }
+
+    const { acquiredAt, client, sessionFailed } = result;
+    const acquireMs = acquiredAt - startedAt;
+    const openingStartedAt = opening.get(client);
+    opening.delete(client);
+    const connectMs = openingStartedAt === undefined ? 0 : acquiredAt - openingStartedAt;
+    reportCheckout(waitMs, {
+      "db.pool.instance": instance,
+      "db.pool.acquire_ms": Math.round(acquireMs),
+      "db.pool.connection": openingStartedAt === undefined ? "reused" : "new",
+      "db.pool.queue_ms": Math.round(Math.max(0, acquireMs - connectMs)),
+      "db.pool.connect_ms": Math.round(connectMs),
+      "db.pool.session_ms": Math.round(finishedAt - acquiredAt),
+      ...(sessionFailed && { "db.pool.failure": "session" }),
+    });
+  });
   return pool;
 }
 
 /** LISTEN uses a separate session whose credentials must never register as runtime RLS keys. */
 export function createListenerPool(connectionString: string, applicationName: string): Pool {
-  return connectionPool(connectionString, { poolMax: 1, applicationName });
+  const pool = connectionPool(connectionString, { poolMax: 1, applicationName });
+  installSaturationReport(pool, applicationName);
+  return pool;
 }
 
-function connectionPool(connectionString: string, options: DbClientOptions): Pool {
+function connectionPool(
+  connectionString: string,
+  options: DbClientOptions,
+  ClientCtor?: typeof Client,
+): Pool {
   const pool = new Pool({
+    ...(ClientCtor && { Client: ClientCtor }),
     connectionString,
     max: options.poolMax ?? DEFAULT_POOL_MAX,
     // Fail a checkout instead of queueing forever when Postgres is already at
@@ -111,7 +159,6 @@ function connectionPool(connectionString: string, options: DbClientOptions): Poo
     client.on("error", () => undefined);
   });
   installConnectRetry(pool);
-  installSaturationReport(pool, options.applicationName);
   return pool;
 }
 
@@ -133,65 +180,10 @@ export function createDb(
       "MASTER_KEY_PROVIDER needs createDb(url, { keyProvider }) from @rakazo/adapters",
     );
   const pool = createPool(connectionString, options);
-  const opening = new WeakMap<object, number>();
-  class KeyClient extends Client {
-    constructor(config?: ClientConfig) {
-      super(config);
-      opening.set(this, performance.now());
-    }
-  }
-  const keyPool = new Pool({
-    Client: KeyClient,
-    connectionString,
-    max: 2,
-    connectionTimeoutMillis: CHECKOUT_TIMEOUT_MS,
-    // Keep warm connections instead of evicting after 30s and cold-reconnecting on the next lookup,
-    // unless the deployment asks for idle connections to close (DB_POOL_IDLE_MS).
-    idleTimeoutMillis: options.idleTimeoutMillis ?? 0,
-    application_name: options.applicationName && `${options.applicationName}-keys`,
-    query_timeout: QUERY_TIMEOUT_MS,
-    ...DATABASE_KEEPALIVE,
-    onConnect: setServerKeepalive,
-  });
-  keyPool.on("error", () => undefined);
-  keyPool.on("connect", (client) => {
-    client.on("error", () => undefined);
-  });
-  installConnectRetry(keyPool);
-  const instance = hostname();
-  const reportKeyCheckout = saturationReporter(keyPool, keyPool.options.application_name, Date.now);
-  installDbContext(keyPool, (startedAt, result) => {
-    const finishedAt = performance.now();
-    const waitMs = finishedAt - startedAt;
-    if ("acquireError" in result) {
-      const { acquireError } = result;
-      const failure = isPoolCheckoutTimeout(acquireError)
-        ? "pool_timeout"
-        : acquireError instanceof Error &&
-            acquireError.message === "Connection terminated due to connection timeout"
-          ? "connect_timeout"
-          : "acquire";
-      return reportKeyCheckout(waitMs, {
-        "db.pool.instance": instance,
-        "db.pool.acquire_ms": Math.round(waitMs),
-        "db.pool.failure": failure,
-      });
-    }
-
-    const { acquiredAt, client, sessionFailed } = result;
-    const acquireMs = acquiredAt - startedAt;
-    const openingStartedAt = opening.get(client);
-    opening.delete(client);
-    const connectMs = openingStartedAt === undefined ? 0 : acquiredAt - openingStartedAt;
-    reportKeyCheckout(waitMs, {
-      "db.pool.instance": instance,
-      "db.pool.acquire_ms": Math.round(acquireMs),
-      "db.pool.connection": openingStartedAt === undefined ? "reused" : "new",
-      "db.pool.queue_ms": Math.round(Math.max(0, acquireMs - connectMs)),
-      "db.pool.connect_ms": Math.round(connectMs),
-      "db.pool.session_ms": Math.round(finishedAt - acquiredAt),
-      ...(sessionFailed && { "db.pool.failure": "session" }),
-    });
+  const keyPool = createPool(connectionString, {
+    poolMax: 2,
+    idleTimeoutMillis: options.idleTimeoutMillis,
+    applicationName: options.applicationName && `${options.applicationName}-keys`,
   });
   const end = pool.end.bind(pool) as () => Promise<void>;
   pool.end = (async () => {
@@ -291,7 +283,7 @@ export function isTooManyDatabaseConnections(error: unknown): boolean {
     seen.add(current);
     const code = "code" in current ? current.code : undefined;
     if (code === "P2037" || code === "53300") return true;
-    const message = current instanceof Error ? current.message : String(current);
+    const message = errorMessage(current);
     if (isConnectionLimitMessage(message)) return true;
     current = current instanceof Error ? current.cause : undefined;
   }
@@ -337,6 +329,35 @@ const SOCKET_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EPIPE"
 const UNAVAILABLE_MESSAGE =
   /read-only transaction|^Connection terminated|Can't reach database server|^Query read timeout$/;
 
+function someInErrorChain(
+  error: unknown,
+  match: (current: object, fields: Record<string, unknown>) => boolean,
+  options: { followAggregateErrors?: boolean } = {},
+): boolean {
+  const seen = new Set<unknown>();
+  const pending: unknown[] = [error];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!current || typeof current !== "object" || seen.has(current)) continue;
+    seen.add(current);
+    const fields = current as Record<string, unknown>;
+    if (match(current, fields)) return true;
+    pending.push(fields.cause, fields.meta, fields.driverAdapterError);
+    if (options.followAggregateErrors && Array.isArray(fields.errors)) {
+      pending.push(...fields.errors);
+    }
+  }
+  return false;
+}
+
+/** Whether a probe failed waiting for a local pool connection rather than reaching Postgres. */
+export function isLocalPoolWaitTimeout(error: unknown): boolean {
+  return someInErrorChain(
+    error,
+    (current, fields) => isPoolCheckoutTimeout(current) || fields.code === "P2024",
+  );
+}
+
 /**
  * Whether an error means the database is unavailable rather than that the work is wrong, so
  * callers back off and wait instead of failing the work. Follows causes, Prisma's driver adapter
@@ -348,30 +369,24 @@ export function isDatabaseUnavailable(
   options: { fromDatabaseConnection?: boolean } = {},
 ): boolean {
   if (isTooManyDatabaseConnections(error)) return true;
-  const seen = new Set<unknown>();
-  const pending: unknown[] = [error];
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (!current || typeof current !== "object" || seen.has(current)) continue;
-    seen.add(current);
-    if (isPoolCheckoutTimeout(current)) return true;
-    const fields = current as Record<string, unknown>;
-    for (const key of ["code", "originalCode"]) {
-      const code = fields[key];
-      if (typeof code !== "string") continue;
-      if (UNAVAILABLE_CODES.has(code)) return true;
-      if (options.fromDatabaseConnection && SOCKET_CODES.has(code)) return true;
-    }
-    if (typeof fields.kind === "string" && UNAVAILABLE_KINDS.has(fields.kind)) return true;
-    if (
-      current instanceof Error &&
-      (isConnectionLimitMessage(current.message) || UNAVAILABLE_MESSAGE.test(current.message))
-    )
-      return true;
-    pending.push(fields.cause, fields.meta, fields.driverAdapterError);
-    if (Array.isArray(fields.errors)) pending.push(...fields.errors);
-  }
-  return false;
+  return someInErrorChain(
+    error,
+    (current, fields) => {
+      if (isPoolCheckoutTimeout(current)) return true;
+      for (const key of ["code", "originalCode"]) {
+        const code = fields[key];
+        if (typeof code !== "string") continue;
+        if (UNAVAILABLE_CODES.has(code)) return true;
+        if (options.fromDatabaseConnection && SOCKET_CODES.has(code)) return true;
+      }
+      if (typeof fields.kind === "string" && UNAVAILABLE_KINDS.has(fields.kind)) return true;
+      return (
+        current instanceof Error &&
+        (isConnectionLimitMessage(current.message) || UNAVAILABLE_MESSAGE.test(current.message))
+      );
+    },
+    { followAggregateErrors: true },
+  );
 }
 
 export async function retryOnTooManyConnections<T>(

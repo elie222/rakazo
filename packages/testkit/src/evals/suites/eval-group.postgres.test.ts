@@ -148,8 +148,7 @@ async function runGroupBudgetTrial(fixture: {
   const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-group-budget-"));
   // The per-run product cap would end Mika's turn at the trial budget, hiding the
   // window the trial itself must guard; keep the run cap above it for this fixture.
-  const previousRunCap = process.env.MAX_TOOL_CALLS_PER_TURN;
-  process.env.MAX_TOOL_CALLS_PER_TURN = "0";
+  vi.stubEnv("MAX_TOOL_CALLS_PER_TURN", "0");
   try {
     const { createApp } = await import("@rakazo/api/app");
     const result = await runTrial(scenario, 1, {
@@ -195,8 +194,7 @@ async function runGroupBudgetTrial(fixture: {
     });
     return { result, memberCalls, totalCalls, requests: model.requests.length, mikaRun };
   } finally {
-    if (previousRunCap === undefined) delete process.env.MAX_TOOL_CALLS_PER_TURN;
-    else process.env.MAX_TOOL_CALLS_PER_TURN = previousRunCap;
+    vi.unstubAllEnvs();
     await model.close();
     await db.prisma.$disconnect();
     await db.pool.end();

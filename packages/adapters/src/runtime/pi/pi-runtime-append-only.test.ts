@@ -233,7 +233,7 @@ describe("Pi runtime transcript sent to a provider that binds thinking to its co
 
   it("keeps transient evidence and unresolved catalog calls out of live memory", async () => {
     const input = request();
-    const names = ["list_secrets", "list_fleet", "read_meeting_transcript", "read_history"];
+    const names = ["list_secrets", "list_bots", "read_meeting_transcript", "read_history"];
     input.tools = names.map((name) => ({
       name,
       description: name,
@@ -266,7 +266,7 @@ describe("Pi runtime transcript sent to a provider that binds thinking to its co
     await run(input);
     expect(afterTools).toHaveBeenCalledWith([
       expect.objectContaining({ id: "call-0", name: "list_secrets", failed: false }),
-      expect.objectContaining({ id: "call-1", name: "list_fleet", failed: false }),
+      expect.objectContaining({ id: "call-1", name: "list_bots", failed: false }),
       expect.objectContaining({ id: "call-3", name: "read_history", failed: false }),
       expect.objectContaining({ id: "call-5", name: "read_ticket", failed: false }),
     ]);

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";

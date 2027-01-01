@@ -403,7 +403,7 @@ export function connectionsRoutes(ctx: RouterContext) {
           getLogger().warn("connections.tools cancelled", {
             connectorId: input.connectorId,
             provider: input.provider,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           });
           return [];
         }

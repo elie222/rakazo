@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import type { ComputerSizeSetting } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";

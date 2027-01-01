@@ -9,6 +9,7 @@ import type {
   ThinkingLevel,
 } from "@rakazo/contracts";
 import { canAddModelRoleChoice, modelRoleChoiceKey } from "@rakazo/contracts";
+import { createListeners } from "../primitives/listeners.js";
 
 /** The same model on another connection is another row. */
 export function sameModelRoleChoice(left: ModelRoleChoice, right: ModelRoleChoice): boolean {
@@ -60,10 +61,10 @@ export function createModelRoleSettings(
   let generation = 0;
   let confirmed: ModelRoleView | null = initial?.settings ?? null;
   let loading: Promise<void> | null = null;
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   const publish = (patch: Partial<ModelRoleState>) => {
     state = { ...state, ...patch };
-    for (const listener of listeners) listener();
+    listeners.emit();
   };
   async function fetchSettings(current: number) {
     try {
@@ -83,12 +84,7 @@ export function createModelRoleSettings(
     }
   }
   return {
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     snapshot: () => state,
     load() {
       const current = ++generation;

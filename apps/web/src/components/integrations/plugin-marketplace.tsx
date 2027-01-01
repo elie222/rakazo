@@ -47,6 +47,7 @@ import type { ErrorDetails } from "../../lib/query/user-error";
 import { errorCode, errorDetails } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { ErrorNotice } from "../ErrorNotice";
+import { Notice } from "../Notice";
 import { AppLogo } from "./AppLogo";
 import { McpOAuthClientSetup } from "./McpOAuthClientSetup";
 import { AvailabilityControl, reachesOtherSpaces, useOwnSpaces } from "./space-availability";
@@ -605,7 +606,7 @@ export function PluginDetail({
               </li>
             ) : servers.length ? (
               servers.map((server) => {
-                const { state, needsClient, showSetup, showSignIn, authorizationServer } =
+                const { state, needsClient, showSetup, showSignIn, blocked, authorizationServer } =
                   pluginServerSetup(server, detail, editingOAuthId, noAuth);
                 return (
                   <li key={server.id} aria-label={server.name} className="px-4 py-3">
@@ -660,7 +661,7 @@ export function PluginDetail({
                           <span className="text-body-sm text-muted-foreground">
                             <Trans>In this bot</Trans>
                           </span>
-                        ) : (
+                        ) : blocked ? null : (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -672,6 +673,11 @@ export function PluginDetail({
                         )
                       ) : null}
                     </div>
+                    {blocked ? (
+                      <Notice tone="error" className="mt-3">
+                        {blocked}
+                      </Notice>
+                    ) : null}
                     {showSetup ? (
                       <McpOAuthClientSetup
                         server={server}

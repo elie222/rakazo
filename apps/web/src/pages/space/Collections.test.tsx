@@ -1,5 +1,6 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
+import { i18n } from "@lingui/core";
 import type { Collection } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -37,6 +38,7 @@ vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
 import { CollectionsPage } from "./Collections";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+i18n.loadAndActivate({ locale: "en", messages: {} });
 
 const collection: Collection = {
   id: "col-1",
@@ -427,6 +429,52 @@ it("keeps commas and spaces while a list without set options is typed", async ()
   view.unmount();
 });
 
+it("keeps a decimal as typed in a number field and saves it", async () => {
+  api.collections.list.mockResolvedValue([
+    {
+      ...collection,
+      fields: [...collection.fields, { id: "amount", name: "Amount", type: "number" as const }],
+    },
+  ]);
+  api.collections.records.save.mockResolvedValue(record);
+  const view = mount();
+  const card = await waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    ),
+  );
+  act(() => card.click());
+  const edit = await waitForElement(() =>
+    Array.from(document.body.querySelectorAll("button")).find(
+      (el) => el.textContent?.trim() === "Edit",
+    ),
+  );
+  act(() => edit.click());
+
+  const input = await waitForElement(() =>
+    document.body.querySelector<HTMLInputElement>("#rec-field-amount"),
+  );
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const type = (value: string) =>
+    act(() => {
+      setValue.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  // A test DOM drops a trailing dot, so typing starts at "1.0".
+  type("1.0");
+  type(`${input.value}5`);
+  expect(input.value).toBe("1.05");
+
+  await act(async () => {
+    input.form!.requestSubmit();
+    await flush();
+  });
+  expect(api.collections.records.save).toHaveBeenCalledWith(
+    expect.objectContaining({ values: { amount: "1.05" } }),
+  );
+  view.unmount();
+});
+
 it("starts a new record empty after another list's record was cancelled", async () => {
   api.collections.list.mockResolvedValue([
     {
@@ -510,6 +558,28 @@ it("shows a date saved with a time in the record edit form as the viewer's day",
   expect(due.value).toBe("2026-12-02");
   view.unmount();
   vi.unstubAllEnvs();
+});
+
+it("shows an all-day record's days instead of a time", async () => {
+  api.collections.records.list.mockResolvedValue([
+    {
+      ...record,
+      startsAt: new Date(2026, 11, 24).toISOString(),
+      // All-day ends are exclusive: midnight after the last day.
+      endsAt: new Date(2026, 11, 27).toISOString(),
+      allDay: true,
+    },
+  ]);
+  const view = mount();
+  const card = await waitForElement(() =>
+    view.container.querySelector<HTMLButtonElement>("[data-testid='collection-board-card-rec-1']"),
+  );
+  act(() => card.click());
+
+  const sheet = await waitForElement(() => document.querySelector("[role=dialog]"));
+  expect(sheet.textContent).toContain("Thu, Dec 24, 2026 - Sat, Dec 26, 2026");
+  expect(sheet.textContent).toContain("All day");
+  expect(sheet.textContent).not.toContain("12:00");
 });
 
 it("holds the list name while creation is pending", async () => {
@@ -599,4 +669,37 @@ it("opens a linked record outside the current list search", async () => {
   } finally {
     view.unmount();
   }
+});
+
+it("keeps an opened record on screen when the search it was opened during leaves it out", async () => {
+  const found = deferred<(typeof record)[]>();
+  api.collections.records.list.mockImplementation(({ query }) =>
+    query ? found.promise : Promise.resolve([record]),
+  );
+  const view = mount();
+  const search = await waitForElement(() =>
+    view.container.querySelector<HTMLInputElement>('input[placeholder="Search records"]'),
+  );
+  const card = () =>
+    view.container.querySelector<HTMLButtonElement>("[data-testid='collection-board-card-rec-1']");
+  await waitForElement(card);
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Zed");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() =>
+    vi.waitFor(() => expect(api.collections.records.list.mock.lastCall?.[0].query).toBe("Zed")),
+  );
+  act(() => card()!.click());
+  const title = () =>
+    Array.from(document.querySelectorAll("dd")).find(
+      (el) => el.textContent === "Follow up with Acme",
+    );
+  await waitForElement(title);
+  await act(async () => {
+    found.resolve([]);
+    await flush();
+  });
+  await act(() => vi.waitFor(() => expect(card()).toBeNull()));
+  expect(title()).toBeTruthy();
 });

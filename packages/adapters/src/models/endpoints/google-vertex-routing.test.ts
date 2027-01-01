@@ -94,7 +94,7 @@ describe("project-scoped model connections", () => {
         contextWindow: 1_048_576,
         maxTokens: 65_536,
       });
-      expect(entry?.thinkingLevels).toEqual(["low", "medium", "high"]);
+      expect(entry?.thinkingLevels).toEqual(["low", "medium", "high", "xhigh"]);
       if (provider === config.provider)
         expect(entry?.routingFields).toEqual(["projectId", "region"]);
     }

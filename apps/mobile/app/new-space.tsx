@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AccessibilityInfo, Alert, ScrollView, Text, TextInput } from "react-native";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
+import { ErrorText } from "../components/ui/error-text";
 import { errorText } from "../lib/api/user-error";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { hapticSuccess } from "../lib/native/haptics";
@@ -78,11 +79,7 @@ export default function NewSpace() {
             fontSize: 16,
           }}
         />
-        {error ? (
-          <Text accessibilityRole="alert" style={{ color: tokens.destructive, marginTop: 14 }}>
-            {error}
-          </Text>
-        ) : null}
+        {error ? <ErrorText style={{ marginTop: 14 }}>{error}</ErrorText> : null}
         <NativeActionButton
           disabled={!name.trim() || pending}
           label={pending ? t`Creating…` : t`Create space`}

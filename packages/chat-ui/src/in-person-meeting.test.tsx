@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { messageTextFits, threadSendInput } from "@rakazo/contracts";
 import type { Recording, RecordingStore } from "@rakazo/core";
 import {

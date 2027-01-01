@@ -2,6 +2,8 @@ import type { ByokInterval, ByokTier } from "@rakazo/contracts";
 import { ByokTierSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { lockRows } from "../database/row-locks.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { byokTierTerms, isUnifiedPlanPrice } from "./billing-configuration.js";
 import { prepareCreditLots, resizeCreditLot, syncLotBalance } from "./model-credit-lots.js";
 
@@ -246,9 +248,9 @@ export async function ensureUnifiedPlanAllowance(
     }
   }
   const granted = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await lockRows(tx, { model_credit_accounts: organizationId });
     return ensureUnifiedPlanAllowanceInLockedTransaction(prisma, tx, organizationId, needed, now);
-  });
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
   if (granted) markConfirmedPlanLot(prisma, organizationId, needed.lotId, needed.targetMicros);
   return granted;
 }

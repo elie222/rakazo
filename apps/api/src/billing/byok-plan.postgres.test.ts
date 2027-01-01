@@ -40,6 +40,7 @@ dbTests("own-key plan", () => {
     isDeploymentOwner: false,
   };
   const provider = new BillingEmulator({ modelCredits: true, namespace: `byok-${stamp}` });
+  const onCreditsAdded = vi.fn();
   let prisma: PrismaClient,
     db: ReturnType<typeof createDb>,
     service: ReturnType<typeof createBillingService>;
@@ -59,7 +60,12 @@ dbTests("own-key plan", () => {
     await prisma.member.create({
       data: { id: `member-${stamp}`, organizationId, userId, role: "owner", createdAt },
     });
-    service = createBillingService({ prisma, provider, webOrigin: "https://example.test" });
+    service = createBillingService({
+      prisma,
+      provider,
+      webOrigin: "https://example.test",
+      onCreditsAdded,
+    });
   });
   afterAll(async () => {
     await prisma.organization.delete({ where: { id: organizationId } });
@@ -372,7 +378,9 @@ dbTests("own-key plan", () => {
     // The free period was this organization's trial.
     expect(provider.byokCheckouts.get(customer)?.trialDays).toBeUndefined();
     provider.completeByokCheckout(customer);
+    onCreditsAdded.mockClear();
     await service.sync(customer);
+    expect(onCreditsAdded).toHaveBeenCalledWith(organizationId);
     const paid = await service.status(actor);
     expect(paid).toMatchObject({
       access: true,

@@ -10,17 +10,21 @@ export default function VideoPlayer({
   name,
   autoPlay,
   preview,
+  fullscreenRequest = 0,
   onError,
 }: {
   uri: string;
   name: string;
   autoPlay?: boolean;
   preview?: boolean;
+  fullscreenRequest?: number;
   onError?: () => void;
 }) {
   const focused = useIsFocused();
   const player = useVideoPlayer(uri);
+  const viewRef = useRef<VideoView>(null);
   const started = useRef(false);
+  const handledFullscreen = useRef(0);
   useEventListener(player, "statusChange", ({ status }) => {
     if (status === "error") onError?.();
   });
@@ -31,8 +35,16 @@ export default function VideoPlayer({
       player.play();
     }
   }, [autoPlay, focused, player]);
+  useEffect(() => {
+    if (!focused || fullscreenRequest <= handledFullscreen.current) return;
+    handledFullscreen.current = fullscreenRequest;
+    started.current = true;
+    player.play();
+    void viewRef.current?.enterFullscreen();
+  }, [focused, fullscreenRequest, player]);
   return (
     <VideoView
+      ref={viewRef}
       accessibilityLabel={name}
       player={player}
       nativeControls={!preview}

@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
-import { Text } from "react-email";
 import { Button, emailText, greeting, message } from "./email.js";
+import { Text } from "./email-elements.js";
 
 /** Why saved computer files are due for deletion. */
 export type HomeDeletionReason = "plan-ended" | "unused";

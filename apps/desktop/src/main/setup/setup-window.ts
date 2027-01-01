@@ -6,7 +6,7 @@ import { app, BrowserWindow, screen, shell } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopDirection, desktopLocale, desktopMessages, t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
-import { setSetupAppearance } from "../system/appearance.js";
+import { setSetupAppearance, withDeferredThemeSync } from "../system/appearance.js";
 import { dockerDownloadUrl, isDesktopSetupLink } from "../this-computer/docker-cli.js";
 import type { LeftBehindStop } from "../this-computer/stop-local-stack.js";
 import type { createAppOpener } from "../windows/app-opener.js";
@@ -149,13 +149,15 @@ function createSetupWindow() {
   setupContexts.set(win, { owner: desktop.mainWindow, saved: desktop.currentSetup });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.once("closed", () => {
-    if (desktop.setupWindow === win) {
-      desktop.setupWindow = null;
-      setSetupAppearance(false);
-      refreshAppWindowBackground();
-    }
-    // Closing setup without saving restores a connected session (Change Server cancel).
-    restoreAppWindowAfterSetup();
+    withDeferredThemeSync(() => {
+      if (desktop.setupWindow === win) {
+        desktop.setupWindow = null;
+        setSetupAppearance(false);
+        refreshAppWindowBackground();
+      }
+      // Closing setup without saving restores a connected session (Change Server cancel).
+      restoreAppWindowAfterSetup();
+    });
   });
   void win.loadFile(path.join(import.meta.dirname, "setup.html"));
   markOnce("rk:main:setup-window-created");

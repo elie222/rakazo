@@ -53,7 +53,8 @@ const dialogContentVariants = cva(
   {
     variants: {
       size: {
-        default: "",
+        // Taller than the window, the panel scrolls, so its first and last controls stay reachable.
+        default: "max-h-[calc(100%-2rem)] overflow-y-auto",
         md: `${largeDialog} w-[600px]`,
         lg: `${largeDialog} h-[680px] w-[760px]`,
         xl: `${largeDialog} h-[680px] w-[920px]`,

@@ -15,6 +15,8 @@ import { selectedSpaceId } from "../query/rpc.js";
 import { errorText } from "../query/user-error.js";
 import { DesktopSpeechRecognition } from "./desktop-speech.js";
 import { claimVoiceMicrophone } from "./meeting-microphone.js";
+import { defaultLocalTranscriptionEngine, localTranscriptionModel } from "./tinyasr-preference.js";
+import { TinyAsrSpeechRecognition } from "./tinyasr-speech.js";
 import { ensureVoiceConsent } from "./voice-consent.js";
 
 export type DictationMode = "hold" | "endpoint";
@@ -32,7 +34,12 @@ interface SpeechRecognitionLike {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
-  onresult: ((event: { resultIndex: number; results: SpeechRecognitionResultList }) => void) | null;
+  onresult:
+    | ((event: {
+        resultIndex: number;
+        results: ArrayLike<ArrayLike<{ transcript: string }>>;
+      }) => void)
+    | null;
   onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start(): void;
@@ -50,6 +57,17 @@ const WEB_SPEECH_SERVICE_ERRORS = new Set([
   "service-not-allowed",
   "language-not-supported",
 ]);
+
+export function systemSpeechAvailable(): boolean {
+  if (typeof window === "undefined") return false;
+  if (desktopBridge()?.speech) return Boolean(secureHttpOrigin(window.location?.href));
+  if (electronSpeechHost()) return false;
+  const host = window as Window & {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return Boolean(host.SpeechRecognition ?? host.webkitSpeechRecognition);
+}
 
 export function webSpeechAvailable(): boolean {
   return Boolean(speechRecognitionCtor());
@@ -84,7 +102,15 @@ export function prefersServerDictation(): boolean {
   return touchPoints > 1 && /macintosh/i.test(agent);
 }
 
+function usesTinyAsrDictation(): boolean {
+  return (
+    localTranscriptionModel.get() === defaultLocalTranscriptionEngine.id &&
+    defaultLocalTranscriptionEngine.isSupported()
+  );
+}
+
 export function usesServerDictation(transcribe: boolean | undefined): boolean {
+  if (usesTinyAsrDictation()) return false;
   return (
     (prefersServerDictation() && transcribe !== false) ||
     Boolean(desktopBridge()?.speech && transcribe) ||
@@ -129,15 +155,17 @@ export function recognitionLanguage(): string {
 
 /**
  * Language hint for server transcription: the primary subtag of the app's own locale
- * (`es`, `pt`, `zh`). Undefined leaves detection to the provider.
+ * (`es`, `pt`, `zh`). Undefined leaves detection to the provider, as when the app is in English
+ * and the browser is not: either could be the language spoken.
  */
 export function transcriptionLanguage(): string | undefined {
-  const tag = speechLocaleTag(getActiveUiLocale());
-  return tag ? tag.split("-")[0]?.toLowerCase() : undefined;
+  const [language] = speechLocaleTag(getActiveUiLocale()).split("-");
+  return recognitionLanguage().split("-")[0] === language ? language : undefined;
 }
 
 function speechRecognitionCtor(): SpeechRecognitionCtor | undefined {
   if (typeof window === "undefined") return undefined;
+  if (usesTinyAsrDictation()) return TinyAsrSpeechRecognition;
   // The desktop app listens through the operating system's recognizer instead.
   if (desktopBridge()?.speech)
     return secureHttpOrigin(window.location?.href) ? DesktopSpeechRecognition : undefined;
@@ -389,7 +417,7 @@ export class Dictation {
     };
     rec.onend = () => {
       if (!live || this.token !== mine) return;
-      if (this.snapshot.status !== "listening") return;
+      if (this.snapshot.status === "idle") return;
       if (mode === "hold") {
         this.finish(this.snapshot.transcript, mine);
         return;
@@ -719,6 +747,11 @@ export class Dictation {
     if (this.media && this.media.state !== "inactive") {
       this.set({ status: "transcribing", transcript: this.snapshot.transcript });
       this.media.stop();
+      return;
+    }
+    if (this.recognition instanceof TinyAsrSpeechRecognition) {
+      this.set({ status: "transcribing", transcript: this.snapshot.transcript });
+      this.recognition.stop();
       return;
     }
     this.finish(this.snapshot.transcript, this.token);

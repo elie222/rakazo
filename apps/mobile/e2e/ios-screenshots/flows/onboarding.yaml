@@ -11,7 +11,7 @@ name: Onboarding
     commands:
       - tapOn: "Activity"
 - extendedWaitUntil:
-    visible: ".*Chief.*|Personal|Tap \\+ to create a bot"
+    visible: ".*Rakazo.*|.*Chief.*|Personal|Tap \\+ to create a bot"
     timeout: 20000
 - waitForAnimationToEnd:
     timeout: 3000
@@ -30,15 +30,8 @@ name: Onboarding
 - tapOn: "Create"
 - tapOn: "New bot"
 - extendedWaitUntil:
-    visible: "What do you want me on first\\?"
+    visible: "Name your bot"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 3000
-- takeScreenshot: 04-choice-card
-- tapOn: "Day-to-day work"
-- extendedWaitUntil:
-    notVisible: "Inbox & email"
-    timeout: 15000
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: 05-choice-selected
+- takeScreenshot: 04-new-bot

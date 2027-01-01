@@ -1,4 +1,4 @@
-import type { AppBootstrap, ThreadSnapshot } from "@rakazo/contracts";
+import type { AppBootstrap, Space, ThreadSnapshot } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ChatTarget } from "../query/query";
@@ -105,10 +105,7 @@ export function trimThreadSnapshot(snapshot: ThreadSnapshot): ThreadSnapshot {
   };
 }
 
-/**
- * Allowlists non-secret sidebar/space data before writing to disk so credentials, vault entries,
- * or unexpected server fields are never persisted.
- */
+/** Saves the sidebar as the server sent it, without routines and with its open chat trimmed. */
 function sanitizeBootstrapForCache(bootstrap: AppBootstrap): AppBootstrap {
   return {
     ...bootstrap,
@@ -229,6 +226,42 @@ export function createLocalCache(
   const liveKeys = new Set<string>();
   const diskHydratedKeys = new Set<string>();
   const hydratedSpaces = new Set<string>();
+  let threadSavedAt: Map<string, number> | null = null;
+  let threadIndexPromise: Promise<Map<string, number> | null> | null = null;
+
+  function seedThreadIndex(rows: readonly CachedRecord[]): Map<string, number> {
+    const index = threadSavedAt ?? new Map<string, number>();
+    for (const row of rows) {
+      if (row.kind !== "thread") continue;
+      const existing = index.get(row.key);
+      if (existing === undefined || row.savedAt > existing) index.set(row.key, row.savedAt);
+    }
+    threadSavedAt = index;
+    return index;
+  }
+
+  async function ensureThreadIndex(
+    epoch: number,
+    userId: string,
+  ): Promise<Map<string, number> | null> {
+    if (!isCurrent(epoch, userId)) return null;
+    if (threadSavedAt) return threadSavedAt;
+    if (!threadIndexPromise) {
+      const loadEpoch = epoch;
+      threadIndexPromise = bestEffort(
+        "read local cache for eviction",
+        backend.getByUserScope(userScopeKey(origin(), userId)),
+      )
+        .then((rows) => {
+          if (!isCurrent(loadEpoch, userId)) return null;
+          return seedThreadIndex(rows ?? []);
+        })
+        .finally(() => {
+          if (authEpoch === loadEpoch) threadIndexPromise = null;
+        });
+    }
+    return threadIndexPromise;
+  }
 
   function serializedKey(queryKey: readonly unknown[]): string {
     return JSON.stringify(queryKey);
@@ -247,6 +280,8 @@ export function createLocalCache(
       authEpoch += 1;
       liveKeys.clear();
       hydratedSpaces.clear();
+      threadSavedAt = null;
+      threadIndexPromise = null;
       return bestEffort("clear local cache on sign-out", backend.clearAll()).then(() => undefined);
     }
     if (activeUserId === userId) return Promise.resolve();
@@ -256,6 +291,8 @@ export function createLocalCache(
     liveKeys.clear();
     diskHydratedKeys.clear();
     hydratedSpaces.clear();
+    threadSavedAt = null;
+    threadIndexPromise = null;
     if (previousUserId) {
       return bestEffort(
         "clear departing user local cache",
@@ -276,19 +313,29 @@ export function createLocalCache(
     return diskHydratedKeys.has(serializedKey(queryKey));
   }
 
-  async function pruneUserThreads(epoch: number, userId: string): Promise<void> {
+  async function pruneUserThreads(
+    epoch: number,
+    userId: string,
+    written?: { key: string; savedAt: number },
+  ): Promise<void> {
     if (!isCurrent(epoch, userId)) return;
-    const rows =
-      (await bestEffort(
-        "read local cache for eviction",
-        backend.getByUserScope(userScopeKey(origin(), userId)),
-      )) ?? [];
-    if (!isCurrent(epoch, userId)) return;
-    const threads = rows
-      .filter((row) => row.kind === "thread")
-      .sort((a, b) => b.savedAt - a.savedAt);
-    if (threads.length <= MAX_CACHED_THREADS) return;
-    const staleKeys = threads.slice(MAX_CACHED_THREADS).map((row) => row.key);
+    let index = threadSavedAt;
+    if (!index) {
+      index = await ensureThreadIndex(epoch, userId);
+      if (!index || !isCurrent(epoch, userId)) return;
+    }
+    if (written) {
+      const existing = index.get(written.key);
+      if (existing === undefined || written.savedAt > existing) {
+        index.set(written.key, written.savedAt);
+      }
+    }
+    if (index.size <= MAX_CACHED_THREADS) return;
+    const staleKeys = [...index.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(MAX_CACHED_THREADS)
+      .map(([key]) => key);
+    for (const key of staleKeys) index.delete(key);
     if (!isCurrent(epoch, userId)) return;
     await bestEffort("evict old local cache threads", backend.deleteKeys(staleKeys));
   }
@@ -320,6 +367,7 @@ export function createLocalCache(
           backend.getByUserScope(userScopeKey(origin(), userId)),
         )) ?? [];
       if (!isCurrent(epoch, userId)) return null;
+      seedThreadIndex(all);
       const latestBootstrap = all
         .filter((row) => row.kind === "bootstrap" && row.schemaVersion === SCHEMA_VERSION)
         .sort((a, b) => b.savedAt - a.savedAt)[0];
@@ -382,7 +430,7 @@ export function createLocalCache(
     };
     if (!isCurrent(epoch, userId)) return;
     await bestEffort("persist thread snapshot to local cache", backend.put(record));
-    void pruneUserThreads(epoch, userId);
+    void pruneUserThreads(epoch, userId, { key: record.key, savedAt: record.savedAt });
   }
 
   /** Persists a live space bootstrap for the active user & space, gated by authEpoch. */
@@ -410,8 +458,67 @@ export function createLocalCache(
     await bestEffort("persist bootstrap to local cache", backend.put(record));
   }
 
+  /** Drops the saved copies of chats that `gone` names, also from the sidebars that hold one. */
+  async function forgetThreads(
+    client: QueryClient,
+    userId: string | null,
+    gone: (spaceId: string, target: ChatTarget) => boolean,
+  ): Promise<void> {
+    if (!userId) return;
+    const epoch = authEpoch;
+    if (!isCurrent(epoch, userId)) return;
+    const rows =
+      (await bestEffort(
+        "read local cache for removed chats",
+        backend.getByUserScope(userScopeKey(origin(), userId)),
+      )) ?? [];
+    const holdsGone = ({ me, thread }: AppBootstrap) => {
+      if (!thread) return false;
+      if (thread.groupId) return gone(me.spaceId, { groupId: thread.groupId });
+      return Boolean(thread.botId) && gone(me.spaceId, { botId: thread.botId! });
+    };
+    const goneKeys: string[] = [];
+    for (const row of rows) {
+      if (!isCurrent(epoch, userId)) return;
+      if (row.kind === "thread") {
+        if (gone(row.spaceId, row.target)) goneKeys.push(row.key);
+        continue;
+      }
+      // Leaving the Space saves the sidebar in memory again, so the chat goes from both.
+      for (const spaceId of [row.spaceId, null]) {
+        const seedKey = spaceSeedKey(userId, spaceId);
+        const seed = client.getQueryData(seedKey);
+        if (seed && holdsGone(seed)) client.setQueryData(seedKey, { ...seed, thread: null });
+      }
+      if (holdsGone(row.data)) {
+        const data = { ...row.data, thread: null };
+        await bestEffort("drop removed chat from saved sidebar", backend.put({ ...row, data }));
+      }
+    }
+    if (!isCurrent(epoch, userId)) return;
+    const index = seedThreadIndex(rows);
+    for (const key of goneKeys) index.delete(key);
+    await bestEffort("drop removed chats from local cache", backend.deleteKeys(goneKeys));
+  }
+
+  /** Drops the saved copies of chats the server no longer lists in a Space it does list. */
+  function forgetUnlistedThreads(
+    client: QueryClient,
+    userId: string | null,
+    spaces: readonly Pick<Space, "id" | "bots" | "groups">[],
+  ): Promise<void> {
+    return forgetThreads(client, userId, (spaceId, target) => {
+      const space = spaces.find((item) => item.id === spaceId);
+      if (!space) return false;
+      const listed = target.groupId ? space.groups : space.bots;
+      return !listed.some(({ id }) => id === (target.groupId ?? target.botId));
+    });
+  }
+
   return {
     setUser,
+    forgetThreads,
+    forgetUnlistedThreads,
     markLive,
     isDiskHydrated,
     hydrateSpace,

@@ -11,9 +11,13 @@ import {
   APP_STORE_TOKEN_PREFIX,
   appStorePlanForProduct,
 } from "@rakazo/contracts";
-import { readBoundedJsonResponse } from "@rakazo/core";
+import { cancelResponseBody, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
-import { storeSubscriptionSnapshot } from "../../../billing/store-snapshot.js";
+import {
+  parseStoreBillingConfig,
+  storeSubscriptionSnapshot,
+} from "../../../billing/store-snapshot.js";
+import { parseJsonText } from "../../../webhooks/oidc-push-verifier.js";
 
 const PRODUCTION_API = "https://api.storekit.apple.com";
 /** TestFlight and App Review buy here, against the production server. */
@@ -125,7 +129,7 @@ export class AppStoreBillingProvider implements StoreBillingProvider {
   async acknowledge() {}
 
   async parseNotification(raw: string) {
-    const body = z.object({ signedPayload: z.string() }).safeParse(parseJson(raw));
+    const body = z.object({ signedPayload: z.string() }).safeParse(parseJsonText(raw));
     if (!body.success || !this.authentic(body.data.signedPayload)) return null;
     const notification = notificationSchema.safeParse(jwsPayload(body.data.signedPayload));
     const data = notification.data?.data;
@@ -146,7 +150,7 @@ export class AppStoreBillingProvider implements StoreBillingProvider {
     });
     if (response.ok)
       return statusesSchema.parse(await readBoundedJsonResponse(response, MAX_RESPONSE_BYTES));
-    await response.body?.cancel();
+    cancelResponseBody(response);
     if (response.status === 404 || response.status === 400) return null;
     throw new Error(`App Store subscription read failed with ${response.status}`);
   }
@@ -174,7 +178,7 @@ export class AppStoreBillingProvider implements StoreBillingProvider {
     if (!header || !payload || !signature || rest.length) return false;
     const parsed = z
       .object({ alg: z.literal("ES256"), x5c: z.array(z.string()).length(3) })
-      .safeParse(parseJson(Buffer.from(header, "base64url").toString("utf8")));
+      .safeParse(parseJsonText(Buffer.from(header, "base64url").toString("utf8")));
     if (!parsed.success) return false;
     try {
       const chain = parsed.data.x5c.map((der) => new X509Certificate(Buffer.from(der, "base64")));
@@ -271,32 +275,20 @@ function subscriptionStatus(
 }
 
 function jwsPayload(jws: string): unknown {
-  return parseJson(Buffer.from(jws.split(".")[1] ?? "", "base64url").toString("utf8"));
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
+  return parseJsonText(Buffer.from(jws.split(".")[1] ?? "", "base64url").toString("utf8"));
 }
 
 export function appStoreBillingConfigFromEnv(env: {
   appStoreBillingConfig?: string;
 }): AppStoreBillingConfig | undefined {
-  if (!env.appStoreBillingConfig?.trim()) return undefined;
-  const parsed = z
-    .object({
+  return parseStoreBillingConfig(
+    env.appStoreBillingConfig,
+    z.object({
       issuerId: z.string().min(1),
       keyId: z.string().min(1),
       privateKey: z.string().min(1),
       bundleId: z.string().min(1),
-    })
-    .safeParse(parseJson(env.appStoreBillingConfig));
-  if (!parsed.success)
-    throw new Error(
-      "Invalid APP_STORE_BILLING_CONFIG. Expected JSON with issuerId, keyId, privateKey and bundleId.",
-    );
-  return parsed.data;
+    }),
+    "Invalid APP_STORE_BILLING_CONFIG. Expected JSON with issuerId, keyId, privateKey and bundleId.",
+  );
 }

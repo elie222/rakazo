@@ -7,6 +7,7 @@ import type { ParkedAccount, ServerSession } from "../api/server-sessions";
 import type { SessionRequest, SessionRpcResult } from "../api/session-request";
 import { accountKey } from "../preferences/all-accounts";
 import type { AccountChatFields, AccountChatPatch } from "./inbox-cache";
+import { patchChatRows } from "./inbox-cache";
 import type { InboxItem, InboxSpace, InboxSpaceItem, PinnedChat } from "./inbox-spaces";
 import type { InboxChatKind } from "./inbox-swipe";
 
@@ -284,31 +285,13 @@ export function parkedChatKey(
   return JSON.stringify([account.apiBase, account.userId, kind, chatId]);
 }
 
-function patchSpaceRows<T extends { id: string }>(rows: T[], patch: AccountChatPatch): T[] {
-  if (patch.type === "remove") {
-    const next = rows.filter((row) => row.id !== patch.chatId);
-    return next.length === rows.length ? rows : next;
-  }
-  let changed = false;
-  const next = rows.map((row) => {
-    if (row.id !== patch.chatId) return row;
-    const entries = Object.entries(patch.update).filter(
-      ([field, value]) => value !== undefined && (row as Record<string, unknown>)[field] !== value,
-    );
-    if (entries.length === 0) return row;
-    changed = true;
-    return { ...row, ...Object.fromEntries(entries) };
-  });
-  return changed ? next : rows;
-}
-
 export function patchSpaceChat<T extends Pick<InboxSpace, "bots" | "groups">>(
   space: T | null | undefined,
   patch: AccountChatPatch,
 ): T | null | undefined {
   if (!space) return space;
-  const bots = patch.kind === "bot" ? patchSpaceRows(space.bots, patch) : space.bots;
-  const groups = patch.kind === "group" ? patchSpaceRows(space.groups, patch) : space.groups;
+  const bots = patch.kind === "bot" ? patchChatRows(space.bots, patch) : space.bots;
+  const groups = patch.kind === "group" ? patchChatRows(space.groups, patch) : space.groups;
   if (bots === space.bots && groups === space.groups) return space;
   return { ...space, bots, groups };
 }
