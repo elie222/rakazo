@@ -1785,6 +1785,7 @@ describe("OpenAPI connector import", () => {
         fetch.mockClear();
         expect(await execute({ filter: { field } })).toContainEqual({
           type: "error",
+          reason: "unknown",
           message: "Query parameter filter must be a flat object",
         });
         expect(fetch).not.toHaveBeenCalled();
@@ -3002,6 +3003,7 @@ describe("private installed connectors", () => {
     await expect(execute("member-1")).resolves.toEqual([
       {
         type: "error",
+        reason: "unknown",
         message:
           "Connector URL must use HTTPS. Set MCP_ALLOW_PRIVATE_ENDPOINT=true on the API and worker to allow it.",
       },

@@ -21,6 +21,7 @@ import {
 } from "../../../integrations/connector-accounts.js";
 import { collectPages, filterCatalog } from "../../../integrations/connector-catalog.js";
 import {
+  classifyConnectorError,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../../../integrations/connector-safety.js";
@@ -288,6 +289,7 @@ export class PipedreamConnector extends ManagedConnectorBase {
     } catch (error) {
       return {
         type: "error",
+        reason: classifyConnectorError(error),
         message: sanitizeConnectorError(
           error,
           [token, this.config.clientSecret].filter((value): value is string => Boolean(value)),

@@ -48,6 +48,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, thread, context } = ctx;
   const { name, args, effectKey, connectorCall } = call;
   if (deps.connector) {
+    const startedAt = Date.now();
     let result: unknown = { error: `unknown tool ${name}` };
     // Background work posts no cards, so it does not fetch the app either.
     const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
@@ -94,6 +95,8 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
           "connector.id": connectorCall.route?.connectorId,
           "run.id": run.id,
           "space.id": run.spaceId,
+          reason: event.reason ?? "unknown",
+          durationMs: Date.now() - startedAt,
         });
         for (const logId of event.logIds ?? []) {
           await deps.events.append({

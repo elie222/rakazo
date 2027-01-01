@@ -173,7 +173,9 @@ describe("ConnectorRegistry", () => {
     )) {
       events.push(event);
     }
-    expect(events).toEqual([{ type: "error", message: "unknown connector composio" }]);
+    expect(events).toEqual([
+      { type: "error", reason: "unavailable", message: "unknown connector composio" },
+    ]);
   });
 });
 
