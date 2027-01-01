@@ -44,6 +44,7 @@
     "@vitejs/plugin-react": "6.4.0",
     "better-auth": "1.7.32",
     "lucide-react": "1.97.0",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router-dom": "7.18.8",
