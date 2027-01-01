@@ -101,6 +101,7 @@ export function useComposerActions({
   bootstrapMe,
   pointAsk,
   activeSnapshot,
+  viewMessages,
   navigate,
   refreshBots,
   refreshThreadRef,
@@ -128,6 +129,7 @@ export function useComposerActions({
   bootstrapMe: Me | null | undefined;
   pointAsk: ReturnType<typeof usePointAsk>;
   activeSnapshot: ThreadSnapshot | null;
+  viewMessages: ThreadMessage[] | undefined;
   navigate: ReturnType<typeof useShellNavigation>["navigate"];
   refreshBots: () => Promise<void>;
   refreshThreadRef: ThreadRefresh;
@@ -191,11 +193,11 @@ export function useComposerActions({
   // The open chat's transcript with its unconfirmed text sends shown last, or null with none.
   const meId = bootstrapMe?.userId;
   const pendingTranscript = useMemo(() => {
-    if (!pendingSends.length || !activeSnapshot) return null;
-    const { messages, threadId } = activeSnapshot;
-    const shown = withPendingSends(messages, pendingSends, activeThreadKey, threadId, meId);
-    return shown === messages ? null : foldPeerReplies(shown, { includePeerReceipts: true });
-  }, [activeSnapshot, activeThreadKey, meId, pendingSends]);
+    if (!pendingSends.length || !activeSnapshot || !viewMessages) return null;
+    const { threadId } = activeSnapshot;
+    const shown = withPendingSends(viewMessages, pendingSends, activeThreadKey, threadId, meId);
+    return shown === viewMessages ? null : foldPeerReplies(shown, { includePeerReceipts: true });
+  }, [activeSnapshot, activeThreadKey, meId, pendingSends, viewMessages]);
   const [sentCount, setSentCount] = useState(0);
   useEffect(() => {
     setComposerUnsavedWork({
@@ -609,7 +611,7 @@ export function useComposerActions({
       // The open page rides only on text this chat sends, never on a group or routine-only send.
       const fromPage =
         plan.shouldSend && !reroutedToGroup && !sideThreadId
-          ? pageSession.send(plan.trimmed, activeSnapshot?.messages ?? [], replyAtSend?.id)
+          ? pageSession.send(plan.trimmed, viewMessages ?? [], replyAtSend?.id)
           : { text: plan.trimmed, replyToMessageId: undefined };
       const trimmed = fromPage.text.trim();
       const replyToMessageId = fromPage.replyToMessageId;
@@ -854,6 +856,7 @@ export function useComposerActions({
     },
     [
       chainReplyId,
+      viewMessages,
       activeSnapshot?.messages,
       activeSnapshot?.botId,
       activeSnapshot?.threadId,

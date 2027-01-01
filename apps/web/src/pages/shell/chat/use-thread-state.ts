@@ -133,6 +133,8 @@ export function useThreadState(streamResponses: boolean) {
 
   return {
     snapshot: visibleSnapshot,
+    /** With the messages past an open history window, for views that are not that window. */
+    loadedSnapshot: snapshot,
     snapshotRef,
     subscribeLive,
     getLiveSnapshot,

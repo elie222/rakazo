@@ -78,7 +78,6 @@ function ref<T>(current: T) {
 
 function Harness({ extras }: { extras?: Record<string, unknown> }) {
   latest = useComposerActions({
-    ...extras,
     pointAsk: usePointAsk({ bots: botsRef.current, activeBotId: activeChat, navigate, me }),
     rpc: rpc as unknown as ReturnType<typeof createSpaceRpc>,
     queries: spaceQueries(me?.userId ?? null, me?.spaceId ?? null),
@@ -92,6 +91,8 @@ function Harness({ extras }: { extras?: Record<string, unknown> }) {
     botsRef,
     bootstrapMe: me,
     activeSnapshot,
+    viewMessages: activeSnapshot?.messages,
+    ...extras,
     navigate: navigate as never,
     refreshBots,
     refreshThreadRef,
@@ -928,6 +929,51 @@ it.each(sendRaces)(
     expect(latest.pendingSends).toEqual([]);
   },
 );
+
+it("shows a send over the view's messages and drops it once the chat holds it", async () => {
+  rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1", seq: 101 });
+  const message = (id: string, seq: number) =>
+    ({ ...replyCandidate(id), threadId: "t-1", seq }) as ThreadMessage;
+  // A reply thread on an old message: it draws less than the chat has loaded.
+  activeSnapshot = {
+    threadId: "t-1",
+    messages: [message("asked", 1), message("later", 100)],
+  } as unknown as ThreadSnapshot;
+  const extras = { viewMessages: [message("asked", 1)] };
+  act(() => root.render(<Harness extras={extras} />));
+  await act(async () => void (await latest.sendMessage("hello there", [], "nonce-1")));
+  expect(latest.transcriptProps.transcript?.messages.map((m) => m.id)).toEqual([
+    "asked",
+    "pending:nonce-1",
+  ]);
+
+  activeSnapshot = {
+    ...activeSnapshot,
+    messages: [...activeSnapshot.messages, message("stored", 101)],
+  };
+  act(() => root.render(<Harness extras={extras} />));
+  expect(latest.pendingSends).toEqual([]);
+  expect(latest.transcriptProps.transcript).toBeUndefined();
+});
+
+it("names the open page in a thread that lacks its card, rather than leaving the thread", async () => {
+  rpc.threads.send.mockResolvedValue(null);
+  pageSession.dock.set({ page: { id: "p1", title: "Sales" } });
+  const card = {
+    ...replyCandidate("card"),
+    blocks: [{ kind: "page", pageId: "p1", version: 1, title: "Sales" }],
+  } as ThreadMessage;
+  activeSnapshot = { threadId: "t-1", messages: [card] } as unknown as ThreadSnapshot;
+  const extras = { chainReplyId: "asked", viewMessages: [replyCandidate("asked")] };
+  act(() => root.render(<Harness extras={extras} />));
+  await send("bigger", []);
+  expect(rpc.threads.send).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      text: "> [Sales](page:p1)\n\nbigger",
+      replyToMessageId: "asked",
+    }),
+  );
+});
 
 it("keeps every send of a quick run pending", async () => {
   rpc.threads.send

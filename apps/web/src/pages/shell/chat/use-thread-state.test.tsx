@@ -1,11 +1,19 @@
 // @vitest-environment ctrl-dom
 
-import type { ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import type { Bot, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import { flush } from "@rakazo/core/test-async";
 import { act, useSyncExternalStore } from "react";
-import type { Root } from "react-dom/client";
-import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createQueryRoot } from "../../../lib/query/query-root.test-support";
 import { useThreadState } from "./use-thread-state";
+import { useTranscriptView } from "./use-transcript-view";
+
+const replies = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/query/rpc", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../lib/query/rpc")>()),
+  createSpaceRpc: () => ({ threads: { replies } }),
+  selectedSpaceId: () => null,
+}));
 
 function makeSnapshot(messages: ThreadMessage[], threadId = "t1"): ThreadSnapshot {
   return {
@@ -35,13 +43,13 @@ function makeMessage(id: string, text: string, extra?: Partial<ThreadMessage>): 
 }
 
 let container: HTMLDivElement;
-let root: Root;
+let root: ReturnType<typeof createQueryRoot>;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
-  root = createRoot(container);
+  root = createQueryRoot(container);
 });
 
 afterEach(() => {
@@ -159,4 +167,58 @@ it("applies pinnedAroundRef windowing to getLiveSnapshot", () => {
   act(() => api.commitSnapshot(snap, true));
   act(() => frames[0]?.(16));
   expect(latestLive.current?.messages.map((m) => m.id)).toEqual(["m1", "m2"]);
+});
+
+it("gives the reply thread view the messages past an open history window", async () => {
+  const asked = makeMessage("asked", "Plan the trip", { role: "user", seq: 1 });
+  const later = makeMessage("later", "Unrelated", { role: "user", seq: 100 });
+  const reply = makeMessage("reply", "And book it", {
+    role: "user",
+    seq: 101,
+    replyToMessageId: "asked",
+  });
+  const answer = makeMessage("answer", "", {
+    seq: 102,
+    runId: "r1",
+    blocks: [{ kind: "ask", text: "Which day?" }],
+  });
+  replies.mockResolvedValue({ messages: [asked], runIds: [], nextCursor: null });
+
+  let thread!: ReturnType<typeof useThreadState>;
+  let view!: ReturnType<typeof useTranscriptView>;
+  function Host() {
+    thread = useThreadState(true);
+    view = useTranscriptView({
+      thread,
+      inGroup: false,
+      groupId: undefined,
+      active: { id: "b1" } as Bot,
+      activeGroup: undefined,
+      bots: [],
+      archivedBots: [],
+      meId: "u1",
+    });
+    return null;
+  }
+  const settle = () => act(() => flush());
+  act(() => root.render(<Host />));
+  thread.pinnedAroundRef.current = { threadId: "t1", messageId: "asked", newerCursor: 1 };
+  act(() => thread.commitSnapshot(makeSnapshot([asked, later])));
+  act(() => view.transcriptProps.onViewReplies?.("asked"));
+  await settle();
+
+  replies.mockResolvedValue({ messages: [asked, reply], runIds: ["r1"], nextCursor: null });
+  act(() =>
+    thread.commitSnapshot({
+      ...makeSnapshot([asked, later, reply, answer]),
+      run: { id: "r1", status: "waiting_input", userId: "u1" } as ThreadSnapshot["run"],
+    }),
+  );
+  await settle();
+
+  expect(view.transcript.messages.map((m) => m.id)).toEqual(["asked", "reply", "answer"]);
+  expect(view.transcriptProps.answerableAskIds).toEqual(new Set(["answer"]));
+  // The main chat keeps its window, and the composer can still tell the reply was stored.
+  expect(thread.snapshot?.messages.map((m) => m.id)).toEqual(["asked"]);
+  expect(view.composerOptions.activeSnapshot?.messages).toContain(reply);
 });
