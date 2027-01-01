@@ -209,8 +209,9 @@ export function ModelRoleSettings({
     connections: organizationConnections,
     selectedId: organizationId,
     selected: organizationChoice,
+    chosen: organizationChosen,
     loading: organizationUnknown,
-  } = organizationModelRoleState(role, scope, overridesQuery.data, organizationQuery.data);
+  } = organizationModelRoleState(role, scope, overridesQuery.data, organizationQuery.data, primary);
   useEffect(() => {
     void controller.load();
   }, [controller, credentials, organizationId]);
@@ -355,7 +356,7 @@ export function ModelRoleSettings({
         if (!provider) return undefined;
         // Only the main model's empty first slot takes the connection itself as its model.
         // Behind an organization model, the new connection waits for a pick that replaces it.
-        const makeDefault = role === "main" && slot === "empty" && !organizationId;
+        const makeDefault = role === "main" && slot === "empty" && !organizationChosen;
         return connectRoute(provider, {
           makeDefault,
           onConnected: async (connected) => {
@@ -447,26 +448,30 @@ export function ModelRoleSettings({
               detail={organizationChoice ? t`Organization` : undefined}
               disabled={locked}
               onPress={() => pick("empty")}
-              accessibilityActions={[{ name: "remove", label: t`Remove` }]}
+              accessibilityActions={
+                organizationChosen ? [{ name: "remove", label: t`Remove` }] : undefined
+              }
               onAccessibilityAction={() => {
-                if (!locked) selectOrganization.run(null);
+                if (!locked && organizationChosen) selectOrganization.run(null);
               }}
             />
           </View>
-          <RowMenuButton
-            title={organizationName}
-            connection={organizationChoice ? t`Organization` : ""}
-            actions={[
-              {
-                id: "remove",
-                title: t`Remove`,
-                image: "minus.circle",
-                attributes: { destructive: true },
-              },
-            ]}
-            disabled={locked}
-            onAction={() => selectOrganization.run(null)}
-          />
+          {organizationChosen ? (
+            <RowMenuButton
+              title={organizationName}
+              connection={organizationChoice ? t`Organization` : ""}
+              actions={[
+                {
+                  id: "remove",
+                  title: t`Remove`,
+                  image: "minus.circle",
+                  attributes: { destructive: true },
+                },
+              ]}
+              disabled={locked}
+              onAction={() => selectOrganization.run(null)}
+            />
+          ) : null}
         </View>
       ) : null}
       {primary || organizationId || !settings ? null : (
@@ -597,7 +602,7 @@ export function ModelRoleSettings({
           </View>
         );
       })}
-      {(primary || deployment || organizationId) && backups.length < MAX_MODEL_BACKUPS ? (
+      {(primary || deployment || organizationChosen) && backups.length < MAX_MODEL_BACKUPS ? (
         <SettingsRow
           key="add"
           title={t`Add fallback`}

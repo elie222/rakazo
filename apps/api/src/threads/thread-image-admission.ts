@@ -7,6 +7,7 @@ import {
   CHATGPT_OAUTH_PROVIDER,
   codexLiveModel,
   connectionModelSettings,
+  defaultOrganizationMainModel,
   findConnectedModelCredential,
   knownModelImageInput,
   memberOrganizationMainModel,
@@ -227,7 +228,7 @@ async function mainModelWithoutSecrets(prisma: PrismaClient, actor: Actor) {
   const organization = await memberOrganizationMainModel(prisma, actor);
   if (organization) return organization;
   const { primary } = await appliedModelRole(prisma, actor, "main");
-  if (!primary) return null;
+  if (!primary) return defaultOrganizationMainModel(prisma, actor);
   return {
     ...primary,
     credential: primary.creditOfferingId

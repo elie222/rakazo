@@ -277,8 +277,9 @@ export function ModelRoleSettings({
     connections: organizationConnections,
     selectedId: organizationId,
     selected: organizationChoice,
+    chosen: organizationChosen,
     loading: organizationUnknown,
-  } = organizationModelRoleState(role, scope, overridesQuery.data, organizationQuery.data);
+  } = organizationModelRoleState(role, scope, overridesQuery.data, organizationQuery.data, primary);
   // Another session can replace the organization selection and the saved main model in one save.
   useEffect(() => {
     void controller.load();
@@ -404,7 +405,7 @@ export function ModelRoleSettings({
   const connectFor = (slot: string) => (provider: ConnectableProvider) =>
     onConnect(provider, {
       // Behind an organization model, the new connection waits for a pick that replaces it.
-      makeDefault: role === "main" && slot === "primary" && !primary && !organizationId,
+      makeDefault: role === "main" && slot === "primary" && !primary && !organizationChosen,
       onConnected: async (choice) => {
         await controller.load();
         onChanged?.();
@@ -414,7 +415,8 @@ export function ModelRoleSettings({
   const reopenFor = (slot: string) =>
     reopen?.slot === slot ? { query: reopen.query, key: reopen.key } : undefined;
 
-  const canAdd = (primary || deployment || organizationId) && backups.length < MAX_MODEL_BACKUPS;
+  const canAdd =
+    (primary || deployment || organizationChosen) && backups.length < MAX_MODEL_BACKUPS;
   // Order only means something once there is more than one row.
   const ordered = rows.length + (primary ? 0 : 1) > 1;
   const rowClass = `flex min-h-[52px] items-center gap-2.5 py-2 pe-2 ${ordered ? "ps-2" : "ps-3"}`;
@@ -481,7 +483,7 @@ export function ModelRoleSettings({
               reopen={reopenFor("primary")}
               onReopened={() => setReopen(null)}
             />
-            {organizationId || (deployment && primaryMenuItems) ? (
+            {organizationChosen || (deployment && primaryMenuItems) ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={

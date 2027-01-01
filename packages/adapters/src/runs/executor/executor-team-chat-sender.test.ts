@@ -107,6 +107,7 @@ async function teamChatRun(input: {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     $queryRaw: vi.fn(async () => []),
+    organizationModelConnection: { findMany: async () => [] },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
     run: {

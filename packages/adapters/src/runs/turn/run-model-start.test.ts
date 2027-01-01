@@ -49,6 +49,7 @@ it("fails a removed organization selection before reading saved personal backups
   const deps = {
     prisma: {
       organizationModelConnection: { findFirst: async () => null },
+      spaceMember: { findUnique: async () => ({ organizationModelConnectionId: "removed" }) },
       userModelRoleChoice: { findMany: findPersonalChoices },
       spaceSettingOverride: { findUnique: async () => null },
     },

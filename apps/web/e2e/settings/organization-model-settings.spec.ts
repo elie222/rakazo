@@ -11,16 +11,22 @@ import {
 test("choose and clear an organization model in settings", async ({ page }, testInfo) => {
   await signup(page, `organization-model-${Date.now()}@rakazo.test`, "password12", "Model Preview");
   await completeOnboarding(page);
-  await rpc(page, "models/organizationConnections/create", {
-    provider: "openrouter",
-    modelId: "anthropic/claude-haiku-5.5",
-    label: "Team model",
-    apiKey: "fake-organization-api-key",
-  });
+  for (const label of ["Team model", "Second model"])
+    await rpc(page, "models/organizationConnections/create", {
+      provider: "openrouter",
+      modelId: "anthropic/claude-haiku-5.5",
+      label,
+      apiKey: "fake-organization-api-key",
+    });
   await openUserSettings(page, "models");
   const main = page.getByTestId("model-role-main");
-  await chooseOption(main.getByRole("button").first(), "Team model");
-  await expect(main.getByTestId("model-role-organization")).toContainText("Team model");
+  const shared = main.getByTestId("model-role-organization");
+  // Nobody chose a model and the server has none, so the first shared one runs.
+  await expect(shared).toContainText("Team model");
+  await expect(main.getByRole("button")).toHaveCount(1);
+  await captureScreenshot(page, testInfo, "organization-model-unchosen");
+  await chooseOption(main.getByRole("button").first(), "Second model");
+  await expect(shared).toContainText("Second model");
   await captureScreenshot(page, testInfo, "organization-model-selection");
   const [bot] = await rpc<Array<{ id: string }>>(page, "bots/list", {});
   const { runId } = await rpc<{ runId: string }>(page, "threads/send", {
@@ -37,9 +43,9 @@ test("choose and clear an organization model in settings", async ({ page }, test
       return runs.find((run) => run.runId === runId)?.status;
     })
     .toBe("completed");
-  await main.getByRole("button", { name: "Team model options" }).click();
+  await main.getByRole("button", { name: "Second model options" }).click();
   await page.getByRole("menuitem", { name: "Remove" }).click();
-  await expect(main.getByTestId("model-role-organization")).toHaveCount(0);
+  await expect(shared).toContainText("Team model");
   await openUserSettings(page, "organization");
   await page.getByTestId("organization-settings").getByRole("button", { name: "Models" }).click();
   const models = page.getByTestId("organization-models");
