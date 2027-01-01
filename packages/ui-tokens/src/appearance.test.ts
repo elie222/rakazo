@@ -412,5 +412,16 @@ describe("custom theme builder", () => {
     expect(tokensForThemeSelection("custom", "dark", custom).background).toBe("#0E1621");
     expect(customThemeCssVars(custom, "dark")["--background"]).toBe("#0e1621");
     expect(defaultCustomTheme("forest").dark.background).toBe("#101512");
+
+    // Either mode accepts any colour, so a light pick in dark mode (and the reverse) must read.
+    const crossed = { dark: custom.light, light: custom.dark };
+    const lightPick = webTokensForThemeSelection("custom", "dark", crossed);
+    const darkPick = webTokensForThemeSelection("custom", "light", crossed);
+    for (const palette of [lightPick, darkPick]) {
+      expect(contrastRatio(palette.foreground, palette.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(palette.foreground, palette.card)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(lightPick).toEqual(light);
+    expect(darkPick).toEqual(dark);
   });
 });
