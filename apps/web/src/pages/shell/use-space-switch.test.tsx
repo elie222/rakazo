@@ -71,6 +71,7 @@ function beginSpaceSwitch(check: () => boolean) {
   live = check;
   return (leftSpace: boolean) => void ended.push(leftSpace);
 }
+const roster = { beginSpaceSwitch, shownSpaces: () => [] };
 
 function Harness() {
   open = useOpenSpaceChat({
@@ -80,7 +81,7 @@ function Harness() {
     navigationRevision,
     overlayRevision,
     closeMobileSidebar: () => {},
-    beginSpaceSwitch,
+    roster,
   });
   return null;
 }
@@ -131,7 +132,7 @@ function renderNavigation() {
       bootstrapSpaceId: "old-space",
       userId: "user",
       closeMobileSidebar: () => {},
-      beginSpaceSwitch,
+      roster,
     });
     return null;
   }

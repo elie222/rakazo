@@ -15,7 +15,8 @@ import { selectedSpaceId, selectSpace } from "../../lib/query/rpc";
 import { leaveOrganization } from "../../lib/spaces/organizations";
 import { useEventListener } from "../../lib/use-event-listener";
 import { readShellOverlay, searchString, withShellOverlay } from "./shell-overlay-url";
-import { remountShellForSpace, spaceSwitchDecision } from "./space-switch";
+import type { SpaceRoster } from "./sidebar/use-space-roster";
+import { remountShellForSpace, seedForSwitch, spaceSwitchDecision } from "./space-switch";
 import type { useShellNavigation } from "./use-shell-navigation";
 
 /**
@@ -29,7 +30,7 @@ export function useOpenSpaceChat({
   navigationRevision,
   overlayRevision,
   closeMobileSidebar,
-  beginSpaceSwitch,
+  roster: { beginSpaceSwitch, shownSpaces },
 }: {
   bootstrapSpaceId: string | undefined;
   userId: string | undefined;
@@ -37,8 +38,7 @@ export function useOpenSpaceChat({
   navigationRevision: ReturnType<typeof useShellNavigation>["navigationRevision"];
   overlayRevision: ReturnType<typeof useShellNavigation>["overlayRevision"];
   closeMobileSidebar: () => void;
-  /** Keeps the route from being moved under a switch while `live`; the returned function ends that. */
-  beginSpaceSwitch: (live: () => boolean) => (leftSpace: boolean) => void;
+  roster: Pick<SpaceRoster, "beginSpaceSwitch" | "shownSpaces">;
 }) {
   const spaceSwitchRequest = useRef(0);
   useEventListener(window, "popstate", () => {
@@ -99,8 +99,9 @@ export function useOpenSpaceChat({
         void reload();
         return;
       }
-      // A space visited before opens at once with what it showed then, refreshing behind it.
-      const cached = queryClient.getQueryData(spaceSeedKey(userId ?? null, spaceId));
+      // A space visited before opens at once with its saved chat, refreshing behind it.
+      const saved = queryClient.getQueryData(spaceSeedKey(userId ?? null, spaceId));
+      const cached = saved && seedForSwitch(saved, shownSpaces(), target);
       const primed = primeSpaceBootstrap(spaceId, target.botId, cached);
       const commit = () => {
         const action = decision();
@@ -173,6 +174,14 @@ export function useOpenSpaceChat({
         }
       })();
     },
-    [beginSpaceSwitch, bootstrapSpaceId, navigate, navigationRevision, overlayRevision, userId],
+    [
+      beginSpaceSwitch,
+      shownSpaces,
+      bootstrapSpaceId,
+      navigate,
+      navigationRevision,
+      overlayRevision,
+      userId,
+    ],
   );
 }
