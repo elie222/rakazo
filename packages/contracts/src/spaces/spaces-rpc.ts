@@ -20,6 +20,7 @@ import {
   SpaceInvitePreviewSchema,
   SpaceMembersSchema,
   SpaceNavigationSchema,
+  SpacePauseStateSchema,
   SpaceSchema,
 } from "./space.js";
 import { SpacePolicySchema, SpacePolicyViewSchema } from "./space-policy.js";
@@ -41,6 +42,10 @@ export const spacesRpc = {
     remove: oc
       .input(z.object({ spaceId: Id }))
       .output(z.object({ ok: z.literal(true), activeSpaceId: Id })),
+    /** Owner only. Stops the Space's runs and routines without deleting anything. */
+    pause: oc.input(z.object({ spaceId: Id })).output(SpacePauseStateSchema),
+    /** Owner only. Lets the Space run again and queues what waited while it was paused. */
+    resume: oc.input(z.object({ spaceId: Id })).output(SpacePauseStateSchema),
     members: {
       list: oc.input(z.object({ spaceId: Id })).output(SpaceMembersSchema),
       setEnrollment: oc

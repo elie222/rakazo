@@ -50,6 +50,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
   meId,
   memberName,
   recordingSkill,
+  spacePaused = false,
   running,
   enterToSend,
   sendColors,
@@ -79,6 +80,8 @@ export const ChatComposerArea = memo(function ChatComposerArea({
   meId: string | undefined;
   memberName: (botId: string | undefined) => string | undefined;
   recordingSkill: boolean;
+  /** The Space the chat belongs to is paused: its bots take no new messages. */
+  spacePaused?: boolean;
   running: boolean;
   enterToSend: boolean;
   sendColors: ComposerProps["sendColors"];
@@ -319,6 +322,10 @@ export const ChatComposerArea = memo(function ChatComposerArea({
         <div className="pointer-events-auto bg-background px-6 pb-2 text-center text-body-sm text-destructive">
           <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
         </div>
+      ) : spacePaused ? (
+        <div className="pointer-events-auto bg-background px-6 pb-2 text-center text-body-sm text-muted-foreground">
+          <Trans>This space is paused, so its bots take no new messages.</Trans>
+        </div>
       ) : null}
       <Composer
         key={draftKey}
@@ -330,7 +337,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
         modelPicker={modelPickerElement}
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
         running={running}
-        disabled={recordingSkill || pointProps?.disabled}
+        disabled={spacePaused || recordingSkill || pointProps?.disabled}
         pendingAttachments={composer.activePendingAttachments}
         attachmentNotice={composer.attachmentNotice}
         sendError={composer.sendError}

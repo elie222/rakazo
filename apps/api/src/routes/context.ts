@@ -734,7 +734,12 @@ export function createRouterContext(deps: RouterDeps) {
     const actor = context.actor;
     if (!actor) throw new ORPCError("UNAUTHORIZED");
     const route = path.join(".");
-    if (route === "spaces.list" || route === "organizations.list")
+    if (
+      route === "spaces.list" ||
+      route === "organizations.list" ||
+      route === "spaces.pause" ||
+      route === "spaces.resume"
+    )
       return asTenant(actor, () => next({ context: { ...context, actor } }));
     const paused = context.spacePaused ?? (await spacePaused(deps.prisma, actor.spaceId));
     if (

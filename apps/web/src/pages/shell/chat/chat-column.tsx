@@ -23,6 +23,7 @@ export function ChatColumn({
   findInputRef,
   onCloseFind,
   header,
+  banner,
   pinTarget,
   cartThreadId,
   onJumpToMessage,
@@ -40,6 +41,8 @@ export function ChatColumn({
   findInputRef: RefObject<HTMLInputElement | null>;
   onCloseFind: () => void;
   header: ReactNode;
+  /** A slim strip over the whole chat, such as the paused Space's notice. */
+  banner?: ReactNode;
   pinTarget?: ChatTarget;
   cartThreadId?: string;
   onJumpToMessage?: (messageId: string) => void;
@@ -75,6 +78,7 @@ export function ChatColumn({
           : "relative flex-1"
       }`}
     >
+      {banner}
       {/* Inside main so the composer and its menus stay above it. */}
       {!drawerOpen ? (
         <div

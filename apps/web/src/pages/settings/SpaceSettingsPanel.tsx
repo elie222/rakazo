@@ -1,8 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { formatShortHistoryDate } from "@rakazo/core";
 import { Button, Input } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { SpaceMembersSettings } from "../../components/spaces/SpaceMembersSettings";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -28,6 +30,8 @@ export function SpaceSettingsPanel({
   onClose,
   onBusyChange,
   onUpgrade,
+  onPauseSpace,
+  onResumeSpace,
 }: {
   space: SettingsSpace;
   /** The only Space follows the account, so its overrides show only once one was customized. */
@@ -40,8 +44,11 @@ export function SpaceSettingsPanel({
   onBusyChange?: (busy: boolean) => void;
   /** Opens billing, offered when a size above the plan is picked. */
   onUpgrade?: () => void;
+  /** Stops the Space's runs and replies; both arrive only where the member may pause. */
+  onPauseSpace?: (client: RpcClient) => Promise<void>;
+  onResumeSpace?: (client: RpcClient) => Promise<void>;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const nameId = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const [previousName, setPreviousName] = useState(space.name);
@@ -54,8 +61,18 @@ export function SpaceSettingsPanel({
     onSaved: () => setDraft(null),
     failed: t`Could not rename space`,
   });
+  const pause = useSave({
+    save: (_, client) => onPauseSpace?.(client) ?? Promise.resolve(),
+    onSaved: () => setConfirmingPause(false),
+    failed: t`Could not pause space`,
+  });
+  const resume = useSave({
+    save: (_, client) => onResumeSpace?.(client) ?? Promise.resolve(),
+    failed: t`Could not resume space`,
+  });
   const pending = rename.pending;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingPause, setConfirmingPause] = useState(false);
   const [exportingBots, setExportingBots] = useState(false);
   const [overridesBusy, setOverridesBusy] = useState(false);
   // `botCount` also counts archived bots, which the export does not list.
@@ -63,7 +80,7 @@ export function SpaceSettingsPanel({
   const hasBotsToExport = (useQuery(queries.bots.list.queryOptions()).data ?? []).length > 0;
   // A rename in flight, or the export dialog that shows its own outcome, holds this one open, so
   // a failure is shown, not lost on leaving.
-  const busy = pending || overridesBusy || exportingBots;
+  const busy = pending || overridesBusy || exportingBots || pause.pending || resume.pending;
   useEffect(() => {
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
@@ -78,6 +95,12 @@ export function SpaceSettingsPanel({
     }
     rename.run(trimmed);
   }
+
+  const pausedOn = space.paused && space.pausedAt ? new Date(space.pausedAt) : null;
+  const pausedWhen =
+    pausedOn && !Number.isNaN(pausedOn.getTime())
+      ? formatShortHistoryDate(pausedOn, new Date(), i18n.locale || "en")
+      : null;
 
   return (
     <div className="space-y-8" data-testid="space-settings">
@@ -113,6 +136,47 @@ export function SpaceSettingsPanel({
               />
             }
           />
+        </SettingsGroup>
+      ) : null}
+      {space.canRename && (onPauseSpace || onResumeSpace) ? (
+        <SettingsGroup title={<Trans>Space status</Trans>} data-testid="space-pause-settings">
+          <SettingsRow
+            label={space.paused ? <Trans>Paused</Trans> : <Trans>Running</Trans>}
+            description={
+              space.paused
+                ? t`Bots are stopped. Resume to run routines and reply again.`
+                : t`Bots run routines and reply on their own.`
+            }
+            control={
+              space.paused ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="resume-space"
+                  disabled={busy}
+                  onClick={() => resume.run()}
+                >
+                  <Trans>Resume space</Trans>
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="pause-space"
+                  disabled={busy}
+                  onClick={() => setConfirmingPause(true)}
+                >
+                  <Trans>Pause space</Trans>
+                </Button>
+              )
+            }
+          >
+            {pausedWhen ? (
+              <p className="text-body-sm text-muted-foreground">
+                <Trans>Paused {pausedWhen}</Trans>
+              </p>
+            ) : null}
+          </SettingsRow>
         </SettingsGroup>
       ) : null}
       <SpaceMembersSettings space={space} onLeft={onLeft} />
@@ -162,6 +226,22 @@ export function SpaceSettingsPanel({
           space={space}
           onCancel={() => setConfirmingDelete(false)}
           onConfirm={onDelete}
+        />
+      ) : null}
+      {confirmingPause ? (
+        <ConfirmDialog
+          onCancel={() => setConfirmingPause(false)}
+          variant="default"
+          title={<Trans>Pause {space.name}?</Trans>}
+          description={
+            <Trans>
+              Bots stop running routines and replying. Chats, pages and settings stay readable, and
+              you can resume anytime.
+            </Trans>
+          }
+          confirmLabel={pause.pending ? <Trans>Pausing…</Trans> : <Trans>Pause space</Trans>}
+          busy={pause.pending}
+          onConfirm={() => pause.run()}
         />
       ) : null}
     </div>

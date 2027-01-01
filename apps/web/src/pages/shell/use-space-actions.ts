@@ -59,5 +59,26 @@ export function useSpaceActions({
     await refreshBots(true);
   }
 
-  return { renameSpace, removeSpace, leftSpace };
+  /** Pauses or resumes a Space the member owns, then writes the state into its roster entry. */
+  async function setSpacePaused(spaceId: string, paused: boolean, client: RpcClient) {
+    const state = paused
+      ? await client.spaces.pause({ spaceId })
+      : await client.spaces.resume({ spaceId });
+    if (!alive.current) return;
+    setSpaces((current) =>
+      current.map((space) =>
+        space.id === spaceId
+          ? { ...space, paused: state.status === "paused", pausedAt: state.pausedAt }
+          : space,
+      ),
+    );
+  }
+
+  return {
+    renameSpace,
+    removeSpace,
+    leftSpace,
+    pauseSpace: (spaceId: string, client: RpcClient) => setSpacePaused(spaceId, true, client),
+    resumeSpace: (spaceId: string, client: RpcClient) => setSpacePaused(spaceId, false, client),
+  };
 }

@@ -526,6 +526,10 @@ export type SettingsSpace = {
   canDelete?: boolean;
   /** Every bot deleting the space removes, from the server. */
   botCount?: number;
+  /** Whether an owner paused the Space: its runs and new replies are stopped. */
+  paused?: boolean;
+  /** When an owner paused the Space; absent or null while it runs. */
+  pausedAt?: string | null;
 };
 /** Names what goes with the space: its bots, and with them their chats and groups. */
 export function DeleteSpaceDialog({

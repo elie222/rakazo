@@ -21,6 +21,7 @@ vi.mock("@rakazo/ui-web", () => {
     toast: { error: toastError },
     Field: Box,
     FieldLabel: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+    SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
     Dialog: Box,
     DialogContent: Box,
     DialogDescription: Box,
@@ -90,6 +91,27 @@ function button(label: string) {
   return [...container.querySelectorAll("button")].find(
     (item) => item.textContent === label || item.getAttribute("aria-label") === label,
   );
+}
+
+function settingsButton(testId: string) {
+  return container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`);
+}
+
+/** The confirm dialog's action: the one matching button that is not a named settings control. */
+function confirmButton(label: string) {
+  return [...container.querySelectorAll("button")].find(
+    (item) => item.textContent === label && item.getAttribute("data-testid") === null,
+  );
+}
+
+async function clickConfirm(label: string) {
+  const target = confirmButton(label);
+  if (!target) throw new Error(`Missing confirm button ${label}`);
+  await act(async () => {
+    target.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
 }
 
 async function click(label: string) {
@@ -310,5 +332,84 @@ describe("SpaceSettingsPanel", () => {
     await render({});
     await click("Delete space");
     expect(container.querySelector("h2")?.textContent).toBe("Delete Support?");
+  });
+
+  it("pauses the space only after its confirmation says what stops", async () => {
+    const onPauseSpace = vi.fn(async () => undefined);
+    await render({
+      space: { id: "space-a", name: "Support", canRename: true },
+      onPauseSpace,
+    });
+    expect(settingsButton("pause-space")).toBeDefined();
+    expect(container.querySelector('[data-testid="space-pause-settings"]')?.textContent).toContain(
+      "Running",
+    );
+    await act(async () => settingsButton("pause-space")!.click());
+    expect(container.querySelector("h2")?.textContent).toBe("Pause Support?");
+    expect(container.textContent).toContain("Bots stop running routines and replying.");
+    expect(onPauseSpace).not.toHaveBeenCalled();
+    await clickConfirm("Pause space");
+    expect(onPauseSpace).toHaveBeenCalledExactlyOnceWith(client);
+    await act(flush);
+    // The dialog left once the Space was paused.
+    expect(container.querySelector("h2")?.textContent).not.toBe("Pause Support?");
+  });
+
+  it("holds the pause dialog busy until the request answers", async () => {
+    let finish: Deferred | undefined;
+    const onPauseSpace = vi.fn(() => {
+      finish = deferred();
+      return finish.promise;
+    });
+    await render({ space: { id: "space-a", name: "Support", canRename: true }, onPauseSpace });
+    await act(async () => settingsButton("pause-space")!.click());
+    await act(async () => confirmButton("Pause space")!.click());
+    expect(confirmButton("Pausing…")).toBeDefined();
+    expect(confirmButton("Pausing…")!.disabled).toBe(true);
+    await act(async () => finish?.resolve());
+    expect(onPauseSpace).toHaveBeenCalledExactlyOnceWith(client);
+  });
+
+  it("says a failed pause in its own words", async () => {
+    await render({
+      space: { id: "space-a", name: "Support", canRename: true },
+      onPauseSpace: async () => {
+        throw new Error("   ");
+      },
+    });
+    await act(async () => settingsButton("pause-space")!.click());
+    await clickConfirm("Pause space");
+    expect(toastError).toHaveBeenCalledExactlyOnceWith("Could not pause space");
+  });
+
+  it("resumes a paused space at once, naming when it was paused", async () => {
+    const onResumeSpace = vi.fn(async () => undefined);
+    await render({
+      space: {
+        id: "space-a",
+        name: "Support",
+        canRename: true,
+        paused: true,
+        pausedAt: new Date("2027-01-02T10:00:00Z").toISOString(),
+      },
+      onResumeSpace,
+    });
+    expect(container.querySelector('[data-testid="space-pause-settings"]')?.textContent).toContain(
+      "Paused",
+    );
+    expect(container.querySelector('[data-testid="space-pause-settings"]')?.textContent).toContain(
+      "Jan 2",
+    );
+    await act(async () => settingsButton("resume-space")!.click());
+    expect(onResumeSpace).toHaveBeenCalledExactlyOnceWith(client);
+  });
+
+  it("hides the pause section from a space it cannot change", async () => {
+    await render({
+      space: { id: "space-a", name: "Support", canRename: false },
+      onPauseSpace: async () => undefined,
+      onResumeSpace: async () => undefined,
+    });
+    expect(container.querySelector('[data-testid="space-pause-settings"]')).toBeNull();
   });
 });
