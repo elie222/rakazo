@@ -106,7 +106,7 @@ The E2B adapter uses `@e2b/desktop` and the Novita adapter uses `novita-sandbox`
 
 ## Daytona backend
 
-The Daytona adapter uses `@daytona/sdk` for lifecycle, commands, and files. It creates sandboxes from `DAYTONA_SNAPSHOT` when set, with Daytona's auto-stop and auto-delete turned off, so Rakazo's idle timer decides when a computer stops and a leaked sandbox bills until it is removed. Waking a sandbox Daytona has archived copies its disk back first, so start allows up to 10 minutes. Bot commands run through Daytona's process API and return their output when they finish rather than streaming it. The shared Linux runtime installs the desktop if the snapshot lacks it, which makes the first start slower, and serves each bot's screen through a signed Daytona preview URL that expires after an hour and is revoked on stop.
+The Daytona adapter uses `@daytona/sdk` v2 (`daytona.v2`) for lifecycle, commands, and files. It creates persistent Firecracker microVM sandboxes (or starts from `DAYTONA_SNAPSHOT` when set) with Daytona's idle expiry disabled, so Rakazo's idle timer decides when a computer stops and a leaked sandbox bills until it is removed. Bot commands run through Daytona's process API and return their output when they finish rather than streaming it. The shared Linux runtime installs the desktop if the image or snapshot lacks it, which makes the first start slower, and serves each bot's screen through a signed Daytona preview URL that expires after an hour and is revoked on stop.
 
 ## DigitalOcean backend
 
