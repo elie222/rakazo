@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ThreadScrollState } from "@rakazo/core";
 import {

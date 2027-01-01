@@ -31,9 +31,10 @@ export function inboxChats(items: readonly InboxItem[]): ChatTarget[] {
     spaceId?: string;
     updatedAt: string;
     preview: string;
-    threadId?: string;
+    conversationMode?: string;
   };
-  const revision = (row: Row) => JSON.stringify([row.threadId, row.updatedAt, row.preview]);
+  // Bots list their threadId only in the selected Space, and the mode that decides it in every one.
+  const revision = (row: Row) => JSON.stringify([row.conversationMode, row.updatedAt, row.preview]);
   const bot = (row: Row) => ({ botId: row.id, spaceId: row.spaceId, revision: revision(row) });
   const group = (row: Row) => ({ groupId: row.id, spaceId: row.spaceId, revision: revision(row) });
   return items.flatMap((item): ChatTarget[] => {
@@ -73,7 +74,8 @@ async function preloadInto(scope: SavedChatsScope, targets: readonly ChatTarget[
   }
   for (const chat of [...changed, ...cold]) {
     // After a Space switch these chats belong to another Space; the new one gets its own pass.
-    if (passId !== latest || !isVerifiedScopeCurrent(scope)) return;
+    if (!isVerifiedScopeCurrent(scope)) return;
+    if (passId !== latest) break;
     // A copy saved under the chat's own Space is the one opening it there reads.
     const chatScope = { ...scope, spaceId: chat.spaceId ?? scope.spaceId };
     const target = savedChatTarget(chat);

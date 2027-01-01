@@ -47,10 +47,21 @@ export function installAgentBrowserCommand(): string {
 export function installPageBrowserFilesCommand(): string {
   const wrapper = computerFile("rakazo-page-browser");
   const secrets = computerFile("page_secrets.py");
-  const version = createHash("sha256").update(wrapper).update("\0").update(secrets).digest("hex");
-  // One archive, so both files change together.
+  const hydrate = computerFile("session_hydrate.py");
+  const version = createHash("sha256")
+    .update(wrapper)
+    .update("\0")
+    .update(secrets)
+    .update("\0")
+    .update(hydrate)
+    .digest("hex");
+  // One archive, so all helper files change together.
   const archive = gzipSync(
-    JSON.stringify({ "rakazo-page-browser": wrapper, "page_secrets.py": secrets }),
+    JSON.stringify({
+      "rakazo-page-browser": wrapper,
+      "page_secrets.py": secrets,
+      "session_hydrate.py": hydrate,
+    }),
     { level: 9 },
   ).toString("base64");
   const unpack = [
@@ -58,6 +69,7 @@ export function installPageBrowserFilesCommand(): string {
     "files = json.loads(gzip.decompress(sys.stdin.buffer.read()))",
     "os.makedirs('/usr/local/lib/rakazo', exist_ok=True)",
     "for name, mode, target in (('page_secrets.py', 0o644, '/usr/local/lib/rakazo/page_secrets.py'),",
+    "                           ('session_hydrate.py', 0o644, '/usr/local/lib/rakazo/session_hydrate.py'),",
     "                           ('rakazo-page-browser', 0o755, '/usr/local/bin/rakazo-page-browser')):",
     "    with open(target + '.new', 'w', encoding='utf-8') as file:",
     "        file.write(files[name])",
@@ -78,6 +90,38 @@ export function installPageBrowserCommand(): string {
   return [installAgentBrowserCommand(), installPageBrowserFilesCommand()]
     .map((script) => `( ${script}\n)`)
     .join(" && ");
+}
+
+/** The computer image's websockets release. Ubuntu's packages are too old for the helper. */
+const WEBSOCKETS_WHEEL =
+  "https://files.pythonhosted.org/packages/fa/a8/5b41e0da817d64113292ab1f8247140aac61cbf6cfd085d6a0fa77f4984f/websockets-15.0.1-py3-none-any.whl";
+const WEBSOCKETS_SHA256 = "f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f";
+
+/**
+ * Installs this release's browser routing helper on a computer without the computer image's own
+ * launcher and helper. The helper is put in place last, once it starts.
+ */
+export function installBrowserEgressHelperCommand(): string {
+  const helper = computerFile("rakazo-browser-egress");
+  const version = createHash("sha256").update(helper).digest("hex");
+  const target = "/usr/local/bin/rakazo-browser-egress";
+  const wheel = "/usr/local/lib/rakazo/websockets.whl";
+  return [
+    "set -eu",
+    "if command -v rakazo-browser >/dev/null; then exit 0; fi",
+    `if printf '%s\\n' "${version}  ${target}" "${WEBSOCKETS_SHA256}  ${wheel}" | sha256sum -c --status 2>/dev/null; then exit 0; fi`,
+    asRoot,
+    "files=$(mktemp -d)",
+    "trap 'rm -rf \"$files\"' EXIT",
+    `curl -fsSL --max-time 15 ${WEBSOCKETS_WHEEL} -o "$files/websockets.whl"`,
+    `echo "${WEBSOCKETS_SHA256}  $files/websockets.whl" | sha256sum -c --status`,
+    "$root mkdir -p /usr/local/lib/rakazo",
+    `$root install -m 644 "$files/websockets.whl" ${wheel}`,
+    `printf '%s' ${gzipSync(helper, { level: 9 }).toString("base64")} | base64 -d | gzip -d >"$files/helper"`,
+    // Stopping no process still loads everything the helper needs.
+    '/usr/bin/python3 "$files/helper" --stop 0 none',
+    `$root install -m 755 "$files/helper" ${target}`,
+  ].join("\n");
 }
 
 /**

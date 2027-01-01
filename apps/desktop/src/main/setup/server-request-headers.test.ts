@@ -64,6 +64,40 @@ describe("server header hook", () => {
     expect(hook({ mode: "existing", serverUrl: setup.serverUrl })).not.toHaveBeenCalled();
   });
 
+  it("retains only explicit native access headers after the last window closes", () => {
+    const register = vi.fn();
+    const session = { webRequest: { onBeforeSendHeaders: register } } as unknown as Session;
+    const close = installServerHeaders(session, setup, 7, undefined, setup.serverUrl);
+    const stop = installServerHeaders(session, setup, Symbol("mini-chat"));
+    expect(register).toHaveBeenCalledOnce();
+    close?.();
+
+    function send(id: number | undefined, token?: string, origin = setup.serverUrl) {
+      const callback = vi.fn();
+      register.mock.calls[0]![0](
+        {
+          method: "POST",
+          url: `${origin}/rpc/me`,
+          webContentsId: id,
+          requestHeaders: { Origin: setup.serverUrl, ...(token && { "x-access-token": token }) },
+        },
+        callback,
+      );
+      return callback.mock.calls[0]![0].requestHeaders;
+    }
+
+    const plain = { Origin: setup.serverUrl };
+    for (const id of [-1, undefined]) {
+      expect(send(id, "fake-secret")).toEqual({ ...plain, "x-access-token": "fake-secret" });
+      expect(send(id)).toEqual(plain);
+      expect(send(id, "stale")).toEqual(plain);
+      expect(send(id, "fake-secret", "https://server.example")).toEqual(plain);
+    }
+    expect(send(7, "fake-secret")).toEqual(plain);
+    stop?.();
+    expect(send(-1, "fake-secret")).toEqual(plain);
+  });
+
   it("preserves browser language in a window without the other server's override", () => {
     const register = vi.fn();
     const session = { webRequest: { onBeforeSendHeaders: register } } as unknown as Session;

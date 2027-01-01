@@ -6,6 +6,7 @@ import { createRuntimeContextPolicy } from "../../runtime/context/runtime-contex
 import { toolResultRecoveryNotice } from "../../runtime/context/tool-result-recovery.prompt.js";
 import { resumeActions } from "./run-turn-pause.js";
 import {
+  checkpointNeedsDirectConnectorTools,
   restoreTurnCheckpoint,
   resumingTurnCheckpointCalls,
   serializeTurnCheckpoint,
@@ -307,5 +308,34 @@ describe("turn checkpoint", () => {
     );
     expect(screenshots).toHaveLength(1);
     expect(screenshots[0]).toMatchObject({ toolCallId: "shot-2" });
+  });
+
+  it("keeps deferred discovery for checkpoints saved in deferred mode or with only built-in calls", () => {
+    const builtins = new Set(["write_file", "ask_user"]);
+    expect(checkpointNeedsDirectConnectorTools(undefined, builtins)).toBe(false);
+    expect(checkpointNeedsDirectConnectorTools(serializeTurnCheckpoint(checkpoint), builtins)).toBe(
+      false,
+    );
+    const withConnectorCall = {
+      ...checkpoint,
+      messages: [
+        {
+          ...assistant,
+          content: [
+            { type: "toolCall" as const, id: "c1", name: "mcp__demo__echo", arguments: {} },
+          ],
+        } as Message,
+      ],
+    };
+    expect(
+      checkpointNeedsDirectConnectorTools(serializeTurnCheckpoint(withConnectorCall), builtins),
+    ).toBe(true);
+    expect(
+      checkpointNeedsDirectConnectorTools(
+        serializeTurnCheckpoint({ ...withConnectorCall, deferredDiscovery: true }),
+        builtins,
+      ),
+    ).toBe(false);
+    expect(checkpointNeedsDirectConnectorTools("{not json", builtins)).toBe(true);
   });
 });

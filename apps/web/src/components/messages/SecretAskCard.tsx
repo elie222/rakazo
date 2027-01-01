@@ -163,7 +163,7 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
     : undefined;
 
   return (
-    <BuiCard data-testid="secret-ask-card" className="w-full min-w-0 max-w-xl px-4 py-3">
+    <BuiCard data-testid="secret-ask-card" className="w-xl min-w-0 max-w-full px-4 py-3">
       <div className={form ? "flex items-start gap-2.5" : "flex items-center gap-3"}>
         {commandInput ? null : (
           <VaultTile

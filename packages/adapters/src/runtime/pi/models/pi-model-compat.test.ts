@@ -41,66 +41,25 @@ it.each([
   expect(roles).toEqual(["system", "user"]);
 });
 
-describe("Mistral 5 compatibility models", () => {
-  it("adds Nano and Flash once, even when applied twice", () => {
-    const models = applyPiModelCompatibility(applyPiModelCompatibility(builtinModels()));
-    const ids = models
-      .getProvider("mistral")!
-      .getModels()
-      .filter((model) => model.id.startsWith("mistral-5-"))
-      .map((model) => model.id);
-    expect(ids).toEqual(["mistral-5-nano", "mistral-5-flash"]);
-  });
-
-  it("keeps a native Mistral 5 entry Pi already ships", () => {
-    const builtin = builtinModels();
-    const mistral = builtin.getProvider("mistral")!;
-    const base = builtin.getModel("mistral", "mistral-large-latest")!;
-    const nativeNano = { ...base, id: "mistral-5-nano", name: "Mistral 5 Nano" };
-    const providers = new Map<string, typeof mistral>([
-      [mistral.id, { ...mistral, getModels: () => [base, nativeNano] }],
-    ]);
-    const fake = {
-      getProvider: (id: string) => providers.get(id),
-      getProviders: () => [...providers.values()],
-      setProvider: (provider: typeof mistral) => providers.set(provider.id, provider),
-      getModel: (provider: string, id: string) =>
-        providers
-          .get(provider)
-          ?.getModels()
-          .find((model) => model.id === id),
-    } as unknown as Parameters<typeof applyPiModelCompatibility>[0];
-    const models = applyPiModelCompatibility(fake);
-    expect(
-      models
-        .getProvider("mistral")
-        ?.getModels()
-        .map((model) => model.id),
-    ).toEqual(["mistral-large-latest", "mistral-5-nano", "mistral-5-flash"]);
-    expect(models.getModel("mistral", "mistral-5-nano")).toBe(nativeNano);
-  });
-});
-
 describe("provider compatibility boundaries", () => {
   it("keeps other providers unchanged", () => {
     const original = builtinModels();
-    const anthropic = original.getProvider("anthropic");
-    expect(anthropic).toBeDefined();
-    expect(applyPiModelCompatibility(original).getProvider("anthropic")).toBe(anthropic);
+    const xai = original.getProvider("xai");
+    expect(xai).toBeDefined();
+    expect(applyPiModelCompatibility(original).getProvider("xai")).toBe(xai);
   });
 });
 
-// Observed: "Unsupported Google thinking level mapping for google/gemini-4-neon: xhigh -> xhigh".
 it.each([
   ["google", "gemini-4-neon"],
   ["google-vertex", "gemini-4-hydrogen"],
   ["opencode", "gemini-4-neon"],
-])("sends Extra high to %s/%s as Google's highest level", async (provider, id) => {
+])("sends Extra high to %s/%s as XHIGH", async (provider, id) => {
   const models = applyPiModelCompatibility(builtinModels());
   const model = models.getModel(provider, id);
   expect(model).toBeDefined();
   if (!model) return;
-  expect(getSupportedThinkingLevels(model)).not.toContain("xhigh");
+  expect(getSupportedThinkingLevels(model)).toContain("xhigh");
   let thinkingLevel: unknown;
   const result = await models
     .streamSimple(
@@ -124,5 +83,83 @@ it.each([
     )
     .result();
   expect(result.errorMessage).toBeUndefined();
-  expect(thinkingLevel).toBe("HIGH");
+  expect(thinkingLevel).toBe("XHIGH");
+});
+
+describe("Gemini Helium compatibility models", () => {
+  it("adds gemini-helium once, even when applied twice", () => {
+    const models = applyPiModelCompatibility(applyPiModelCompatibility(builtinModels()));
+    for (const [provider, id] of [
+      ["google", "gemini-helium"],
+      ["google-vertex", "gemini-helium"],
+      ["opencode", "gemini-helium"],
+      ["openrouter", "google/gemini-helium"],
+      ["vercel-ai-gateway", "google/gemini-helium"],
+      ["github-copilot", "gemini-helium"],
+    ] as const) {
+      const matches = models
+        .getProvider(provider)!
+        .getModels()
+        .filter((model) => model.id === id);
+      expect(matches).toHaveLength(1);
+    }
+  });
+
+  it("keeps a native Gemini Helium entry Pi already ships on Vertex", () => {
+    const models = builtinModels();
+    const vertex = models.getProvider("google-vertex")!;
+    const base = models.getModel("google-vertex", "gemini-4-hydrogen")!;
+    const native = {
+      ...base,
+      id: "gemini-helium",
+      name: "Native Helium",
+      thinkingLevelMap: { ...base.thinkingLevelMap, xhigh: null },
+    } as typeof base;
+    const listed = [...vertex.getModels(), native];
+    models.setProvider({ ...vertex, getModels: () => listed, getAllModels: () => listed });
+    const result = applyPiModelCompatibility(models).getProvider("google-vertex")!.getModels();
+    expect(result.filter((model) => model.id === "gemini-helium")).toEqual([native]);
+  });
+
+  it.each([
+    [undefined, "MINIMAL"],
+    ["minimal", "MINIMAL"],
+    ["low", "LOW"],
+    ["medium", "MEDIUM"],
+    ["high", "HIGH"],
+    ["xhigh", "XHIGH"],
+  ] as const)(
+    "sends thinkingLevel instead of thinkingBudget for google/gemini-helium (%s)",
+    async (reasoning, expected) => {
+      const models = applyPiModelCompatibility(builtinModels());
+      const model = models.getModel("google", "gemini-helium");
+      expect(model).toBeDefined();
+      if (!model) return;
+      let thinkingConfig: Record<string, unknown> | undefined;
+      const result = await models
+        .streamSimple(
+          model,
+          { messages: [{ role: "user", content: "Fixture request.", timestamp: 1 }] },
+          {
+            apiKey: "fixture-key",
+            ...(reasoning ? { reasoning } : {}),
+            maxRetries: 0,
+            fetch: async (_input, init) => {
+              const body = JSON.parse(String(init?.body)) as {
+                generationConfig?: { thinkingConfig?: Record<string, unknown> };
+              };
+              thinkingConfig = body.generationConfig?.thinkingConfig;
+              return new Response(
+                'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Ready"}]},"finishReason":"STOP"}]}\n\n',
+                { headers: { "content-type": "text/event-stream" } },
+              );
+            },
+          },
+        )
+        .result();
+      expect(result.errorMessage).toBeUndefined();
+      expect(thinkingConfig?.thinkingLevel).toBe(expected);
+      expect(thinkingConfig).not.toHaveProperty("thinkingBudget");
+    },
+  );
 });

@@ -4,15 +4,17 @@ import { hasLab } from "@rakazo/contracts";
 import {
   addDaysLocal,
   entryDayKeys,
-  localDateKey,
+  formatEntryDetails,
+  formatEntryTime,
   localDateOfDay,
   startOfDayLocal,
 } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useIsFocused, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Alert,
+  Platform,
   Pressable,
   RefreshControl,
   SectionList,
@@ -25,38 +27,32 @@ import { HeaderAddButtonFallback } from "../../components/native/header-filter-m
 import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import { WorkspaceAppIllustration } from "../../components/ui/workspace-app-illustration";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
+import { useCalendarWindow } from "../../lib/calendar/calendar-window";
 import { NewCalendarEventSheet } from "../../lib/calendar/new-event-sheet";
+import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { useAppForeground } from "../../lib/platform/app-foreground";
 import { queryClient, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
 
-function startOfToday(): Date {
-  return startOfDayLocal(new Date());
-}
-
-function formatEntryTime(entry: CalendarEntry, allDayLabel: string): string {
-  if (entry.allDay) return allDayLabel;
-  return new Date(entry.startsAt).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
 export default function CalendarScreen() {
   useBackToSettings();
   const { t } = useLingui();
+  const dateLocale = useDateLocale();
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
   const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [windowStart, setWindowStart] = useState(() => startOfToday());
   const focused = useIsFocused();
+  const foreground = useAppForeground();
+  const { windowStart, setEventStart, resetWindow } = useCalendarWindow(focused, foreground);
 
   useScreenHeader({
     action: {
@@ -68,19 +64,13 @@ export default function CalendarScreen() {
     },
   });
 
-  useEffect(() => {
-    if (!focused) return;
-    const today = startOfToday();
-    setWindowStart((prev) => (localDateKey(prev) === localDateKey(today) ? prev : today));
-  }, [focused]);
-
   const range = useMemo(() => {
     const to = addDaysLocal(windowStart, 30);
     return { from: windowStart.toISOString(), to: to.toISOString(), toDate: to };
   }, [windowStart]);
 
   const meQuery = useQuery(rpcQuery("me"), queryClient);
-  const collectionsEnabled = hasLab(meQuery.data?.labs, "collections");
+  const collectionsEnabled = true;
 
   const rangeRead = rpcQuery("calendar/range", { from: range.from, to: range.to });
   const query = useScreenQuery(rangeRead);
@@ -122,7 +112,7 @@ export default function CalendarScreen() {
           existing.data.push(item);
         } else {
           grouped.set(key, {
-            title: day.toLocaleDateString(undefined, {
+            title: day.toLocaleDateString(dateLocale, {
               weekday: "long",
               month: "short",
               day: "numeric",
@@ -135,12 +125,15 @@ export default function CalendarScreen() {
     return [...grouped.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([, section]) => section);
-  }, [query.data, range.toDate, windowStart]);
+  }, [query.data, range.toDate, windowStart, dateLocale]);
 
   const allDayLabel = t`All day`;
+  const doneLabel = t`Done`;
 
   function openEntry(entry: CalendarEntry) {
-    const detail = [formatEntryTime(entry, allDayLabel), entry.notes].filter(Boolean).join("\n\n");
+    const when = formatEntryDetails(entry, allDayLabel, dateLocale);
+    if (entry.status === "done") when.push(doneLabel);
+    const detail = [when.join("\n"), entry.notes].filter(Boolean).join("\n\n");
     const buttons: Array<{
       text: string;
       style?: "default" | "cancel" | "destructive";
@@ -157,18 +150,28 @@ export default function CalendarScreen() {
       buttons.push({
         text: t`Delete`,
         style: "destructive",
-        onPress: () => remove.run(recordId),
+        onPress: () =>
+          Alert.alert(t`Delete calendar entry?`, t`This removes the entry from your calendar.`, [
+            { text: t`Cancel`, style: "cancel" },
+            { text: t`Delete`, style: "destructive", onPress: () => remove.run(recordId) },
+          ]),
       });
     }
     if (entry.collectionId && collectionsEnabled) {
       const collectionId = entry.collectionId;
       buttons.push({
-        text: t`Open in CRM`,
+        text: t`Open in Lists`,
         onPress: () => router.push({ pathname: "/collections", params: { collectionId } }),
       });
     }
-    buttons.push({ text: t`Close`, style: "cancel" });
-    Alert.alert(entry.title, detail || undefined, buttons);
+    // Android alerts fit three buttons. Back or tapping outside closes a full one.
+    const full = Platform.OS === "android" && buttons.length === 3;
+    Alert.alert(
+      entry.title,
+      detail || undefined,
+      full ? buttons : [...buttons, { text: t`Close`, style: "cancel" }],
+      { cancelable: true },
+    );
   }
 
   if (query.isPending && !query.data) {
@@ -203,14 +206,14 @@ export default function CalendarScreen() {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              const today = startOfToday();
-              setWindowStart((prev) => (localDateKey(prev) === localDateKey(today) ? prev : today));
+              resetWindow();
               void query.refetch().finally(() => setRefreshing(false));
             }}
           />
         }
         ListEmptyComponent={
           <EmptyState
+            media={<WorkspaceAppIllustration app="calendar" />}
             title={t`Nothing scheduled`}
             action={{
               label: t`New event`,
@@ -231,7 +234,13 @@ export default function CalendarScreen() {
             style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
           >
             <View style={styles.rowBody}>
-              <Text numberOfLines={1} style={styles.rowTitle}>
+              <Text
+                numberOfLines={1}
+                style={[styles.rowTitle, item.entry.status === "done" && styles.rowTitleDone]}
+                accessibilityLabel={
+                  item.entry.status === "done" ? `${item.entry.title}, ${doneLabel}` : undefined
+                }
+              >
                 {item.entry.title}
               </Text>
               {item.entry.notes ? (
@@ -240,7 +249,9 @@ export default function CalendarScreen() {
                 </Text>
               ) : null}
             </View>
-            <Text style={styles.rowTime}>{formatEntryTime(item.entry, allDayLabel)}</Text>
+            <Text style={styles.rowTime}>
+              {formatEntryTime(item.entry, allDayLabel, dateLocale)}
+            </Text>
           </Pressable>
         )}
       />
@@ -255,7 +266,7 @@ export default function CalendarScreen() {
               eventDay.getTime() < windowStart.getTime() ||
               eventDay.getTime() >= range.toDate.getTime()
             ) {
-              setWindowStart(eventDay);
+              setEventStart(eventDate);
             }
           }
           void refreshRpcQueries("calendar/range");
@@ -313,11 +324,17 @@ function createStyles() {
       fontWeight: "500",
       color: native.label,
     },
+    rowTitleDone: {
+      color: native.secondaryLabel,
+      textDecorationLine: "line-through",
+    },
     rowNotes: {
       fontSize: 13,
       color: native.secondaryLabel,
     },
     rowTime: {
+      maxWidth: "50%",
+      textAlign: "right",
       fontSize: 13,
       color: native.secondaryLabel,
       fontVariant: ["tabular-nums"],

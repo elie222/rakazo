@@ -1,5 +1,5 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { BillingEmulator, createExperiments, InMemoryRealtimeFanout } from "@rakazo/adapters";
+import { BillingEmulator, InMemoryRealtimeFanout } from "@rakazo/adapters";
 import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -11,6 +11,7 @@ import {
   INVITED_TRIAL_DAYS,
   TRIAL_DAYS,
 } from "./billing.js";
+import { parseBlockedTrialCards } from "./blocked-trial-cards.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -32,12 +33,8 @@ describePostgres("billing service (PostgreSQL)", () => {
   const emulator = new BillingEmulator();
   const events: Array<[string, AnalyticsEvent]> = [];
   const people: Array<[string, AnalyticsPersonProperties]> = [];
-  const assignments: Array<[string, Date | undefined]> = [];
   const analytics: ProductAnalytics = {
-    capture: (userId, event, identity) => {
-      if (event.name === "trial_model_picker_assigned") assignments.push([userId, identity?.at]);
-      else events.push([userId, event]);
-    },
+    capture: (userId, event) => events.push([userId, event]),
     setPersonProperties: (userId, properties) => people.push([userId, properties]),
     flush: async () => {},
   };
@@ -58,7 +55,6 @@ describePostgres("billing service (PostgreSQL)", () => {
       provider: emulator,
       webOrigin,
       analytics,
-      experiments: createExperiments("trial-model-picker"),
       seatBackups: true,
       realtime,
     });
@@ -133,14 +129,7 @@ describePostgres("billing service (PostgreSQL)", () => {
     }
 
     emulator.completeCheckout(customerId);
-    // A delayed purchase sync must leave the full measurement window after assignment.
-    const subscription = emulator.subscriptions.find((s) => s.customerId === customerId)!;
-    subscription.currentPeriodStartsAt = new Date(Date.now() - 3600_000);
-    const beforeSync = Date.now();
     await billing.syncForActor(owner);
-    await billing.syncForActor(owner);
-    expect(assignments).toEqual([[ownerId, expect.any(Date)]]);
-    expect(assignments[0]![1]!.getTime()).toBeGreaterThanOrEqual(beforeSync);
     await expect(billing.status(owner)).resolves.toMatchObject({
       access: true,
       state: "trialing",
@@ -429,6 +418,7 @@ describePostgres("billing service (PostgreSQL)", () => {
         {
           name: "subscription_cancel_feedback",
           billingCustomerId: customerId,
+          billingProvider: emulator.describe().id,
           reason: "missing_features",
           commented: true,
         },
@@ -613,6 +603,92 @@ describePostgres("billing service (PostgreSQL)", () => {
     } finally {
       await prisma.organization.deleteMany({ where: { id: { in: [invited, referrer] } } });
       await prisma.user.deleteMany({ where: { id: inviteeId } });
+    }
+  });
+
+  it("cancels an unpaid trial whose card matches BILLING_BLOCKED_TRIAL_CARDS", async () => {
+    const blockedOrg = `org-blocked-card-${suffix}`;
+    const blockedOwnerId = `owner-blocked-card-${suffix}`;
+    const createdAt = new Date();
+    try {
+      await prisma.user.create({
+        data: {
+          id: blockedOwnerId,
+          name: "Blocked Card Owner",
+          email: `${blockedOwnerId}@rakazo.test`,
+          emailVerified: false,
+        },
+      });
+      await prisma.organization.create({
+        data: { id: blockedOrg, name: "Blocked Card Org", slug: blockedOrg, createdAt },
+      });
+      await prisma.space.create({
+        data: { id: blockedOrg, organizationId: blockedOrg, name: "General", isDefault: true },
+      });
+      await prisma.member.create({
+        data: {
+          id: blockedOrg,
+          organizationId: blockedOrg,
+          userId: blockedOwnerId,
+          role: "owner",
+          createdAt,
+        },
+      });
+      const guarded = createBillingService({
+        prisma,
+        provider: emulator,
+        webOrigin,
+        blockedTrialCards: parseBlockedTrialCards("prepaid"),
+      });
+      const actor = {
+        ...owner,
+        userId: blockedOwnerId,
+        email: `${blockedOwnerId}@rakazo.test`,
+        spaceId: blockedOrg,
+      };
+      await guarded.checkout(actor);
+      const account = await billingAccountForOrganization(prisma, blockedOrg);
+      const customerId = account!.customerId;
+      const subscriptionId = emulator.completeCheckout(customerId);
+      const sub = emulator.subscriptions.find((s) => s.subscriptionId === subscriptionId)!;
+      sub.cardBrand = "visa";
+      sub.cardFunding = "prepaid";
+      sub.cardCountry = "US";
+
+      await guarded.sync(customerId);
+
+      const synced = await billingAccountForOrganization(prisma, blockedOrg);
+      expect(synced?.status).toBe("canceled");
+      expect(synced?.trialCardBlocked).toBe(true);
+      expect(sub.status).toBe("canceled");
+      await expect(guarded.status(actor)).resolves.toMatchObject({
+        access: false,
+        trialAvailable: false,
+        trialCardBlocked: true,
+      });
+
+      // A follow-up webhook for the already-canceled subscription preserves the blocked-trial notice.
+      await guarded.sync(customerId);
+      await expect(guarded.status(actor)).resolves.toMatchObject({
+        access: false,
+        trialAvailable: false,
+        trialCardBlocked: true,
+      });
+
+      // Subscribing immediately (no trial) succeeds and clears the blocked-trial notice.
+      await guarded.checkout(actor);
+      const paidSubId = emulator.completeCheckout(customerId);
+      const paidSub = emulator.subscriptions.find((s) => s.subscriptionId === paidSubId)!;
+      expect(paidSub.status).toBe("active");
+      await guarded.sync(customerId);
+      const active = await billingAccountForOrganization(prisma, blockedOrg);
+      expect(active?.trialCardBlocked).toBe(false);
+      const activeStatus = await guarded.status(actor);
+      expect(activeStatus.access).toBe(true);
+      expect(activeStatus.trialCardBlocked).toBeUndefined();
+    } finally {
+      await prisma.organization.deleteMany({ where: { id: blockedOrg } });
+      await prisma.user.deleteMany({ where: { id: blockedOwnerId } });
     }
   });
 });

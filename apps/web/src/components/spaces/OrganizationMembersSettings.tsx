@@ -1,13 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useMemberBudget } from "@rakazo/chat-ui/settings";
 import type {
   OrganizationInvitation,
   OrganizationMember,
   OrganizationMembers,
 } from "@rakazo/contracts";
-import { parseCreditBudget } from "@rakazo/contracts";
 import type { MemberFilter } from "@rakazo/core";
-import { accountDisplay, filterOrganizationMembers, invitationAddresses } from "@rakazo/core";
-import { memberUsageSummary } from "@rakazo/i18n/member-usage";
+import { accountDisplay, invitationAddresses } from "@rakazo/core";
+import { organizationMemberView } from "@rakazo/i18n/member-usage";
 import {
   Badge,
   Button,
@@ -96,15 +96,21 @@ export function OrganizationMembersSettings({
     onSaved: () => setRemoving(null),
   });
 
-  const [editing, setEditing] = useState<string | null>(null);
-  const [amount, setAmount] = useState("");
-  const budgetCents = parseCreditBudget(amount);
+  const {
+    editing,
+    amount,
+    setAmount,
+    budgetCents,
+    edit,
+    close: closeBudget,
+    input: budgetInput,
+  } = useMemberBudget();
   const budget = useSave({
     save: (input: { userId: string; budgetCents: number | null }, rpc) =>
       rpc.organizations.members.setBudget({ organizationId, ...input }),
     stale,
     failed: t`Could not save budget`,
-    onSaved: () => setEditing(null),
+    onSaved: closeBudget,
   });
 
   const [domain, setDomain] = useState("");
@@ -122,18 +128,14 @@ export function OrganizationMembersSettings({
   });
 
   const members: OrganizationMembers | undefined = query.data;
-  const canManage = members?.canManage === true;
-  const visible = filterOrganizationMembers(members, search, filter);
-  const filters: { id: MemberFilter; title: string }[] = [
-    { id: "all", title: t`Everyone` },
-    { id: "owner", title: t`Owner` },
-    { id: "admin", title: t`Admin` },
-    { id: "member", title: t`Member` },
-  ];
-  if (canManage) {
-    filters.push({ id: "guest", title: t`Guest` }, { id: "invited", title: t`Invited` });
+  const { canManage, visible, filters, selected, usageRows } = organizationMemberView(
+    members,
+    search,
+    filter,
+  );
+  function saveBudget() {
+    if (budgetInput) budget.run(budgetInput);
   }
-  const selected = filters.find((option) => option.id === filter);
   const allowedDomains = members?.allowedDomains ?? [];
   const removingName = removing ? accountDisplay(removing, removing.email).label : "";
 
@@ -309,39 +311,31 @@ export function OrganizationMembersSettings({
           {errorText(change.error)}
         </p>
       ) : null}
-      {canManage && visible.members.some((member) => member.monthlyUsage) ? (
+      {usageRows.length > 0 ? (
         <SettingsGroup title={t`Usage this month (UTC)`}>
-          {visible.members.map((member) => {
-            const usage = member.monthlyUsage;
-            if (!usage) return null;
-            const { userId } = member;
-            const name = accountDisplay(member, member.email).label;
-            const edit = () => {
-              setAmount(usage.budgetCents === null ? "" : String(usage.budgetCents / 100));
-              setEditing(userId);
-            };
-            const save = () => {
-              if (budgetCents !== undefined) budget.run({ userId, budgetCents });
-            };
+          {usageRows.map(({ userId, name, usage, summary }) => {
             return (
               <div key={userId} className="space-y-2 px-4 py-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className="truncate font-medium">{name}</span>
                   {usage.editable && editing !== userId ? (
-                    <Button variant="secondary" size="sm" disabled={budget.pending} onClick={edit}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={budget.pending}
+                      onClick={() => edit(userId, usage.budgetCents)}
+                    >
                       <Trans>Edit budget</Trans>
                     </Button>
                   ) : null}
                 </div>
-                <p className="whitespace-pre-line text-body-sm text-muted-foreground">
-                  {memberUsageSummary(usage)}
-                </p>
+                <p className="whitespace-pre-line text-body-sm text-muted-foreground">{summary}</p>
                 {editing === userId && usage.editable ? (
                   <form
                     className="flex flex-wrap items-center gap-2"
                     onSubmit={(event) => {
                       event.preventDefault();
-                      save();
+                      saveBudget();
                     }}
                   >
                     <Input
@@ -360,7 +354,7 @@ export function OrganizationMembersSettings({
                       type="button"
                       variant="secondary"
                       disabled={budget.pending}
-                      onClick={() => setEditing(null)}
+                      onClick={closeBudget}
                     >
                       <Trans>Cancel</Trans>
                     </Button>

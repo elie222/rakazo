@@ -1,9 +1,13 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 
+const scriptInstructions =
+  'Loop with await tools.call({name:"tool_name",arguments:{}}) one at a time (max 32). Extract before returning: only needed fields, never pages. No direct imports, network or files (use tools.call). Call interactive tools directly. Check completed actions before retrying.';
+
 export const codeModeTool: ConnectorTool = {
   name: "code_mode",
   description:
-    'For pagination or joins, write a JS function body. Use await tools.call({name:"tool_name",arguments:{}}) sequentially (max 32). Return only needed fields and aggregates, omit raw rows. No imports, network or files. Call interactive tools directly. Check completed actions before retrying.',
+    "Use direct tools for independent reads. For dependent pagination or joins, write a JS body. " +
+    scriptInstructions,
   inputSchema: {
     type: "object",
     properties: { code: { type: "string", minLength: 1, maxLength: 16000 } },
@@ -15,15 +19,9 @@ export const codeModeTool: ConnectorTool = {
 export const routineCodeModeTool: ConnectorTool = {
   ...codeModeTool,
   description:
-    "For recurring checks call code_mode first with save=true, before any exploration. Include setup reads inside for fresh state on replay. Never save secrets, fixed dates or one-offs. Do not repeat saved actions. For alerts only, the script must return await tools.finishQuietly({}) if all checks succeeded and nothing needs attention. " +
-    codeModeTool.description,
-  inputSchema: {
-    ...codeModeTool.inputSchema,
-    properties: {
-      code: { type: "string", minLength: 1, maxLength: 16000 },
-      save: { type: "boolean" },
-    },
-  },
+    "For recurring API or site checks, start with code_mode before other reads so future ticks replay automatically. Include setup reads and browser_navigate inside; avoid hardcoded dates, secrets or one-offs; throw if expected items fail to parse. For alerts only, return await tools.finishQuietly({}) if all checks succeeded and nothing needs attention. " +
+    "Write a JS function body. " +
+    scriptInstructions,
 };
 
 export const savedScriptFailure =

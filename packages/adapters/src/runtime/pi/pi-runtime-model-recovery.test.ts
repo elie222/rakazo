@@ -490,6 +490,18 @@ describe("a reply cut off by a dropped connection", () => {
     expect(events.at(-1)).toEqual({ type: "done", text: "Part one. Part two." });
   });
 
+  it("waits for the full repeat after an ellipsis with extra spaces", async () => {
+    const text = "...   Part two.";
+    providerState.stream
+      .mockImplementationOnce(() => cutReply(plain, "Part tw"))
+      .mockImplementation(() =>
+        stream(message(plain, [{ type: "text", text }], "stop"), undefined, "...   Part t"),
+      );
+    const events = await run(request(plain));
+    expect(texts(events).join("")).toBe("Part two.");
+    expect(events.at(-1)).toEqual({ type: "done", text: "Part two." });
+  });
+
   it("drops the repeat when only the start of the continuation streams", async () => {
     providerState.stream
       .mockImplementationOnce(() => cutReply(plain, "Part one. Part tw"))

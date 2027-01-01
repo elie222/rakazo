@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { ProductEvent } from "@rakazo/contracts";
 import { BotAvatar, BotAvatarActivityProvider } from "@rakazo/ui-web";
 import { act } from "react";

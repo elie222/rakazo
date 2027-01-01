@@ -1,12 +1,11 @@
 import type { BillingStatus } from "@rakazo/contracts";
 import { computerHoursOut } from "@rakazo/contracts";
-import { normalizeRunError } from "@rakazo/core";
+import { MODEL_SIGN_IN_EXPIRED_ERROR, normalizeRunError } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import {
   computerHoursOutCopy,
   runErrorActionLabel,
   runErrorDiagnostic,
-  runErrorWhatHappened,
 } from "./run-error-presentation";
 
 function parseRunDiagnostic(raw: string, locale: string, now = Date.now()) {
@@ -55,6 +54,7 @@ describe("the one recovery action", () => {
       '403: {"message":"Key limit exceeded (weekly limit)","metadata":{"limit_source":"openrouter_key_limit"}}',
       "Add model",
     ],
+    [MODEL_SIGN_IN_EXPIRED_ERROR, "Sign in again"],
     ["Request timed out.", null],
     ['429: {"message":"Too many requests"}', null],
   ])("labels %s", (details, label) => {
@@ -72,10 +72,32 @@ describe("computer hours out", () => {
     expect(computerHoursOutCopy(computerHoursOut(status))).toEqual({ summary, action });
   });
 
+  it.each([
+    [
+      { funding: "credits", balanceUsd: 0 },
+      "You're out of Rakazo credits, which pay for computer time.",
+      "Add credits",
+    ],
+    [
+      {
+        planUsage: {
+          usedPercent: 100,
+          resetsAt: "2030-01-01T00:00:00.000Z",
+          extraCredits: 0,
+          extraUsd: 0,
+        },
+      },
+      "You're out of this month's included usage, which pays for computer time.",
+      "Manage billing",
+    ],
+  ] as const)("names the credits that pay for computer time: %s", (billing, summary, action) => {
+    const status = { state: "active", cancelAtPeriodEnd: false, ...billing } as BillingStatus;
+    expect(computerHoursOutCopy(computerHoursOut(status))).toEqual({ summary, action });
+  });
+
   it("leaves the headline to explain spent hours", () => {
     const error = normalizeRunError("No computer hours left.");
     expect(error.recovery).toBe("plan");
-    expect(runErrorWhatHappened(error)).toBeNull();
     expect(runErrorActionLabel(error)).toBeNull();
   });
 });

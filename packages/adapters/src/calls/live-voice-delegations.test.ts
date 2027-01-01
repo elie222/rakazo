@@ -148,6 +148,60 @@ it("hangs up when the model only says that it does, but not while the bot works"
   expect(bot.hungUp).toBe(1);
 });
 
+it("knows whether the caller has heard the model since each request", async () => {
+  call.heard("Which day was it 11 days ago?");
+  await call.take("d1");
+  expect(call.heardSince("d1")).toBe(false);
+  call.saying();
+  expect(call.heardSince("d1")).toBe(true);
+  call.said("Friday.", false);
+  call.heard("And 12 days ago?");
+  await call.take("d2");
+  expect([call.heardSince("d1"), call.heardSince("d2")]).toEqual([true, false]);
+
+  // The model can answer before it hands over.
+  call.heard("And 13?");
+  call.said("Wednesday.", false);
+  await call.take("d3");
+  expect(call.heardSince("d3")).toBe(true);
+});
+
+it("does not count a line the caller interrupted or may have lost with the connection", async () => {
+  call.heard("Which day was it 11 days ago?");
+  await call.take("d1");
+  call.saying();
+  call.interrupted();
+  call.saying();
+  expect(call.heardSince("d1")).toBe(false);
+  call.said("It was", false);
+  expect(call.heardSince("d1")).toBe(false);
+
+  call.said("Friday.", false);
+  call.saying();
+  call.disconnected();
+  expect(call.heardSince("d1")).toBe(false);
+  call.said("Anything else?", false);
+  expect(call.heardSince("d1")).toBe(false);
+  call.said("Friday.", false);
+  expect(call.heardSince("d1")).toBe(true);
+});
+
+it("forgets a request once its result is handed over, and the oldest of too many", async () => {
+  const ask = async (callId: string) => {
+    call.heard("Which day was it 11 days ago?");
+    await call.take(callId);
+  };
+  await ask("d0");
+  await ask("d1");
+  await ask("d2");
+  call.said("Friday.", false);
+  call.settled("d1");
+  const known = () => ["d0", "d1", "d2"].map((callId) => call.heardSince(callId));
+  expect(known()).toEqual([true, false, true]);
+  for (let i = 3; i < 102; i++) await ask(`d${i}`);
+  expect(known()).toEqual([false, false, true]);
+});
+
 it("keeps the last words when the call ends", async () => {
   call.heard("Sprawdź pogodę.");
   await call.take("d1");

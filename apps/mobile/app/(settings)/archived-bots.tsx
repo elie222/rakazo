@@ -29,10 +29,14 @@ import { addToSearchInbox, searchInboxSession } from "../../lib/search/search-in
 import { openFromSettingsSheet } from "../../lib/settings/settings-sheet";
 
 export default function ArchivedBots() {
+  const { organizationId } = useLocalSearchParams<{ organizationId?: string }>();
+  return <OrganizationArchive key={organizationId} organizationId={organizationId} />;
+}
+
+function OrganizationArchive({ organizationId }: { organizationId?: string }) {
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const router = useRouter();
-  const { organizationId } = useLocalSearchParams<{ organizationId?: string }>();
   const beginDelete = useConfirmationGuard();
   const tokens = useMobileTokens();
   const headerInset = useFloatingHeaderInset();

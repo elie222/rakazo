@@ -79,6 +79,7 @@ const COMPUTER_TOOLS = new Set([
   "browser_navigate",
   "browser_snapshot",
   "browser_act",
+  "browser_run",
   "user_computer_shell",
   "user_computer_observe",
   "user_computer_act",

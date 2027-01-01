@@ -4,7 +4,6 @@ import type { LoopGuardStreak } from "./tool-loop.js";
 import {
   advanceOverLimitActionCalls,
   advanceToolCallLoopGuard,
-  isLoopGuardStopText,
   loopGuardStop,
   loopGuardStopText,
   MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS,
@@ -239,9 +238,6 @@ describe("advanceToolCallLoopGuard", () => {
     expect(stopText((call) => `echo noop-${call}`)).toContain(
       " with nearly the same input 25 times",
     );
-    expect(isLoopGuardStopText(stopText(() => "npm test"))).toBe(true);
-    expect(isLoopGuardStopText("An ordinary reply")).toBe(false);
-    expect(isLoopGuardStopText(stopText((call) => `echo noop-${call}`))).toBe(true);
   });
 
   it("keeps the identical stop count when a longer similar streak precedes it", () => {
@@ -356,7 +352,6 @@ describe("advanceToolCallLoopGuard", () => {
       expect(loopGuardStop(streak)).toEqual({ kind: "same_result", count: 25 });
       const text = loopGuardStopText("Message user", streak);
       expect(text).toContain("Message user with the same result 25 times in a row");
-      expect(isLoopGuardStopText(text)).toBe(true);
     }
   });
 
@@ -567,10 +562,9 @@ describe("advanceOverLimitActionCalls", () => {
 });
 
 describe("overLimitStopText", () => {
-  it("names the over-limit batches and is recognised as a loop-guard stop", () => {
+  it("names the over-limit batches", () => {
     const text = overLimitStopText("Computer act", 4);
     expect(text).toContain("with too many actions 4 times in a row");
     expect(text).not.toContain("same input");
-    expect(isLoopGuardStopText(text)).toBe(true);
   });
 });

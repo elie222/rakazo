@@ -6,7 +6,7 @@ import { computerTarget } from "./pi-runtime-computer-mode.js";
 
 const claude: AgentRunModel = {
   provider: "anthropic",
-  id: "claude-sonnet-4-5",
+  id: "claude-sonnet-4-6",
   connectionId: "claude-account",
   apiKey: "fixture-claude-key",
 };
@@ -206,4 +206,11 @@ it("sends a text-only main model placeholders, not screenshots, after computer m
   expect(payload).not.toContain(screenshot);
   expect(payload).not.toContain('"type":"image"');
   expect(payload).toContain("image omitted");
+});
+
+it("takes the catalog's image answer for a known model and the account's for Codex", () => {
+  expect(() => computerTarget({ ...claude, acceptsImages: false })).not.toThrow();
+  expect(() => computerTarget({ ...codex, acceptsImages: false })).toThrow(
+    "Computer model must support image input",
+  );
 });

@@ -41,13 +41,13 @@ import {
 import { ensureVoiceConsent, setDictationAudio, speakText } from "../voice/voice";
 import type { VoiceClip } from "../voice/voice-clip";
 import { ExpectedTurnFailure, recordClip } from "../voice/voice-clip";
+import type { CallDeps, CallEnded, DictationHandlers } from "./call-deps";
 import {
   autoLanguageNeedsTranscription,
   callAutoLanguageChoices,
   saveCallAutoLanguage,
   setupWithCallAutoLanguage,
 } from "./call-language-preference";
-import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
   endCall,
   endCallBeforeSessionEnd,
@@ -321,10 +321,13 @@ describe("mobile call session", () => {
       { ...fake.deps, startLive },
     );
     expect(getSnapshot()?.phase).not.toBe("listening");
-    startLive.mock.calls[0]![0].onFallback("Repeat the request");
+    const live = startLive.mock.calls[0]![0];
+    live.onUpdate({ endsAt: new Date(Date.now() + 60_000).toISOString() });
+    live.onFallback("Repeat the request");
     await waitForListening();
     expect(fake.spoken).toEqual([]);
     expect(getSnapshot()?.caption).toBeTruthy();
+    expect(getSnapshot()?.endsAt).toBeUndefined();
     fake.hear("Repeat this");
     await flush();
     expect(fake.send).toHaveBeenCalledTimes(1);
@@ -608,6 +611,35 @@ describe("mobile call session", () => {
     expect(fake.recordings).toHaveLength(1);
   });
 
+  it("speaks a fast billing failure once, even when it arrives before the send receipt", async () => {
+    const fake = fakes();
+    const receipt = deferred<string>();
+    fake.send.mockReturnValueOnce(receipt.promise);
+    startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+    await flush();
+    fake.say("hello");
+    await flush();
+    const failed = {
+      ...idleThread("bot-1"),
+      run: { id: "run-1", status: "failed", error: "402 private diagnostic" },
+    };
+    fake.thread(failed);
+    expect(fake.spoken).toEqual([]);
+    receipt.resolve("run-1");
+    await flush();
+    fake.thread(failed);
+    expect(fake.spoken).toEqual([expect.stringContaining("credits")]);
+    expect(fake.spoken[0]).not.toContain("private");
+    vi.useFakeTimers();
+    try {
+      fake.speeches[0]?.resolve();
+      await vi.advanceTimersByTimeAsync(CALL_ECHO_GUARD_MS);
+      expect(getSnapshot()?.phase).toBe("listening");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends what it heard to the call's bot", async () => {
     const fake = fakes();
     startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
@@ -697,7 +729,7 @@ describe("mobile call session", () => {
 
     it("steers a run that is still working", async () => {
       const fake = fakes();
-      startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+      const callId = startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
       await flush();
       fake.thread(waitingOn([], "running"));
       fake.say("also check the tests");
@@ -708,6 +740,20 @@ describe("mobile call session", () => {
         "also check the tests",
         expect.stringMatching(/^call:/),
       );
+      fake.thread({
+        ...idleThread("bot-1"),
+        messages: [
+          { id: "turn", role: "user", callId, blocks: [], createdAt: "2026-01-01T00:00:00Z" },
+        ],
+        run: {
+          id: "run-2",
+          trigger: "follow_up",
+          status: "failed",
+          error: "402",
+          createdAt: "2026-01-01T00:00:01Z",
+        },
+      });
+      expect(fake.spoken).toEqual([expect.stringContaining("credits")]);
     });
 
     it("sends an approval to the screen and keeps listening", async () => {

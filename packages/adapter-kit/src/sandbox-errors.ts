@@ -3,6 +3,8 @@ import {
   COMPUTER_ALLOWANCE_USED_ERROR,
   COMPUTER_DAMAGED_ERROR,
   COMPUTER_DISK_TOO_LARGE_ERROR,
+  COMPUTER_MEMORY_FULL_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_START_FAILED_ERROR,
@@ -54,13 +56,17 @@ export class SandboxUnresponsiveError extends Error {
 }
 
 /**
- * The deployment's own provider account refused the request, for example because it is unpaid.
- * Only the operator can fix it, so users get a neutral message and the cause stays in the logs.
+ * The provider account refused the request, for example because it is unpaid. Only the operator
+ * can fix the deployment's own, so users get a neutral message and the cause stays in the logs.
+ * With `ownAccount` it is the account the person connected, and the message says so.
  */
 export class SandboxProviderAccountError extends SandboxUnresponsiveError {
   readonly code = "SANDBOX_PROVIDER_ACCOUNT";
-  constructor(options?: { cause?: unknown }) {
-    super(COMPUTER_PROVIDER_UNAVAILABLE_ERROR, options);
+  readonly ownAccount: boolean;
+  constructor(options?: { cause?: unknown; ownAccount?: boolean }) {
+    const ownAccount = options?.ownAccount ?? false;
+    super(ownAccount ? COMPUTER_OWN_ACCOUNT_ERROR : COMPUTER_PROVIDER_UNAVAILABLE_ERROR, options);
+    this.ownAccount = ownAccount;
     this.name = "SandboxProviderAccountError";
   }
 }
@@ -68,8 +74,8 @@ export class SandboxProviderAccountError extends SandboxUnresponsiveError {
 /** The provider accepted the start but did not bring the computer up in time; a retry may work. */
 export class SandboxUnavailableError extends Error {
   readonly code = "SANDBOX_UNAVAILABLE";
-  constructor(options?: { cause?: unknown }) {
-    super(COMPUTER_START_FAILED_ERROR, options);
+  constructor(options?: { cause?: unknown }, message: string = COMPUTER_START_FAILED_ERROR) {
+    super(message, options);
     this.name = "SandboxUnavailableError";
   }
 }
@@ -79,6 +85,14 @@ export class SandboxSnapshotPendingError extends SandboxUnavailableError {
   constructor() {
     super();
     this.name = "SandboxSnapshotPendingError";
+  }
+}
+
+/** The machine running the computers has no memory left for this one, so nothing was changed. */
+export class SandboxMemoryFullError extends SandboxUnavailableError {
+  constructor() {
+    super(undefined, COMPUTER_MEMORY_FULL_ERROR);
+    this.name = "SandboxMemoryFullError";
   }
 }
 
@@ -133,7 +147,7 @@ export class WorkspaceTooLargeError extends Error {
 export class WorkspaceSaveFailedError extends Error {
   readonly code = "WORKSPACE_SAVE_FAILED";
   constructor(
-    readonly reason: "disk_full" | "disk_error" | "timed_out" | "unreadable",
+    readonly reason: "disk_full" | "disk_error" | "timed_out" | "unreadable" | "incomplete_output",
     options?: { cause?: unknown },
   ) {
     super("The computer's files could not be saved", options);

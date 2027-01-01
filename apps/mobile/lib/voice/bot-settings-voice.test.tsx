@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { BOT_COLORS, BOT_SETTINGS_SECTIONS } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -53,7 +53,10 @@ const offered = [
   { identifier: "voice-b", name: "Beth", language: "en-GB" },
 ];
 
-vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../layout/side-insets", () => ({
+  useSideInsets: () => ({}),
+  useSheetPadding: () => ({}),
+}));
 vi.mock("./bot-voices", () => ({
   voiceLabel: (voice: { language: string; name: string }) => `${voice.name} (${voice.language})`,
   deviceVoices: mocks.deviceVoices,
@@ -123,6 +126,7 @@ vi.mock("../api/api", () => ({
         avatarSet: mocks.avatarSet,
         autoSpeak: mocks.autoSpeak,
         computerMode: "team",
+        conversationMode: "shared",
         dailyCheckIns: mocks.dailyCheckIns,
         fleetManagement: mocks.fleetManagement,
         crossSpaceCommunication: mocks.crossSpaceCommunication,
@@ -331,6 +335,9 @@ vi.mock("../../components/native/native-switch", () => ({
       onClick: () => onValueChange(!value),
     }),
 }));
+vi.mock("../../components/native/native-segmented-control", () => ({
+  NativeSegmentedControl: () => null,
+}));
 vi.mock("../../components/native/native-symbol", () => ({
   NativeSymbol: ({ ios, android }: { ios: string; android: string }) =>
     createElement("i", { "data-ios": ios, "data-android": android }),
@@ -461,6 +468,35 @@ describe("bot settings device voice menu", () => {
     await act(async () => pending.resolve());
     const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]')!;
     expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("waits for the private primary bot to save before allowing opt-in", async () => {
+    mocks.saved = {
+      conversationMode: "private",
+      canBePrimary: true,
+      isPrimary: false,
+      proactiveEnabled: false,
+    };
+    mocks.dailyCheckIns = false;
+    await render();
+    expect(container.querySelector('[aria-label="Daily check-ins on unfinished work"]')).toBeNull();
+    const save = deferred();
+    mocks.rpc.mockReturnValueOnce(save.promise);
+    const primary = container.querySelector<HTMLButtonElement>('[aria-label="Primary bot"]')!;
+    await act(async () => primary.click());
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Proactive suggestions"]',
+    )!;
+    expect(toggle.disabled).toBe(true);
+    mocks.saved = { ...mocks.saved, isPrimary: true };
+    await act(async () => save.resolve());
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await act(async () => toggle.click());
+    expect(mocks.rpc).toHaveBeenCalledWith("bots/update", {
+      botId: "bot-fixture",
+      proactiveEnabled: true,
+    });
   });
 
   it("keeps a turned-off daily check-ins switch so it can be turned back on", async () => {
@@ -816,6 +852,28 @@ describe("bot settings device voice menu", () => {
     expect(container.querySelector('[aria-label="Name"]')).toBeNull();
   });
 
+  it.each([
+    ["whitespace-only edit", "Original", "Original "],
+    ["untouched padded description", " Original ", null],
+  ])("follows a new description with %s", async (_, original, edit) => {
+    mocks.description = original;
+    await render();
+    const input = container.querySelector<HTMLTextAreaElement>(
+      '[aria-label="How other bots see it"]',
+    )!;
+    if (edit !== null) {
+      await act(async () => {
+        input.value = edit;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    expect(headerButton("Save")).toBeFalsy();
+    mocks.description = "Updated";
+    await act(async () => queryClient.refetchQueries({ type: "active" }));
+    expect(input.value).toBe("Updated");
+    expect(headerButton("Save")).toBeFalsy();
+  });
+
   it("sizes multiline editors from an unconstrained copy of their loaded content", async () => {
     mocks.instructions = "First line\nSecond line\nThird line\nFourth line\nFifth line";
     mocks.description = mocks.instructions;
@@ -921,7 +979,9 @@ describe("bot settings device voice menu", () => {
       {
         request: {
           identifier: "direct-chat",
-          content: { data: { botId: "bot-fixture", threadId: "thread-fixture" } },
+          content: {
+            data: { botId: "bot-fixture", threadId: "thread-fixture", kind: "completion" },
+          },
         },
       },
       {
@@ -980,13 +1040,25 @@ describe("bot settings device voice menu", () => {
       {
         request: {
           identifier: "direct-chat",
-          content: { data: { "rakazo.botId": "bot-fixture", "rakazo.threadId": "thread-fixture" } },
+          content: {
+            data: {
+              "rakazo.botId": "bot-fixture",
+              "rakazo.threadId": "thread-fixture",
+              kind: "completion",
+            },
+          },
         },
       },
       {
         request: {
           identifier: "group-chat",
-          content: { data: { "rakazo.botId": "bot-fixture", "rakazo.threadId": "group-thread" } },
+          content: {
+            data: {
+              "rakazo.botId": "bot-fixture",
+              "rakazo.threadId": "group-thread",
+              "rakazo.groupId": "group-fixture",
+            },
+          },
         },
       },
     ] as never);
@@ -1407,6 +1479,14 @@ describe("bot settings device voice menu", () => {
       expect(row.querySelector('i[data-ios="chevron.up.chevron.down"]')).toBeNull();
     },
   );
+
+  it("offers the only voice when the bot has none assigned", async () => {
+    mocks.deviceVoices.mockResolvedValue(offered.slice(0, 1));
+    mocks.voiceForBot.mockResolvedValue(undefined);
+    await render();
+    await act(async () => menu()!.querySelector("button")!.click());
+    expect(mocks.setVoiceForBot).toHaveBeenCalledWith("bot-fixture", "voice-a");
+  });
 
   it("keeps a destructive retry row after failure and replaces it with a menu on success", async () => {
     mocks.deviceVoices.mockRejectedValueOnce(new Error("Load failed"));

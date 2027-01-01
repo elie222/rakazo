@@ -111,6 +111,26 @@ for (const [name, create] of Object.entries(factories)) {
       ).toMatch(/^https:\/\//);
     });
 
+    it("cancels only the identified unpaid trial, even on retry", async () => {
+      const harness = create();
+      const customerId = await subscribe(harness, 14);
+      const trial = (await harness.provider.getCustomerSubscription(customerId))!;
+      await harness.provider.cancelTrial(customerId, "different");
+      expect((await harness.provider.getCustomerSubscription(customerId))?.status).toBe("trialing");
+      await harness.provider.cancelTrial(customerId, trial.subscriptionId);
+      await harness.provider.cancelTrial(customerId, trial.subscriptionId);
+      expect((await harness.provider.getCustomerSubscription(customerId))?.status).toBe("canceled");
+    });
+
+    it("ignores a delayed trial cancellation after payment", async () => {
+      const harness = create();
+      const customerId = await subscribe(harness, 14);
+      const trial = (await harness.provider.getCustomerSubscription(customerId))!;
+      await harness.provider.endTrial?.(customerId);
+      await harness.provider.cancelTrial(customerId, trial.subscriptionId);
+      expect((await harness.provider.getCustomerSubscription(customerId))?.status).toBe("active");
+    });
+
     it("ends a trial early and starts the first paid period now", async () => {
       const harness = create();
       const customerId = await subscribe(harness, 14);

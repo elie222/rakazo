@@ -8,6 +8,7 @@ import {
   VaultItemTitle,
 } from "../bots/bot-secrets.js";
 import { settingsScopeInput } from "../settings-scope.js";
+import { tryParseUrl } from "../text/try-parse-url.js";
 
 export const VAULT_IMPORT_FILE_LIMIT = 5_000_000;
 /** The most logins one import request sends; a larger file goes in several. */
@@ -82,8 +83,19 @@ export async function sendVaultImport(
 
 // Common column names, compared without case, spaces or punctuation.
 const COLUMNS = {
-  title: ["name", "title", "account", "accountname", "itemname"],
-  url: ["url", "uri", "loginuri", "loginurl", "website", "websiteurl", "site", "web", "hostname"],
+  title: ["name", "title", "account", "accountname", "itemname", "label"],
+  url: [
+    "url",
+    "uri",
+    "loginuri",
+    "loginurl",
+    "website",
+    "websiteurl",
+    "site",
+    "web",
+    "hostname",
+    "domain",
+  ],
   // Several may be present: each row uses the first that isn't empty.
   username: [
     "username",
@@ -95,7 +107,7 @@ const COLUMNS = {
     "email",
     "emailaddress",
   ],
-  password: ["password", "loginpassword", "pass"],
+  password: ["password", "loginpassword", "pass", "pwd"],
 } as const;
 type Column = keyof typeof COLUMNS;
 
@@ -274,8 +286,8 @@ export function vaultImportOrigin(cell: string): string | undefined {
   for (const site of cell.split(/[,\r\n]+/).map((part) => part.trim())) {
     const bare = !site.includes("://");
     const url = bare ? `https://${site}` : site;
-    if (!URL.canParse(url)) continue;
-    const parsed = new URL(url);
+    const parsed = tryParseUrl(url);
+    if (!parsed) continue;
     parsed.hostname = parsed.hostname.replace(/\.$/, "");
     // URL parsing reads "3.14" as the address 3.0.0.14, so a number needs all four parts as written.
     let written: string;

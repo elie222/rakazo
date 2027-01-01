@@ -16,23 +16,19 @@ import { deadlineSignal } from "@rakazo/core";
 import { CHATGPT_OAUTH_PROVIDER } from "../../../runtime/pi/models/pi-oauth.js";
 import {
   CHATGPT_LIVE_VOICES,
-  OPENAI_LIVE_VOICES,
   OPENAI_REALTIME_VOICES,
   OPENAI_VOICES,
   openAISpeechVoice,
 } from "../../../voice/openai-voices.js";
 import {
+  postVoiceTranscription,
   readVoiceAudio,
-  readVoiceJson,
   requireOk,
-  speechUploadName,
   verifyVoiceHttpGet,
-  voiceLanguageHint,
-  voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
 import { CHATGPT_LIVE_CHOICE, openChatGptLiveSession } from "./chatgpt-live.js";
-import { OPENAI_LIVE_CHOICE, openOpenAILiveSession } from "./openai-live.js";
+import { OPENAI_LIVE_MODELS, openAILiveModel, openOpenAILiveSession } from "./openai-live.js";
 import { OPENAI_REALTIME_MODEL, openOpenAIRealtimeSession } from "./openai-realtime.js";
 
 const API = "https://api.openai.com/v1";
@@ -64,7 +60,8 @@ export class OpenAIVoiceProvider implements VoiceProvider {
     options?: Parameters<VoiceProvider["listVoices"]>[2],
   ): Promise<VoiceInfo[]> {
     if (options?.realtimeModel === CHATGPT_LIVE_CHOICE) return CHATGPT_LIVE_VOICES;
-    if (options?.realtimeModel === OPENAI_LIVE_CHOICE) return OPENAI_LIVE_VOICES;
+    const live = openAILiveModel(options?.realtimeModel);
+    if (live) return live.voices;
     return options?.realtime ? OPENAI_REALTIME_VOICES : OPENAI_VOICES;
   }
 
@@ -100,25 +97,15 @@ export class OpenAIVoiceProvider implements VoiceProvider {
     request: VoiceTranscribeRequest,
     context: AdapterContext,
   ): Promise<{ text: string; usage?: VoiceUsage; providerRequestId?: string }> {
-    const form = new FormData();
     const model = request.model || STT_MODEL;
-    form.set("model", model);
-    if (model === "whisper-1") form.set("response_format", "verbose_json");
-    const language = voiceLanguageHint(request.language);
-    if (language?.length === 2) form.set("language", language);
-    form.set(
-      "file",
-      new Blob([new Uint8Array(request.audio)], { type: request.mimeType || "audio/webm" }),
-      speechUploadName(request.mimeType),
-    );
-    const res = await fetch(`${API}/audio/transcriptions`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${request.apiKey}` },
-      body: form,
-      signal: deadlineSignal(60_000, request.signal ?? context.signal),
+    const { res, body } = await postVoiceTranscription({
+      url: `${API}/audio/transcriptions`,
+      provider: "OpenAI",
+      model,
+      request,
+      context,
+      ...(model === "whisper-1" ? { responseFormat: "verbose_json" } : {}),
     });
-    const body = await readVoiceJson(res, { requireValid: res.ok });
-    if (!res.ok) throw voiceRequestError(res.status, "OpenAI", "transcribing", body);
     const result = body as {
       text?: unknown;
       duration?: number;
@@ -164,8 +151,9 @@ export class OpenAIVoiceProvider implements VoiceProvider {
     context: AdapterContext,
   ): Promise<RealtimeVoiceSession> {
     if (request.model === CHATGPT_LIVE_CHOICE) return openChatGptLiveSession(request, context);
-    return request.model === OPENAI_LIVE_CHOICE
-      ? openOpenAILiveSession(request, context)
+    const live = openAILiveModel(request.model);
+    return live
+      ? openOpenAILiveSession(live, request, context)
       : openOpenAIRealtimeSession(request, context);
   }
 }
@@ -187,7 +175,7 @@ export const openaiVoice: VoiceProviderDefinition = {
     realtime: true,
     realtimeModels: [
       { id: "gpt-realtime", label: "GPT Realtime" },
-      { id: OPENAI_LIVE_CHOICE, label: "GPT Live" },
+      ...OPENAI_LIVE_MODELS.map(({ id, label }) => ({ id, label })),
       {
         id: CHATGPT_LIVE_CHOICE,
         label: "GPT Live (ChatGPT)",

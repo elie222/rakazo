@@ -5,6 +5,7 @@ import {
   IsolationError,
   lockApprovalMessages,
   lockOwner,
+  lockRows,
   organizationItemIn,
   Prisma,
   runAsSystemInTransaction,
@@ -29,8 +30,11 @@ async function dismissMcpServerApprovals(
 ): Promise<Array<{ threadId: string; seq: number }>> {
   const ids = [...serverIds];
   if (organizationId) {
-    await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${ids}::text[])
-      AND "organizationId" = ${organizationId} ORDER BY id FOR UPDATE`;
+    const owned = await tx.mcpServer.findMany({
+      where: { id: { in: ids }, organizationId },
+      select: { id: true },
+    });
+    await lockRows(tx, { mcp_servers: owned.map((row) => row.id) });
   } else {
     // Account creation takes the name lock first. Hold it while collecting the rows
     // ON DELETE SET NULL will touch, including accounts visible in other Spaces.
@@ -38,10 +42,16 @@ async function dismissMcpServerApprovals(
     await runAsSystemInTransaction(
       tx,
       "lock the owner's connectors and linked accounts before deletion",
-      () =>
-        tx.$queryRaw`SELECT id FROM mcp_servers WHERE "userId" = ${scope.userId}
-        AND (id = ANY(${ids}::text[]) OR "accountOfId" = ANY(${ids}::text[]))
-        ORDER BY id FOR UPDATE`,
+      async () => {
+        const owned = await tx.mcpServer.findMany({
+          where: {
+            userId: scope.userId,
+            OR: [{ id: { in: ids } }, { accountOfId: { in: ids } }],
+          },
+          select: { id: true },
+        });
+        await lockRows(tx, { mcp_servers: owned.map((row) => row.id) });
+      },
     );
   }
   const inScope = organizationId

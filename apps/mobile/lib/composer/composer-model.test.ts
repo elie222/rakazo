@@ -1,10 +1,12 @@
 import { i18n } from "@lingui/core";
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { MobileMe } from "../api/mobile-types";
-import { composerModelChip } from "./composer-model";
+import { useScreenQuery } from "../query/screen-query";
+import { composerModelChip, useComposerModel } from "./composer-model";
 
-// Only the label logic runs here; the reads and navigation are not exercised.
 vi.mock("../query/query", () => ({ rpcQuery: vi.fn() }));
 vi.mock("../query/screen-query", () => ({ useScreenQuery: vi.fn() }));
 
@@ -44,4 +46,21 @@ describe("composerModelChip", () => {
   it("still names the Space default's model with nothing connected", () => {
     expect(composerModelChip({}, me, catalog, [])).toEqual({ label: "Fast" });
   });
+});
+
+it("waits for the Space model setting before offering a model change", () => {
+  const profile = { ...me, chatPreferences: { composerModelPicker: true } } as MobileMe;
+  function Chip() {
+    return useComposerModel("bot", profile)?.label ?? null;
+  }
+  function renderWithPolicy(policy: unknown) {
+    for (const data of [{}, catalog, credentials, policy]) {
+      vi.mocked(useScreenQuery).mockReturnValueOnce({ data } as ReturnType<typeof useScreenQuery>);
+    }
+    return renderToStaticMarkup(createElement(Chip));
+  }
+
+  expect(renderWithPolicy(undefined)).toBe("");
+  expect(renderWithPolicy({ model: { provider: "acme", modelId: "smart" } })).toBe("");
+  expect(renderWithPolicy({ model: null })).toBe("Fast");
 });

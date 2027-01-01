@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useMessagingLink } from "@rakazo/chat-ui/settings";
 import type {
   ExternalConversation,
   MessagingAgentConnection,
@@ -13,12 +13,12 @@ import type {
 } from "@rakazo/contracts";
 import {
   abortableDelay,
-  createMessagingLinkGuard,
   isRetryableError,
   isTelegramProvider,
-  messagingChatApps,
+  messagingChannelLabels,
   messagingLinkUrl,
   messagingRequests,
+  messagingSettingsApps,
 } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
@@ -38,13 +38,13 @@ import {
   toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
+import { CheckIcon, ChevronLeft, ChevronRight, EllipsisIcon, PlusIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import { cloneElement, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { cloneElement, useEffect, useId, useState } from "react";
 
 import { Notice } from "../../components/Notice";
 import { QrCode } from "../../components/QrCode";
-import { SettingsCard, SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
+import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { providerLabel } from "../../lib/integrations/messaging";
 import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
 import { SpaceRpcProvider, useSpaceRpc } from "../../lib/query/space-rpc";
@@ -163,25 +163,12 @@ export function MessagingSettingsPanel({
   } | null>(null);
   const queryClient = useQueryClient();
   const userId = useQueryUserId();
-  const linkGuard = useMemo(
-    () => createMessagingLinkGuard(queryClient, userId ?? ""),
-    [queryClient, userId],
-  );
-  const issuingLink = useSyncExternalStore(
-    linkGuard.subscribe,
-    linkGuard.isPending,
-    linkGuard.isPending,
-  );
-  const [linkRequest, setLinkRequest] = useState<{
-    code: string;
-    expiresAt: string;
-    shared?: boolean;
-    botId: string;
-    provider: string;
-    /** The row whose action issued the code, where it is shown. */
-    row: string;
-  } | null>(null);
-
+  const {
+    link: linkRequest,
+    setLink: setLinkRequest,
+    linkGuard,
+    issuingLink,
+  } = useMessagingLink(queryClient, userId ?? "");
   const queries = useSpaceQueries();
   const statusOptions = queries.messaging.status.queryOptions();
   const channelsOptions = queries.messaging.channels.list.queryOptions();
@@ -235,11 +222,6 @@ export function MessagingSettingsPanel({
     ]);
   }
 
-  const untilLinkExpiry = useMemo(
-    () => (linkRequest ? Math.max(0, Date.parse(linkRequest.expiresAt) - Date.now()) : null),
-    [linkRequest],
-  );
-  useTimeout(() => setLinkRequest(null), untilLinkExpiry, linkRequest);
   // Linking completes in the chat app: watch for a new or reassigned identity.
   useEffect(() => {
     if (!linkRequest) return;
@@ -290,52 +272,28 @@ export function MessagingSettingsPanel({
   // A failed read shows through the queries' error.
   useEventListener(window, "focus", () => void refresh().catch(() => undefined));
 
-  useEffect(
-    () => () => {
-      linkGuard.invalidate();
-    },
-    [linkGuard],
-  );
+  const channelLabel = messagingChannelLabels(status);
   const botName = (botId: string) => accountBots.find((bot) => bot.id === botId)?.name;
-  // A joined group names its agent only once a second chat app is linked: the
-  // same group can then hold two of the caller's memberships, one per agent.
-  const agentByIdentity = new Map(status?.identities.map((i) => [i.id, i.botName]) ?? []);
-  function channelMeta(channel: MessagingChannelMembership): string {
-    return [
-      providerLabel(channel.provider),
-      agentByIdentity.size > 1 ? agentByIdentity.get(channel.identityId) : undefined,
-    ]
-      .filter(Boolean)
-      .join(", ");
-  }
-
-  const identities = status?.identities ?? [];
-  const slackInstallations = installationStatus.installations.filter(
-    (installation) => installation.provider === "slack",
-  );
-  const { installable, installProviders, linkProviders, otherIdentities } = messagingChatApps({
-    providers: (status?.providers ?? []).filter(
+  const { invites, connectionRequests, joinedChannels, otherConnections } = messagingRequests({
+    status,
+    channels,
+    connections,
+  });
+  const {
+    slackInstallations,
+    linkProviders,
+    otherIdentities,
+    slackInstall,
+    showSlack,
+    linkedBots,
+    identitiesOf,
+    memberLink,
+  } = messagingSettingsApps(
+    status,
+    installationsQuery.isSuccess ? installationStatus : { ...installationStatus, available: false },
+    (status?.providers ?? []).filter(
       (provider) => provider !== "slack" || installationsQuery.isSuccess,
     ),
-    installAvailable: installationsQuery.isSuccess && installationStatus.available,
-    installations: slackInstallations,
-    identities,
-  });
-  const slackInstall = installable.includes("slack");
-  const showSlack = installProviders.includes("slack");
-  // A bot answers one chat app at a time: the server refuses a second link.
-  const linkedBots = new Map(identities.map((identity) => [identity.botId, identity.provider]));
-  const identitiesOf = (provider: string) =>
-    identities.filter((identity) => identity.provider === provider);
-  // A teammate's workspace: DMs link to a bot of the member's own choosing.
-  const memberLink =
-    Boolean(installationStatus.personalLinkAvailable) &&
-    Boolean(status?.providers.includes("slack"));
-  const { invites, connectionRequests } = messagingRequests({ status, channels, connections });
-  const joinedChannels = channels.filter((channel) => channel.status === "approved");
-  const otherConnections = connections.filter(
-    (connection) =>
-      connection.status === "approved" || (connection.status === "pending" && !connection.incoming),
   );
   const hasRequests = invites.length > 0 || connectionRequests.length > 0;
   const hasConversations =
@@ -679,6 +637,36 @@ export function MessagingSettingsPanel({
     </SettingsRow>
   );
 
+  const openConversation = settingsConversationId
+    ? externalConversations.find((c) => c.id === settingsConversationId)
+    : undefined;
+  const accessSummary = (access: ExternalConversation["teamChatAccess"]) =>
+    access === "knowledge"
+      ? t`Bot knowledge`
+      : access === "knowledge_and_apps"
+        ? t`Knowledge & apps`
+        : null;
+
+  if (openConversation) {
+    return (
+      <div data-testid="messaging-settings" className="space-y-6">
+        <Button
+          size="sm"
+          variant="ghost"
+          className="-ms-2 text-muted-foreground"
+          onClick={() => setSettingsConversationId(null)}
+        >
+          <ChevronLeft size={15} className="rtl:rotate-180" />
+          <Trans>Messaging</Trans>
+        </Button>
+        {/* A conversation's policy is changed in the Space it belongs to. */}
+        <SpaceRpcProvider spaceId={openConversation.spaceId}>
+          <ConversationSettings conversation={openConversation} onSaved={refresh} />
+        </SpaceRpcProvider>
+      </div>
+    );
+  }
+
   return (
     <div data-testid="messaging-settings" className="space-y-8">
       {loadFailed ? <Notice tone="error">{t`Couldn't load messaging settings`}</Notice> : null}
@@ -892,7 +880,7 @@ export function MessagingSettingsPanel({
                 }
               >
                 {channel.name ?? t`Group`}
-                <Meta>{channelMeta(channel)}</Meta>
+                <Meta>{channelLabel(channel)}</Meta>
               </Row>
             ))}
             {otherConnections.map((connection) => (
@@ -922,28 +910,25 @@ export function MessagingSettingsPanel({
               </Row>
             ))}
             {externalConversations.map((conversation) => {
-              const open = settingsConversationId === conversation.id;
+              const name = conversation.displayName || t`External conversation`;
+              const sharedAccess = accessSummary(conversation.teamChatAccess);
               return (
-                <li key={conversation.id} className="text-body text-foreground/75">
-                  <div className="flex items-center justify-between gap-3">
+                <li key={conversation.id}>
+                  <button
+                    type="button"
+                    aria-label={name}
+                    onClick={() => setSettingsConversationId(conversation.id)}
+                    className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 -mx-2 text-start text-body text-foreground/85 transition-colors hover:bg-accent"
+                  >
                     <span className="min-w-0 truncate">
-                      {conversation.displayName || t`External conversation`}
+                      {name}
                       <Meta>{providerLabel(conversation.provider)}</Meta>
                     </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setSettingsConversationId(open ? null : conversation.id)}
-                    >
-                      {open ? <Trans>Close</Trans> : <Trans>Settings</Trans>}
-                    </Button>
-                  </div>
-                  {open ? (
-                    // A conversation's policy is changed in the Space it belongs to.
-                    <SpaceRpcProvider spaceId={conversation.spaceId}>
-                      <ConversationSettings conversation={conversation} onSaved={refresh} />
-                    </SpaceRpcProvider>
-                  ) : null}
+                    <span className="flex shrink-0 items-center gap-1.5 text-body-sm text-muted-foreground">
+                      {sharedAccess ? <span>{sharedAccess}</span> : null}
+                      <ChevronRight size={15} className="rtl:rotate-180" />
+                    </span>
+                  </button>
                 </li>
               );
             })}
@@ -972,20 +957,18 @@ function ConversationSettings({
   const botChoices = choices.data ?? (choices.isError ? [] : undefined);
   if (!bots || !botChoices) return null;
   return (
-    <SettingsCard className="mt-4">
-      <ExternalConversationSettings
-        conversation={conversation}
-        bots={bots}
-        botChoices={botChoices}
-        onSave={async (policy, botId, client) => {
-          await client.externalConversations.updatePolicy({
-            externalConversationId: conversation.id,
-            ...policy,
-            botId,
-          });
-          await onSaved();
-        }}
-      />
-    </SettingsCard>
+    <ExternalConversationSettings
+      conversation={conversation}
+      bots={bots}
+      botChoices={botChoices}
+      onSave={async (policy, botId, client) => {
+        await client.externalConversations.updatePolicy({
+          externalConversationId: conversation.id,
+          ...policy,
+          botId,
+        });
+        await onSaved();
+      }}
+    />
   );
 }

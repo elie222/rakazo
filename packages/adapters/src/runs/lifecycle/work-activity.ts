@@ -106,6 +106,8 @@ export class WorkActivities {
     private readonly digestKey: string,
     private readonly provider: WorkActivityPushProvider,
     private readonly windowMs = UPDATE_WINDOW_MS,
+    /** False keeps bot names and steps from Apple, which can read what a card shows. */
+    private readonly previews = true,
   ) {
     this.encryption = new EncryptedSecretStore(digestKey);
   }
@@ -582,8 +584,9 @@ export class WorkActivities {
       ordered.slice(0, WORK_ACTIVITY_ROWS).map(
         async (run): Promise<WorkActivityRow> => ({
           status: isRunWaitingOnUser(run.status) ? "waiting" : "working",
-          title: displayName(run.bot.name, "Bot"),
-          line: isRunWaitingOnUser(run.status) ? "" : await this.latestStep(run.id),
+          title: this.previews ? displayName(run.bot.name, "Bot") : "Bot",
+          line:
+            this.previews && !isRunWaitingOnUser(run.status) ? await this.latestStep(run.id) : "",
           spaceId: run.spaceId,
           ...(run.thread.groupId ? { groupId: run.thread.groupId } : { botId: run.botId }),
         }),

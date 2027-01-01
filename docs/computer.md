@@ -10,6 +10,8 @@ panel. The preview shows the running screen beside the chat. Choose **Open** on 
 full-window view, or **Wake** if the computer is asleep. The computer also starts when the bot needs
 it and goes to sleep when idle. In the full-window view, choose **Save screenshot** to download a
 picture of what the screen shows right now, such as a code or an error you want to keep.
+In a direct chat, choose **Show chat** there to keep the chat open beside the screen, and **Hide
+chat** to give the screen the whole window again. The chat is hidden while you record a task.
 
 On mobile, tap the bot's name at the top of its chat to open its profile, then tap **Computer**.
 
@@ -48,8 +50,8 @@ Pairing your Mac does not enable dev sandboxes.
 ## Run computers on your own Boat account
 
 If you have a [Boat](https://boat.dev) account, your Team Computers can run there instead of on the
-machines Rakazo provides. Boat bills you for the time they run, and that time doesn't count against
-your Rakazo computer allowance.
+machines Rakazo provides. Boat bills you for the time they run, and that time is never charged to
+your Rakazo credits.
 
 1. Open **Settings → Computers**.
 2. Under **Cloud computer → Provider**, choose **Boat**, then **Sign in to Boat** if offered.
@@ -93,6 +95,10 @@ when the computer is in an error state.
 
 **Restore last save** puts the computer back to its last saved workspace, rebuilding its system
 where it can. Unsaved work is lost.
+
+**Erase computer**, in the computer's actions menu on web and desktop, permanently deletes everything
+on the computer, including website sign-ins, for every bot that uses it, and starts it empty. Chats
+stay, and only a space owner can erase a Team Computer.
 
 ## Use your own computer
 

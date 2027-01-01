@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { act, createElement, useRef } from "react";
 import type { Root } from "react-dom/client";
@@ -84,6 +84,17 @@ afterEach(() => {
 });
 
 describe("useThreadKeyboard", () => {
+  it("keeps the focused frame when settle fires before focus commits", () => {
+    act(() => vi.advanceTimersByTime(KEYBOARD_SETTLE_MS - 1));
+    act(() => {
+      focus(true);
+      keyboardEnd(1);
+      vi.advanceTimersByTime(1);
+    });
+    expect(keyboard.height.value).toBe(300);
+    expect(keyboard.progress.value).toBe(1);
+  });
+
   it("follows the keyboard while an input is focused", () => {
     focus(true);
     keyboardEnd(1);
@@ -172,4 +183,17 @@ describe("useThreadKeyboard", () => {
     expect(keyboard.progress.value).toBe(0);
     expect(keyboard.height.value).toBe(0);
   });
+});
+
+it("settles a missed hide when focus and blur commit together after idle", () => {
+  act(() => vi.advanceTimersByTime(KEYBOARD_SETTLE_MS));
+  act(() => {
+    focus(true);
+    keyboardEnd(1);
+    focus(false);
+  });
+  expect(keyboard.height.value).toBe(300);
+  act(() => vi.advanceTimersByTime(KEYBOARD_SETTLE_MS));
+  expect(keyboard.height.value).toBe(0);
+  expect(keyboard.progress.value).toBe(0);
 });

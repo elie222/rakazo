@@ -15,10 +15,12 @@ import { useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import { ErrorText } from "../components/ui/error-text";
 import { currentApiBase } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
+import { usePageLists } from "../lib/pages/page-lists";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { PageReviewComments } from "../lib/pages/page-review-comments";
 import { usePageReviewSignals } from "../lib/pages/page-review-reads";
@@ -90,10 +92,12 @@ function Review({ pageId }: { pageId: string }) {
           reviewAnchor: revision?.anchor.section,
           reviewAnchorOccurrence: revision?.anchor.sectionOccurrence,
           state: savedState.current,
+          lists: true,
         }),
     },
     { enabled: shown !== undefined },
   );
+  const lists = usePageLists(page && { id: pageId }, document.data);
   usePageReviewSignals();
   const publish = useSave({
     target: ACCOUNT_SETTINGS,
@@ -182,15 +186,11 @@ function Review({ pageId }: { pageId: string }) {
             />
           </SettingsGroup>
         ) : null}
-        {problem ? (
-          <Text accessibilityRole="alert" style={[styles.banner, { color: tokens.destructive }]}>
-            {errorText(problem)}
-          </Text>
-        ) : null}
+        {problem ? <ErrorText style={styles.banner}>{errorText(problem)}</ErrorText> : null}
         {!problem && stateSaver.failed && readerState ? (
-          <Text accessibilityRole="alert" style={[styles.banner, { color: tokens.destructive }]}>
+          <ErrorText style={styles.banner}>
             {t`Your changes aren't saved. Check your connection.`}
-          </Text>
+          </ErrorText>
         ) : null}
         {page.version !== page.currentVersion && !draftId ? (
           <Text
@@ -203,9 +203,12 @@ function Review({ pageId }: { pageId: string }) {
             background={tokens.background}
             onMessage={
               draftId
-                ? undefined
-                : (raw) => {
+                ? (raw, answer) => {
+                    lists?.receive(pageMessage(raw), tappedAt.current !== null, answer);
+                  }
+                : (raw, answer) => {
                     const message = pageMessage(raw);
+                    if (lists?.receive(message, tappedAt.current !== null, answer)) return;
                     const selection = pageSelectionRequest(message);
                     if (
                       selection &&

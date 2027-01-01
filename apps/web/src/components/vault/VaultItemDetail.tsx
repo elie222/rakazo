@@ -22,9 +22,9 @@ import type { VaultAuth } from "./kinds";
 import { useVaultKindLabels, VaultTile } from "./kinds";
 import { useVaultBots } from "./VaultItemAccess";
 import { VaultItemActivity, VaultItemUses } from "./VaultItemActivity";
+import { REVEAL_MS } from "./vault-constants";
 
-/** How long a shown value stays on screen. */
-export const REVEAL_MS = 30_000;
+export { REVEAL_MS } from "./vault-constants";
 
 const MASK = "••••••••";
 

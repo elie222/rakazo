@@ -23,11 +23,27 @@ describe("request mode discovery", () => {
 
   it("falls back to the legacy mode when the probe times out, leaving the caller's signal alone", async () => {
     vi.useFakeTimers();
-    const caller = new AbortController();
-    const discovered = connection(hangingFetch).discover(caller.signal);
-    await vi.advanceTimersByTimeAsync(2_001);
-    await expect(discovered).resolves.toBeUndefined();
-    expect(caller.signal.aborted).toBe(false);
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(
+        () =>
+          controller.abort(
+            new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+          ),
+        ms,
+      );
+      return controller.signal;
+    });
+    try {
+      const caller = new AbortController();
+      const discovered = connection(hangingFetch).discover(caller.signal);
+      await vi.advanceTimersByTimeAsync(2_001);
+      await expect(discovered).resolves.toBeUndefined();
+      expect(timeoutSpy).toHaveBeenCalledWith(2_000);
+      expect(caller.signal.aborted).toBe(false);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
 
   it("propagates a caller abort instead of reporting legacy mode", async () => {

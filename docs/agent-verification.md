@@ -387,6 +387,9 @@ success, autonomous success rate, latency, tool counts, criteria, redacted
 traces, artifacts and redacted memory evidence. Tool and usage totals retain
 records across conversation clearing; clearing history cannot reset a trial’s
 tool budget. Unavailable token or cost measurements remain null.
+The autonomous success rate is out of `scored` trials: those that passed or
+failed through the bot or the product. Read it next to `attempted`. A trial that
+ran out of time or tool calls is not scored, although the bot may be the cause.
 Failures distinguish agent outcomes, product errors, provider failures,
 harness failures and incomplete runs. Read the category and evidence before
 attributing a red run to a prompt change. Several trials establish an initial
@@ -399,12 +402,16 @@ pnpm test:evals:compare baseline.json candidate.json
 ```
 
 The command matches trials by case, strategy, and trial number. It lists
-passed-to-failed transitions and planned trials marked as not run. Reused or
+passed-to-failed and failed-to-passed transitions, and how many of the trials
+scored in both reports passed in each. Trials with a provider, harness or
+incomplete failure are listed apart as not scored, with the other report's
+status. A trial that ran out of time or tool calls is among them: check whether
+the change caused it. Planned trials marked as not run are listed too. Reused or
 regraded results are marked on transitions. Workflow cost shows the report's
 recorded spend and displays `unknown` when unavailable. A completed comparison
 exits with status 0. If recorded settings or trial plans differ, the command
-names the differences and exits with status 1. This includes a suite recorded
-on only one side. Legacy reports that both omit the suite can still be compared
+names the differences and exits with status 1. This includes a suite recorded on
+only one side. Legacy reports that both omit the suite can still be compared
 using the other recorded settings.
 
 The check covers settings recorded in the JSON. Reports record the judge's
@@ -941,6 +948,19 @@ one-hour writes require a known applicable one-hour price before inference.
 Omitted connection cache controls use the audited SDK short default, so a hidden
 SDK environment setting cannot silently enable long retention. This default does
 not guarantee a cache hit or an exact expiration time.
+
+For a follow-up, compare the opening `model.turn_cache` event with the saved
+request it references. `promptUsage.overlapLimit` is the smaller input size,
+an upper bound on shared input. `overlapReadPct` measures reads against this
+bound and caps them at 100%. A partial read can reflect a changed prefix,
+provider block rounding or eviction. A read without a comparable prior size
+is labeled `read`. Missing read usage is `unknown`. Compare total input and
+cost per completed turn as well as hit rates.
+
+For supported gateways, `upstreamChanged` is present only when both requests
+reported recognized upstream labels. An unchanged label can still route to a
+different cache. The prior request may be an earlier verified candidate when
+`earlierReply` is set. Neither raw routing strings nor prompt text are logged.
 
 History fixtures seed 100, 1,000, and 10,000 original messages directly without
 inference. They cover facts, paraphrases, dates, superseded decisions, open work,

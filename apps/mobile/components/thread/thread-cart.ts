@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { flatProductText } from "@rakazo/core";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { Alert } from "react-native";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
@@ -33,7 +33,7 @@ export function useThreadCart({
   const input = { ...target, expectedThreadId: expectedThreadId ?? "" };
   const read = rpcQuery("threads/cart", input);
   const enabled = Boolean(expectedThreadId);
-  const { data } = useScreenQuery(read, { enabled });
+  const { data } = useScreenQuery(read, { enabled, focusStaleTime: 30_000 });
   useSpaceChanges("cart", () => refreshRpcQueries("threads/cart"), enabled && focused);
 
   // Native action sheets retain their callbacks after navigation, mode switches and blur.
@@ -87,8 +87,30 @@ export function useThreadCart({
     () => new Map(data?.map(({ messageId, index, entryId }) => [`${messageId}:${index}`, entryId])),
     [data],
   );
-  const entryId = (messageId: string, index: number) => entries.get(`${messageId}:${index}`);
-  const checkout = (ids: string[]) => save.run({ checkout: ids });
+  const entryId = useCallback(
+    (messageId: string, index: number) => entries.get(`${messageId}:${index}`),
+    [entries],
+  );
+  const saveRun = save.run;
+  const checkout = useCallback((ids: string[]) => saveRun({ checkout: ids }), [saveRun]);
+  const hasCheckoutComposer = Boolean(checkoutComposer);
+  const context = useMemo(
+    () =>
+      enabled && data
+        ? {
+            entryId,
+            buy: writable && hasCheckoutComposer ? (id: string) => checkout([id]) : undefined,
+            set: writable
+              ? (item: CartInput) => {
+                  const id = entryId(item.messageId, item.index);
+                  if (item.inCart) saveRun(item);
+                  else if (id) saveRun({ clear: [id] });
+                }
+              : undefined,
+          }
+        : null,
+    [enabled, data, entryId, writable, hasCheckoutComposer, checkout, saveRun],
+  );
   function show() {
     if (!data?.length) return;
     const title = t`Cart (${data.length})`;
@@ -118,20 +140,7 @@ export function useThreadCart({
     });
   }
   return {
-    context:
-      enabled && data
-        ? {
-            entryId,
-            buy: writable && checkoutComposer ? (id: string) => checkout([id]) : undefined,
-            set: writable
-              ? (item: CartInput) => {
-                  const id = entryId(item.messageId, item.index);
-                  if (item.inCart) save.run(item);
-                  else if (id) save.run({ clear: [id] });
-                }
-              : undefined,
-          }
-        : null,
+    context,
     show: enabled && data?.length ? show : undefined,
     count: data?.length ?? 0,
   };

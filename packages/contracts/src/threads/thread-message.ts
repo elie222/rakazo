@@ -42,6 +42,8 @@ export type ReplyQuote = z.infer<typeof ReplyQuoteSchema>;
 export const ReplyQuotesSchema = z.array(ReplyQuoteSchema);
 
 export const ThreadMessageSchema = z.object({
+  /** Only the sender receives the original send identifier. */
+  clientNonce: z.string().optional(),
   id: Id,
   threadId: Id,
   seq: z.number().int().nonnegative(),

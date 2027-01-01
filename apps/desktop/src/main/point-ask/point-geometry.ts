@@ -113,7 +113,7 @@ export function sameFrame(actual: Rect, expected: Rect, slack: number): boolean 
 }
 
 export function overlayInPlace(actual: Rect, expected: Rect, placed: boolean | null): boolean {
-  if (placed === null) return sameFrame(actual, expected, 0);
+  if (placed === null) return sameFrame(actual, expected, PLACED_SLACK);
   return placed && sameFrame({ ...actual, x: expected.x, y: expected.y }, expected, PLACED_SLACK);
 }
 

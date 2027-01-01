@@ -1,6 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { AuthInteraction, OAuthCredential } from "@earendil-works/pi-ai";
-import { readResponseWithin } from "@rakazo/core";
+import { deadlineSignal, readResponseWithin } from "@rakazo/core";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 
 const AUTHORIZE_URL = "https://claude.ai/oauth/authorize";
 const TOKEN_URL = "https://platform.claude.com/v1/oauth/token";
@@ -23,7 +24,7 @@ type ManualAnthropicOAuthOptions = {
 
 export function createManualAnthropicOAuthLogin(options: ManualAnthropicOAuthOptions = {}) {
   const request = options.fetch ?? fetch;
-  const createVerifier = options.createVerifier ?? (() => randomBytes(32).toString("base64url"));
+  const createVerifier = options.createVerifier ?? (() => mintToken());
   const redirectUri = options.codePage ? CODE_PAGE_REDIRECT_URI : LOOPBACK_REDIRECT_URI;
 
   return async (interaction: AuthInteraction): Promise<OAuthCredential> => {
@@ -58,7 +59,7 @@ export function createManualAnthropicOAuthLogin(options: ManualAnthropicOAuthOpt
       throw new Error("OAuth state mismatch.");
     }
 
-    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+    const requestSignal = deadlineSignal(30_000, signal);
     const response = await request(TOKEN_URL, {
       method: "POST",
       headers: {
@@ -87,6 +88,7 @@ export function createManualAnthropicOAuthLogin(options: ManualAnthropicOAuthOpt
       access_token?: unknown;
       refresh_token?: unknown;
       expires_in?: unknown;
+      refresh_token_expires_in?: unknown;
     };
     if (
       typeof credential.access_token !== "string" ||
@@ -97,11 +99,19 @@ export function createManualAnthropicOAuthLogin(options: ManualAnthropicOAuthOpt
     ) {
       throw new Error("Anthropic token exchange returned an invalid credential.");
     }
+    const now = Date.now();
+    const refreshExpires =
+      typeof credential.refresh_token_expires_in === "number" &&
+      Number.isFinite(credential.refresh_token_expires_in) &&
+      credential.refresh_token_expires_in > 0
+        ? now + credential.refresh_token_expires_in * 1000
+        : undefined;
     return {
       type: "oauth",
       access: credential.access_token,
       refresh: credential.refresh_token,
-      expires: Date.now() + credential.expires_in * 1000 - 5 * 60 * 1000,
+      expires: now + credential.expires_in * 1000 - 5 * 60 * 1000,
+      ...(refreshExpires !== undefined ? { refreshExpires } : {}),
     };
   };
 }

@@ -32,9 +32,7 @@ describePostgres("read_usage (PostgreSQL)", () => {
         data: { userId: me.userId, spaceId: me.spaceId, color: "ink", name: "Helper" },
       });
       const scope = { spaceId: me.spaceId, userId: me.userId, botId: me.botId };
-      const task = await system.task.create({
-        data: { ...scope, threadId: me.threadId, prompt: "Fixture", status: "completed" },
-      });
+
       const digest = await system.routine.create({
         data: {
           ...scope,
@@ -50,7 +48,7 @@ describePostgres("read_usage (PostgreSQL)", () => {
           data: {
             ...scope,
             threadId: me.threadId,
-            taskId: task.id,
+            prompt: "Fixture",
             trigger: "routine",
             routineId: digest.id,
             status,
@@ -143,7 +141,7 @@ describePostgres("read_usage (PostgreSQL)", () => {
           data: {
             ...scope,
             threadId: me.threadId,
-            taskId: task.id,
+            prompt: "Fixture",
             trigger: "routine",
             routineId: busy.id,
             status: "completed",
@@ -170,9 +168,6 @@ describePostgres("read_usage (PostgreSQL)", () => {
         }),
       );
       const scope = { spaceId: me.spaceId, userId: me.userId, botId: me.botId };
-      const task = await system.task.create({
-        data: { ...scope, threadId: me.threadId, prompt: "Fixture", status: "completed" },
-      });
       const routine = (name: string) =>
         system.routine.create({
           data: { ...scope, threadId: me.threadId, name, prompt: "Fixture", crons: ["0 8 * * *"] },
@@ -190,7 +185,7 @@ describePostgres("read_usage (PostgreSQL)", () => {
           data: {
             ...scope,
             threadId: me.threadId,
-            taskId: task.id,
+            prompt: "Fixture",
             trigger: "routine",
             status: "completed",
             ...data,

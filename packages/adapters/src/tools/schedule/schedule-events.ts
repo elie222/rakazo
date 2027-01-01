@@ -18,21 +18,23 @@ import type { ScheduleToolDeps } from "../schedule-tools.js";
  * editor checks them. A one-time schedule takes none: it is done once it ran.
  */
 export async function routineEventsFor(
-  deps: Pick<ScheduleToolDeps, "prisma" | "inboundEmailDomain">,
+  deps: Pick<ScheduleToolDeps, "prisma" | "inboundEmailDomain" | "appTriggers">,
   input: { spaceId: string; botId: string; userId: string; on: unknown; oneShot: boolean },
 ): Promise<{ ok: true; events: RoutineEvents } | { error: string }> {
   if (input.on === undefined) return { ok: true, events: NO_ROUTINE_EVENTS };
   const parsed = toolEventsFromArg(input.on);
   if ("error" in parsed) return parsed;
-  const { webhook, git, chat, email } = parsed.on;
-  if (!webhook && !git && !chat && !email) return { ok: true, events: NO_ROUTINE_EVENTS };
+  const { webhook, git, chat, email, spaceEvents = [], appEvents = [] } = parsed.on;
+  if (!webhook && !git && !chat && !email && spaceEvents.length === 0 && appEvents.length === 0) {
+    return { ok: true, events: NO_ROUTINE_EVENTS };
+  }
   if (input.oneShot) return { error: "A one-time schedule takes no events (on)." };
   const bot = await deps.prisma.bot.findFirst({
     where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },
     select: { id: true, userId: true },
   });
   if (!bot) return { error: "Bot not found." };
-  return resolveRoutineEvents(deps, bot, input.userId, parsed.on);
+  return resolveRoutineEvents(deps, { ...bot, spaceId: input.spaceId }, input.userId, parsed.on);
 }
 
 /**
@@ -43,7 +45,7 @@ export function webhookKeyStore(
   deps: Pick<ScheduleToolDeps, "secretStore">,
   events: RoutineEvents,
 ): { store?: NonNullable<ScheduleToolDeps["secretStore"]> } | { error: string } {
-  if (!events.webhookEnabled && !events.githubEnabled) return {};
+  if (!events.some((sub) => sub.kind === "webhook" || sub.kind === "git")) return {};
   if (!deps.secretStore) return { error: "Webhook keys are not available on this server." };
   return { store: deps.secretStore };
 }
@@ -75,11 +77,17 @@ export async function ensureWebhookKey(
 }
 
 /** What a created or changed routine's events tell the bot. */
-export function eventsResult(events: Parameters<typeof routineEventsView>[0]) {
+export function eventsResult(
+  events: Parameters<typeof routineEventsView>[0],
+  options: { active?: boolean } = {},
+) {
   if (!hasRoutineEvents(events)) return {};
+  const active = options.active ?? true;
   return {
     on: routineEventsView(events),
-    ...(events.webhookEnabled || events.githubEnabled ? { setup: ROUTINE_WEBHOOK_SETUP_NOTE } : {}),
-    ...(events.messageProvider ? { chatNote: ROUTINE_CHAT_TRIGGER_NOTE } : {}),
+    ...(active && events.some((sub) => sub.kind === "webhook" || sub.kind === "git")
+      ? { setup: ROUTINE_WEBHOOK_SETUP_NOTE }
+      : {}),
+    ...(events.some((sub) => sub.kind === "chat") ? { chatNote: ROUTINE_CHAT_TRIGGER_NOTE } : {}),
   };
 }

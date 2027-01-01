@@ -4,6 +4,7 @@ import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
+  lockRows,
   otherMembersRuns,
   readMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -73,7 +74,7 @@ export async function postMcpReconnectCard(
     status: "pending",
   };
   const committed = await deps.prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: run.threadId });
     const nonce = `mcp-reconnect:${server.id}:${run.id}`;
     const replayed = await tx.message.findFirst({
       where: { threadId: run.threadId, clientNonce: nonce },

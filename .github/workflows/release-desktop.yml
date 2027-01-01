@@ -308,19 +308,7 @@ jobs:
           rm -f "$entitlements"
           /usr/libexec/PlistBuddy -c "Print :NSAppleEventsUsageDescription" "$app/Contents/Info.plist" > /dev/null
           "$mac_apps" messages unknown < /dev/null | grep -Fq '"unsupported"'
-          ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/Rakazo" -e '
-            const { createRequire } = require("node:module");
-            const appRequire = createRequire(`${process.argv[1]}/Contents/Resources/app.asar/package.json`);
-            const koffi = appRequire("koffi");
-            if (koffi.load(null).func("int getpid()")() !== process.pid) {
-              throw new Error("Packaged native bridge dependency failed");
-            }
-            const native = `${process.argv[1]}/Contents/Resources/app.asar.unpacked/node_modules`;
-            const parser = appRequire(`${native}/@oxc-parser/binding-darwin-${process.arch}/parser.darwin-${process.arch}.node`);
-            if (parser.parseSync("smoke.js", "const ready = true;").errors.length !== 0) {
-              throw new Error("Packaged monitoring parser dependency failed");
-            }
-          ' "$PWD/$app"
+          "$app/Contents/MacOS/Rakazo" --native-smoke-test
 
       - name: Require Windows signing credentials
         if: runner.os == 'Windows'
@@ -407,6 +395,10 @@ jobs:
         run: >-
           pnpm --filter @rakazo/desktop exec electron-builder
           --linux AppImage snap --x64 --publish never
+      # macOS and Windows builds check fuses in afterSign, after signing; Linux builds have no signing step.
+      - name: Verify Linux Electron fuses
+        if: runner.os == 'Linux'
+        run: node apps/desktop/scripts/verify-fuses.cjs apps/desktop/out/linux-unpacked/rakazo
       - name: Verify Linux update feed is pinned to the official GitHub channel
         if: runner.os == 'Linux'
         shell: bash

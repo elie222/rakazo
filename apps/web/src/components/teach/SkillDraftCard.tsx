@@ -53,6 +53,7 @@ export function SkillDraftCard({
   const [playbook, setPlaybook] = useState(block.playbook);
   // What the server last saved; "Saved" shows only while the fields still match it.
   const [savedFields, setSavedFields] = useState(savedSnapshot(block));
+  const [writtenName, setWrittenName] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,17 +74,18 @@ export function SkillDraftCard({
     synced.current.fields = fieldsOf(block);
     setName(block.name);
     setPlaybook(block.playbook);
-  }, [block.status]);
+  }, [block.status, block.name, block.playbook]);
 
   async function persist(then: (sent: string) => Promise<unknown>, failure?: string) {
     const sent = JSON.stringify({ name, playbook });
     setBusy(true);
     setError(null);
     try {
-      await rpc.skills.updateDraft({ skillId: block.skillId, name, playbook });
+      const updated = await rpc.skills.updateDraft({ skillId: block.skillId, name, playbook });
       synced.current.wrote = true;
+      setWrittenName(updated.name);
       // A saved skill stays saved with the fields just written.
-      if (savedFields !== null) setSavedFields(sent);
+      if (updated.status === "saved" || savedFields !== null) setSavedFields(sent);
       await then(sent);
     } catch (err) {
       setError(errorText(err, failure));
@@ -104,7 +106,7 @@ export function SkillDraftCard({
   const testDraft = () => persist(() => rpc.skills.testRun({ skillId: block.skillId }));
 
   // A blank name keeps the saved one, as the server does.
-  const skillName = name.trim() || block.name || block.goal.slice(0, 80);
+  const skillName = name.trim() || writtenName || block.name || block.goal.slice(0, 80);
   const goal = block.goal.trim();
   const steps = playbook.steps.filter((step) => step.trim() !== "");
   const moreSteps = steps.length - VISIBLE_STEPS;

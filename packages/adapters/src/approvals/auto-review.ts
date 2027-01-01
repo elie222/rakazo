@@ -11,7 +11,7 @@ import type {
   CacheCapabilities,
 } from "@rakazo/adapter-kit";
 import type { AutoReviewJudgeDecision } from "@rakazo/core";
-import { isTimeoutError, redactSecrets } from "@rakazo/core";
+import { deadlineSignal, isTimeoutError, redactSecrets, shellCommandArg } from "@rakazo/core";
 import { sitesInText } from "@rakazo/core/egress";
 import { z } from "zod";
 import { resolveDeploymentModel } from "../models/deployment-model.js";
@@ -249,10 +249,14 @@ function redactNestedReviewValue(value: unknown, secrets: string[]): unknown {
   }
   if (typeof value === "number") return redactNumber(value, secrets);
   if (value == null || typeof value !== "object") return value;
+  // These browser_act steps name a saved login in `secret`. Later turns replay the kept arguments,
+  // so hiding the name would teach the model to ask for a login called "[redacted]".
+  const namesLogin =
+    "kind" in value && (value.kind === "fill_secret" || value.kind === "fill_code");
   return Object.fromEntries(
     Object.entries(value).map(([key, nestedValue]) => [
       redactSecrets(key, secrets),
-      SENSITIVE_REVIEW_ARG_KEY.test(key)
+      SENSITIVE_REVIEW_ARG_KEY.test(key) && !(namesLogin && key === "secret")
         ? "[redacted]"
         : redactNestedReviewValue(nestedValue, secrets),
     ]),
@@ -357,8 +361,8 @@ export function ownComputerReviewArgs(
     return page && page !== "null" ? { ...rest, page } : rest;
   }
   // The shell also runs a command given as `cmd`; the review shows it as `command` either way.
-  const given = toolName === "shell" ? (args.command ?? args.cmd) : undefined;
-  if (typeof given !== "string") return args;
+  const given = toolName === "shell" ? shellCommandArg(args) : undefined;
+  if (given === undefined) return args;
   const { cmd: _alias, ...named } = args;
   const shellArgs = { ...named, command: given };
   const command = given;
@@ -393,7 +397,6 @@ export function ownComputerReviewArgs(
  * actions in a batch call, so these always ask the owner.
  */
 export function reviewArgsTooLong(request: AutoReviewRequest): boolean {
-  if (request.newSite) return false;
   try {
     return (JSON.stringify(request.args)?.length ?? 0) > MAX_ARGS_CHARS;
   } catch {
@@ -496,8 +499,7 @@ export async function runAutoReviewJudge(
 ): Promise<AutoReviewJudgeResult> {
   const modelLabel = `${input.checker.provider}/${input.checker.model}`;
   const timeoutMs = input.timeoutMs ?? autoReviewTimeoutMs();
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  const signal = input.signal ? AbortSignal.any([input.signal, timeoutSignal]) : timeoutSignal;
+  const signal = deadlineSignal(timeoutMs, input.signal);
   for (let attempt = 0; ; attempt++) {
     let text = "";
     let failure = "";
@@ -518,6 +520,7 @@ export async function runAutoReviewJudge(
           model: {
             provider: input.checker.provider,
             id: input.checker.model,
+            connectionId: input.connectionId,
             apiKey: input.oauth ? undefined : input.apiKey,
             accountId: input.accountId,
             gatewayId: input.gatewayId,
@@ -525,12 +528,14 @@ export async function runAutoReviewJudge(
             region: input.region,
             zeroDataRetention: input.zeroDataRetention,
             baseUrl: input.baseUrl,
+            apiProtocol: input.apiProtocol,
             headers: input.headers,
             allowPrivateEndpoint: input.allowPrivateEndpoint,
             cacheCapabilities: input.cacheCapabilities,
             contextWindow: input.contextWindow,
             maxTokens: input.maxTokens,
             reasoning: input.reasoning,
+            thinkingLevels: input.thinkingLevels,
             thinkingLevel: input.checker.thinkingLevel ?? null,
             oauth: input.oauth,
             callObserver: input.callObserver,
@@ -556,12 +561,12 @@ export async function runAutoReviewJudge(
         }
       }
     } catch (error) {
+      const ownTimeout = signal.aborted && !input.signal?.aborted;
       const timedOut =
-        timeoutSignal.aborted ||
-        (input.signal?.aborted === true && isTimeoutError(input.signal.reason));
+        ownTimeout || (input.signal?.aborted === true && isTimeoutError(input.signal.reason));
       const secrets = checkerSecrets(input);
       const detail = timedOut
-        ? timeoutSignal.aborted
+        ? ownTimeout
           ? `timed out after ${timeoutMs}ms`
           : "timed out (parent deadline)"
         : `failed: ${truncateReviewText(
@@ -608,6 +613,7 @@ export type LlmAutoReviewOptions = {
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => Promise<unknown>;
   runtime: AgentRuntime;
   checker: AutoReviewChecker;
+  connectionId?: string;
   apiKey?: string;
   accountId?: string;
   gatewayId?: string;
@@ -615,12 +621,14 @@ export type LlmAutoReviewOptions = {
   region?: string;
   zeroDataRetention?: boolean;
   baseUrl?: string;
+  apiProtocol?: AgentRunModel["apiProtocol"];
   headers?: Record<string, string>;
   allowPrivateEndpoint?: boolean;
   cacheCapabilities?: CacheCapabilities;
   contextWindow?: number;
   maxTokens?: number;
   reasoning?: boolean;
+  thinkingLevels?: AgentRunModel["thinkingLevels"];
   oauth?: AgentRunModel["oauth"];
   callObserver?: AgentRunModel["callObserver"];
   billing?: AgentRunModel["billing"];

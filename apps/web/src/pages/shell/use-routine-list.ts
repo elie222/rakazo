@@ -32,7 +32,7 @@ export function useRoutineList({
   inGroup: boolean;
   activeBotId: RefObject<string | undefined>;
   refreshThread: (botId: string) => Promise<ThreadSnapshot>;
-  startRoutine: (routine?: Routine) => void;
+  startRoutine: (routine?: Routine, turnOn?: boolean) => void;
   runFromList: ComponentProps<typeof RoutineList>["onRun"];
   stopRun: () => Promise<unknown>;
   setSendError: (error: string | null) => void;
@@ -66,7 +66,7 @@ export function useRoutineList({
     onToggle: (routine, on) => {
       // A one-shot that never ran needs a run time, which only its editor can take.
       if (on && routineNeedsOneShotArm(routine, routine.crons)) {
-        startRoutine(routine);
+        startRoutine(routine, routine.editable !== false);
         return;
       }
       thread.setRoutines((current) =>

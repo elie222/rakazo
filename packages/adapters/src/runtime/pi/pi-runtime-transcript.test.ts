@@ -1,15 +1,20 @@
+import type { Message } from "@earendil-works/pi-ai";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
+import { internalAgentToolResult } from "../../approvals/approval-effect.js";
 import {
-  historyReplaysOutsideContent,
-  historyToolResults,
-  keptTurnTranscript,
-} from "../../runs/turn/tool-step-calls.js";
+  connectedPluginsInstruction,
+  runIdentityInstruction,
+} from "../../runs/assembly/run-instructions.prompt.js";
+import { selectBuiltinToolsForRun } from "../../runs/tools/run-tool-selection.js";
+import { keptTurnTranscript, newestHistoryResults } from "../../runs/turn/tool-step-calls.js";
 import type { TurnDiagnostic } from "../context/turn-cache.js";
 import { turnCacheMiss } from "../context/turn-cache.js";
+import { AnthropicCache } from "./anthropic-cache.test-support.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
-import { toHistory } from "./pi-runtime-history.js";
+import { HISTORY_ASSISTANT, NO_USAGE, toHistory } from "./pi-runtime-history.js";
+import { captureTurnTranscript, readTurnTranscript } from "./pi-runtime-transcript.js";
 
 type Block = { type: string; cache_control?: unknown } & Record<string, unknown>;
 type Body = {
@@ -100,8 +105,9 @@ async function conversation(
     speaker?: string;
     queuedBefore?: number;
     receipt?: string;
+    picture?: "available" | "removed" | "tool";
     secrets?: string[];
-    update?: "progress" | "approval";
+    update?: "progress" | "approval" | "outbound";
   }>,
   resultSize = 1,
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"],
@@ -132,6 +138,17 @@ async function conversation(
     const receipt = turns[turn]?.receipt;
     if (receipt)
       history.splice(-1, 0, { id: `receipt-${turn}`, role: "assistant", content: receipt });
+    const picture = turns[turn]?.picture;
+    const images =
+      picture && picture !== "tool"
+        ? [
+            {
+              name: "test.png",
+              mimeType: "image/png" as const,
+              data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+            },
+          ]
+        : undefined;
     const sent: Body[] = [];
     const runtime = new PiAgentRuntime({
       onContextDecision: ({ turnReuse }) => {
@@ -156,6 +173,7 @@ async function conversation(
         instructionDigests: turns[turn]?.instructionDigests,
         instructions: instructions ?? "Save notes when asked.",
         history: [...history],
+        currentTurnImages: images,
         tools: [
           ...(withBridge
             ? [
@@ -176,17 +194,27 @@ async function conversation(
             },
           },
         ],
-        executeTool: async (_name, args) => ({
-          ok: true,
-          saved: String(args.file).repeat(resultSize),
-        }),
+        executeTool: async (_name, args) =>
+          picture === "tool"
+            ? internalAgentToolResult({
+                kind: "agent_tool_result",
+                content: [
+                  { type: "text", text: "Private screenshot text" },
+                  { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+                ],
+                details: { ok: true },
+              })
+            : {
+                ok: true,
+                saved: String(args.file).repeat(resultSize),
+              },
         onTranscript: (value) => {
           transcript = keptTurnTranscript(value, secrets ?? []);
         },
         model: {
           cacheCapabilities,
           provider: "anthropic",
-          id: "claude-sonnet-4-5",
+          id: "claude-sonnet-4-6",
           apiKey: "fixture-key",
           contextWindow: 200_000,
           maxTokens: 1024,
@@ -204,10 +232,11 @@ async function conversation(
     }
     expect(sent).toHaveLength(steps.length);
     bodies.push(sent);
+    if (picture === "available") history[position]!.images = images;
     if (update)
       history.push({
         id: `update-${turn}`,
-        role: "assistant",
+        role: update === "outbound" ? "system" : "assistant",
         content: `Update ${turn}`,
         turn: { kind: update, runId: `run-${turn}` },
       });
@@ -265,7 +294,7 @@ describe("Pi turn transcript", () => {
           (count, message) => count + (Array.isArray(message.content) ? message.content.length : 1),
           0,
         );
-      expect(added).toBeLessThanOrEqual(20);
+      expect(added).toBeLessThan(20);
     }
   });
 
@@ -276,9 +305,9 @@ describe("Pi turn transcript", () => {
         ask: `Save note ${i}`,
         speaker,
         steps: i % 3 === 1 ? ["Noted."] : [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
-        update: (["progress", "approval", undefined] as const)[i % 3],
+        update: (["progress", "approval", "outbound", undefined] as const)[i % 4],
       }));
-      const sequential = await conversation(turns, 9500);
+      const sequential = await conversation(turns, 6000);
       // Four requests arrive together. Each model call sees the replies that
       // finished before it started, but the next replay reads chat arrival order.
       const queued = await conversation(
@@ -286,12 +315,34 @@ describe("Pi turn transcript", () => {
           ...t,
           queuedBefore: i % 4 ? i - (i % 4) : undefined,
         })),
-        9500,
+        6000,
       );
       for (const [i, calls] of queued.bodies.entries()) {
         if (i > 0) expect(queued.diagnostics[i]?.reason).toMatch(/^(matched|retained)$/);
         expect(calls, `provider requests for turn ${i}`).toEqual(sequential.bodies[i]);
       }
+    },
+  );
+
+  it.each(["available", "removed", "tool"] as const)(
+    "keeps a queued %s image turn after the reply it saw",
+    async (picture) => {
+      const turns = [
+        { ask: "First", steps: ["Ready."] },
+        {
+          ask: "Inspect",
+          picture,
+          steps: picture === "tool" ? [[{ id: "toolu_image", file: "x" }], "Blue."] : ["Blue."],
+        },
+        { ask: "Next", steps: ["Done."] },
+        { ask: "Follow up", steps: ["Ready."] },
+      ];
+      const sequential = await conversation(turns);
+      const queued = await conversation(
+        turns.map((turn, i) => (i === 1 || i === 2 ? { ...turn, queuedBefore: 0 } : turn)),
+      );
+      expect(queued.diagnostics[2]).toMatchObject({ historyPrefix: true, reason: "matched" });
+      expect(queued.bodies.slice(2)).toEqual(sequential.bodies.slice(2));
     },
   );
 
@@ -348,6 +399,154 @@ describe("Pi turn transcript", () => {
     expect(content(sent)).toContain("saved");
     expect(content(bodies[1]![0]!.messages.slice(0, sent.length))).toBe(content(sent));
     expect(diagnostics[1]?.reason).toBe("matched");
+  });
+
+  it.each(["available", "removed", "tool"] as const)(
+    "reads through the reply before an image (%s) and lowers total input cost",
+    async (picture) => {
+      const { bodies } = await conversation(
+        [
+          {
+            ask: "Summarize.",
+            steps: [[{ id: "toolu_first", file: "a" }], "Summary. ".repeat(1200)],
+          },
+          {
+            ask: "Check this.",
+            queuedBefore: 0,
+            picture,
+            steps: picture === "tool" ? [[{ id: "toolu_shot", file: "x" }], "Blue."] : ["Blue."],
+          },
+          { ask: "Continue.", steps: ["Done."] },
+        ],
+        8000,
+      );
+      // Control uses the SDK's final marker alone. Both runs send exactly the same media.
+      function replay(control: boolean) {
+        const cache = new AnthropicCache({
+          minimum: 1024,
+          tokens: (blocks) => Math.ceil(Buffer.byteLength(JSON.stringify(blocks)) / 4),
+          rates: { input: 3, read: 0.3, write: 3.75, longWrite: 6 },
+        });
+        return bodies.flatMap((calls, i) =>
+          calls.map((body) => {
+            const wire = structuredClone(body);
+            if (control) {
+              for (const m of wire.messages) {
+                if (m.role !== "assistant" || !Array.isArray(m.content)) continue;
+                for (const b of m.content) delete b.cache_control;
+              }
+            }
+            return cache.request(wire, i * 60000, "test");
+          }),
+        );
+      }
+      const baseline = replay(true);
+      const actual = replay(false);
+      const follow = actual.at(-1)!;
+      expect(follow.read).toBeGreaterThan(baseline.at(-1)!.read + 2000);
+      expect(follow.write).toBeLessThan(256);
+      expect(follow.uncached).toBe(0);
+      const cost = (calls: typeof actual) => calls.reduce((sum, row) => sum + row.cost, 0);
+      expect(cost(actual)).toBeLessThan(cost(baseline));
+    },
+  );
+  it.each(["available", "removed"] as const)(
+    "verifies history before an image while replaying only available media (%s)",
+    async (picture) => {
+      const { bodies, history, diagnostics } = await conversation([
+        { ask: "Remember this.", steps: [[{ id: "toolu_first", file: "a" }], "Saved."] },
+        { ask: "Inspect the picture.", picture, steps: ["Blue."] },
+        { ask: "What color?", steps: ["Blue."] },
+      ]);
+      const original = bodies[1]![0]!.messages;
+      const follow = bodies[2]![0]!.messages;
+      expect(content(original)).toContain("iVBORw0KGgo=");
+      const record = history[3]!.transcript;
+      expect(record).toBeDefined();
+      expect(record).not.toMatch(/iVBOR|Inspect the picture|Blue/);
+      expect(diagnostics.at(-1)).toMatchObject({ historyPrefix: true, reason: "matched" });
+      expect(content(follow.slice(0, original.length - 1))).toBe(content(original.slice(0, -1)));
+      expect(content(follow).includes("iVBORw0KGgo=")).toBe(picture === "available");
+      for (const part of ["Inspect the picture.", "Blue.", "What color?"])
+        expect(content(follow)).toContain(part);
+    },
+  );
+
+  it("keeps tool screenshots out of storage and respects a changed system prompt", async () => {
+    const { bodies, history, diagnostics } = await conversation([
+      { ask: "Start", steps: ["Ready."] },
+      { ask: "Look", picture: "tool", steps: [[{ id: "toolu_shot", file: "x" }], "Finished."] },
+      { ask: "Next", instructions: "Use updated settings.", steps: ["Done."] },
+    ]);
+    expect(content(bodies[1]!.at(-1)!.messages)).toContain("iVBORw0KGgo=");
+    const record = history[3]!.transcript;
+    expect(record).toBeDefined();
+    expect(record).not.toMatch(/iVBOR|Private screenshot text|toolu_shot/);
+    expect(content(bodies[2]![0]!.messages)).not.toMatch(/iVBOR|Private screenshot text/);
+    expect(diagnostics.at(-1)).toMatchObject({
+      reason: "digest",
+      historyPrefix: true,
+      systemChanged: true,
+    });
+    const segments = [
+      {
+        steps: [
+          { label: "Save", count: 1, tool: "save_note", calls: [{ result: "Authorized summary" }] },
+        ],
+      },
+    ];
+    const fallback = [{ ...history[3]!, segments }];
+    expect([...newestHistoryResults(fallback)]).toEqual(["Authorized summary"]);
+  });
+
+  it("preserves a long prefix renewed by an image after the older request expires", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const notes = Array.from({ length: 8 }, (_, i) => ({
+        ask: `Note ${i}`,
+        steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+      }));
+      const { bodies, diagnostics } = await conversation(
+        [
+          ...notes,
+          { ask: "Inspect.", picture: "removed", steps: ["Blue."], delay: 240_000 },
+          { ask: "Next", steps: ["Done."], delay: 90_000 },
+        ],
+        9500,
+      );
+      const prefix = bodies.at(-2)![0]!.messages.slice(0, -1);
+      const follow = bodies.at(-1)![0]!.messages;
+      expect(diagnostics.at(-1)).toMatchObject({
+        historyPrefix: true,
+        reason: "retained",
+        ageMs: 90_000,
+      });
+      expect(content(follow.slice(0, prefix.length)) === content(prefix)).toBe(true);
+      expect(content(follow)).not.toContain("iVBOR");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps equivalent profiles and plugin lists stable and uses actual changes immediately", async () => {
+    const mail = { displayName: "Mail", connectorId: "mail", provider: "example" };
+    const tasks = { displayName: "Tasks", connectorId: "tasks", provider: "example" };
+    const instructions = (name: string, plugins: (typeof mail)[]) =>
+      [
+        runIdentityInstruction({ name, instructions: "Keep drafts." }, "user"),
+        connectedPluginsInstruction(plugins),
+      ].join("\n\n");
+    const { bodies, diagnostics } = await conversation([
+      { ask: "One", steps: ["Done."], instructions: instructions("Ada", [mail, tasks]) },
+      { ask: "Two", steps: ["Done."], instructions: instructions(" Ada ", [tasks, mail]) },
+      { ask: "Three", steps: ["Done."], instructions: instructions("Bea", [tasks, mail]) },
+      { ask: "Four", steps: ["Done."], instructions: instructions("Bea", [tasks]) },
+    ]);
+    expect(bodies[0]![0]!.system).toEqual(bodies[1]![0]!.system);
+    expect(JSON.stringify(bodies[2]![0]!.system)).toContain("Bea");
+    expect(JSON.stringify(bodies[3]![0]!.system)).not.toContain("Mail");
+    for (const decision of diagnostics.slice(-2))
+      expect(decision).toMatchObject({ reason: "digest", systemChanged: true });
   });
 
   it("distinguishes a replayed transcript without a hint from a rejected transcript", async () => {
@@ -423,7 +622,6 @@ describe("Pi turn transcript", () => {
               routeChanged: false,
             },
       );
-      expect(historyReplaysOutsideContent(history)).toBe(true);
       const sent = bodies[0]!.at(-1)!.messages;
       const followUp = bodies[1]![0]!.messages;
       expect(content(sent)).toContain("0".repeat(4000));
@@ -602,7 +800,7 @@ describe("Pi turn transcript", () => {
   it("extends the cached request after older exchanges fall out of history", async () => {
     const { bodies } = await conversation(
       Array.from({ length: 14 }, (_, i) => ({
-        ask: `Save note ${i}`,
+        ask: `Save note ${i}: ${"context ".repeat(400)}`,
         steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
       })),
       9500,
@@ -612,6 +810,292 @@ describe("Pi turn transcript", () => {
     expect(content(prior.messages)).not.toContain("Save note 0");
     expect(next.system).toEqual(prior.system);
     expect(content(next.messages.slice(0, prior.messages.length))).toBe(content(prior.messages));
+  });
+
+  it("reuses a visible-only thread turnCache hint across quiet consecutive user/bot_message turns", async () => {
+    const history: AgentRunRequest["history"] = Array.from({ length: 12 }, (_, i) => ({
+      id: `prior-${i}`,
+      role: "user" as const,
+      speaker: "Teammate",
+      content: `Update ${i}: ${"status ".repeat(120)}`,
+    }));
+    let visibleTurnCache: string | undefined;
+    const bodies: Body[] = [];
+    const diagnostics: TurnDiagnostic[] = [];
+    const runQuietTurn = async (id: string, text: string) => {
+      history.push({ id, role: "user", speaker: "Teammate", content: text });
+      const runtime = new PiAgentRuntime({
+        onContextDecision: ({ turnReuse }) => {
+          if (turnReuse) diagnostics.push(turnReuse);
+        },
+        modelFetch: async (_input, init) => {
+          bodies.push(JSON.parse(String(init?.body)));
+          return reply("Done.", "save_note");
+        },
+      });
+      for await (const _event of runtime.run({
+        botId: "bot",
+        threadId: "thread-visible",
+        runId: `run-${id}`,
+        sourceMessageId: id,
+        instructions: "Handle peer updates.",
+        prompt: `<current_time>2026-12-24T00:00:00Z</current_time>\n${text}`,
+        history: [...history],
+        tools: [],
+        model: {
+          provider: "anthropic",
+          id: "claude-sonnet-4-6",
+          apiKey: "test-key",
+          cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
+        },
+        visibleTurnCache,
+        onVisibleTurnCache: (hint) => {
+          visibleTurnCache = hint;
+        },
+      })) {
+        // drain
+      }
+    };
+
+    await runQuietTurn("peer-1", "First peer update");
+    expect(visibleTurnCache).toBeDefined();
+    // Hint contains only version 2 digest metadata, never message text.
+    expect(visibleTurnCache).toContain('"version":2');
+    expect(visibleTurnCache).not.toContain("First peer update");
+    expect(visibleTurnCache).not.toContain("status status");
+
+    await runQuietTurn("peer-2", "Second peer update");
+    expect(diagnostics.at(-1)).toMatchObject({ historyPrefix: true });
+    expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
+    // The entire preceding visible history prefix matches (normalizing string vs single text block
+    // where markBeforePrompt attached cache_control on Turn 1).
+    const normalize = (messages: Body["messages"]) =>
+      messages.map((m) => ({
+        role: m.role,
+        text:
+          typeof m.content === "string"
+            ? m.content
+            : m.content.map((b) => (b.type === "text" ? String(b.text) : "")).join(""),
+      }));
+    const first = bodies[0]!;
+    const second = bodies[1]!;
+    expect(normalize(second.messages.slice(0, first.messages.length - 1))).toEqual(
+      normalize(first.messages.slice(0, -1)),
+    );
+
+    // Editing an earlier visible message invalidates the digest cleanly and reports firstChangedMessage.
+    history[0] = { ...history[0]!, content: "[redacted]" };
+    await runQuietTurn("peer-3", "Third peer update");
+    expect(diagnostics.at(-1)?.reason).toBe("digest");
+    expect(diagnostics.at(-1)?.firstChangedMessage).toBe(1);
+    expect(content(bodies[2]!.messages)).toContain("[redacted]");
+  });
+
+  it("captures visibleTurnCache even when mid-turn system notices ran or messages interleaved", async () => {
+    const history: AgentRunRequest["history"] = Array.from({ length: 10 }, (_, i) => ({
+      id: `h-${i}`,
+      role: i % 2 === 1 ? ("assistant" as const) : ("user" as const),
+      ...(i % 2 === 0 ? { speaker: "Teammate" } : {}),
+      content: `Turn ${i}: ${"context ".repeat(60)}`,
+    }));
+    let visibleTurnCache: string | undefined;
+    const diagnostics: TurnDiagnostic[] = [];
+    const runTurn = async (
+      id: string,
+      text: string,
+      options: {
+        withInterleaved?: boolean;
+        instructions?: string;
+        instructionDigests?: Record<string, string>;
+      } = {},
+    ) => {
+      if (options.withInterleaved) {
+        // A message inserted between the last history message (h-9) and this prompt (id)
+        // must not shift the inclusive anchor on h-9.
+        history.push({ id: `interleaved-${id}`, role: "assistant", content: "Mid-turn status" });
+      }
+      history.push({ id, role: "user", speaker: "Teammate", content: text });
+      const runtime = new PiAgentRuntime({
+        onContextDecision: ({ turnReuse }) => {
+          if (turnReuse) diagnostics.push(turnReuse);
+        },
+        modelFetch: async () => reply("Ok.", "save_note"),
+      });
+      for await (const _event of runtime.run({
+        botId: "bot",
+        threadId: "thread-interleaved",
+        runId: `run-${id}`,
+        sourceMessageId: id,
+        instructions: options.instructions ?? "Handle peer updates.",
+        instructionDigests: options.instructionDigests ?? { identity: "a".repeat(64) },
+        prompt: `<current_time>2026-12-25T00:00:00Z</current_time>\n${text}`,
+        history: [...history],
+        tools: [],
+        model: {
+          provider: "anthropic",
+          id: "claude-sonnet-4-6",
+          apiKey: "test-key",
+          cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
+        },
+        visibleTurnCache,
+        onVisibleTurnCache: (hint) => {
+          visibleTurnCache = hint;
+        },
+      })) {
+        // drain
+      }
+    };
+
+    // Turn 1 ends with assistant message h-9 as the last history message.
+    await runTurn("p-1", "First");
+    expect(visibleTurnCache).toContain('"promptId":"h-9"');
+    expect(visibleTurnCache).toContain('"inclusive":true');
+
+    // Turn 2 has an interleaved assistant message after h-9, yet still matches h-9's prefix!
+    await runTurn("p-2", "Second", { withInterleaved: true });
+    expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
+
+    // Turn 3 changes a system instruction section: even with an unhinted reply after the anchor,
+    // no-hint surfaces latestHint and changedSections from the rejected visibleTurnCache hint.
+    await runTurn("p-3", "Third", {
+      withInterleaved: true,
+      instructions: "Handle peer updates with changed guidance.",
+      instructionDigests: { identity: "b".repeat(64) },
+    });
+    expect(diagnostics.at(-1)).toMatchObject({
+      reason: "no-hint",
+      latestHint: "system",
+      changedSections: ["identity"],
+    });
+  });
+
+  it("keeps queued non-trailing prompts in place for visible-only turns so burst drains stay cache-aligned", async () => {
+    const history: AgentRunRequest["history"] = Array.from({ length: 8 }, (_, i) => ({
+      id: `h-${i}`,
+      role: i % 2 === 1 ? ("assistant" as const) : ("user" as const),
+      ...(i % 2 === 0 ? { speaker: "Teammate" } : {}),
+      content: `Turn ${i}: ${"context ".repeat(60)}`,
+    }));
+    // Three peer messages arrive before the bot processes any of them.
+    history.push(
+      { id: "q-1", role: "user", speaker: "Teammate", content: "Queued first" },
+      { id: "q-2", role: "user", speaker: "Teammate", content: "Queued second" },
+      { id: "q-3", role: "user", speaker: "Teammate", content: "Queued third" },
+    );
+    let visibleTurnCache: string | undefined;
+    const diagnostics: TurnDiagnostic[] = [];
+    const runQueued = async (id: string, text: string, appendReply = true) => {
+      const runtime = new PiAgentRuntime({
+        onContextDecision: ({ turnReuse }) => {
+          if (turnReuse) diagnostics.push(turnReuse);
+        },
+        modelFetch: async () => reply(`Handled ${id}.`, "save_note"),
+      });
+      for await (const _event of runtime.run({
+        botId: "bot",
+        threadId: "thread-queued-burst",
+        runId: `run-${id}`,
+        sourceMessageId: id,
+        instructions: "Handle peer updates.",
+        prompt: `<current_time>2026-12-25T00:00:00Z</current_time>\n${text}`,
+        history: [...history],
+        tools: [],
+        model: {
+          provider: "anthropic",
+          id: "claude-sonnet-4-6",
+          apiKey: "test-key",
+          cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
+        },
+        visibleTurnCache,
+        onVisibleTurnCache: (hint) => {
+          visibleTurnCache = hint;
+        },
+      })) {
+        // drain
+      }
+      if (appendReply) {
+        history.push({ id: `reply-${id}`, role: "assistant", content: `Handled ${id}.` });
+      }
+    };
+
+    // Quiet burst (no assistant replies saved between queued turns): q-3 stays trailing and
+    // carries the inclusive hint saved by q-1/q-2, so q-3 still retains the cached prefix.
+    await runQueued("q-1", "Queued first", false);
+    await runQueued("q-2", "Queued second", false);
+    expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
+
+    await runQueued("q-3", "Queued third", true);
+    expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
+  });
+
+  it("keeps visibleTurnCache warm across bot_message peer intents (request -> status -> question -> result)", async () => {
+    const history: AgentRunRequest["history"] = Array.from({ length: 8 }, (_, i) => ({
+      id: `h-${i}`,
+      role: i % 2 === 1 ? ("assistant" as const) : ("user" as const),
+      ...(i % 2 === 0 ? { speaker: "Teammate" } : {}),
+      content: `Turn ${i}: ${"context ".repeat(60)}`,
+    }));
+    const cache = new AnthropicCache({
+      minimum: 1024,
+      tokens: (blocks) => Math.ceil(Buffer.byteLength(JSON.stringify(blocks)) / 4),
+      rates: { input: 3, read: 0.3, write: 3.75, longWrite: 6 },
+    });
+    let visibleTurnCache: string | undefined;
+    const diagnostics: TurnDiagnostic[] = [];
+    for (const [step, peerIntent] of (
+      ["request", "status", "question", "result"] as const
+    ).entries()) {
+      const id = `peer-${step}`;
+      const text = `Peer ${peerIntent}`;
+      history.push({ id, role: "user", speaker: "Teammate", content: text });
+      let lastUsage: ReturnType<AnthropicCache["request"]> | undefined;
+      const runtime = new PiAgentRuntime({
+        onContextDecision: ({ turnReuse }) => {
+          if (turnReuse) diagnostics.push(turnReuse);
+        },
+        modelFetch: async (_url, init) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as Body;
+          lastUsage = cache.request(body, step * 10_000, "anthropic");
+          return reply(`Ack ${peerIntent}.`, "save_note");
+        },
+      });
+      for await (const _event of runtime.run({
+        botId: "bot",
+        threadId: "thread-peer-intents",
+        runId: `run-${id}`,
+        sourceMessageId: id,
+        instructions: "Handle peer updates.",
+        prompt: `<current_time>2026-12-25T00:00:00Z</current_time>\n${text}`,
+        history: [...history],
+        tools: selectBuiltinToolsForRun({
+          graphicalToolsAllowed: false,
+          groupId: null,
+          trigger: "bot_message",
+          semanticMemoryEnabled: false,
+          messagingChannelRun: false,
+          onlyRequester: true,
+          peerIntent,
+        }),
+        model: {
+          provider: "anthropic",
+          id: "claude-sonnet-4-6",
+          apiKey: "test-key",
+          cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
+        },
+        visibleTurnCache,
+        onVisibleTurnCache: (hint) => {
+          visibleTurnCache = hint;
+        },
+      })) {
+        // drain
+      }
+      history.push({ id: `reply-${id}`, role: "assistant", content: `Ack ${peerIntent}.` });
+      if (step > 0) {
+        expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
+        expect(lastUsage).toBeDefined();
+        expect(lastUsage!.read / lastUsage!.total).toBeGreaterThan(0.8);
+      }
+    }
   });
 
   it("replays a turn from its stored reply when the message it answered is gone", async () => {
@@ -685,6 +1169,47 @@ describe("stored turn safety", () => {
     expect(kept).toBeDefined();
     expect(kept).not.toContain("sk-live-1");
     expect(kept).not.toContain('"abc"');
+
+    const secretRequestResult = JSON.stringify({
+      status: 200,
+      body: JSON.stringify({ deals: 3, key: "k-123", access_token: "tok-new" }),
+      truncated: true,
+    });
+    const keptDirect = keptTurnTranscript(turn("secret_request", secretRequestResult), ["k-123"]);
+    expect(keptDirect).toBeDefined();
+    expect(keptDirect).toContain("deals");
+    expect(keptDirect).not.toContain("k-123");
+    expect(keptDirect).not.toContain("tok-new");
+
+    const bridgedSecretRequest = turn("use_tool", secretRequestResult).replace(
+      '{"token":"abc"}',
+      '{"name":"secret_request","arguments":{"name":"crm"}}',
+    );
+    expect(keptTurnTranscript(bridgedSecretRequest, ["k-123"])).toBeDefined();
+
+    const replayed = toHistory(
+      [
+        { id: "ask", role: "user", content: "Check it." },
+        { id: "reply", role: "assistant", content: "Done.", transcript: keptDirect },
+      ],
+      "",
+      undefined,
+      new Set(["secret_request"]),
+    );
+    const toolResult = replayed.find((m) => m.role === "toolResult");
+    expect(toolResult).toMatchObject({
+      role: "toolResult",
+      toolName: "secret_request",
+    });
+    const replayedText =
+      toolResult && Array.isArray(toolResult.content) && toolResult.content[0]?.type === "text"
+        ? toolResult.content[0].text
+        : "";
+    expect(JSON.parse((JSON.parse(replayedText) as { body: string }).body)).toEqual({
+      deals: 3,
+      key: "[redacted]",
+      access_token: "[redacted]",
+    });
   });
 
   it("drops reasoning that had to be cleaned, since its signature no longer matches", () => {
@@ -706,8 +1231,7 @@ describe("stored turn safety", () => {
         transcript: turn("fetch_page", "Page text"),
       },
     ];
-    expect(historyToolResults(history)).toEqual(["Page text"]);
-    expect(historyReplaysOutsideContent(history)).toBe(true);
+    expect([...newestHistoryResults(history)]).toEqual(["Page text"]);
   });
 
   it("preserves a plain prompt across progress without expanding interrupted tool results", () => {
@@ -858,5 +1382,88 @@ describe("stored turn safety", () => {
         JSON.stringify(toHistory(unavailable, "", undefined, new Set(["use_tool", String(name)]))),
       ).not.toContain("Page text");
     }
+  });
+});
+
+it("falls back to compact history instead of retaining generated or requested scripts", () => {
+  const reply = {
+    ...HISTORY_ASSISTANT,
+    role: "assistant" as const,
+    usage: NO_USAGE,
+    stopReason: "stop" as const,
+    timestamp: 2,
+    content: [{ type: "text" as const, text: "Done" }],
+  };
+  const prompt = { role: "user" as const, content: "Check", timestamp: 1 };
+  expect(captureTurnTranscript([prompt], reply, [])).toBeDefined();
+  for (const name of ["code_mode", "read_history"]) {
+    const args: Record<string, string | number> =
+      name === "code_mode" ? { code: "return 1" } : { scriptIndex: 0 };
+    const call = {
+      ...reply,
+      content: [
+        {
+          type: "toolCall" as const,
+          id: "call",
+          name,
+          arguments: args,
+        },
+      ],
+    };
+    expect(captureTurnTranscript([prompt, call], reply, [])).toBeUndefined();
+    const previous = { ...prompt, rakazoMessageId: "previous" };
+    const digest = "1".repeat(64);
+    const prefix = "2".repeat(64);
+    const record = captureTurnTranscript([previous, prompt, call], reply, ["current"], "current", {
+      startedAt: 1,
+      count: 3,
+      digest,
+      shortened: [2],
+      diagnostics: {
+        route: digest,
+        system: digest,
+        tools: digest,
+        history: digest,
+        latest: { count: 2, digest, prefix },
+      },
+    });
+    expect(JSON.parse(record!)).toEqual({
+      version: 2,
+      promptId: "current",
+      cache: { startedAt: 1, count: 1, digest: prefix, shortened: [] },
+    });
+  }
+});
+
+it("keeps a turn readable when a tool became available partway through it", () => {
+  const assistant = { ...HISTORY_ASSISTANT, role: "assistant" as const, usage: NO_USAGE };
+  const sent: Message[] = [
+    { role: "user", content: "Check", timestamp: 1 },
+    {
+      ...assistant,
+      stopReason: "toolUse",
+      timestamp: 2,
+      content: [{ type: "toolCall", id: "call", name: "find_tool", arguments: {} }],
+    },
+    { role: "system", content: "", timestamp: 3 },
+    {
+      role: "toolResult",
+      toolCallId: "call",
+      toolName: "find_tool",
+      content: [{ type: "text", text: "Found" }],
+      isError: false,
+      timestamp: 4,
+    },
+  ];
+  const reply = {
+    ...assistant,
+    stopReason: "stop" as const,
+    timestamp: 5,
+    content: [{ type: "text" as const, text: "Done" }],
+  };
+  const stored = readTurnTranscript(captureTurnTranscript(sent, reply, ["ask"], "ask"));
+  expect(stored).toMatchObject({
+    prompt: { at: 0, id: "ask" },
+    messages: [{ role: "user" }, { role: "assistant" }, { role: "toolResult" }, reply],
   });
 });

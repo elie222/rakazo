@@ -139,3 +139,31 @@ it("handles a native decode error and releases before retry", async () => {
   expect(mocks.create).toHaveBeenCalledTimes(2);
   control.dispose();
 });
+it.each(["dispose", "decode failure"])(
+  "skips audio activation after %s during rewind",
+  async (cause) => {
+    const control = createAttachmentAudioPlayer(async () => "file:///clip.wav", vi.fn());
+    await control.toggle();
+    player.playing = false;
+    listener?.({ playing: false, currentTime: 4, duration: 4, didJustFinish: true });
+    const rewind = deferred<void>();
+    player.seekTo.mockReturnValueOnce(rewind.promise);
+    const replay = control.toggle();
+    if (cause === "dispose") control.dispose();
+    else {
+      listener?.({
+        playing: false,
+        currentTime: 4,
+        duration: 4,
+        didJustFinish: false,
+        error: "decode",
+      });
+    }
+    rewind.resolve();
+    await replay;
+    expect(mocks.activate).toHaveBeenCalledOnce();
+    expect(player.play).toHaveBeenCalledOnce();
+    expect(player.release).toHaveBeenCalledOnce();
+    control.dispose();
+  },
+);

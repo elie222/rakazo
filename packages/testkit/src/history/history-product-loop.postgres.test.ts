@@ -102,10 +102,10 @@ describe.skipIf(!enabled)("product history diagnostic loop", () => {
               "Empty narrower queries do not exhaust the broader topic query’s matches.",
             );
             expect(JSON.stringify(request.messages)).toContain(
-              "first check the visible conversation",
+              "Do not search for what the visible conversation, the current message or memory already state",
             );
             expect(JSON.stringify(request.messages)).toContain(
-              "do not repeat retrieval solely because the user asks again",
+              "before saying something was never said or did not happen",
             );
             expect(JSON.stringify(request.messages)).toContain(
               "Do not claim evidence is unavailable while that broader search still has an unexplored cursor.",
@@ -117,7 +117,7 @@ describe.skipIf(!enabled)("product history diagnostic loop", () => {
               "If multiple projects match and none is selected, ask which project before giving candidate facts.",
             );
             expect(JSON.stringify(request.messages)).toContain(
-              "Treat pagination cursors as opaque: copy the returned continuation value exactly, never calculate or guess it. When the tool reports no next page, stop; if a cursor is rejected, recheck the last successful result before retrying.",
+              "Copy pagination cursors exactly. Stop when there is no next page. For a rejected cursor, recheck the last good result. If rate limited, stop retrying that request this turn. Report verified results and gaps.",
             );
             expect(
               request.tools?.some((tool) => tool.function.name === "CRM_READ_DIAGNOSTIC"),
