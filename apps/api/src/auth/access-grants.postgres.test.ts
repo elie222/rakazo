@@ -1,13 +1,12 @@
 import { BillingEmulator } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { DAY_MS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBillingService } from "../billing/billing.js";
 import type { CreditCode } from "../billing/credit-codes.js";
 import { createAccessGrant, listCreditCodes, revokeAccessGrant } from "./access-grants.js";
-
-const DAY_MS = 86_400_000;
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 dbTests("access grants", () => {
@@ -15,6 +14,7 @@ dbTests("access grants", () => {
   const provider = new BillingEmulator({ modelCredits: true, namespace: `grants-${stamp}` });
   const organizations: string[] = [];
   const users: string[] = [];
+  const onCreditsAdded = vi.fn();
   let prisma: PrismaClient;
   let db: ReturnType<typeof createDb>;
   let service: ReturnType<typeof createBillingService>;
@@ -44,7 +44,12 @@ dbTests("access grants", () => {
   beforeAll(async () => {
     db = createDb(process.env.DATABASE_URL!);
     prisma = asSystem(db.prisma);
-    service = createBillingService({ prisma, provider, webOrigin: "https://example.test" });
+    service = createBillingService({
+      prisma,
+      provider,
+      webOrigin: "https://example.test",
+      onCreditsAdded,
+    });
     admin = await signUp("admin");
   });
 
@@ -64,6 +69,8 @@ dbTests("access grants", () => {
       status: "pending",
     });
     const actor = await signUp("later");
+    await service.modelFundingAccess!(actor);
+    expect(onCreditsAdded).toHaveBeenLastCalledWith(actor.spaceId);
     await expect(service.status(actor)).resolves.toMatchObject({
       access: true,
       funding: "credits",
@@ -78,6 +85,7 @@ dbTests("access grants", () => {
     const code = { code: `GIFT-${process.pid}-${Date.now()}`, creditCents: 1000, maxClaims: 2 };
     const first = await signUp("redeem-first");
     await service.redeemCreditCode(first, code);
+    expect(onCreditsAdded).toHaveBeenLastCalledWith(first.spaceId);
     await expect(service.status(first)).resolves.toMatchObject({ balanceUsd: 10 });
     await service.redeemCreditCode(await signUp("redeem-second"), code);
     await expect(

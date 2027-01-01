@@ -1,8 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import type { StyleProp, ViewStyle } from "react-native";
-import { Text, View } from "react-native";
-import { useMobileTokens } from "../../lib/native/native";
+import { View } from "react-native";
 import { NativeActionButton } from "../native/native-action-button";
+import { ErrorText } from "./error-text";
 
 /** A failed load with the way to try it again. */
 export function LoadFailure({
@@ -19,15 +19,9 @@ export function LoadFailure({
   style?: StyleProp<ViewStyle>;
 }) {
   const { t } = useLingui();
-  const tokens = useMobileTokens();
   return (
     <View style={[{ gap: 8 }, centered && { alignItems: "center" }, style]}>
-      <Text
-        accessibilityRole="alert"
-        style={[{ color: tokens.destructive, fontSize: 14 }, centered && { textAlign: "center" }]}
-      >
-        {message}
-      </Text>
+      <ErrorText style={centered && { textAlign: "center" }}>{message}</ErrorText>
       <NativeActionButton
         label={actionLabel ?? t`Retry`}
         fill={false}

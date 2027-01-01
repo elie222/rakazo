@@ -79,7 +79,7 @@ async function measureHomeFilesystem(
       { argv: ["df", "-Pk", "."], cwd: ".", timeoutMs: MEASURE_TIMEOUT_MS },
       {
         ...context,
-        signal: AbortSignal.any([context.signal, AbortSignal.timeout(MEASURE_TIMEOUT_MS)]),
+        signal: deadlineSignal(MEASURE_TIMEOUT_MS, context.signal),
       },
     )) {
       if (event.type === "stdout") stdout += event.data;
@@ -141,7 +141,7 @@ export function diskNoteInstruction(disk: StoredDisk): string | undefined {
 }
 
 const saveLimitSchema = z.object({
-  limit: z.enum(["files", "bytes"]),
+  limit: z.enum(["files", "bytes", "unreadable"]),
   selected: z
     .object({
       bytes: z.number().int().nonnegative(),
@@ -253,6 +253,48 @@ export async function checkSaveBackoff(
     retryAt: last.retryAt,
   });
   return "skip";
+}
+
+/**
+ * Record a backup refusal for the same disk and revision without touching updatedAt,
+ * so in-flight lifecycle claims stay intact and concurrent activity cannot drop the refusal.
+ */
+export async function recordSaveLimit(
+  prisma: Partial<Pick<PrismaClient, "$executeRaw">>,
+  input: {
+    computerId: string;
+    kind: string;
+    providerRef: string;
+    homeRevision: string;
+    homeRevisionAt: Date | null;
+    disk?: ReturnType<typeof diskUpdate>;
+    saveLimit: Record<string, unknown>;
+  },
+) {
+  if (!prisma.$executeRaw) return;
+  const { computerId, kind, providerRef, homeRevision, homeRevisionAt, disk, saveLimit } = input;
+  const clearDismissed = disk !== undefined && "diskDismissedPercent" in disk;
+  await prisma.$executeRaw`
+    UPDATE "computers"
+    SET
+      "homeSaveLimit" = jsonb_set(
+        ${JSON.stringify(saveLimit)}::jsonb,
+        '{generation}',
+        to_jsonb("screenGeneration")
+      ),
+      "diskUsedBytes" = COALESCE(${disk?.diskUsedBytes ?? null}::bigint, "diskUsedBytes"),
+      "diskFreeBytes" = COALESCE(${disk?.diskFreeBytes ?? null}::bigint, "diskFreeBytes"),
+      "diskDismissedPercent" = CASE
+        WHEN ${clearDismissed} THEN NULL
+        ELSE "diskDismissedPercent"
+      END
+    WHERE id = ${computerId}
+      AND kind = ${kind}
+      AND "providerRef" = ${providerRef}
+      AND "restorePending" = false
+      AND "homeRevision" = ${homeRevision}
+      AND "homeRevisionAt" IS NOT DISTINCT FROM ${homeRevisionAt}
+  `;
 }
 
 /** Booting revokes screen links even when the same disk resumes unchanged. */

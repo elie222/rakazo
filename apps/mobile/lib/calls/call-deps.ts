@@ -76,7 +76,7 @@ export type CallDeps = {
   /** Steers the run that is still working. */
   followUp: (botId: string, text: string, clientNonce: string) => Promise<void>;
   finishTurnTiming?: () => void;
-  /** Tells the server the caller hung up, so it files the call marker and the wrap-up run. */
+  /** Tells the server the caller hung up, so it files the call marker. */
   endCall: (botId: string, callId: string, durationSeconds: number) => Promise<void>;
   /** Says `text` immediately, or queues it after the current sentence during a streamed reply. */
   speak: (botId: string, text: string, queue?: boolean) => Promise<void>;

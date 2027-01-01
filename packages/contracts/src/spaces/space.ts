@@ -19,6 +19,7 @@ const SpaceBotSchema = ListedBotSchema.pick({
   color: true,
   avatarSet: true,
   notifyOnFinish: true,
+  muted: true,
   pinned: true,
   sectionId: true,
   unread: true,
@@ -33,6 +34,7 @@ const SpaceBotSchema = ListedBotSchema.pick({
   access: true,
   canEdit: true,
   canManageAccess: true,
+  isPrimary: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 
@@ -46,6 +48,8 @@ export const SpaceGroupSchema = GroupSchema.pick({
   preview: true,
   unread: true,
   snoozedUntil: true,
+  muted: true,
+  canDelete: true,
   updatedAt: true,
 });
 export type SpaceGroup = z.infer<typeof SpaceGroupSchema>;
@@ -148,6 +152,8 @@ export const SpaceMemoryConfigSchema = z.object({
   connectionVersion: z.string().optional(),
   /** One line naming the connection, written by the provider. Absent from older servers. */
   connectionLabel: z.string().optional(),
+  /** Set when the provider rejected this connection's credentials or quota; cleared on save. */
+  accountRefusedAt: z.string().optional(),
 });
 export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 

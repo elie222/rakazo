@@ -119,7 +119,10 @@ export function ModelProviders({
               accessibilityRole="button"
               leading={
                 <ModelMarkIcon
-                  mark={modelMark({ provider: credential.provider })}
+                  mark={modelMark({
+                    provider: credential.provider,
+                    providerName: credential.endpointName,
+                  })}
                   size={18}
                   color={tokens.foreground}
                 />

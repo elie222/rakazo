@@ -188,6 +188,18 @@ it("refreshes only changed conversations, including changes while fetching", asy
     { groupId: "g" },
   ]);
 });
+it("keeps unchanged chats when another Space is selected, but not one that changed who sees it", async () => {
+  // Only the selected Space's bots list their thread ID.
+  const rows = (bot: object) =>
+    inboxChats([
+      { type: "bot", bot: { id: "b", updatedAt: "1", preview: "same", ...bot } },
+    ] as unknown as InboxItem[]);
+  await preload(rows({ conversationMode: "shared", threadId: "shared-chat" }));
+  await preload(rows({ conversationMode: "shared" }));
+  expect(state.rpc).toHaveBeenCalledTimes(1);
+  await preload(rows({ conversationMode: "private" }));
+  expect(state.rpc).toHaveBeenCalledTimes(2);
+});
 it("never replaces a newer saved message with a stale response", async () => {
   const key = `${state.space}/bot:b`;
   state.saved.set(key, { threadId: "t", cursor: 9 });

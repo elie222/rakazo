@@ -14,6 +14,7 @@ export const digitaloceanComputer: ComputerProviderDefinition = {
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
+    refNamesLatestDisk: true,
   },
   env: { digitaloceanToken: { name: "DIGITALOCEAN_TOKEN", required: true } },
   settings: {

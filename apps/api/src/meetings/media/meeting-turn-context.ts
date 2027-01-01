@@ -1,5 +1,5 @@
-import { createHmac } from "node:crypto";
 import { AES_GCM_OVERHEAD_BYTES, openAesGcm, sealAesGcm } from "@rakazo/core/node/aes-gcm";
+import { deriveKey } from "@rakazo/core/node/signed-token";
 
 const MAX_CONTEXT_BYTES = 1_600;
 const MAX_TOKEN_LENGTH = Math.ceil(((MAX_CONTEXT_BYTES + AES_GCM_OVERHEAD_BYTES) * 4) / 3);
@@ -9,7 +9,7 @@ const MAX_TOKEN_LENGTH = Math.ceil(((MAX_CONTEXT_BYTES + AES_GCM_OVERHEAD_BYTES)
  * Any API replica can resume it. It stays out of storage and expires with the media grant.
  */
 export function meetingTurnContext(signingSecret: string) {
-  const key = createHmac("sha256", signingSecret).update("meeting-media/context/v1").digest();
+  const key = deriveKey(signingSecret, "meeting-media/context/v1");
 
   return {
     seal(text: string, grant: string) {

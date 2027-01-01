@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { judgeDifferences } from "./judge-identity.js";
+import { isScored } from "./report.js";
 
 const positiveInteger = z.number().int().positive();
 const TrialSchema = z.object({
@@ -9,6 +10,12 @@ const TrialSchema = z.object({
   strategy: z.string(),
   trial: positiveInteger,
   status: z.enum(["passed", "failed", "not-run"]),
+  // Without a recorded category a failure counts as the bot's.
+  category: z
+    .enum(["agent", "product", "provider", "harness", "incomplete"])
+    .nullable()
+    .default("agent"),
+  cleanupFailed: z.boolean().default(false),
   origin: z.object({ kind: z.enum(["reused", "regraded"]) }).optional(),
 });
 type Trial = z.infer<typeof TrialSchema>;
@@ -122,14 +129,22 @@ async function main(args: string[]) {
   }
 
   const regressions: string[] = [];
+  const fixed: string[] = [];
+  const scored = { trials: 0, before: 0, after: 0 };
   for (const [key, trial] of candidate.trials) {
     const before = baseline.trials.get(key);
-    if (trial.status !== "failed" || before?.status !== "passed") continue;
+    if (!before || !isScored(before) || !isScored(trial)) continue;
+    scored.trials++;
+    if (before.status === "passed") scored.before++;
+    if (trial.status === "passed") scored.after++;
+    if (before.status === trial.status) continue;
     const provenance = [
       before.origin && `baseline ${before.origin.kind}`,
       trial.origin && `candidate ${trial.origin.kind}`,
     ].filter(Boolean);
-    regressions.push(formatTrial(trial) + (provenance.length ? ` [${provenance.join(", ")}]` : ""));
+    (trial.status === "failed" ? regressions : fixed).push(
+      formatTrial(trial) + (provenance.length ? ` [${provenance.join(", ")}]` : ""),
+    );
   }
 
   if (unrecordedJudgeSettings.length) {
@@ -139,6 +154,17 @@ async function main(args: string[]) {
   }
   const baselineNotRun = notRun(baseline.trials);
   printTrials("Regressions (passed -> failed):", regressions);
+  printTrials("Fixed (failed -> passed):", fixed);
+  console.log(
+    `Passed, of trials scored in both: ${scored.before}/${scored.trials} -> ${scored.after}/${scored.trials}`,
+  );
+  for (const [label, trials, other] of [
+    ["candidate", candidate.trials, baseline.trials],
+    ["baseline", baseline.trials, candidate.trials],
+  ] as const) {
+    const lines = notScored(trials, other);
+    if (lines.length) printTrials(`Not scored in ${label}:`, lines);
+  }
   printTrials("Not run in candidate:", notRun(candidate.trials));
   if (baselineNotRun.length) printTrials("Not run in baseline:", baselineNotRun);
   const cost = (usd: number | null) => usd ?? "unknown";
@@ -177,6 +203,15 @@ async function readReport(path: string, label: string) {
 
 function notRun(trials: Map<string, Trial>) {
   return [...trials.values()].filter(({ status }) => status === "not-run").map(formatTrial);
+}
+
+/** Trials that ran without an outcome of the bot's, each with the other report's status. */
+function notScored(trials: Map<string, Trial>, other: Map<string, Trial>) {
+  return [...trials].flatMap(([key, trial]) =>
+    trial.status === "not-run" || isScored(trial)
+      ? []
+      : [`${formatTrial(trial)} [${trial.category}, other report ${other.get(key)?.status}]`],
+  );
 }
 
 function formatTrial({ caseId, strategy, trial }: Trial) {

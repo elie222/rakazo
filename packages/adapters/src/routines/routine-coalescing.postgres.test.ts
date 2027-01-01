@@ -14,6 +14,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createRunExecutor } from "../runs/executor/executor.js";
 import { findPendingRoutineTick, routineTimerNonce } from "./routine-coalescing.js";
+import { deleteSpentRoutine } from "./routine-end.js";
 
 const url = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE === "1" && url ? describe : describe.skip;
@@ -54,14 +55,11 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
     });
     const config = { ...identity, routineId: routine.id, prompt: "fixture" };
     async function create(tx: Prisma.TransactionClient, clientNonce: string | null) {
-      const task = await tx.task.create({
-        data: { ...identity, prompt: "fixture", status: "queued" },
-      });
       return tx.run.create({
         data: {
           ...identity,
           routineId: routine.id,
-          taskId: task.id,
+          prompt: "fixture",
           trigger: "routine",
           status: "queued",
           clientNonce,
@@ -70,6 +68,39 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
     }
     return { routine, config, create };
   }
+
+  it("keeps a spent one-shot when an app subscription lands after cleanup reads it", async () => {
+    const { routine, config } = await fixture();
+    const where = { id: routine.id };
+    await system.routine.update({
+      where,
+      data: { active: false, crons: [ONCE_ROUTINE_CRON], lastRunAt: new Date() },
+    });
+    const subscriptions = [
+      { kind: "app", provider: "example", app: "calendar", event: "created", accountId: "test" },
+    ];
+    const cleanup = db.prisma.$extends({
+      query: {
+        routine: {
+          async deleteMany({ args, query }) {
+            await system.routine.update({ where, data: { subscriptions } });
+            return query(args);
+          },
+        },
+      },
+    });
+    const events = { notify: vi.fn(), publishSpaceChange: vi.fn() };
+    expect(
+      await deleteSpentRoutine({ prisma: asSystem(cleanup) as PrismaClient, events }, config),
+    ).toBe(false);
+    expect((await system.routine.findUniqueOrThrow({ where })).subscriptions).toEqual(
+      subscriptions,
+    );
+    expect(events.publishSpaceChange).not.toHaveBeenCalled();
+
+    await system.routine.update({ where, data: { subscriptions: [] } });
+    expect(await deleteSpentRoutine({ prisma: system, events }, config)).toBe(true);
+  });
 
   it("serializes concurrent ticks into one pending catch-up", async () => {
     const { routine, config, create } = await fixture();
@@ -233,7 +264,7 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
     expect(await system.run.findUnique({ where: { id: duplicate.id } })).toMatchObject({
       status: "cancelled",
     });
-    expect(await system.task.findUnique({ where: { id: duplicate.taskId } })).toMatchObject({
+    expect(await system.run.findUnique({ where: { taskId: duplicate.taskId } })).toMatchObject({
       status: "cancelled",
     });
     expect(
@@ -246,16 +277,9 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
   it("coalesces a full batch of matches across pages within the default transaction deadline", async () => {
     const { routine, config } = await fixture();
     const rows = Array.from({ length: 102 }, () => ({ id: randomUUID(), taskId: randomUUID() }));
-    await system.task.createMany({
-      data: rows.map(({ taskId }, index) => ({
-        ...identity,
-        id: taskId,
-        status: "queued",
-        prompt: index === 1 ? "previous" : "fixture",
-      })),
-    });
     await system.run.createMany({
       data: rows.map(({ id, taskId }, index) => ({
+        prompt: index === 1 ? "previous" : "fixture",
         ...identity,
         id,
         taskId,
@@ -278,16 +302,9 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
   it("finds pending recurring work behind over a page of ambiguous legacy rows", async () => {
     const { routine, config, create } = await fixture();
     const rows = Array.from({ length: 120 }, () => ({ id: randomUUID(), taskId: randomUUID() }));
-    await system.task.createMany({
-      data: rows.map(({ taskId }) => ({
-        ...identity,
-        id: taskId,
-        status: "queued",
-        prompt: "fixture",
-      })),
-    });
     await system.run.createMany({
       data: rows.map(({ id, taskId }) => ({
+        prompt: "fixture",
         ...identity,
         id,
         taskId,
@@ -337,8 +354,8 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
               },
             });
             if (status === "completed") {
-              await system.task.update({
-                where: { id: dispatched.taskId },
+              await system.run.update({
+                where: { taskId: dispatched.taskId },
                 data: { status: "completed" },
               });
             }
@@ -355,9 +372,6 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
       await executor.wakeRoutine(routine.id, dueAt.toISOString());
       const surviving = await system.run.findFirstOrThrow({ where: { routineId: routine.id } });
       expect(surviving.status).toBe(status);
-      expect(await system.task.findUnique({ where: { id: surviving.taskId } })).toMatchObject({
-        status: status === "completed" ? "completed" : "queued",
-      });
       expect(
         (
           await system.routine.findUniqueOrThrow({ where: { id: routine.id } })
@@ -408,7 +422,7 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
       expect(laterTickFired).toBe(true);
       const surviving = await system.run.findUniqueOrThrow({ where: { id: reusedId! } });
       expect(surviving).toMatchObject({ status: "queued", leaseFence: 0 });
-      expect(await system.task.findUnique({ where: { id: surviving.taskId } })).toMatchObject({
+      expect(await system.run.findUnique({ where: { taskId: surviving.taskId } })).toMatchObject({
         status: "queued",
       });
       expect(

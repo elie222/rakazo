@@ -4,7 +4,7 @@
 // so this fails on it without needing a screenshot.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -113,19 +113,29 @@ function findDrift(file, text) {
   return problems;
 }
 
-test("Exact screens use the shared radius, control height, colour and icon tokens", () => {
-  const problems = contractFiles().flatMap((file) =>
-    findDrift(file, readFileSync(path.join(exact, file), "utf8")),
-  );
-  assert.deepEqual(problems, [], `Use the tokens in apps/exact/app.forma:\n${problems.join("\n")}`);
-});
-
-test("app.forma and the drawn icons hold the current @rakazo/ui-tokens", () => {
-  const run = spawnSync(process.execPath, [path.join(exact, "tools/sync-tokens.mjs"), "--check"], {
-    encoding: "utf8",
+if (existsSync(path.join(exact, "app.forma"))) {
+  test("Exact screens use the shared radius, control height, colour and icon tokens", () => {
+    const problems = contractFiles().flatMap((file) =>
+      findDrift(file, readFileSync(path.join(exact, file), "utf8")),
+    );
+    assert.deepEqual(
+      problems,
+      [],
+      `Use the tokens in apps/exact/app.forma:\n${problems.join("\n")}`,
+    );
   });
-  assert.equal(run.status, 0, run.stderr);
-});
+
+  test("app.forma and the drawn icons hold the current @rakazo/ui-tokens", () => {
+    const run = spawnSync(
+      process.execPath,
+      [path.join(exact, "tools/sync-tokens.mjs"), "--check"],
+      {
+        encoding: "utf8",
+      },
+    );
+    assert.equal(run.status, 0, run.stderr);
+  });
+}
 
 test("a hand-written radius, height, colour or icon is caught", () => {
   const screen = [

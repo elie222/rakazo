@@ -1,6 +1,8 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { canDoubleTapReact, createDoubleTapDetector } from "./double-tap";
 
+const kinds = (...values: string[]) => values.map((kind) => ({ kind })) as MessageBlock[];
 const point = (time: number, x = 0, y = 0) => ({ time, x, y });
 
 describe("double tap", () => {
@@ -48,19 +50,20 @@ describe("double tap", () => {
 
 describe("double tap reaction eligibility", () => {
   it("allows only nonempty plain content with reactions enabled", () => {
-    expect(
-      canDoubleTapReact(
-        true,
-        ["text", "image", "file", "chart"].map((kind) => ({ kind })),
-        false,
-      ),
-    ).toBe(true);
-    expect(canDoubleTapReact(false, [{ kind: "text" }], false)).toBe(false);
+    expect(canDoubleTapReact(true, kinds("text", "image", "file", "chart"), false)).toBe(true);
+    expect(canDoubleTapReact(false, kinds("text"), false)).toBe(false);
     expect(canDoubleTapReact(true, [], false)).toBe(false);
-    expect(canDoubleTapReact(true, [{ kind: "text" }], true)).toBe(false);
+    expect(canDoubleTapReact(true, kinds("text"), true)).toBe(false);
+  });
+
+  it("ignores tool activity the bubble does not draw", () => {
+    expect(canDoubleTapReact(true, kinds("steps", "text"), false)).toBe(true);
+    expect(canDoubleTapReact(true, kinds("thinking", "text"), false)).toBe(true);
+    expect(canDoubleTapReact(true, kinds("steps"), false)).toBe(false);
+    expect(canDoubleTapReact(true, kinds("steps", "text", "ask"), false)).toBe(false);
   });
 
   it.each(["ask", "computer", "unknown"])("rejects mixed content containing %s", (kind) => {
-    expect(canDoubleTapReact(true, [{ kind: "text" }, { kind }], false)).toBe(false);
+    expect(canDoubleTapReact(true, kinds("text", kind), false)).toBe(false);
   });
 });

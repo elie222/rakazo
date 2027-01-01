@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { organizationInvitationEmail } from "@rakazo/auth";
+import { InvitationEmailSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import {
   acceptOrganizationInvitation,
@@ -199,18 +200,20 @@ export function organizationsRoutes(ctx: RouterContext) {
         ),
         setRole: authed.organizations.members.setRole.handler(({ context, input }) =>
           runAsSystem("change an organization member's role", async () => {
-            await setOrganizationMemberRole(deps.prisma, {
+            const { email, previousRole } = await setOrganizationMemberRole(deps.prisma, {
               organizationId: input.organizationId,
               userId: context.actor.userId,
               memberUserId: input.userId,
               role: input.role,
             });
-            await recordAuditEvent({
-              action: "organization.member.role_changed",
-              actor: { type: "user", id: context.actor.userId },
-              organizationId: input.organizationId,
-              target: { type: "user", id: input.userId, label: input.role },
-            });
+            if (previousRole !== input.role)
+              await recordAuditEvent({
+                action: "organization.member.role_changed",
+                actor: { type: "user", id: context.actor.userId },
+                organizationId: input.organizationId,
+                target: { type: "user", id: input.userId, label: email },
+                metadata: { previousRole, newRole: input.role },
+              });
             void deps.events?.publishOrganizationChange?.(input.organizationId);
             return { ok: true as const };
           }),
@@ -290,6 +293,8 @@ export function organizationsRoutes(ctx: RouterContext) {
             const emails = new Set(input.emails.map((email) => email.toLowerCase()));
             for (const email of emails) {
               try {
+                if (!InvitationEmailSchema.safeParse(email).success)
+                  throw new ClientError("BAD_REQUEST", "Enter a valid email", "INVALID_EMAIL");
                 const result = await invite(context.actor.userId, {
                   organizationId: input.organizationId,
                   email,

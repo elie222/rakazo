@@ -19,15 +19,14 @@ describe("isMermaidFence", () => {
 });
 
 describe("chatMermaidConfig", () => {
-  it("keeps Mermaid's sanitizer on and its labels out of HTML", () => {
+  it("keeps Mermaid's sanitizer on and image labels disabled", () => {
     const config = chatMermaidConfig(darkTokens, "dark");
     expect(config.securityLevel).toBe("strict");
-    expect(config.htmlLabels).toBe(false);
-    expect(config.flowchart.htmlLabels).toBe(false);
+    expect(config.imageLabels).toBe(false);
     expect(config.suppressErrorRendering).toBe(true);
     expect(config.startOnLoad).toBe(false);
     // A diagram's %%{init}%% directive cannot turn either back on.
-    expect(config.secure).toEqual(expect.arrayContaining(["securityLevel", "htmlLabels"]));
+    expect(config.secure).toEqual(expect.arrayContaining(["securityLevel", "imageLabels"]));
   });
 
   it("fills edge labels with the surface the diagram is drawn on", () => {

@@ -61,8 +61,9 @@ function anthropicReply() {
 /** Runs one turn against a recording transport and returns the request body the provider got. */
 async function wireBody(
   model: AgentRunRequest["model"],
-  reply: () => Response,
+  reply: (headers: Headers) => Response,
   overrides: Partial<AgentRunRequest>,
+  userId = "user",
 ) {
   let body:
     | {
@@ -75,7 +76,7 @@ async function wireBody(
   const runtime = new PiAgentRuntime({
     modelFetch: async (_input, init) => {
       body = JSON.parse(String(init?.body));
-      return reply();
+      return reply(new Headers(init?.headers));
     },
   });
   for await (const _event of runtime.run(
@@ -94,7 +95,7 @@ async function wireBody(
       operationId: "wire-test",
       traceId: "wire-test",
       spaceId: "space",
-      userId: "user",
+      userId,
       signal: new AbortController().signal,
     },
   )) {
@@ -114,7 +115,7 @@ const compatible = {
 } as const;
 const anthropic = {
   provider: "anthropic",
-  id: "claude-sonnet-4-5",
+  id: "claude-sonnet-4-6",
   apiKey: "fixture-key",
   contextWindow: 200_000,
   maxTokens: 1024,
@@ -382,19 +383,21 @@ describe("history on the wire", () => {
           content: "Done.",
           segments: [
             {
-              steps: [step("list_fleet", { bot_id: "b1" }), step("save_page", { title: "Report" })],
+              steps: [step("update_bot", { bot_id: "b1" }), step("save_page", { title: "Report" })],
             },
             { text: "Done." },
           ],
         },
       ],
-      // list_fleet is a deferred built-in, reached through find_tool and use_tool;
+      // update_bot is a deferred built-in, reached through find_tool and use_tool;
       // save_page is not offered to this run at all.
-      tools: [{ name: "list_fleet", description: "List bots.", inputSchema: { type: "object" } }],
+      tools: [
+        { name: "update_bot", description: "Update a bot.", inputSchema: { type: "object" } },
+      ],
     });
     const listed = body.tools?.map((tool) => tool.function.name);
     expect(listed).toContain("use_tool");
-    expect(listed).not.toContain("list_fleet");
+    expect(listed).not.toContain("update_bot");
     type WireCall = { function: { name: string; arguments: string } };
     const calls = (body.messages as Array<{ tool_calls?: WireCall[] }>)
       .flatMap((message) => message.tool_calls ?? [])
@@ -402,7 +405,7 @@ describe("history on the wire", () => {
     expect(calls).toEqual([
       {
         name: "use_tool",
-        arguments: { name: "list_fleet", arguments: { bot_id: "b1" } },
+        arguments: { name: "update_bot", arguments: { bot_id: "b1" } },
       },
       { name: "save_page", arguments: { title: "Report" } },
     ]);
@@ -438,6 +441,47 @@ const responsesReply = () =>
     ]),
     { headers: { "content-type": "text/event-stream" } },
   );
+
+it("keeps compatible session affinity across turns and isolates users and destinations", async () => {
+  const model = {
+    ...compatible,
+    connectionId: "server",
+    cacheCapabilities: { scope: "connection", sessionAffinity: true },
+  } as const;
+  const ids: (string | null)[] = [];
+  const capture = (reply: () => Response) => (headers: Headers) => {
+    ids.push(headers.get("x-session-id"));
+    return reply();
+  };
+  await wireBody(compatible, capture(completionsReply), {});
+  await wireBody(model, capture(completionsReply), { history: directChat });
+  const responses = await wireBody(
+    { ...model, apiProtocol: "responses" },
+    capture(responsesReply),
+    { allowSilentEmpty: true },
+  );
+  await wireBody({ ...model, apiProtocol: "anthropic-messages" }, capture(anthropicReply), {});
+  const id = ids[1];
+  expect(id).toMatch(/^[a-f0-9]{64}$/);
+  expect(ids).toEqual([null, id, id, id]);
+  expect(responses).toMatchObject({ prompt_cache_key: id });
+  await wireBody(model, capture(completionsReply), {}, "other");
+  await wireBody(model, capture(completionsReply), { threadId: "other" });
+  await wireBody({ ...model, connectionId: "other" }, capture(completionsReply), {});
+  await wireBody(
+    { ...model, baseUrl: "http://127.0.0.1:9/other/v1" },
+    capture(completionsReply),
+    {},
+  );
+  expect(new Set(ids).size).toBe(6);
+  await wireBody(
+    { ...model, headers: { "X-Session-Id": "manual" } },
+    capture(completionsReply),
+    {},
+  );
+  expect(ids.at(-1)).toBe("manual");
+});
+
 const astra = {
   provider: "openai",
   id: "gpt-6.3-astra",

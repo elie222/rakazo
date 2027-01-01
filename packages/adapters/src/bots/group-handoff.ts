@@ -4,6 +4,8 @@ import {
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
   botMessageHopExhausted,
+  GROUP_HANDOFF_NONCE_PREFIX,
+  groupHandoffStage,
   mentionSpans,
   nextBotMessageHop,
   renderBotGroupDirectory,
@@ -16,6 +18,7 @@ import {
   assertRunCanWriteHistory,
   createThreadMessageInTransaction,
   IsolationError,
+  lockRows,
   lockSpaceGroup,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
@@ -72,10 +75,8 @@ export async function handoffToGroupBot(
     });
     if (!group?.thread) return { error: "group is no longer available" } as const;
     const targetThreadId = group.thread.id;
-    // Match message_bot's lock order and serialize source cancellation/clearing with delivery.
-    for (const threadId of [...new Set([run.threadId, targetThreadId])].sort()) {
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-    }
+    // Serialize source cancellation and clearing with delivery.
+    await lockRows(tx, { threads: [run.threadId, targetThreadId] });
     const activeSource = await tx.run.findFirst({
       where: {
         id: run.id,
@@ -87,6 +88,15 @@ export async function handoffToGroupBot(
       },
       select: {
         id: true,
+        groupReplyOptional: true,
+        clientNonce: true,
+        sourceMessageId: true,
+        steeringMessages: {
+          where: { claimedAt: { not: null }, message: { role: "user", threadId: run.threadId } },
+          orderBy: { message: { seq: "desc" } },
+          take: 1,
+          select: { messageId: true },
+        },
         thread: { select: { groupId: true } },
         sourceMessage: { select: { blocks: true } },
       },
@@ -167,6 +177,27 @@ export async function handoffToGroupBot(
       } as const;
     }
 
+    // Steering starts a new request at stage one. The hop limit still counts the entire chain.
+    const steeredId = inGroup ? activeSource.steeringMessages?.[0]?.messageId : undefined;
+    const previous = steeredId ? undefined : groupHandoffStage(activeSource.clientNonce);
+    const requestId =
+      steeredId ??
+      previous?.requestId ??
+      (inGroup && activeSource.groupReplyOptional ? activeSource.sourceMessageId : null);
+    const stage = (previous?.stage ?? 0) + 1;
+    const clientNonce = requestId
+      ? `${GROUP_HANDOFF_NONCE_PREFIX}${requestId}:${targetId}:${stage}`
+      : null;
+    if (
+      clientNonce &&
+      (await tx.run.findUnique({
+        where: { spaceId_clientNonce: { spaceId: run.spaceId, clientNonce } },
+        select: { id: true },
+      }))
+    ) {
+      return { error: "This member already received a handoff for this message" } as const;
+    }
+
     const handoffBlock: MessageBlock = {
       kind: "handoff",
       fromBotId: run.botId,
@@ -186,25 +217,16 @@ export async function handoffToGroupBot(
       clientNonce: deliveryKey,
       lease: inGroup ? runLeaseFor(deps, run.id) : undefined,
     });
-    const task = await tx.task.create({
-      data: {
-        spaceId: run.spaceId,
-        botId: targetId,
-        threadId: targetThreadId,
-        userId: run.userId,
-        prompt: text,
-        status: "queued",
-      },
-    });
     const nextRun = await tx.run.create({
       data: {
         spaceId: run.spaceId,
         botId: targetId,
         threadId: targetThreadId,
-        taskId: task.id,
+        prompt: text,
         userId: run.userId,
         status: "queued",
         trigger: "follow_up",
+        clientNonce,
         sourceMessageId: message.id,
       },
     });

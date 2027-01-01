@@ -1,3 +1,4 @@
+import { useReplyChain } from "@rakazo/chat-ui/hooks";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import {
   activeThreadRuns,
@@ -11,14 +12,17 @@ import {
   workingRoutineName,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
-import { useCallback, useMemo } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useCallback, useMemo, useState } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { useSpaceQueries } from "../../../lib/query/query";
 import { FALLBACK_BOT_COLOR } from "./chat-shared";
 import { resolveTranscriptMemberName as groupTranscriptMemberName } from "./transcript-member-name";
 
 /** What the open chat's transcript shows: its snapshot, the runs working in it, and who is who. */
 export function useTranscriptView({
   snapshot,
+  sideThreadId,
   inGroup,
   groupId,
   active,
@@ -27,6 +31,7 @@ export function useTranscriptView({
   archivedBots,
   meId,
 }: {
+  sideThreadId?: string;
   snapshot: ThreadSnapshot | null;
   inGroup: boolean;
   groupId: string | undefined;
@@ -43,7 +48,7 @@ export function useTranscriptView({
     : snapshot?.botId === active?.id
       ? snapshot
       : null;
-  const currentRuns = activeThreadRuns(activeSnapshot);
+  const currentRuns = useMemo(() => activeThreadRuns(activeSnapshot), [activeSnapshot]);
   const answerableAskIds = useMemo(
     () => answerableAskMessageIds(activeSnapshot, meId),
     [activeSnapshot, meId],
@@ -52,13 +57,40 @@ export function useTranscriptView({
     () => dismissableAskMessageIds(activeSnapshot, meId),
     [activeSnapshot, meId],
   );
-  const transcript = useMemo(
-    () => foldPeerReplies(activeSnapshot?.messages ?? [], { includePeerReceipts: true }),
-    [activeSnapshot?.messages],
-  );
   const artifactTarget = useMemo<ArtifactTarget>(
     () => (inGroup ? { groupId: groupId ?? "" } : { botId: active?.id ?? "" }),
     [active?.id, groupId, inGroup],
+  );
+  const [focus, setFocus] = useState<{ threadId: string; messageId: string }>();
+  const threadId = activeSnapshot?.threadId;
+  const messageId = focus?.threadId === threadId ? focus?.messageId : undefined;
+  const openReplies = useCallback(
+    (id: string) => {
+      if (threadId) setFocus({ threadId, messageId: id });
+    },
+    [threadId],
+  );
+  const queries = useSpaceQueries();
+  const query = useInfiniteQuery(
+    queries.threads.replies.infiniteOptions({
+      input: (before: number | undefined) => ({
+        ...artifactTarget,
+        sideThreadId,
+        messageId: messageId ?? "",
+        before,
+      }),
+      initialPageParam: undefined as number | undefined,
+      getNextPageParam: (page) => page.nextCursor,
+      enabled: Boolean(messageId),
+      staleTime: 0,
+      gcTime: 0,
+    }),
+  );
+  const chain = useReplyChain(messageId, activeSnapshot?.messages, query);
+  const messages = chain?.messages ?? activeSnapshot?.messages;
+  const transcript = useMemo(
+    () => foldPeerReplies(messages ?? [], { includePeerReceipts: true }),
+    [messages],
   );
   const transcriptMembers = activeSnapshot?.members ?? activeGroup?.members;
   const mentionTargets = useCallback(
@@ -103,6 +135,16 @@ export function useTranscriptView({
   );
   return {
     activeSnapshot,
+    chainReplyId: chain?.replyId,
+    back: chain ? () => setFocus(undefined) : undefined,
+    chainPaging: chain
+      ? {
+          loadingOlder: chain.loadingOlder,
+          onLoadOlder: chain.onLoadOlder,
+          onLoadNewer: undefined,
+          onShowLatest: undefined,
+        }
+      : undefined,
     shownThreadId: inGroup
       ? activeSnapshot?.threadId
       : shownBotThreadId(active?.id, activeSnapshot, active?.threadId),
@@ -115,12 +157,14 @@ export function useTranscriptView({
     transcriptProps: {
       transcript,
       artifactTarget,
-      olderCursor: activeSnapshot?.olderCursor ?? null,
+      onViewReplies: !chain && threadId ? openReplies : undefined,
+      olderCursor: (chain ?? activeSnapshot)?.olderCursor ?? null,
       answerableAskIds,
       dismissableAskIds,
       running: workingRuns.length > 0,
       workingBots,
       workingRoutine: workingRoutineName(workingRuns),
+      pendingVideos: chain ? undefined : activeSnapshot?.pendingVideos,
       memberName: resolveMemberName,
       peerBot: resolveBot,
       mentionTargets,

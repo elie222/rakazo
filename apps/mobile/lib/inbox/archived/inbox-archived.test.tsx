@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 vi.mock("../../api/session", () => ({
   currentSessionGeneration: () => 0,
@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   addToSearchInbox: vi.fn(),
   getCurrentRoute: vi.fn(),
   isFocused: vi.fn(),
+  inboxFocused: true,
   router: {
     push: vi.fn(),
     replace: vi.fn(),
@@ -87,8 +88,9 @@ vi.mock("react-native", () => {
 vi.mock("react-native-reanimated", () => ({ default: {} }));
 vi.mock("@expo/ui/community/menu", () => ({ MenuView: () => null }));
 vi.mock("expo-router", () => ({
-  // The inbox stays focused here; expo-router reruns the effect when its callback changes.
-  useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
+  // Like expo-router, the effect reruns when its callback changes or the screen regains focus.
+  useFocusEffect: (effect: () => (() => void) | undefined) =>
+    useEffect(() => (mocks.inboxFocused ? effect() : undefined), [effect, mocks.inboxFocused]),
   useRouter: () => mocks.router,
   useNavigationContainerRef: () => ({ getCurrentRoute: mocks.getCurrentRoute }),
   useNavigation: () => ({ setOptions: vi.fn(), isFocused: mocks.isFocused }),
@@ -168,6 +170,7 @@ beforeEach(() => {
   mocks.getCurrentRoute.mockReturnValue({ name: "bot-profile", params: { botId: "bot-b" } });
   mocks.rpc.mockReset();
   mocks.isFocused.mockReset().mockReturnValue(true);
+  mocks.inboxFocused = true;
   mocks.alert.mockReset();
   mocks.removeFromSearchInbox.mockReset();
   mocks.addToSearchInbox.mockReset();
@@ -373,6 +376,35 @@ describe("archived count", () => {
     archive({ "space-b": [1, 0] });
     await act(async () => notifyArchivedChatsChanged());
     await act(async () => finish.resolve({ spaces: [] }));
+    expect(container.textContent).toBe("1");
+  });
+
+  it("recounts when a chat changes while another screen covers the inbox", async () => {
+    archive({ "space-a": [2, 1] });
+    await show("space-a");
+    mocks.inboxFocused = false;
+    await show("space-a");
+    archive({ "space-a": [1, 0] });
+    mocks.rpc.mockClear();
+    await act(async () => notifyArchivedChatsChanged());
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    mocks.inboxFocused = true;
+    await show("space-a");
+    expect(container.textContent).toBe("1");
+  });
+
+  it("recounts after a change that came while a count was still being read", async () => {
+    archive({ "space-a": [2, 1] });
+    const spaces = deferred<{ spaces: { id: string }[] }>();
+    mocks.rpc.mockReturnValueOnce(spaces.promise);
+    await show("space-a");
+    mocks.inboxFocused = false;
+    await show("space-a");
+    await act(async () => notifyArchivedChatsChanged());
+    await act(async () => spaces.resolve({ spaces: [{ id: "space-a" }] }));
+    archive({ "space-a": [1, 0] });
+    mocks.inboxFocused = true;
+    await show("space-a");
     expect(container.textContent).toBe("1");
   });
 });

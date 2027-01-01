@@ -11,9 +11,10 @@
 - `parallel` 使用新版 [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) 的 Fast 模式进行搜索和页面提取。匿名访问的速率限制较低，可设置 `PARALLEL_API_KEY` 使用账户额度。
 - `keenable` 使用 [Keenable MCP](https://docs.keenable.ai) 进行搜索和页面提取。可设置 `KEENABLE_API_KEY` 提高速率限制。
 - `brave`、`exa`、`octen` 从对应服务搜索，并在本地提取页面。将相应服务的密钥设为 `WEB_SEARCH_API_KEY`。
+- `json` 向 `WEB_SEARCH_URL` 指定的公网 HTTPS 完整地址发送 POST 请求，使用独立的 `WEB_SEARCH_API_KEY` 作为 Bearer 令牌，在本地提取页面。地址中不能包含凭据、查询参数或片段，也不支持重定向。请求体仅含查询，例如 `{"query":"example"}`。服务须返回 `{"results":[{"url":"https://example.com/"}]}` 或 `{"results":[]}`，由 Rakazo 在本地限制结果数。将 `WEB_SEARCH_COST_USD` 设为每次成功搜索的固定美元成本，最多六位小数，免费时填 `0`。有效的空结果也算成功。搜索不会使用模型连接的密钥或地址。
 - `searxng` 使用自建实例搜索，并在本地提取页面。将实例的 `/search` 完整地址设为 `WEB_SEARCH_URL`，并在实例中启用 JSON 格式。
 
-可以使用逗号分隔的列表按顺序尝试备用提供商。例如设置 `WEB_PROVIDER=parallel,brave,keyless-http`，并在 `WEB_SEARCH_API_KEY` 中配置 Brave 密钥。搜索遇到速率限制、临时 HTTP 错误或提供商超时时会自动转向下一个提供商。页面读取按相同顺序尝试已配置的读取器，并可最终回退到本地 Readability；Brave 的页面读取使用本地 Readability。由于 Brave、Exa 和 Octen 共用同一个密钥配置，每个列表最多只能包含其中之一。
+可以使用逗号分隔的列表按顺序尝试备用提供商。例如设置 `WEB_PROVIDER=parallel,brave,keyless-http`，并在 `WEB_SEARCH_API_KEY` 中配置 Brave 密钥。搜索遇到速率限制、临时 HTTP 错误或提供商超时时会自动转向下一个提供商。页面读取按相同顺序尝试已配置的读取器，并可最终回退到本地 Readability；Brave 的页面读取使用本地 Readability。由于 Brave、Exa、Octen 和 JSON 共用同一个密钥配置，每个列表最多只能包含其中之一。JSON 和 SearXNG 共用同一个地址配置，也只能选用其中之一。
 
 每个尝试过的搜索服务都会收到搜索查询，每个尝试过的远程页面读取器都会收到页面 URL。成功但返回空结果、取消请求或永久错误会直接结束搜索。各机器人的工具禁用设置仍然有效。移除 `WEB_PROVIDER` 即可恢复默认设置。
 
@@ -84,7 +85,7 @@ Rakazo 会在传入的 access token 快过期前刷新授权并重启进程，�
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | iMessage 和 SMS（Sendblue） | `SENDBLUE_API_KEY_ID`、`SENDBLUE_API_SECRET`、`SENDBLUE_SIGNING_SECRET`、`SENDBLUE_PHONE_NUMBER`                                                                           |
 | WhatsApp Business Cloud     | `WHATSAPP_ACCESS_TOKEN`、`WHATSAPP_PHONE_NUMBER_ID`、`WHATSAPP_APP_SECRET`、`WHATSAPP_VERIFY_TOKEN`；可选 `WHATSAPP_API_URL`、`WHATSAPP_BOT_USERNAME`                      |
-| Telegram                    | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET_TOKEN`；`TELEGRAM_GROUPS=off` 表示仅私聊                                                                                    |
+| Telegram                    | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET_TOKEN`；`TELEGRAM_GROUPS=off` 表示仅私聊；`TELEGRAM_BUSINESS_MODE=on` 启用 Telegram Business 模式                           |
 | iMessage（Photon）          | `PHOTON_PROJECT_ID`、`PHOTON_PROJECT_SECRET`；如用 webhook 而不是流，设置 `PHOTON_WEBHOOK_SECRET`；更多项目用 `PHOTON_PROJECT_ID_<NAME>` 和 `PHOTON_PROJECT_SECRET_<NAME>` |
 | Feishu/Lark                 | `LARK_APP_ID`、`LARK_APP_SECRET`、`LARK_VERIFICATION_TOKEN`；开启事件加密时用 `LARK_ENCRYPT_KEY`；`LARK_DOMAIN`（默认 `feishu`，或 `lark`）                                |
 | Microsoft Teams             | `TEAMS_APP_ID`、`TEAMS_APP_PASSWORD`、`TEAMS_APP_TENANT_ID`（单租户，仅私聊）                                                                                              |

@@ -209,19 +209,7 @@ function spaceRows(space: Pick<InboxSpace, "bots" | "groups">, origin?: string):
   ];
 }
 
-/** A compact, read-only list for an account before switching to it. */
-export function parkedInboxChats(space: Pick<InboxSpace, "bots" | "groups">, now: number) {
-  return spaceRows(space)
-    .filter((row) => !chatSnoozed(rowChat(row), now))
-    .sort((a, b) => {
-      const left = rowChat(a);
-      const right = rowChat(b);
-      return (
-        Number(right.pinned) - Number(left.pinned) ||
-        Date.parse(right.updatedAt) - Date.parse(left.updatedAt)
-      );
-    });
-}
+export { parkedInboxChats } from "./parked-chat-actions";
 
 function splitRows(rows: InboxChat[], now: number, key: string, collapsed: ReadonlySet<string>) {
   const chats: InboxChat[] = [];

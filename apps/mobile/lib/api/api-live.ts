@@ -1,5 +1,6 @@
 import type {
   IncomingBotCall,
+  NotificationResumeReason,
   PageAskEvent,
   PageCollectionsTick,
   PageSourceTick,
@@ -21,6 +22,7 @@ import {
   newClientId,
   readBoundedJsonResponse,
   requestDeadline,
+  withAbort,
 } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import {
@@ -39,6 +41,7 @@ type ThreadEvent = {
   botId?: string;
   type: string;
   chatOnly?: boolean;
+  cursor?: string;
   seq?: number;
   runId?: string;
   threadId?: string;
@@ -102,12 +105,19 @@ export async function subscribeRosterSignals(
   signal: AbortSignal,
   onSpaceChange: (kind: SpaceChangeKind) => void = () => {},
   onOrganizationsChange: () => void = () => {},
+  resume?: {
+    cursor: string;
+    telemetry?: { attempt?: number; reason?: NotificationResumeReason };
+  },
 ) {
   const context = await captureApiRequestContext();
   return subscribeRpcEvents(
     "notifications/subscribe",
-    {},
+    resume
+      ? { cursor: resume.cursor, ...(resume.telemetry ? { resume: resume.telemetry } : {}) }
+      : {},
     (event) => {
+      if (resume && event.cursor && !signal.aborted) resume.cursor = event.cursor;
       if (event.type === "roster") onSignal(event.chatOnly === true);
       if (event.type === "organizations") onOrganizationsChange();
       const kind = SpaceChangeKind.safeParse(event.type);
@@ -115,6 +125,8 @@ export async function subscribeRosterSignals(
     },
     signal,
     context,
+    undefined,
+    (frame) => frame,
   );
 }
 /** A page's question to its bot: the text of the bot's reply, or null when there is none. */
@@ -322,25 +334,23 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
     };
     while (!signal.aborted) {
       // A half-open socket never reports done, so let the caller reconnect after silence.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let onAbort: (() => void) | undefined;
-      const read = await Promise.race([
-        reader.read().catch((error) => {
-          if (current() && !signal.aborted && isServerUnreachable(error))
-            noteServerReachable(false);
-          throw error;
-        }),
-        new Promise<"idle" | "aborted">((resolve) => {
-          timer = setTimeout(() => resolve("idle"), IDLE_TIMEOUT_MS);
-          onAbort = () => resolve("aborted");
-          signal.addEventListener("abort", onAbort, { once: true });
-          if (signal.aborted) onAbort();
-        }),
-      ]).finally(() => {
-        clearTimeout(timer);
-        if (onAbort) signal.removeEventListener("abort", onAbort);
-      });
-      if (read === "idle" || read === "aborted") return;
+      const deadline = requestDeadline(IDLE_TIMEOUT_MS, "Subscription idle", signal);
+      let read: ReadableStreamReadResult<Uint8Array>;
+      try {
+        read = await withAbort(
+          reader.read().catch((error) => {
+            if (current() && !signal.aborted && isServerUnreachable(error))
+              noteServerReachable(false);
+            throw error;
+          }),
+          deadline.signal,
+        );
+      } catch (error) {
+        if (deadline.signal.aborted) return;
+        throw error;
+      } finally {
+        deadline.dispose();
+      }
       const { done, value } = read;
       if (done) {
         finished = true;

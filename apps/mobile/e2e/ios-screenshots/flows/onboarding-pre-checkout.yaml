@@ -8,7 +8,7 @@ name: Onboarding pre-checkout
     commands:
       - tapOn: "Sign up"
 - extendedWaitUntil:
-    visible: "Sign up for Rakazo"
+    visible: "Create your account"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000

@@ -371,13 +371,13 @@ async function resolveBots(
   const members: Member[] = [];
   for (const id of ids) {
     const row = rows.find((candidate) => candidate.id === id);
-    if (!row) return refuse(`No bot with id "${id}". Call list_fleet for ids.`);
+    if (!row) return refuse(`No bot with id "${id}". Call list_bots for ids.`);
     members.push({ id: row.id, name: row.name });
   }
   for (const name of names) {
     const matching = rows.filter((candidate) => candidate.name === name);
     if (matching.length === 0) {
-      return refuse(`No bot named "${name}". Call list_fleet and pass bot_id.`);
+      return refuse(`No bot named "${name}". Call list_bots and pass bot_id.`);
     }
     if (matching.length > 1) {
       return refuse(`More than one bot is named "${name}". Pass bot_id instead.`);
@@ -415,8 +415,8 @@ async function resolveGroup(prisma: PrismaClient, run: FleetRun, args: Record<st
   if (groups[0]) return groups[0];
   return refuse(
     id
-      ? `No group with id "${id}". Call list_fleet for ids.`
-      : `No group named "${name}". Call list_fleet and pass group_id.`,
+      ? `No group with id "${id}". Call list_bots for ids.`
+      : `No group named "${name}". Call list_bots and pass group_id.`,
   );
 }
 

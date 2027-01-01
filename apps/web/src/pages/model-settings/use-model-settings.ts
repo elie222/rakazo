@@ -1,11 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Me, SettingsScope, ThinkingLevel } from "@rakazo/contracts";
 import {
+  connectionProviderName,
   modelConnectionNames,
   modelRoutingDirty,
   providerDisplayName,
   savedCompatibleEndpointMatches,
 } from "@rakazo/contracts";
+import type { ModelProviderAuth } from "@rakazo/core";
 import {
   clampCatalogThinkingLevel,
   compatibleConnectionReady,
@@ -13,6 +15,7 @@ import {
   connectionFormFields,
   connectionFormModelId,
   dataRetentionDirty,
+  daybreakDirty,
   modelConnectRequest,
   popularModelProvidersFirst,
   savedCompatibleModelIds,
@@ -72,6 +75,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   const me: Me | null = useQuery(meQuery).data ?? null;
   // The connection the dialog edits; null connects a new one.
   const [credentialId, setCredentialIdState] = useState<string | null>(null);
+  const [providerAuth, setProviderAuth] = useState<ModelProviderAuth | undefined>();
   const credentialIdRef = useRef(credentialId);
   const setCredentialId = (next: string | null) => {
     credentialIdRef.current = next;
@@ -85,6 +89,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     accountId,
     apiKey,
     apiProtocol,
+    sessionAffinity,
     applyFields,
     baseUrl,
     connectionErrorText,
@@ -113,6 +118,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     setThinkingLevel,
     thinkingLevel,
     zeroDataRetention,
+    daybreak,
   } = form;
   const [codeCopied, copyText] = useCopyText();
   const [loading, setLoading] = useState(
@@ -137,6 +143,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     pasteCode,
     setPasteCode,
     oauthPending,
+    submittingCode,
     cancelOAuthAttempt,
     reportSignInStep,
     startSubscriptionSignIn,
@@ -269,7 +276,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     return popularModelProvidersFirst(
       [...grouped].map(([id, entries]) => ({
         id,
-        name: providerDisplayName(localizeModelEntry(entries[0] ?? { provider: id })),
+        name: connectionProviderName(localizeModelEntry(entries[0] ?? { provider: id })),
         entries,
       })),
       (group) => group.id,
@@ -283,7 +290,10 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   selectedLabelRef.current = selected?.label;
   const selectedEntry = localizeModelEntry(modelsForProvider[0] ?? { provider });
   const selectedProviderName =
-    endpointPreset?.name ?? providerDisplayName(selectedEntry, credential?.authKind);
+    endpointPreset?.name ??
+    (isOpenAiCompatible
+      ? connectionProviderName(selectedEntry)
+      : providerDisplayName(selectedEntry, credential?.authKind ?? providerAuth));
   const selectedConnectionName = credential
     ? modelConnectionNames(selectedEntry, credential).connectionName
     : selectedProviderName;
@@ -309,8 +319,12 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   );
   // Space still bills the host while this provider matches; model id alone is not credentials.
   const usingServerCredentials = provider === me?.hostCredentialProvider;
-  const acceptsKey = selected?.auth !== "oauth" && selected?.auth !== "cli";
-  const subscriptionSignIn = selected?.signIn !== undefined;
+  const acceptsKey =
+    selected?.auth !== "oauth" &&
+    selected?.auth !== "cli" &&
+    (Boolean(credential) || providerAuth !== "sign-in");
+  const subscriptionSignIn =
+    selected?.signIn !== undefined && (Boolean(credential) || providerAuth !== "key");
   // Effort levels for the staged catalog model — "off" stays out, matching the
   // per-bot Thinking picker.
   const catalogThinkingLevels =
@@ -332,18 +346,20 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     enabledModelIds,
     probeModels,
   );
-  // Saved-connection settings edited without a new key (gateway ids, data retention).
+  // Saved-connection settings edited without a new key (gateway ids, data retention, Daybreak).
   const settingsDirty =
     !isOpenAiCompatible &&
     Boolean(credential) &&
     ((needsRouting && modelRoutingDirty({ accountId, gatewayId, projectId, region }, credential)) ||
-      (selected !== undefined && dataRetentionDirty(selected, zeroDataRetention, credential)));
+      (selected !== undefined && dataRetentionDirty(selected, zeroDataRetention, credential)) ||
+      daybreakDirty(daybreak, credential));
 
   /** Opens a connection (by id) or a new one (null) for the provider. */
   function chooseProvider(
     nextProvider: string,
     presetBaseUrl?: string,
     targetCredentialId: string | null = null,
+    nextAuth?: ModelProviderAuth,
   ) {
     cancelOAuthAttempt("replaced");
     formRevisionRef.current += 1;
@@ -352,6 +368,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
       ? credentials.find((entry) => entry.id === targetCredentialId)
       : undefined;
     setCredentialId(nextCredential?.id ?? null);
+    setProviderAuth(nextCredential ? undefined : nextAuth);
     const nextModelId = connectionFormModelId({
       catalog,
       provider: nextProvider,
@@ -385,6 +402,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
         enabledModelIds,
         baseUrl,
         apiProtocol,
+        sessionAffinity,
         headerRows,
         thinkingLevel,
         accountId,
@@ -392,6 +410,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
         projectId,
         region,
         zeroDataRetention,
+        daybreak,
       },
       selected,
       credential,
@@ -535,6 +554,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     setPasteCode,
     settingsDirty,
     submitOAuthCode,
+    submittingCode,
     subscriptionSignIn,
     usingServerCredentials,
   };

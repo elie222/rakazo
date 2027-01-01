@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { PageSectionAnchor } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
@@ -78,6 +78,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "android" },
   ScrollView: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
   Text: ({ children }: { children?: ReactNode }) => createElement("p", {}, children),
+  useWindowDimensions: () => ({ fontScale: 1, width: 390, height: 844 }),
   View: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
     if (props.onTouchStart) host.touch = props as typeof host.touch;
     return createElement("div", {}, children);

@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import { recordUsage } from "./usage.js";
 
 function client(createMany: ReturnType<typeof vi.fn>) {
-  const tx = { usageRecord: { createMany }, modelCreditEntry: { findUnique: async () => null } };
+  const tx = { usageRecord: { createMany }, billingEntry: { findUnique: async () => null } };
   return {
     $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(tx),
   } as unknown as Pick<PrismaClient, "$transaction">;

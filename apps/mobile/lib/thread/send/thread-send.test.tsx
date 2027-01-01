@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { MessageBlock } from "@rakazo/contracts";
 import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -70,6 +70,7 @@ async function chat(
   shown: { botId: string; threadId: string } | object = {},
   onScreen?: string,
   sideThreadId?: string,
+  chainReplyId?: string,
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const payloads: unknown[] = [];
@@ -88,6 +89,7 @@ async function chat(
   function Harness() {
     sender = useThreadSend({
       sideThreadId,
+      chainReplyId,
       botId: "bot-1",
       readOnly: false,
       threadKey: sideThreadId ?? "bot-1",
@@ -332,6 +334,17 @@ it("does not confirm a card answer accepted after navigation leaves the mounted 
     navigation.focused = true;
     await act(async () => view.root.unmount());
   }
+});
+
+it("keeps regular sends in the chain and honors an explicit reply instead", async () => {
+  const first = said("first", "First");
+  const view = await chat([first, said("latest", "Latest")], {}, undefined, undefined, "latest");
+  await act(async () => view.sender().composerRef.current?.addReply("Continue"));
+  expect(await view.sent()).toMatchObject({ replyToMessageId: "latest" });
+  await act(async () => view.sender().replyToMessage(first));
+  await act(async () => view.sender().composerRef.current?.addReply("About the first"));
+  expect(await view.sent()).toMatchObject({ replyToMessageId: "first" });
+  await act(async () => view.root.unmount());
 });
 
 it("targets a saved running helper from the ordinary Reply action", async () => {

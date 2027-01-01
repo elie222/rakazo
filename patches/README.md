@@ -98,11 +98,6 @@ SwiftUI bottom sheets request horizontal bars on the iPhone Duo outer display.
 Drop when Expo UI exposes the vertical bar behavior on the presented sheet
 content.
 
-## `@daytona__sdk@0.231.0.patch`
-
-Tar 8 creates archives as Web streams. Convert the stream to a Node readable
-for object-storage uploads. Drop when the SDK version supports tar 8.
-
 ## `node-gyp@12.4.0.patch`
 
 Tar 8 extracts from an input or a file. Save the downloaded headers to a temporary
@@ -118,3 +113,12 @@ each pattern with `u`, as JSON Schema specifies, and falls back to no flags for
 sources only valid without it (`[\w-.]`). Upstream colinhacks/zod#6751. Drop once
 Zod compiles Unicode patterns itself — check that a `^\p{L}+$` pattern accepts
 `José`.
+
+## `domutils@4.1.2.patch`
+
+`domutils` 4 dropped the `domhandler` node-type guard re-exports (`isTag`,
+`isText`, `isComment`, `isCDATA`, `isDirective`, `isDocument`, `hasChildren`).
+Transitive consumers still on `css-select` 5 / `cheerio-select` 2 pass the
+`domutils` namespace as a `css-select` adapter and call `adapter.isTag`. The
+patch restores those re-exports from `domhandler`. Drop once all consumers
+upgrade to `css-select` 6+ / `domutils` 4.

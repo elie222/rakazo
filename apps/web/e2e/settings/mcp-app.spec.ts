@@ -55,6 +55,33 @@ test("an MCP server's app shows its tool result in the chat", async ({ page }, t
   }
 });
 
+test("names above a message start on the chat's side in a right-to-left app", async ({ page }) => {
+  await serveApp(page);
+  await page.setViewportSize(viewports[0]!);
+  await openChat(page);
+  await page.evaluate(() => {
+    document.documentElement.dir = "rtl";
+  });
+  // English names, so their own direction is the opposite of the chat's.
+  const message = page.locator('[data-message-id="bot-app"]');
+  const edge = await page
+    .getByTestId("mcp-app")
+    .evaluate((element) => element.getBoundingClientRect().right);
+  const inset = (text: string) =>
+    message.getByText(text, { exact: true }).evaluate((element, right) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return right - range.getBoundingClientRect().right;
+    }, edge);
+  const label = await inset("Forecast");
+  expect(label).toBeGreaterThanOrEqual(0);
+  expect(label).toBeLessThan(10);
+  // Only the 22px avatar comes before the bot's name.
+  const name = await inset("Chief");
+  expect(name).toBeGreaterThan(22);
+  expect(name).toBeLessThan(40);
+});
+
 test("a loading app holds its place until it starts", async ({ page }) => {
   const ready = deferred<void>();
   await page.route("**/api/artifacts/*", async (route) => {
