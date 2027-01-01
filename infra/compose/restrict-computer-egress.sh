@@ -338,7 +338,60 @@ install_persistence() {
   if [[ "$(readlink -f "$0")" != "$INSTALLED_PATH" ]]; then
     install -m 0755 "$0" "$INSTALLED_PATH"
   fi
-  cat >"$UNIT_PATH" <<EOF
+  # Prefer the reviewed unit committed beside the other host units; the heredoc below is the
+  # fallback for a bare copy of this script with no neighbouring systemd/ directory.
+  local committed_unit=""
+  if [[ -f "$0" ]]; then
+    local script_dir
+    script_dir="$(cd "$(dirname "$0")" && pwd)"
+    for candidate in "../systemd/rakazo-computer-egress.service" "infra/systemd/rakazo-computer-egress.service"; do
+      if [[ -f "${script_dir}/${candidate}" ]]; then
+        committed_unit="${script_dir}/${candidate}"
+        break
+      fi
+    done
+  fi
+  # A unit becomes a root service at boot, so only install the committed file when it is
+  # beyond unprivileged tampering; otherwise generate our own from the fixed heredoc below.
+  # Owner: root, the account that invoked sudo (SUDO_USER), or us as they are after
+  # require_root. Mode: no group or world write bit in any of the last three octal digits.
+  # The bytes are then copied through a descriptor opened before the checks, so swapping
+  # the pathname afterwards cannot substitute different content.
+  if [[ -n "${committed_unit}" ]]; then
+    local unit_owner unit_mode operator_user
+    operator_user="${SUDO_USER:-$(id -un)}"
+    unit_owner="$(stat -c %U "${committed_unit}")"
+    unit_mode="$(stat -c %a "${committed_unit}")"
+    if [[ "${unit_owner}" != "root" && "${unit_owner}" != "${operator_user}" ]]; then
+      committed_unit=""
+    fi
+    # unit_mode is 3 digits (or 4 with setuid/sticky). Group digit is second-last, world
+    # digit is last; either holding write (2/3/6/7) refuses the file.
+    case "${unit_mode}" in
+      *[2367]) committed_unit="" ;;
+      *[2367][0-9]) committed_unit="" ;;
+      *[!0-9]*) committed_unit="" ;;
+    esac
+    if [[ -n "${committed_unit}" ]]; then
+      local unit_dir unit_base
+      unit_dir="$(dirname "${committed_unit}")"
+      unit_base="$(basename "${committed_unit}")"
+      # The containing directory must not be world-writable either, or the name itself
+      # can be rebound between the check and the copy.
+      local dir_mode
+      dir_mode="$(stat -c %a "${unit_dir}")"
+      case "${dir_mode}" in *[2367]) committed_unit="" ;; esac
+    fi
+  fi
+  if [[ -n "${committed_unit}" ]]; then
+    # Copy through the opened descriptor so the bytes installed are the bytes checked.
+    exec 9<"${committed_unit}"
+    cat <&9 >"${UNIT_PATH}.tmp"
+    exec 9<&-
+    chmod 0644 "${UNIT_PATH}.tmp"
+    mv "${UNIT_PATH}.tmp" "$UNIT_PATH"
+  else
+    cat >"$UNIT_PATH" <<EOF
 [Unit]
 Description=Restrict Rakazo bot-computer egress (rakazo-c* bridges)
 After=docker.service
@@ -352,6 +405,7 @@ ExecStart=$INSTALLED_PATH --apply
 [Install]
 WantedBy=multi-user.target
 EOF
+  fi
   "$SYSTEMCTL" daemon-reload
   "$SYSTEMCTL" enable rakazo-computer-egress.service
 }
