@@ -7010,6 +7010,11 @@ msgstr "無法轉錄。"
 msgid "Could not try again"
 msgstr "無法重試"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "無法取消關聯電子郵件地址"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "無法更新"
@@ -8314,6 +8319,7 @@ msgstr "正在中斷…"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
+#: apps/web/src/main.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
@@ -8405,7 +8411,6 @@ msgstr "已完成"
 #: apps/web/src/components/vault/VaultImport.tsx
 #: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -12427,6 +12432,10 @@ msgstr "否"
 msgid "No accessory"
 msgstr "無配件"
 
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "沒有啟用中的地址"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "未設定 AI 服務。"
@@ -15486,7 +15495,6 @@ msgstr "重新傳送驗證碼"
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Reset"
 msgstr "重設"
 
@@ -16030,6 +16038,7 @@ msgstr "週六"
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -18577,6 +18586,11 @@ msgstr "思考中…"
 msgid "This account is deactivated"
 msgstr "此帳號已停用"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "此地址將停止接收郵件，且永遠無法再次被認領。機器人及其現有郵件會保留。"
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "這也會移除它的訊息篩選器。"
@@ -19512,9 +19526,24 @@ msgid "Unit"
 msgstr "單位"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "取消關聯"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "要取消關聯 {address} 嗎？"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "要取消關聯 {unlinking} 嗎？"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "取消關聯電子郵件地址"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
@@ -19851,6 +19880,10 @@ msgstr "僅使用雲端"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Use connected account"
 msgstr "使用已連結的帳號"
+
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Use default"
+msgstr "使用預設值"
 
 #: apps/mobile/app/server.tsx
 msgid "Use default server"

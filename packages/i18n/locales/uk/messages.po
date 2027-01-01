@@ -7004,6 +7004,11 @@ msgstr "Не вдалося це транскрибувати."
 msgid "Could not try again"
 msgstr "Не вдалося повторити"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "Не вдалося відʼєднати адресу електронної пошти"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "Не вдалося оновити"
@@ -8308,6 +8313,7 @@ msgstr "Від'єднуємо…"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
+#: apps/web/src/main.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
@@ -8399,7 +8405,6 @@ msgstr "Готово"
 #: apps/web/src/components/vault/VaultImport.tsx
 #: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -12421,6 +12426,10 @@ msgstr "Ні"
 msgid "No accessory"
 msgstr "Без аксесуара"
 
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "Немає активної адреси"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "Сервіси AI не налаштовано."
@@ -15480,7 +15489,6 @@ msgstr "Надіслати код повторно"
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Reset"
 msgstr "Скинути"
 
@@ -16024,6 +16032,7 @@ msgstr "Субота"
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -18571,6 +18580,11 @@ msgstr "Обдумовую…"
 msgid "This account is deactivated"
 msgstr "Цей обліковий запис деактивовано"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "Ця адреса більше не отримуватиме пошту, і її не можна буде заявити знову. Бот і його наявна пошта залишаться."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "Це також вилучить його фільтр повідомлень."
@@ -19506,9 +19520,24 @@ msgid "Unit"
 msgstr "Одиниця"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "Відв'язати"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "Відʼєднати {address}?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "Відʼєднати {unlinking}?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "Відʼєднати адресу електронної пошти"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
@@ -19845,6 +19874,10 @@ msgstr "Використовувати лише хмару"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Use connected account"
 msgstr "Використати підключений обліковий запис"
+
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Use default"
+msgstr "Використовувати за замовчуванням"
 
 #: apps/mobile/app/server.tsx
 msgid "Use default server"

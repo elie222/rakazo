@@ -7003,6 +7003,11 @@ msgstr "ถอดเสียงไม่สำเร็จ"
 msgid "Could not try again"
 msgstr "ลองอีกครั้งไม่สำเร็จ"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "ยกเลิกการเชื่อมโยงที่อยู่อีเมลไม่สำเร็จ"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "อัปเดตไม่สำเร็จ"
@@ -8307,6 +8312,7 @@ msgstr "กำลังตัดการเชื่อมต่อ…"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
+#: apps/web/src/main.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
@@ -8398,7 +8404,6 @@ msgstr "เสร็จสิ้น"
 #: apps/web/src/components/vault/VaultImport.tsx
 #: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -12420,6 +12425,10 @@ msgstr "ไม่ใช่"
 msgid "No accessory"
 msgstr "ไม่มีเครื่องประดับ"
 
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "ไม่มีที่อยู่ที่ใช้งานอยู่"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "ยังไม่ได้ตั้งค่าบริการ AI"
@@ -15479,7 +15488,6 @@ msgstr "ส่งรหัสอีกครั้ง"
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Reset"
 msgstr "รีเซ็ต"
 
@@ -16023,6 +16031,7 @@ msgstr "วันเสาร์"
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -18570,6 +18579,11 @@ msgstr "กำลังคิด…"
 msgid "This account is deactivated"
 msgstr "บัญชีนี้ถูกปิดการใช้งาน"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "ที่อยู่นี้จะหยุดรับอีเมลและไม่สามารถนำกลับมาใช้อีกได้ บอทและอีเมลเดิมจะยังคงอยู่"
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "การดำเนินการนี้จะลบตัวกรองข้อความของรูทีนด้วย"
@@ -19505,9 +19519,24 @@ msgid "Unit"
 msgstr "หน่วย"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "ยกเลิกการเชื่อมโยง"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "ยกเลิกการเชื่อมโยง {address} ไหม"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "ยกเลิกการเชื่อมโยง {unlinking} ไหม"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "ยกเลิกการเชื่อมโยงที่อยู่อีเมล"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
@@ -19844,6 +19873,10 @@ msgstr "ใช้คลาวด์เท่านั้น"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Use connected account"
 msgstr "ใช้บัญชีที่เชื่อมต่อ"
+
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Use default"
+msgstr "ใช้ค่าเริ่มต้น"
 
 #: apps/mobile/app/server.tsx
 msgid "Use default server"
