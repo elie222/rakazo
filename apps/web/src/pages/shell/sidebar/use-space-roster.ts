@@ -120,6 +120,8 @@ export function useSpaceRoster({
   // Set until a re-read lands, so a newer one that superseded a repair still replaces the order.
   const replaceBotOrderRef = useRef(false);
   const [botSections, setBotSections] = useState<BotSection[]>(seed?.botSections ?? []);
+  const botSectionsRef = useRef(botSections);
+  botSectionsRef.current = botSections;
   const [spaces, setSpaces] = useState<Space[]>(seed?.spaces ?? []);
   const spacesRef = useRef(spaces);
   spacesRef.current = spaces;
@@ -330,6 +332,22 @@ export function useSpaceRoster({
     [navigate, liveRoute, recoverAccount],
   );
 
+  /** Every space as the sidebar shows it now: the open one's lists are newer than its `spaces` row. */
+  const shownSpaces = useCallback(
+    () =>
+      spacesRef.current.map((space) =>
+        space.id === openSpaceId.current
+          ? {
+              ...space,
+              bots: botsRef.current,
+              groups: groupsRef.current,
+              botSections: botSectionsRef.current,
+            }
+          : space,
+      ),
+    [],
+  );
+
   /**
    * Leaves the route alone while `live` says a switch to another space is on its way. The switch
    * calls the returned function when it is over; one that stayed in this space has its route
@@ -515,6 +533,7 @@ export function useSpaceRoster({
     switchingSpace,
     liveRoute,
     beginSpaceSwitch,
+    shownSpaces,
     refreshBots,
     reorderRosterBot,
     addCreatedBot,

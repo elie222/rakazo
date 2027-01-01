@@ -411,7 +411,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     navigationRevision,
     overlayRevision,
     closeMobileSidebar: () => setMobileSidebarOpen(false),
-    beginSpaceSwitch: roster.beginSpaceSwitch,
+    roster,
   });
   useLayoutEffect(() => {
     openSpaceChatRef.current = openSpaceChat;
