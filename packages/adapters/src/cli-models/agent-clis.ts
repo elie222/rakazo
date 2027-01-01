@@ -2,11 +2,17 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { modelProviderDefinition } from "../models/model-provider-registry.js";
 import { antigravityAgent } from "../providers/agent-cli/antigravity/antigravity-agent.js";
 import { kimiCodeAgent } from "../providers/agent-cli/kimi-code/kimi-code-agent.js";
+import { mistralVibeAgent } from "../providers/agent-cli/mistral-vibe/mistral-vibe-agent.js";
 import { openCodeAgent } from "../providers/agent-cli/opencode/opencode-agent.js";
 import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 
 /** The agent CLIs a deployment model can run on, each described by its own provider. */
-const agentClis: readonly AcpAgentDescriptor[] = [openCodeAgent, antigravityAgent, kimiCodeAgent];
+const agentClis: readonly AcpAgentDescriptor[] = [
+  openCodeAgent,
+  antigravityAgent,
+  kimiCodeAgent,
+  mistralVibeAgent,
+];
 
 export function agentCli(provider: string): AcpAgentDescriptor | undefined {
   return agentClis.find((descriptor) => descriptor.id === provider);

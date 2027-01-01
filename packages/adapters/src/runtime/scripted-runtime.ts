@@ -5,19 +5,15 @@ import type {
   AgentRuntimeEvent,
 } from "@rakazo/adapter-kit";
 import {
-  APPROVED_ACTION_NOT_RUN_ERROR,
   abortableDelay,
   BOT_MESSAGE_WAKE_CUE,
   containsMeetingTranscript,
   inferHandoffTargetName,
-  MODEL_CONTEXT_TOO_SMALL_ERROR,
-  MODEL_OUTPUT_CUT_ERROR,
-  MODEL_REQUEST_LIMIT_ERROR,
-  modelFallbackFailure,
   STEERING_CONTINUATION_PROMPT,
 } from "@rakazo/core";
 
 import { BACKGROUND_HELPER_TASK_CUE } from "../tasks/background-helpers.prompt.js";
+import { scriptedFailure } from "./scripted-failure.js";
 import { REPLY_CONTEXT, withoutRunningSubagents } from "./scripted-prompt-blocks.js";
 import { scriptedTurns } from "./scripted-turns.js";
 
@@ -417,7 +413,8 @@ export function inferScript(
   // The site is not in the message, so the owner did not name it and the call asks.
   const paidRequest = /paid request card(?: on (\w+))?/.exec(lower);
   if (paidRequest) {
-    const url = `https://api.${paidRequest[1] ?? "example"}.test/quote`;
+    // Exercise site approval offline. The HTTP client rejects this port before DNS resolution.
+    const url = `https://api.${paidRequest[1] ?? "example"}.test:8443/quote`;
     return [
       {
         assistant: "i will call that paid api.",
@@ -677,7 +674,7 @@ code-b
         assistant: "handing this off in the group thread.",
         toolCalls: [
           {
-            name: "handoff_to_bot",
+            name: "message_group",
             args: {
               confirm_name: target,
               message: prompt,
@@ -816,35 +813,6 @@ function helperOutcome(
   return match ? { status: match[1] as "completed" | "failed", text: match[2]! } : undefined;
 }
 
-/**
- * The error a failing run throws; "overloaded" sends the body Anthropic returns with a 529 and
- * "unreachable" sends what the provider SDKs report when nothing listens at the base URL.
- */
-function scriptedFailure(prompt: string): string {
-  if (/\bfixed context\b/i.test(prompt)) return MODEL_CONTEXT_TOO_SMALL_ERROR;
-  if (/\bconnection request limit\b/i.test(prompt)) return MODEL_REQUEST_LIMIT_ERROR;
-  if (/\bunrun approval\b/i.test(prompt)) return APPROVED_ACTION_NOT_RUN_ERROR;
-  if (/\bcut reply\b/i.test(prompt)) return MODEL_OUTPUT_CUT_ERROR;
-  if (/\bunreachable\b/i.test(prompt)) return "Connection error.";
-  if (/\bout of credits\b/i.test(prompt)) {
-    return '402: {"message":"You have no credits remaining. Add credits to continue."}';
-  }
-  if (/\brejected key\b/i.test(prompt)) return '401: {"message":"Invalid API key"}';
-  if (/\bexhausted backups\b/i.test(prompt)) {
-    return modelFallbackFailure('429: {"message":"Too many requests"}', [
-      {
-        provider: "fake-provider",
-        modelId: "fake-backup",
-        status: "failed",
-        reason: "429 quota exhausted",
-      },
-    ]);
-  }
-  return /\boverloaded\b/i.test(prompt)
-    ? '529: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'
-    : "Scripted run failure";
-}
-
 /** How long a scripted run keeps working before it finishes; undefined runs its script. */
 function hangDuration(prompt: string): number | undefined {
   const lower = prompt.toLowerCase();
@@ -872,7 +840,7 @@ function fleetCall(prompt: string): { name: string; args: Record<string, unknown
     [kind.toLowerCase() === "group" ? "group_name" : "bot_name"]: clean(name),
   });
   const listed = /\blist the bots you manage(?: with bot\s+([A-Za-z0-9_-]+))?/i.exec(prompt);
-  if (listed) return { name: "list_fleet", args: listed[1] ? { bot_id: listed[1] } : {} };
+  if (listed) return { name: "list_bots", args: listed[1] ? { bot_id: listed[1] } : {} };
   const created = /create a group named\s+([^\n<&]+?)\s+with\s+([^\n<&]+)/i.exec(prompt);
   if (created) {
     const names = clean(created[2]!)

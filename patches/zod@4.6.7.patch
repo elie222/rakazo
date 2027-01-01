@@ -1,0 +1,94 @@
+diff --git a/v4/classic/from-json-schema.cjs b/v4/classic/from-json-schema.cjs
+index aca9b7dde3b647387fc9cb2363a0b70775b4cf7d..12b16551c2bd25ef21591539e1aeb0415701b1c7 100644
+--- a/v4/classic/from-json-schema.cjs
++++ b/v4/classic/from-json-schema.cjs
+@@ -569,7 +569,7 @@ function convertBaseSchema(schema, ctx) {
+             }
+             if (schema.pattern) {
+                 // JSON Schema patterns are not implicitly anchored (match anywhere in string)
+-                stringSchema = stringSchema.regex(new RegExp(schema.pattern));
++                stringSchema = stringSchema.regex(patternRegExp(schema.pattern));
+             }
+             zodSchema = stringSchema;
+             break;
+@@ -632,7 +632,7 @@ function convertBaseSchema(schema, ctx) {
+                 const looseRecords = [];
+                 for (const pattern of patternKeys) {
+                     const patternValue = convertSchema(patternProps[pattern], ctx);
+-                    const keySchema = z.string().regex(new RegExp(pattern));
++                    const keySchema = z.string().regex(patternRegExp(pattern));
+                     looseRecords.push(z.looseRecord(keySchema, patternValue));
+                 }
+                 // Build intersection: object schema + all pattern property records
+@@ -659,7 +659,7 @@ function convertBaseSchema(schema, ctx) {
+                 // When additionalProperties is false, reject keys that are neither defined in properties nor matched by any patternProperty.
+                 if (schema.additionalProperties === false) {
+                     const propertyKeys = Object.keys(shape);
+-                    const patterns = patternKeys.map((p) => new RegExp(p));
++                    const patterns = patternKeys.map((p) => patternRegExp(p));
+                     const basePatternSchema = zodSchema;
+                     zodSchema = zodSchema.check((payload) => {
+                         if (!(0, util_js_1.isPlainObject)(payload.value))
+@@ -785,6 +785,15 @@ function convertBaseSchema(schema, ctx) {
+     }
+     return zodSchema;
+ }
++// JSON Schema patterns are Unicode regular expressions; fall back for sources only valid without `u`.
++function patternRegExp(source) {
++    try {
++        return new RegExp(source, "u");
++    }
++    catch {
++        return new RegExp(source);
++    }
++}
+ function convertSchema(schema, ctx) {
+     if (typeof schema === "boolean") {
+         return schema ? z.any() : z.never();
+diff --git a/v4/classic/from-json-schema.js b/v4/classic/from-json-schema.js
+index 1f79b5c85542e6921d9ba13ad07a7e5c6dc60a3f..0ebe7fc01b10422ffa2d121fb2538470d63d24b1 100644
+--- a/v4/classic/from-json-schema.js
++++ b/v4/classic/from-json-schema.js
+@@ -543,7 +543,7 @@ function convertBaseSchema(schema, ctx) {
+             }
+             if (schema.pattern) {
+                 // JSON Schema patterns are not implicitly anchored (match anywhere in string)
+-                stringSchema = stringSchema.regex(new RegExp(schema.pattern));
++                stringSchema = stringSchema.regex(patternRegExp(schema.pattern));
+             }
+             zodSchema = stringSchema;
+             break;
+@@ -606,7 +606,7 @@ function convertBaseSchema(schema, ctx) {
+                 const looseRecords = [];
+                 for (const pattern of patternKeys) {
+                     const patternValue = convertSchema(patternProps[pattern], ctx);
+-                    const keySchema = z.string().regex(new RegExp(pattern));
++                    const keySchema = z.string().regex(patternRegExp(pattern));
+                     looseRecords.push(z.looseRecord(keySchema, patternValue));
+                 }
+                 // Build intersection: object schema + all pattern property records
+@@ -633,7 +633,7 @@ function convertBaseSchema(schema, ctx) {
+                 // When additionalProperties is false, reject keys that are neither defined in properties nor matched by any patternProperty.
+                 if (schema.additionalProperties === false) {
+                     const propertyKeys = Object.keys(shape);
+-                    const patterns = patternKeys.map((p) => new RegExp(p));
++                    const patterns = patternKeys.map((p) => patternRegExp(p));
+                     const basePatternSchema = zodSchema;
+                     zodSchema = zodSchema.check((payload) => {
+                         if (!isPlainObject(payload.value))
+@@ -759,6 +759,15 @@ function convertBaseSchema(schema, ctx) {
+     }
+     return zodSchema;
+ }
++// JSON Schema patterns are Unicode regular expressions; fall back for sources only valid without `u`.
++function patternRegExp(source) {
++    try {
++        return new RegExp(source, "u");
++    }
++    catch {
++        return new RegExp(source);
++    }
++}
+ function convertSchema(schema, ctx) {
+     if (typeof schema === "boolean") {
+         return schema ? z.any() : z.never();

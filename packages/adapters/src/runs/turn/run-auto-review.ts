@@ -155,6 +155,7 @@ export async function autoReviewCheckerProvider(
       onUsage,
       runtime: deps.runtime,
       checker,
+      connectionId: judgeKey.connectionId,
       apiKey: judgeKey.oauth ? undefined : judgeKey.apiKey,
       callObserver,
       billing: judgeKey.billing,
@@ -164,12 +165,14 @@ export async function autoReviewCheckerProvider(
       region: judgeKey.region,
       zeroDataRetention: judgeKey.zeroDataRetention,
       baseUrl: judgeKey.baseUrl,
+      apiProtocol: judgeKey.apiProtocol,
       headers: judgeKey.headers,
       allowPrivateEndpoint: judgeKey.allowPrivateEndpoint,
       cacheCapabilities: judgeKey.cacheCapabilities,
       contextWindow: judgeKey.contextWindow,
       maxTokens: judgeKey.maxTokens,
       reasoning: judgeKey.reasoning,
+      thinkingLevels: judgeKey.thinkingLevels,
       oauth: judgeKey.oauth
         ? {
             credential: judgeKey.oauth,

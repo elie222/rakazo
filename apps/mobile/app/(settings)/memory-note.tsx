@@ -8,10 +8,10 @@ import { useEffect, useState } from "react";
 import { Alert, StyleSheet, Text, TextInput } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { formRead, queryClient, rpcQuery, taggedQueryKey, useSave } from "../../lib/query/query";
@@ -23,19 +23,29 @@ function errorCode(error: unknown): unknown {
 
 /** One memory note: a bot's when opened with its id, otherwise one shared by the space's bots. */
 export default function MemoryNoteScreen() {
-  const params = useLocalSearchParams<{
-    id: string;
-    botId?: string;
-    scope?: string;
-    readOnly?: string;
-  }>();
+  const params = useLocalSearchParams<NoteParams>();
+  return (
+    <MemoryNoteEditor key={JSON.stringify([params.botId, params.scope, params.id])} {...params} />
+  );
+}
+
+type NoteParams = {
+  id: string;
+  botId?: string;
+  scope?: string;
+  readOnly?: string;
+};
+
+function MemoryNoteEditor(params: NoteParams) {
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
   const [note, setNote] = useState<MemoryDocument | null>(null);
   const [draft, setDraft] = useState("");
   const [gone, setGone] = useState(false);
-  const [closing, setClosing] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+  const [savedDraft, setSavedDraft] = useState<string | null>(null);
+  const closing = deleted || savedDraft === draft;
   const [discarding, setDiscarding] = useState(false);
   const { id, botId, scope, readOnly } = params;
   const queryScope = botId ? (scope === "member" ? "member" : "bot") : "user";
@@ -59,23 +69,15 @@ export default function MemoryNoteScreen() {
   const listed =
     listQuery.isFetchedAfterMount && listQuery.status === "success" ? listQuery.data : undefined;
 
-  // A different note in the same screen starts from its own content, never the previous one's.
-  const [shown, setShown] = useState<string | null>(null);
-  const key = `${botId ?? ""}:${queryScope}:${id}`;
-  if (shown !== null && shown !== key) {
-    setShown(null);
-    setNote(null);
-    setDraft("");
-    setGone(false);
-  }
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    if (!listed || shown === key) return;
+    if (!listed || loaded) return;
     const found = listed.find((doc) => doc.id === id);
-    setShown(key);
+    setLoaded(true);
     if (!found) return setGone(true);
     setNote(found);
     setDraft(found.content);
-  }, [listed, shown, key, id]);
+  }, [listed, loaded, id]);
 
   const saving = useSave({
     save: async (
@@ -95,10 +97,10 @@ export default function MemoryNoteScreen() {
         return { kind: "changed", latest: latest.find((doc) => doc.id === input.documentId) };
       }
     },
-    onSaved: (outcome) => {
+    onSaved: (outcome, input) => {
       if (outcome.kind === "saved") {
         setNote(outcome.note);
-        setClosing(true);
+        setSavedDraft(input.content);
       } else if (!outcome.latest) setGone(true);
       else offerLatest(outcome.latest);
     },
@@ -110,7 +112,7 @@ export default function MemoryNoteScreen() {
         if (errorCode(reason) !== "NOT_FOUND") throw reason;
       });
     },
-    onSaved: () => setClosing(true),
+    onSaved: () => setDeleted(true),
     closesScreen: true,
   });
   const busy = saving.pending || removal.pending;
@@ -202,7 +204,10 @@ export default function MemoryNoteScreen() {
       {note ? (
         <TextInput
           value={draft}
-          onChangeText={setDraft}
+          onChangeText={(value) => {
+            setSavedDraft(null);
+            setDraft(value);
+          }}
           accessibilityLabel={note.path}
           editable={writable}
           multiline
@@ -216,9 +221,7 @@ export default function MemoryNoteScreen() {
       {state === "failed" && error ? (
         <LoadFailure message={error} onRetry={() => void refetch()} />
       ) : error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
+        <ErrorText>{error}</ErrorText>
       ) : null}
       {note && state !== "gone" && !locked && isDeletableMemoryDocument(note.path) ? (
         <SettingsGroup>
@@ -248,6 +251,5 @@ function createStyles() {
       lineHeight: 21,
     },
     secondary: { color: native.secondaryLabel, fontSize: 15 },
-    error: { color: mobileTokens().destructive, fontSize: 13 },
   });
 }

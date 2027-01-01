@@ -1,22 +1,36 @@
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
-import { parseLocalDate } from "../primitives/time.js";
+import { localDayOfIso, parseLocalDate } from "../primitives/time.js";
 
 export function collectionRecordTitle(
   fields: readonly CollectionField[],
   record: Pick<CollectionRecord, "values">,
   untitled: string,
 ): string {
+  return collectionRecordTitleSource(fields, record)?.title ?? untitled;
+}
+
+export function collectionRecordTitleSource(
+  fields: readonly CollectionField[],
+  record: Pick<CollectionRecord, "values">,
+) {
   const primary = fields.find((f) => f.primary);
   const candidates = [
-    primary ? record.values[primary.id] : undefined,
-    record.values.title,
-    record.values.name,
-    ...fields.filter((f) => f.type === "text").map((f) => record.values[f.id]),
+    primary?.id,
+    "title",
+    "name",
+    ...fields.filter((f) => f.type === "text").map((f) => f.id),
   ];
-  for (const candidate of candidates) {
-    if (typeof candidate === "string" && candidate.trim().length > 0) return candidate.trim();
+  for (const id of candidates) {
+    if (id === undefined) continue;
+    const candidate = record.values[id];
+    if (typeof candidate !== "string" || !candidate.trim()) continue;
+    const field = fields.find((f) => f.id === id);
+    return {
+      fieldId: id,
+      title: field?.type === "select" ? optionLabel(field, candidate).trim() : candidate.trim(),
+    };
   }
-  return untitled;
+  return null;
 }
 
 function optionLabel(field: CollectionField, value: unknown): string {
@@ -38,9 +52,12 @@ export function formatFieldValue(
     return value.map((item) => optionLabel(field, item)).join(", ");
   }
   if (field.type === "date" && typeof value === "string") {
-    const date = parseLocalDate(value);
+    // A local midnight can roll into tomorrow in zones that skipped an entire day.
+    const day = localDayOfIso(value);
+    const date = day?.length === 10 ? new Date(day) : parseLocalDate(value);
     if (date) {
       return date.toLocaleDateString(undefined, {
+        timeZone: day?.length === 10 ? "UTC" : undefined,
         month: "short",
         day: "numeric",
         year: "numeric",
@@ -50,4 +67,21 @@ export function formatFieldValue(
   if (Array.isArray(value)) return value.map(String).join(", ");
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
+}
+
+// Missing or retired choices stay visible together in the unassigned column.
+export function collectionBoard(fields: readonly CollectionField[], groupByFieldId?: string) {
+  const groupField =
+    fields.find((field) => field.id === groupByFieldId && field.type === "select") ??
+    fields.find((field) => field.type === "select");
+  const options = groupField?.options ?? [];
+  const choices = new Set(options.map((option) => option.id));
+  const summaryField = fields.find(
+    (field) => !field.primary && field.id !== groupField?.id && field.type !== "relation",
+  );
+  function columnKeyOf(record: Pick<CollectionRecord, "values">) {
+    const value = groupField && record.values[groupField.id];
+    return typeof value === "string" && choices.has(value) ? value : "";
+  }
+  return { groupField, options, summaryField, columnKeyOf };
 }

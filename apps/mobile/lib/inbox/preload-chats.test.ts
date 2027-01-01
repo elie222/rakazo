@@ -188,6 +188,18 @@ it("refreshes only changed conversations, including changes while fetching", asy
     { groupId: "g" },
   ]);
 });
+it("keeps unchanged chats when another Space is selected, but not one that changed who sees it", async () => {
+  // Only the selected Space's bots list their thread ID.
+  const rows = (bot: object) =>
+    inboxChats([
+      { type: "bot", bot: { id: "b", updatedAt: "1", preview: "same", ...bot } },
+    ] as unknown as InboxItem[]);
+  await preload(rows({ conversationMode: "shared", threadId: "shared-chat" }));
+  await preload(rows({ conversationMode: "shared" }));
+  expect(state.rpc).toHaveBeenCalledTimes(1);
+  await preload(rows({ conversationMode: "private" }));
+  expect(state.rpc).toHaveBeenCalledTimes(2);
+});
 it("never replaces a newer saved message with a stale response", async () => {
   const key = `${state.space}/bot:b`;
   state.saved.set(key, { threadId: "t", cursor: 9 });
@@ -203,4 +215,21 @@ it("prioritizes new replies over untouched chats on a cold start", async () => {
     "active",
     "cold",
   ]);
+});
+
+it("reports a failed fetch even when a newer inbox replaces the remaining queue", async () => {
+  const started = deferred<void>();
+  const answer = deferred<unknown>();
+  state.rpc.mockImplementationOnce(() => {
+    started.resolve();
+    return answer.promise;
+  });
+  const first = preloadChats([{ botId: "gone" }, { botId: "stale" }]);
+  await started.promise;
+  const next = preloadChats([{ botId: "new" }]);
+  const error = Object.assign(new Error("Gone"), { status: 410 });
+  answer.reject(error);
+  await expect(first).rejects.toBe(error);
+  await next;
+  expect(state.rpc.mock.calls.map(([, input]) => input.botId)).toEqual(["gone", "new"]);
 });

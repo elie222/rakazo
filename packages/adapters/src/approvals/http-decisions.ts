@@ -8,6 +8,7 @@ import type {
   DecisionResult,
 } from "@rakazo/adapter-kit";
 import { DecisionProviderError } from "@rakazo/adapter-kit";
+import { cancelResponseBody } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { estimateTextTokens, lowTextTokens } from "../runtime/context/context-selection.js";
@@ -106,7 +107,7 @@ export class HttpDecisionProvider implements DecisionProvider {
       if (!response.ok) {
         if (response.status >= 400 && response.status < 500)
           usage = { inputTokens: 0, outputTokens: 0, costUsd: 0, usageSource: "provider-rejected" };
-        void response.body?.cancel().catch(() => undefined);
+        cancelResponseBody(response);
         throw new DecisionProviderError(
           response.status === 401 || response.status === 403
             ? "authentication"

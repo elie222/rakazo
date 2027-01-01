@@ -38,6 +38,7 @@ export * from "./avatars/logo-avatar-art.js";
 export * from "./avatars/logo-avatar-motion.js";
 export * from "./avatars/logo-avatar-traits.js";
 export * from "./avatars/notification-avatar.js";
+export * from "./billing/kind-limit.js";
 export * from "./billing/spending.js";
 export * from "./billing/subscription.js";
 export * from "./bots/bot-chat-route.js";
@@ -56,6 +57,7 @@ export { identitySource } from "./bots/identity-source.js";
 export * from "./bots/instruction-diff.js";
 export * from "./bots/open-work-list.js";
 export * from "./bots/room-settings.js";
+export * from "./calendar/entry-labels.js";
 export * from "./calendar/local-day.js";
 export * from "./calendar/occurrences.js";
 export * from "./calls/auto-speak.js";
@@ -73,28 +75,34 @@ export * from "./calls/speech-feed.js";
 export * from "./calls/speech-locale.js";
 export * from "./calls/speech-rate.js";
 export * from "./calls/speech-text.js";
+export * from "./calls/tinyasr.js";
 export * from "./calls/transcript-merge.js";
 export * from "./calls/voice-chat-groups.js";
 export * from "./calls/voice-response.js";
 export * from "./calls/voice-timing.js";
 export * from "./changelog/product-changelog.js";
 export * from "./collections/record-format.js";
+export * from "./collections/record-values.js";
 export * from "./composer/composer-draft-key.js";
 export * from "./composer/composer-mention-bindings.js";
 export * from "./composer/composer-mention-picker.js";
 export * from "./composer/composer-mentions.js";
 export * from "./composer/composer-slash.js";
 export * from "./composer/group-mentions.js";
+export * from "./composer/outbox-coordinator.js";
 export * from "./composer/send-reply.js";
 export * from "./composer/send-state.js";
+export * from "./composer/user-mentions.js";
 export * from "./computers/artifact-sandbox.js";
 export * from "./computers/computer-browsers.js";
 export * from "./computers/computer-state.js";
 export * from "./computers/computer-updates.js";
 export * from "./computers/home-versions.js";
+export * from "./computers/page-lists.js";
 export * from "./computers/page-source-feed.js";
 export * from "./computers/private-surface.js";
 export * from "./computers/screen-reconnect.js";
+export * from "./computers/table-document.js";
 export * from "./deployment/compose-update.js";
 export * from "./deployment/env-flag.js";
 export * from "./deployment/self-update.js";
@@ -123,8 +131,11 @@ export * from "./mail/mailbox.js";
 export * from "./meetings/calendar-availability.js";
 export * from "./meetings/local-recording.js";
 export * from "./meetings/meeting-display.js";
+export * from "./messages/artifact-upload.js";
 export * from "./messages/attachments.js";
+export * from "./messages/dashboard.js";
 export * from "./messages/events.js";
+export * from "./messages/interactive-card-state.js";
 export * from "./messages/markdown-plain.js";
 export * from "./messages/message-pages.js";
 export * from "./messages/message-reactions.js";
@@ -149,11 +160,13 @@ export * from "./models/model-connection-error.js";
 export * from "./models/model-connection-form.js";
 export * from "./models/model-marks.js";
 export * from "./models/model-oauth.js";
+export * from "./models/model-picker-view.js";
 export * from "./models/model-probe.js";
 export * from "./models/model-providers.js";
 export * from "./models/model-role-settings.js";
 export * from "./models/model-settings-form.js";
 export * from "./models/provider-settings-form.js";
+export * from "./models/recommended-models.js";
 export * from "./pages/review.js";
 export * from "./peers/peer-exchanges.js";
 export * from "./peers/peer-history.js";
@@ -169,20 +182,24 @@ export * from "./primitives/format-time-until.js";
 export * from "./primitives/http-response.js";
 export * from "./primitives/keyed-listeners.js";
 export * from "./primitives/list-search.js";
+export * from "./primitives/listeners.js";
+export * from "./primitives/pagination.js";
 export * from "./primitives/query-refresh.js";
 export * from "./primitives/records.js";
 export * from "./primitives/refresh-coalescer.js";
-export * from "./primitives/response-bytes.js";
 export * from "./primitives/retry.js";
 export * from "./primitives/retry-policy.js";
 export * from "./primitives/search.js";
 export * from "./primitives/shell-quote.js";
 export * from "./primitives/text-hash.js";
 export {
+  DAY_MS,
   formatShortHistoryDate,
+  HOUR_MS,
   isEndOfZonedDay,
   localDateOfDay,
   localDayOfIso,
+  MINUTE_MS,
   offsetDateTime,
   parseLocalDate,
   validTimezoneOrUtc,
@@ -200,7 +217,9 @@ export * from "./routines/routine-runs.js";
 export * from "./routines/schedule.js";
 export * from "./runs/activity-sections.js";
 export * from "./runs/approval/action-approval.js";
+export * from "./runs/approval/git-control-files.js";
 export * from "./runs/approval/settled-approval.js";
+export * from "./runs/approval/shell-command-safety.js";
 export * from "./runs/external-effect-status.js";
 export * from "./runs/given-arguments.js";
 export * from "./runs/run-error.js";

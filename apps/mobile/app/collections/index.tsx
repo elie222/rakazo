@@ -23,6 +23,7 @@ import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { Chevron } from "../../components/ui/row-accessories";
+import { WorkspaceAppIllustration } from "../../components/ui/workspace-app-illustration";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CreateListSheet, RecordSheet } from "../../lib/collections/crm-sheets";
@@ -106,7 +107,7 @@ export default function CollectionsScreen() {
       }
     },
     stale: [listRead.queryKey, rpcQuery("pins/list", {}).queryKey.slice(0, -1)],
-    onFailed: (cause) => Alert.alert(t`CRM`, errorText(cause, t`Try again.`)),
+    onFailed: (cause) => Alert.alert(t`Lists`, errorText(cause, t`Try again.`)),
   });
 
   const deleteCollection = useSave({
@@ -123,7 +124,7 @@ export default function CollectionsScreen() {
 
   function confirmDeleteCollection(col: Collection) {
     if (deleteCollection.pending) return;
-    Alert.alert(t`Delete list?`, t`This removes the list and its records from CRM.`, [
+    Alert.alert(t`Delete list?`, t`This removes the list and its records.`, [
       { text: t`Cancel`, style: "cancel" },
       {
         text: t`Delete`,
@@ -134,7 +135,7 @@ export default function CollectionsScreen() {
   }
 
   useScreenHeader({
-    title: activeCollection?.name ?? t`CRM`,
+    title: activeCollection?.name ?? t`Lists`,
     actions: !listQuery.data
       ? null
       : activeCollection
@@ -213,7 +214,7 @@ export default function CollectionsScreen() {
     return (
       <View style={[styles.screen, sideInsets]}>
         <LoadFailure
-          message={errorText(listQuery.error, t`Could not load CRM.`)}
+          message={errorText(listQuery.error, t`Could not load lists.`)}
           onRetry={() => void listQuery.refetch()}
         />
       </View>
@@ -249,14 +250,15 @@ export default function CollectionsScreen() {
           }
         >
           <EmptyState
-            title={t`No CRM lists yet`}
+            media={<WorkspaceAppIllustration app="collections" />}
+            title={t`No lists yet`}
             action={{
               label: t`New list`,
               prominence: "primary",
               onPress: () => setCreatingList(true),
             }}
           >
-            <AskBotButton prompt={t`Create a CRM list for `} />
+            <AskBotButton prompt={t`Create a list for `} />
           </EmptyState>
         </ScrollView>
         {createListSheet}
@@ -319,7 +321,7 @@ export default function CollectionsScreen() {
             >
               <AskBotButton
                 conversationMode={activeCollection.memberUserId ? "private" : "shared"}
-                prompt={t`Add records to the "${activeCollection.name}" CRM list: `}
+                prompt={t`Add records to the "${activeCollection.name}" list: `}
               />
             </EmptyState>
           )

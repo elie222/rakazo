@@ -9,8 +9,8 @@ import {
   readPublicPluginText,
 } from "./plugin-connectors.js";
 
-/** Upstream packs written specifically for another host app's own SDK or API. */
-const HOST_SPECIFIC_PLUGINS = new Set(["cursor-sdk", "origin-apps"]);
+/** Upstream packs tied to another host app's own SDK, API, or private OAuth client credentials. */
+const EXCLUDED_UPSTREAM_PLUGINS = new Set(["cursor-sdk", "origin-apps", "x-money"]);
 /** Upstream skill-only packs curated for Rakazo's default Skills browse list. */
 const FEATURED_UPSTREAM_SKILL_PACKS = new Set(["teaching"]);
 
@@ -81,7 +81,7 @@ export function parsePluginMarketplace(
       continue;
     }
     const entry = parsed.data;
-    if (HOST_SPECIFIC_PLUGINS.has(entry.name.toLowerCase())) {
+    if (EXCLUDED_UPSTREAM_PLUGINS.has(entry.name.toLowerCase())) {
       skipped++;
       continue;
     }
@@ -189,7 +189,10 @@ export function pluginDisplayName(name: string): string {
 
 /** Cache is per API router instance; failures are never cached. Concurrent
  * requests share one bounded fetch, without sharing an actor's abort signal. */
-export function createPluginMarketplace(read: PluginTextReader = readPublicPluginText) {
+export function createPluginMarketplace(
+  read: PluginTextReader = readPublicPluginText,
+  registries: readonly Registry[] = REGISTRIES,
+) {
   const cache = new Map<
     string,
     { expires: number; data: ReturnType<typeof parsePluginMarketplace> }
@@ -353,7 +356,7 @@ export function createPluginMarketplace(read: PluginTextReader = readPublicPlugi
   }
   return {
     async catalog(query: string): Promise<PluginMarketplaceCatalog> {
-      const results = await Promise.allSettled(REGISTRIES.map(registryData));
+      const results = await Promise.allSettled(registries.map(registryData));
       const entries: PluginMarketplaceEntry[] = [];
       const unavailableRegistries: string[] = [];
       let skippedEntries = 0;
@@ -361,7 +364,7 @@ export function createPluginMarketplace(read: PluginTextReader = readPublicPlugi
         if (result.status === "fulfilled") {
           entries.push(...result.value.entries);
           skippedEntries += result.value.skipped;
-        } else unavailableRegistries.push(REGISTRIES[i]!.name);
+        } else unavailableRegistries.push(registries[i]!.name);
       }
       const now = Date.now();
       return {
@@ -376,7 +379,7 @@ export function createPluginMarketplace(read: PluginTextReader = readPublicPlugi
     },
     /** Starts loading every registry into memory so the first browse does not wait on GitHub. */
     async warm(): Promise<void> {
-      const results = await Promise.allSettled(REGISTRIES.map(registryData));
+      const results = await Promise.allSettled(registries.map(registryData));
       const failed = results.find(
         (result): result is PromiseRejectedResult => result.status === "rejected",
       );

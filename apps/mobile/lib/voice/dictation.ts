@@ -13,6 +13,13 @@ import {
 } from "@rakazo/core";
 import { Platform } from "react-native";
 import { reportMobileError } from "../platform/monitoring";
+import {
+  getAppleSpeechRecognizer,
+  isAppleSpeechAnalyzerAvailable,
+} from "./apple-speech-recognizer";
+import { isTinyAsrNativeAvailable } from "./tinyasr-models";
+import { loadTinyAsrEnabled } from "./tinyasr-preference";
+import { getTinyAsrRecognizer } from "./tinyasr-recognizer";
 
 /** Quiet gap that ends an utterance. A natural breath is well under it, a finished turn well over. */
 export const ENDPOINT_SILENCE_MS = 1_200;
@@ -120,8 +127,14 @@ export function setSpeechRecognizer(recognizer: SpeechRecognizer | null): void {
   supported = null;
 }
 
-async function load(): Promise<SpeechRecognizer> {
+async function load(lang?: string): Promise<SpeechRecognizer> {
   if (injected) return injected;
+  if (isTinyAsrNativeAvailable() && (await loadTinyAsrEnabled())) {
+    return getTinyAsrRecognizer();
+  }
+  if (Platform.OS === "ios" && lang && (await isAppleSpeechAnalyzerAvailable(lang))) {
+    return getAppleSpeechRecognizer();
+  }
   // The native recognizer loads on first dictation, not with every screen that imports this.
   const { ExpoSpeechRecognitionModule } = await import("expo-speech-recognition");
   return ExpoSpeechRecognitionModule as unknown as SpeechRecognizer;
@@ -204,7 +217,7 @@ export async function listen(opts: {
   if (opts.signal?.aborted) return;
   stop();
   const mine = token;
-  const recognizer = await load();
+  const recognizer = await load(opts.lang || "en-US");
   const lang = supportedSpeechTag(opts.lang || "en-US", await supportedLocales(recognizer));
   // A hang-up or a newer session landed while the native module was loading.
   if (token !== mine) return;
@@ -346,11 +359,13 @@ function onResult(session: Session, event: ResultEvent): void {
     session.heard = heard;
   }
   const text = transcript(session);
-  if (!text) return;
+  if (!text && !session.ownEndpoint) return;
   // With the caller's own pause limit, only new words count as being heard.
   if (session.ownEndpoint && text === session.reported) return;
   session.reported = text;
   session.onInterim?.(text);
+  // Clear withdrawn words from the composer without counting silence as new speech.
+  if (!text) return;
   // Any result means the caller was just heard, so the quiet gap restarts here — including
   // a phrase the recognizer finalises after repeating it, whose boundary is a breath.
   armSilence(session);

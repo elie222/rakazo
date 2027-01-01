@@ -2,6 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { abortableDelay } from "../primitives/async.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { isRunWorking } from "../runs/run-state.js";
+import type { LiveThreadMessage, LiveThreadRun } from "../threads/thread-snapshot-events.js";
 
 /** One line of a call's transcript. */
 export type CallExchange = { role: "user" | "bot"; text: string };
@@ -176,6 +177,22 @@ export function callTurn(thread: CallThread | null, text: string): CallTurn {
     return { kind: "answer", messageId: ask.message.id, runId: ask.runId, answer: text };
   }
   return isRunWorking(thread?.run?.status) ? { kind: "follow_up" } : { kind: "send" };
+}
+
+/** A follow-up receipt has no run id. Its words may also start a later continuation. */
+export function failedCallTurn(
+  thread: { run: LiveThreadRun | null; messages: readonly LiveThreadMessage[] } | null,
+  callId: string,
+  expected: string | null,
+  steered: string | undefined,
+) {
+  const run = thread?.run;
+  if (run?.status !== "failed") return;
+  if (expected || !steered) return run.id === expected ? run : undefined;
+  if (run.id === steered) return run;
+  if (run.trigger !== "follow_up" || !run.createdAt) return;
+  const last = thread?.messages.findLast((message) => message.role === "user");
+  if (last?.callId === callId && last.createdAt && run.createdAt >= last.createdAt) return run;
 }
 
 /** The status the thread shows for `runId`, among its active runs or as its run. */

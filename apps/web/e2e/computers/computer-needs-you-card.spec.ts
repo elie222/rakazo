@@ -1,10 +1,9 @@
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import {
-  activeBotId,
   captureScreenshot,
   completeOnboarding,
-  createNamedBot,
+  createSpaceBot,
   rpc,
   signup,
 } from "../helpers/helpers";
@@ -13,11 +12,11 @@ test("needs-you computer card opens a group member bot computer", async ({ page 
   const stamp = Date.now();
   await signup(page, `needs-you-group-${stamp}@rakazo.test`, "password12", "Needs You Group");
   await completeOnboarding(page);
-  const chiefId = activeBotId(page);
-  const writerId = await createNamedBot(page, "Writer");
+  const plannerId = await createSpaceBot(page, "Planner");
+  const writerId = await createSpaceBot(page, "Writer");
   const group = await rpc<{ id: string }>(page, "groups/create", {
     name: "Needs you team",
-    botIds: [chiefId, writerId],
+    botIds: [plannerId, writerId],
   });
 
   await mockGroupComputerCard(page, group.id, writerId);
@@ -61,6 +60,7 @@ async function expectSidebarEdgeClickReachesComputer(page: Page) {
 }
 
 async function mockGroupComputerCard(page: Page, groupId: string, botId: string) {
+  const { userId } = await rpc<{ userId: string }>(page, "me", {});
   await page.route("**/rpc/threads/get", async (route) => {
     const post = route.request().postData() ?? "";
     if (!post.includes(groupId)) {
@@ -84,21 +84,42 @@ async function mockGroupComputerCard(page: Page, groupId: string, botId: string)
       });
       return;
     }
+    const createdAt = new Date().toISOString();
+    // Only the member whose run waits is told the computer needs them.
+    const run = {
+      id: "run-needs-you",
+      botId,
+      threadId: snap.threadId,
+      userId,
+      taskId: "task-needs-you",
+      status: "waiting_takeover",
+      trigger: "user",
+      routineId: null,
+      modelProvider: null,
+      modelId: null,
+      error: null,
+      startedAt: createdAt,
+      completedAt: null,
+      createdAt,
+    };
     await route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
         json: {
           ...snap,
+          run,
+          activeRuns: [run],
           messages: [
             ...messages,
             {
               id: "msg-needs-you-computer",
               threadId: snap.threadId,
               seq: Math.max(snap.cursor, 0) + 1,
+              runId: run.id,
               role: "bot",
               botId,
               blocks: [{ kind: "computer", state: "Needs you", text: "Sign in to continue." }],
-              createdAt: new Date().toISOString(),
+              createdAt,
             },
           ],
         },

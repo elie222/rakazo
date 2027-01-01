@@ -1,15 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ApprovalRuleChoice } from "@rakazo/core";
-import { approvalRuleChoices, listSearch } from "@rakazo/core";
+import { approvalRuleChoiceGroups, approvalRuleChoices, listSearch } from "@rakazo/core";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useLayoutEffect, useMemo, useState } from "react";
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { EmptyState } from "../../components/ui/empty-state";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { useThemedStyles } from "../../lib/native/native";
 import { queryClient, targetRpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -62,7 +62,7 @@ export default function AddApprovalRule() {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerSearchBarOptions: {
-        placeholder: t`Search tools`,
+        placeholder: t`Search tools or commands`,
         hideWhenScrolling: false,
         autoCapitalize: "none",
         onChangeText: (event: { nativeEvent: { text: string } }) =>
@@ -76,15 +76,11 @@ export default function AddApprovalRule() {
   const { visible } = listSearch(choices ?? [], query, {
     text: (choice) => [choice.label, choice.matchValue],
   });
-  const row = (choice: ApprovalRuleChoice) => (
-    <SettingsRow
-      key={`${choice.matchKind}:${choice.matchValue}`}
-      accessibilityRole="button"
-      disabled={pending}
-      onPress={() => add.run(choice)}
-      title={choice.label}
-    />
-  );
+  const groups = approvalRuleChoiceGroups(visible);
+  const labels: Record<ApprovalRuleChoice["matchKind"], string> = {
+    command: t`Shell commands`,
+    tool: t`Tools`,
+  };
 
   return (
     <SettingsScreen keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
@@ -94,23 +90,31 @@ export default function AddApprovalRule() {
           onRetry={() => void queryClient.resetQueries({ queryKey: rulesRead.queryKey })}
         />
       ) : error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
+        <ErrorText>{error}</ErrorText>
       ) : null}
-      {choices && visible.length === 0 ? (
+      {choices && groups.length === 0 ? (
         <EmptyState message={t`No matches`} />
       ) : (
-        <SettingsGroup>{visible.map(row)}</SettingsGroup>
+        groups.map((group) => (
+          <SettingsGroup key={group.kind} label={labels[group.kind]}>
+            {group.choices.map((choice) => (
+              <SettingsRow
+                key={`${choice.matchKind}:${choice.matchValue}`}
+                accessibilityRole="button"
+                disabled={pending}
+                onPress={() => add.run(choice)}
+                title={choice.label}
+              />
+            ))}
+          </SettingsGroup>
+        ))
       )}
     </SettingsScreen>
   );
 }
 
 function createStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
     content: { width: "100%", padding: 20, gap: 24, paddingBottom: 40 },
-    error: { color: tokens.destructive, fontSize: 14 },
   });
 }

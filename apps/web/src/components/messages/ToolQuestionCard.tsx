@@ -87,7 +87,15 @@ function QuestionField({
                 : String(value)
           }
           {...(field.type === "number"
-            ? { min: field.minimum, max: field.maximum, step: field.integer ? 1 : "any" }
+            ? {
+                // The browser counts steps from min, so whole numbers need a whole step base.
+                min:
+                  field.integer && field.minimum !== undefined
+                    ? Math.ceil(field.minimum)
+                    : field.minimum,
+                max: field.maximum,
+                step: field.integer ? 1 : "any",
+              }
             : { minLength: field.minLength, maxLength: field.maxLength })}
           onChange={(event) => onChange(event.target.value)}
         />
@@ -106,17 +114,22 @@ export function ToolQuestionCard({
   messageId,
   target,
   canAnswer,
+  onDone,
 }: {
   block: ToolQuestionBlock;
   messageId: string;
   target: ArtifactTarget;
   canAnswer: boolean;
+  onDone?: () => void | Promise<void>;
 }) {
   const { t } = useLingui();
   const { question } = block;
   const answer = useSave({
     save: (input: ToolAnswer, rpc) =>
       rpc.threads.answerToolQuestion({ ...target, messageId, ...input }),
+    onSaved: () => {
+      void onDone?.();
+    },
   });
   const { approval, receipt, status, accept, decline, fieldProps } = useToolQuestion(block, answer);
   const open = status === "pending" && canAnswer;

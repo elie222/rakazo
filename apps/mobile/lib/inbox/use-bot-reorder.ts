@@ -10,7 +10,7 @@ import { currentSessionGeneration } from "../api/session";
 import { errorText } from "../api/user-error";
 import { hapticSelection } from "../native/haptics";
 import type { ReorderEntry } from "./bot-reorder";
-import { applyBotReorder, canReorderSpace } from "./bot-reorder";
+import { applyBotReorder, canReorderSpace, overlayBotOrder } from "./bot-reorder";
 import type { InboxSpace } from "./inbox-spaces";
 
 type PendingReorder = {
@@ -82,19 +82,7 @@ export function useBotReorder({
     return displaySpaces.map((space) => {
       const overlay = optimisticBySpace.get(space.id);
       if (!overlay) return space;
-      const visibleIds = new Set(space.bots.map((bot) => bot.id));
-      const byId = new Map(space.bots.map((bot) => [bot.id, bot]));
-      const ordered: (MobileBot | SpaceBot)[] = [];
-      for (const item of overlay) {
-        if (!visibleIds.has(item.id)) continue;
-        const current = byId.get(item.id) ?? item;
-        ordered.push(
-          current.sectionId === item.sectionId
-            ? current
-            : { ...current, sectionId: item.sectionId },
-        );
-      }
-      return { ...space, bots: ordered };
+      return { ...space, bots: overlayBotOrder(space.bots, overlay) };
     });
   }, [displaySpaces, optimisticBySpace]);
 
@@ -209,12 +197,13 @@ export function useBotReorder({
       const moved = entries[fromIndex];
       if (moved?.kind !== "bot") return;
       const spaceId = moved.spaceId;
-      const rawSpaceBots: readonly (MobileBot | SpaceBot)[] =
-        optimisticRef.current.get(spaceId) ??
-        (spaceId === currentSpaceId
+      const base =
+        spaceId === currentSpaceId
           ? baseBots
-          : (baseSpaces.find((space) => space.id === spaceId)?.bots ?? []));
-      if (rawSpaceBots.length === 0) return;
+          : (baseSpaces.find((space) => space.id === spaceId)?.bots ?? []);
+      if (base.length === 0) return;
+      const overlay = optimisticRef.current.get(spaceId);
+      const rawSpaceBots = overlay ? overlayBotOrder(base, overlay) : base;
 
       const result = applyBotReorder(entries, rawSpaceBots, fromIndex, toIndex);
       if (!result) return;

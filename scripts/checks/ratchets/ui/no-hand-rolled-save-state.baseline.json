@@ -38,7 +38,6 @@
   "apps/web/src/pages/settings/VoiceSettingsOverlay.tsx": 1,
   "apps/web/src/pages/shell/bots/bot-panel.tsx": 1,
   "apps/web/src/pages/shell/bots/use-agent-import-source.ts": 1,
-  "apps/web/src/pages/shell/bots/use-teaching.ts": 1,
   "apps/web/src/pages/shell/chat/message-cards.tsx": 2,
   "apps/web/src/pages/shell/use-routine-editor.ts": 1,
   "apps/web/src/pages/space/GroupPanel.tsx": 2,

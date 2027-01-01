@@ -10,6 +10,7 @@ import {
   ModelOutputError,
   TransientModelError,
 } from "@rakazo/adapter-kit";
+import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/core";
 import {
   legacyScopedToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
@@ -166,7 +167,9 @@ function fixture(runId = "run-1") {
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt ? { id: run.taskId, prompt: "Update shared state" } : run,
+      ),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(run, data);
         return { count: 1 };
@@ -206,9 +209,7 @@ function fixture(runId = "run-1") {
           artifactRows.find((row) => row.id === where.id) ?? null,
       ),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: "Update shared state" })),
-    },
+
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
     userModelRoleChoice: { findMany: vi.fn(async () => []) },
@@ -354,6 +355,13 @@ describe("retrying a failed typed reply", () => {
     const finalize = await fixture().failFromModel(
       new ModelOutputError("Provider returned an empty response"),
     );
+    expect(finalize).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed", retryable: true }),
+    );
+  });
+
+  it("offers a fresh reply when the model sign-in expired, for once it is renewed", async () => {
+    const finalize = await fixture().failFromModel(new Error(MODEL_SIGN_IN_EXPIRED_ERROR));
     expect(finalize).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "failed", retryable: true }),
     );

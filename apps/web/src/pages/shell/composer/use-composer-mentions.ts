@@ -2,13 +2,15 @@ import { useLingui } from "@lingui/react/macro";
 import type { Bot, Connection, ConnectionCatalogItem, Group, Routine } from "@rakazo/contracts";
 import {
   buildComposerMentionOptions,
+  canMentionTeammates,
+  composerMentionGroup,
   connectedAppMarks,
   createRoutineMentionBatcher,
   mentionConnectorsFrom,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { queryClient } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
@@ -30,22 +32,30 @@ export function useComposerMentions({
   rpc,
   queries,
   bots,
+  activeBot,
   groups,
   groupId,
   integrationsOpen,
   initialBotsLoaded,
+  mentionsActive = true,
 }: {
   spaceId: string | null;
   userId: string | undefined;
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
   bots: Bot[];
+  activeBot?: Bot;
   groups: Group[];
   groupId: string | undefined;
   integrationsOpen: boolean;
   initialBotsLoaded: boolean;
+  /** Defer routine and teammate mention queries until the composer needs them. */
+  mentionsActive?: boolean;
 }) {
   const { i18n } = useLingui();
+  const [mentionsOpened, setMentionsOpened] = useState(false);
+  const onMentionOpen = useCallback(() => setMentionsOpened(true), []);
+  const mentionsEnabled = mentionsActive || mentionsOpened;
   const loadRoutineMentions = useMemo(
     () =>
       createRoutineMentionBatcher(
@@ -58,6 +68,7 @@ export function useComposerMentions({
     queries: bots.map((bot) => ({
       ...queries.routines.list.queryOptions({ input: { botId: bot.id } }),
       queryFn: ({ signal }: { signal: AbortSignal }) => loadRoutineMentions(bot.id, signal),
+      enabled: mentionsEnabled,
     })),
     combine: routineListData,
   });
@@ -111,35 +122,23 @@ export function useComposerMentions({
     return bots.length === 0 ? [] : mentionConnectorsFrom(connections ?? [], catalog ?? []);
   }, [bots.length, composerConnections.data]);
   const inGroup = Boolean(groupId);
-  const people = useQuery({
+  const showPeople = inGroup || canMentionTeammates(activeBot);
+  const roster = useQuery({
     ...queries.spaces.members.list.queryOptions({ input: { spaceId: spaceId ?? "" } }),
-    enabled: inGroup && Boolean(spaceId),
+    enabled: mentionsEnabled && showPeople && Boolean(spaceId),
   }).data?.members;
+  const people = showPeople && spaceId ? roster : undefined;
   const groupMembers = groups.find((group) => group.id === groupId)?.members;
   const composerMentionTargets = useMemo(
     () =>
       buildComposerMentionOptions({
         query: "",
-        includeEveryone: inGroup,
+        ...composerMentionGroup(groupId, groupMembers),
         people,
         myUserId: userId,
-        currentGroupId: groupId,
-        groupMemberNames: groupMembers?.map((member) => member.name),
-        groupMemberBotIds: groupMembers?.map((member) => member.botId),
-        bots: bots.map((bot) => ({
-          id: bot.id,
-          name: bot.name,
-          color: bot.color,
-          avatarSet: bot.avatarSet,
-        })),
-        groups: groups.map((group) => ({ id: group.id, name: group.name })),
-        routines: mentionRoutines.map((routine) => ({
-          id: routine.id,
-          name: routine.name,
-          crons: routine.crons,
-          botId: routine.botId,
-          botName: routine.botName,
-        })),
+        bots,
+        groups,
+        routines: mentionRoutines,
         connectors: mentionConnectors,
         cronLabels: cronLabels(i18n.locale),
       }),
@@ -151,10 +150,9 @@ export function useComposerMentions({
       groupMembers,
       groups,
       i18n.locale,
-      inGroup,
       mentionConnectors,
       mentionRoutines,
     ],
   );
-  return { composerMentionTargets, footerLogos, setFooterLogos };
+  return { composerMentionTargets, footerLogos, setFooterLogos, onMentionOpen };
 }

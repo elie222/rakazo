@@ -23,6 +23,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   toast,
+  WorkspaceAppIllustration,
 } from "@rakazo/ui-web";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -38,7 +39,7 @@ import {
   Table2,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -129,14 +130,21 @@ export function CollectionsPage() {
     writeLastCollectionId(userId, activeCollection.spaceId, activeCollection.id);
   }, [activeCollection, collectionId, userId]);
 
+  const recordsSearch = useDeferredValue(search.trim());
   const recordsQueryOptions = queries.collections.records.list.queryOptions({
     input: activeCollection
-      ? { collectionId: activeCollection.id, query: search.trim() || undefined }
+      ? { collectionId: activeCollection.id, query: recordsSearch || undefined }
       : skipToken,
   });
   const recordsQuery = useQuery({
     ...recordsQueryOptions,
     refetchOnWindowFocus: "always",
+    // A search keeps showing this collection's last results until its own arrive.
+    placeholderData: (previous, previousQuery) =>
+      (previousQuery?.queryKey[1] as { input?: { collectionId?: string } } | undefined)?.input
+        ?.collectionId === activeCollection?.id
+        ? previous
+        : undefined,
   });
 
   const moveRecord = useSave({
@@ -188,7 +196,7 @@ export function CollectionsPage() {
             ? bot.conversationMode === "private"
             : bot.conversationMode !== "private",
         )}
-        prompt={t`Add records to the "${activeCollection.name}" CRM list: `}
+        prompt={t`Add records to the "${activeCollection.name}" list: `}
       />
     </>
   ) : null;
@@ -203,10 +211,19 @@ export function CollectionsPage() {
           : record,
       )
     : records;
+  // Kept while its edits are unsaved, even when a search result that arrives leaves it out.
+  const [openedRecord, setOpenedRecord] = useState<(typeof records)[number] | null>(null);
   const selectedRecord = useMemo(
-    () => shownRecords.find((r) => r.id === selectedRecordId) ?? null,
-    [shownRecords, selectedRecordId],
+    () =>
+      shownRecords.find((r) => r.id === selectedRecordId) ??
+      (hasSearch && openedRecord?.id === selectedRecordId ? openedRecord : null),
+    [shownRecords, selectedRecordId, hasSearch, openedRecord],
   );
+
+  function openRecord(record: (typeof records)[number]) {
+    setOpenedRecord(record);
+    setSelectedRecordId(record.id);
+  }
 
   useEffect(() => {
     if (activeCollection?.views[0]) {
@@ -219,7 +236,7 @@ export function CollectionsPage() {
   }, [activeCollection?.id]);
 
   useEffect(() => {
-    if (recordParam && recordParamApplies) setSelectedRecordId(recordParam);
+    setSelectedRecordId(recordParamApplies ? recordParam : null);
   }, [recordParam, recordParamApplies]);
 
   function clearSelectedRecord() {
@@ -303,7 +320,7 @@ export function CollectionsPage() {
                       variant="ghost"
                       size="sm"
                       className="app-no-drag -ms-2 max-w-full min-w-0 shrink gap-1 px-2 text-body-lg font-medium text-foreground"
-                      aria-label={t`CRM list: ${activeCollection.name}`}
+                      aria-label={t`List: ${activeCollection.name}`}
                     />
                   }
                 >
@@ -338,7 +355,7 @@ export function CollectionsPage() {
             </SectionHeading>
           ) : (
             <SectionHeading as="h2" variant="title" className="truncate">
-              <Trans>CRM</Trans>
+              <Trans>Lists</Trans>
             </SectionHeading>
           )}
         </div>
@@ -444,11 +461,11 @@ export function CollectionsPage() {
         ) : !activeCollection ? (
           <Empty className="py-16">
             <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Table2 aria-hidden="true" />
+              <EmptyMedia>
+                <WorkspaceAppIllustration app="collections" />
               </EmptyMedia>
               <EmptyTitle>
-                <Trans>No CRM lists yet</Trans>
+                <Trans>No lists yet</Trans>
               </EmptyTitle>
             </EmptyHeader>
             <EmptyContent className="flex-row flex-wrap justify-center gap-2">
@@ -456,7 +473,7 @@ export function CollectionsPage() {
                 <Plus data-icon="inline-start" aria-hidden="true" />
                 <Trans>New list</Trans>
               </Button>
-              <AskBotButton bots={bots} prompt={t`Create a CRM list for `} />
+              <AskBotButton bots={bots} prompt={t`Create a list for `} />
             </EmptyContent>
           </Empty>
         ) : (
@@ -480,7 +497,7 @@ export function CollectionsPage() {
               <CollectionTableView
                 fields={activeCollection.fields}
                 records={records}
-                onSelectRecord={(record) => setSelectedRecordId(record.id)}
+                onSelectRecord={openRecord}
                 filtered={hasSearch}
                 emptyAction={emptyRecordAction}
               />
@@ -492,7 +509,7 @@ export function CollectionsPage() {
                   activeCollection.views.find((v) => v.type === "board")?.groupByFieldId
                 }
                 changing={moveRecord.pending}
-                onSelectRecord={(record) => setSelectedRecordId(record.id)}
+                onSelectRecord={openRecord}
                 onMoveRecord={(recordId, fieldId, value) =>
                   moveRecord.run({
                     collectionId: activeCollection.id,
@@ -506,13 +523,13 @@ export function CollectionsPage() {
               <CollectionCalendarView
                 fields={activeCollection.fields}
                 records={records}
-                onSelectRecord={(record) => setSelectedRecordId(record.id)}
+                onSelectRecord={openRecord}
               />
             ) : (
               <CollectionListView
                 fields={activeCollection.fields}
                 records={records}
-                onSelectRecord={(record) => setSelectedRecordId(record.id)}
+                onSelectRecord={openRecord}
                 filtered={hasSearch}
                 emptyAction={emptyRecordAction}
               />
@@ -547,7 +564,7 @@ export function CollectionsPage() {
           open={confirmDeleteCollection}
           onCancel={() => setConfirmDeleteCollection(false)}
           title={<Trans>Delete list?</Trans>}
-          description={<Trans>This removes the list and its records from CRM.</Trans>}
+          description={<Trans>This removes the list and its records.</Trans>}
           confirmLabel={<Trans>Delete</Trans>}
           busy={deleteCollection.pending}
           onConfirm={() => deleteCollection.run(activeCollection.id)}
@@ -560,6 +577,7 @@ export function CollectionsPage() {
           record={selectedRecord}
           onClose={clearSelectedRecord}
           onChanged={() => {
+            setOpenedRecord(null);
             void recordsQuery.refetch();
             void listQuery.refetch();
           }}
@@ -568,6 +586,7 @@ export function CollectionsPage() {
               `/app/collections/${encodeURIComponent(targetCollectionId)}?record=${encodeURIComponent(targetRecordId)}`,
             );
             if (targetCollectionId === activeCollection.id) {
+              if (!records.some((item) => item.id === targetRecordId)) setSearch("");
               setSelectedRecordId(targetRecordId);
             }
           }}

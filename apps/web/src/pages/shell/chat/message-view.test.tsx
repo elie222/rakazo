@@ -1,6 +1,7 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
+import { userMentionTargets } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -94,6 +95,7 @@ function renderView(
       onReleaseComputer={vi.fn()}
       showToolActivity={false}
       onReply={vi.fn()}
+      onViewReplies={vi.fn()}
       onMarkUnread={vi.fn()}
       onReact={vi.fn()}
       {...props}
@@ -300,9 +302,10 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
 }
 
 it("names someone else's message", () => {
-  renderAuthored(authored);
+  const { bubble } = renderAuthored(authored);
 
-  expect(container.textContent).toBe("AnaBook the table");
+  expect(container.textContent).toBe("AAnaBook the table");
+  expect(bubble.style.backgroundColor).not.toBe("");
 });
 
 function actionsLabel() {
@@ -328,6 +331,18 @@ it("keeps my own message unnamed", () => {
   renderAuthored(authored, ana.id);
 
   expect(container.textContent).toBe("Book the table");
+});
+
+it("hides the reply preview on bot answers and inside the focused chain", () => {
+  const reply = {
+    ...authored,
+    replyToMessageId: "parent",
+    replyPreview: { role: "user" as const, text: "Original" },
+  };
+  renderView("bot", reply.blocks, { message: { ...reply, role: "bot" } });
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')).toBeNull();
+  renderView("user", reply.blocks, { message: reply, onViewReplies: undefined });
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')).toBeNull();
 });
 
 it("names the person a reply quotes instead of saying You", () => {
@@ -415,6 +430,28 @@ it("opens one counted peer line without an inline reply toggle", () => {
   expect(open).toHaveBeenCalledWith({ peerBotId: "peer", peerBotName: "Researcher" });
 });
 
+it("prefers the live bot name over a stale receipt name on collapsed peer lines", () => {
+  const open = vi.fn();
+  renderView(
+    "user",
+    [{ kind: "bot_message_received", fromBotId: "chief", fromBotName: "J_hVSQ", text: "Ping" }],
+    {
+      peerBot: (id) => (id === "chief" ? { name: "Chief", color: "blue" } : undefined),
+      peerExchange: {
+        peerBotId: "chief",
+        peerBotName: "J_hVSQ",
+        count: 1,
+        direction: "received",
+      },
+      onOpenPeerMessages: open,
+    },
+  );
+  const line = container.querySelector<HTMLButtonElement>('[data-testid="peer-receipt-chip"]');
+  expect(line?.getAttribute("aria-label")).toBe("Message from Chief");
+  act(() => line?.click());
+  expect(open).toHaveBeenCalledWith({ peerBotId: "chief", peerBotName: "Chief" });
+});
+
 it("sends a settings Undo through the chat's space client", async () => {
   const spaceRpc = { bots: { update: vi.fn(async () => ({})) } };
   renderView(
@@ -455,10 +492,14 @@ it("stops a background helper from its saved running card, never a turn's live o
     );
   renderView("bot", [], { message: helper("subagent:live"), rpc: spaceRpc as never });
   expect(stopButton()).toBeUndefined();
-  renderView("bot", [], { message: helper("card-1"), rpc: spaceRpc as never });
+  renderView("bot", [], {
+    message: helper("card-1"),
+    artifactTarget: { groupId: "group" },
+    rpc: spaceRpc as never,
+  });
   act(() => stopButton()?.click());
   expect(spaceRpc.threads.stopHelper).toHaveBeenCalledExactlyOnceWith({
-    botId: "bot-1",
+    groupId: "group",
     messageId: "card-1",
   });
 });
@@ -503,4 +544,55 @@ it("shows a point capture only as the app icon in the point panel, without hover
   expect(container.textContent).toContain("mine.png");
   expect(container.querySelector('[aria-label="Files"]')).not.toBeNull();
   expect(actions()).toBeNull();
+});
+
+it("puts the actions on the last text of a reply split into several bubbles", () => {
+  renderView("bot", [
+    { kind: "text", text: "First part" },
+    { kind: "image", artifactId: "a", mimeType: "image/png", name: "a.png" },
+    { kind: "text", text: "Last part" },
+  ]);
+  const rails = container.querySelectorAll('[data-testid="message-hover-rail"]');
+  expect(rails).toHaveLength(1);
+  expect(rails[0]!.parentElement!.textContent).toContain("Last part");
+});
+
+it("opens a direct chat mention but keeps the same name in a URL and email literal", () => {
+  const onOpenBot = vi.fn();
+  renderView(
+    "user",
+    [{ kind: "text", text: "https://example.test/@Coder team@Coder.test ask @Coder!" }],
+    {
+      onOpenBot,
+      mentionTargets: (text) =>
+        userMentionTargets([], text, [{ id: "coder", name: "Coder", color: "orange" }]),
+    },
+  );
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
+  const chips = [...bubble.querySelectorAll("button")].filter(
+    (button) => button.textContent === "@Coder",
+  );
+  expect(chips).toHaveLength(1);
+  act(() => chips[0]!.click());
+  expect(onOpenBot).toHaveBeenCalledWith("coder");
+});
+
+it("switches a formatted message back to its complete source and back again", async () => {
+  const text = "**Update** ~~[Read more](https://example.test/news?q=1)~~\n\n> Draft";
+  renderView("user", [{ kind: "text", text }]);
+  const bubble = () => container.querySelector('[data-testid="message-user-bubble"]')!;
+  expect(bubble().querySelector("strong")?.textContent).toBe("Update");
+  expect(bubble().querySelector("a s")?.textContent).toContain("example.test");
+  expect(bubble().querySelector("em")?.textContent).toBe("Draft");
+  async function choose(label: string) {
+    await openMore();
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (entry) => entry.textContent === label,
+    );
+    await act(async () => item!.click());
+  }
+  await choose("Show original");
+  expect(bubble().textContent).toBe(text);
+  await choose("Show formatted");
+  expect(bubble().querySelector("strong")?.textContent).toBe("Update");
 });

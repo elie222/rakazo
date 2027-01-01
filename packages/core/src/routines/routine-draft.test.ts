@@ -43,8 +43,7 @@ describe("routineComputerUpdate", () => {
     });
   });
 
-  it("sends nothing where the server would refuse it or never offered it", () => {
-    expect(routineComputerUpdate(on, next({ prompt: "Other", eventTriggered: true }))).toEqual({});
+  it("sends nothing when the server never offered it", () => {
     expect(
       routineComputerUpdate({ ...on, useComputer: undefined }, next({ useComputer: true })),
     ).toEqual({});

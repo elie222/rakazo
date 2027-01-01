@@ -2,10 +2,11 @@ import { cn } from "@rakazo/ui-web";
 import type { ComponentProps, ReactNode } from "react";
 import { BuiCard } from "../ai/primitives";
 
-const cardMaxWidth = {
-  md: "max-w-md",
-  lg: "max-w-lg",
-  xl: "max-w-xl",
+// Fixed widths, so a fit-content message frame hugs the card and its actions sit beside it.
+const cardWidth = {
+  md: "w-md",
+  lg: "w-lg",
+  xl: "w-xl",
 } as const;
 
 /**
@@ -16,9 +17,12 @@ export function ChatCard({
   size = "xl",
   className,
   ...props
-}: ComponentProps<typeof BuiCard> & { size?: keyof typeof cardMaxWidth }) {
+}: ComponentProps<typeof BuiCard> & { size?: keyof typeof cardWidth }) {
   return (
-    <BuiCard className={cn("w-full min-w-0 px-5 py-4", cardMaxWidth[size], className)} {...props} />
+    <BuiCard
+      className={cn("min-w-0 max-w-full px-5 py-4", cardWidth[size], className)}
+      {...props}
+    />
   );
 }
 

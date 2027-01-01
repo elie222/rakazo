@@ -1,7 +1,13 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import type { MediaModelsView, ModelCatalogEntry, ModelRoleView } from "@rakazo/contracts";
-import { organizationModelProviders, providerDisplayName } from "@rakazo/contracts";
+import type {
+  MediaModelsView,
+  ModelApiProtocol,
+  ModelCatalogEntry,
+  ModelRoleView,
+  ModelTestResult,
+} from "@rakazo/contracts";
+import { connectionProviderName, organizationModelProviders } from "@rakazo/contracts";
 import { moreModelsSectionState, popularModelProvidersFirst } from "@rakazo/core";
 
 export function localizeModelEntry<
@@ -28,12 +34,48 @@ export function organizationProviderChoices(catalog: readonly ModelCatalogEntry[
         ).values(),
       ].map((entry) => ({
         id: entry.provider,
-        name: providerDisplayName(localizeModelEntry(entry)),
+        name: connectionProviderName(localizeModelEntry(entry)),
       })),
       (entry) => entry.id,
       (entry) => entry.name,
     ),
   );
+}
+
+export function modelTestMessage(result: ModelTestResult) {
+  switch (result) {
+    case "tool":
+      return t`The model returned a valid tool call.`;
+    case "reply":
+      return t`The model replied without the expected tool call.`;
+    case "auth":
+      return t`The server denied access. Check the connection credentials.`;
+    case "rejected":
+      return t`The server returned an error. Check the model, thinking level and protocol or try again later.`;
+    case "incomplete":
+      return t`The server accepted the request but the reply was incomplete.`;
+    case "unreachable":
+      return t`Could not reach the model server.`;
+    case "timeout":
+      return t`The model test timed out.`;
+  }
+}
+
+export function modelProtocolChoices() {
+  return [
+    { key: "chat-completions", label: t`Chat Completions` },
+    { key: "responses", label: t`Responses` },
+    { key: "anthropic-messages", label: t`Anthropic Messages` },
+  ] as const;
+}
+
+export function modelProtocolOverrides(protocol: ModelApiProtocol = "chat-completions") {
+  const choices = modelProtocolChoices();
+  const defaultLabel = choices.find(({ key }) => key === protocol)?.label;
+  return [
+    { key: "" as const, label: defaultLabel ? t`Default (${defaultLabel})` : t`Default` },
+    ...choices,
+  ];
 }
 
 export function modelApiKeyAdvice(): string {
@@ -57,7 +99,7 @@ export function moreModelsSection(
 ) {
   const { mainSeesImages, roles, hasMoreModels } = moreModelsSectionState({
     mainRole,
-    hasImageModels: Boolean(media?.image.options.length),
+    hasImageModels: Boolean(media?.image.options.length || media?.image.customConnections?.length),
     hasVideoModels: Boolean(media?.video.options.length),
   });
   const labels = { computer: t`Computer-use`, image: t`Image`, video: t`Video` };

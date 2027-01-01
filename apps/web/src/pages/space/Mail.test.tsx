@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { MailLabelDto, MailThreadDetailDto, MailThreadSummaryDto } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -321,6 +321,21 @@ it("archives an open conversation with e while its read receipt is still saving"
   expect(stateChangesSent()).toEqual(readThenArchived(first.id));
 });
 
+it("leaves other conversations alone when e is pressed on one that could not load", async () => {
+  api.mail.threads
+    .mockResolvedValueOnce({ threads: [{ ...first, unread: true }, second] })
+    .mockResolvedValue({ threads: [second] });
+  api.mail.thread.mockRejectedValue(new Error("offline"));
+  await renderMail();
+  await click(() => container.querySelector("li > button"));
+  await act(() => client.invalidateQueries());
+  await settle();
+
+  await press("e");
+
+  expect(stateChangesSent().filter((input) => input.archived)).toEqual([]);
+});
+
 it("archives an open conversation from its header while its read receipt is still saving", async () => {
   await openUnread();
 
@@ -535,4 +550,48 @@ it("sends to the address inside a pasted name and address", async () => {
     subject: "Plan",
     text: "Draft attached.",
   });
+});
+
+it("keeps the open mailbox through reorder and clears its label and reader on removal", async () => {
+  const reports = {
+    id: "mailbox-1",
+    provider: "bot",
+    address: "bot@example.com",
+    displayName: "Reports",
+    unreadCount: 0,
+  };
+  const other = { ...reports, id: "mailbox-2", displayName: "Other", address: "other@example.com" };
+  api.mail.mailboxes.mockResolvedValue([reports, other]);
+  api.mail.labels.list.mockImplementation(async ({ mailboxId }) =>
+    mailboxId === reports.id ? [labelA] : [],
+  );
+  api.mail.threads.mockImplementation(async ({ mailboxId }) => ({
+    threads: mailboxId === reports.id ? [{ ...first, labelIds: [labelA.id] }] : [],
+  }));
+  await renderMail();
+  await click(() =>
+    Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Alpha",
+    ),
+  );
+  await openConversation(first.subject);
+
+  async function refresh(mailboxes: (typeof reports)[]) {
+    api.mail.mailboxes.mockResolvedValue(mailboxes);
+    await act(async () => {
+      await client.invalidateQueries();
+      await flush();
+    });
+    await settle();
+  }
+
+  await refresh([other, reports]);
+  expect.soft(api.mail.threads.mock.lastCall![0].mailboxId).toBe(reports.id);
+  expect.soft(api.mail.threads.mock.lastCall![0].labelId).toBe(labelA.id);
+  expect.soft(container.querySelector("main")?.textContent).toContain(first.subject);
+
+  await refresh([other]);
+  expect(api.mail.threads.mock.lastCall![0].mailboxId).toBe(other.id);
+  expect.soft(api.mail.threads.mock.lastCall![0].labelId).toBeUndefined();
+  expect(container.querySelector("main")?.textContent ?? "").not.toContain(first.subject);
 });

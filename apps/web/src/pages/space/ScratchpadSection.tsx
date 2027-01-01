@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useDraft } from "@rakazo/chat-ui/hooks";
 import type { ConversationMode, ScratchpadItem } from "@rakazo/contracts";
 import { shownOpenWork } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
@@ -42,7 +43,7 @@ export function ScratchpadSection({
   const [adding, setAdding] = useState(false);
   // Long open work pushes Settings down the page, so it can be folded; the choice is kept on this device.
   const folded = openWorkFoldedPreference.use();
-  const [draft, setDraft] = useState("");
+  const draft = useDraft("", botId);
 
   function setItems(update: (current: ScratchpadItem[]) => ScratchpadItem[]) {
     return writeSaved(queryClient, list.queryKey, (current) => update(current ?? []));
@@ -52,13 +53,16 @@ export function ScratchpadSection({
     stale: [list.queryKey],
     save: async (input: Change, rpc) => {
       if ("title" in input) {
+        const unchanged = draft.beginSave();
         const created = await rpc.scratchpad.create({
           botId,
           title: input.title,
           conversationMode,
         });
-        setDraft("");
-        setAdding(false);
+        if (unchanged()) {
+          draft.reset("");
+          setAdding(false);
+        }
         await setItems((current) => [created, ...current.filter((item) => item.id !== created.id)]);
       } else if ("status" in input) {
         const updated = await rpc.scratchpad.update({
@@ -95,12 +99,12 @@ export function ScratchpadSection({
   }
 
   function addItem() {
-    const title = draft.trim();
+    const title = draft.value.trim();
     if (!title) return;
     run({ title });
   }
 
-  if (!items.length && !error && !adding) return null;
+  if (!items.length && !error && !adding && !draft.value.trim()) return null;
 
   return (
     <Collapsible
@@ -226,14 +230,14 @@ export function ScratchpadSection({
             >
               <Input
                 autoFocus
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
+                value={draft.value}
+                onChange={(event) => draft.set(event.target.value)}
                 placeholder={t`Add item`}
                 aria-label={t`New open-work item`}
                 maxLength={200}
                 className="min-w-0 flex-1"
               />
-              <Button variant="secondary" disabled={busy || !draft.trim()} onClick={addItem}>
+              <Button variant="secondary" disabled={busy || !draft.value.trim()} onClick={addItem}>
                 <Trans>Add</Trans>
               </Button>
             </form>

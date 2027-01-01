@@ -48,3 +48,13 @@ it("verifies selected meeting speech against the text shown in chat", () => {
   expect(verifiedQuote(blocks, "user", "R&D <draft>")).toBe("R&D <draft>");
   expect(verifiedQuote(blocks, "user", "R&amp;D")).toBeUndefined();
 });
+
+it("verifies both formatted selections and original Markdown without accepting invented text", () => {
+  const text = "**Red** and **blue** [guide](https://example.test/colors)";
+  const blocks = [{ kind: "text" as const, text }];
+  expect(verifiedQuote(blocks, "user", "Red and blue")).toBe("Red and blue");
+  const label = "Red and blue guide (\u2068example.test\u2069)";
+  expect(verifiedQuote(blocks, "user", label)).toBe(label);
+  expect(verifiedQuote(blocks, "user", text)).toBe(text);
+  expect(verifiedQuote(blocks, "user", "Red and green")).toBeUndefined();
+});

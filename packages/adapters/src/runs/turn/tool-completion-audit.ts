@@ -9,8 +9,28 @@ import type { ToolRefusal } from "./tool-refusal.js";
 import { refusalCode } from "./tool-refusal.js";
 import { isFailedToolResult, toolResultError } from "./tool-result-error.js";
 
-/** Tools whose results or errors may carry secret values or their names are not kept or logged. */
-export const SECRET_TOOL = /secret/i;
+/** Built-in tools that manage saved credentials rather than return external API responses. */
+const BUILTIN_SECRET_TOOLS = new Set([
+  "request_secret",
+  "generate_secret",
+  "list_secrets",
+  "forget_secret",
+]);
+
+/** Built-in tools whose names mention credentials but return already-redacted API responses. */
+const BUILTIN_AUTHENTICATED_TOOLS = new Set(["secret_request"]);
+
+/** Unknown external tools whose names suggest secret values stay restricted by default. */
+const EXTERNAL_SECRET_TOOL = /secret/i;
+
+/**
+ * Whether a tool's results, screenshots and errors must never be logged or kept in history.
+ */
+export function isSecretTool(name: string): boolean {
+  if (BUILTIN_SECRET_TOOLS.has(name)) return true;
+  if (BUILTIN_AUTHENTICATED_TOOLS.has(name)) return false;
+  return EXTERNAL_SECRET_TOOL.test(name);
+}
 
 function isAuditableToolResult(value: unknown): value is {
   kind: "agent_tool_result";
@@ -76,7 +96,7 @@ export function toolCompletionAuditPayload(
     durationMs,
     outcome: outcome === "failed" ? "error" : (outcome ?? "paused"),
   };
-  if (error !== undefined && !SECRET_TOOL.test(completion.name)) {
+  if (error !== undefined && !isSecretTool(completion.name)) {
     payload.error = sanitizeConnectorError(error, secrets);
   }
   if (!isAuditableToolResult(completion.result)) return payload;
@@ -128,7 +148,7 @@ export async function appendToolCompletionAudit(
     payload.outcome === "error" &&
     !refused &&
     !isRefusedResult(completion.result) &&
-    !SECRET_TOOL.test(completion.name)
+    !isSecretTool(completion.name)
       ? typeof payload.error === "string"
         ? payload.error
         : code !== undefined && code !== 0

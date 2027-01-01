@@ -76,12 +76,12 @@ function moveLegacyOutbox() {
 }
 export const OUTBOX_MAX_BYTES = 50 * 1024 * 1024;
 // Copies of the index left by an interrupted save do not count; load removes them.
-function diskBytes(directory: Directory): number {
+function diskBytes(directory: Directory, keep?: Set<string>): number {
   const scratch = [replacement().uri, backup().uri];
   return directory.exists
     ? directory
         .list()
-        .filter((entry) => !scratch.includes(entry.uri))
+        .filter((entry) => !scratch.includes(entry.uri) && (!keep || keep.has(entry.uri)))
         .reduce((sum, entry) => sum + (entry instanceof File ? entry.size : diskBytes(entry)), 0)
     : 0;
 }
@@ -138,6 +138,8 @@ export const outboxDisk: UnsentDisk = {
         (sum, a) => sum + Math.floor((a.contentBase64.length * 3) / 4),
         0,
       );
+      // More than the outbox can ever hold: sent from memory, as when storage is unavailable.
+      if (bytes > OUTBOX_MAX_BYTES) throw new Error("Larger than the outbox");
       if (
         diskBytes(root()) +
           bytes +
@@ -196,7 +198,7 @@ export const outboxDisk: UnsentDisk = {
     moveLegacyOutbox();
     const target = file();
     const entries = committedIndex();
-    if (!entries || diskBytes(root()) > OUTBOX_MAX_BYTES) {
+    if (!entries || target.size > OUTBOX_MAX_BYTES) {
       outboxDisk.clear();
       return [];
     }
@@ -249,6 +251,12 @@ export const outboxDisk: UnsentDisk = {
       return [];
     }
     const keep = new Set([target.uri, ...loaded.map((a) => folder(a.clientNonce).uri)]);
+    // A failed swap can leave the committed index in the backup, outside the admission
+    // budget. Its restoration must not let uncommitted attachments evict the queue.
+    if (diskBytes(root(), keep) > OUTBOX_MAX_BYTES) {
+      outboxDisk.clear();
+      return [];
+    }
     for (const entry of root().list()) if (!keep.has(entry.uri)) deleteLeftover(entry);
     return loaded;
   },

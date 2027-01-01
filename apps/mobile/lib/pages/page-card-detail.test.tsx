@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { PageDetail } from "@rakazo/contracts";
 import { act, createElement, useEffect } from "react";
 import type { Root } from "react-dom/client";

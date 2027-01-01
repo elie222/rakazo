@@ -44,7 +44,19 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
   incus: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   exe: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   "local-vm": [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
-  wuying: [false, false, true, false, DEFAULT_SCREEN, "never", false, true],
+  wuying: [
+    false,
+    false,
+    true,
+    false,
+    DEFAULT_SCREEN,
+    "never",
+    false,
+    true,
+    undefined,
+    undefined,
+    16 * 1024 * 1024,
+  ],
   desktop: [
     false,
     false,
@@ -84,6 +96,20 @@ const IN_GUEST_REMOTE_DISK: string[] = [
   "e2b",
   "instabox",
   "novita",
+];
+// Not boat: after a forced stop it can resume an older disk under the same reference.
+const REF_NAMES_LATEST_DISK: string[] = [
+  "boxd",
+  "createos",
+  "daytona",
+  "digitalocean",
+  "e2b",
+  "exe",
+  "incus",
+  "instabox",
+  "local-vm",
+  "novita",
+  "railway",
 ];
 const UNAVAILABLE: string[] = ["none"];
 const STREAMED_WORKSPACE_ARCHIVE: string[] = ["boat"];
@@ -137,6 +163,7 @@ describe("sandbox kind capabilities", () => {
         : {}),
       ...(OFFERS_HOST_COMPUTER.includes(kind) ? { offersHostComputer: true } : {}),
       ...(IN_GUEST_REMOTE_DISK.includes(kind) ? { remoteDiskMount: "in-guest" as const } : {}),
+      ...(REF_NAMES_LATEST_DISK.includes(kind) ? { refNamesLatestDisk: true } : {}),
       ...(UNAVAILABLE.includes(kind) ? { unavailable: true } : {}),
       ...(STREAMED_WORKSPACE_ARCHIVE.includes(kind) ? { streamedWorkspaceArchive: true } : {}),
       ...(SYSTEMD_ON_RESUME.includes(kind) ? { systemdOnResume: true } : {}),

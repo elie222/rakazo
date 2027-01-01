@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { decodeHtmlEntities } from "../text/markdown-text.js";
+import { tryParseUrl } from "../text/try-parse-url.js";
 
 /**
  * A small form a tool's server asks the person in the middle of a call (MCP elicitation, form
@@ -110,7 +111,7 @@ export function checkToolQuestionValues(
 /** The JSON Schema formats a form may name, checked as the server will read them. */
 const FORMATS: Record<"email" | "uri" | "date" | "date-time", (value: string) => boolean> = {
   email: (value) => /^[^\s@]+@[^\s@]+$/.test(value),
-  uri: (value) => URL.canParse(value),
+  uri: (value) => tryParseUrl(value) !== undefined,
   date: (value) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const time = new Date(`${value}T00:00:00Z`);
@@ -195,13 +196,20 @@ export function toolQuestionSentValues(
   return Object.fromEntries(out);
 }
 
-/** What a card shows: its stored status, or the answer this client just sent until it lands. */
+/** What a card shows: its stored status, the answer this client just sent, or expired past deadline. */
 export function toolQuestionShownStatus(
   status: "pending" | "accepted" | "declined" | "expired",
   sent: "accept" | "decline" | undefined,
+  expiresAt?: string,
+  nowMs = Date.now(),
 ): "pending" | "accepted" | "declined" | "expired" {
-  if (status !== "pending" || !sent) return status;
-  return sent === "accept" ? "accepted" : "declined";
+  if (status !== "pending") return status;
+  if (sent) return sent === "accept" ? "accepted" : "declined";
+  if (expiresAt !== undefined) {
+    const expiresAtMs = Date.parse(expiresAt);
+    if (Number.isFinite(expiresAtMs) && expiresAtMs <= nowMs) return "expired";
+  }
+  return status;
 }
 
 const approvalOrder = [

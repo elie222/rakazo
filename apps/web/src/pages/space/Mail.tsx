@@ -28,6 +28,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   toast,
+  WorkspaceAppIllustration,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -35,7 +36,6 @@ import {
   Check,
   Columns2,
   Inbox,
-  Mail as MailIcon,
   MailOpen,
   PanelLeftClose,
   PanelLeftOpen,
@@ -46,7 +46,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { BotEmailAddressField } from "../../components/BotEmailAddressField";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -97,6 +97,7 @@ export function MailPage() {
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(null);
   const [folder, setFolder] = useState<MailFolderView>("inbox");
   const [selectedLabelId, setSelectedLabelId] = useState<string | null>(null);
+  const mailboxSelectId = useId();
   const [search, setSearch] = useState("");
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [selectedThreadMailboxId, setSelectedThreadMailboxId] = useState<string | null>(null);
@@ -153,6 +154,19 @@ export function MailPage() {
   const activeMailbox = selectedMailbox(mailboxes, selectedMailboxId);
   const activeMailboxId = activeMailbox?.id ?? null;
 
+  function selectMailbox(id: string | null) {
+    setSelectedMailboxId(id);
+    setSelectedLabelId(null);
+    setSelectedThreadId(null);
+    setSelectedThreadMailboxId(null);
+    setFocusedIndex(0);
+  }
+
+  // Keep the default selection through reorders, and reset the reader if it disappears.
+  if (mailboxesQuery.isSuccess && selectedMailboxId !== activeMailboxId) {
+    selectMailbox(activeMailboxId);
+  }
+
   const labelsQuery = useQuery({
     ...queries.mail.labels.list.queryOptions({
       input: { mailboxId: activeMailboxId ?? "" },
@@ -162,16 +176,30 @@ export function MailPage() {
   const labels = labelsQuery.data ?? [];
   const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
 
+  const threadsSearch = useDeferredValue(search.trim());
   const threadsQuery = useQuery({
     ...queries.mail.threads.queryOptions({
       input: {
         ...(activeMailboxId ? { mailboxId: activeMailboxId } : {}),
         folder,
         ...(selectedLabelId ? { labelId: selectedLabelId } : {}),
-        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(threadsSearch ? { search: threadsSearch } : {}),
       },
     }),
     enabled: mailboxes.length > 0,
+    // A search keeps showing this folder's last results until its own arrive.
+    placeholderData: (previous, previousQuery) => {
+      const input = (
+        previousQuery?.queryKey[1] as
+          | { input?: { mailboxId?: string; folder?: string; labelId?: string } }
+          | undefined
+      )?.input;
+      return input?.mailboxId === (activeMailboxId ?? undefined) &&
+        input?.folder === folder &&
+        input?.labelId === (selectedLabelId ?? undefined)
+        ? previous
+        : undefined;
+    },
   });
 
   const threads = threadsQuery.data?.threads ?? [];
@@ -385,7 +413,10 @@ export function MailPage() {
           if (layoutMode === "list") setSelectedThreadId(null);
           return;
         }
-        const focusedThread = clampedFocusIndex >= 0 ? threads[clampedFocusIndex] : undefined;
+        // While the open conversation loads, or fails to, the row under the focus may be another one.
+        const focusedThread = selectedThreadId
+          ? threads.find((thread) => thread.id === selectedThreadId)
+          : threads[clampedFocusIndex];
         if (focusedThread) {
           event.preventDefault();
           archiveSave.run({
@@ -467,18 +498,14 @@ export function MailPage() {
           {mailboxes.length > 1 ? (
             <div className="px-3 pb-3">
               <Field>
-                <FieldLabel>
+                <FieldLabel htmlFor={mailboxSelectId}>
                   <Trans>Mailbox</Trans>
                 </FieldLabel>
                 <OptionSelect
+                  id={mailboxSelectId}
                   size="sm"
                   value={activeMailboxId ?? ""}
-                  onValueChange={(value) => {
-                    setSelectedMailboxId(value);
-                    setSelectedLabelId(null);
-                    setSelectedThreadId(null);
-                    setFocusedIndex(0);
-                  }}
+                  onValueChange={selectMailbox}
                   options={mailboxes.map((m) => ({
                     value: m.id,
                     label: `${m.displayName} (${m.address})`,
@@ -625,8 +652,8 @@ export function MailPage() {
         <div className="flex flex-1 items-center justify-center p-6">
           <Empty>
             <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <MailIcon className="size-5" />
+              <EmptyMedia>
+                <WorkspaceAppIllustration app="mail" />
               </EmptyMedia>
               <EmptyTitle>
                 <Trans>No bot mailboxes yet</Trans>

@@ -25,6 +25,7 @@ import {
 } from "@rakazo/core/node/desktop-runtime";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { computerIdleSleepEnabled, sandboxIdleMs } from "../../../computers/computer-idle.js";
+import { describeGraphicalSandbox } from "../../../computers/computer-provider-descriptor.js";
 import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
@@ -117,19 +118,7 @@ export class CreateOSSandboxProvider implements SandboxProvider {
   }
 
   describe() {
-    return {
-      id: "createos",
-      contractVersion: "1",
-      adapterVersion: "0.1.0",
-      capabilities: {
-        graphical: true,
-        pty: false,
-        snapshots: true,
-        takeover: true,
-        persistentHome: true,
-        multiScreen: true,
-      },
-    };
+    return describeGraphicalSandbox("createos");
   }
 
   async provision(
@@ -324,7 +313,8 @@ export class CreateOSSandboxProvider implements SandboxProvider {
       await this.applyAction(computer, action, context);
       completed += 1;
     }
-    if (request.settleMs) await delay(clampRounded(request.settleMs, 0, 5_000));
+    if (request.settleMs)
+      await delay(clampRounded(request.settleMs, 0, 5_000), undefined, { signal: context.signal });
     return {
       completed,
       ...(request.observe === false ? {} : { observation: await this.observe(computer, context) }),
@@ -578,7 +568,7 @@ print(json.dumps(out))
       return;
     }
     if (action.kind === "wait") {
-      await delay(clampRounded(action.ms, 0, 5_000));
+      await delay(clampRounded(action.ms, 0, 5_000), undefined, { signal: context.signal });
       return;
     }
     if (action.kind === "open") {

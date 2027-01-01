@@ -35,7 +35,8 @@ test("a completed helper opens read-only details beside the chat", async ({ page
   await expect(panel.getByTestId("message-user-bubble")).toBeVisible();
   await expect(panel.getByRole("textbox")).toHaveCount(0);
   const task = panel.getByTestId("subagent-task");
-  expect(await task.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // The panel is still sliding open when its text first shows.
+  await expect.poll(() => task.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.mouse.move(1, 1);
   await captureScreenshot(page, testInfo, "subagent-card-open");
   await page.keyboard.press("Escape");

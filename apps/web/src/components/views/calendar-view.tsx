@@ -35,7 +35,7 @@ export function CollectionCalendarView({
     }
   }
 
-  const monthLabel = anchor.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const monthLabel = i18n.date(anchor, { month: "long", year: "numeric" });
 
   return (
     <div className="flex flex-col gap-3">

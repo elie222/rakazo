@@ -9,6 +9,7 @@ import type {
 import {
   mcpServerConnection,
   mcpServerNeedsSignIn,
+  mcpServerSignInUnsupported,
   PLUGIN_CATEGORIES,
   PluginPartSchema,
   PluginPreviewSchema,
@@ -137,7 +138,6 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
     "robinhood",
     "coinbase",
     "etoro-trading",
-    "x-money",
     "quickbooks-online",
     "zoho-books",
     "square",
@@ -587,6 +587,45 @@ export function pluginInstallIsReadOnly(
   return install?.manageable === false || (organization && !canShare);
 }
 
+export function pluginInstallDetails(
+  install: CapabilityInstall | undefined,
+  preview: PluginPreview | null,
+  allServers: readonly McpServer[],
+) {
+  const parts = install ? installedPluginParts(install.config) : [];
+  const parsed = install ? PluginPreviewSchema.safeParse(install.config) : null;
+  return {
+    parts,
+    detail: parsed?.success ? parsed.data : preview,
+    servers:
+      install && parts.includes("connector")
+        ? allServers.filter((server) => server.installId === install.id)
+        : [],
+    toggle(part: PluginPart, on: boolean) {
+      const remaining = parts.filter((value) => value !== part);
+      return on ? [...remaining, part] : remaining;
+    },
+  };
+}
+
+/** Only the first part installs the plugin. Later changes keep its pinned version. */
+export function pluginInstallInput(
+  preview: PluginPreview,
+  source: string,
+  organization: boolean,
+  parts: PluginPart[],
+) {
+  return {
+    kind: "plugin" as const,
+    name: preview.name,
+    source: preview.pinnedSource ?? source,
+    pluginDigest: preview.digest,
+    ...(organization ? { organization: true } : {}),
+    config: {},
+    pluginParts: parts,
+  };
+}
+
 export function installedPluginSelection(
   install: CapabilityInstall,
   entries: readonly PluginMarketplaceEntry[],
@@ -620,6 +659,8 @@ export function pluginServerSetup(
     showSetup: manageable && (needsClient || editingOAuthId === server.id),
     showSignIn:
       manageable && !needsClient && !noAuth.has(server.id) && mcpServerNeedsSignIn(server),
+    /** Why it cannot be connected at all. */
+    blocked: mcpServerSignInUnsupported(server) ? server.health.message : null,
     authorizationServer:
       server.oauthAuthorizationServer ??
       preview?.mcpServers.find((entry) => entry.endpoint === server.endpoint)

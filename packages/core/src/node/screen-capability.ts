@@ -136,7 +136,9 @@ function seal(
         .digest()
         .subarray(0, AES_GCM_NONCE_BYTES)
     : undefined;
-  const token = sealAesGcm(Buffer.from(plaintext), key, Buffer.from(aad), iv).toString("base64url");
+  const token = sealAesGcm(Buffer.from(plaintext), key, Buffer.from(aad), { nonce: iv }).toString(
+    "base64url",
+  );
   const prefix = `/novnc/session/${policy}/${expiresAt}.${token}`;
   const result = new URL(`${prefix}${target.pathname || "/"}`, new URL(origin).origin);
   // noVNC reads these from the browser URL. Keep its socket inside the capability

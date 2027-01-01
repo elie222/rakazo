@@ -4,6 +4,10 @@ import { PageAbilitiesSchema } from "./page-abilities.js";
 import { PageStateSchema } from "./page-reader-state.js";
 
 export const PAGE_TITLE_MAX_LENGTH = 200;
+
+/** What someone a page is shared with may do with the lists it shows. */
+export const PageAccessLevelSchema = z.enum(["view", "edit"]);
+export type PageAccessLevel = z.infer<typeof PageAccessLevelSchema>;
 export const PAGE_LIST_MAX_LIMIT = 60;
 /** The most UTF-8 a page's source may be, wherever it comes from: a save or an import. */
 export const PAGE_SOURCE_MAX_BYTES = 256 * 1024;
@@ -77,6 +81,8 @@ export const PageSummarySchema = z.strictObject({
   botId: Id.nullable(),
   groupId: Id.nullable(),
   visibility: PageVisibilitySchema,
+  /** Shared with everyone in the Space, not only the people named. */
+  spaceWide: z.boolean().optional(),
   currentVersion: z.number().int().positive(),
   pinned: z.boolean(),
   chatPinned: z.boolean().optional(),
@@ -133,6 +139,19 @@ export const PageDetailSchema = z.strictObject({
   /** Signed-in view that the browser can install as this page’s own app. */
   appUrl: z.url().optional(),
   readerState: PageStateSchema.optional(),
+  /** What the share controls need, returned with the link. */
+  sharing: z
+    .strictObject({
+      /** What everyone in the Space may do; null while it is not shared with them. */
+      spaceAccess: PageAccessLevelSchema.nullable(),
+      /** Whether the Space has anyone else to share with. */
+      hasSpaceMembers: z.boolean(),
+      /** Names of the lists the page shows. */
+      lists: z.array(z.string()),
+      /** Whether readers can be allowed to change those lists. */
+      editable: z.boolean(),
+    })
+    .optional(),
 });
 export type PageDetail = z.infer<typeof PageDetailSchema>;
 

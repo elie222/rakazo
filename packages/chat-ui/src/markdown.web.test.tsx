@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -233,6 +233,17 @@ describe("web markdown website links", () => {
     expect(view.container.querySelector("a")?.getAttribute("href")).toBe(
       "https://www.icon-b.example.test/status/123?s=20",
     );
+    await view.cleanup();
+  });
+
+  it("ends a bare URL at the CJK punctuation after it", async () => {
+    const view = await renderLinks("已合并（https://example.test/pull/1）。之后再看", {
+      load: async () => ({ icon: null }),
+    });
+    expect(view.container.querySelector("a")?.getAttribute("href")).toBe(
+      "https://example.test/pull/1",
+    );
+    expect(view.container.textContent).toBe("已合并（example.test/pull/1）。之后再看");
     await view.cleanup();
   });
 
@@ -720,6 +731,41 @@ describe("web external link confirmation", () => {
     expect(document.querySelector("[role='alertdialog'] strong")?.textContent).toBe("example.test");
     expect(open).not.toHaveBeenCalled();
     open.mockRestore();
+    await view.cleanup();
+  });
+});
+
+describe("web markdown footnotes", () => {
+  it("moves to a footnote within its own reply instead of opening the app in a new tab", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const scrolled: Element[] = [];
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    const reply = (note: string) => `Prices rose.[^1]\n\n[^1]: ${note}`;
+    const view = await render(
+      <>
+        <ChatMarkdown>{reply("First source")}</ChatMarkdown>
+        <ChatMarkdown>{reply("Second source")}</ChatMarkdown>
+      </>,
+    );
+    const second = view.container.querySelectorAll(".rk-chat-markdown")[1]!;
+    const ref = second.querySelector<HTMLAnchorElement>("a[data-footnote-ref]")!;
+    expect(ref.target).toBe("");
+
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    await act(async () => {
+      ref.dispatchEvent(click);
+    });
+    expect(click.defaultPrevented).toBe(true);
+    expect(scrolled.map((element) => element.textContent?.trim())).toEqual([
+      expect.stringContaining("Second source"),
+    ]);
+    expect(document.activeElement).toBe(second.querySelector("li[id]"));
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+    Element.prototype.scrollIntoView = scrollIntoView;
     await view.cleanup();
   });
 });

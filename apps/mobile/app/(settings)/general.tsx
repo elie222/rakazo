@@ -5,6 +5,8 @@ import { APP_LOCALE_LABELS, avatarDesignerRequest } from "@rakazo/core";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
 import { avatarRequestText } from "@rakazo/i18n/avatar-label";
 import { serverAdminCopy } from "@rakazo/i18n/server-admin";
+import { isUiThemeId } from "@rakazo/ui-tokens";
+import { defaultCustomTheme } from "@rakazo/ui-tokens/custom-theme";
 import * as Clipboard from "expo-clipboard";
 import * as Notifications from "expo-notifications";
 import { useFocusEffect, useIsFocused, useNavigation, useRouter } from "expo-router";
@@ -20,6 +22,7 @@ import {
   SettingsSwitch,
 } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { ThemePicker } from "../../components/settings/theme-picker";
 import { currentApiBase, selectedSpaceId, subscribeSpaceSelection } from "../../lib/api/api";
 import type { MobileMe } from "../../lib/api/mobile-types";
 import { useLiveStream } from "../../lib/api/roster-signals";
@@ -30,6 +33,12 @@ import {
   getCachedAppearancePreference,
   setAppearancePreference,
 } from "../../lib/appearance/appearance";
+import {
+  getCachedThemePreference,
+  hasSavedCustomTheme,
+  setCustomTheme,
+  setThemePreference,
+} from "../../lib/appearance/ui-theme";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import {
   setComposerEnterToSendPreference,
@@ -142,6 +151,7 @@ export default function General() {
   });
   const { data: appIcon } = useScreenQuery(appIconRead);
   const appearance = getCachedAppearancePreference();
+  const theme = getCachedThemePreference();
   const enterToSend = useComposerHardwareEnterPreference();
   const chatSaveDisabled = loadingAccount || chatSave.pending;
   const deviceStreamReplies = useSyncExternalStore(
@@ -168,6 +178,7 @@ export default function General() {
     DEFAULT_LIVE_NOTIFICATION_SETTINGS,
   );
   const [notificationsReady, setNotificationsReady] = useState(Platform.OS !== "android");
+  const liveRequested = useRef(notifications.liveConnection);
   const notificationQueue = useRef<ReturnType<
     typeof createQueuedSave<LiveNotificationSettings>
   > | null>(null);
@@ -232,7 +243,10 @@ export default function General() {
 
   function updateNotifications(next: LiveNotificationSettings) {
     notificationQueue.current ??= createQueuedSave(notifications, {
-      onChange: setNotifications,
+      onChange: (settings) => {
+        liveRequested.current = settings.liveConnection;
+        setNotifications(settings);
+      },
       equals: (a, b) =>
         a.liveConnection === b.liveConnection &&
         a.messages === b.messages &&
@@ -247,10 +261,15 @@ export default function General() {
         );
       },
       onSaved: async (settings) => {
-        if (settings.liveConnection && !(await canPostPromotedNotifications())) {
+        if (
+          settings.liveConnection &&
+          !(await canPostPromotedNotifications()) &&
+          liveRequested.current
+        ) {
           await openPromotedNotificationSettings();
         }
         await registerPushToken();
+        setNotificationError(null);
       },
       onError: (cause) => setNotificationError(errorText(cause, t`Could not update notifications`)),
     });
@@ -261,7 +280,7 @@ export default function General() {
   const soundSwitch =
     me?.chatPreferences?.notificationSounds === undefined ? null : (
       <SettingsSwitch
-        label={t`Sound for alerts that need attention`}
+        label={t`Notification sounds`}
         value={me.chatPreferences.notificationSounds}
         disabled={chatSaveDisabled}
         onChange={(notificationSounds) => chatSave.run({ notificationSounds })}
@@ -288,8 +307,8 @@ export default function General() {
         />
       </View>
 
-      {me ? (
-        <SettingsGroup>
+      <SettingsGroup>
+        {me ? (
           <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
             <AvatarPackPicker
               label={t`Bot style`}
@@ -301,8 +320,22 @@ export default function General() {
               value={botStyle.pending ? botStyle.input : me.botAvatarSet}
             />
           </View>
-        </SettingsGroup>
-      ) : null}
+        ) : null}
+        <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+          <ThemePicker
+            label={t`Theme`}
+            value={theme}
+            onChange={(next) => void setThemePreference(next)}
+            onCustom={() => {
+              if (!hasSavedCustomTheme() && isUiThemeId(theme)) {
+                void setCustomTheme(defaultCustomTheme(theme));
+              }
+              void setThemePreference("custom");
+              router.push("/appearance/custom-theme");
+            }}
+          />
+        </View>
+      </SettingsGroup>
 
       {admin ? (
         <SettingsGroup>

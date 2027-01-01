@@ -1,9 +1,10 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { BotAvatarSet, Space } from "@rakazo/contracts";
 import { BOT_COLORS } from "@rakazo/contracts";
 import type { ExistingBotLook } from "@rakazo/core";
 import { ORGANIC_AVATAR_LOOKS } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -70,7 +71,7 @@ function button(name: string) {
 }
 
 async function typeName(value: string) {
-  const input = document.querySelector<HTMLInputElement>('input[placeholder="Name your Bot"]')!;
+  const input = document.querySelector<HTMLInputElement>('input[placeholder="Name your bot"]')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -138,7 +139,7 @@ describe("CreateBotDialog", () => {
       .fn(async (_input: CreateBotDialogInput) => undefined)
       .mockRejectedValueOnce(new Error("Try again"));
     await render(onCreate, "rakazo");
-    await click(button("Color #00C972"));
+    await click(button("Emerald"));
     await typeName("Scout");
     await click(button("Create"));
     expect(onCreate.mock.lastCall?.[0]).toMatchObject({ color: "#00C972" });
@@ -146,11 +147,39 @@ describe("CreateBotDialog", () => {
     expect(onCreate.mock.lastCall?.[0]).toMatchObject({ color: "#00C972" });
   });
 
+  it("holds the submitted look until creation fails and allows a new look on retry", async () => {
+    const request = deferred<undefined>();
+    const onCreate = vi
+      .fn(async (_input: CreateBotDialogInput) => undefined)
+      .mockImplementationOnce(() => request.promise);
+    await render(onCreate, "organic", twoSpaces);
+    await typeName("Scout");
+    await click(button("Shape 2"));
+    await click(button("Emerald"));
+    await click(button("Create"));
+
+    await click(button("Shape 10"));
+    await click(button("Forge Orange"));
+    expect(button("Shape 2").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Emerald").getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector('input[placeholder="Name your bot"]')?.matches(":disabled")).toBe(
+      true,
+    );
+    await click(document.querySelector<HTMLElement>('[data-testid="create-bot-space"]')!);
+    expect(document.querySelector('[role="option"]')).toBeNull();
+
+    await act(async () => request.reject(new Error("Try again")));
+    await click(button("Shape 10"));
+    await click(button("Forge Orange"));
+    await click(button("Create"));
+    expect(onCreate.mock.lastCall?.[0]).toEqual({ name: "Scout", color: "#FF781C::shape_1" });
+  });
+
   it("sends the organic family the preview draws", async () => {
     const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
     await render(onCreate);
     await click(button("Shape 2"));
-    await click(button("Color #00C972"));
+    await click(button("Emerald"));
     const preview = document.querySelector(".rakazo-organic-avatar");
     const family = Number(preview?.getAttribute("data-shape-family"));
     await typeName("Scout");
@@ -169,8 +198,8 @@ describe("CreateBotDialog", () => {
   it("sends a studio shape without an organic family", async () => {
     const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
     await render(onCreate);
-    await click(button("Color #FF781C"));
-    await click(button("wedge"));
+    await click(button("Forge Orange"));
+    await click(button("Shape 10"));
     await typeName("Scout");
     await click(button("Create"));
     expect(onCreate).toHaveBeenCalledWith(

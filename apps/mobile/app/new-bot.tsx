@@ -10,11 +10,12 @@ import {
 } from "@rakazo/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, BackHandler, ScrollView, Text, TextInput, View } from "react-native";
+import { AccessibilityInfo, BackHandler, ScrollView, TextInput, View } from "react-native";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
+import { ErrorText } from "../components/ui/error-text";
 import { MenuPicker } from "../components/ui/menu-picker";
 import { selectedSpaceId } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
@@ -171,10 +172,11 @@ export default function NewBot() {
         <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
           <BotAvatar color={appearance.color} identity={identity} avatarSet={avatarSet} size={96} />
         </View>
-        {spaces.length > 1 ? (
+        {spaces.length > 1 || (targetMissing && spaces.length === 1) ? (
           <View style={{ marginBottom: 20 }}>
             <MenuPicker
               label={t`Space`}
+              placeholder={t`Select`}
               choices={spaces.map((space) => ({ key: space.id, label: space.name }))}
               value={spaceId ?? ""}
               onChange={setSpaceId}
@@ -191,7 +193,7 @@ export default function NewBot() {
           autoCapitalize="words"
           autoCorrect={false}
           editable={!pending}
-          placeholder={t`Name your Bot`}
+          placeholder={t`Name your bot`}
           placeholderTextColor={tokens.mutedForeground}
           returnKeyType="done"
           onSubmitEditing={create}
@@ -216,11 +218,7 @@ export default function NewBot() {
             onChange={pickLook}
           />
         </View>
-        {error ? (
-          <Text accessibilityRole="alert" style={{ color: tokens.destructive, marginTop: 16 }}>
-            {error}
-          </Text>
-        ) : null}
+        {error ? <ErrorText style={{ marginTop: 16 }}>{error}</ErrorText> : null}
         <NativeActionButton
           fill
           label={pending ? t`Creating…` : t`Create`}

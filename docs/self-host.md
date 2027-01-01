@@ -52,6 +52,10 @@ The installer downloads the Compose files from the release the images run: the p
 when `RAKAZO_IMAGE_TAG` is one such as `v0.8.0`, the same commit for a `sha-<full-commit>` tag, or
 the newest stable release for `latest`. Other tags, such as `edge`, use `main`.
 
+**Use local Docker computers only for personal, single-user installs.** For shared or production
+instances, [choose a remote computer provider](./self-host-sandbox-providers.md#quick-pick) before
+inviting users. You can still run Rakazo itself with Docker Compose.
+
 `SANDBOX_PROVIDER` defaults to `docker`. The images Compose file runs a sandbox supervisor
 (from the app image, on the internal network only) and pulls `ghcr.io/elie222/rakazo/computer`.
 Signup and local Docker computers work without an E2B account. Optional remote providers: set
@@ -367,6 +371,18 @@ node dist/cli/admin.js billing refund person@example.test EXAMPLE-0001 --confirm
   end a recurring plan.
 
 ## Reporting a problem
+
+For a slow or failed reply, type `/diagnose` in the chat and select **Diagnose reply**.
+To inspect an older message, choose **Reply** on it first. This reads your own run in that
+chat without calling a model. Review the report, choose **Copy report**, then paste it into a
+[GitHub issue](https://github.com/elie222/rakazo/issues/new) with what you expected to happen.
+Nothing is posted automatically.
+
+First response measures when the server produced the first visible output. Total includes
+later work and waits for input. Tool calls can overlap, so their durations do not add up to
+the total. Custom tool names, arguments, results and raw error text are excluded.
+
+For installation problems or when you cannot open chat, use the server report below.
 
 Attach a diagnostics report to a [self-host issue](https://github.com/elie222/rakazo/issues/new?template=self-host.yml):
 

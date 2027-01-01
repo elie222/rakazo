@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -9,7 +9,7 @@ import { InfoTooltip } from "./InfoTooltip";
 let container: HTMLDivElement;
 let root: Root;
 let trigger: HTMLButtonElement;
-const explanation = "Get notified when this Bot finishes or needs input";
+const explanation = "Get notified when this bot finishes or needs input";
 const tooltip = () => document.querySelector('[data-slot="tooltip-content"]');
 const description = () => document.getElementById(trigger.getAttribute("aria-describedby") ?? "");
 

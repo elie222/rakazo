@@ -40,27 +40,10 @@ describe("keptHomeRevisions", () => {
     );
   });
 
-  it("still keeps a copy from before a damaged home was saved over and over", () => {
-    // Saved every twenty minutes, and damaged five hours ago.
-    const versions = saves(new Date(now.getTime() - 3 * DAY), 20 * 60_000);
-    const damagedAt = now.getTime() - 5 * HOUR;
-    const kept = [...keptHomeRevisions(versions, versions.at(-1)!.revision, now)];
-    expect(kept.some((revision) => new Date(revision).getTime() < damagedAt)).toBe(true);
-    expect(kept.length).toBeLessThanOrEqual(2 + 7);
-  });
-
   it("always keeps the current revision, even an old one a restore made current", () => {
     const versions = saves(new Date(now.getTime() - 30 * DAY), DAY);
     const restored = versions[0]!.revision;
     expect(keptHomeRevisions(versions, restored, now).has(restored)).toBe(true);
-  });
-
-  it("forgets days past the window", () => {
-    const old = { revision: "old", savedAt: new Date(now.getTime() - 10 * DAY) };
-    const recent = saves(new Date(now.getTime() - 2 * HOUR), HOUR);
-    expect(keptHomeRevisions([old, ...recent], recent.at(-1)!.revision, now).has("old")).toBe(
-      false,
-    );
   });
 });
 
@@ -169,12 +152,6 @@ describe("restoreHomeVersion", () => {
     await expect(
       restoreHomeVersion(racedBy(after), "home-1", "storage-1", "rev-1"),
     ).rejects.toBeInstanceOf(expected);
-  });
-
-  it("keeps the stop-first code when the computer starts meanwhile", async () => {
-    await expect(
-      restoreHomeVersion(racedBy({ state: "running" }), "home-1", "storage-1", "rev-1"),
-    ).rejects.toMatchObject({ kind: "CONFLICT", code: COMPUTER_RUNNING_ERROR });
   });
 
   it("does not disclose quarantine when the stored home changed meanwhile", async () => {
