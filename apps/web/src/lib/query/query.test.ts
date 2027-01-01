@@ -133,15 +133,29 @@ describe("the chat a space reopens with", () => {
 });
 
 describe("the shared query client", () => {
-  it("refreshes a screen every time it opens, even right after a read", async () => {
-    const queryFn = vi.fn(async () => "value");
-    const options = { queryKey: ["screen-open-test"], queryFn };
+  it("reuses fresh cached data across mounts within staleTime and refetches when opted into always", async () => {
+    const cachedQueryFn = vi.fn(async () => "value");
+    const cachedOptions = { queryKey: ["screen-open-cached-test"], queryFn: cachedQueryFn };
     for (const _open of [1, 2]) {
-      const observer = new QueryObserver(queryClient, options);
+      const observer = new QueryObserver(queryClient, cachedOptions);
       const unsubscribe = observer.subscribe(() => undefined);
       await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false));
       unsubscribe();
     }
-    expect(queryFn).toHaveBeenCalledTimes(2);
+    expect(cachedQueryFn).toHaveBeenCalledTimes(1);
+
+    const alwaysQueryFn = vi.fn(async () => "fresh");
+    const alwaysOptions = {
+      queryKey: ["screen-open-always-test"],
+      queryFn: alwaysQueryFn,
+      refetchOnMount: "always" as const,
+    };
+    for (const _open of [1, 2]) {
+      const observer = new QueryObserver(queryClient, alwaysOptions);
+      const unsubscribe = observer.subscribe(() => undefined);
+      await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false));
+      unsubscribe();
+    }
+    expect(alwaysQueryFn).toHaveBeenCalledTimes(2);
   });
 });
