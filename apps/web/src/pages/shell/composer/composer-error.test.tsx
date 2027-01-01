@@ -108,3 +108,43 @@ it("keeps the plan's own hours when its computer limit is what ran out", async (
     await card.unmount();
   }
 });
+
+it.each([
+  ["oauth", "Sign in again"],
+  ["api_key", "Replace key"],
+] as const)(
+  "uses %s connection recovery label and opens that connection directly",
+  async (authKind, expectedLabel) => {
+    const onOpenConnection = vi.fn();
+    const onOpenConnections = vi.fn();
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(
+          <ComposerError
+            sendError={null}
+            runError='401: {"message":"Your authentication token has expired. Please try refreshing it."}'
+            runErrorId="run-1"
+            modelConnection={{ authKind, onOpen: onOpenConnection }}
+            onRunErrorPresented={vi.fn()}
+            onOpenModels={vi.fn()}
+            onOpenConnections={onOpenConnections}
+            onOpenBilling={vi.fn()}
+            onDismissError={vi.fn()}
+            textareaRef={{ current: null }}
+          />,
+        ),
+      );
+      const action = host.querySelector<HTMLButtonElement>('[data-testid="composer-error-action"]');
+      expect(action?.textContent).toBe(expectedLabel);
+      act(() => action?.click());
+      expect(onOpenConnection).toHaveBeenCalledOnce();
+      expect(onOpenConnections).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);
