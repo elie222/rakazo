@@ -425,6 +425,17 @@ it("asks once before switching who sees the bot's chats", async () => {
   expect(onSave).toHaveBeenCalledWith({ conversationMode: "private" });
 });
 
+it("hides Conversations and Share in a solo space", async () => {
+  await render("Chief", {
+    canChangeConversationMode: true,
+    canManageAccess: true,
+    spaceShared: false,
+  });
+  await openSettings();
+  expect(container.querySelector('[role="combobox"][id$="-conversations"]')).toBeNull();
+  expect(container.textContent).not.toContain("Who can use");
+});
+
 describe("BotSettings model choices", () => {
   it("requires confirmation to unlink the displayed address", async () => {
     const address = "scout@bots.test";

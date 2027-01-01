@@ -499,6 +499,18 @@ describe("bot settings device voice menu", () => {
     });
   });
 
+  it("hides Conversations and Share in a solo space", async () => {
+    mocks.saved = {
+      conversationMode: "shared",
+      canChangeConversationMode: true,
+      canManageAccess: true,
+      spaceShared: false,
+    };
+    await render();
+    expect(container.textContent).not.toContain("Conversations");
+    expect(container.textContent).not.toContain("Who can use");
+  });
+
   it("keeps a turned-off daily check-ins switch so it can be turned back on", async () => {
     mocks.dailyCheckIns = false;
     await render();

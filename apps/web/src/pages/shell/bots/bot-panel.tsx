@@ -892,8 +892,9 @@ export function BotSettings({
                   onSave={enqueueSave}
                 />
               ) : null}
-              {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
-              {bot.canChangeConversationMode || conversationMode === "private" ? (
+              {/* Multi-member conversation mode only matters once more than one person is in the space. */}
+              {(bot.spaceShared ?? true) &&
+              (bot.canChangeConversationMode || conversationMode === "private") ? (
                 <ConversationModeRow
                   ids={ids}
                   mode={conversationMode}
@@ -938,7 +939,9 @@ export function BotSettings({
               disabled={saving || !canEdit}
             />
             {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
-            {canManageAccess && settingsOpen ? (
+            {canManageAccess &&
+            settingsOpen &&
+            ((bot.spaceShared ?? true) || bot.access === "selected") ? (
               <BotAccessSection
                 botId={bot.id}
                 refreshKey={`${bot.computerMode ?? ""}:${bot.updatedAt}`}
