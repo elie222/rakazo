@@ -11,6 +11,7 @@ import {
   clearSavedChats,
   currentSavedChatsScope,
   loadSavedInbox,
+  primeSavedChatsScope,
   readSavedInbox,
   readSavedThread,
   SAVED_CHAT_MAX_BYTES,
@@ -273,6 +274,33 @@ it("knows a Space's scope once read, while the session and selection still match
   state.selection = "space-c";
   state.current = false;
   expect(currentSavedChatsScope()).toBeNull();
+});
+
+it("primes a Space's scope after switching servers before verifiedScope has been fetched", async () => {
+  state.verified = null;
+  state.selection = "space-switched";
+  expect(currentSavedChatsScope()).toBeNull();
+
+  const primed = await primeSavedChatsScope({
+    apiBase: "https://api.example.test",
+    userId: "user-1",
+    spaceId: "space-switched",
+  });
+  expect(primed).toMatchObject({
+    apiBase: "https://api.example.test",
+    userId: "user-1",
+    spaceId: "space-switched",
+    namespace: "ns-1",
+  });
+  expect(currentSavedChatsScope()).toEqual(primed);
+
+  expect(
+    await primeSavedChatsScope({
+      apiBase: "https://other.example.test",
+      userId: "user-1",
+      spaceId: "space-switched",
+    }),
+  ).toBeNull();
 });
 
 it("never reads what an earlier session of the same account left behind", async () => {

@@ -51,7 +51,6 @@
   "apps/mobile/components/ui/app-error-boundary.tsx": 1,
   "apps/mobile/components/vault/vault-item-sheet.tsx": 1,
   "apps/mobile/lib/api/api-live.ts": 1,
-  "apps/mobile/lib/api/api-server.ts": 1,
   "apps/mobile/lib/api/api.ts": 3,
   "apps/mobile/lib/api/client-update.ts": 1,
   "apps/mobile/lib/api/session.ts": 2,
