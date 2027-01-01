@@ -3,6 +3,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   containsSecret,
+  deadlineSignal,
   displayName,
   foldedPeerUpdateBlocks,
   isBackgroundRunTrigger,
@@ -215,6 +216,36 @@ export async function completeRun(
   }
   // The fenced reply transaction owns the retry if this process stops mid-export.
   if (backup) void bestEffort("run.retire_workspace_save", saveWorkspace());
+  if (
+    reply.promptSuggestionSampler &&
+    !silentEnd &&
+    blocks.length > 0 &&
+    !completed.continuationRunId &&
+    completed.messageId &&
+    run.trigger === "user" &&
+    !thread.groupId &&
+    !thread.sideChatOfMessageId &&
+    !thread.externalConversationId &&
+    !ctx.task.prompt.trim().startsWith("/")
+  ) {
+    const sampler = reply.promptSuggestionSampler;
+    const messageId = completed.messageId;
+    void bestEffort(
+      "run.prompt_suggestion",
+      (async () => {
+        const suggestion = await sampler(deadlineSignal(10_000, deps.shutdownSignal));
+        if (!suggestion || containsSecret(suggestion, ctx.secrets)) return;
+        await deps.events.recordPromptSuggestion?.({
+          spaceId: run.spaceId,
+          threadId: thread.id,
+          botId: bot.id,
+          runId,
+          messageId,
+          text: suggestion,
+        });
+      })(),
+    );
+  }
   if (run.trigger === "routine" && run.routineId) {
     await clearRoutineBackoff(deps, { routineId: run.routineId, userId: run.userId });
     await deleteSpentRoutine(deps, {

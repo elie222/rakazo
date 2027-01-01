@@ -180,6 +180,8 @@ export interface ReplyState {
   transcript?: string;
   /** Verified visible-history prefix hint (digests only) for non-tool-replaying runs. */
   visibleTurnCache?: string;
+  /** Best-effort side-call closure for predicting the user's next composer message. */
+  promptSuggestionSampler?: (signal: AbortSignal) => Promise<string | null>;
 }
 
 export interface ApprovalState {

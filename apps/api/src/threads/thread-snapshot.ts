@@ -1,5 +1,6 @@
 import { MEDIA_JOB_KIND, recoverAbandonedBoot } from "@rakazo/adapters";
-import type { ThreadSnapshot } from "@rakazo/contracts";
+import type { ThreadPromptSuggestion, ThreadSnapshot } from "@rakazo/contracts";
+import { promptSuggestionFromPayload } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -186,10 +187,31 @@ export async function threadSnapshot(
           (failure.completedAt ?? failure.createdAt) > primary.updatedAt;
         const currentRun = failedSince ? failure : (primary ?? failure);
         const liveRuns = activeRuns.filter((run) => run.trigger !== "bot_message");
-        const [liveEvents, helperQuestionRuns] = await Promise.all([
+        const suggestionRunId =
+          activeRuns.length === 0 &&
+          newestTerminal?.status === "completed" &&
+          newestTerminal.trigger === "user" &&
+          messagePage.messages.at(-1)?.runId === newestTerminal.id
+            ? newestTerminal.id
+            : null;
+        const [liveEvents, helperQuestionRuns, suggestionEvent] = await Promise.all([
           loadLiveEvents(tx, target.threadId, liveRuns),
           loadPendingToolQuestionHelperRuns(tx, target.threadId, messagePage.messages, activeRuns),
+          suggestionRunId
+            ? tx.event.findFirst({
+                where: { runId: suggestionRunId, type: "thread.meta" },
+                orderBy: { seq: "desc" },
+                select: { payload: true },
+              })
+            : null,
         ]);
+        const parsedSuggestion = suggestionEvent
+          ? promptSuggestionFromPayload(suggestionEvent.payload)
+          : null;
+        const promptSuggestion: ThreadPromptSuggestion | null =
+          suggestionRunId && parsedSuggestion
+            ? { runId: suggestionRunId, text: parsedSuggestion.text }
+            : null;
         return {
           messagePage,
           last,
@@ -200,6 +222,7 @@ export async function threadSnapshot(
           computer,
           work,
           pendingVideos,
+          promptSuggestion,
         };
       },
       { timeout: 15_000, maxWait: 5_000 },
@@ -218,6 +241,7 @@ export async function threadSnapshot(
       activeRuns: core.activeRuns.map(mapRun),
       computer: toComputerStatus(target.botId, computer, core.work, core.shared, viewerId),
       ...(core.pendingVideos.length ? { pendingVideos: core.pendingVideos } : {}),
+      ...(core.promptSuggestion ? { promptSuggestion: core.promptSuggestion } : {}),
     };
   }
 

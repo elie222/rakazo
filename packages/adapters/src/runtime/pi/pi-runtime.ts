@@ -18,7 +18,6 @@ import { deliverFinishedShells } from "../../computers/sandbox/shell-command-str
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
 import { turnMedia } from "../../models/endpoints/turn-media.js";
-import { CUT_REPLY_CONTINUATION_PROMPT } from "../../runs/assembly/continuation.prompt.js";
 import { uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
 import type { ComputerModeCheckpoint, TurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
@@ -31,7 +30,9 @@ import type { RejectedProviderRequest } from "../provider-request-shape.js";
 import { attachRejectedRequests, rejectedRequestsOf } from "../provider-request-shape.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
+import { createPromptSuggestionTracker } from "./pi-prompt-suggestion.js";
 import {
+  applyQuotaContinuationCheckpoint,
   buildTurnCheckpoint,
   isTurnEndingAfterToolBatch,
   serializeCapturedTurnCheckpoint,
@@ -346,6 +347,13 @@ export class PiAgentRuntime implements AgentRuntime {
               : prepared,
           );
         let sentContext: { context: Context; sourceLength: number } | undefined;
+        const promptSuggestion = createPromptSuggestionTracker({
+          onSampler: request.onPromptSuggestionSampler,
+          modelCallObserver: this.modelCallObserver,
+          userId: context?.userId,
+          runId: request.runId,
+          recordUsage: request.onUsage,
+        });
         const prepareContext = (
           ctx: Context,
           target: RuntimeModelTarget,
@@ -375,6 +383,7 @@ export class PiAgentRuntime implements AgentRuntime {
             ? undefined
             : request.staticInstructionsLength,
           onUsage: (usage: AgentUsage, upstream?: Upstream) => {
+            promptSuggestion.recordUsage(usage);
             contextPolicy.onUsage(usage, upstream);
             const decision = contextPolicy.getDecision();
             if (decision?.turnReuse) {
@@ -472,10 +481,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 (preparedOptions) => {
                   preparedOptions.signal?.throwIfAborted();
                   const preparedContext = prepareContext(ctx, target, preparedOptions.maxTokens);
-                  return observedPiStream(
-                    target.models,
-                    target.model,
-                    preparedContext,
+                  const finalOptions =
                     target.media && prepared.currentPrompt
                       ? target.media(
                           preparedOptions,
@@ -485,7 +491,20 @@ export class PiAgentRuntime implements AgentRuntime {
                             preparedOptions.maxTokens,
                           ),
                         )
-                      : preparedOptions,
+                      : preparedOptions;
+                  const shortTrailingCache =
+                    requestedCacheRetention === undefined && cacheRetention === "long";
+                  promptSuggestion.recordWireCall({
+                    target,
+                    context: preparedContext,
+                    options: finalOptions,
+                    shortTrailingCache,
+                  });
+                  return observedPiStream(
+                    target.models,
+                    target.model,
+                    preparedContext,
+                    finalOptions,
                     (event) => queue.push(event),
                     target.config.callObserver ?? this.modelCallObserver,
                     {
@@ -496,8 +515,7 @@ export class PiAgentRuntime implements AgentRuntime {
                     },
                     {
                       ...usageHooks,
-                      shortTrailingCache:
-                        requestedCacheRetention === undefined && cacheRetention === "long",
+                      shortTrailingCache,
                       onProviderError: (message) => providerFailures.set(message.content, accepted),
                       onRejectedRequest: (rejection, model) => {
                         accepted = !rejection;
@@ -861,44 +879,14 @@ export class PiAgentRuntime implements AgentRuntime {
             retryAt - Date.now() <= 2_147_483_647
           ) {
             const checkpoint = turnCheckpointAt("");
-            // Resolve the current bot selection on resume, even after a backup failed.
-            delete checkpoint.backupModel;
-            delete checkpoint.computerMode;
-            // Never replay incomplete tool calls from the failed response.
-            checkpoint.messages.pop();
-            const partial = output.quotaContinuation();
-            // Replace the previous join only when the same reply was interrupted again.
-            const note = checkpoint.messages.at(-1);
-            if (
-              partial &&
-              saved?.quotaContinuation &&
-              note?.role === "user" &&
-              note.content === CUT_REPLY_CONTINUATION_PROMPT &&
-              checkpoint.messages.at(-2)?.role === "assistant" &&
-              partial.text.startsWith(saved.quotaContinuation.text)
-            ) {
-              checkpoint.messages.splice(-2);
-            }
-            await deliverFinishedShells(
-              (content) => {
-                checkpoint.messages.push({ role: "user", content, timestamp: Date.now() });
-              },
-              host.pendingShells,
-              { toolResults: [] },
-              signal,
+            await applyQuotaContinuationCheckpoint(
+              checkpoint,
+              last,
+              output.quotaContinuation(),
+              saved?.quotaContinuation,
+              (push) =>
+                deliverFinishedShells(push, host.pendingShells, { toolResults: [] }, signal),
             );
-            if (partial) {
-              checkpoint.quotaContinuation = partial;
-              checkpoint.messages.push(
-                {
-                  ...last,
-                  stopReason: "stop",
-                  errorMessage: undefined,
-                  content: [{ type: "text", text: partial.text }],
-                },
-                { role: "user", content: CUT_REPLY_CONTINUATION_PROMPT, timestamp: Date.now() },
-              );
-            }
             yielded = await saveStep(serializeTurnCheckpoint(checkpoint), "yield", retryAt);
             if (yielded) return;
           }
@@ -947,6 +935,13 @@ export class PiAgentRuntime implements AgentRuntime {
           );
           if (hint) request.onVisibleTurnCache(hint);
         }
+        promptSuggestion.offer(
+          terminalMessage,
+          signal.aborted,
+          host.pausePending,
+          budgetExceeded,
+          Boolean(output.terminatedReply),
+        );
         queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {
         span?.setStatus({ status: "error" });

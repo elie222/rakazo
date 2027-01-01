@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { Context, JsonValue, Message, ToolCall } from "@earendil-works/pi-ai";
 import type { AgentRunModel } from "@rakazo/adapter-kit";
+import { CUT_REPLY_CONTINUATION_PROMPT } from "../../runs/assembly/continuation.prompt.js";
 import { isAnsweredOnResumeCall } from "../../runs/turn/answered-on-resume.js";
 import { runToolCallIds } from "../../runs/turn/tool-call-ids.js";
 import type {
@@ -199,5 +200,49 @@ export function serializeCapturedTurnCheckpoint(
   return serializeTurnCheckpoint({
     ...checkpoint,
     messages: [...checkpoint.messages, ...siblings],
+  });
+}
+
+/** Shapes a checkpoint for a 429 quota-wait continuation without replaying the failed assistant turn. */
+export function applyQuotaContinuationCheckpoint(
+  checkpoint: TurnCheckpoint,
+  last: Extract<AgentMessage, { role: "assistant" }>,
+  partial: TurnCheckpoint["quotaContinuation"] | undefined,
+  previousPartial: TurnCheckpoint["quotaContinuation"] | undefined,
+  deliverShells: (
+    push: (content: Extract<Message, { role: "user" }>["content"]) => void,
+  ) => Promise<void>,
+): Promise<void> {
+  // Resolve the current bot selection on resume, even after a backup failed.
+  delete checkpoint.backupModel;
+  delete checkpoint.computerMode;
+  // Never replay incomplete tool calls from the failed response.
+  checkpoint.messages.pop();
+  // Replace the previous join only when the same reply was interrupted again.
+  const note = checkpoint.messages.at(-1);
+  if (
+    partial &&
+    previousPartial &&
+    note?.role === "user" &&
+    note.content === CUT_REPLY_CONTINUATION_PROMPT &&
+    checkpoint.messages.at(-2)?.role === "assistant" &&
+    partial.text.startsWith(previousPartial.text)
+  ) {
+    checkpoint.messages.splice(-2);
+  }
+  return deliverShells((content) => {
+    checkpoint.messages.push({ role: "user", content, timestamp: Date.now() });
+  }).then(() => {
+    if (!partial) return;
+    checkpoint.quotaContinuation = partial;
+    checkpoint.messages.push(
+      {
+        ...last,
+        stopReason: "stop",
+        errorMessage: undefined,
+        content: [{ type: "text", text: partial.text }],
+      },
+      { role: "user", content: CUT_REPLY_CONTINUATION_PROMPT, timestamp: Date.now() },
+    );
   });
 }

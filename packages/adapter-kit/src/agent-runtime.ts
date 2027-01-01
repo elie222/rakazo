@@ -355,6 +355,12 @@ export interface AgentRunRequest {
    * Stored with the reply and handed back as that reply's history `transcript`, never shown.
    */
   onTranscript?: (transcript: string) => void;
+  /**
+   * Called before `done` with a best-effort side-call that reuses the completed turn's hot prompt
+   * cache to predict the user's next message. Never runs automatically: the caller invokes it only
+   * after the reply has committed and only when the thread is eligible.
+   */
+  onPromptSuggestionSampler?: (sampler: (signal: AbortSignal) => Promise<string | null>) => void;
   /** Atomically claim durable user steering at the runtime's next safe turn boundary. */
   claimSteering?: (seenIds: string[]) => Promise<AgentSteeringMessage[]>;
   /**
