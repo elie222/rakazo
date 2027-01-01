@@ -6532,6 +6532,7 @@ msgstr "Could not rename the page."
 msgid "Could not rename this page. Try again."
 msgstr "Could not rename this page. Try again."
 
+#: apps/mobile/components/messages/chart-card.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not render chart"
 msgstr "Could not render chart"

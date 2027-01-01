@@ -6532,6 +6532,7 @@ msgstr "De naam van de pagina kon niet worden gewijzigd."
 msgid "Could not rename this page. Try again."
 msgstr "Kon deze pagina niet hernoemen. Probeer het opnieuw."
 
+#: apps/mobile/components/messages/chart-card.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not render chart"
 msgstr "Grafiek weergeven mislukt"

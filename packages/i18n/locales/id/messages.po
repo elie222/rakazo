@@ -6526,6 +6526,7 @@ msgstr "Tidak dapat mengganti nama halaman."
 msgid "Could not rename this page. Try again."
 msgstr "Tidak dapat mengganti nama halaman ini. Coba lagi."
 
+#: apps/mobile/components/messages/chart-card.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not render chart"
 msgstr "Tidak dapat merender bagan"

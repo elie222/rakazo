@@ -6532,6 +6532,7 @@ msgstr "לא ניתן לשנות את שם הדף."
 msgid "Could not rename this page. Try again."
 msgstr "לא ניתן היה לשנות את שם הדף. נסו שוב."
 
+#: apps/mobile/components/messages/chart-card.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not render chart"
 msgstr "לא ניתן להציג את התרשים"

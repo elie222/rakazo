@@ -6532,6 +6532,7 @@ msgstr "페이지 이름을 바꾸지 못했습니다."
 msgid "Could not rename this page. Try again."
 msgstr "이 페이지의 이름을 바꾸지 못했습니다. 다시 시도하세요."
 
+#: apps/mobile/components/messages/chart-card.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not render chart"
 msgstr "차트를 만들지 못했습니다."

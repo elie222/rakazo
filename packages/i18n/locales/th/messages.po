@@ -6526,6 +6526,7 @@ msgstr "เปลี่ยนชื่อหน้าไม่สำเร็จ
 msgid "Could not rename this page. Try again."
 msgstr "เปลี่ยนชื่อหน้านี้ไม่สำเร็จ ลองอีกครั้ง"
 
+#: apps/mobile/components/messages/chart-card.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not render chart"
 msgstr "แสดงแผนภูมิไม่สำเร็จ"
