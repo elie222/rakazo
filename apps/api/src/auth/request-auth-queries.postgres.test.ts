@@ -48,7 +48,8 @@ it.skipIf(!databaseUrl)(
         expect(response.status).toBeLessThan(400);
         return sessionCookieHeader(response);
       };
-      const call = (cookie: string, procedure = "bots/list") =>
+      // Call a zero-DB authed procedure so only the request auth middleware's table reads are counted.
+      const call = (cookie: string, procedure = "memory/providers") =>
         handles.app.request(`/rpc/${procedure}`, {
           method: "POST",
           headers: { "content-type": "application/json", cookie, origin },
