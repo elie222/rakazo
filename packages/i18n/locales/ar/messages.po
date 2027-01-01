@@ -11091,12 +11091,12 @@ msgstr "جارٍ تحميل الإضافات…"
 msgid "Loading preview…"
 msgstr "جارٍ تحميل المعاينة…"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
 msgid "Loading recordings…"
 msgstr "جارٍ تحميل التسجيلات…"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Loading recordings…"
 msgstr "جارٍ تحميل التسجيلات…"
 
@@ -13463,12 +13463,12 @@ msgstr "عنوان URL لخادم متوافق مع OpenAI"
 msgid "OpenAPI JSON"
 msgstr "OpenAPI JSON"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
 msgid "Opening recording…"
 msgstr "جارٍ فتح التسجيل…"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Opening recording…"
 msgstr "جارٍ فتح التسجيل…"
 
@@ -13597,12 +13597,12 @@ msgstr "OTA {id}"
 msgid "OTA {id}, {date}"
 msgstr "OTA {id}، {date}"
 
-#: packages/i18n/src/account/signup-survey.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/plugin-category-messages.ts
 msgid "Other"
 msgstr "أخرى"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/plugin-category-messages.ts
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Other"
 msgstr "أخرى"
 
@@ -20244,14 +20244,14 @@ msgstr "في انتظار اقتران Chrome"
 msgid "Waiting for Chrome to pair. Paste the connection code in the Chrome extension."
 msgstr "في انتظار اقتران Chrome. الصق رمز الاتصال في إضافة Chrome."
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
-msgid "Waiting for microphone audio…"
-msgstr "في انتظار الصوت من الميكروفون…"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "Waiting for microphone audio…"
 msgstr "في انتظار صوت الميكروفون…"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Waiting for microphone audio…"
+msgstr "في انتظار الصوت من الميكروفون…"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Waiting for this bot’s response."

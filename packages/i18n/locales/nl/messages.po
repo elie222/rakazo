@@ -11091,12 +11091,12 @@ msgstr "Plugins laden…"
 msgid "Loading preview…"
 msgstr "Voorbeeld laden…"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
 msgid "Loading recordings…"
 msgstr "Opnames laden…"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Loading recordings…"
 msgstr "Opnames laden…"
 
@@ -13463,12 +13463,12 @@ msgstr "OpenAI-compatibele server-URL"
 msgid "OpenAPI JSON"
 msgstr "OpenAPI-JSON"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
 msgid "Opening recording…"
 msgstr "Opname openen…"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Opening recording…"
 msgstr "Opname openen…"
 
@@ -13597,14 +13597,14 @@ msgstr "OTA {id}"
 msgid "OTA {id}, {date}"
 msgstr "OTA {id}, {date}"
 
-#: packages/i18n/src/account/signup-survey.ts
-msgid "Other"
-msgstr "Anders"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Other"
 msgstr "Overig"
+
+#: packages/i18n/src/account/signup-survey.ts
+msgid "Other"
+msgstr "Anders"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Other actions"
@@ -20244,12 +20244,12 @@ msgstr "Wachten tot Chrome is gekoppeld"
 msgid "Waiting for Chrome to pair. Paste the connection code in the Chrome extension."
 msgstr "Wachten tot Chrome is gekoppeld. Plak de verbindingscode in de Chrome-extensie."
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
 msgid "Waiting for microphone audio…"
 msgstr "Wachten op microfoonaudio…"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Waiting for microphone audio…"
 msgstr "Wachten op microfoonaudio…"
 
