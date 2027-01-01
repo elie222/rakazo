@@ -32,6 +32,60 @@ export function botModelKey(bot: {
     : "";
 }
 
+/**
+ * The bot's effective model key, falling back to the space default when the bot follows it.
+ * Used to detect when a chat's model actually changed (independent of thinking level).
+ */
+export function effectiveBotModelKey(
+  bot?: {
+    modelProvider?: string | null;
+    modelId?: string | null;
+    modelCredentialId?: string | null;
+  } | null,
+  me?: {
+    defaultProvider?: string | null;
+    defaultModel?: string | null;
+    defaultCredentialId?: string | null;
+  } | null,
+): string {
+  const own = bot ? botModelKey(bot) : "";
+  if (own) return own;
+  if (me?.defaultProvider && me.defaultModel) {
+    return modelOptionKey(me.defaultProvider, me.defaultModel, me.defaultCredentialId);
+  }
+  return "";
+}
+
+/**
+ * The connection backing a bot's active model (its own choice, or the space default when it
+ * follows it), or null when none matches.
+ */
+export function activeModelCredential<
+  T extends Pick<ModelCredential, "id" | "provider" | "reconnectRequired">,
+>({
+  bot,
+  me,
+  credentials,
+}: {
+  bot?: { modelProvider?: string | null; modelCredentialId?: string | null } | null;
+  me?: { defaultProvider?: string | null; defaultCredentialId?: string | null } | null;
+  credentials?: readonly T[] | null;
+}): T | null {
+  if (!credentials?.length) return null;
+  const credentialId = bot?.modelProvider ? bot.modelCredentialId : me?.defaultCredentialId;
+  if (credentialId) {
+    const direct = credentials.find((entry) => entry.id === credentialId);
+    if (direct) return direct;
+  }
+  const provider = bot?.modelProvider ?? me?.defaultProvider ?? null;
+  if (!provider) return null;
+  return (
+    credentials.find((entry) => entry.provider === provider && entry.reconnectRequired) ??
+    credentials.find((entry) => entry.provider === provider) ??
+    null
+  );
+}
+
 export type ConnectableCliProvider = {
   provider: string;
   label: string;

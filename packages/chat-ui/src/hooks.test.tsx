@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   useCountdown,
+  useDismissOnModelChange,
   useDraft,
   useExpiredModelSignIn,
   useLatestGate,
@@ -260,4 +261,32 @@ it("counts down only in the last minute before the end, telling the caller as it
   act(() => vi.advanceTimersByTime(42_000));
   expect(seen.at(-1)).toBeNull();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("useDismissOnModelChange dismisses only when the same bot switches models on the same run", () => {
+  const onDismiss = vi.fn();
+  function Probe(props: {
+    botId?: string;
+    runId: string | null;
+    modelKey: string;
+    shouldDismiss: boolean;
+  }) {
+    useDismissOnModelChange({ ...props, onDismiss });
+    return null;
+  }
+  act(() => root.render(<Probe botId="bot-1" runId="run-1" modelKey="" shouldDismiss />));
+  act(() =>
+    root.render(<Probe botId="bot-1" runId="run-1" modelKey="openai-codex::gpt" shouldDismiss />),
+  );
+  expect(onDismiss).not.toHaveBeenCalled();
+
+  act(() =>
+    root.render(<Probe botId="bot-2" runId="run-2" modelKey="anthropic::sonnet" shouldDismiss />),
+  );
+  expect(onDismiss).not.toHaveBeenCalled();
+
+  act(() =>
+    root.render(<Probe botId="bot-2" runId="run-2" modelKey="openrouter::opus" shouldDismiss />),
+  );
+  expect(onDismiss).toHaveBeenCalledOnce();
 });
