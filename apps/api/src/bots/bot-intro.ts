@@ -2,7 +2,7 @@ import { wakeRun } from "@rakazo/adapters";
 import type { Actor, Bot } from "@rakazo/contracts";
 import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
-import { lockRows, THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
+import { connectionIn, lockRows, THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import { modelSetup } from "../routes/shared.js";
 import { botIntroPrompt } from "./hidden-turns.prompt.js";
@@ -27,20 +27,40 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
       select: { name: true, isDefault: true, createdByUserId: true },
     }),
   ]);
-  // Only pass account-level signup survey context in the user's own personal default Space,
-  // never in a shared team Space where teammates can read the thread.
-  const signupSurvey =
-    isFirstBot && space?.isDefault && space.createdByUserId === actor.userId
-      ? await deps.prisma.signupSurvey.findUnique({
+  // Only pass account-level signup survey and connected app context in the user's own personal
+  // default Space, never in a shared team Space where teammates can read the thread.
+  const personalFirstBot = Boolean(
+    isFirstBot && space?.isDefault && space.createdByUserId === actor.userId,
+  );
+  const [signupSurvey, connectedRows] = personalFirstBot
+    ? await Promise.all([
+        deps.prisma.signupSurvey.findUnique({
           where: { userId: actor.userId },
           select: { use: true, teamSize: true, reason: true },
-        })
-      : null;
+        }),
+        deps.prisma.connection?.findMany
+          ? deps.prisma.connection.findMany({
+              where: { ...connectionIn(actor), status: "connected" },
+              select: { displayName: true, provider: true },
+              orderBy: { createdAt: "asc" },
+              take: 8,
+            })
+          : Promise.resolve([]),
+      ])
+    : [null, []];
+  const connectedApps = Array.from(
+    new Set(
+      connectedRows
+        .map((row) => row.displayName.trim() || row.provider.trim())
+        .filter((name) => name.length > 0),
+    ),
+  );
   const prompt = botIntroPrompt({
     userName: displayName(user?.name, ""),
     spaceName: space && !space.isDefault ? space.name.trim() || null : null,
     disabledBuiltinTools: bot.disabledBuiltinTools ?? [],
     signupSurvey,
+    ...(connectedApps.length ? { connectedApps } : {}),
   });
   const run = await deps.prisma.$transaction(async (tx) => {
     // An idempotent create (spawnKey) returns the bot it already made; it gets one intro.

@@ -31,6 +31,7 @@ const settingsScreens = new Set([
   "memory-note",
   "model-settings",
   "models",
+  "onboarding",
   "organization",
   "plugin",
   "profile",
