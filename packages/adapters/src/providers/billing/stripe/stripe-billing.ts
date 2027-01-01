@@ -29,6 +29,7 @@ import { parseRetryAfter, readBoundedJsonResponse } from "@rakazo/core";
 import { verifyHexHmac } from "@rakazo/core/node/secret-equals";
 import { z } from "zod";
 import { cardSnapshotFields, stripeCardSchema } from "./stripe-card.js";
+import { encodeStripeForm } from "./stripe-form.js";
 import { stripeInvoiceRefund } from "./stripe-invoice-refund.js";
 
 const STRIPE_API_VERSION = "2026-09-30.endive";
@@ -104,10 +105,6 @@ const subscriptionSchema = z.object({
       }),
     ),
   }),
-});
-const subscriptionListSchema = z.object({
-  data: z.array(subscriptionSchema),
-  has_more: z.boolean(),
 });
 const checkoutListSchema = z.object({
   data: z.array(z.object({ id: z.string().min(1) })),
@@ -819,17 +816,27 @@ export class StripeBillingProvider implements BillingProvider {
     }).catch(rethrowUncharged);
   }
 
+  async cancelTrial(customerId: string, subscriptionId: string) {
+    const trial = await this.getCustomerSubscription(customerId);
+    if (trial?.subscriptionId === subscriptionId && trial.status === "trialing" && !trial.paidAt)
+      await this.cancelSubscription(customerId, subscriptionId);
+  }
+
+  private async cancelSubscription(customerId: string, subscriptionId: string) {
+    try {
+      await this.request("DELETE", `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`);
+    } catch (error) {
+      await this.rethrowUnlessEnded(error, customerId, subscriptionId);
+    }
+  }
+
   async cancelCustomerSubscriptions(customerId: string) {
     // First, so an abandoned checkout cannot start a subscription after the cancel.
     await this.expireOpenCheckouts(customerId).catch(ignoreDeletedCustomer);
     for (const subscription of await this.listLiveSubscriptions(customerId)) {
       // Only terminal states; unpaid and paused subscriptions can still resume and charge.
       if (mapStripeSubscriptionStatus(subscription.status) === "canceled") continue;
-      try {
-        await this.request("DELETE", `/v1/subscriptions/${encodeURIComponent(subscription.id)}`);
-      } catch (error) {
-        await this.rethrowUnlessEnded(error, customerId, subscription.id);
-      }
+      await this.cancelSubscription(customerId, subscription.id);
     }
   }
 
@@ -913,25 +920,28 @@ export class StripeBillingProvider implements BillingProvider {
     });
   }
 
-  private async listSubscriptions(customerId: string): Promise<StripeSubscription[]> {
-    const all: StripeSubscription[] = [];
-    let startingAfter: string | undefined;
-    for (;;) {
-      const query = encodeStripeForm({
-        customer: customerId,
-        status: "all",
-        limit: 100,
-        starting_after: startingAfter,
-        expand: ["data.default_payment_method", "data.latest_invoice"],
-      });
-      const page = subscriptionListSchema.parse(
-        await this.request("GET", `/v1/subscriptions?${query}`),
-      );
-      all.push(...page.data);
-      const last = page.data.at(-1);
-      if (!page.has_more || !last) return all;
-      startingAfter = last.id;
-    }
+  private listSubscriptions(customerId: string) {
+    const query = encodeStripeForm({
+      customer: customerId,
+      status: "all",
+      expand: ["data.default_payment_method", "data.latest_invoice"],
+    });
+    return this.listPages(`/v1/subscriptions?${query}`, subscriptionSchema);
+  }
+
+  async listTrialCards() {
+    const query = encodeStripeForm({ status: "all", expand: ["data.default_payment_method"] });
+    const schema = subscriptionSchema
+      .pick({ id: true, default_payment_method: true })
+      .extend({ customer: z.string(), trial_start: z.number().nullish() });
+    const rows = await this.listPages(`/v1/subscriptions?${query}`, schema);
+    return rows
+      .filter((s) => s.trial_start != null)
+      .map((s) => ({
+        customerId: s.customer,
+        subscriptionId: s.id,
+        fingerprint: cardSnapshotFields(s.default_payment_method).cardFingerprint,
+      }));
   }
 
   private async request(
@@ -1106,21 +1116,6 @@ function cancellationReason(
 
 function fromSeconds(value: number | null | undefined) {
   return value == null ? null : new Date(value * 1000);
-}
-
-/** Stripe's bracketed form encoding: `line_items[0][price]=...`. Undefined values are omitted. */
-export function encodeStripeForm(params: Record<string, unknown>): string {
-  const form = new URLSearchParams();
-  const append = (key: string, value: unknown) => {
-    if (value === undefined || value === null) return;
-    if (Array.isArray(value)) {
-      for (const [i, entry] of value.entries()) append(`${key}[${i}]`, entry);
-    } else if (typeof value === "object")
-      for (const [k, v] of Object.entries(value)) append(`${key}[${k}]`, v);
-    else form.append(key, String(value));
-  };
-  for (const [key, value] of Object.entries(params)) append(key, value);
-  return form.toString();
 }
 
 /** `stripe-signature` header value for `body` at `timestamp` (seconds). */
