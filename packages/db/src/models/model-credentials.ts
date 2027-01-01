@@ -1,5 +1,6 @@
 import { canonicalPiProviderId, storedPiProviderIds, usableModelId } from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
+import { cachedRead } from "../database/read-cache.js";
 
 export const newestCredentialOrder = [
   { updatedAt: "desc" as const },
@@ -256,59 +257,65 @@ export async function findModelCredential(
   provider: string,
   modelId?: string | null,
 ) {
-  const owner = personalModelIn(scope);
-  const credential = { provider: modelCredentialProviderFilter(provider) };
-  if (
-    typeof prisma.userModelPreference.findMany === "function" &&
-    typeof prisma.userModelCredential.findMany === "function"
-  ) {
-    const [preferences, credentials] = await Promise.all([
-      prisma.userModelPreference.findMany({
+  const requestedModelId = usableModelId(modelId);
+  return cachedRead(
+    prisma,
+    `findModelCredential:${scope.spaceId}:${scope.userId}:${canonicalPiProviderId(provider)}:${requestedModelId ?? ""}`,
+    async () => {
+      const owner = personalModelIn(scope);
+      const credential = { provider: modelCredentialProviderFilter(provider) };
+      if (
+        typeof prisma.userModelPreference.findMany === "function" &&
+        typeof prisma.userModelCredential.findMany === "function"
+      ) {
+        const [preferences, credentials] = await Promise.all([
+          prisma.userModelPreference.findMany({
+            where: { ...owner, credential },
+            include: { credential: true },
+          }),
+          prisma.userModelCredential.findMany({
+            where: { ...owner, ...credential },
+          }),
+        ]);
+        return credentialFromChoice(
+          chooseModelCredential({ provider, modelId, preferences, credentials }),
+        );
+      }
+
+      // When a helper or bot selects a free-form model, prefer the preference that owns
+      // that modelId so runtime uses the same credential the picker advertised.
+      if (requestedModelId) {
+        const matching = await prisma.userModelPreference.findFirst({
+          where: { ...owner, modelId: requestedModelId, credential },
+          include: { credential: true },
+          orderBy: [{ updatedAt: "desc" }, { credentialId: "desc" }],
+        });
+        if (matching) {
+          return credentialFromChoice(
+            chooseModelCredential({ provider, modelId, preferences: [matching], credentials: [] }),
+          );
+        }
+      }
+      const preference = await prisma.userModelPreference.findFirst({
         where: { ...owner, credential },
         include: { credential: true },
-      }),
-      prisma.userModelCredential.findMany({
-        where: { ...owner, ...credential },
-      }),
-    ]);
-    return credentialFromChoice(
-      chooseModelCredential({ provider, modelId, preferences, credentials }),
-    );
-  }
-
-  const requestedModelId = usableModelId(modelId);
-  // When a helper or bot selects a free-form model, prefer the preference that owns
-  // that modelId so runtime uses the same credential the picker advertised.
-  if (requestedModelId) {
-    const matching = await prisma.userModelPreference.findFirst({
-      where: { ...owner, modelId: requestedModelId, credential },
-      include: { credential: true },
-      orderBy: [{ updatedAt: "desc" }, { credentialId: "desc" }],
-    });
-    if (matching) {
+        orderBy: [{ updatedAt: "desc" }, { credentialId: "desc" }],
+      });
+      if (preference) {
+        return credentialFromChoice(
+          chooseModelCredential({ provider, modelId, preferences: [preference], credentials: [] }),
+        );
+      }
+      const newest = await findNewestUserModelCredential(prisma, scope, provider);
       return credentialFromChoice(
-        chooseModelCredential({ provider, modelId, preferences: [matching], credentials: [] }),
+        chooseModelCredential({
+          provider,
+          modelId,
+          preferences: [],
+          credentials: newest ? [newest] : [],
+        }),
       );
-    }
-  }
-  const preference = await prisma.userModelPreference.findFirst({
-    where: { ...owner, credential },
-    include: { credential: true },
-    orderBy: [{ updatedAt: "desc" }, { credentialId: "desc" }],
-  });
-  if (preference) {
-    return credentialFromChoice(
-      chooseModelCredential({ provider, modelId, preferences: [preference], credentials: [] }),
-    );
-  }
-  const newest = await findNewestUserModelCredential(prisma, scope, provider);
-  return credentialFromChoice(
-    chooseModelCredential({
-      provider,
-      modelId,
-      preferences: [],
-      credentials: newest ? [newest] : [],
-    }),
+    },
   );
 }
 
@@ -319,17 +326,23 @@ export async function findModelCredentialById(
   credentialId: string,
   provider?: string,
 ) {
-  const credential = await prisma.userModelCredential.findFirst({
-    where: {
-      id: credentialId,
-      ...personalModelIn(scope, provider),
+  return cachedRead(
+    prisma,
+    `findModelCredentialById:${scope.spaceId}:${scope.userId}:${credentialId}:${provider ? canonicalPiProviderId(provider) : ""}`,
+    async () => {
+      const credential = await prisma.userModelCredential.findFirst({
+        where: {
+          id: credentialId,
+          ...personalModelIn(scope, provider),
+        },
+        include: { userPreferences: { where: { userId: scope.userId } } },
+      });
+      if (!credential) return null;
+      const { userPreferences, ...row } = credential;
+      const preference = userPreferences[0];
+      return preference
+        ? withModelPreference({ ...preference, credential: row })
+        : { ...row, defaultModel: null, thinkingLevel: null };
     },
-    include: { userPreferences: { where: { userId: scope.userId } } },
-  });
-  if (!credential) return null;
-  const { userPreferences, ...row } = credential;
-  const preference = userPreferences[0];
-  return preference
-    ? withModelPreference({ ...preference, credential: row })
-    : { ...row, defaultModel: null, thinkingLevel: null };
+  );
 }

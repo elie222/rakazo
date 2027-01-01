@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       languages: ${{ steps.langs.outputs.languages }}
+      deps: ${{ steps.langs.outputs.deps }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -33,19 +34,22 @@ jobs:
       - id: langs
         run: |
           files="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)"
+          deps=false
           js=false
           py=false
           actions=false
           while IFS= read -r file; do
             [ -z "$file" ] && continue
             case "$file" in
-              .github/*) actions=true ;;
+              .github/workflows/*.yml | .github/workflows/*.yaml | .github/actions/*/action.yml | .github/actions/*/action.yaml) actions=true ;;
             esac
             case "$file" in
+              pnpm-lock.yaml | package.json | */package.json | patches/*) deps=true ;;
+            esac
+            case "$file" in
+              *.test.* | *.spec.* | apps/*/e2e/*) ;;
               *.py) py=true ;;
-              .github/*.yml | .github/*.yaml | .github/*.sh | .github/*.md | *.md) ;;
-              *.test.* | *.spec.* | apps/web/e2e/*) ;;
-              *) js=true ;;
+              *.js | *.jsx | *.ts | *.tsx | *.mjs | *.cjs | *.mts | *.cts | *.html | *.htm | *.vue | *.astro | *.svelte | patches/*) js=true ;;
             esac
           done <<<"$files"
           out="[]"
@@ -53,10 +57,12 @@ jobs:
           if [ "$js" = true ]; then out=$(jq -c '. + ["javascript-typescript"]' <<<"$out"); fi
           if [ "$py" = true ]; then out=$(jq -c '. + ["python"]' <<<"$out"); fi
           echo "languages=$out" >> "$GITHUB_OUTPUT"
+          echo "deps=$deps" >> "$GITHUB_OUTPUT"
 
   dependency-review:
     name: Dependency review
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: needs.changes.outputs.deps == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

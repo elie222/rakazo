@@ -312,7 +312,10 @@ test("shows directly registered MCP servers in Integrations without catalog conn
     } else {
       await expect(server.getByText(name.charAt(0), { exact: true })).toBeVisible();
     }
-    await expect(server.getByRole("button")).toHaveCount(0);
+    // Rows say who can use a server; signing in and removing stay in MCP settings.
+    await expect(server.getByRole("button", { name: /Connect|Sign in|Remove|Delete/ })).toHaveCount(
+      0,
+    );
     const tone =
       label === "Connected"
         ? "text-success"
@@ -324,9 +327,9 @@ test("shows directly registered MCP servers in Integrations without catalog conn
     await expect(server.getByText(label, { exact: true }).locator("..")).toHaveClass(
       new RegExp(tone),
     );
-    await expect(server.locator("svg[aria-hidden='true']")).toHaveCount(
-      label === "Not connected" || label === "Disabled" ? 0 : 1,
-    );
+    await expect(
+      server.getByText(label, { exact: true }).locator("..").locator("svg[aria-hidden='true']"),
+    ).toHaveCount(label === "Not connected" || label === "Disabled" ? 0 : 1);
   }
   await expect(servers).not.toContainText("fake-mcp-credential");
   await expect(
@@ -344,7 +347,8 @@ test("shows directly registered MCP servers in Integrations without catalog conn
   const sharedServer = mcpDialog.getByTestId("mcp-server").filter({
     has: page.getByText("GitHub", { exact: true }),
   });
-  await expect(sharedServer.getByText("Organization", { exact: true })).toBeVisible();
+  await expect(sharedServer).toBeVisible();
+  await expect(mcpDialog.getByRole("heading", { name: "Organization", exact: true })).toBeVisible();
   await expect(sharedServer.getByRole("button", { name: "Actions for GitHub" })).toHaveCount(0);
   await expect(sharedServer.getByRole("button", { name: "Reconnect OAuth" })).toHaveCount(0);
   await expect(mcpDialog.getByRole("button", { name: "Actions for Dropbox" })).toBeVisible();
@@ -500,6 +504,9 @@ test("Skills search explains an empty result", async ({ page }, testInfo) => {
   await dialog
     .getByRole("textbox", { name: "Search skills", exact: true })
     .fill("zzzz-no-matching-skill");
-  await expect(dialog.getByRole("status")).toHaveText("No skills match your search.");
+  // The loading spinners are statuses too, so look for this one by its words.
+  await expect(
+    dialog.getByRole("status").filter({ hasText: "No skills match your search." }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "skills-search-empty");
 });

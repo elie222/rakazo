@@ -143,10 +143,10 @@ test("an owner invites someone by link and both see the space's members", async 
   await openBotInSpace(inviteePage, home.id, bot.id, "Family");
   await expect(familyRow(inviteePage)).not.toHaveAttribute("data-roster-unread", "true");
   await send(inviteePage, "Make it vegetarian please");
-  await expect(inviteePage.getByText("Ada Owner", { exact: true })).toBeVisible();
+  await expect(inviteePage.getByTestId("transcript").getByText("Ada Owner")).toBeVisible();
   await captureScreenshot(inviteePage, testInfo, "shared-thread-invitee");
   await ownerPage.reload();
-  await expect(ownerPage.getByText("Bob Invitee", { exact: true })).toBeVisible();
+  await expect(ownerPage.getByTestId("transcript").getByText("Bob Invitee")).toBeVisible();
   // The Space with someone from outside is marked in the sidebar, for screen readers too.
   const homeHeading = ownerPage
     .locator("aside")
@@ -154,6 +154,17 @@ test("an owner invites someone by link and both see the space's members", async 
     .getByRole("button", { name: "Collapse Home, Shared with guests", exact: true });
   await expect(homeHeading.locator("svg.lucide-globe")).toBeVisible();
   await captureScreenshot(ownerPage, testInfo, "shared-thread-owner");
+
+  const familyComposer = ownerPage.getByRole("combobox", { name: "Message Family" });
+  await familyComposer.fill("@bo");
+  const teammate = ownerPage.getByRole("option", { name: "@Bob Invitee", exact: true });
+  await expect(teammate).toBeVisible();
+  await captureScreenshot(ownerPage, testInfo, "shared-bot-person-picker");
+  await teammate.click();
+  await familyComposer.pressSequentially("can you bring drinks?");
+  const familySent = ownerPage.waitForResponse("**/rpc/threads/send");
+  await familyComposer.press("Enter");
+  expect(await (await familySent).json()).toMatchObject({ json: { runIds: [] } });
 
   // A group in the shared space: each bot's reply is named and in its own color.
   const group = await post<{ id: string }>("groups/create", {

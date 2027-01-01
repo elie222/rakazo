@@ -224,6 +224,7 @@ export type ClientOperation =
   | "react.render"
   | "mobile.startup"
   | "mobile.share"
+  | "mobile.auth"
   | "voice.microphone"
   | "voice.turn"
   | "rpc.transport"
@@ -241,12 +242,14 @@ export interface ClientErrorReporter {
 }
 
 /** Bounded queue while an optional SDK/config loads. Switching servers clears pending reports. */
-export function createClientErrorReporter() {
+export function createClientErrorReporter(isConnectionFailure?: (error: unknown) => boolean) {
   let reporter: ClientErrorReporter | undefined;
   let pending: Array<Parameters<ClientErrorReporter["capture"]>> = [];
   let enabled = true;
   return {
     capture(...args: Parameters<ClientErrorReporter["capture"]>) {
+      const [error, operation] = args;
+      if (operation === "rpc.transport" && isConnectionFailure?.(error)) return;
       if (reporter) {
         try {
           reporter.capture(...args);

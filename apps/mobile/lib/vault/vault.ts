@@ -24,12 +24,14 @@ import {
   VAULT_KINDS,
   vaultKind,
 } from "@rakazo/contracts";
+import { searchKey } from "@rakazo/core";
 
 export type CredentialAuth = NonNullable<BotSecretMetadata["auth"]>;
 export type VaultItem = BotSecretMetadata & { auth: CredentialAuth };
 export type { VaultBots } from "@rakazo/core";
+
 /** What a save sends: no name for a new item, which the server names from its title. */
-export type VaultDestination = { name?: string; origin?: string; auth: CredentialAuth };
+type VaultDestination = { name?: string; origin?: string; auth: CredentialAuth };
 
 export function vaultKindLabel(kind: VaultKind): string {
   if (kind === "login") return t`Login`;
@@ -64,11 +66,6 @@ export function vaultItemSubtitle(item: BotSecretMetadata): string {
     expires: (date) => t`Expires ${date}`,
     expired: (date) => t`Expired ${date}`,
   });
-}
-
-function searchKey(value: string): string {
-  // Lowercasing can create new composable sequences, so normalize again afterward.
-  return value.normalize("NFC").toLowerCase().normalize("NFC");
 }
 
 /** The items a kind filter and a search keep, in the list's order. */
@@ -237,7 +234,7 @@ export function typedCardBrand(number: string): string | undefined {
  * The value a save sends for a kind, or undefined when the draft has none to send. A saved login,
  * card, key or variable keeps its value until a new one is typed; a contact always sends its fields.
  */
-export function draftValue(kind: VaultKind, draft: VaultDraft): string | undefined {
+function draftValue(kind: VaultKind, draft: VaultDraft): string | undefined {
   if (kind === "login") {
     const fields = draft.fields.map(({ label, value, hidden }) => ({ label, value, hidden }));
     return LoginSecretValue.safeParse({ fields }).success

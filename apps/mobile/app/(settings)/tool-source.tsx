@@ -2,7 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
-import { Alert, StyleSheet, Text } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 import { sourceKindLabel } from "../../components/integrations/connected-apps";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
@@ -12,9 +12,9 @@ import {
   SpaceAvailabilityPicker,
   useOwnSpaces,
 } from "../../components/settings/space-availability";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../../lib/query/query";
@@ -92,11 +92,7 @@ export default function ToolSourceScreen() {
           />
         </>
       ) : null}
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
     </SettingsScreen>
   );
 }
@@ -104,6 +100,5 @@ export default function ToolSourceScreen() {
 function createStyles() {
   return StyleSheet.create({
     content: { padding: 16, gap: 20 },
-    error: { color: mobileTokens().destructive, fontSize: 13 },
   });
 }

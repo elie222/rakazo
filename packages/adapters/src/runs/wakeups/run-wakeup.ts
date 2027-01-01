@@ -11,12 +11,21 @@ import type {
   RealtimeFanout,
 } from "@rakazo/adapter-kit";
 import { dispatchBackgroundJob } from "@rakazo/adapter-kit";
-import type { DatabaseOutage, Prisma, PrismaClient } from "@rakazo/db";
+import {
+  APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
+  GROUP_HANDOFF_NONCE_PREFIX,
+  QUEUE_HOLDING_RUN_STATUSES,
+} from "@rakazo/core";
+import type { DatabaseOutage, PrismaClient, ReadCacheSnapshot } from "@rakazo/db";
 import {
   databaseOutage,
   endTakeoverWaits,
   isTooManyDatabaseConnections,
+  Prisma,
   runAsSystem,
+  runAsTenant,
+  snapshotReadCache,
+  withReadCacheSeed,
 } from "@rakazo/db";
 import { getLogger, runCorrelatedJob } from "@rakazo/logging";
 import type { Pool } from "pg";
@@ -108,10 +117,10 @@ export class RunStarter {
   }
 
   /** Starts a run created or woken in this process, or hands it to another process. */
-  start(runId: string, at?: Date): void {
+  start(runId: string, at?: Date, tenant?: { spaceId: string; userId: string }): void {
     const delay = at ? at.getTime() - Date.now() : 0;
     if (delay <= 0) {
-      void this.begin(runId, true);
+      void this.begin(runId, true, tenant, snapshotReadCache());
       return;
     }
     // Recovery starts a future run on time if this process is leaving.
@@ -119,7 +128,7 @@ export class RunStarter {
     clearTimeout(this.timers.get(runId));
     const timer = setTimeout(() => {
       this.timers.delete(runId);
-      void this.begin(runId, true);
+      void this.begin(runId, true, tenant);
     }, delay);
     timer.unref?.();
     this.timers.set(runId, timer);
@@ -149,7 +158,12 @@ export class RunStarter {
     });
   }
 
-  private async begin(runId: string, local: boolean): Promise<void> {
+  private async begin(
+    runId: string,
+    local: boolean,
+    tenant?: { spaceId: string; userId: string },
+    readCache?: ReadCacheSnapshot,
+  ): Promise<void> {
     if (this.inFlight.has(runId)) {
       if (local) this.dueAgain.add(runId);
       return;
@@ -167,7 +181,7 @@ export class RunStarter {
       if (finished) return;
       finished = true;
       this.inFlight.delete(runId);
-      if (this.dueAgain.delete(runId)) void this.begin(runId, true);
+      if (this.dueAgain.delete(runId)) void this.begin(runId, true, tenant);
     };
     let admitted = false;
     try {
@@ -176,12 +190,14 @@ export class RunStarter {
           runCorrelatedJob({
             name: "run.continue",
             payload: { runId },
-            run: () =>
-              runAsSystem("run dispatch", () =>
+            run: () => {
+              const dispatch = () =>
                 dispatchBackgroundJob(handlers, "run.continue", { runId }, execution).finally(
                   finish,
-                ),
-              ),
+                );
+              const scoped = () => withReadCacheSeed(readCache, dispatch);
+              return tenant ? runAsTenant(tenant, scoped) : runAsSystem("run dispatch", scoped);
+            },
           }),
         { waitForCapacity: false },
       );
@@ -210,16 +226,28 @@ export class RunJobPublisher implements JobPublisher, JobQueueOrder {
     if (job.name !== "run.continue") return this.background.enqueue(job, onScheduled);
     // Only stamp wakeAt on queued runs; unanswered waiting_input / waiting_takeover rows must
     // transition to queued (or carry their own retry wakeAt) before resuming.
-    await this.prisma.run.updateMany({
-      where: {
-        id: job.payload.runId,
-        status: "queued",
-        OR: [{ checkpoint: null }, { checkpoint: { not: "quota" } }],
-        ...(job.keepExisting ? { wakeAt: null } : {}),
-      },
-      data: { wakeAt: job.availableAt ?? new Date() },
-    });
-    this.starter.start(job.payload.runId, job.availableAt);
+    const where = {
+      id: job.payload.runId,
+      status: "queued" as const,
+      OR: [{ checkpoint: null }, { checkpoint: { not: "quota" } }],
+      ...(job.keepExisting ? { wakeAt: null } : {}),
+    };
+    const data = { wakeAt: job.availableAt ?? new Date() };
+    let tenant: { spaceId: string; userId: string } | undefined;
+    if (
+      typeof this.prisma.run.updateManyAndReturn === "function" &&
+      typeof this.prisma.$connect === "function"
+    ) {
+      const updated = await this.prisma.run.updateManyAndReturn({
+        where,
+        data,
+        select: { spaceId: true, userId: true },
+      });
+      if (updated[0]) tenant = { spaceId: updated[0].spaceId, userId: updated[0].userId };
+    } else {
+      await this.prisma.run.updateMany({ where, data });
+    }
+    this.starter.start(job.payload.runId, job.availableAt, tenant);
   }
 
   async enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void> {
@@ -357,9 +385,9 @@ export class RunWorkerHost implements JobWorkerHost {
   }
 
   /**
-   * Runs waiting for their own bot's earlier run on its computer are expected to wait, including
-   * in the handoff after that run releases the computer (release expires the lease and touches
-   * `updatedAt`) until the next one takes it.
+   * Runs waiting for their own bot's earlier run are expected to wait: that run holds the chat,
+   * and the computer, including in the handoff after it releases the computer (release expires
+   * the lease and touches `updatedAt`) until the next one takes it.
    * Any other run still unstarted thirty seconds after it was due means starting failed,
    * which is an error reported with this process's database pool and event-loop health. A run
    * is due from its last write, so one resumed after an approval or reply is not counted late.
@@ -370,6 +398,9 @@ export class RunWorkerHost implements JobWorkerHost {
     this.nextQueueCheckAt = now + INTERACTIVE_QUEUE_WARNING_MS;
     this.queueCheck = runAsSystem("interactive queue health", async () => {
       const cutoff = new Date(now - INTERACTIVE_QUEUE_WARNING_MS);
+      const at = new Date(now);
+      const appConnected = `${APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX}%`;
+      const groupHandoff = `${GROUP_HANDOFF_NONCE_PREFIX}%`;
       const [delayed] = await this.prisma.$queryRaw<
         { delayedRuns: number; oldestDueAt: Date | null; oldestRunId: string | null }[]
       >`
@@ -381,14 +412,41 @@ export class RunWorkerHost implements JobWorkerHost {
                  AS "oldestRunId"
         FROM runs
         JOIN bots bot ON bot.id = runs."botId"
+        -- A chat with a member runs on that member's own computer, not the bot's.
+        LEFT JOIN threads thread ON thread.id = runs."threadId"
+        LEFT JOIN computers memberComputer ON memberComputer.scope = 'member'
+          AND memberComputer."memberBotId" = runs."botId"
+          AND memberComputer."userId" = thread."memberUserId"
         WHERE runs.status = 'queued' AND runs.trigger NOT IN ('routine', 'reaction')
           AND runs."updatedAt" <= ${cutoff}
           AND (runs."wakeAt" IS NULL OR runs."wakeAt" <= ${cutoff})
           AND NOT EXISTS (
             SELECT 1 FROM computer_execution_leases lease
-            WHERE lease."botId" = runs."botId" AND lease."computerId" = bot."computerId"
+            WHERE lease."botId" = runs."botId"
+              AND lease."computerId" = COALESCE(memberComputer.id, bot."computerId")
               AND lease."runId" <> runs.id
-              AND (lease."expiresAt" > ${new Date(now)} OR lease."updatedAt" > ${cutoff})
+              AND (lease."expiresAt" > ${at} OR lease."updatedAt" > ${cutoff})
+          )
+          -- A run that waits for its chat starts only once the run holding that chat ends, the
+          -- same wait the executor's claim takes; starting late is then expected, not a failure.
+          AND NOT (
+            runs."startedAt" IS NULL
+            AND (
+              runs.trigger = 'bot_message'
+              OR (
+                runs.trigger = 'follow_up'
+                AND (runs."clientNonce" LIKE ${appConnected} OR runs."clientNonce" LIKE ${groupHandoff})
+              )
+            )
+            AND EXISTS (
+              SELECT 1 FROM runs holder
+              LEFT JOIN routines holderRoutine ON holderRoutine.id = holder."routineId"
+              WHERE holder."botId" = runs."botId"
+                AND holder."threadId" = runs."threadId"
+                AND holder.id <> runs.id
+                AND holder.status IN (${Prisma.join(QUEUE_HOLDING_RUN_STATUSES)})
+                AND NOT (holder.trigger = 'routine' AND holderRoutine."inChat" = false)
+            )
           )
       `;
       if (this.stopping) return;

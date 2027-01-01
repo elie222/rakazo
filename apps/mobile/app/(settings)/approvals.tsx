@@ -12,12 +12,12 @@ import { approvalRuleTitle } from "@rakazo/i18n/approval-action";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo } from "react";
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { queryClient, targetRpcQuery, useSave } from "../../lib/query/query";
@@ -46,6 +46,8 @@ export default function ApprovalRules() {
   // The approval mode, which decides which rules apply. Dims only once a fresh read confirms it,
   // so a failed one never leaves stale dimming.
   const mode = modeQuery.isFetching || modeQuery.isError ? null : (modeQuery.data?.mode ?? null);
+  const awayMode =
+    modeQuery.isFetching || modeQuery.isError ? null : (modeQuery.data?.awayMode ?? null);
   const loadError = rulesQuery.error
     ? errorText(rulesQuery.error, t`Something went wrong. Try again.`)
     : null;
@@ -129,9 +131,7 @@ export default function ApprovalRules() {
           }}
         />
       ) : shownError ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {shownError}
-        </Text>
+        <ErrorText>{shownError}</ErrorText>
       ) : null}
       {groups.map(({ effect, title: groupTitle }) => (
         <SettingsGroup key={effect} label={groupTitle}>
@@ -168,7 +168,7 @@ export default function ApprovalRules() {
                   <SettingsRow
                     accessible
                     accessibilityRole="button"
-                    dimmed={pending || !approvalRuleApplies(mode, effect)}
+                    dimmed={pending || !approvalRuleApplies(mode, effect, awayMode)}
                     title={title}
                     detail={approvalRulePath(rule)}
                   />
@@ -191,9 +191,7 @@ function isRuleAction(action: string): action is RuleAction {
 }
 
 function createStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
     content: { width: "100%", padding: 20, gap: 24, paddingBottom: 40 },
-    error: { color: tokens.destructive, fontSize: 14 },
   });
 }

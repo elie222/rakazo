@@ -13,16 +13,16 @@ import {
   newClientId,
   resolveGrokBotGroups,
 } from "@rakazo/core";
-import { Button, Checkbox, DialogFooter, FieldError, Label, SectionHeading } from "@rakazo/ui-web";
-import { Check, ChevronRight } from "lucide-react";
-import type { Dispatch, RefObject, SetStateAction } from "react";
-import { useMemo } from "react";
 import {
   agentImportErrorText,
   grokBotErrorText,
   rakazoExportErrorText,
   rakazoImportErrorText,
-} from "../../../lib/bots/agent-import-errors";
+} from "@rakazo/i18n/agent-import-errors";
+import { Button, Checkbox, DialogFooter, FieldError, Label, SectionHeading } from "@rakazo/ui-web";
+import { Check, ChevronRight } from "lucide-react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useMemo } from "react";
 import { useSave } from "../../../lib/query/query";
 import type { ExportBatch, ExportedBot } from "./use-agent-import-source";
 
@@ -221,7 +221,7 @@ export function BotExportPicker({
                   />
                 )}
                 <span className="min-w-0">
-                  <span className="block truncate" dir="auto">
+                  <span className="block w-fit max-w-full truncate" dir="auto">
                     {bot.name}
                   </span>
                   {reason ? (
@@ -287,12 +287,12 @@ export function BotExportPicker({
                       />
                     )}
                     <span className="min-w-0">
-                      <span className="block truncate" dir="auto">
+                      <span className="block w-fit max-w-full truncate" dir="auto">
                         {group.name}
                       </span>
                       {memberNames ? (
                         <span
-                          className="block truncate text-body-sm text-muted-foreground"
+                          className="block w-fit max-w-full truncate text-body-sm text-muted-foreground"
                           dir="auto"
                         >
                           {memberNames}

@@ -96,11 +96,45 @@ it("matches reordered trials by case, strategy and trial number and preserves un
   expect(stdout.trim().split(/\r?\n/)).toEqual([
     "Regressions (passed -> failed):",
     "- recall (strategy: retrieval, trial: 2) [candidate regraded]",
+    "Fixed (failed -> passed):",
+    "  None",
+    "Passed, of trials scored in both: 5/6 -> 4/6",
     "Not run in candidate:",
     "- pagination (strategy: current, trial: 2)",
     "Not run in baseline:",
     "- pagination (strategy: retrieval, trial: 2)",
     "Workflow cost (USD): 0 -> unknown",
+  ]);
+});
+
+it("counts only failures of the bot, and lists the rest apart", () => {
+  const report = (outcomes: Array<TrialResult["category"]>) => ({
+    ...baseline,
+    trials: outcomes.map((category, index) => ({
+      ...trial("recall", "current", index + 1, category ? "failed" : "passed"),
+      category,
+      cleanupFailed: false,
+    })),
+  });
+  const { stdout, stderr, status } = compareReports(
+    report([null, null, null, "agent", "harness", null]),
+    report([null, "agent", "product", "agent", null, "provider"]),
+  );
+  expect(status, stderr).toBe(0);
+  expect(stdout.trim().split(/\r?\n/)).toEqual([
+    "Regressions (passed -> failed):",
+    "  None",
+    "Fixed (failed -> passed):",
+    "- recall (strategy: current, trial: 2)",
+    "- recall (strategy: current, trial: 3)",
+    "Passed, of trials scored in both: 1/4 -> 3/4",
+    "Not scored in candidate:",
+    "- recall (strategy: current, trial: 5) [harness, other report passed]",
+    "Not scored in baseline:",
+    "- recall (strategy: current, trial: 6) [provider, other report passed]",
+    "Not run in candidate:",
+    "  None",
+    "Workflow cost (USD): 0 -> 0",
   ]);
 });
 

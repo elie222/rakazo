@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { count as countKeepInSync } from "./ratchets/no-keep-in-sync-comments.mjs";
+import { violations } from "./ratchets.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -24,6 +26,15 @@ test("Android's recent-runs page size matches the API's", () => {
       /const val RECENT_LIMIT = (\d+)/,
     ),
     capture("apps/api/src/threads/runs.ts", /const RECENT_LIMIT = (\d+);/),
+  );
+});
+
+test("the iOS and watch player knows the longest pause the server gives", () => {
+  const player = "apps/mobile/modules/rakazo-live-audio/ios/LiveSpeechPlayer.swift";
+  const server = "packages/contracts/src/models/voice-live.ts";
+  assert.equal(
+    Number(capture(player, /longestPause: TimeInterval = (\d+)/)) * 1_000,
+    Number(capture(server, /LONGEST_PAUSE_MS = ([\d_]+)/).replace("_", "")),
   );
 });
 
@@ -100,4 +111,28 @@ test("remote computers install the same uv release as the Docker computer image"
       capture(dockerfile, new RegExp(`${dockerArch}\\) uv_arch=${arch}; uv_sha256=([0-9a-f]{64})`)),
     );
   }
+});
+
+test("flags keep-in-sync comment phrases and ignores string literals", () => {
+  const ts = [
+    "// Keep in sync with the server list.",
+    "/** Must match the schema order. */",
+    "// Items stay in the same order as the header.",
+    "// Kept in step with mobile.",
+    'throw new Error("The invoice must match a settled charge");',
+  ].join("\n");
+  const hits = countKeepInSync(ts, "packages/core/src/example.ts");
+  assert.deepEqual(
+    hits.map((hit) => hit.line),
+    [1, 2, 3, 4],
+  );
+  assert.equal(violations({}, new Map([["packages/core/src/example.ts", hits]])).length, 1);
+
+  const yaml = ["# Keep in sync with the code defaults.", 'message: "must match the server"'].join(
+    "\n",
+  );
+  assert.deepEqual(
+    countKeepInSync(yaml, "infra/compose/docker-compose.yml").map((hit) => hit.line),
+    [1],
+  );
 });

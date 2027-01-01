@@ -214,6 +214,15 @@ describe("mobile message presentation", () => {
     expect(hasVisibleMessagePresentation([{ ...checklist, undone: true }])).toBe(false);
     expect(hasVisibleMessagePresentation([{ kind: "import_setup", items: [] }])).toBe(false);
   });
+
+  it("hides text blocks made only of invisible characters or whitespace", () => {
+    const zeroWidth: MessageBlock = { kind: "text", text: "\u200B\uFEFF" };
+    expect(hasVisibleMessagePresentation([zeroWidth])).toBe(false);
+    expect(messagePresentationSegments([zeroWidth])).toEqual([]);
+    expect(messagePresentationSegments([zeroWidth, { kind: "text", text: "Hi." }])).toEqual([
+      { kind: "content", blocks: [{ kind: "text", text: "Hi." }] },
+    ]);
+  });
 });
 
 describe("quotableMessageSegments", () => {
@@ -229,11 +238,11 @@ describe("quotableMessageSegments", () => {
     expect(segments).toEqual(['run pnpm dev -- --watch ... say "hi" -- soon...']);
   });
 
-  it("keeps user text verbatim since replies validate it as plain text", () => {
+  it("offers the formatted text of human messages", () => {
     const segments = quotableMessageSegments("user", [
       { kind: "text", text: "look at **this** commit" } as MessageBlock,
     ]);
-    expect(segments).toEqual(["look at **this** commit"]);
+    expect(segments).toEqual(["look at this commit"]);
   });
 
   it("keeps text blocks as separate segments and drops non-text blocks", () => {

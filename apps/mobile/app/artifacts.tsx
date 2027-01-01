@@ -9,7 +9,7 @@ import {
   useRouter,
 } from "expo-router";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LayoutChangeEvent, ScrollViewInstance } from "react-native";
 import {
   Alert,
@@ -25,6 +25,7 @@ import { BotAvatar } from "../components/bots/bot-avatar";
 import { NativeSegmentedControl } from "../components/native/native-segmented-control";
 import { NativeSymbol } from "../components/native/native-symbol";
 import { EmptyState } from "../components/ui/empty-state";
+import { ErrorText } from "../components/ui/error-text";
 import { LoadingIndicator } from "../components/ui/loading-indicator";
 import type { MobileBot } from "../lib/api/mobile-types";
 import { useSpaceChanges } from "../lib/api/roster-signals";
@@ -120,8 +121,6 @@ export default function ArtifactsScreen() {
 
   const load = useCallback(
     async (botId: string | null, madeByBots: boolean, mode: "replace" | "refresh" | "live") => {
-      // A read that starts during a pull-to-refresh supersedes it, so it reports its failure.
-      const forPull = pullingRef.current;
       const pageCount = mode === "live" ? loadedPagesRef.current : 1;
       const generation = ++generationRef.current;
       loadingPageRef.current = true;
@@ -131,7 +130,10 @@ export default function ArtifactsScreen() {
       autoFetchedCursorRef.current = null;
       setSearchPageFailed(false);
       setLoadError(null);
+      // Only reads for the same filters inherit a pending pull.
       if (mode === "replace") {
+        pullingRef.current = false;
+        setRefreshing(false);
         setRefreshError(null);
         loadedPagesRef.current = 1;
         setItems(null);
@@ -160,9 +162,11 @@ export default function ArtifactsScreen() {
         if (generation !== generationRef.current) return;
         const message = errorText(error, t`Could not load artifacts.`);
         setLoadError(message);
-        if (forPull) setRefreshError(message);
+        if (pullingRef.current) setRefreshError(message);
       } finally {
         if (generation === generationRef.current) {
+          pullingRef.current = false;
+          setRefreshing(false);
           loadingPageRef.current = false;
           setLoadingPage(false);
         }
@@ -213,16 +217,11 @@ export default function ArtifactsScreen() {
     }
   }, [activeBotId, madeByBots, nextCursor]);
 
-  async function refresh() {
+  function refresh() {
     if (pullingRef.current) return;
     setRefreshing(true);
     pullingRef.current = true;
-    try {
-      await load(activeBotId, madeByBots, "refresh");
-    } finally {
-      pullingRef.current = false;
-      setRefreshing(false);
-    }
+    void load(activeBotId, madeByBots, "refresh");
   }
 
   function confirmDelete(item: MobileArtifactSummary) {
@@ -368,9 +367,7 @@ export default function ArtifactsScreen() {
                 </>
               ) : null}
               {items !== null && refreshError ? (
-                <Text accessibilityRole="alert" style={[styles.empty, styles.refreshError]}>
-                  {refreshError}
-                </Text>
+                <ErrorText style={[styles.empty, styles.refreshError]}>{refreshError}</ErrorText>
               ) : null}
             </View>
           ) : undefined
@@ -384,7 +381,7 @@ export default function ArtifactsScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => void refresh()}
+            onRefresh={refresh}
             tintColor={native.secondaryLabel}
           />
         }
@@ -506,7 +503,7 @@ function artifactRowSymbol(mimeType: string): {
   return { ios: "doc.text", android: "document-text-outline" };
 }
 
-function ArtifactRow({
+const ArtifactRow = memo(function ArtifactRow({
   item,
   bot,
   onPress,
@@ -548,7 +545,13 @@ function ArtifactRow({
         <View style={styles.rowFooter}>
           {bot ? (
             <>
-              <BotAvatar color={bot.color} avatarSet={bot.avatarSet} identity={bot.id} size={14} />
+              <BotAvatar
+                color={bot.color}
+                avatarSet={bot.avatarSet}
+                identity={bot.id}
+                size={14}
+                frozen
+              />
               <Text style={styles.rowBotName} numberOfLines={1}>
                 {bot.name}
               </Text>
@@ -559,7 +562,7 @@ function ArtifactRow({
       </View>
     </Pressable>
   );
-}
+});
 
 function createStyles() {
   const tokens = mobileTokens();
@@ -599,7 +602,7 @@ function createStyles() {
       paddingHorizontal: 24,
       paddingTop: 8,
     },
-    refreshError: { color: tokens.destructive, paddingBottom: 8 },
+    refreshError: { paddingBottom: 8 },
     footer: { paddingVertical: 20 },
     row: { flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
     rowPressed: { opacity: 0.6 },

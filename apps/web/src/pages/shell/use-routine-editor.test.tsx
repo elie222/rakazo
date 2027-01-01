@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Bot, Routine } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -9,6 +9,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { createSpaceRpc } from "../../lib/query/rpc";
+import { draftStateFromRoutine } from "../../lib/routines/routine-draft";
 import { useRoutineEditor } from "./use-routine-editor";
 
 const routine: Routine = {
@@ -87,6 +88,37 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it("does not supersede the new chat's refresh when a switch update finishes", async () => {
+  act(() => editor.editRoutine(routine));
+  let saving!: Promise<void>;
+  act(() => {
+    saving = editor.editorProps!.onSetActive(false) as unknown as Promise<void>;
+  });
+  activeBotId.current = "bot-2";
+  await act(async () => {
+    finishUpdate.resolve({ ...routine, active: false });
+    await saving;
+  });
+  expect(refreshThread).not.toHaveBeenCalled();
+  expect(editor.editorProps!.saving).toBe(false);
+});
+
+it("skips the former chat's refresh when a routine run is accepted after switching", async () => {
+  const accepted = deferred<{ groupId: null }>();
+  testRun.mockReturnValueOnce(accepted.promise);
+  let running!: Promise<void>;
+  act(() => {
+    running = editor.runFromList!(routine);
+  });
+  activeBotId.current = "bot-2";
+  await act(async () => {
+    accepted.resolve({ groupId: null });
+    await running;
+  });
+  expect(refreshThread).not.toHaveBeenCalled();
+  expect(editor.editorProps!.running).toBe(false);
+});
+
 it("keeps edits made while a save is in flight", async () => {
   act(() => editor.editRoutine(routine));
   act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, name: "Weekly" }));
@@ -136,6 +168,35 @@ it("sends on/off only when the save changes it", async () => {
     await editor.editorProps!.onSave();
   });
   expect(update.mock.calls[1]![0]).toMatchObject({ active: false });
+});
+
+it("leaves a paused one-time routine paused until the draft turns it on", async () => {
+  const paused = { ...routine, crons: ["@once"], active: false };
+  update.mockResolvedValue(paused);
+  act(() => editor.editRoutine(paused));
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, name: "Renamed" }));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(update.mock.calls[0]![0]).not.toHaveProperty("active");
+  expect(update.mock.calls[0]![0]).not.toHaveProperty("runAt");
+
+  // The list's switch opens the editor to turn it on.
+  act(() => editor.startRoutine(paused, true));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(update.mock.calls[1]![0]).toMatchObject({ active: true, runAt: expect.any(String) });
+
+  // A paused repeating routine made one-time still needs a run time.
+  act(() => editor.editRoutine({ ...routine, active: false }));
+  const { schedules } = draftStateFromRoutine(paused);
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, schedules }));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(editor.editorProps!.error).toBe("Add a run time for this one-shot.");
+  expect(update).toHaveBeenCalledTimes(2);
 });
 
 it("sends Use my computer only when the owner flips it", async () => {
@@ -363,6 +424,27 @@ it("refreshes the bot's chat when Run now ran there", async () => {
   expect(openGroup).not.toHaveBeenCalled();
 });
 
+it("keeps the trigger snapshot from Edit when toggling returns a newer routine", async () => {
+  const opened = { ...routine, subscriptions: [] };
+  act(() => editor.editRoutine(opened));
+  update.mockResolvedValue({
+    ...opened,
+    active: false,
+    subscriptions: [{ kind: "event", topic: "deploy" }],
+  });
+  await act(async () => {
+    await editor.editorProps!.onSetActive(false);
+  });
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, emailSenders: "owner" }));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(update.mock.calls[1]![0]).toMatchObject({
+    expectedSubscriptions: [],
+    subscriptions: [{ kind: "email", senders: "owner" }],
+  });
+});
+
 it("sends the words that limit events only when they were edited", async () => {
   // Set in chat, where a phrase may hold the comma this field splits on.
   const chat = {
@@ -389,7 +471,7 @@ it("sends the words that limit events only when they were edited", async () => {
     await editor.editorProps!.onSave();
   });
   expect(update.mock.calls[1]![0]).toMatchObject({
-    eventFilters: { chat: { contains: ["invoice", "receipt"] } },
+    subscriptions: [{ kind: "chat", provider: "slack", contains: ["invoice", "receipt"] }],
   });
 });
 
@@ -407,7 +489,7 @@ it("saves none of the typed words for a trigger the routine no longer has", asyn
   await act(async () => {
     await editor.editorProps!.onSave();
   });
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventFilters: {} }));
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ subscriptions: [] }));
 });
 
 it("keeps whole the words set in chat when another field is saved or the routine copied", async () => {
@@ -428,5 +510,45 @@ it("keeps whole the words set in chat when another field is saved or the routine
   await act(async () => {
     await editor.editorProps!.onSave();
   });
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventFilters }));
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ subscriptions: [{ kind: "chat", provider: "slack", contains }] }),
+  );
+});
+
+it.each(["success", "failure"])("drops %s after a new link", async (outcome) => {
+  act(() => editor.editRoutine(routine));
+  let saving!: Promise<void>;
+  act(() => {
+    saving = editor.editorProps!.onSave() as unknown as Promise<void>;
+  });
+  const other = { ...routine, id: "routine-2", name: "Weekly" };
+  act(() => editor.editRoutine(other));
+  await act(async () => {
+    if (outcome === "success") finishUpdate.resolve({ ...routine, prompt: "Check in." });
+    else finishUpdate.reject(new Error("Save failed"));
+    await saving;
+  });
+  expect(editor.editingRoutine).toEqual(other);
+  expect(editor.editorProps!.draft.prompt).toBe(other.prompt);
+  expect(editor.editorProps!.error).toBeNull();
+  expect(editor.editorProps!.saving).toBe(false);
+});
+
+it("keeps a delayed one-shot validation error off a replacement draft", async () => {
+  const pending = deferred<{ secret: null }>();
+  ensureWebhookSecret.mockReturnValueOnce(pending.promise);
+  act(() => editor.editRoutine({ ...routine, crons: ["@once"], webhookEnabled: true }));
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, runAtLocal: "" }));
+  let saving!: Promise<void>;
+  act(() => {
+    saving = editor.editorProps!.onSave() as unknown as Promise<void>;
+  });
+  expect(ensureWebhookSecret).toHaveBeenCalledOnce();
+  act(() => editor.editRoutine({ ...routine, id: "routine-2" }));
+  await act(async () => {
+    pending.resolve({ secret: null });
+    await saving;
+  });
+  expect(editor.editorProps!.error).toBeNull();
+  expect(editor.editorProps!.saving).toBe(false);
 });

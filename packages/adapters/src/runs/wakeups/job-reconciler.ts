@@ -19,7 +19,6 @@ import { messageBlocksText } from "../assembly/run-replies.prompt.js";
 import { findRunRecoveryBlockers } from "../lifecycle/run-recovery.js";
 import { reconcileStuckWork } from "../lifecycle/stuck-work.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
-import { isLoopGuardStopText } from "../turn/tool-loop.js";
 import { enqueueCurrentRoutineWake } from "./routine-wakeup.js";
 
 const DEFAULT_INTERVAL_MS = 30_000;
@@ -129,17 +128,19 @@ export function createJobReconciler(
     reconcileModelCredits?: () => Promise<void>;
     reconcileRoutineRetryNotices?: () => Promise<void>;
     reconcileEndedRoutines?: () => Promise<void>;
+    reconcileAppTriggers?: () => Promise<void>;
     reconcileStrategicInitiatives?: () => Promise<void>;
     reconcileSecurityEventRetention?: () => Promise<void>;
     reconcileAuditLog?: () => Promise<void>;
     reconcileChatHistoryRetention?: () => Promise<void>;
     reconcileNativeCalendarRetention?: () => Promise<void>;
-    reconcileRoutineItemRetention?: () => Promise<void>;
     reconcileHomeCache?: () => Promise<void>;
     reconcileHomeStorage?: () => Promise<void>;
     reconcileIdleComputers?: () => Promise<void>;
     reconcilePhoneCallWakes?: () => Promise<void>;
     reconcileDeadJobs?: () => Promise<void>;
+    /** Frees the jobs and named queues of workers whose lease lapsed. */
+    reconcileAbandonedWorkers?: () => Promise<void>;
     /** Gives chat messages whose backup job was lost a new one. */
     reconcileChatDelivery?: () => Promise<void>;
     /** The process's database outage streak; defaults to the shared one. */
@@ -180,16 +181,17 @@ export function createJobReconciler(
     deps.reconcileComputerUpdates,
     deps.reconcileRoutineRetryNotices,
     deps.reconcileEndedRoutines,
+    deps.reconcileAppTriggers,
     deps.reconcileStrategicInitiatives,
     deps.reconcileSecurityEventRetention,
     deps.reconcileAuditLog,
     deps.reconcileChatHistoryRetention,
     deps.reconcileNativeCalendarRetention,
-    deps.reconcileRoutineItemRetention,
     deps.reconcileHomeStorage,
     deps.reconcileIdleComputers,
     deps.reconcilePhoneCallWakes,
     deps.reconcileDeadJobs,
+    deps.reconcileAbandonedWorkers,
     deps.reconcileChatDelivery,
   ].filter((reconcile) => reconcile !== undefined);
   const housekeepingRunning = new Map<() => Promise<void>, Promise<void>>();
@@ -307,9 +309,6 @@ export function createJobReconciler(
                 ? `Could not complete the delegated request: ${run.error ?? "unknown error"}`
                 : transcript.text ||
                   "The delegated bot completed its turn without a written summary.";
-            // Loop-guard stops complete without an error; their persisted final text
-            // is the only marker available when the executor's outcome delivery fails.
-            const loopGuardStop = isLoopGuardStopText(transcript.text);
             // Same stable delivery key as the executor path (auto-outcome:<runId>), so a
             // concurrent or earlier return is replayed instead of double-posted. Progress-only
             // transcripts (all mid-turn user-progress messages) return as status.
@@ -326,10 +325,7 @@ export function createJobReconciler(
               { id: run.botId, name: run.bot.name },
               text,
               intent,
-              {
-                forceUnread: run.status === "failed" || stuckCancel || loopGuardStop,
-                ...(run.status === "failed" ? { failed: true } : {}),
-              },
+              { failed: run.status === "failed" },
             ).catch((error) => {
               report("bot message outcome reconciliation", error);
               return false;

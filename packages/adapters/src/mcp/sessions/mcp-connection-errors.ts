@@ -8,10 +8,19 @@ import {
   TooManyRequestsError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import { isDatabaseUnavailable } from "@rakazo/db";
 import { needsMcpOAuthClient } from "../mcp-server-health.js";
 import type { McpSession } from "../mcp-transport.js";
-import { McpReauthorizationRequiredError } from "../oauth/mcp-oauth-errors.js";
+import {
+  McpOAuthStoreError,
+  McpOAuthUnsupportedAuthError,
+  McpReauthorizationRequiredError,
+} from "../oauth/mcp-oauth-errors.js";
 import { ConnectorRedirectError } from "../remote-mcp.js";
+
+/** A tool's server could not be listed. The message can quote what the server answered. */
+export class McpServerUnavailableError extends Error {}
 
 export class McpSecretChangedError extends Error {
   /** `missing`: the server's current secret record could not be read, which a retry rarely fixes. */
@@ -51,7 +60,9 @@ export function expectedFailure(error: unknown, depth = 0): ExpectedFailure | un
   // The credential changed again after the one reconnect; the next try reads the new one.
   if (
     error instanceof McpDiscoveryTimeoutError ||
-    (error instanceof McpSecretChangedError && !error.missing)
+    (error instanceof McpSecretChangedError && !error.missing) ||
+    (error instanceof McpOAuthStoreError &&
+      (error.cause instanceof SecretStoreUnavailableError || isDatabaseUnavailable(error.cause)))
   )
     return "unreachable";
   if (error instanceof McpReauthorizationRequiredError || error instanceof UnauthorizedError)
@@ -76,9 +87,14 @@ export function expectedFailure(error: unknown, depth = 0): ExpectedFailure | un
     error instanceof TooManyRequestsError
   )
     return "unreachable";
-  // The authorization server refused our client or grant, or cannot register a client at
-  // all; the user signs in again or enters a pre-registered client.
-  if (error instanceof OAuthError || needsMcpOAuthClient(error)) return "reconnect";
+  // The authorization server refused our client or grant, cannot register a client at all, or
+  // takes no client authentication we can perform; none of these is a bug.
+  if (
+    error instanceof OAuthError ||
+    error instanceof McpOAuthUnsupportedAuthError ||
+    needsMcpOAuthClient(error)
+  )
+    return "reconnect";
   const code = (error as { code?: unknown }).code;
   if (code === "ENOTFOUND") return "reconnect";
   if (typeof code === "string" && UNREACHABLE_CODES.has(code)) return "unreachable";

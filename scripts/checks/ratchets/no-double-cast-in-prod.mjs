@@ -8,7 +8,6 @@ export const exclude = [
   "**/*{.,-}test-support.*",
   "**/testing/**",
   "packages/testkit/**",
-  "apps/exact/**",
   "apps/web/e2e/**",
 ];
 

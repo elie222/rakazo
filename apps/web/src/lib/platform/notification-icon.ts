@@ -42,6 +42,9 @@ export function trayIcon(
     : notificationAvatarSource({ ...bot, color: "" });
   const image = nextIcons.get(source) ?? previousIcons.get(source) ?? rasterizeAvatar(source, 32);
   nextIcons.set(source, image);
+  void image.then((icon) => {
+    if (!icon && nextIcons.get(source) === image) nextIcons.delete(source);
+  });
   return image;
 }
 

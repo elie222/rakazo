@@ -1,7 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { UserDeviceSocket } from "@rakazo/adapters";
 import {
-  hashUserDeviceToken,
   USER_DEVICE_DISCONNECT_PATH,
   USER_DEVICE_FORWARD_PATH,
   UserDeviceHub,
@@ -9,6 +8,7 @@ import {
   userDeviceForwardSecret,
 } from "@rakazo/adapters";
 import { BROWSER_EGRESS_BOTS_PATH, PAIRING_KEY_TAKEN } from "@rakazo/contracts";
+import { hashToken } from "@rakazo/core/node/opaque-token";
 import type { PrismaClient } from "@rakazo/db";
 import { installSecurityEventStore } from "@rakazo/db";
 import { Hono } from "hono";
@@ -422,7 +422,7 @@ describe("device pairing", () => {
     expect(events.filter((event) => event.type === "device.paired")).toHaveLength(10);
     expect(result.token).toMatch(/^[a-f0-9]{64}$/);
     expect(result.token).not.toBe(body.pairingKey);
-    expect(rows[0]?.tokenHash).toBe(hashUserDeviceToken(result.token));
+    expect(rows[0]?.tokenHash).toBe(hashToken(result.token));
   });
 
   it("scopes retry keys to the account and session without reviving revoked pairings", async () => {
@@ -504,7 +504,7 @@ describe("device pairing", () => {
     expect(rows).toEqual([
       expect.objectContaining({ id: deviceId, userId: "user-1", sessionId: "user-1-session" }),
     ]);
-    expect(rows[0]!.tokenHash).toBe(hashUserDeviceToken(token));
+    expect(rows[0]!.tokenHash).toBe(hashToken(token));
     expect(JSON.stringify(rows)).not.toContain(token);
     expect(events).toEqual([
       expect.objectContaining({

@@ -68,3 +68,14 @@ it("does not write before a live inbox has loaded", async () => {
   await badge.syncInboxAppBadge(0, null);
   expect(Notifications.setBadgeCountAsync).not.toHaveBeenCalled();
 });
+
+it("keeps a fresh badge cached when an earlier write of the same count fails", async () => {
+  const badge = await load();
+  vi.mocked(Notifications.setBadgeCountAsync).mockResolvedValueOnce(false);
+  const previous = badge.syncInboxAppBadge(2, badge.appBadgeGeneration());
+  badge.forgetAppBadge();
+  const current = badge.appBadgeGeneration();
+  await Promise.all([previous, badge.syncInboxAppBadge(2, current)]);
+  await badge.syncInboxAppBadge(2, current);
+  expect(vi.mocked(Notifications.setBadgeCountAsync).mock.calls).toEqual([[2], [2]]);
+});

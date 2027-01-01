@@ -121,6 +121,7 @@ function leaseTable() {
   const live = (key: string) => (leases.get(key)?.expiresAt ?? 0) > Date.now();
   const query = async (sql: TemplateStringsArray, ...values: unknown[]): Promise<unknown[]> => {
     const text = sql.join("?");
+    if (text.includes("pg_advisory_xact_lock")) return [];
     if (text.includes('INSERT INTO "leases"')) {
       const [key, ttlMs] = values as [string, number];
       if (live(key)) return [];

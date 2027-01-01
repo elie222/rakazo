@@ -24,16 +24,20 @@ export function useReportedUiLocale(
       if (!locale) return;
       const last = reported.current;
       if (last ? last.locale === locale && !last.failed : locale === saved) return;
-      const attempt = { locale, failed: false };
-      reported.current = attempt;
       const save = reportUiLocale(
         () => normalizeUiLocale(i18n.locale),
-        (locale) => rpc.preferences.update({ locale }),
-      ).catch((error: unknown) => {
-        // A later report can retry; an older failure cannot mark a newer attempt as failed.
-        attempt.failed = true;
-        throw error;
-      });
+        async (locale) => {
+          // A late write can trigger a repair. Track each write so the repair can retry too.
+          const attempt = { locale, failed: false };
+          reported.current = attempt;
+          try {
+            await rpc.preferences.update({ locale });
+          } catch (error) {
+            attempt.failed = true;
+            throw error;
+          }
+        },
+      );
       void bestEffort("save the reported UI locale", save);
     };
     report();

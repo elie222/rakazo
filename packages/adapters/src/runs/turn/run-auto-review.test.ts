@@ -225,7 +225,7 @@ it("retains direct self-hosted checker usage in the customer usage view", async 
     ),
   );
   const createMany = vi.fn();
-  const tx = { usageRecord: { createMany }, modelCreditEntry: { findUnique: async () => null } };
+  const tx = { usageRecord: { createMany }, billingEntry: { findUnique: async () => null } };
   const deps = {
     billingEnabled: false,
     prisma: { $transaction: async (work: (value: unknown) => unknown) => work(tx) },
@@ -335,7 +335,7 @@ it.each([
         $transaction: async (work: (tx: unknown) => unknown) =>
           work({
             usageRecord: { createMany: createUsage, updateMany: vi.fn() },
-            modelCreditEntry: { findUnique: async () => null },
+            billingEntry: { findUnique: async () => null },
           }),
       },
       secretStore: {},
@@ -444,7 +444,7 @@ it("gives a member with no connection and no credits a decision from the include
       $transaction: async (work: (tx: unknown) => unknown) =>
         work({
           usageRecord: { createMany: vi.fn(), updateMany: vi.fn() },
-          modelCreditEntry: { findUnique: async () => null },
+          billingEntry: { findUnique: async () => null },
         }),
     },
     secretStore: {},
@@ -592,3 +592,33 @@ it("passes the data retention choice and who pays to a language-model checker", 
     billing: "api_key",
   });
 });
+
+it.each([
+  ["responses", "openai-responses"],
+  ["anthropic-messages", "anthropic-messages"],
+] as const)(
+  "calls a compatible checker over the connection's %s protocol",
+  async (apiProtocol, api) => {
+    const run = vi.fn(async function* (_request: AgentRunRequest) {
+      yield { type: "done", text: '{"decision":"pass","reason":"Fits."}' };
+    });
+    vi.mocked(resolveModelKey).mockResolvedValueOnce({
+      apiKey: "fixture-model-key",
+      connectionId: "checker-connection",
+      baseUrl: "https://models.example.com/v1",
+      apiProtocol,
+    } as Awaited<ReturnType<typeof resolveModelKey>>);
+    const provider = await autoReviewCheckerProvider(
+      {
+        ...checkerDeps,
+        runtime: { describe: () => ({ capabilities: { scripted: false } }), run },
+      } as unknown as ExecutorDeps,
+      reviewScope,
+      { memberChecker: true, registerSecrets: vi.fn() },
+      { provider: "openai-compatible", model: "example/model" },
+    );
+    await provider.review(reviewRequest, reviewContext);
+    expect(run.mock.calls[0]![0].model.connectionId).toBe("checker-connection");
+    expect(resolveRuntimeModel(run.mock.calls[0]![0].model).model?.api).toBe(api);
+  },
+);

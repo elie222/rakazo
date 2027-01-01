@@ -1,8 +1,14 @@
 import { BillingEmulator } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, billingAccountForOrganization, createDb, spaceHasModelAccess } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  asSystem,
+  billingAccountForOrganization,
+  createDb,
+  spaceHasModelAccess,
+  trialTerms,
+} from "@rakazo/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBillingService, TRIAL_DAYS } from "./billing.js";
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
@@ -21,6 +27,7 @@ dbTests.each(["desktop", "mobile"] as const)("own-key trial on %s", (client) => 
   let prisma: PrismaClient,
     db: ReturnType<typeof createDb>,
     service: ReturnType<typeof createBillingService>;
+  const onCreditsAdded = vi.fn();
   beforeAll(async () => {
     db = createDb(process.env.DATABASE_URL!);
     prisma = asSystem(db.prisma);
@@ -37,7 +44,12 @@ dbTests.each(["desktop", "mobile"] as const)("own-key trial on %s", (client) => 
     await prisma.member.create({
       data: { id: `member-${stamp}`, organizationId, userId, role: "owner", createdAt },
     });
-    service = createBillingService({ prisma, provider, webOrigin: "https://example.test" });
+    service = createBillingService({
+      prisma,
+      provider,
+      webOrigin: "https://example.test",
+      onCreditsAdded,
+    });
   });
   afterAll(async () => {
     await prisma.organization.delete({ where: { id: organizationId } });
@@ -55,15 +67,16 @@ dbTests.each(["desktop", "mobile"] as const)("own-key trial on %s", (client) => 
         : "https://example.test/api/v1/billing/return?client=mobile";
     expect(provider.byokCheckouts.get(customer)).toMatchObject({
       trialDays: TRIAL_DAYS,
-      successUrl: callback,
-      cancelUrl: callback,
+      successUrl: client === "desktop" ? `${callback}?checkout=success` : callback,
+      cancelUrl: client === "desktop" ? `${callback}?checkout=cancel` : callback,
     });
     provider.completeByokCheckout(customer);
     await Promise.all([service.syncForActor(actor), service.sync(customer)]);
+    expect(onCreditsAdded).toHaveBeenCalledWith(organizationId);
     await expect(service.status(actor)).resolves.toMatchObject({
       access: true,
       funding: "byok",
-      balanceUsd: 2,
+      balanceUsd: trialTerms()!.includedCreditCents / 100,
       state: "trialing",
       trialEndsAt: expect.any(String),
       trialAvailable: false,

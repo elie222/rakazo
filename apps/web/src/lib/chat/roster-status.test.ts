@@ -32,16 +32,16 @@ describe("rosterWorkStatusLabel", () => {
 });
 
 describe("compactRosterStatusLabel", () => {
-  it("keeps work, human-wait, and error states visible without a preview", () => {
-    expect(compactRosterStatusLabel("queued")).toBe("Waiting in line…");
-    expect(compactRosterStatusLabel("leased")).toBe("Starting…");
-    expect(compactRosterStatusLabel("running")).toBe("Working…");
+  it("keeps human-wait and error states visible without a preview", () => {
     expect(compactRosterStatusLabel("waiting_input")).toBe("Needs an answer");
     expect(compactRosterStatusLabel("waiting_takeover")).toBe("Needs you");
     expect(compactRosterStatusLabel("failed")).toBe("Error");
   });
 
-  it("does not add status text to idle rows", () => {
+  it("leaves working and idle rows to the avatar without status text", () => {
+    expect(compactRosterStatusLabel("queued")).toBeNull();
+    expect(compactRosterStatusLabel("leased")).toBeNull();
+    expect(compactRosterStatusLabel("running")).toBeNull();
     expect(compactRosterStatusLabel("idle")).toBeNull();
   });
 });

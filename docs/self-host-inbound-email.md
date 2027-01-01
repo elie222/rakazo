@@ -158,12 +158,20 @@ the API container's CLI:
 node dist/cli/bot-email-policy.js status owner@example.test
 node dist/cli/bot-email-policy.js limit owner@example.test 20
 node dist/cli/bot-email-policy.js replies owner@example.test on
+node dist/cli/bot-email-policy.js approvals owner@example.test off
 node dist/cli/bot-email-policy.js allow owner@example.test reports@example.test
 node dist/cli/bot-email-policy.js deny owner@example.test reports@example.test
 node dist/cli/bot-email-policy.js limit owner@example.test 0
 ```
 
 `status` lists the approved addresses; mutating commands print only their count.
+Owner approvals start on. They let the verified owner authorize new To and CC
+addresses on a bot's send request, once or for that bot's mailbox. The owner can also add or
+remove addresses in bot settings. Saved recipients apply to Mail and bot sends. Organization
+policy can disable permanent approvals. Ordinary action approvals and the account quota still
+apply. Turning owner approvals off suspends those grants without deleting them. Operator-approved
+addresses remain account-wide. A message from another bot can reach the inbox but cannot start a run.
+
 Zero pauses all bot sending. Changes are recorded in the security audit log, including whether
 anything changed and the canonical recipient for `allow` and `deny`. These recipient identifiers
 remain in the protected database audit and follow its retention policy. No user or bot tool

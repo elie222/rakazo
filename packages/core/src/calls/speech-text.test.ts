@@ -1,5 +1,5 @@
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import {
   narrateTool,
@@ -28,6 +28,19 @@ describe("speakable", () => {
     expect(out).not.toContain("npm test");
   });
 
+  it.each([
+    ["It is at https://example.com/a. Then call me.", "It is at a link. Then call me."],
+    ["Is it https://example.com/a? Yes.", "Is it a link? Yes."],
+    ["打开 https://example.com/a。然后告诉我。", "打开 a link 。然后告诉我。"],
+    ["打开 https://example.com/a……然后告诉我。", "打开 a link ……然后告诉我。"],
+    ["打开 https://example.com/a｡然后告诉我。", "打开 a link ｡然后告诉我。"],
+    ["打开 https://example.com/a．然后告诉我。", "打开 a link ．然后告诉我。"],
+    ["Run `https://example.com/a`, then `pnpm dev`.", "Run a link, then pnpm dev."],
+    ["Open https://example.com/a.b?c=d,e now", "Open a link now"],
+  ])("keeps the text around the bare link in %j", (input, spoken) => {
+    expect(speakable(input)).toBe(spoken);
+  });
+
   it("keeps a link's words and drops its URL", () => {
     expect(speakable("See [the README](https://example.com/a/b?c=d) for more")).toBe(
       "See the README for more",
@@ -46,6 +59,13 @@ describe("speakable", () => {
     const run = "a/".repeat(100_000);
     expectLinearTime(() => expect(speakable(run)).toBe(run));
     expect(speakable(`see ${"a/".repeat(300)}file.ts now`)).toBe("see file.ts now");
+  });
+
+  it("says both sides of a slash between numbers or initials", () => {
+    expect(speakable("Guests rate it 4.5/5.0.")).toBe("Guests rate it 4.5/5.0.");
+    expect(speakable("It runs on Python 3.11/3.12")).toBe("It runs on Python 3.11/3.12");
+    expect(speakable("The U.S./U.K. call is at 9")).toBe("The U.S./U.K. call is at 9");
+    expect(speakable("I changed docs/3.12/v1.2.md")).toBe("I changed v1.2.md");
   });
 
   it("keeps short inline code but not long snippets", () => {
@@ -401,7 +421,7 @@ describe("narrateTool", () => {
     expect(narrateTool("browser_snapshot")).toBe("using the page");
     expect(narrateTool("write_file")).toBe("writing a file");
     expect(narrateTool("run_subagent")).toBe("starting a subagent");
-    expect(narrateTool("list_fleet")).toBe("checking your bots");
+    expect(narrateTool("list_bots")).toBe("checking your bots");
     expect(narrateTool("create_group")).toBe("creating a group");
     expect(narrateTool("update_group")).toBe("updating a group");
     expect(narrateTool("set_child_instructions")).toBe("rewriting a bot's instructions");

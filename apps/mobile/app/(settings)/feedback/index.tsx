@@ -2,11 +2,12 @@ import { useLingui } from "@lingui/react/macro";
 import { FEEDBACK_DESCRIPTION_MAX_LENGTH } from "@rakazo/contracts";
 import { useRouter } from "expo-router";
 import { useContext, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, StyleSheet, TextInput } from "react-native";
 import { NativeActionButton } from "../../../components/native/native-action-button";
 import { NativeSegmentedControl } from "../../../components/native/native-segmented-control";
 import { SettingsGroup } from "../../../components/settings/settings-group";
 import { SettingsScreen } from "../../../components/settings/settings-screen";
+import { ErrorText } from "../../../components/ui/error-text";
 import { errorText } from "../../../lib/api/user-error";
 import { mobileTokens } from "../../../lib/appearance/appearance";
 import { CallKeyboardContext } from "../../../lib/calls/call-keyboard-context";
@@ -74,9 +75,9 @@ export default function Feedback() {
           />
         </SettingsGroup>
         {submit.error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
+          <ErrorText style={styles.error}>
             {errorText(submit.error, t`Could not send feedback`)}
-          </Text>
+          </ErrorText>
         ) : null}
         <NativeActionButton
           disabled={pending || !trimmed}
@@ -105,8 +106,6 @@ function createStyles() {
       paddingVertical: 14,
     },
     error: {
-      color: tokens.destructive,
-      fontSize: 14,
       paddingHorizontal: 4,
     },
   });

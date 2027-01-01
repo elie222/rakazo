@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { spaceAvailabilityGeneration } from "@rakazo/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
@@ -12,6 +12,7 @@ vi.mock("../lib/pages/pages", () => ({
   askPageBot: async () => null,
   pageAskChat: () => null,
   useReviewedPageContent: () => undefined,
+  usePageLists: () => undefined,
   usePageSourceReader: () => undefined,
   usePageDocument: () => ({ document: "<p>page</p>", failed: false, retry: () => undefined }),
 }));

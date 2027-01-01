@@ -1,18 +1,22 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
-import type { LoginFieldInput } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
   BLOCKED_ITEM_ANSWER,
+  outgoingDraftAnswer,
   UNCHOSEN_ITEM_ANSWER,
 } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import ConversationAsksPage from "../../pages/ConversationAsksPage";
 
 const favicon = vi.hoisted(() => ({ icon: null as string | null, asked: [] as string[] }));
 vi.mock("@rakazo/chat-ui/web", () => ({
@@ -76,7 +80,7 @@ async function render(
   block: AskBlock,
   onDismiss: () => Promise<void> = async () => undefined,
   onAnswer: (
-    text: string,
+    text: CardAnswer["answer"],
     fields?: LoginFieldInput[],
     remember?: false,
   ) => Promise<void> = async () => undefined,
@@ -94,6 +98,7 @@ async function render(
       />,
     ),
   );
+  await act(() => vi.dynamicImportSettled());
 }
 
 function button(name: string) {
@@ -420,6 +425,77 @@ it("opens the agent import from a first bot's opening question instead of answer
   expect(button("AParis")).toBeDefined();
 });
 
+it("sends a set of choices only after confirmation and preserves the receipt", async () => {
+  const block: AskBlock = {
+    kind: "ask",
+    text: "Which cities?",
+    status: "pending",
+    multiple: true,
+    actions: [
+      { id: "paris", label: "Paris" },
+      { id: "london", label: "London" },
+      { id: "rome", label: "Rome" },
+    ],
+  };
+  let pending!: ReturnType<typeof deferred<void>>;
+  const onAnswer = vi.fn(() => {
+    pending = deferred<void>();
+    return pending.promise;
+  });
+  await render(block, undefined, onAnswer);
+  expect(button("Send")!.disabled).toBe(true);
+  const boxes = container.querySelectorAll<HTMLElement>('[role="checkbox"]');
+  await act(async () => boxes[0]!.click());
+  expect(boxes[0]!.getAttribute("aria-checked")).toBe("true");
+  for (const index of [1, 0, 2]) await act(async () => boxes[index]!.closest("label")!.click());
+  expect(boxes[0]!.getAttribute("aria-checked")).toBe("false");
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(2);
+  expect(onAnswer).not.toHaveBeenCalled();
+  await act(async () => boxes[3]!.click());
+  expect(button("Send")!.disabled).toBe(true);
+  await type("Your answer", "Lisbon");
+  // Escape closes and clears the custom field.
+  await act(async () => {
+    container
+      .querySelector<HTMLInputElement>('input[aria-label="Your answer"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(container.querySelector('input[aria-label="Your answer"]')).toBeNull();
+  await act(async () => boxes[3]!.click());
+  await type("Your answer", "Lisbon");
+  // Enter submits and shows Sending… while the request is in flight.
+  await act(async () => {
+    container
+      .querySelector<HTMLInputElement>('input[aria-label="Your answer"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(button("Sending…")).toBeDefined();
+  await act(async () => {
+    pending.resolve();
+    await flush();
+  });
+  expect(onAnswer.mock.calls).toEqual([
+    [{ selectedIds: ["london", "rome"], otherAnswer: "Lisbon" }],
+  ]);
+  expect(container.textContent).not.toContain("Paris");
+  await render({
+    ...block,
+    status: "answered",
+    answer: "London, Rome, Lisbon",
+    otherAnswer: "Lisbon",
+    selectedIds: ["london", "rome"],
+  });
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(3);
+  expect(container.textContent).toContain("Lisbon");
+  expect(button("Send")).toBeUndefined();
+
+  // A plain-string answer on a multi-select card renders as a checkbox without a letter badge.
+  await render({ ...block, status: "answered", answer: "Tokyo" });
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(1);
+  expect(container.textContent).toContain("Tokyo");
+  expect(container.querySelector("button")).toBeNull();
+});
+
 it("keeps only the chosen option of an answered question, labelled as the answer", async () => {
   await render({
     kind: "ask",
@@ -520,6 +596,39 @@ it("says Apply now on the card whose approval replaces a bot's instructions", as
   expect(button("Allow once")).toBeUndefined();
 });
 
+it.each([false, true])("previews the email before approval (long: %s)", async (long) => {
+  const answer = vi.fn();
+  await render(
+    {
+      kind: "ask",
+      text: "Send email?",
+      status: "pending",
+      approvalEffectId: "effect",
+      emailRecipients: ["copy@example.test"],
+      emailEnvelope: { to: ["reports@example.test"], cc: ["copy@example.test"] },
+      detailFormat: "text",
+      detail:
+        "Weekly totals\n\nHere are the figures." + (long ? " More.".repeat(120) + " End." : ""),
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "always", label: "Allow recipients for this bot" },
+        { id: "deny", label: "Deny" },
+      ],
+    },
+    undefined,
+    answer,
+  );
+  expect(container.textContent).toContain("reports@example.test");
+  expect(container.textContent).toContain("copy@example.test");
+  expect(container.textContent).toContain("Weekly totals");
+  expect(container.textContent).toContain("Here are the figures.");
+  if (long) {
+    expect(container.textContent).not.toContain("End.");
+    await act(async () => button("Show more")!.click());
+    expect(container.textContent).toContain("End.");
+  } else expect(button("Show more")).toBeUndefined();
+  expect(answer).not.toHaveBeenCalled();
+});
 it("offers Always allow only when the approval card does", async () => {
   const card: AskBlock = {
     kind: "ask",
@@ -1360,4 +1469,135 @@ it("decodes Markdown escapes in settled approval titles", async () => {
   expect(container.querySelector('[data-testid="settled-approval"]')?.textContent).toContain(
     "Use Foo_Bar*app on your computer",
   );
+});
+
+const question = {
+  id: "message",
+  runId: "run",
+  blocks: [
+    {
+      kind: "ask",
+      text: "Which city?",
+      status: "pending",
+      actions: [
+        { id: "paris", label: "Paris" },
+        { id: "london", label: "London" },
+      ],
+    },
+  ],
+};
+
+async function openConversation() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/app/c/sample?space=team"]}>
+          <Routes>
+            <Route path="/app/c/:conversationId" element={<ConversationAsksPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  });
+  await act(flush);
+}
+
+it("conversation lifecycle keeps one stream across the initial read and catch-up", async () => {
+  const first = deferred<void>();
+  const stop = deferred<void>();
+  const opened = vi.fn();
+  let initial = true;
+  const asks = vi.fn(async () => {
+    if (initial) {
+      initial = false;
+      await first.promise;
+      return { title: "Planning", messages: [question] };
+    }
+    return { title: "Planning", messages: [] };
+  });
+  Object.assign(rpc, {
+    externalConversations: { asks },
+    notifications: {
+      subscribe: async function* () {
+        opened();
+        yield { type: "runs" };
+        await stop.promise;
+      },
+    },
+  });
+  try {
+    await openConversation();
+    expect(asks).toHaveBeenCalledTimes(1);
+    first.resolve();
+    await act(flush);
+    await act(flush);
+    await act(flush);
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(asks).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain("Nothing is waiting on you here.");
+  } finally {
+    await act(async () => root.render(null));
+    stop.resolve();
+    Reflect.deleteProperty(rpc, "externalConversations");
+    Reflect.deleteProperty(rpc, "notifications");
+  }
+});
+
+it("sends an edited draft from a conversation's asks page", async () => {
+  const draft = {
+    kind: "ask",
+    approvalEffectId: "draft-effect",
+    text: "Telegram",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Send" },
+      { id: "deny", label: "Discard" },
+    ],
+    outgoingDraft: {
+      source: "Telegram",
+      keys: { to: "to", body: "message" },
+      fixedRecipient: true,
+      values: { kind: "message", to: "example-chat", body: "Yes, 2pm works." },
+    },
+  };
+  const answer = vi.fn(async () => ({ ok: true }));
+  Object.assign(rpc, {
+    externalConversations: {
+      asks: vi.fn(async () => ({
+        title: "Planning",
+        messages: [{ id: "message", runId: "run", blocks: [draft] }],
+      })),
+      answer,
+    },
+    notifications: { subscribe: async function* () {} },
+  });
+  try {
+    await openConversation();
+    await act(() => vi.dynamicImportSettled());
+    const body = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    expect(body.value).toBe("Yes, 2pm works.");
+    expect(container.querySelectorAll("textarea")).toHaveLength(1);
+    expect(container.textContent).toContain("example-chat");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+        body,
+        "Yes, 3pm works.",
+      );
+      body.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Send")!.click());
+    expect(answer).toHaveBeenCalledWith({
+      externalConversationId: "sample",
+      runId: "run",
+      messageId: "message",
+      answer: outgoingDraftAnswer({ kind: "message", to: "example-chat", body: "Yes, 3pm works." }),
+    });
+  } finally {
+    await act(async () => root.render(null));
+    Reflect.deleteProperty(rpc, "externalConversations");
+    Reflect.deleteProperty(rpc, "notifications");
+  }
 });

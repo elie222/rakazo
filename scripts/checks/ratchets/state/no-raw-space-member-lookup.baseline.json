@@ -1,0 +1,11 @@
+{
+  "apps/api/src/routes/organization-model-connections.ts": 1,
+  "apps/api/src/spaces/name-claims.ts": 1,
+  "packages/adapters/src/models/model-roles.ts": 1,
+  "packages/auth/src/directory.ts": 1,
+  "packages/auth/src/index.ts": 1,
+  "packages/db/src/account/bootstrap-user.ts": 1,
+  "packages/db/src/billing/billing.ts": 1,
+  "packages/db/src/computers/computers.ts": 1,
+  "packages/db/src/database/scope.ts": 4
+}

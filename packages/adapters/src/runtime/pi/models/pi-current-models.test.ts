@@ -6,9 +6,14 @@ import { listPiCatalog } from "./pi-models.js";
 
 describe("current model compatibility", () => {
   it.each([
-    ["openai", "openai-responses", 1_050_000],
-    ["openai-codex", "openai-codex-responses", 272_000],
-  ] as const)("offers GPT-6.3 Astra through %s", (provider, api, contextWindow) => {
+    ["openai", "openai-responses", 272_000, ["low", "medium", "high", "xhigh", "max"]],
+    [
+      "openai-codex",
+      "openai-codex-responses",
+      272_000,
+      ["minimal", "low", "medium", "high", "xhigh", "max"],
+    ],
+  ] as const)("offers GPT-6.3 Astra through %s", (provider, api, contextWindow, thinkingLevels) => {
     const id = "gpt-6.3-astra";
     const entries = listPiCatalog().filter(
       (entry) => entry.provider === provider && entry.id === id,
@@ -16,7 +21,7 @@ describe("current model compatibility", () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
       images: true,
-      thinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+      thinkingLevels,
       recommended: false,
     });
     const models = modelsForRequest({ model: { provider, id } }, provider);
@@ -34,6 +39,57 @@ describe("current model compatibility", () => {
           { inputTokensAbove: 272_000, input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 },
         ],
       },
+    });
+  });
+
+  it.each([
+    ["openrouter", "anthropic/claude-opus-5.6", "Anthropic: Claude Opus 5.6"],
+    ["openrouter", "anthropic/claude-sonnet-5.6", "Anthropic: Claude Sonnet 5.6"],
+    ["openrouter", "openai/gpt-6.3-astra", "OpenAI: GPT-6.3 Astra"],
+    ["vercel-ai-gateway", "anthropic/claude-opus-5.6", "Claude Opus 5.6"],
+    ["vercel-ai-gateway", "anthropic/claude-sonnet-5.6", "Claude Sonnet 5.6"],
+  ] as const)("offers %s/%s ahead of Pi's catalog", (provider, id, label) => {
+    const entries = listPiCatalog().filter(
+      (entry) => entry.provider === provider && entry.id === id,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ label, images: true, recommended: false });
+    expect(modelsForRequest({ model: { provider, id } }, provider).getModel(provider, id)).toEqual(
+      expect.objectContaining({ id, name: label }),
+    );
+  });
+
+  it.each([
+    ["claude-opus-5-6", "Claude Opus 5.6", { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }],
+    [
+      "claude-sonnet-5-6",
+      "Claude Sonnet 5.6",
+      { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    ],
+  ] as const)("offers %s through anthropic ahead of Pi's catalog", (id, name, cost) => {
+    const provider = "anthropic";
+    const entries = listPiCatalog().filter(
+      (entry) => entry.provider === provider && entry.id === id,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      label: name,
+      images: true,
+      thinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+      contextWindow: 1_000_000,
+      maxTokens: 128_000,
+      recommended: false,
+    });
+    const model = modelsForRequest({ model: { provider, id } }, provider).getModel(provider, id);
+    expect(model).toMatchObject({
+      id,
+      name,
+      api: "anthropic-messages",
+      contextWindow: 1_000_000,
+      maxTokens: 128_000,
+      cost,
+      // Edited history must drop mismatched thinking, not fail the request.
+      compat: { forceAdaptiveThinking: true, supportsMidConvoEffort: true },
     });
   });
 
@@ -78,6 +134,66 @@ describe("current model compatibility", () => {
     expect(model?.input).toContain("image");
     expect(getSupportedThinkingLevels(model!)).toEqual(["low", "high", "max"]);
   });
+
+  it.each([
+    [
+      "google",
+      "gemini-helium",
+      "Gemini Helium",
+      "google-generative-ai",
+      ["minimal", "low", "medium", "high", "xhigh"],
+      65_536,
+      { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
+    ],
+    [
+      "google-vertex",
+      "gemini-helium",
+      "Gemini Helium",
+      "google-vertex",
+      ["minimal", "low", "medium", "high", "xhigh"],
+      65_536,
+      { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
+    ],
+    [
+      "openrouter",
+      "google/gemini-helium",
+      "Google: Gemini Helium",
+      "openai-completions",
+      ["minimal", "low", "medium", "high", "xhigh"],
+      65_536,
+      { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
+    ],
+  ] as const)(
+    "offers %s/%s ahead of Pi's catalog",
+    (provider, id, name, api, thinkingLevels, maxTokens, cost) => {
+      const entries = listPiCatalog().filter(
+        (entry) => entry.provider === provider && entry.id === id,
+      );
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({
+        label: name,
+        images: true,
+        reasoning: true,
+        thinkingLevels,
+        contextWindow: 1_048_576,
+        maxTokens,
+        recommended: false,
+      });
+      const model = modelsForRequest({ model: { provider, id } }, provider).getModel(provider, id);
+      expect(model).toMatchObject({
+        id,
+        name,
+        api,
+        provider,
+        reasoning: true,
+        contextWindow: 1_048_576,
+        maxTokens,
+        cost,
+      });
+      expect(model?.input).toContain("image");
+      expect(getSupportedThinkingLevels(model!)).toEqual(thinkingLevels);
+    },
+  );
 
   it("disables strict tools for Bedrock Haiku in India", () => {
     const provider = "amazon-bedrock";

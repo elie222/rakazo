@@ -20,10 +20,9 @@ describe("createSenderQueue", () => {
     expect(queue.busy("sender-1")).toBe(true);
 
     first.resolve("a");
-    await expect(a).resolves.toBe("a");
-    await expect(b).resolves.toBe("b");
+    expect(await a).toBe("a");
+    expect(await b).toBe("b");
     expect(started).toEqual(["a", "b"]);
-    await flush();
     expect(queue.busy("sender-1")).toBe(false);
   });
 

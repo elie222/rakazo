@@ -5,8 +5,14 @@ import type { AddressInfo } from "node:net";
 import { Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { PHONE_CALL_ROUTES } from "@rakazo/adapters";
+import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { allowPhoneHandover, RUN_DRAIN_SIGNAL, trackConnections } from "./drain.js";
+import {
+  allowDeviceDrain,
+  allowPhoneHandover,
+  RUN_DRAIN_SIGNAL,
+  trackConnections,
+} from "./drain.js";
 
 const servers: ReturnType<typeof createServer>[] = [];
 afterEach(() => {
@@ -87,6 +93,42 @@ describe("trackConnections", () => {
     await closed;
   });
 
+  it("leaves authenticated device sockets open during deploy drain until closed or aborted", async () => {
+    const server = createServer();
+    const drain = trackConnections(server);
+    function upgrade(path: string) {
+      const socket = new Socket();
+      const req = new IncomingMessage(socket);
+      req.url = path;
+      server.emit("connection", socket);
+      server.emit("upgrade", req, socket, Buffer.alloc(0));
+      return socket;
+    }
+    const device = upgrade(USER_DEVICE_CONNECT_PATH);
+    allowDeviceDrain(device);
+    const unauthenticated = upgrade(USER_DEVICE_CONNECT_PATH);
+    const deploy = new AbortController();
+    const closed = drain(5_000, deploy.signal);
+    expect(unauthenticated.destroyed).toBe(true);
+    expect(device.destroyed).toBe(false);
+    deploy.abort();
+    expect(device.destroyed).toBe(true);
+    await closed;
+
+    // Without a deploy signal (SIGTERM), device sockets close immediately.
+    const immediateServer = createServer();
+    const immediateDrain = trackConnections(immediateServer);
+    const immediateDevice = new Socket();
+    const req = new IncomingMessage(immediateDevice);
+    req.url = USER_DEVICE_CONNECT_PATH;
+    immediateServer.emit("connection", immediateDevice);
+    immediateServer.emit("upgrade", req, immediateDevice, Buffer.alloc(0));
+    allowDeviceDrain(immediateDevice);
+    const immediateClosed = immediateDrain(5_000);
+    expect(immediateDevice.destroyed).toBe(true);
+    await immediateClosed;
+  });
+
   it("flushes a buffered reply when another request finishes during shutdown", async () => {
     const replies = new Map<string, ServerResponse>();
     const { port, drain } = await start((req, res) => {
@@ -134,7 +176,7 @@ describe("trackConnections", () => {
     await drained;
   });
 
-  it.each(["deploy", "rollback", "natural end"])(
+  it.each(["deploy", "rollback", "natural end", "replica stop"])(
     "staggers reconnecting RPC feeds on reused sockets during %s",
     async (mode) => {
       const responses: ServerResponse[] = [];
@@ -162,7 +204,7 @@ describe("trackConnections", () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         const deploy = new AbortController();
-        const drained = drain(20_000, deploy.signal);
+        const drained = drain(20_000, mode === "replica stop" ? undefined : deploy.signal);
         expect(responses.filter((res) => res.socket?.destroyed)).toHaveLength(1);
         if (mode === "natural end") {
           for (const res of responses) if (!res.destroyed) res.end("data: done\n\n");
@@ -173,7 +215,7 @@ describe("trackConnections", () => {
         } else if (mode === "rollback") deploy.abort();
         else {
           for (let count = 2; count <= feeds.length; count++) {
-            vi.advanceTimersByTime(20_000 / feeds.length);
+            vi.advanceTimersByTime((mode === "replica stop" ? 5_000 : 20_000) / feeds.length);
             expect(responses.filter((res) => res.destroyed)).toHaveLength(count);
           }
         }

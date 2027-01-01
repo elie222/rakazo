@@ -15,18 +15,31 @@ it.skipIf(process.platform !== "darwin").each([
     "watch-call-link",
   ],
   [
+    "turns the bot up and down in a watch call",
+    "5",
+    "ios-watch/WatchCallVolume.swift",
+    "watch-call-volume",
+    "modules/rakazo-live-audio/ios/LiveSpeechPlayer.swift",
+  ],
+  [
     "lowers queued iOS speech during an interruption",
     "5",
     "modules/rakazo-live-audio/ios/LiveSpeechPlayer.swift",
     "voice-overlap",
   ],
+  [
+    "plays live speech without gaps of its own",
+    "5",
+    "modules/rakazo-live-audio/ios/LiveSpeechPlayer.swift",
+    "speech-gaps",
+  ],
 ])(
   "%s",
-  (_name, version, source, fixture) => {
+  (_name, version, source, fixture, ...more) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), `${fixture}-`));
     try {
       const binary = path.join(directory, "test");
-      const sources = [source, `native/${fixture}/main.swift`];
+      const sources = [source, ...more, `native/${fixture}/main.swift`];
       execFileSync("xcrun", ["swiftc", "-swift-version", version, ...sources, "-o", binary], {
         cwd: mobile,
       });

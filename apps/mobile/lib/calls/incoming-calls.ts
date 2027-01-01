@@ -205,7 +205,7 @@ async function follow(controller: AbortController) {
   }
 }
 
-function setIncomingCallRoster(navigation: SpaceNavigation) {
+export function setIncomingCallRoster(navigation: SpaceNavigation) {
   if (!running) return;
   const bots = [...navigation.spaces.flatMap((space) => space.bots), ...navigation.current.bots];
   roster = new Map(bots.map((bot) => [bot.id, bot]));
@@ -342,9 +342,10 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
           loadDeviceVoiceEnabled().catch(() => true),
         ]),
       );
-      if (autoLanguage && !voice.transcribe) throw new Error(autoLanguageNeedsTranscription());
-      if (!voice.ready && !deviceVoice) throw new Error(t`Add a voice provider in Voice settings.`);
       const realtime = !deviceVoice && voice.realtime === true;
+      if (autoLanguage && !voice.transcribe && !realtime)
+        throw new Error(autoLanguageNeedsTranscription());
+      if (!voice.ready && !deviceVoice) throw new Error(t`Add a voice provider in Voice settings.`);
       if (!realtime) await appOnScreen(call.incomingCall.expiresAt);
       if (generation !== currentSessionGeneration())
         throw new Error(t`Something went wrong. Try again.`);
@@ -595,8 +596,8 @@ export function startIncomingCalls() {
               started = false;
             });
         }
-        // A pending answer must not wait for the roster: callerFor races it with the stream.
-        void loadRoster().catch(() => undefined);
+        // Avoid duplicating the inbox's `spaces/list` on startup and every foreground; callerFor
+        // and drainNative load the roster on demand if it has not been seeded yet.
         await drainNative();
       })
       .catch(() => undefined);

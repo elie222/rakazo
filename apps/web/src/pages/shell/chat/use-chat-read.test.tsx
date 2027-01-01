@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { Bot, Group } from "@rakazo/contracts";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
@@ -116,6 +116,14 @@ afterEach(() => {
   act(() => root.unmount());
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("drops focus reads queued before the chat shell unmounts", async () => {
+  await open({ active: botA });
+  await focus();
+  act(() => root.render(null));
+  await settle(0);
+  expect(sent()).toEqual([["markRead", botA.id]]);
 });
 
 describe("useChatRead automatic reads", () => {
@@ -293,4 +301,72 @@ describe("useChatRead Mark as Unread", () => {
     await flush();
     expect(sent()).toHaveLength(2);
   });
+});
+
+it.each([1, 2])("keeps the successful message hold when mark %i fails", async (failed) => {
+  await open({ group: groupG });
+  await settle(0);
+  latest.read.markGroupUnreadFrom(groupG.id, "first");
+  latest.read.markGroupUnreadFrom(groupG.id, "second");
+  for (const index of [1, 2]) {
+    await flush();
+    if (index === failed) requests[index]!.reject(new Error("offline"));
+    else requests[index]!.resolve();
+  }
+  await flush();
+  await focus();
+  expect(sent()).toHaveLength(3);
+  expect(latest.read.markedUnreadMessageId).toBe(failed === 1 ? "second" : "first");
+});
+
+it.each(["bot", "group"])("keeps an old message cleared after a %s list toggle", async (kind) => {
+  const bot = kind === "bot";
+  await open(bot ? { active: botA } : { group: groupG });
+  await settle(0);
+  const toggle = (unread: boolean) => {
+    if (!bot) latest.read.toggleGroupUnread(groupG.id, unread);
+    else if (unread) void latest.read.markBotUnread(botA.id);
+    else void latest.read.markBotRead(botA.id);
+  };
+  act(() => toggle(true));
+  await settle(1);
+  if (bot) void latest.read.markBotUnread(botA.id, "earlier");
+  else latest.read.markGroupUnreadFrom(groupG.id, "earlier");
+  await flush();
+  act(() => toggle(false));
+  await settle(2);
+  await settle(3);
+  act(() => toggle(true));
+  await settle(4);
+  expect(latest.read.markedUnreadMessageId).toBeUndefined();
+});
+
+it("clears the unread dot optimistically before threads.get or markRead resolves", async () => {
+  await open({ active: botA, seq: null });
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(false);
+  expect(sent()).toEqual([]);
+
+  await open({ active: botA, seq: 10 });
+  expect(sent()).toEqual([["markRead", "bot-a"]]);
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(false);
+
+  // If the server says a newer message arrived beyond displayedSeq, reconcile accurately.
+  requests[0]!.resolve(true);
+  await flush();
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(true);
+});
+
+it("restores unread state when an optimistic read fails or is abandoned before transcript loads", async () => {
+  await open({ active: botA, seq: null });
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(false);
+  // Leave chat before threads.get returns: unread dot must be restored.
+  await open({ active: botB, seq: 10 });
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(true);
+
+  // Reopen botA with transcript loaded, then fail markRead: unread dot must be restored.
+  await open({ active: botA, seq: 10 });
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(false);
+  requests[requests.length - 1]!.reject(new Error("offline"));
+  await flush();
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(true);
 });

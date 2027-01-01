@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ComponentProps } from "react";
 import { act, createContext } from "react";
@@ -83,6 +83,7 @@ vi.mock("../cards/McpApprovalCard", () => ({ McpApprovalCard: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
 vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
+vi.mock("../messages/chart-card", () => ({ ChartCard: () => null }));
 
 import { MessageBubble } from "./message-bubble";
 import { QuoteLines } from "./reply-line";
@@ -122,7 +123,7 @@ describe("bots named in a sent message", () => {
   const members = [
     { botId: "bot-ada", name: "Ada", color: "#112233" },
     { botId: "bot-ben", name: "Ben", color: "#445566" },
-  ] as MobileSnapshot["members"];
+  ] as NonNullable<MobileSnapshot["members"]>;
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     surfaces.length = 0;
@@ -135,13 +136,14 @@ describe("bots named in a sent message", () => {
     container.remove();
     vi.unstubAllGlobals();
   });
-  function surface(text: string, role: "user" | "bot" = "user") {
+  function surface(text: string, role: "user" | "bot" = "user", direct = false) {
     const root = createRoot(container);
     act(() =>
       root.render(
         <Bubble
-          groupId="group"
-          members={members}
+          groupId={direct ? undefined : "group"}
+          members={direct ? undefined : members}
+          bots={members.map(({ botId, ...bot }) => ({ ...bot, id: botId })) as BubbleProps["bots"]}
           onOpenBot={onOpenBot}
           message={{ id: "message", role, blocks: [{ kind: "text", text }] }}
           actionProps={{
@@ -182,6 +184,16 @@ describe("bots named in a sent message", () => {
     }
     expect(forwarded).toHaveBeenCalledTimes(2);
     act(() => root.unmount());
+  });
+
+  it("opens a bot named in a direct chat without treating the roster as a group", () => {
+    const props = surface("ask @Ada and @everyone", "user", true);
+    expect(props?.accessibilityActions).toEqual([
+      { name: "reply", label: "Reply" },
+      { name: "open-bot:bot-ada", label: "Open Ada" },
+    ]);
+    props?.onAccessibilityAction?.(action("open-bot:bot-ada"));
+    expect(onOpenBot).toHaveBeenCalledWith("bot-ada", "Ada");
   });
 
   it("offers each named bot as an action of the message, next to the message's own", () => {

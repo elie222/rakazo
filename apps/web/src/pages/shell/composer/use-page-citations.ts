@@ -30,12 +30,13 @@ export function usePageCitations(
     writeDraftCitations(draftKey, next);
   }
   const add = useEffectEvent((citation: PageCitation) => {
-    if (quotes.some((q) => citationKey(q) === citationKey(citation))) return;
-    if (quotes.length >= MAX_REPLY_QUOTES) {
+    const current = readDraftCitations(draftKey) ?? [];
+    if (current.some((q) => citationKey(q) === citationKey(citation))) return;
+    if (current.length >= MAX_REPLY_QUOTES) {
       setFull(true);
       return;
     }
-    change([...quotes, citation]);
+    change([...current, citation]);
   });
   useEffect(() => session?.subscribeCitations((citation) => add(citation)), [session]);
   return {

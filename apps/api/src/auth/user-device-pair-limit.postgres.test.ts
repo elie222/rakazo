@@ -5,10 +5,10 @@ import {
   createUserDeviceToken,
   EmailEmulator,
   FakeSandboxProvider,
-  hashUserDeviceToken,
   USER_DEVICE_LIMIT,
 } from "@rakazo/adapters";
 import { USER_DEVICE_PAIR_PATH } from "@rakazo/contracts";
+import { hashToken } from "@rakazo/core/node/opaque-token";
 import { runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../../../../packages/testkit/src/index.js";
@@ -144,7 +144,7 @@ describe.skipIf(!databaseUrl)("pairing holds the per-user device limit under rac
             platform: "darwin",
             createdAt: new Date(1000),
             sessionId: session.id,
-            tokenHash: hashUserDeviceToken(createUserDeviceToken()),
+            tokenHash: hashToken(createUserDeviceToken()),
           },
           select: mobileFields,
         });

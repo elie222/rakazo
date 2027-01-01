@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
+import { collectionBoard, collectionRecordTitle, formatFieldValue } from "@rakazo/core";
 import {
   Empty,
   EmptyDescription,
@@ -10,38 +11,34 @@ import {
 } from "@rakazo/ui-web";
 import { SquareKanban } from "lucide-react";
 import { useId } from "react";
-import { collectionRecordTitle, formatFieldValue } from "./record-format";
 
 const RECORD_DRAG_TYPE = "application/x-rakazo-collection-record";
-const UNASSIGNED_COLUMN = "__none__";
+const UNASSIGNED_COLUMN = "";
 
-export function CollectionBoardView({
-  fields,
-  records,
-  groupByFieldId,
-  changing = false,
-  onSelectRecord,
-  onMoveRecord,
-}: {
+type BoardProps = {
   fields: readonly CollectionField[];
   records: readonly CollectionRecord[];
   groupByFieldId?: string;
   changing?: boolean;
   onSelectRecord: (record: CollectionRecord) => void;
   onMoveRecord?: (recordId: string, fieldId: string, value: string | null) => void;
-}) {
+};
+
+export function CollectionBoardView(props: BoardProps) {
+  const board = collectionBoard(props.fields, props.groupByFieldId);
+  return <BoardColumns key={board.groupField?.id} {...props} board={board} />;
+}
+
+function BoardColumns({
+  fields,
+  records,
+  board: { groupField, options, summaryField, columnKeyOf },
+  changing = false,
+  onSelectRecord,
+  onMoveRecord,
+}: BoardProps & { board: ReturnType<typeof collectionBoard> }) {
   const { t } = useLingui();
   const boardId = useId();
-  const groupField =
-    fields.find((f) => f.id === groupByFieldId && f.type === "select") ??
-    fields.find((f) => f.type === "select");
-  const options = groupField?.options ?? [];
-  const optionIds = new Set(options.map((o) => o.id));
-  const columnKeyOf = (record: CollectionRecord) => {
-    if (!groupField) return UNASSIGNED_COLUMN;
-    const val = record.values[groupField.id];
-    return typeof val === "string" && optionIds.has(val) ? val : UNASSIGNED_COLUMN;
-  };
   const drag = useColumnDrag<string, string>({
     dragType: RECORD_DRAG_TYPE,
     disabled: changing || !groupField,
@@ -78,17 +75,14 @@ export function CollectionBoardView({
     ...options.map((opt) => ({ id: opt.id, label: opt.label })),
     { id: UNASSIGNED_COLUMN, label: t`Unassigned` },
   ];
-  const summaryField = fields.find(
-    (f) => !f.primary && f.id !== groupField.id && f.type !== "relation",
-  );
   const canDrag = Boolean(onMoveRecord) && !changing;
 
   return (
     <div className="flex gap-4 overflow-x-auto pb-4">
-      {columns.map((column) => {
+      {columns.map((column, index) => {
         const items = records.filter((record) => columnKeyOf(record) === column.id);
         if (column.id === UNASSIGNED_COLUMN && items.length === 0) return null;
-        const headingId = `${boardId}-column-${column.id}`;
+        const headingId = `${boardId}-column-${index}`;
         return (
           <section
             key={column.id}

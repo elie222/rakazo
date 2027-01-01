@@ -4,8 +4,8 @@ import { memberComputerCleanupJob } from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
 import { ComputerModeSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import { advisoryLock, computerQuotaLock } from "../database/advisory-locks.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 
@@ -319,9 +319,7 @@ async function lockUserForComputerQuota(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   userId: string,
 ): Promise<void> {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 1))::text AS "lock"
-  `);
+  await advisoryLock(tx, computerQuotaLock(userId));
 }
 
 /**
@@ -380,6 +378,22 @@ export async function restoreBotUnderComputerQuota(
     return withTransactionRetry(() => prisma.$transaction!((tx) => restore(tx)));
   }
   throw new Error("Computer quota enforcement requires a Prisma transaction");
+}
+
+/** Unarchives a bot inside an active transaction, enforcing computer quota when it owns one. */
+export async function restoreArchivedBotInTransaction(
+  tx: RestoreTx,
+  bot: { id: string; computer: { id: string; userId: string } | null },
+): Promise<void> {
+  if (bot.computer) {
+    await restoreBotUnderComputerQuota(tx, {
+      userId: bot.computer.userId,
+      botId: bot.id,
+      computerId: bot.computer.id,
+    });
+  } else {
+    await tx.bot.update({ where: { id: bot.id }, data: { archivedAt: null } });
+  }
 }
 
 /** Expire leases as fencing tombstones so the next acquire increments fence. */
@@ -456,14 +470,12 @@ async function ensureComputerRecordWithQuota(
   scopeKey: string,
 ) {
   await lockUserForComputerQuota(tx, input.userId);
-  // Only a new row consumes quota: the upsert below reuses the user's team
-  // computer on every bot they create in that space, and reusing it with the count
-  // already at the cap would wrongly refuse a second bot on a shared computer.
+  // Reusing an idle team or dedicated row brings it back into the live set.
   const existing = await tx.computer.findUnique({
     where: { scopeKey },
-    select: { id: true },
+    select: { _count: { select: { bots: { where: { archivedAt: null } } } } },
   });
-  if (!existing) {
+  if (!existing || (input.mode !== "member" && existing._count.bots === 0)) {
     // When setBotComputer switches computers, this bot's current reference leaves
     // the live set when the link commits, so exclude it or a transaction ending
     // with exactly one active computer is refused at cap 1. createBot links the
@@ -474,7 +486,7 @@ async function ensureComputerRecordWithQuota(
       input.userId,
       input.mode === "member" ? undefined : input.botId,
     );
-    // The new row itself will be referenced by this bot after the link, so
+    // The target row itself will be referenced by this bot after the link, so
     // the post-transaction set is one more than the remaining live set.
     if (inUse + 1 > limit) throw new ComputerLimitError(limit);
   } else if (

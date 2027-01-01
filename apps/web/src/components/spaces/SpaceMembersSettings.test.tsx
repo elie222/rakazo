@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { SpaceMembers } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -604,6 +604,20 @@ it("drops a confirmation asked in one Space once another Space is open", async (
   );
   expect(document.querySelector("[role=alertdialog] h2")).toBeNull();
   expect(rpc.spaces.members.remove).not.toHaveBeenCalled();
+});
+
+it("ignores a copy that finishes after the members screen reopens", async () => {
+  const copying = deferred<undefined>();
+  const writeText = vi.fn(() => copying.promise);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  await renderWith({ spaceName: "Home", members: [owner], canManage: true });
+  rpc.spaces.invites.create.mockResolvedValue({ ...invitation, url: "first" });
+  await act(async () => buttonNamed("Copy invite link")?.click());
+  await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("first"));
+
+  await reopen();
+  await act(async () => copying.resolve(undefined));
+  expect(toast).not.toHaveBeenCalled();
 });
 
 it("never brings back a link whose copy finishes after the invites were cancelled", async () => {

@@ -9,8 +9,9 @@ import {
   writeBotsSidebarCollapsed,
 } from "../../../lib/preferences/bots-sidebar-pref";
 import type { SnoozedChat } from "./snoozed-chats";
-import { countUnreadChats, sidebarGroupsForSpaces, unifiedSidebarGroups } from "./space-sidebar";
+import { sidebarGroupsForSpaces, unifiedSidebarGroups } from "./space-sidebar";
 import { useDesktopRecentBots } from "./use-desktop-recent-bots";
+import type { SpaceRoster } from "./use-space-roster";
 
 /**
  * What the sidebar shows: whether it is collapsed, every space's chats grouped for the roster, the
@@ -18,6 +19,7 @@ import { useDesktopRecentBots } from "./use-desktop-recent-bots";
  */
 export function useSidebarView({
   filter,
+  roster: { rosterRefreshed, retryTray },
   setFilter,
   userId,
   isMobile,
@@ -30,6 +32,7 @@ export function useSidebarView({
   now,
   openSpaceChat,
 }: {
+  roster: Pick<SpaceRoster, "rosterRefreshed" | "retryTray">;
   filter: string | null;
   setFilter: (value: string | null) => void;
   userId: string | undefined;
@@ -87,12 +90,14 @@ export function useSidebarView({
   );
   useEffect(() => {
     if (
+      // A revisited Space can still show an older set of organizations.
+      rosterRefreshed &&
       filter &&
       spaces.length &&
       (inbox.options.length < 2 || !inbox.options.some(({ value }) => value === filter))
     )
       setFilter(null);
-  }, [filter, spaces.length, inbox.options, setFilter]);
+  }, [rosterRefreshed, filter, spaces.length, inbox.options, setFilter]);
   const sidebarGroups = useMemo(() => {
     const sections = sidebarGroupsForSpaces(
       inbox.spaces,
@@ -107,20 +112,32 @@ export function useSidebarView({
     );
   }, [inbox, searchQuery, mini, t, now]);
   // The Dock badge ignores the roster search box: a filter must not hide unread chats.
-  const unreadChatCount = useMemo(
-    () => countUnreadChats(sidebarGroupsForSpaces(sidebarSpaces, "", undefined, now)),
-    [sidebarSpaces, now],
-  );
+  const unreadChatCount = useMemo(() => {
+    let count = 0;
+    for (const space of sidebarSpaces) {
+      for (const bot of space.bots) {
+        if (bot.unread && !chatSnoozed(bot, now)) count += 1;
+      }
+      for (const group of space.groups) {
+        if (group.unread && !chatSnoozed(group, now)) count += 1;
+      }
+    }
+    return count;
+  }, [sidebarSpaces, now]);
   useDesktopBadge(userId ? unreadChatCount : 0);
-  useDesktopRecentBots(sidebarSpaces, userId, now, openSpaceChat);
-  const snoozed: SnoozedChat[] = inbox.spaces.flatMap((space) => [
-    ...space.bots
-      .filter((chat) => chatSnoozed(chat, now))
-      .map((chat) => ({ kind: "bot" as const, chat, origin: inbox.labels.get(space.id) })),
-    ...space.groups
-      .filter((chat) => chatSnoozed(chat, now))
-      .map((chat) => ({ kind: "group" as const, chat, origin: inbox.labels.get(space.id) })),
-  ]);
+  useDesktopRecentBots(sidebarSpaces, userId, now, openSpaceChat, retryTray);
+  const snoozed: SnoozedChat[] = useMemo(
+    () =>
+      inbox.spaces.flatMap((space) => [
+        ...space.bots
+          .filter((chat) => chatSnoozed(chat, now))
+          .map((chat) => ({ kind: "bot" as const, chat, origin: inbox.labels.get(space.id) })),
+        ...space.groups
+          .filter((chat) => chatSnoozed(chat, now))
+          .map((chat) => ({ kind: "group" as const, chat, origin: inbox.labels.get(space.id) })),
+      ]),
+    [inbox, now],
+  );
 
   return {
     collapsed,

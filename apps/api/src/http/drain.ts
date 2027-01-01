@@ -3,9 +3,15 @@ import type { Duplex } from "node:stream";
 
 // Only the bridge can authenticate a media stream, after the HTTP upgrade.
 const authenticatedMedia = new WeakSet<Duplex | ServerResponse>();
+// Authenticated desktop WebSockets are drained by UserDeviceHub during SIGUSR2.
+const authenticatedDevices = new WeakSet<Duplex | ServerResponse>();
 
 export function allowPhoneHandover(socket: Duplex): void {
   authenticatedMedia.add(socket);
+}
+
+export function allowDeviceDrain(socket: Duplex): void {
+  authenticatedDevices.add(socket);
 }
 
 /**
@@ -82,7 +88,11 @@ export function trackConnections(server: Server) {
   return async (graceMs: number, deploy?: AbortSignal) => {
     draining = true;
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
-    for (const stream of streams) if (!authenticatedMedia.has(stream)) stream.destroy();
+    for (const stream of streams) {
+      if (authenticatedMedia.has(stream)) continue;
+      if (deploy && !deploy.aborted && authenticatedDevices.has(stream)) continue;
+      stream.destroy();
+    }
     // Keep the remaining subscriptions live while their clients take turns moving to the new API.
     // These RPCs only start a stream on success. Until then auth may still return a finite error.
     const live = [...pending].filter(
@@ -93,12 +103,16 @@ export function trackConnections(server: Server) {
         isSubscription(response.req),
     );
     const closeNow = () => {
+      for (const stream of streams)
+        if (authenticatedDevices.has(stream) && !stream.destroyed) stream.destroy();
       for (const response of live)
         if (!response.destroyed && !response.writableEnded) response.destroy();
     };
     deploy?.addEventListener("abort", closeNow, { once: true });
+    // Compose replaces replicas with SIGTERM. Leave half its default ten seconds for teardown.
+    const spreadMs = deploy ? graceMs : Math.min(graceMs, 5_000);
     live.forEach((response, index) => {
-      if (!deploy || deploy.aborted || index === 0) {
+      if (deploy?.aborted || index === 0) {
         response.destroy();
         return;
       }
@@ -106,7 +120,7 @@ export function trackConnections(server: Server) {
         () => {
           if (!response.writableEnded) response.destroy();
         },
-        (index * graceMs) / live.length,
+        (index * spreadMs) / live.length,
       );
       response.once("close", () => clearTimeout(timer));
     });

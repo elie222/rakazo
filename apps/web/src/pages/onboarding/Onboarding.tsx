@@ -28,7 +28,6 @@ export function OnboardingPage() {
   const [creatingBot, setCreatingBot] = useState(false);
   const [surveyDone, setSurveyDone] = useState(false);
   const step = creatingBot ? "bot" : surveyDone ? "loading" : (linkedStep ?? "loading");
-  const [classicModelPicker, setClassicModelPicker] = useState(false);
   const [starterCredits, setStarterCredits] = useState(false);
   const [billingEnabled, setBillingEnabled] = useState(false);
   const [afterSurvey, setAfterSurvey] = useState<"model" | "bot" | null>(null);
@@ -52,7 +51,6 @@ export function OnboardingPage() {
       .then(([me]) => {
         if (signal.aborted) return;
         setBillingEnabled(me.billingEnabled);
-        setClassicModelPicker(Boolean(me.classicModelPicker));
         setStarterCredits(Boolean(me.starterCredits));
         const next = me.needsModel || me.starterCredits ? "model" : "bot";
         setAfterSurvey(next);
@@ -134,13 +132,15 @@ export function OnboardingPage() {
     return <PageLoading />;
 
   return (
-    <div className="min-h-full bg-background px-6 py-12" data-rakazo-surface="onboarding">
+    <div
+      className="flex min-h-full items-center justify-center bg-background px-6 py-12"
+      data-rakazo-surface="onboarding"
+    >
       <AccountMenu signingOut={signingOut} onLogOut={() => void logOut()} />
       <div className="mx-auto w-full max-w-[560px]">
         {step === "survey" ? <SignupSurvey onDone={() => setSurveyDone(true)} /> : null}
         {step === "model" ? (
           <ModelStep
-            classic={classicModelPicker}
             model={model}
             fieldId={fieldId}
             onRetryCatalog={catalogFailed ? () => void loadCatalog() : undefined}

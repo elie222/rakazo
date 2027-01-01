@@ -1,9 +1,9 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { typeScale } from "@rakazo/ui-tokens";
+import { UserMarkdownContext } from "@rakazo/chat-ui/user-markdown";
 import type { ReactNode } from "react";
 import { useContext } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -25,7 +25,7 @@ export function MessageTextCard({
   message,
   outgoing,
   speaker,
-  speakerColor,
+  tint,
   actionProps,
   surfaceGestures = false,
   userBubble,
@@ -33,8 +33,9 @@ export function MessageTextCard({
   quoteLines?: ReactNode;
   message: MobileMessage;
   outgoing: boolean;
-  speaker?: string;
-  speakerColor?: string;
+  speaker?: ReactNode;
+  /** The bubble color of someone else in a shared chat. */
+  tint?: string;
   actionProps: MessageActionProps;
   surfaceGestures?: boolean;
   userBubble?: UserBubble;
@@ -43,12 +44,15 @@ export function MessageTextCard({
   const tokens = withUserBubble(mobileTokens(), userBubble);
   const contentText = blockText(message);
   const { t } = useLingui();
+  const markdown = useContext(UserMarkdownContext);
   const userMentions = useContext(UserMentionsContext);
   if (!contentText && !quoteLines) return null;
   // Offer mentioned bots alongside message actions on the element that reads the caption.
   const bots =
     message.role === "user" && userMentions
-      ? mentionedBots(textWithMentions(contentText, userMentions.targets))
+      ? mentionedBots(
+          textWithMentions(contentText, userMentions.targets, markdown?.parts(contentText)),
+        )
       : [];
   const accessibilityActions = bots.length
     ? [
@@ -89,23 +93,13 @@ export function MessageTextCard({
         flexShrink: 1,
         minWidth: 0,
         maxWidth: "100%",
-        backgroundColor: outgoing ? tokens.chatUser : tokens.muted,
+        backgroundColor: outgoing ? tokens.chatUser : (tint ?? tokens.muted),
         paddingHorizontal: 14,
         paddingVertical: 9,
         borderRadius: 20,
       }}
     >
-      {speaker ? (
-        <Text
-          style={{
-            color: speakerColor ?? tokens.mutedForeground,
-            ...typeScale.footnote,
-            marginBottom: 4,
-          }}
-        >
-          {speaker}
-        </Text>
-      ) : null}
+      {speaker}
       {quoteLines}
       {quoteLines && caption ? (
         <View accessible {...actions}>

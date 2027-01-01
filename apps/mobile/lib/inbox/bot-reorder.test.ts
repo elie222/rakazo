@@ -4,6 +4,7 @@ import {
   applyBotReorder,
   buildReorderEntries,
   canReorderSpace,
+  overlayBotOrder,
   reorderBoundsForIndex,
 } from "./bot-reorder";
 import type { InboxSpace } from "./inbox-spaces";
@@ -49,6 +50,20 @@ function makeSpace(overrides: Partial<InboxSpace> = {}): InboxSpace {
 }
 
 describe("bot-reorder", () => {
+  it("keeps arrivals and updated bot details during a pending reorder and the next drag", () => {
+    const a = makeBot("a");
+    const b = makeBot("b");
+    const c = makeBot("c");
+    const updated = makeBot("b", { unread: true });
+    const bots = overlayBotOrder([a, c, updated], [b, makeBot("removed"), a]);
+    expect(bots).toEqual([updated, c, a]);
+    const entries = buildReorderEntries([makeSpace({ bots })], 0);
+    expect(applyBotReorder(entries, bots, 1, 0)).toMatchObject({
+      expectedBotIds: ["b", "c", "a"],
+      botIds: ["c", "b", "a"],
+    });
+  });
+
   it("reports whether a space has anything to reorder", () => {
     const now = Date.parse("2026-06-01T12:00:00Z");
     expect(canReorderSpace(makeSpace({ bots: [makeBot("a")] }), now)).toBe(false);

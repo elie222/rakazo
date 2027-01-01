@@ -189,6 +189,53 @@ it("shares the armed quote action with the pill and replaces quotes on new selec
   expect(props.onQuote).toHaveBeenCalledTimes(3);
 });
 
+it("hides Cite while the selection is scrolled out of the transcript and restores it on return", () => {
+  let top = 140;
+  let height = 20;
+  Range.prototype.getBoundingClientRect = () => new DOMRect(100, top, 40, height);
+  render({ ...baseProps(history()), floatingHeader: true });
+  const scroller = scrollRef.current!;
+  scroller.style.scrollPaddingTop = "48px";
+  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 80, 400, 400));
+  selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near");
+  const pill = document.querySelector<HTMLElement>("[data-quote-selection]")!;
+  const scroll = (next: number) => {
+    top = next;
+    act(() => {
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+  };
+  expect(pill.style.visibility).not.toBe("hidden");
+  scroll(100);
+  expect(pill.style.visibility).toBe("hidden");
+  scroll(130);
+  expect(pill.style.visibility).not.toBe("hidden");
+  expect(pill.style.top).toBe("158px");
+  const button = pill.querySelector("button")!;
+  vi.spyOn(button, "offsetHeight", "get").mockReturnValue(28);
+  height = 600;
+  scroll(140);
+  expect(pill.style.top).toBe("444px");
+  height = 20;
+  scroll(50);
+  expect(pill.style.visibility).toBe("hidden");
+  scroll(490);
+  expect(pill.style.visibility).toBe("hidden");
+  scroll(140);
+  expect(pill.style.visibility).not.toBe("hidden");
+});
+
+it("keeps Cite visible in the top padding when the header sits above the transcript", () => {
+  Range.prototype.getBoundingClientRect = () => new DOMRect(100, 100, 40, 20);
+  render(baseProps(history()));
+  const scroller = scrollRef.current!;
+  scroller.style.scrollPaddingTop = "84px";
+  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 80, 400, 400));
+  selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near");
+  const pill = document.querySelector<HTMLElement>("[data-quote-selection]")!;
+  expect(pill.style.visibility).not.toBe("hidden");
+});
+
 it("clears the selection before quoting so the composer keeps its caret", () => {
   Range.prototype.getBoundingClientRect = () =>
     ({ top: 100, bottom: 120, left: 100, width: 40 }) as DOMRect;
@@ -202,6 +249,29 @@ it("clears the selection before quoting so the composer keeps its caret", () => 
   act(() => document.querySelector<HTMLButtonElement>('[data-testid="quote-selection"]')!.click());
   expect(props.onQuote).toHaveBeenCalledTimes(1);
   expect(rangeCounts).toEqual([0]);
+});
+
+it("rejects a second selection range both before and after selectionchange", () => {
+  Range.prototype.getBoundingClientRect = () => new DOMRect(100, 100, 40, 20);
+  const props = baseProps(history());
+  const armed: { current: (() => boolean) | null } = { current: null };
+  const register = (handler: (() => boolean) | null) => {
+    armed.current = handler;
+  };
+  render({ ...props, onQuoteShortcutChange: register });
+  selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near");
+  const selection = window.getSelection()!;
+  // jsdom stores only one range. Firefox can keep the first and add another.
+  vi.spyOn(selection, "rangeCount", "get").mockReturnValue(2);
+  vi.spyOn(selection, "toString").mockReturnValue("cabins nearpick the dates");
+  act(() => {
+    expect.soft(armed.current!()).toBe(false);
+  });
+  selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near", false);
+  act(() => document.dispatchEvent(new Event("selectionchange")));
+  expect(document.querySelector("[data-quote-selection]")).toBeNull();
+  expect(armed.current).toBeNull();
+  expect(props.onQuote).not.toHaveBeenCalled();
 });
 
 it("keeps the quote draft for an Escape another handler consumed", () => {
@@ -397,6 +467,23 @@ it("paints a chat's latest rows first, then mounts its history", async () => {
   expect(container.querySelectorAll("[data-message-id]")).toHaveLength(30);
 });
 
+it("keeps the history a jump needed once the jump clears its request", () => {
+  const messages = Array.from({ length: 30 }, (_, index) =>
+    textMessage(`t${index}`, index % 2 ? "bot" : "user", `Message ${index}`),
+  );
+  const props = { ...baseProps(messages), running: false };
+  vi.stubGlobal("CSS", { ...globalThis.CSS, escape: (id: string) => id });
+  HTMLElement.prototype.animate = vi.fn();
+  // Outside act, so the first frame's transition is still waiting when the jump ends.
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+  for (const scrollRequest of [null, { messageId: "t2", nonce: 1 }, null])
+    flushSync(() => root.render(<Transcript {...props} scrollRequest={scrollRequest} />));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const row = container.querySelector('[data-message-id="t2"]');
+  expect(row).not.toBeNull();
+  expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toEqual([row]);
+});
+
 it("does not spend the first frame on rows hidden tool activity would leave blank", async () => {
   const shown = Array.from({ length: 3 }, (_, index) =>
     textMessage(`shown${index}`, "user", `Question ${index}`),
@@ -525,6 +612,23 @@ it("follows later messages to the end once a reply that fit has finished", () =>
     running: false,
   });
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 5_000, behavior: "auto" });
+});
+
+it("goes back to the end when the chat moves beside the computer, unless the reader scrolled up", () => {
+  const props = baseProps(history());
+  render(props);
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  // The side panel the computer opens from has narrowed the chat by now.
+  size.content = 4_000;
+  Object.defineProperty(transcript, "clientWidth", { configurable: true, value: 580 });
+  act(() => transcript.dispatchEvent(new Event("scroll", { bubbles: true })));
+  render({ ...props, besideComputer: true });
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 4_000, behavior: "auto" });
+
+  scrollTo.mockClear();
+  act(() => transcript.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 })));
+  render(props);
+  expect(scrollTo).not.toHaveBeenCalled();
 });
 
 it("keeps following until Page preview input scrolls the transcript", () => {
