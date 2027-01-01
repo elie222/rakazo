@@ -13,6 +13,25 @@ import { clearNetworkCache } from "./network-cache";
 const SESSION_KEY = "rakazo.session_token";
 // Named for the screen that first kept it; renaming it would drop every saved identity.
 const VERIFIED_SCOPE_KEY = "rakazo.integrations-scope";
+const ARTIFACT_CACHE_SESSION_KEY = "rakazo.artifact-cache-session";
+
+async function readSecureItem(key: string): Promise<string | null> {
+  return (await SecureStore.getItemAsync(key)) ?? null;
+}
+
+function hasPendingRotation(rawArtifact: string | null, stored: string): boolean {
+  if (!rawArtifact) return false;
+  try {
+    const parsed: unknown = JSON.parse(rawArtifact);
+    return (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      (parsed as { previous?: unknown }).previous === stored
+    );
+  } catch {
+    return false;
+  }
+}
 
 export type SavedVerifiedScope = {
   apiBase: string;
@@ -330,9 +349,9 @@ async function clearStoredSessionToken(generation: number): Promise<boolean> {
  * saving the token failed and only memory holds it.
  */
 export async function restoreSessionToken(token: string): Promise<boolean> {
-  const generation = beginSessionChange();
-  const clearingScope = invalidateSessionCaches();
   if (!token) {
+    const generation = beginSessionChange();
+    const clearingScope = invalidateSessionCaches();
     await clearingScope;
     if (generation !== sessionGeneration) return true;
     sessionInvalidated = false;
@@ -340,6 +359,7 @@ export async function restoreSessionToken(token: string): Promise<boolean> {
     if (generation === sessionGeneration) publishSessionGeneration();
     return true;
   }
+  const generation = sessionGeneration;
   try {
     await saveSessionToken(token);
     return true;
@@ -444,14 +464,23 @@ async function recoverRotatedToken(): Promise<boolean> {
   // A session change in this launch owns the store; nothing is left to recover.
   if (sessionGeneration !== 0) return true;
   const generation = sessionGeneration;
-  let stored: string | null = null;
+  const [storedResult, artifactResult] = await Promise.allSettled([
+    readSecureItem(SESSION_KEY),
+    readSecureItem(ARTIFACT_CACHE_SESSION_KEY),
+  ]);
+  if (storedResult.status === "rejected") return generation !== sessionGeneration;
+  const stored = storedResult.value;
   let token: string | undefined;
-  try {
-    stored = await SecureStore.getItemAsync(SESSION_KEY);
-    // Only the token the change replaced is swapped; any other session ignores the record.
-    token = stored ? await rotatedArtifactCacheToken(stored) : undefined;
-  } catch {
-    return generation !== sessionGeneration;
+  if (stored) {
+    if (artifactResult.status === "rejected") return generation !== sessionGeneration;
+    if (hasPendingRotation(artifactResult.value, stored)) {
+      try {
+        // Only the token the change replaced is swapped; any other session ignores the record.
+        token = await rotatedArtifactCacheToken(stored);
+      } catch {
+        return generation !== sessionGeneration;
+      }
+    }
   }
   if (!token) {
     // Seed the in-memory cache so the immediately following snapshotSessionToken skips a second read.
