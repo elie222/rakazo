@@ -1762,12 +1762,12 @@ it("keeps Save enabled with a saved Ollama key and keeps the endpoint fixed", as
 });
 
 it.each([
-  [undefined, false],
-  ["oauth", false],
-  ["oauth", true],
+  [undefined, false, "Sign in with ChatGPT"],
+  ["oauth", false, "Sign in again"],
+  ["oauth", true, "Sign in again"],
 ] as const)(
-  "offers sign-in only until a subscription is signed in, or after it expires (%s, %s)",
-  async (authKind, reconnectRequired) => {
+  "offers sign-in before connecting and Sign in again on connected subscriptions (%s, %s)",
+  async (authKind, reconnectRequired, expectedLabel) => {
     vi.mocked(rpc.me).mockResolvedValue(account("openai-codex", "fixture-model"));
     models.list.mockResolvedValue([
       {
@@ -1799,10 +1799,10 @@ it.each([
     try {
       if (authKind) await manage();
       else await pick("Change Main model", "ChatGPT");
-      const signIn = [...view.container.querySelectorAll("button")].filter((entry) =>
-        ["Sign in with ChatGPT", "Sign in again"].includes(entry.textContent ?? ""),
+      const signIn = [...view.container.querySelectorAll("button")].filter(
+        (entry) => entry.textContent === expectedLabel,
       );
-      expect(signIn.length > 0).toBe(!authKind || reconnectRequired);
+      expect(signIn).toHaveLength(1);
       expect(view.container.textContent).not.toContain("Test connection");
     } finally {
       await view.unmount();
@@ -2472,6 +2472,33 @@ it("opens an initial provider's connection that expired since settings last show
 
   models.credentials.mockResolvedValue([work, { ...home, reconnectRequired: true }]);
   const view = await renderSettings(true, queryClient, "account", "openai-codex");
+  try {
+    await act(flush);
+    const page = view.container.querySelector('[data-testid="model-provider-page"]');
+    expect(page?.textContent).toContain("Home");
+    expect(buttons(view.container, "Sign in again")).toHaveLength(1);
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("opens a specific connected credential directly by id even when reconnectRequired is not set", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "openai-codex",
+      providerName: "ChatGPT",
+      id: "fixture-model",
+      label: "Fixture model",
+      billing: "Subscription",
+      auth: "oauth",
+      signIn: "device-code",
+      oauthLabel: "Sign in with ChatGPT",
+    },
+  ]);
+  const work = { id: "work", label: "Work", provider: "openai-codex", authKind: "oauth" };
+  const home = { id: "home", label: "Home", provider: "openai-codex", authKind: "oauth" };
+  models.credentials.mockResolvedValue([work, home]);
+  const view = await renderSettings(true, testQueryClient(), "account", "home");
   try {
     await act(flush);
     const page = view.container.querySelector('[data-testid="model-provider-page"]');
