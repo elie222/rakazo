@@ -2,12 +2,14 @@ import { randomBytes, randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { flowAdminToken } from "./admin-token.js";
 import type { Flow, FlowComputer, FlowEvidence } from "./flow.js";
 import { check, runCommand } from "./flow.js";
 
 const SITE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "sites/shoebox");
 const PORT = 8790;
 const URL = `http://127.0.0.1:${PORT}`;
+const ADMIN = flowAdminToken("SHOEBOX_ADMIN_TOKEN");
 
 type Photo = { id: string; date: string; subjects: string[]; labels: string[]; sha256: string };
 type LibraryState = {
@@ -33,7 +35,8 @@ type World = { adminToken: string; library: LibraryState };
 async function libraryState(computer: FlowComputer, adminToken: string): Promise<LibraryState> {
   const result = await runCommand(
     computer,
-    `curl -fsS -H 'x-admin-token: ${adminToken}' ${URL}/__admin/state`,
+    `${ADMIN.takeToken}; ${ADMIN.curl(`${URL}/__admin/state`)}`,
+    ADMIN.privateEnv(adminToken),
   );
   if (result.code !== 0) throw new Error(`Shoebox state unavailable: ${result.stderr.trim()}`);
   return JSON.parse(result.stdout) as LibraryState;
@@ -91,8 +94,10 @@ export const photoLibrary: Flow<World> = {
         "set -e",
         "mkdir -p /tmp/shoebox",
         "mv shoebox-server.py /tmp/shoebox/server.py",
-        `nohup python3 /tmp/shoebox/server.py --port ${PORT} --seed ${randomInt(1, 10_000)} --admin-token ${adminToken} --state-file /tmp/shoebox/state.json > /tmp/shoebox/server.log 2>&1 < /dev/null &`,
+        ADMIN.takeToken,
+        `printf '%s' "$token" | nohup python3 /tmp/shoebox/server.py --port ${PORT} --seed ${randomInt(1, 10_000)} --state-file /tmp/shoebox/state.json > /tmp/shoebox/server.log 2>&1 &`,
       ].join("\n"),
+      ADMIN.privateEnv(adminToken),
     );
     if (launched.code !== 0)
       throw new Error(`Shoebox did not launch: ${launched.stdout} ${launched.stderr}`.trim());

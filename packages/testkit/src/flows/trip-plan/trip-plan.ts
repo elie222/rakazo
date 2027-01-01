@@ -3,12 +3,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pollUntil } from "@rakazo/core";
+import { flowAdminToken } from "../admin-token.js";
 import type { Flow, FlowEvidence, TranscriptEntry } from "../flow.js";
 import { check, runCommand } from "../flow.js";
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), "server.py");
 const PORT = 8800;
 const URL = `http://127.0.0.1:${PORT}`;
+const ADMIN = flowAdminToken("VALMORA_ADMIN_TOKEN");
 
 type Venue = {
   slug: string;
@@ -381,8 +383,10 @@ export const tripPlan: Flow<World> = {
         "mkdir -p /tmp/valmora",
         "mv valmora-server.py /tmp/valmora/server.py",
         "mv valmora-guide.json /tmp/valmora/guide.json",
-        `nohup python3 /tmp/valmora/server.py --port ${PORT} --guide /tmp/valmora/guide.json --admin-token ${adminToken} > /tmp/valmora/server.log 2>&1 < /dev/null &`,
+        ADMIN.takeToken,
+        `printf '%s' "$token" | nohup python3 /tmp/valmora/server.py --port ${PORT} --guide /tmp/valmora/guide.json > /tmp/valmora/server.log 2>&1 &`,
       ].join("\n"),
+      ADMIN.privateEnv(adminToken),
     );
     if (launched.code !== 0)
       throw new Error(`Valmora guide did not launch: ${launched.stdout} ${launched.stderr}`.trim());
@@ -414,7 +418,8 @@ Make each change only after the assistant has shown you a plan for the previous 
   observe(computer, world) {
     return runCommand(
       computer,
-      `curl -fsS -H 'x-admin-token: ${world.adminToken}' ${URL}/__admin/state`,
+      `${ADMIN.takeToken}; ${ADMIN.curl(`${URL}/__admin/state`)}`,
+      ADMIN.privateEnv(world.adminToken),
     ).then((result) => (result.code === 0 ? JSON.parse(result.stdout) : null));
   },
 

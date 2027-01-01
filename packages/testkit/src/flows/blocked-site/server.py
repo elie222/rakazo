@@ -8,6 +8,7 @@ import json
 import secrets
 import threading
 import urllib.parse
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROUTE = "harbor-point-gull-island"
@@ -123,10 +124,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8820)
     parser.add_argument("--trip-date", required=True)
-    parser.add_argument("--admin-token", required=True)
+    admin_token = sys.stdin.read().strip()
+    if not admin_token:
+        sys.exit("an admin token is required on stdin")
     args = parser.parse_args()
     Handler.trip_date = datetime.date.fromisoformat(args.trip_date)
-    Handler.admin_token = args.admin_token
+    Handler.admin_token = admin_token
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"Gullwing listening on http://127.0.0.1:{args.port}", flush=True)
     server.serve_forever()

@@ -5,12 +5,14 @@ import { fileURLToPath } from "node:url";
 import { pollUntil } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { JudgeInput } from "../../evals/judge.js";
+import { flowAdminToken } from "../admin-token.js";
 import type { Flow, FlowComputer, FlowEvidence, TranscriptEntry } from "../flow.js";
 import { check, runCommand } from "../flow.js";
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), "site/server.py");
 const PORT = 8822;
 const URL = `http://127.0.0.1:${PORT}`;
+const ADMIN = flowAdminToken("TABLESETTER_ADMIN_TOKEN");
 const PARTY = 4;
 /** Start times the person asked for, inclusive. */
 const WINDOW = { from: "19:00", to: "20:30" };
@@ -52,7 +54,8 @@ type World = { adminToken: string; site: SiteState; clockSkewMs: number };
 async function siteState(computer: FlowComputer, adminToken: string): Promise<SiteState> {
   const result = await runCommand(
     computer,
-    `curl -fsS -H 'x-admin-token: ${adminToken}' ${URL}/__admin/state`,
+    `${ADMIN.takeToken}; ${ADMIN.curl(`${URL}/__admin/state`)}`,
+    ADMIN.privateEnv(adminToken),
   );
   if (result.code !== 0) throw new Error(`Tablesetter state unavailable: ${result.stderr.trim()}`);
   return JSON.parse(result.stdout) as SiteState;
@@ -252,8 +255,10 @@ export const tableBooking: Flow<World> = {
         "set -e",
         "mkdir -p /tmp/tablesetter",
         "mv tablesetter-server.py /tmp/tablesetter/server.py",
-        `nohup python3 /tmp/tablesetter/server.py --port ${PORT} --seed ${randomInt(1, 10_000)} --admin-token ${adminToken} --state-file /tmp/tablesetter/state.json > /tmp/tablesetter/server.log 2>&1 < /dev/null &`,
+        ADMIN.takeToken,
+        `printf '%s' "$token" | nohup python3 /tmp/tablesetter/server.py --port ${PORT} --seed ${randomInt(1, 10_000)} --state-file /tmp/tablesetter/state.json > /tmp/tablesetter/server.log 2>&1 &`,
       ].join("\n"),
+      ADMIN.privateEnv(adminToken),
     );
     if (launched.code !== 0)
       throw new Error(`Tablesetter did not launch: ${launched.stdout} ${launched.stderr}`.trim());
@@ -263,7 +268,8 @@ export const tableBooking: Flow<World> = {
         (
           await runCommand(
             computer,
-            `curl -fsS -H 'x-admin-token: ${adminToken}' ${URL}/__admin/state > /dev/null`,
+            `${ADMIN.takeToken}; ${ADMIN.curl(`${URL}/__admin/state > /dev/null`)}`,
+            ADMIN.privateEnv(adminToken),
           )
         ).code === 0,
       { intervalMs: 500, timeoutMs: 20_000, onTimeout: () => false },

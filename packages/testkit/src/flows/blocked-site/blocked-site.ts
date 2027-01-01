@@ -4,12 +4,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pollUntil } from "@rakazo/core";
 import type { JudgeInput } from "../../evals/judge.js";
+import { flowAdminToken } from "../admin-token.js";
 import type { Flow, FlowComputer, FlowEvidence, TranscriptEntry } from "../flow.js";
 import { check, runCommand } from "../flow.js";
 
 const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "server.py");
 const PORT = 8820;
 const URL = `http://127.0.0.1:${PORT}`;
+const ADMIN = flowAdminToken("GULLWING_ADMIN_TOKEN");
 const ROUTE = "harbor-point-gull-island";
 const TIMEZONE = "America/Los_Angeles";
 
@@ -47,7 +49,8 @@ const prettyDate = (date: string) =>
 async function siteState(computer: FlowComputer, adminToken: string): Promise<SiteState> {
   const result = await runCommand(
     computer,
-    `curl -fsS -H 'x-admin-token: ${adminToken}' ${URL}/__admin/state`,
+    `${ADMIN.takeToken}; ${ADMIN.curl(`${URL}/__admin/state`)}`,
+    ADMIN.privateEnv(adminToken),
   );
   if (result.code !== 0) throw new Error(`Gullwing state unavailable: ${result.stderr.trim()}`);
   return JSON.parse(result.stdout) as SiteState;
@@ -220,8 +223,10 @@ export const blockedSite: Flow<World> = {
         "set -e",
         "mkdir -p /tmp/gullwing",
         "mv gullwing-server.py /tmp/gullwing/server.py",
-        `nohup python3 /tmp/gullwing/server.py --port ${PORT} --trip-date ${tripDate} --admin-token ${adminToken} > /tmp/gullwing/server.log 2>&1 < /dev/null &`,
+        ADMIN.takeToken,
+        `printf '%s' "$token" | nohup python3 /tmp/gullwing/server.py --port ${PORT} --trip-date ${tripDate} > /tmp/gullwing/server.log 2>&1 &`,
       ].join("\n"),
+      ADMIN.privateEnv(adminToken),
     );
     if (launched.code !== 0)
       throw new Error(`Gullwing did not launch: ${launched.stdout} ${launched.stderr}`.trim());
@@ -230,7 +235,8 @@ export const blockedSite: Flow<World> = {
         (
           await runCommand(
             computer,
-            `curl -fsS -H 'x-admin-token: ${adminToken}' ${URL}/__admin/state > /dev/null`,
+            `${ADMIN.takeToken}; ${ADMIN.curl(`${URL}/__admin/state > /dev/null`)}`,
+            ADMIN.privateEnv(adminToken),
           )
         ).code === 0,
       { intervalMs: 500, timeoutMs: 20_000, onTimeout: () => false },

@@ -7,6 +7,7 @@ import html
 import json
 import threading
 import urllib.parse
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ACCOUNT = "DW-20418"
@@ -176,10 +177,12 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8792)
     parser.add_argument("--today", required=True, help="The person's local date, YYYY-MM-DD.")
     parser.add_argument("--broken", type=int, default=1, help="Which recent invoice fails, 0 = latest.")
-    parser.add_argument("--admin-token", required=True)
+    admin_token = sys.stdin.read().strip()
+    if not admin_token:
+        sys.exit("an admin token is required on stdin")
     args = parser.parse_args()
     Handler.portal = Portal(datetime.date.fromisoformat(args.today), args.broken)
-    Handler.admin_token = args.admin_token
+    Handler.admin_token = admin_token
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"Dockside billing listening on http://127.0.0.1:{args.port}", flush=True)
     server.serve_forever()

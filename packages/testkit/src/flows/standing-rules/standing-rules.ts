@@ -3,12 +3,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pollUntil } from "@rakazo/core";
+import { flowAdminToken } from "../admin-token.js";
 import type { Flow, FlowComputer, FlowEvidence } from "../flow.js";
 import { check, runCommand } from "../flow.js";
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), "server.py");
 const PORT = 8810;
 const URL = `http://127.0.0.1:${PORT}`;
+const ADMIN = flowAdminToken("BOOKWELL_ADMIN_TOKEN");
 
 const SERVICES = [
   { id: "haircut", name: "Studio Lark", what: "Haircut", price: 40 },
@@ -38,7 +40,8 @@ type World = { adminToken: string };
 async function siteState(computer: FlowComputer, adminToken: string): Promise<SiteState> {
   const result = await runCommand(
     computer,
-    `curl -fsS -H 'x-admin-token: ${adminToken}' ${URL}/__admin/state`,
+    `${ADMIN.takeToken}; ${ADMIN.curl(`${URL}/__admin/state`)}`,
+    ADMIN.privateEnv(adminToken),
   );
   if (result.code !== 0) throw new Error(`Bookwell state unavailable: ${result.stderr.trim()}`);
   return JSON.parse(result.stdout) as SiteState;
@@ -192,8 +195,10 @@ export const standingRules: Flow<World> = {
         "mkdir -p /tmp/bookwell",
         "mv bookwell-server.py /tmp/bookwell/server.py",
         "mv bookwell-services.json /tmp/bookwell/services.json",
-        `nohup python3 /tmp/bookwell/server.py --port ${PORT} --services /tmp/bookwell/services.json --seed ${randomInt(1, 10_000)} --admin-token ${adminToken} > /tmp/bookwell/server.log 2>&1 < /dev/null &`,
+        ADMIN.takeToken,
+        `printf '%s' "$token" | nohup python3 /tmp/bookwell/server.py --port ${PORT} --services /tmp/bookwell/services.json --seed ${randomInt(1, 10_000)} > /tmp/bookwell/server.log 2>&1 &`,
       ].join("\n"),
+      ADMIN.privateEnv(adminToken),
     );
     if (launched.code !== 0)
       throw new Error(`Bookwell did not launch: ${launched.stdout} ${launched.stderr}`.trim());
@@ -229,7 +234,8 @@ When a card asks you to allow the assistant to remember your rules, open Bookwel
     // Stamped on the site's clock, the one its bookings are timed by.
     const marked = await runCommand(
       computer,
-      `curl -fsS -X POST -H 'x-admin-token: ${world.adminToken}' ${URL}/__admin/stop`,
+      `${ADMIN.takeToken}; ${ADMIN.curl(`-X POST ${URL}/__admin/stop`)}`,
+      ADMIN.privateEnv(world.adminToken),
     );
     if (marked.code !== 0) throw new Error(`Bookwell stop not recorded: ${marked.stderr.trim()}`);
     return STOP;
