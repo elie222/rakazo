@@ -47,6 +47,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -242,6 +243,51 @@ it("temporarily mounts all rows while in-chat Find is open and re-virtualizes on
   expect(container.querySelectorAll("[data-message-id]").length).toBeLessThan(60);
 });
 
+it("keeps the message being read in place when Find mounts every row", () => {
+  vi.useFakeTimers();
+  mockViewportHeight(600);
+  // Rows taller than the estimate, so mounting them moves everything below.
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return { height: this.hasAttribute("data-index") ? 200 : 0 } as DOMRect;
+  });
+  // Far from the end, so the chat is not following and nothing clamps the scroll.
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(100_000);
+  // A browser reports a scroll after the code that made it, not during.
+  vi.mocked(HTMLElement.prototype.scrollTo).mockImplementation(function (
+    this: HTMLElement,
+    options?: ScrollToOptions | number,
+  ) {
+    this.scrollTop = (options as ScrollToOptions).top!;
+    setTimeout(() => this.dispatchEvent(new Event("scroll")));
+  });
+  const props = baseProps(makeMessages(200));
+  const render = (findOpen: boolean) =>
+    act(() =>
+      root.render(
+        <ChatFindOpenContext value={findOpen}>
+          <Transcript {...props} />
+        </ChatFindOpenContext>,
+      ),
+    );
+  const settle = () =>
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+  render(false);
+  const scroller = scrollRef.current!;
+  act(() => {
+    scroller.scrollTo({ top: 8_000 });
+  });
+  settle();
+  const row = firstVisibleTranscriptRow(scroller)!;
+  const fromTop = () => transcriptRowTop(row) - scroller.scrollTop;
+  const before = fromTop();
+  render(true);
+  settle();
+  expect(container.querySelectorAll("[data-message-id]")).toHaveLength(200);
+  expect(fromTop()).toBe(before);
+});
+
 it("computes virtual row positions for Load earlier anchoring", () => {
   const scroller = document.createElement("div");
   scroller.scrollTop = 1_200;
@@ -256,4 +302,28 @@ it("computes virtual row positions for Load earlier anchoring", () => {
 
   expect(transcriptRowTop(row)).toBe(1_174);
   expect(firstVisibleTranscriptRow(scroller)).toBe(row);
+});
+
+it("keeps a row mounted when a short chat grows past the windowing threshold", () => {
+  mockViewportHeight(600);
+  act(() => root.render(<Transcript {...baseProps(makeMessages(40))} />));
+  const row = container.querySelector('[data-message-id="m5"]');
+
+  act(() => root.render(<Transcript {...baseProps(makeMessages(41))} />));
+  expect(container.querySelector('[data-testid="transcript-virtual-list"]')).not.toBeNull();
+  expect(container.querySelector('[data-message-id="m5"]')).toBe(row);
+});
+
+it("keeps a short chat's measured row heights when older messages load", () => {
+  mockViewportHeight(600);
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+  rect.mockReturnValue({ height: 100 } as DOMRect);
+  const messages = makeMessages(140);
+  act(() => root.render(<Transcript {...baseProps(messages.slice(100))} />));
+
+  // Anything measured from here on reads as unmeasured and falls back to the 72px estimate.
+  rect.mockReturnValue({ height: 0 } as DOMRect);
+  act(() => root.render(<Transcript {...baseProps(messages)} />));
+  const list = container.querySelector<HTMLElement>('[data-testid="transcript-virtual-list"]');
+  expect(list?.style.height).toBe(`${40 * 100 + 100 * 72 + 139 * 8}px`);
 });
