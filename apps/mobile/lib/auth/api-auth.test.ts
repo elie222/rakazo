@@ -938,6 +938,7 @@ describe("mobile API sign-in and account", () => {
     const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
     mockSecureStore(store);
     await selectSpace("space-default");
+    await vi.waitFor(() => expect(resumeLiveNotifications).toHaveBeenCalled());
     vi.mocked(resumeLiveNotifications).mockClear();
     const { fetchMock, resolveFetch, fetchStarted } = deferredFetch();
     vi.stubGlobal("fetch", fetchMock);
@@ -1002,6 +1003,7 @@ describe("mobile API sign-in and account", () => {
     const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
     mockSecureStore(store);
     await selectSpace("space-default");
+    await vi.waitFor(() => expect(resumeLiveNotifications).toHaveBeenCalled());
     vi.mocked(resumeLiveNotifications).mockClear();
     vi.stubGlobal(
       "fetch",
@@ -1024,6 +1026,7 @@ describe("mobile API sign-in and account", () => {
     const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
     mockSecureStore(store);
     await selectSpace("space-default");
+    await vi.waitFor(() => expect(resumeLiveNotifications).toHaveBeenCalled());
     vi.mocked(resumeLiveNotifications).mockClear();
     const { fetchMock: passwordFetch, resolveFetch, fetchStarted } = deferredFetch();
     // The switch also ends push on the server it leaves; only the password change is held.
