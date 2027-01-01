@@ -106,7 +106,7 @@ describe("reading a live source", () => {
     expect(a.asOf).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
-  it("refreshes a live source bound to an installed tool whose name shares a built-in", async () => {
+  it("refreshes a live source bound to an installed tool, also one of many or named like a built-in", async () => {
     const makeInstall = (extraCount: number) => ({
       id: "fastmail-1",
       name: "Fastmail",
@@ -134,7 +134,11 @@ describe("reading a live source", () => {
         ],
       },
     });
-    for (const extraCount of [0, 20]) {
+    for (const [tool, extraCount] of [
+      ["installed__fastmail-1__read_email", 0],
+      ["installed__fastmail-1__read_email", 20],
+      ["extra_0", 20],
+    ] as const) {
       const install = makeInstall(extraCount);
       const fetch = vi.fn(async () => Response.json({ unread: 3 }));
       const connector = new InstalledConnectorProvider(
@@ -155,7 +159,7 @@ describe("reading a live source", () => {
       );
       const read = createPageSourceReader({
         connector: connector as never,
-        binding: vi.fn(async () => ({ tool: "installed__fastmail-1__read_email", args: {} })),
+        binding: vi.fn(async () => ({ tool, args: {} })),
         context: vi.fn(async () => ({ connectedConnections: [] })),
         rules: vi.fn(async () => []),
       });
