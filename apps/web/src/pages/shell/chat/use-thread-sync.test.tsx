@@ -4,7 +4,7 @@ import type { ComputerStatus, ProductEvent, ThreadSnapshot } from "@rakazo/contr
 import { runThreadSubscription } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import { deferred } from "@rakazo/core/test-async";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "../../../lib/query/query";
@@ -1351,7 +1351,9 @@ it("skips routines.list while hidden, reuses fresh skills cache on switch, and l
   ) as never;
 
   function Probe({ routinesVisible }: { routinesVisible: boolean }) {
-    useThreadSync({ ...input, routinesVisible });
+    const [routinesBotId, setRoutinesBotId] = useState<string | null>(null);
+    const thread = { ...input.thread, routinesBotId, setRoutinesBotId };
+    useThreadSync({ ...input, thread, routinesVisible });
     return null;
   }
   const root = createRoot(document.createElement("div"));
@@ -1377,6 +1379,19 @@ it("skips routines.list while hidden, reuses fresh skills cache on switch, and l
   await act(async () => root.render(createElement(Probe, { routinesVisible: true })));
   await vi.waitFor(() => expect(routinesFn).toHaveBeenCalledTimes(1));
   expect(input.thread.setRoutines).toHaveBeenCalledWith([{ id: "routine-1" }]);
-  expect(input.thread.setRoutinesBotId).toHaveBeenCalledWith("bot-1");
+
+  // A routine that changes while the panel is closed shows when it opens again.
+  await act(async () => root.render(createElement(Probe, { routinesVisible: false })));
+  routinesFn.mockResolvedValue([{ id: "routine-1" }, { id: "routine-2" }]);
+  await act(async () => {
+    await subscription.refresh();
+  });
+  await act(async () => root.render(createElement(Probe, { routinesVisible: true })));
+  await vi.waitFor(() =>
+    expect(input.thread.setRoutines).toHaveBeenLastCalledWith([
+      { id: "routine-1" },
+      { id: "routine-2" },
+    ]),
+  );
   act(() => root.unmount());
 });

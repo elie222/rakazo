@@ -287,7 +287,8 @@ export function useThreadSync({
       if (options?.queryKey) {
         void queryClient.invalidateQueries({ queryKey: options.queryKey, exact: true });
       }
-      if (thread.routinesBotId === id) setRoutinesBotId(null);
+      // The chat's subscription outlives this render, so the loaded list's owner is read late.
+      setRoutinesBotId((current) => (current === id ? null : current));
     }
     void Promise.all([
       loadRoutines ? fetchBotRoutines(id, fresh) : undefined,
