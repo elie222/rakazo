@@ -1,6 +1,8 @@
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
+  // Half the size of the default build; a new query shape takes about a millisecond longer to plan once.
+  compilerBuild = "small"
 }
 
 datasource db {
