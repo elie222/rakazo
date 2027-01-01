@@ -87,9 +87,13 @@ export class RunStore {
   read(entry: RunIndexEntry): StoredReport {
     let report = this.reports.get(entry.path);
     if (!report) {
-      report = JSON.parse(
-        gunzipSync(readFileSync(path.join(this.dir, entry.path))).toString("utf8"),
-      ) as StoredReport;
+      const file = path.resolve(this.dir, entry.path);
+      const relative = path.relative(path.resolve(this.dir), file);
+      // The index is a plain file: an edited or imported one must not point at files outside the store.
+      if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+        throw new Error(`Stored eval report path escapes the store: ${entry.path}`);
+      }
+      report = JSON.parse(gunzipSync(readFileSync(file)).toString("utf8")) as StoredReport;
       this.reports.set(entry.path, report);
     }
     return report;
