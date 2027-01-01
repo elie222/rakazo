@@ -8,7 +8,7 @@ import {
   MermaidDiagramContext,
   RemoteImagesContext,
 } from "@rakazo/chat-ui/native";
-import { analyticsScreen } from "@rakazo/core";
+import { analyticsScreen, settleWithTimeout } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -184,6 +184,9 @@ installClientUpdates(analyticsAppVersion());
 registerSessionDiskCache(() => void clearAppBadge());
 // Keep the splash up until the saved appearance applies, so the first frame isn't in the OS scheme.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+// Cap how long startup reads can hold the splash screen so a stalled storage call never blocks launch.
+const STARTUP_READY_CAP_MS = 2_500;
 
 const DIVIDER_GRAB_WIDTH = 24;
 // Critically-damped spring matching iOS split-view sidebar motion without overshoot.
@@ -605,39 +608,45 @@ function LayoutContent() {
       () => AppState.currentState,
       subscribeAppState,
     )
-      .then(() =>
-        Promise.all([
-          Promise.all([
+      .then(() => {
+        const startupReads = Promise.all([
+          bestEffort(
+            "load startup server and inbox cache",
             trackMobileStartup("server", loadApiBase()).then(() =>
               bestEffort(
                 "preload local-first inbox cache",
                 trackMobileStartup("inboxCache", preloadStartupInbox()),
               ),
             ),
-            trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
-              setAppearanceReady(true),
-            ),
-            trackMobileStartup("inbox", loadInboxWidth()),
-            trackMobileStartup("openChat", loadOpenChat()),
-          ]).catch(() => undefined),
-          trackMobileStartup("language", bootstrapI18n()).catch(() => undefined),
-        ]),
-      )
-      .then(() => {
-        // The native poller stores the locale its notification copy uses, so the
-        // restart waits for the language to load rather than saving the default.
-        // Notification restoration must not keep the native splash visible.
-        const generation = currentSessionGeneration();
-        void loadSessionToken()
-          .then((token) => {
-            if (generation !== currentSessionGeneration()) return;
-            if (!token || sessionOnlyInMemory()) publishHomeBots(null);
-            if (token)
-              return resumeLiveNotifications(currentApiBase(), token, selectedSpaceId() ?? "");
-          })
-          .catch(() => undefined);
+          ),
+          bestEffort(
+            "load startup appearance preference",
+            trackMobileStartup("appearance", loadAppearancePreference()),
+          ).finally(() => setAppearanceReady(true)),
+          bestEffort("load startup inbox width", trackMobileStartup("inbox", loadInboxWidth())),
+          bestEffort("load startup open chat", trackMobileStartup("openChat", loadOpenChat())),
+          bestEffort("bootstrap startup language", trackMobileStartup("language", bootstrapI18n())),
+        ]).then(() => {
+          // The native poller stores the locale its notification copy uses, so the
+          // restart waits for the language to load rather than saving the default.
+          // Notification restoration must not keep the native splash visible.
+          const generation = currentSessionGeneration();
+          void bestEffort(
+            "resume live notifications on startup",
+            loadSessionToken().then((token) => {
+              if (generation !== currentSessionGeneration()) return;
+              if (!token || sessionOnlyInMemory()) publishHomeBots(null);
+              if (token)
+                return resumeLiveNotifications(currentApiBase(), token, selectedSpaceId() ?? "");
+            }),
+          );
+        });
+        return settleWithTimeout(startupReads, STARTUP_READY_CAP_MS);
       })
-      .finally(() => setReady(true));
+      .finally(() => {
+        setAppearanceReady(true);
+        setReady(true);
+      });
   }, []);
 
   return (

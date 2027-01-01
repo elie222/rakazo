@@ -1,5 +1,6 @@
 import { displayIdentityResult, identitySource } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Directory, File, Paths } from "expo-file-system";
 import { currentApiBase, selectedSpaceId } from "../api/api";
 import type { MobileBot, MobileGroup, MobileSpace } from "../api/mobile-types";
@@ -16,7 +17,7 @@ import {
 } from "../preferences/all-accounts";
 import type { ActiveInboxSnapshot, ParkedInboxSnapshot } from "./inbox-cache";
 import { inboxCache } from "./inbox-cache";
-import { loadSavedInbox } from "./saved-chats";
+import { loadSavedInbox, savedChatsScope } from "./saved-chats";
 import { preloadCollapsedSections } from "./sections/use-collapsed-sections";
 
 const ROOT = "inbox-cache-v1";
@@ -344,6 +345,8 @@ export async function preloadStartupInbox(): Promise<void> {
 
   let activeUserId: string | undefined;
   if (token) {
+    // Warm the saved-chats scope alongside inbox hydration so tapping a chat reads from memory on frame 1.
+    void bestEffort("warm saved chats scope on startup", savedChatsScope());
     const apiBase = currentApiBase();
     const verified = await loadVerifiedScope();
     if (generation !== currentSessionGeneration()) return;

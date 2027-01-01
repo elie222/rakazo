@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";
 import type { MobileSnapshot } from "../api/mobile-types";
-import { writeSavedThread } from "../inbox/saved-chats";
+import { peekSavedThread, writeSavedThread } from "../inbox/saved-chats";
 import { notifyNotificationThreadOpened } from "../notifications/notification-open";
 import { notifyConversationCleared } from "./conversation-cleared";
 import type { ThreadListScroll } from "./scroll/thread-list-scroll";
@@ -46,6 +46,7 @@ vi.mock("../inbox/saved-chats", () => ({
     namespace: "ns",
   }),
   matchesSavedChat: () => true,
+  peekSavedThread: vi.fn(() => null),
   readSavedThread: () => null,
   savedChatsScope: async () => null,
   savedChatTarget: (target: { botId?: string; groupId?: string }) =>
@@ -381,5 +382,33 @@ it.each(["success", "failure"])("keeps newer replies during jump page %s", async
     expect(probe.history.snapRef.current?.cursor).toBe(2);
   } finally {
     unmount();
+  }
+});
+
+it("hydrates cached messages on frame 1 when peekSavedThread has a warm snapshot", async () => {
+  const saved = snapshot(["cached-1"]);
+  const origin = {
+    apiBase: "https://app.example.test",
+    userId: "user-1",
+    spaceId: "space-1",
+    sessionGeneration: 1,
+    selectionId: "space-1",
+    namespace: "ns",
+  };
+  vi.mocked(peekSavedThread).mockReturnValueOnce({ snapshot: saved, origin });
+  let frame1: { snap: MobileSnapshot | null; showingSaved: boolean } | undefined;
+  function Frame1Probe() {
+    const history = useThreadSnapshot(false, () => peekSavedThread({ botId: "bot-1" }));
+    frame1 ??= { snap: history.snap, showingSaved: history.showingSaved };
+    return null;
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(Frame1Probe)));
+    expect(frame1?.showingSaved).toBe(true);
+    expect(frame1?.snap?.messages.map((m) => m.id)).toEqual(["cached-1"]);
+  } finally {
+    act(() => root.unmount());
   }
 });

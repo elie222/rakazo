@@ -1,5 +1,6 @@
 import { displayIdentityResult, identitySource, readWhenSpaceAvailable } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Directory, File, Paths } from "expo-file-system";
 import { currentApiBase, selectedSpaceId } from "../api/api";
 import type {
@@ -231,6 +232,55 @@ const knownScopes = new Map<string, SavedChatsScope>();
 export function currentSavedChatsScope(): SavedChatsScope | null {
   const scope = knownScopes.get(selectedSpaceId() ?? "");
   return scope && isVerifiedScopeCurrent(scope) ? scope : null;
+}
+
+/** Synchronously returns a cached thread snapshot and its scope when the Space scope is already warm. */
+export function peekSavedThread(target: {
+  botId?: string;
+  groupId?: string;
+  chatThreadId?: string;
+}): { snapshot: MobileSnapshot; origin: SavedChatsScope } | null {
+  if (!target.botId && !target.groupId) return null;
+  const scope = currentSavedChatsScope();
+  if (!scope) return null;
+  const snapshot = readSavedThread(scope, savedChatTarget(target), target.chatThreadId);
+  return snapshot ? { snapshot, origin: scope } : null;
+}
+
+/**
+ * Hydrates a chat's saved snapshot into memory before navigation commits so the thread screen
+ * can render cached messages on frame 1 instead of waiting for post-mount effects.
+ */
+function warmSavedThread(target: {
+  botId?: string;
+  groupId?: string;
+  chatThreadId?: string;
+}): void {
+  if (!target.botId && !target.groupId) return;
+  const key = savedChatTarget(target);
+  const scope = currentSavedChatsScope();
+  if (scope) {
+    readSavedThread(scope, key, target.chatThreadId);
+    return;
+  }
+  void bestEffort(
+    "warm saved thread scope",
+    savedChatsScope().then((resolved) => {
+      if (resolved) readSavedThread(resolved, key, target.chatThreadId);
+    }),
+  );
+}
+
+/** Pre-warms the saved thread snapshot when an Expo Router href targets a bot or group chat. */
+export function warmSavedThreadHref(href: unknown): void {
+  if (!href || typeof href !== "object") return;
+  const route = href as { pathname?: unknown; params?: Record<string, unknown> };
+  if (route.pathname !== "/thread" && route.pathname !== "/group-thread") return;
+  const params = route.params;
+  if (!params || params.messageId || params.sideThreadId) return;
+  const botId = typeof params.botId === "string" ? params.botId : undefined;
+  const groupId = typeof params.groupId === "string" ? params.groupId : undefined;
+  if (botId || groupId) warmSavedThread({ botId, groupId });
 }
 
 export async function savedChatsScope(): Promise<SavedChatsScope | null> {

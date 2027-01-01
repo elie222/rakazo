@@ -52,6 +52,7 @@ import { composerDraftScope } from "../../lib/composer/composer-draft";
 import { useComposerModel } from "../../lib/composer/composer-model";
 import { ComposerOfferContext } from "../../lib/composer/composer-offer";
 import { useUiLocale } from "../../lib/i18n/i18n";
+import { peekSavedThread } from "../../lib/inbox/saved-chats";
 import { readableGutters } from "../../lib/layout/adaptive-layout";
 import {
   ThreadDockHeightContext,
@@ -220,7 +221,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   activeGroupId.current = groupId;
   // Refresh chat preferences and model availability on focus and when the app returns.
   const uploadConfig = useScreenQuery(rpcQuery("me")).data;
-  const history = useThreadSnapshot(uploadConfig?.chatPreferences?.streamReplies);
+  const history = useThreadSnapshot(uploadConfig?.chatPreferences?.streamReplies, () =>
+    !sideThreadId && !messageId ? peekSavedThread({ botId, groupId }) : null,
+  );
   const { snap, composingBots, showingSaved } = history;
   // Highest sequence actually rendered. The read ack is capped here so a cached snapshot cannot
   // acknowledge messages the user has not seen (#8449). While a search/pinned window is open the

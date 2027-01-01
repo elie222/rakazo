@@ -8,6 +8,9 @@
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
+    "experiments": {
+      "reactCompiler": true
+    },
     "plugins": [
       [
         "expo-splash-screen",

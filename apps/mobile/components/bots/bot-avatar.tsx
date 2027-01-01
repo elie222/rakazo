@@ -30,7 +30,7 @@ import {
 import { illustratedAvatar } from "@rakazo/core/illustrated-avatar";
 import { proactiveStar } from "@rakazo/ui-tokens";
 import { memo, useSyncExternalStore } from "react";
-import { Image, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import Animated, {
   useAnimatedProps,
   useAnimatedStyle,
@@ -43,6 +43,7 @@ import { mobileBotAvatarPresentation } from "../../lib/bots/bot-avatar";
 import { mobileLogoAvatarActivity } from "../../lib/bots/logo-avatar-activity";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
+import { CachedImage } from "../ui/cached-image";
 import { ActivityDots } from "./activity-dots";
 import { LogoAvatar } from "./logo-avatar";
 
@@ -415,7 +416,7 @@ function LegacyBotAvatar({
           backgroundColor: tokens.secondary,
         }}
       >
-        <Image source={{ uri: parsed.imageUrl }} style={{ width: size, height: size }} />
+        <CachedImage source={{ uri: parsed.imageUrl }} style={{ width: size, height: size }} />
       </View>
     ) : parsed.kind === "shape" ? (
       <ShippedShapeAvatar

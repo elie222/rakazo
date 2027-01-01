@@ -25,6 +25,11 @@
     "enableMath": false,
     "enableVideo": false
   },
+  "reanimated": {
+    "staticFeatureFlags": {
+      "DISABLE_COMMIT_PAUSING_MECHANISM": true
+    }
+  },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
@@ -53,14 +58,17 @@
     "expo-apple-authentication": "58.0.3",
     "expo-application": "58.1.2",
     "expo-audio": "58.0.12",
+    "expo-blur": "58.0.6",
     "expo-calendar": "58.0.8",
     "expo-clipboard": "58.0.4",
     "expo-constants": "58.0.16",
     "expo-document-picker": "58.0.5",
     "expo-file-system": "58.0.17",
     "expo-font": "58.0.12",
+    "expo-glass-effect": "58.0.6",
     "expo-haptics": "58.0.8",
     "expo-iap": "6.7.3",
+    "expo-image": "58.0.19",
     "expo-image-manipulator": "58.0.16",
     "expo-image-picker": "58.0.10",
     "expo-keep-awake": "58.0.4",
@@ -108,6 +116,7 @@
     "@types/node": "24.19.2",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "babel-plugin-react-compiler": "1.0.0",
     "cross-env": "10.1.0",
     "eas-cli": "28.5.0",
     "typescript": "7.1.2",
