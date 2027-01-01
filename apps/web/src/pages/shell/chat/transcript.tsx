@@ -9,7 +9,7 @@ import type {
   PendingVideo,
   ThreadMessage,
 } from "@rakazo/contracts";
-import type { ChildBotBlock, FoldedTranscript } from "@rakazo/core";
+import type { FoldedTranscript } from "@rakazo/core";
 import {
   continuedSenderMessageIds,
   expandPeerReplies,
@@ -18,8 +18,6 @@ import {
   isPeerReceiptBlocks,
   liveActivityLine,
   otherAuthor,
-  projectBotMentions,
-  projectMessageReactions,
   voiceChatHoldsMessage,
 } from "@rakazo/core";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
@@ -55,18 +53,28 @@ import {
   transcriptIsNearEnd,
   transcriptMovedDown,
 } from "../../../lib/chat/transcript-scroll";
+import {
+  findTranscriptItemIndex,
+  useTranscriptVirtualizer,
+  VirtualizedTranscriptList,
+} from "../../../lib/chat/use-transcript-virtualizer";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
-import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { isEditableTarget } from "../shell-shortcuts";
+import { ChatFindOpenContext } from "./chat-column";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import { helperRowKey } from "./helper-details";
-import type { GalleryImage } from "./image-gallery";
-import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
-import { isHandoff, messageFrame, stabilizeReactionMaps, useTranscriptRows } from "./message-frame";
+import { ImageGalleryProvider } from "./image-gallery";
+import {
+  collectGalleryImages,
+  isHandoff,
+  messageFrame,
+  useTranscriptProjections,
+  useTranscriptRows,
+} from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
@@ -248,59 +256,11 @@ export const Transcript = memo(function Transcript({
     () => new Map(messages.map((message) => [message.id, message])),
     [messages],
   );
-  // One entry per picture, in message order, so the lightbox can walk the chat's images.
-  const galleryImages = useMemo(() => {
-    const seen = new Set<string>();
-    const images: GalleryImage[] = [];
-    for (const message of messages) {
-      for (const block of message.blocks) {
-        if (block.kind !== "image") continue;
-        const image = {
-          artifactId: block.artifactId,
-          name: block.name,
-          mimeType: block.mimeType,
-          target: artifactTarget,
-          threadId: message.threadId,
-          messageId: message.id,
-        };
-        const key = galleryImageKey(image);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        images.push(image);
-      }
-    }
-    return images;
-  }, [messages, artifactTarget]);
-  const committedMentions = useRef(new Map<string, ChildBotBlock[]>());
-  const mentionView = useMemo(() => {
-    const view = projectBotMentions(messages);
-    reuseUnchangedLists(view.mentions, committedMentions.current);
-    return view;
-  }, [messages]);
-  const committedPages = useRef<ReturnType<typeof projectPageCards> | null>(null);
-  const pageView = useMemo(() => {
-    const view = projectPageCards(mentionView.visibleMessages);
-    const committed = committedPages.current;
-    if (!committed) return view;
-    reuseUnchangedLists(view.pages, committed.pages);
-    if (committed.cardsKey === view.cardsKey) view.isSuperseded = committed.isSuperseded;
-    return view;
-  }, [mentionView]);
-  const committedReactions = useRef(new Map<string, Map<MessageReaction, number>>());
-  const reactionView = useMemo(() => {
-    const view = projectMessageReactions(pageView.visibleMessages);
-    stabilizeReactionMaps(view.reactions, committedReactions.current);
-    return view;
-  }, [pageView]);
-  // A progress tick rebuilds these views. The jump still reads the latest folds, without a new
-  // callback that would rerender every memoized message.
-  const foldViews = useRef({ mentionView, pageView });
-  useLayoutEffect(() => {
-    foldViews.current = { mentionView, pageView };
-    committedMentions.current = mentionView.mentions;
-    committedPages.current = pageView;
-    committedReactions.current = reactionView.reactions;
-  }, [mentionView, pageView, reactionView]);
+  const galleryImages = useMemo(
+    () => collectGalleryImages(messages, artifactTarget),
+    [messages, artifactTarget],
+  );
+  const { mentionView, pageView, reactionView, foldViews } = useTranscriptProjections(messages);
   const jumpToMessage = useCallback(
     (messageId: string) => {
       const views = foldViews.current;
@@ -310,6 +270,7 @@ export const Transcript = memo(function Transcript({
     [onJumpToMessage],
   );
   const pointPanel = use(PointPanelContext);
+  const findOpen = use(ChatFindOpenContext);
   const { separateAnswers, items, exchanges, separatorIds, unreadDividerId } = useTranscriptRows({
     visibleMessages: reactionView.visibleMessages,
     showToolActivity,
@@ -361,6 +322,18 @@ export const Transcript = memo(function Transcript({
     progressKeys.current.set(runId, message.id);
     return progressId;
   };
+  const showLoadOlder = !pointPanel && olderCursor != null && !showTail;
+  const virtual = useTranscriptVirtualizer({
+    count: shownItems.length,
+    scrollRef,
+    disabled: findOpen,
+    hasHeader: showLoadOlder,
+    getItemKey: (index) => {
+      const item = shownItems[index];
+      if (!item) return String(index);
+      return item.kind === "voiceChat" ? item.key : rowKey(item.message, index);
+    },
+  });
   const continuedSenderIds = useMemo(
     () =>
       continuedSenderMessageIds(
@@ -571,10 +544,22 @@ export const Transcript = memo(function Transcript({
   const scrollToRequestedMessage = useCallback(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
-    const row = element?.querySelector(
-      `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
-    );
-    if (!element || !row) return;
+    if (!element) return;
+    const targetId = exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId;
+    const row = element.querySelector(`[data-message-id="${CSS.escape(targetId)}"]`);
+    if (!row) {
+      const targetIndex = findTranscriptItemIndex(shownItems, targetId);
+      if (virtual.enabled && targetIndex !== -1) {
+        previewWheelTop.current = null;
+        following.current = false;
+        messagesBeforeReply.current = null;
+        autoScrolling.current = false;
+        jumpScrolling.current = true;
+        setJumpScroll(scrollRequest.nonce);
+        virtual.scrollToIndex(targetIndex, { align: "center", behavior: "auto" });
+      }
+      return;
+    }
     scrolledJump.current = scrollRequest.nonce;
     previewWheelTop.current = null;
     following.current = false;
@@ -596,8 +581,16 @@ export const Transcript = memo(function Transcript({
       { duration: 1200 },
     );
     onScrollRequestHandled();
-  }, [scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
-  useLayoutEffect(scrollToRequestedMessage, [messages, scrollToRequestedMessage]);
+  }, [
+    scrollRequest,
+    scrollRef,
+    onScrollRequestHandled,
+    exchanges.lineOf,
+    shownItems,
+    virtual.enabled,
+    virtual.scrollToIndex,
+  ]);
+  useLayoutEffect(scrollToRequestedMessage, [messages, virtual.rangeKey, scrollToRequestedMessage]);
 
   const pageNearEnd = useCallback(() => {
     const element = scrollRef.current;
@@ -665,7 +658,7 @@ export const Transcript = memo(function Transcript({
     else if (element && atEndRef.current) {
       setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
     }
-  }, [messages, running, showTail, besideComputer, scrollRef, snapToEnd]);
+  }, [messages, running, showTail, besideComputer, scrollRef, snapToEnd, virtual.totalSize]);
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
@@ -755,6 +748,7 @@ export const Transcript = memo(function Transcript({
             }
           }}
           onScroll={(event) => {
+            virtual.syncViewportHeight();
             const top = event.currentTarget.scrollTop;
             // Text wrapping to a new width moves the scroll too; that is not the reader leaving.
             const rewrapped = lastWidth.current !== event.currentTarget.clientWidth;
@@ -796,7 +790,7 @@ export const Transcript = memo(function Transcript({
               : undefined
           }
         >
-          {!pointPanel && olderCursor != null && !showTail ? (
+          {showLoadOlder ? (
             <Button
               variant="ghost"
               size="sm"
@@ -809,134 +803,138 @@ export const Transcript = memo(function Transcript({
               {t`Load earlier messages`}
             </Button>
           ) : null}
-          {shownItems.map((item, index) => {
-            if (item.kind === "voiceChat") {
-              const first = item.messages[0];
-              const hasSep = Boolean(first && separatorIds.has(first.id));
+          <VirtualizedTranscriptList
+            items={shownItems}
+            virtual={virtual}
+            renderItem={(item, index) => {
+              if (item.kind === "voiceChat") {
+                const first = item.messages[0];
+                const hasSep = Boolean(first && separatorIds.has(first.id));
+                return (
+                  <div key={item.key}>
+                    {hasSep && first ? (
+                      <TimeSeparator createdAt={first.createdAt} locale={i18n.locale || "en"} />
+                    ) : null}
+                    {voiceChatHoldsMessage(item, unreadDividerId) ? (
+                      <UnreadDivider afterSeparator={hasSep} />
+                    ) : null}
+                    <LazyVoiceChatCard
+                      group={item}
+                      revealMessageId={scrollRequest?.messageId}
+                      onReveal={scrollToRequestedMessage}
+                      onCallBack={onCallBack}
+                    />
+                  </div>
+                );
+              }
+              const message = item.message;
+              const peerReceipt = isPeerReceiptBlocks(message.blocks);
+              const swipe = peerReceipt ? undefined : replySwipe(message);
+              const own = isOwnMessage(message, meId);
+              const messageReactions = reactionView.reactions.get(message.id);
               return (
-                <div key={item.key}>
-                  {hasSep && first ? (
-                    <TimeSeparator createdAt={first.createdAt} locale={i18n.locale || "en"} />
+                <Fragment key={rowKey(message, index)}>
+                  {separatorIds.has(message.id) ? (
+                    <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
                   ) : null}
-                  {voiceChatHoldsMessage(item, unreadDividerId) ? (
-                    <UnreadDivider afterSeparator={hasSep} />
+                  {message.id === unreadDividerId ? (
+                    <UnreadDivider afterSeparator={separatorIds.has(message.id)} />
                   ) : null}
-                  <LazyVoiceChatCard
-                    group={item}
-                    revealMessageId={scrollRequest?.messageId}
-                    onReveal={scrollToRequestedMessage}
-                    onCallBack={onCallBack}
-                  />
-                </div>
-              );
-            }
-            const message = item.message;
-            const peerReceipt = isPeerReceiptBlocks(message.blocks);
-            const swipe = peerReceipt ? undefined : replySwipe(message);
-            const own = isOwnMessage(message, meId);
-            const messageReactions = reactionView.reactions.get(message.id);
-            return (
-              <Fragment key={rowKey(message, index)}>
-                {separatorIds.has(message.id) ? (
-                  <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
-                ) : null}
-                {message.id === unreadDividerId ? (
-                  <UnreadDivider afterSeparator={separatorIds.has(message.id)} />
-                ) : null}
-                <div
-                  data-message-id={message.id}
-                  className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
-                >
                   <div
-                    className={
-                      peerReceipt
-                        ? undefined
-                        : `relative flex ${own ? "justify-end" : "justify-start"}`
-                    }
+                    data-message-id={message.id}
+                    className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
                   >
                     <div
-                      {...swipe}
-                      data-testid={peerReceipt ? undefined : "message-bubble-frame"}
                       className={
                         peerReceipt
                           ? undefined
-                          : messageFrame(message, pageView.pages.has(message.id), meId)
+                          : `relative flex ${own ? "justify-end" : "justify-start"}`
                       }
                     >
-                      {swipe ? (
-                        <Reply
-                          aria-hidden
-                          size={18}
-                          className="pointer-events-none absolute -left-8 top-2.5 hidden text-muted-foreground [[data-reply-ready]>&]:block"
-                        />
-                      ) : null}
-                      <MessageView
-                        artifactTarget={artifactTarget}
-                        message={message}
-                        separateAnswers={separateAnswers.get(message.id)}
-                        meId={meId}
-                        markedUnread={message.id === markedUnreadMessageId}
-                        mentions={mentionView.mentions.get(message.id)}
-                        pages={pageView.pages.get(message.id)}
-                        isPageSuperseded={pageView.isSuperseded}
-                        canAnswer={answerableAskIds.has(message.id)}
-                        canDismiss={dismissableAskIds.has(message.id)}
-                        onOpenBot={onOpenBot}
-                        onOpenPeerMessages={onOpenPeerMessages}
-                        peerExchange={exchanges.lines.get(message.id)}
-                        hideSenderLabel={isHandoff(message) || continuedSenderIds.has(message.id)}
-                        onAnswer={onAnswer}
-                        speakerName={
+                      <div
+                        {...swipe}
+                        data-testid={peerReceipt ? undefined : "message-bubble-frame"}
+                        className={
                           peerReceipt
                             ? undefined
-                            : message.role === "bot"
-                              ? (memberName?.(message.botId) ??
-                                (hasOtherPeople && message.botId
-                                  ? peerBot(message.botId)?.name
-                                  : undefined))
+                            : messageFrame(message, pageView.pages.has(message.id), meId)
+                        }
+                      >
+                        {swipe ? (
+                          <Reply
+                            aria-hidden
+                            size={18}
+                            className="pointer-events-none absolute -left-8 top-2.5 hidden text-muted-foreground [[data-reply-ready]>&]:block"
+                          />
+                        ) : null}
+                        <MessageView
+                          artifactTarget={artifactTarget}
+                          message={message}
+                          separateAnswers={separateAnswers.get(message.id)}
+                          meId={meId}
+                          markedUnread={message.id === markedUnreadMessageId}
+                          mentions={mentionView.mentions.get(message.id)}
+                          pages={pageView.pages.get(message.id)}
+                          isPageSuperseded={pageView.isSuperseded}
+                          canAnswer={answerableAskIds.has(message.id)}
+                          canDismiss={dismissableAskIds.has(message.id)}
+                          onOpenBot={onOpenBot}
+                          onOpenPeerMessages={onOpenPeerMessages}
+                          peerExchange={exchanges.lines.get(message.id)}
+                          hideSenderLabel={isHandoff(message) || continuedSenderIds.has(message.id)}
+                          onAnswer={onAnswer}
+                          speakerName={
+                            peerReceipt
+                              ? undefined
+                              : message.role === "bot"
+                                ? (memberName?.(message.botId) ??
+                                  (hasOtherPeople && message.botId
+                                    ? peerBot(message.botId)?.name
+                                    : undefined))
+                                : undefined
+                          }
+                          memberName={memberName}
+                          mentionTargets={mentionTargets}
+                          peerBot={peerBot}
+                          replyParent={
+                            message.replyToMessageId
+                              ? messageById.get(message.replyToMessageId)
                               : undefined
-                        }
-                        memberName={memberName}
-                        mentionTargets={mentionTargets}
-                        peerBot={peerBot}
-                        replyParent={
-                          message.replyToMessageId
-                            ? messageById.get(message.replyToMessageId)
-                            : undefined
-                        }
-                        onJumpToMessage={jumpToMessage}
-                        onRefresh={onRefresh}
-                        onBotChanged={onBotChanged}
-                        onAddRoutine={onAddRoutine}
-                        voiceReady={voiceReady}
-                        speaking={speakingMessageId === message.id}
-                        callHoldsSpeaker={callHoldsSpeaker}
-                        onSpeak={onSpeak}
-                        onOpenComputer={onOpenComputer}
-                        onReleaseComputer={onReleaseComputer}
-                        onOpenImportSetup={onOpenImportSetup}
-                        onOpenAgentImport={onOpenAgentImport}
-                        onOpenApprovalSettings={onOpenApprovalSettings}
-                        rpc={rpc}
-                        showToolActivity={showToolActivity}
-                        onViewReplies={onViewReplies}
-                        onReply={onReply}
-                        onMarkUnread={onMarkUnread}
-                        onReact={onReact}
-                      />
+                          }
+                          onJumpToMessage={jumpToMessage}
+                          onRefresh={onRefresh}
+                          onBotChanged={onBotChanged}
+                          onAddRoutine={onAddRoutine}
+                          voiceReady={voiceReady}
+                          speaking={speakingMessageId === message.id}
+                          callHoldsSpeaker={callHoldsSpeaker}
+                          onSpeak={onSpeak}
+                          onOpenComputer={onOpenComputer}
+                          onReleaseComputer={onReleaseComputer}
+                          onOpenImportSetup={onOpenImportSetup}
+                          onOpenAgentImport={onOpenAgentImport}
+                          onOpenApprovalSettings={onOpenApprovalSettings}
+                          rpc={rpc}
+                          showToolActivity={showToolActivity}
+                          onViewReplies={onViewReplies}
+                          onReply={onReply}
+                          onMarkUnread={onMarkUnread}
+                          onReact={onReact}
+                        />
+                      </div>
                     </div>
+                    {sideChats?.get(message.id)}
+                    {!peerReceipt ? (
+                      <MessageReactionChips
+                        reactions={messageReactions}
+                        align={own ? "end" : "start"}
+                      />
+                    ) : null}
                   </div>
-                  {sideChats?.get(message.id)}
-                  {!peerReceipt ? (
-                    <MessageReactionChips
-                      reactions={messageReactions}
-                      align={own ? "end" : "start"}
-                    />
-                  ) : null}
-                </div>
-              </Fragment>
-            );
-          })}
+                </Fragment>
+              );
+            }}
+          />
           <PendingVideoCards videos={pendingVideos} />
           {running && activity?.quotaRetryAt !== undefined ? (
             <div role="status" className="px-1 text-body text-muted-foreground">
@@ -987,13 +985,4 @@ export const Transcript = memo(function Transcript({
 
 function isHeld(element: HTMLElement, heldAt: number | null): boolean {
   return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
-}
-
-function reuseUnchangedLists<T>(next: Map<string, T[]>, previous?: Map<string, T[]>) {
-  if (!previous) return;
-  for (const [id, list] of next) {
-    const prior = previous.get(id);
-    if (prior?.length === list.length && list.every((item, i) => item === prior[i]))
-      next.set(id, prior);
-  }
 }

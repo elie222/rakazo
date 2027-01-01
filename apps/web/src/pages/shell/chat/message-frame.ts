@@ -1,15 +1,21 @@
-import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
-import type { FoldedTranscript, PeerExchange } from "@rakazo/core";
+import type { MessageBlock, MessageReaction, ThreadMessage } from "@rakazo/contracts";
+import type { ChildBotBlock, FoldedTranscript, PeerExchange } from "@rakazo/core";
 import {
   groupVoiceChats,
   isOwnMessage,
   peerExchangeLines,
+  projectBotMentions,
+  projectMessageReactions,
   separateAskAnswers,
   timeSeparatorIds,
   unreadDividerMessageId,
 } from "@rakazo/core";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
+import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { projectPageCards } from "../../../lib/pages/page-cards";
+import type { GalleryImage } from "./image-gallery";
+import { galleryImageKey } from "./image-gallery";
 
 type Framed = Pick<ThreadMessage, "blocks" | "role" | "author">;
 
@@ -39,6 +45,16 @@ export function messageFrame(message: Framed, hasPages: boolean, meId?: string):
   return `relative ${width} min-w-0 ${limit}`;
 }
 
+/** Reuses prior array entries when unchanged so memoized MessageView rows skip re-renders. */
+function reuseUnchangedLists<T>(next: Map<string, T[]>, previous?: Map<string, T[]>) {
+  if (!previous) return;
+  for (const [id, list] of next) {
+    const prior = previous.get(id);
+    if (prior?.length === list.length && list.every((item, i) => item === prior[i]))
+      next.set(id, prior);
+  }
+}
+
 /** Reuses prior Set entries when unchanged so memoized MessageView rows skip re-renders. */
 function stabilizeBlockSets<V>(
   next: Map<string, ReadonlySet<V>>,
@@ -54,7 +70,7 @@ function stabilizeBlockSets<V>(
 }
 
 /** Reuses prior reaction count Maps when unchanged so memoized MessageReactionChips skip re-renders. */
-export function stabilizeReactionMaps<K, V>(
+function stabilizeReactionMaps<K, V>(
   next: Map<string, Map<K, V>>,
   prev: Map<string, Map<K, V>>,
 ): Map<string, Map<K, V>> {
@@ -93,6 +109,66 @@ function stabilizePeerExchanges<T extends { lines: Map<string, PeerExchange> }>(
     }
   }
   return next;
+}
+
+/** One entry per picture, in message order, so the lightbox can walk the chat's images. */
+export function collectGalleryImages(
+  messages: readonly ThreadMessage[],
+  artifactTarget: ArtifactTarget,
+): GalleryImage[] {
+  const seen = new Set<string>();
+  const images: GalleryImage[] = [];
+  for (const message of messages) {
+    for (const block of message.blocks) {
+      if (block.kind !== "image") continue;
+      const image = {
+        artifactId: block.artifactId,
+        name: block.name,
+        mimeType: block.mimeType,
+        target: artifactTarget,
+        threadId: message.threadId,
+        messageId: message.id,
+      };
+      const key = galleryImageKey(image);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      images.push(image);
+    }
+  }
+  return images;
+}
+
+/** Projects mentions, page cards, and reactions with referential stability across progress ticks. */
+export function useTranscriptProjections(messages: ThreadMessage[]) {
+  const committedMentions = useRef(new Map<string, ChildBotBlock[]>());
+  const mentionView = useMemo(() => {
+    const view = projectBotMentions(messages);
+    reuseUnchangedLists(view.mentions, committedMentions.current);
+    return view;
+  }, [messages]);
+  const committedPages = useRef<ReturnType<typeof projectPageCards> | null>(null);
+  const pageView = useMemo(() => {
+    const view = projectPageCards(mentionView.visibleMessages);
+    const committed = committedPages.current;
+    if (!committed) return view;
+    reuseUnchangedLists(view.pages, committed.pages);
+    if (committed.cardsKey === view.cardsKey) view.isSuperseded = committed.isSuperseded;
+    return view;
+  }, [mentionView]);
+  const committedReactions = useRef(new Map<string, Map<MessageReaction, number>>());
+  const reactionView = useMemo(() => {
+    const view = projectMessageReactions(pageView.visibleMessages);
+    stabilizeReactionMaps(view.reactions, committedReactions.current);
+    return view;
+  }, [pageView]);
+  const foldViews = useRef({ mentionView, pageView });
+  useLayoutEffect(() => {
+    foldViews.current = { mentionView, pageView };
+    committedMentions.current = mentionView.mentions;
+    committedPages.current = pageView;
+    committedReactions.current = reactionView.reactions;
+  }, [mentionView, pageView, reactionView]);
+  return { mentionView, pageView, reactionView, foldViews };
 }
 
 export function useTranscriptRows(args: {

@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { useRef, useState } from "react";
+import { createContext, useRef, useState } from "react";
 import { LazyCallReturnBar } from "../../../components/call/LazyCallCard";
 import type { CartComposer } from "../../../lib/composer/cart-composer";
 import { CartComposerContext } from "../../../lib/composer/cart-composer";
@@ -10,6 +10,9 @@ import type { PointAsk } from "../point-ask/use-point-ask";
 import { ChatCartProvider } from "./chat-cart";
 import { ChatFindBar } from "./chat-find-bar";
 import { MessagePinsProvider } from "./message-pins";
+
+/** True while the in-chat Find bar is open so the transcript mounts every loaded row for DOM search. */
+export const ChatFindOpenContext = createContext(false);
 
 /** The open chat's column beside the sidebar: its floating header, find bar, body and composer. */
 export function ChatColumn({
@@ -109,7 +112,7 @@ export function ChatColumn({
           >
             {header}
             <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
-              {children}
+              <ChatFindOpenContext value={findOpen}>{children}</ChatFindOpenContext>
             </AttachmentPlaybackPausedContext>
           </ChatCartProvider>
         </MessagePinsProvider>
