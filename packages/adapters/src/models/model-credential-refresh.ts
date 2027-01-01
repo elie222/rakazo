@@ -182,6 +182,25 @@ function lockModelCredential(tx: Prisma.TransactionClient, secretId: string): Pr
  * `credential.id`, a terminal failure retires the credential after the lock's
  * transaction ends, in retirement's own fenced transaction.
  */
+/** True when a provider rejected an OAuth access token early with 401 / `token_expired`. */
+export function isTokenExpiredAuthRejection(error: unknown): boolean {
+  if (!error) return false;
+  const record = typeof error === "object" ? (error as Record<string, unknown>) : undefined;
+  const status = record?.status ?? record?.statusCode ?? record?.httpStatus;
+  const code = typeof record?.code === "string" ? record.code.toLowerCase() : "";
+  const message =
+    error instanceof Error
+      ? error.message.toLowerCase()
+      : typeof error === "string"
+        ? error.toLowerCase()
+        : "";
+  if (code === "token_expired") return status === undefined || status === 401;
+  return (
+    (status === 401 || status === undefined) &&
+    (message.includes("token_expired") || message.includes("authentication token has expired"))
+  );
+}
+
 export async function resolveStoredModelAuth(
   prisma: ModelCredentialDb,
   secretStore: ModelCredentialStore,
@@ -189,12 +208,12 @@ export async function resolveStoredModelAuth(
   credential: { id?: string; secretId: string },
   plaintext: string,
   provider: string,
-  opts: Pick<ResolveModelOpts, "oauth" | "signal" | "now"> = {},
+  opts: Pick<ResolveModelOpts, "oauth" | "signal" | "now" | "forceRefresh"> = {},
 ): ReturnType<typeof resolveModelAuth> {
   // One clock reading, so the locked and unlocked paths agree on whether a refresh is due.
   const now = opts.now ?? Date.now();
   opts = { ...opts, now };
-  if (!oauthRefreshDue(plaintext, now)) {
+  if (!opts.forceRefresh && !oauthRefreshDue(plaintext, now)) {
     return resolveModelAuth(plaintext, provider, opts);
   }
   const { secretId } = credential;
