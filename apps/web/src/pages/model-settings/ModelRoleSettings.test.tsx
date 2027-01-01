@@ -91,12 +91,23 @@ async function click(element: HTMLElement | null | undefined) {
   if (!element) throw new Error("Missing element");
   await act(async () => element.click());
 }
-/** Opens a model picker and chooses an option by its visible name. */
+/** Opens a model picker and chooses an option by its visible name (drilling into OpenRouter if needed). */
 async function pick(label: string, option: string) {
   await click(trigger(label));
-  const found = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+  let found = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (entry) => optionName(entry) === option,
   );
+  if (!found) {
+    const router = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((entry) =>
+      entry.getAttribute("aria-label")?.startsWith("OpenRouter"),
+    );
+    if (router) {
+      await click(router);
+      found = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (entry) => optionName(entry) === option,
+      );
+    }
+  }
   if (!found) throw new Error(`Missing option ${option}`);
   await click(found);
 }
@@ -446,6 +457,10 @@ describe("shared role editor", () => {
         }),
     );
     await render({ credentials: [...credentials] });
+    const openRouter = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (entry) => entry.getAttribute("aria-label")?.startsWith("OpenRouter"),
+    );
+    if (openRouter) await click(openRouter);
     const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
       (entry) => optionName(entry) === "Mini",
     );
@@ -658,12 +673,16 @@ it("groups models by connection and runs the same model on either account", asyn
   expect(rows()).toEqual(["ChatOpenRouter"]);
   await click(trigger("Add fallback"));
   expect(
-    [...document.querySelectorAll("[cmdk-group-heading]")].map((entry) => entry.textContent),
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .map((entry) => entry.getAttribute("aria-label"))
+      .filter(Boolean),
   ).toEqual(["OpenRouter", "OpenRouter (Work)"]);
+  const workRouter = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (entry) => entry.getAttribute("aria-label") === "OpenRouter (Work)",
+  );
+  await click(workRouter);
   const workChat = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-    (entry) =>
-      optionName(entry) === "Chat" &&
-      entry.closest("[cmdk-group]")?.textContent?.startsWith("OpenRouter (Work)"),
+    (entry) => optionName(entry) === "Chat",
   );
   await click(workChat);
   expect(saved).toEqual({
@@ -742,9 +761,12 @@ it("saves credit and personal routes to the same model without mixing their iden
   await click(trigger("Change Chat"));
   await click(
     [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (entry) =>
-        optionName(entry) === "Chat" &&
-        entry.closest("[cmdk-group]")?.textContent?.startsWith("OpenRouter"),
+      (entry) => entry.getAttribute("aria-label") === "OpenRouter",
+    ),
+  );
+  await click(
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (entry) => optionName(entry) === "Chat",
     ),
   );
   expect(saved.primary).toEqual(pin(chat));
