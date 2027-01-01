@@ -1,11 +1,12 @@
 // @vitest-environment ctrl-dom
 
-import { tokensForAppearance } from "@rakazo/ui-tokens";
+import { tokensForTheme } from "@rakazo/ui-tokens";
 import type { ReactNode, Ref } from "react";
 import { act, useImperativeHandle } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setThemePreference } from "../../lib/appearance/ui-theme";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import { isComposeViewAvailable } from "../../lib/native/compose-available";
 import AndroidMessageActionSheetHost from "./message-action-sheet-compose";
@@ -24,6 +25,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "android" },
   ActionSheetIOS: { showActionSheetWithOptions: vi.fn() },
   Alert: { alert: vi.fn() },
+  Appearance: { getColorScheme: () => "dark", addChangeListener: vi.fn() },
 }));
 vi.mock("../../lib/native/compose-available", () => ({
   isComposeViewAvailable: vi.fn(() => true),
@@ -126,9 +128,13 @@ async function mount() {
   });
 }
 
-it.each(["light", "dark"] as const)(
-  "renders all rows in a scrolling native list with app %s colors",
-  async (colorScheme) => {
+it.each([
+  ["dusk", "light"],
+  ["default", "dark"],
+] as const)(
+  "renders all rows in a scrolling native list with %s theme %s colors",
+  async (theme, colorScheme) => {
+    await setThemePreference(theme);
     await mount();
     const onPress = vi.fn();
     act(() =>
@@ -143,7 +149,7 @@ it.each(["light", "dark"] as const)(
     );
     expect(container.querySelectorAll("[data-scroll] button")).toHaveLength(100);
     expect(container.textContent).toContain("Models");
-    const tokens = tokensForAppearance(colorScheme);
+    const tokens = tokensForTheme(theme, colorScheme);
     expect(native.host.mock.lastCall?.[0]).toMatchObject({
       colorScheme,
       seedColor: tokens.primary,

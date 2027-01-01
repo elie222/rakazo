@@ -1,5 +1,6 @@
 // @vitest-environment ctrl-dom
 
+import { tokensForTheme } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -14,7 +15,10 @@ const capture = vi.hoisted(() => ({
   host: vi.fn(),
   announce: vi.fn(),
 }));
-vi.mock("../../lib/native/native", () => ({ useResolvedAppearance: () => "dark" }));
+vi.mock("../../lib/native/native", () => ({
+  useResolvedAppearance: () => "dark",
+  useMobileTokens: () => tokensForTheme("dusk", "dark"),
+}));
 vi.mock("react-native", () => ({
   AccessibilityInfo: { announceForAccessibility: capture.announce },
 }));
@@ -164,17 +168,18 @@ it("uses Save and Cancel text buttons", async () => {
   const labels = capture.buttons.mock.calls.map(([props]) => props.children);
   expect(labels.map((label) => label.type)).toEqual([Text, Text]);
   expect(labels.map((label) => label.props.children)).toEqual(["Save", "Cancel"]);
-  // Buttons and the focused field follow the app's own foreground, not a generated palette.
+  // Buttons and the focused field follow the theme's own foreground, not a generated palette.
+  const { foreground } = tokensForTheme("dusk", "dark");
   const colors = capture.buttons.mock.calls.map(([props]) => props.colors?.contentColor);
-  expect(colors).toEqual(["#FFFFFF", "#FFFFFF"]);
+  expect(colors).toEqual([foreground, foreground]);
   expect(capture.field.mock.lastCall![0].colors).toMatchObject({
-    focusedIndicatorColor: "#FFFFFF",
-    focusedLabelColor: "#FFFFFF",
-    cursorColor: "#FFFFFF",
+    focusedIndicatorColor: foreground,
+    focusedLabelColor: foreground,
+    cursorColor: foreground,
   });
   expect(capture.field.mock.lastCall![0].textSelectionColors).toEqual({
-    handleColor: "#FFFFFF",
-    backgroundColor: "#FFFFFF33",
+    handleColor: foreground,
+    backgroundColor: `${foreground}33`,
   });
   capture.field.mock.lastCall![0].value.value = "Latest draft";
   capture.buttons.mock.calls[0]![0].onClick();
