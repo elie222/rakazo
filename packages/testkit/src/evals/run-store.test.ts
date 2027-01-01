@@ -341,10 +341,10 @@ describe("run store", () => {
   it("refuses to read a report whose indexed path leaves the store", () => {
     const s = store();
     const entry = s.save(report([trial(1)]));
-    for (const escape of ["../../outside.json.gz", path.join(dir, "..", "outside.json.gz")]) {
+    for (const escapedPath of ["../../outside.json.gz", path.join(dir, "..", "outside.json.gz")]) {
       writeFileSync(
         path.join(dir, "index.jsonl"),
-        `${JSON.stringify({ ...entry, path: escape })}\n`,
+        `${JSON.stringify({ ...entry, path: escapedPath })}\n`,
       );
       expect(() => s.read(s.entries()[0]!)).toThrow(/escapes the store/);
     }
