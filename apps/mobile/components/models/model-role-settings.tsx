@@ -330,6 +330,7 @@ export function ModelRoleSettings({
             providerLabel: option.creditOfferingId ? t`Included` : option.connectionName,
             provider: option.provider,
             modelId: option.modelId,
+            ...(option.creditOfferingId ? { modelRouter: false } : {}),
           })),
         ...(offerOrganization
           ? organizationConnections.map((entry) => ({
@@ -339,6 +340,7 @@ export function ModelRoleSettings({
               providerLabel: t`Organization`,
               provider: entry.provider,
               modelId: entry.modelId,
+              modelRouter: false,
             }))
           : []),
       ],
