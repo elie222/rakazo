@@ -28,12 +28,16 @@ const BACKUP_MARGIN_MS = 60_000;
 export async function recordUnreferencedMachine(
   records: UnreferencedMachineRecords | undefined,
   machine: UnreferencedMachine,
-  usedForMs = START_MS,
+  usedForMs?: number,
 ): Promise<void> {
   await bestEffort(
     "record a provider machine no computer stores yet",
-    writeRecord(records, machine, new Date(Date.now() + usedForMs + BACKUP_MARGIN_MS)),
+    writeRecord(records, machine, machineCleanupDeadline(usedForMs)),
   );
+}
+
+export function machineCleanupDeadline(usedForMs = START_MS): Date {
+  return new Date(Date.now() + usedForMs + BACKUP_MARGIN_MS);
 }
 
 /** The record is all that deletes its machine later, so a write that fails is tried again. */

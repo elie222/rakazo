@@ -28,6 +28,8 @@ export interface ScreenCapabilityScope {
   botGeneration: number;
   computerGeneration: number;
   controlLeaseId: string | null;
+  upstreamExpiresAt?: number;
+  stream?: { kind: "screen" } | { kind: "terminal"; cwd?: string };
 }
 
 export interface ScreenProxyTarget {
@@ -36,6 +38,7 @@ export interface ScreenProxyTarget {
   port: number;
   path: string;
   interactive: boolean;
+  providerStream?: "screen" | "terminal";
   /** Sealed provider authentication; only the server proxy receives it. */
   headers?: Record<string, string>;
   /** The `wss:` tunnel the proxy reaches the screen through; `headers` then authenticate it. */
@@ -59,6 +62,9 @@ export function isScreenProxyTarget(value: unknown): value is ScreenProxyTarget 
     typeof target.path === "string" &&
     target.path.startsWith("/") &&
     !/[\r\n]/.test(target.path) &&
+    (target.providerStream === undefined ||
+      ((target.providerStream === "screen" || target.providerStream === "terminal") &&
+        target.interactive === true)) &&
     typeof target.interactive === "boolean"
   );
 }
@@ -114,7 +120,7 @@ function seal(
   secret: string,
   origin: string,
   scope: ScreenCapabilityScope,
-  expiresAt: number,
+  policyExpiry: number,
   headers: Record<string, string> | undefined,
   repeatable: boolean,
   tunnel?: string,
@@ -126,6 +132,7 @@ function seal(
     throw new Error("Invalid screen protocol");
   const policy = target.searchParams.get("view_only") === "false" ? "control" : "view";
   const key = createHash("sha256").update(secret).digest();
+  const expiresAt = Math.min(policyExpiry, scope.upstreamExpiresAt ?? policyExpiry);
   const aad = `${policy}:${expiresAt}`;
   const plaintext = JSON.stringify({ url, scope, headers, tunnel });
   // A repeatable seal derives its nonce from what it seals, so equal inputs give the same
@@ -240,6 +247,7 @@ export function openScreenCapability(
     )
       return null;
     const interactive = match[1] === "control";
+    if (scope.stream && (!interactive || !scope.controlLeaseId)) return null;
     const requestedPath = `${match[4] || target.pathname || "/"}${match[5] || ""}`;
     return {
       scope,
@@ -250,6 +258,7 @@ export function openScreenCapability(
         port,
         path: screenPolicyPath(remoteTargetPath(target, requestedPath), interactive),
         interactive,
+        ...(scope.stream ? { providerStream: scope.stream.kind } : {}),
         ...(payload.headers ? { headers: payload.headers } : {}),
         ...(payload.tunnel ? { tunnel: payload.tunnel } : {}),
       },

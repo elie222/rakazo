@@ -324,31 +324,10 @@ export class LinuxDesktop {
       ),
       // Origin-bound fills carry saved logins and cards.
       `${JSON.stringify(request)}\n`,
-      request.command === "run"
-        ? Math.min(65_000, Math.max(PAGE_BROWSER_TIMEOUT_MS, (request.timeoutMs ?? 25_000) + 5_000))
-        : PAGE_BROWSER_TIMEOUT_MS,
+      pageBrowserTimeoutMs(request),
       context,
     );
-    if (result.code === 124) {
-      throw new Error(
-        `${PAGE_BROWSER_TIMED_OUT}; the page may be busy or blocked by a dialog. ${
-          request.command === "act" || request.command === "run"
-            ? "Inspect the screen before continuing."
-            : "Retry once before using other tools."
-        }`,
-      );
-    }
-    if (Buffer.byteLength(result.stdout) > PAGE_BROWSER_MAX_OUTPUT)
-      throw new Error(PAGE_BROWSER_INTERRUPTED);
-    // Exit 2 is the page browser refusing the command before touching the page (an older
-    // computer image does not know it). Pass its reply on, so a caller can tell "cannot
-    // check" from a check that failed.
-    if (result.code === 2) {
-      const refused = refusedCommand(result.stdout);
-      if (refused) return refused;
-    }
-    if (result.code !== 0) throw new Error(PAGE_BROWSER_INTERRUPTED);
-    return JSON.parse(result.stdout) as PageBrowserResult;
+    return pageBrowserResult(request, result);
   }
 
   async stopBrowsers(computer: ComputerRef, context: AdapterContext) {
@@ -812,6 +791,38 @@ export const VERIFY_LINUX_DESKTOP = [
   'wait "$xvfb" 2>/dev/null || true',
   'if [ "$ready" -ne 1 ]; then echo "Xvfb did not start" >&2; exit 1; fi',
 ].join("\n");
+
+export function pageBrowserTimeoutMs(request: PageBrowserCommand) {
+  return request.command === "run"
+    ? Math.min(65_000, Math.max(PAGE_BROWSER_TIMEOUT_MS, (request.timeoutMs ?? 25_000) + 5_000))
+    : PAGE_BROWSER_TIMEOUT_MS;
+}
+
+export function pageBrowserResult(
+  request: PageBrowserCommand,
+  result: { code: number; stdout: string },
+): PageBrowserResult {
+  if (result.code === 124) {
+    throw new Error(
+      `${PAGE_BROWSER_TIMED_OUT}; the page may be busy or blocked by a dialog. ${
+        request.command === "act" || request.command === "run"
+          ? "Inspect the screen before continuing."
+          : "Retry once before using other tools."
+      }`,
+    );
+  }
+  if (Buffer.byteLength(result.stdout) > PAGE_BROWSER_MAX_OUTPUT)
+    throw new Error(PAGE_BROWSER_INTERRUPTED);
+  // Exit 2 is the page browser refusing the command before touching the page (an older
+  // computer image does not know it). Pass its reply on, so a caller can tell "cannot
+  // check" from a check that failed.
+  if (result.code === 2) {
+    const refused = refusedCommand(result.stdout);
+    if (refused) return refused;
+  }
+  if (result.code !== 0) throw new Error(PAGE_BROWSER_INTERRUPTED);
+  return JSON.parse(result.stdout) as PageBrowserResult;
+}
 
 /** The page browser's own reply when it refused a command, or nothing when the output is not one. */
 function refusedCommand(stdout: string): PageBrowserResult | undefined {

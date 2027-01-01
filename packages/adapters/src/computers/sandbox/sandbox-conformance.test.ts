@@ -8,6 +8,7 @@ import {
   routeFakeBoatDownloads,
 } from "../../providers/computer/boat/boat-sandbox.test-support.js";
 import { fakeBoxdProvider } from "../../providers/computer/boxd/boxd-sandbox.test-support.js";
+import { emulatedClusterbase } from "../../providers/computer/clusterbase/clusterbase-sandbox.test-support.js";
 import { emulatedCreateOS } from "../../providers/computer/createos/createos-sandbox.test-support.js";
 import { emulatedDaytona } from "../../providers/computer/daytona/daytona-sandbox.test-support.js";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
@@ -84,6 +85,7 @@ function temporaryRoot() {
 /** Keyed by every provider id, so a provider without an offline fixture fails typecheck. */
 const fixtures: Record<KnownSandboxKind, SandboxConformanceFixture> = {
   none: { refusesComputers: true },
+  clusterbase: { provider: emulatedClusterbase, workspace: false, unsetEnv: false },
   fake: { provider: () => new FakeSandboxProvider(), workspace: true, unsetEnv: true },
   boat: { provider: () => fakeBoat(), workspace: true, unsetEnv: true },
   boxd: { provider: () => fakeBoxdProvider(), workspace: true, unsetEnv: true },
@@ -132,14 +134,16 @@ afterAll(() => {
 describe.each(running)("$kind sandbox conformance", (fixture) => {
   it("provisions, runs a command, and treats a repeated destroy as success", async () => {
     const provider = fixture.provider();
+    const botId = `${fixture.kind}-a`;
+    const dedicated = { ...ctx, botId };
     const computer = await provisionPrepared(
       provider,
-      { botId: `${fixture.kind}-a`, homePath: `/tmp/${fixture.kind}-a` },
-      ctx,
+      { botId, homePath: `/tmp/${botId}`, beginCreate: async () => ({ key: crypto.randomUUID() }) },
+      dedicated,
     );
     expect(await drain(provider, computer)).toContain("graphical-ok");
-    await provider.destroy(computer, ctx);
-    await expect(provider.destroy(computer, ctx)).resolves.toBeUndefined();
+    await provider.destroy(computer, dedicated);
+    await expect(provider.destroy(computer, dedicated)).resolves.toBeUndefined();
   });
 
   it.runIf(fixture.workspace)(

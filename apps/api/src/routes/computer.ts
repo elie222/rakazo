@@ -100,6 +100,7 @@ import {
 } from "../computers/computer-errors.js";
 import { restartComputer } from "../computers/computer-force-restart.js";
 import { scrollPoint } from "../computers/computer-input.js";
+import { screenScope } from "../computers/screen-proxy.js";
 import { hydrateComputerBrowserSync } from "./browser-sync.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
@@ -823,12 +824,13 @@ export function computerRoutes(ctx: RouterContext) {
           "terminal",
         );
         await hydrateComputerBrowserSync(deps, ref, termCtx, bot.id);
+        const cwd = resolveBotWorkspaceCwd(parseComputerMode(computer.scope), bot.id, undefined);
         const session = await deps.sandbox
           .connectTerminal(
             ref,
             {
               controlToken: computer.controlLeaseId,
-              cwd: resolveBotWorkspaceCwd(parseComputerMode(computer.scope), bot.id, undefined),
+              cwd,
             },
             termCtx,
           )
@@ -840,15 +842,17 @@ export function computerRoutes(ctx: RouterContext) {
         await keepComputerAwake(deps, computer.id);
         return {
           url: addScreenProxyCapability(
-            withViewOnly(session.url, false),
+            withViewOnly(
+              session.providerStream
+                ? new URL("/websockify", deps.env.webOrigin).href
+                : session.url,
+              false,
+            ),
             deps.env.screenProxySecret,
             deps.env.webOrigin,
             {
-              botId: bot.id,
-              computerId: computer.id,
-              botGeneration: bot.screenGeneration,
-              computerGeneration: computer.screenGeneration,
-              controlLeaseId: computer.controlLeaseId,
+              ...screenScope(bot, computer),
+              stream: session.providerStream ? { kind: "terminal", cwd } : undefined,
             },
             undefined,
             session.headers,
@@ -899,11 +903,9 @@ export function computerRoutes(ctx: RouterContext) {
           deps.env.screenProxySecret,
           deps.env.webOrigin,
           {
-            botId: bot.id,
-            computerId: computer.id,
-            botGeneration: bot.screenGeneration,
-            computerGeneration: computer.screenGeneration,
-            controlLeaseId: computer.controlLeaseId,
+            ...screenScope(bot, computer),
+            upstreamExpiresAt: session.upstreamExpiresAt,
+            stream: interactive && session.providerStream ? { kind: "screen" } : undefined,
           },
           undefined,
           session.headers,

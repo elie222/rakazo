@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { createServer, request as httpRequest } from "node:http";
+import type { SandboxProvider } from "@rakazo/adapter-kit";
 import {
   addScreenProxyCapability,
   SCREEN_TARGET_ENDPOINT,
@@ -5,7 +8,7 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { mountScreenTarget } from "./screen-proxy.js";
+import { mountScreenTarget, screenUpgrade } from "./screen-proxy.js";
 
 const secret = "fake-screen-secret";
 const scope = {
@@ -19,6 +22,7 @@ function fixture(
   interactive = false,
   upstream = `http://127.0.0.1:49152/embed.html?view_only=${!interactive}`,
   headers?: Record<string, string>,
+  stream?: { kind: "terminal" },
 ) {
   const computer = {
     screenGeneration: 0,
@@ -54,7 +58,7 @@ function fixture(
     upstream,
     secret,
     "https://app.example",
-    scope,
+    { ...scope, stream },
     undefined,
     headers,
   );
@@ -215,4 +219,76 @@ describe("screen capability lifecycle authorization", () => {
       "local://preview",
     );
   });
+});
+
+it("binds a provider terminal to the current interactive lease", async () => {
+  const stream = { kind: "terminal" } as const;
+  const { request, computer } = fixture(
+    true,
+    "https://guest.example/websockify?view_only=false",
+    undefined,
+    stream,
+  );
+  expect(await (await request()).json()).toMatchObject({
+    interactive: true,
+    providerStream: "terminal",
+  });
+  computer.controlLeaseId = "new-lease";
+  expect((await request()).status).toBe(403);
+  expect((await fixture(false, undefined, undefined, stream).request()).status).toBe(403);
+});
+
+it("ends the provider session on socket close and refuses a stale upgrade", async () => {
+  const { findFirst, path, computer } = fixture(
+    true,
+    "https://guest.example/websockify?view_only=false",
+    undefined,
+    { kind: "terminal" },
+  );
+  const serveControlStream = vi.fn<NonNullable<SandboxProvider["serveControlStream"]>>(
+    async (_ref, _request, _stream, signal) => {
+      await once(signal, "abort");
+    },
+  );
+  const server = createServer();
+  server.on(
+    "upgrade",
+    screenUpgrade({ computer: { findFirst } } as unknown as PrismaClient, secret, {
+      serveControlStream,
+    } as unknown as SandboxProvider),
+  );
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Expected socket address");
+    const open = () => {
+      const req = httpRequest({
+        hostname: "127.0.0.1",
+        port: address.port,
+        path: SCREEN_TARGET_ENDPOINT,
+        headers: {
+          authorization: `Bearer ${secret}`,
+          "x-screen-path": Buffer.from(path).toString("base64url"),
+          connection: "Upgrade",
+          upgrade: "websocket",
+          "sec-websocket-version": "13",
+          "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+        },
+      });
+      const upgraded = once(req, "upgrade");
+      req.end();
+      return upgraded;
+    };
+    const [, socket] = await open();
+    socket.destroy();
+    await serveControlStream.mock.results[0]?.value;
+    expect(serveControlStream.mock.calls[0]?.[3].aborted).toBe(true);
+    expect(serveControlStream.mock.calls[0]?.[1]).toEqual({ kind: "terminal" });
+    computer.controlLeaseId = "replaced";
+    await expect(open()).rejects.toMatchObject({ code: "ECONNRESET" });
+    expect(serveControlStream).toHaveBeenCalledTimes(1);
+  } finally {
+    server.close();
+  }
 });

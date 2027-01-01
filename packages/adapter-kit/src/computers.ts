@@ -142,6 +142,10 @@ export interface TerminalRequest {
 }
 
 export interface ScreenSession {
+  /** Expiry of the upstream credential in Unix milliseconds. */
+  upstreamExpiresAt?: number;
+  /** The API opens the provider stream after checking the sealed user lease on upgrade. */
+  providerStream?: boolean;
   /** Provider credentials for the server proxy only; never return these to clients. */
   headers?: Record<string, string>;
   /**

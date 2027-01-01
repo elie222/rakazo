@@ -32,6 +32,20 @@ describe("resolveSandboxProvider", () => {
     expect(resolveSandboxProvider({ ...wuying, WUYING_MCP_TOKEN: " " })).toBe("none");
   });
 
+  it("accepts a Clusterbase token alone and forwards an explicit organization when supplied", () => {
+    const source = { SANDBOX_PROVIDER: "clusterbase" };
+    expect(resolveSandboxProvider(source)).toBe("none");
+    const configured = { ...source, CLUSTERBASE_ACCESS_TOKEN: "test-token" };
+    expect(resolveSandboxProvider(configured)).toBe("clusterbase");
+    expect(sandboxProviderOptionsFromEnv(configured).clusterbaseOrganizationId).toBeUndefined();
+    expect(
+      sandboxProviderOptionsFromEnv({ ...configured, CLUSTERBASE_ORGANIZATION_ID: "team" }),
+    ).toMatchObject({
+      clusterbaseToken: "test-token",
+      clusterbaseOrganizationId: "team",
+    });
+  });
+
   it("loads Novita credentials and the shared template setting", () => {
     const env = {
       SANDBOX_PROVIDER: "novita",

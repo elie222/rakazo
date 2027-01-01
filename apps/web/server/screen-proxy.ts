@@ -235,6 +235,31 @@ export async function checkScreenAuthorization(
   return failure === "authority_unavailable" ? "unavailable" : "denied";
 }
 
+// Route only the upgraded socket back to the configured API. Never forward
+// internal credentials to the computer or to a target supplied by a browser.
+export function screenSocketTarget(
+  target: ScreenProxyTarget,
+  api: string,
+  secret: string,
+  path: string,
+): ScreenProxyTarget {
+  if (!target.providerStream) return target;
+  const endpoint = new URL(SCREEN_TARGET_ENDPOINT, api);
+  if (endpoint.protocol !== "http:" && endpoint.protocol !== "https:")
+    throw new Error("Invalid API protocol");
+  return {
+    protocol: endpoint.protocol,
+    hostname: endpoint.hostname.replace(/^\[|\]$/g, ""),
+    port: Number(endpoint.port || (endpoint.protocol === "https:" ? 443 : 80)),
+    path: endpoint.pathname,
+    interactive: true,
+    headers: {
+      authorization: `Bearer ${secret}`,
+      "x-screen-path": Buffer.from(path).toString("base64url"),
+    },
+  };
+}
+
 function sameScreenTarget(a: ScreenProxyTarget, b: ScreenProxyTarget) {
   return (
     a.protocol === b.protocol &&
@@ -242,6 +267,7 @@ function sameScreenTarget(a: ScreenProxyTarget, b: ScreenProxyTarget) {
     a.port === b.port &&
     a.path === b.path &&
     a.tunnel === b.tunnel &&
+    a.providerStream === b.providerStream &&
     a.interactive === b.interactive
   );
 }

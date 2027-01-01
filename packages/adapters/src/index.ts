@@ -88,6 +88,7 @@ export * from "./computers/sandbox/sandbox-errors.js";
 export * from "./computers/sandbox/sandbox-factory.js";
 export * from "./computers/sandbox/sandbox-kind-capabilities.js";
 export * from "./computers/sandbox/sandbox-provider-env.js";
+export { acceptComputerStream } from "./computers/screens/accept-computer-stream.js";
 export * from "./computers/screens/computer-browser.js";
 export * from "./computers/screens/computer-control.js";
 export * from "./computers/screens/computer-screens.js";

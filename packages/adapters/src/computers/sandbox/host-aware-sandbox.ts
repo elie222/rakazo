@@ -270,6 +270,14 @@ export class HostAwareSandbox implements SandboxProvider {
     return cancelComputerRunWork(this.route(computer), computer, computerId, runId, context);
   }
 
+  async serveControlStream(
+    ...args: Parameters<NonNullable<SandboxProvider["serveControlStream"]>>
+  ) {
+    const provider = this.route(args[0]);
+    if (!provider.serveControlStream) throw new Error("Computer stream unavailable");
+    return provider.serveControlStream(...args);
+  }
+
   connectScreen(computer: ComputerRef, request: ScreenRequest, context: AdapterContext) {
     return this.route(computer).connectScreen(computer, request, context);
   }

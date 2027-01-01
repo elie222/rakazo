@@ -161,6 +161,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
   readonly ownsReference?: SandboxProvider["ownsReference"];
   readonly pageBrowser?: SandboxProvider["pageBrowser"];
   readonly configureBrowserEgress?: SandboxProvider["configureBrowserEgress"];
+  readonly serveControlStream?: SandboxProvider["serveControlStream"];
   readonly connectTerminal?: SandboxProvider["connectTerminal"];
   readonly isRunning?: SandboxProvider["isRunning"];
   readonly isStopped?: SandboxProvider["isStopped"];
@@ -186,6 +187,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
         inner.pageBrowser!(computer, request, context);
     }
     this.configureBrowserEgress = inner.configureBrowserEgress?.bind(inner);
+    this.serveControlStream = inner.serveControlStream?.bind(inner);
     if (inner.connectTerminal) {
       this.connectTerminal = (computer, request, context) =>
         inner.connectTerminal!(computer, request, context);

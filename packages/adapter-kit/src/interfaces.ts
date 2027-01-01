@@ -242,7 +242,16 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
     computer: ComputerRef,
     request: TerminalRequest,
     context: AdapterContext,
-  ): Promise<Pick<ScreenSession, "headers" | "tunnel"> & { url: string }>;
+  ): Promise<
+    | (Pick<ScreenSession, "headers" | "tunnel"> & { url: string; providerStream?: false })
+    | { providerStream: true; url?: never; headers?: never; tunnel?: never }
+  >;
+  serveControlStream?(
+    computer: ComputerRef,
+    request: { kind: "screen" } | { kind: "terminal"; cwd?: string },
+    stream: import("node:stream").Duplex,
+    signal: AbortSignal,
+  ): Promise<void>;
   setScreenControl?(
     computer: ComputerRef,
     interactive: boolean,

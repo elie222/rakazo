@@ -110,7 +110,7 @@ import { mountVoiceHttpRoutes } from "./calls/voice.js";
 import { mountBrowserSync } from "./computers/browser-sync-http.js";
 import { startHomeCleanup } from "./computers/home-cleanup.js";
 import { localSignupAdmitter, mountLocalComputerHost } from "./computers/local-settings.js";
-import { mountScreenTarget } from "./computers/screen-proxy.js";
+import { mountScreenTarget, screenUpgrade } from "./computers/screen-proxy.js";
 import { sweepExpiredArtifactUploadParts } from "./content/artifact-chunked-uploads.js";
 import { mountArtifactHttpRoutes } from "./content/artifact-routes.js";
 import { storeInboundAttachment } from "./content/artifacts.js";
@@ -924,7 +924,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       databaseProbe(prisma),
     ),
   );
-  const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, watch.callActor, botUserDevices);
+  const calls = phoneCalls.serve(app, deviceUpgrade, watch.callActor, botUserDevices);
   app.use("*", logRouteMiss);
 
   let stopped: Promise<void> | undefined;
@@ -943,7 +943,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     warmPluginMarketplace: () => pluginMarketplace.warm(),
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
-    ...phoneHandlers,
+    ...calls,
+    handleUpgrade: screenUpgrade(prisma, env.screenProxySecret, sandbox, calls.handleUpgrade),
     stop: (options = {}) => {
       if (!options.letRunsFinish) runDrain.end();
       stopped ??= (async () => {
