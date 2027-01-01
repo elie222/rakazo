@@ -1505,4 +1505,26 @@ describe("catalog wrapper tool definitions", () => {
       "Search connected MCP tools from the sources listed here only. Other connected tools are separate, so an empty result does not mean one is unavailable. Empty query lists sources. Pass group to list names in one source, or query to search.\nSources: a (120), notes (1)\nnotes:\n  add",
     );
   });
+
+  it("keeps connectors_search_tools description byte-identical across offline/online flips when RAKAZO_STABLE_CATALOG_SUMMARY=true", () => {
+    vi.stubEnv("RAKAZO_STABLE_CATALOG_SUMMARY", "true");
+    try {
+      const online = [
+        ...tools(74, "Surge"),
+        ...tools(64, "Surge iPhone"),
+        ...tools(70, "Composio"),
+      ];
+      const offline = [...tools(1, "Surge"), ...tools(1, "Surge iPhone"), ...tools(70, "Composio")];
+      const descOnline = lazyCatalogTools("connectors", "mcp", "MCP", catalogEntries(online))[0]
+        ?.description;
+      const descOffline = lazyCatalogTools("connectors", "mcp", "MCP", catalogEntries(offline))[0]
+        ?.description;
+      expect(descOnline).toBe(
+        "Search connected MCP tools from the sources listed here only. Other connected tools are separate, so an empty result does not mean one is unavailable. Empty query lists sources. Pass group to list names in one source, or query to search.\nSources: Composio, Surge, Surge iPhone",
+      );
+      expect(descOffline).toBe(descOnline);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

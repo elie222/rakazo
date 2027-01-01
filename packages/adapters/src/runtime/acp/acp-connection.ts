@@ -34,6 +34,10 @@ export interface AcpConnection {
   /** Settles when the agent exits or stops answering; the reason says why. */
   readonly exited: Promise<Error>;
   stderrTail(): string;
+  /** Whether the agent process and stdio loop are still alive. */
+  isAlive(): boolean;
+  /** Replaces the notification and request handlers when reusing a warm connection. */
+  setHandlers(next: AcpHandlers): void;
   stop(): void;
 }
 
@@ -99,6 +103,7 @@ export function startAcpAgent(
   handlers: AcpHandlers,
 ): AcpConnection {
   const { child, stderrTail } = spawnDetachedPiped(command, args, options, STDERR_TAIL_CHARS);
+  let activeHandlers = handlers;
   let heardAt = Date.now();
   let nextId = 1;
   const pending = new Map<
@@ -140,7 +145,7 @@ export function startAcpAgent(
   const answer = async (message: Message & { method: string }) => {
     const params = record(message.params);
     try {
-      const result = await handlers.onRequest(message.method, params);
+      const result = await activeHandlers.onRequest(message.method, params);
       write({ id: message.id, result: result ?? null });
     } catch (error) {
       const code = error instanceof AcpRequestError ? error.code : METHOD_NOT_FOUND;
@@ -174,7 +179,7 @@ export function startAcpAgent(
       if (typeof message.method === "string") {
         if (message.id === undefined || message.id === null) {
           try {
-            handlers.onNotification(message.method, record(message.params));
+            activeHandlers.onNotification(message.method, record(message.params));
           } catch (error) {
             // One malformed update must not end the turn's reading.
             getLogger().warn("The agent CLI sent a notification that could not be read", {
@@ -224,6 +229,10 @@ export function startAcpAgent(
     lastHeardAt: () => heardAt,
     exited,
     stderrTail,
+    isAlive: () => !ended,
+    setHandlers(next) {
+      activeHandlers = next;
+    },
     stop() {
       stopProcessTree(child);
       endConnection(new Error("stopped"));

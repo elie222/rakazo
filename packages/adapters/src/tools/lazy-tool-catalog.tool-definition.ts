@@ -28,9 +28,11 @@ export function lazyCatalogToolDefinitions(
   const scope = `Search connected ${label} tools from the sources listed here only. Other connected tools are separate, so an empty result does not mean one is unavailable.`;
   const searchDescription = deferred
     ? `Search connected ${label} tools. Omit query to list sources. Pass group to search one source. Load parameters only when inputSchema is missing.`
-    : grouped.length > 0 && fitsNameIndexBudget(grouped)
-      ? `${scope} Empty query lists names by source. Pass group to expand one source.\n${formatNameIndexText(grouped)}`
-      : `${scope} Empty query lists sources. Pass group to list names in one source, or query to search.${sourceSummaryText(grouped)}`;
+    : stableCatalogSummaryEnabled()
+      ? `${scope} Empty query lists sources. Pass group to list names in one source, or query to search.${stableSourceSummaryText(grouped)}`
+      : grouped.length > 0 && fitsNameIndexBudget(grouped)
+        ? `${scope} Empty query lists names by source. Pass group to expand one source.\n${formatNameIndexText(grouped)}`
+        : `${scope} Empty query lists sources. Pass group to list names in one source, or query to search.${sourceSummaryText(grouped)}`;
   return [
     {
       name: `${prefix}_search_tools`,
@@ -118,4 +120,19 @@ function sourceSummaryText(groups: CatalogNameGroup[]): string {
   return listed.length > 0
     ? `\nSources: ${sources}\n${formatNameIndexText(listed)}`
     : `\nSources: ${sources}`;
+}
+
+function stableCatalogSummaryEnabled(): boolean {
+  const raw = process.env.RAKAZO_STABLE_CATALOG_SUMMARY?.trim().toLowerCase();
+  return raw === "1" || raw === "true";
+}
+
+/**
+ * Emits source names without volatile per-server tool counts or threshold-dependent expansion so
+ * transient connector outages (e.g. a sleeping device turning into a 1-tool placeholder) keep the
+ * tool declaration byte-identical and preserve prompt-cache prefixes across turns.
+ */
+function stableSourceSummaryText(groups: CatalogNameGroup[]): string {
+  if (groups.length === 0) return "";
+  return `\nSources: ${groups.map(({ group }) => group).join(", ")}`;
 }
