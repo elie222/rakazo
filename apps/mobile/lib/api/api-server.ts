@@ -616,13 +616,19 @@ export async function revokeParkedSessions(): Promise<boolean> {
  * be restored in memory stays kept: per server for the next launch to adopt, an account's for
  * sign-in to offer.
  */
-async function resumeServerSession(apiBase: string, userId: string): Promise<void> {
-  const kept = await loadServerSession(apiBase, userId);
-  if (!kept.ok || !kept.value) return;
+async function resumeServerSession(
+  apiBase: string,
+  userId: string,
+  preloaded?: ServerSession,
+): Promise<void> {
+  const session =
+    preloaded ??
+    (await loadServerSession(apiBase, userId).then((loaded) => (loaded.ok ? loaded.value : null)));
+  if (!session) return;
   const listed = parkedAccounts().find(
     (entry) => entry.apiBase === apiBase && entry.userId === userId,
   );
-  const restoring = restoreCredentials(kept.value.token, kept.value.spaceId);
+  const restoring = restoreCredentials(session.token, session.spaceId);
   // The restore starts a new session generation before it first waits; a later save starts another.
   const generation = currentSessionGeneration();
   // Record the target identity before `restoreSessionToken` publishes readiness and remounts Home,
@@ -634,7 +640,7 @@ async function resumeServerSession(apiBase: string, userId: string): Promise<voi
     });
   }
   const restored = await restoring;
-  const organizations = JSON.stringify(kept.value.organizationSpaces);
+  const organizations = JSON.stringify(session.organizationSpaces);
   if ((await writeStoredValue(ORGANIZATION_SPACES_KEY, organizations)) && restored) {
     await forgetServerSession(apiBase, userId);
   }
@@ -666,7 +672,7 @@ async function adoptServerSession(apiBase: string, account?: string | null): Pro
   const stored = await snapshotStoredSessionToken();
   if (!stored.ok) return;
   if (!stored.value) {
-    await resumeServerSession(apiBase, userId);
+    await resumeServerSession(apiBase, userId, kept.value);
     return;
   }
   if (stored.value === kept.value.token) await forgetServerSession(apiBase, userId);
@@ -683,24 +689,28 @@ export async function forgetSavedServer(apiBase: string): Promise<boolean> {
 }
 /** Returns the restored token, or "" when it is kept only in memory and a restart would lose it. */
 async function restoreCredentials(previousToken: string, previousSpace: string): Promise<string> {
-  let persisted = !previousToken || (await restoreSessionToken(previousToken));
+  if (previousSpace) setSelectedSpace(previousSpace);
+  const [tokenPersisted] = await Promise.all([
+    !previousToken ? Promise.resolve(true) : restoreSessionToken(previousToken),
+    previousSpace
+      ? SecureStore.setItemAsync(SPACE_KEY, previousSpace)
+          .then(() => clearStoredValue(SPACE_ROLLBACK_KEY))
+          .catch(() => {
+            // The endpoint-bound rollback record restores this selection after restart.
+          })
+      : Promise.resolve(),
+  ]);
+  let persisted = tokenPersisted;
   if (!persisted) {
     // A clear that failed too may have left the token stored, where a restart still finds it.
     const stored = await snapshotStoredSessionToken();
     persisted = stored.ok && stored.value === previousToken;
   }
-  if (previousSpace) {
-    setSelectedSpace(previousSpace);
-    try {
-      await SecureStore.setItemAsync(SPACE_KEY, previousSpace);
-      await clearStoredValue(SPACE_ROLLBACK_KEY);
-    } catch {
-      // The endpoint-bound rollback record restores this selection after restart.
-    }
-  }
   if (previousToken) {
-    await resumeLiveNotifications(currentApiBase(), previousToken, previousSpace).catch(
-      () => undefined,
+    // Live notifications reconnect in the background so switching accounts does not block opening a chat.
+    void bestEffort(
+      "resume live notifications",
+      resumeLiveNotifications(currentApiBase(), previousToken, previousSpace),
     );
   }
   return persisted ? previousToken : "";
