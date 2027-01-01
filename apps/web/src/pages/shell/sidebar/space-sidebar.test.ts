@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   commitSpaceRename,
   countUnreadChats,
+  emptySpacePath,
   sidebarGroupsForSpaces,
   unifiedSidebarGroups,
 } from "./space-sidebar";
@@ -213,6 +214,30 @@ describe("sidebarGroupsForSpaces", () => {
       sidebarGroupsForSpaces([space("space-1", "Personal", { canRename: true })], "missing"),
     ).toEqual([]);
   });
+});
+
+it.each([
+  { who: "someone who added one", path: "/app" },
+  {
+    who: "someone who deleted their bots",
+    space: { isDefault: true, hasContent: true },
+    path: "/app",
+  },
+  { who: "someone still due a first bot", space: { isDefault: true }, path: "/onboarding" },
+  { who: "someone without a model", me: { needsModel: true }, path: "/onboarding" },
+  {
+    who: "someone with starter credits to claim",
+    me: { starterCredits: true },
+    path: "/onboarding",
+  },
+  { who: "someone whose account did not load", me: null, path: "/onboarding" },
+])("opens an empty Space at $path for $who", ({ path, space, me = {} }) => {
+  expect(
+    emptySpacePath(
+      { isDefault: false, hasContent: false, ...space },
+      me && { needsModel: false, ...me },
+    ),
+  ).toBe(path);
 });
 
 describe("commitSpaceRename", () => {

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
 
-test("opening a bot in another space switches in place, without a page reload", async ({
+test("opening another space switches in place, without a page reload", async ({
   page,
 }, testInfo) => {
   const stamp = Date.now();
@@ -24,6 +24,10 @@ test("opening a bot in another space switches in place, without a page reload", 
   });
   expect(created.ok()).toBe(true);
   const { json: scout } = (await created.json()) as { json: { id: string } };
+  const emptySpace = await page.request.post("/rpc/spaces/create", {
+    data: { json: { name: "Empty space" } },
+  });
+  expect(emptySpace.ok()).toBe(true);
   await page.reload();
   await expect(page.getByRole("button", { name: /Scout/ }).first()).toBeVisible();
 
@@ -43,6 +47,14 @@ test("opening a bot in another space switches in place, without a page reload", 
   await page.getByRole("button", { name: /Scout/ }).first().click();
   await page.waitForURL(`**/app/${scout.id}`);
   await expect(page.getByPlaceholder("Message Scout")).toBeVisible();
+  expect(await page.evaluate(() => window.localStorage.getItem("rakazo:space-id"))).toBe(space.id);
+  await captureScreenshot(page, testInfo, "space-switch-in-place");
+
+  // A space with no chat to open switches the same way, straight to its New bot button.
+  await page.getByRole("button", { name: "Open Empty space" }).click();
+  await expect(
+    page.locator("main").getByRole("button", { name: "New bot", exact: true }),
+  ).toBeVisible();
   expect(
     await page.evaluate(
       () => (window as unknown as { spaceSwitchMarker?: boolean }).spaceSwitchMarker,
@@ -51,6 +63,4 @@ test("opening a bot in another space switches in place, without a page reload", 
   expect(
     await page.evaluate(() => (window as unknown as { visibleBlanks?: number }).visibleBlanks),
   ).toBe(0);
-  expect(await page.evaluate(() => window.localStorage.getItem("rakazo:space-id"))).toBe(space.id);
-  await captureScreenshot(page, testInfo, "space-switch-in-place");
 });

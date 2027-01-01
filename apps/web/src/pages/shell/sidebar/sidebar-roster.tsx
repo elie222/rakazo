@@ -40,6 +40,7 @@ import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
 import { SidebarSpace } from "./sidebar-space";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
+import { emptySpacePath } from "./space-sidebar";
 import type { useSidebarView } from "./use-sidebar-view";
 
 export function SidebarRoster({
@@ -79,7 +80,7 @@ export function SidebarRoster({
     typeof sidebarGroupsForSpaces<Space["bots"][number], Space["groups"][number]>
   >;
   collapsedSidebarSections: ReadonlySet<string>;
-  bootstrapMe: Pick<Me, "spaceId"> | null | undefined;
+  bootstrapMe: Pick<Me, "spaceId" | "needsModel" | "starterCredits"> | null | undefined;
   botSections: BotSection[];
   spaces: Space[];
   rosterDropKey: string | null;
@@ -803,7 +804,10 @@ export function SidebarRoster({
             onToggle={() => {
               if (!searching) toggleSidebarSection(key);
             }}
-            onOpen={() => openSpaceChat(spaceId, "/onboarding")}
+            onOpen={() => {
+              const space = spaces.find((item) => item.id === spaceId);
+              openSpaceChat(spaceId, emptySpacePath(space, bootstrapMe));
+            }}
             onSettings={() => openSpaceSettings(spaceId)}
           >
             {renderGroups(groups)}
