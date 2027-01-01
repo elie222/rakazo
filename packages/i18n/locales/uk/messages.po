@@ -6527,6 +6527,7 @@ msgstr "Не вдалося перейменувати сторінку."
 msgid "Could not rename this page. Try again."
 msgstr "Не вдалося перейменувати цю сторінку. Спробуйте ще раз."
 
+#: apps/mobile/components/messages/chart-card.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not render chart"
 msgstr "Не вдалося побудувати діаграму"

@@ -6532,6 +6532,7 @@ msgstr "Sayfa yeniden adlandırılamadı."
 msgid "Could not rename this page. Try again."
 msgstr "Bu sayfa yeniden adlandırılamadı. Tekrar deneyin."
 
+#: apps/mobile/components/messages/chart-card.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not render chart"
 msgstr "Grafik çizilemedi"

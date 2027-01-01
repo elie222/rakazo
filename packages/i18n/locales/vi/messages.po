@@ -6532,6 +6532,7 @@ msgstr "Không đổi tên được trang."
 msgid "Could not rename this page. Try again."
 msgstr "Không đổi tên được trang này. Thử lại."
 
+#: apps/mobile/components/messages/chart-card.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not render chart"
 msgstr "Không vẽ được biểu đồ"

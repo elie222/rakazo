@@ -6532,6 +6532,7 @@ msgstr "पेज का नाम नहीं बदला जा सका।
 msgid "Could not rename this page. Try again."
 msgstr "इस पेज का नाम नहीं बदला जा सका। फिर कोशिश करें।"
 
+#: apps/mobile/components/messages/chart-card.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not render chart"
 msgstr "चार्ट रेंडर नहीं हो सका"
