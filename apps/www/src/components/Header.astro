@@ -74,12 +74,12 @@ function isCurrent(href: string): boolean {
   </div>
   <div class="site-header__right">
     <slot />
-    <a class={section ? "star-pill" : "star-link"} href={GITHUB_URL} target="_blank" rel="noopener" aria-label={copy.github} data-attr="header-github">
-      <span aria-hidden="true">★</span>
-      <span>{starsLabel}</span>
-    </a>
     <a class="site-header__contact" href="/contact/" data-attr="header-contact">
       {copy.contact}
+    </a>
+    <a class="star-pill" href={GITHUB_URL} target="_blank" rel="noopener" aria-label={copy.github} data-attr="header-github">
+      <span aria-hidden="true">★</span>
+      <span>{starsLabel}</span>
     </a>
     <div class="site-header__cta">
       <a class:list={["button button--small", isCurrent(homeHref) ? "button--secondary" : "button--primary"]} href={APP_URL}>
@@ -230,23 +230,9 @@ function isCurrent(href: string): boolean {
     white-space: nowrap;
   }
 
-  .star-link {
-    display: flex;
-    gap: 5px;
-    align-items: center;
-    color: #525252;
-    font-size: 15px;
-    white-space: nowrap;
-    transition: color 160ms ease;
-  }
-
-  .star-link:hover,
-  .star-link:focus-visible {
-    color: var(--ink);
-  }
-
-  @media (max-width: 1200px) {
-    .star-link {
+  /* Narrow laptops with all six nav links visible: hide the star pill before items crowd. */
+  @media (min-width: 1081px) and (max-width: 1240px) {
+    .site-header:not(.site-header--section) .star-pill {
       display: none;
     }
   }
