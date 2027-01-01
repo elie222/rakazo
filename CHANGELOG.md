@@ -75,6 +75,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Bots reading YAML, CSV, script or XML files from the web get them as written.
 - All-day events in Lists show their days and "All day" instead of a midnight time.
 - Deleting a newly created API key also removes its one-time secret.
+- Model calls and web searches no longer fail when several runs in the same organization use credits at the same moment.
 - Muse Image 2 is no longer blocked by a too-high cost estimate.
 - A bare `www.` link ends at Chinese or Japanese punctuation.
 - Long plugin action descriptions are shortened at a word boundary.
