@@ -83,6 +83,23 @@ function parseEndInputToIso(value: string, allDay: boolean): string | null {
   return iso && allDay ? addDaysLocal(new Date(iso), 1).toISOString() : iso;
 }
 
+function editValues(entry: CalendarEntry) {
+  return {
+    title: entry.title,
+    allDay: entry.allDay,
+    startsAt: entry.allDay
+      ? toLocalDateInput(entry.startsAt)
+      : toLocalDateTimeInput(entry.startsAt),
+    endsAt: entry.endsAt
+      ? entry.allDay
+        ? localDateKey(entryLastDay(entry.startsAt, entry.endsAt))
+        : toLocalDateTimeInput(entry.endsAt)
+      : "",
+    status: entry.status ?? "planned",
+    notes: entry.notes ?? "",
+  };
+}
+
 function entryPillClasses(entry: CalendarEntry): string {
   if (entry.status === "cancelled" || entry.status === "done") {
     return "border-s-2 border-muted-foreground/40 bg-muted/60 text-muted-foreground line-through hover:bg-muted";
@@ -614,22 +631,17 @@ function CalendarEntryDetailDialog({
   const [endsAt, setEndsAt] = useState("");
   const [status, setStatus] = useState<CalendarEntryStatus>("planned");
   const [notes, setNotes] = useState("");
+  const [opened, setOpened] = useState(() => editValues(entry));
 
   function beginEdit() {
-    setTitle(entry.title);
-    setAllDay(entry.allDay);
-    setStartsAt(
-      entry.allDay ? toLocalDateInput(entry.startsAt) : toLocalDateTimeInput(entry.startsAt),
-    );
-    setEndsAt(
-      entry.endsAt
-        ? entry.allDay
-          ? localDateKey(entryLastDay(entry.startsAt, entry.endsAt))
-          : toLocalDateTimeInput(entry.endsAt)
-        : "",
-    );
-    setStatus(entry.status ?? "planned");
-    setNotes(entry.notes ?? "");
+    const values = editValues(entry);
+    setOpened(values);
+    setTitle(values.title);
+    setAllDay(values.allDay);
+    setStartsAt(values.startsAt);
+    setEndsAt(values.endsAt);
+    setStatus(values.status);
+    setNotes(values.notes);
     setEditing(true);
   }
 
@@ -640,15 +652,17 @@ function CalendarEntryDetailDialog({
       if (!startIso) throw new ClientError("BAD_REQUEST", t`Choose a valid start date`);
       const endIso = endsAt ? parseEndInputToIso(endsAt, allDay) : null;
       if (endsAt && !endIso) throw new ClientError("BAD_REQUEST", t`Choose a valid end date`);
-      await client.calendar.updateEntry({
-        recordId: entry.recordId,
-        title: title.trim(),
-        startsAt: startIso,
-        endsAt: endIso,
-        allDay,
-        status,
-        notes: notes.trim() || null,
-      });
+      const timesChanged =
+        allDay !== opened.allDay || startsAt !== opened.startsAt || endsAt !== opened.endsAt;
+      // Send only what was changed here, so a change made elsewhere meanwhile is not undone.
+      const changes = {
+        ...(title.trim() !== opened.title.trim() ? { title: title.trim() } : {}),
+        ...(timesChanged ? { startsAt: startIso, endsAt: endIso, allDay } : {}),
+        ...(status !== opened.status ? { status } : {}),
+        ...(notes.trim() !== opened.notes.trim() ? { notes: notes.trim() || null } : {}),
+      };
+      if (Object.keys(changes).length === 0) return;
+      await client.calendar.updateEntry({ recordId: entry.recordId, ...changes });
     },
     failed: t`Could not update entry`,
     onSaved: () => {
