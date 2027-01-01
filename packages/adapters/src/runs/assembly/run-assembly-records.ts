@@ -19,6 +19,7 @@ import {
   effectiveMemoryScope,
   expireRunToolQuestions,
   isPrivateBot,
+  isSoloPersonalSpace,
   loadRunHistoryMessages,
   loadRunTurnState,
   ModelLockedError,
@@ -520,14 +521,18 @@ export async function loadRunRecords(
       : Promise.resolve(null),
     privateMemberOfRun(deps.prisma, run, thread),
   ]);
+  const soloPersonalBot =
+    personalCheck &&
+    !isPrivateBot(bot) &&
+    thread.botId === bot.id &&
+    (await isSoloPersonalSpace(deps.prisma, bot.spaceId, run.userId));
   const personalCheckAllowed =
     personalCheck &&
     bot.proactiveEnabled &&
     bot.primaryForUserId === run.userId &&
     !bot.archivedAt &&
-    isPrivateBot(bot) &&
     bot.userId === run.userId &&
-    privateMemberUserId === run.userId;
+    ((isPrivateBot(bot) && privateMemberUserId === run.userId) || soloPersonalBot);
   const memberComputer =
     privateMemberUserId && !personalCheck
       ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
