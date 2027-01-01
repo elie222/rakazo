@@ -46,6 +46,7 @@ import {
   assertAllowedOpenAiCompatibleRequestUrl,
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
+  compatibleEndpointPreset,
   isPrivateOpenAiCompatibleHostname,
   loopbackOnHost,
   normalizeOpenAiCompatibleBaseUrl,
@@ -150,6 +151,9 @@ export function openAiCompatibleModel(
             // Responses can make optional fields required when `strict` is omitted.
             // Let Pi send `strict: false` unless the tool opts into constrained sampling.
             ...(apiProtocol === "responses" ? { supportsStrictMode: true } : {}),
+            ...(compatibleEndpointPreset(baseUrl)?.promptCacheKey
+              ? { promptCacheKeyMode: "enabled" as const }
+              : {}),
             supportsReasoningEffort: reasoning,
             thinkingFormat: "openai",
           },
@@ -585,7 +589,12 @@ function probeModelIds(
   const ids: string[] = [];
   for (const entry of entries) {
     const id = typeof entry?.id === "string" ? entry.id.trim() : "";
-    if (!id || (opts.chatOnly && isTaggedNonChatModel(entry))) continue;
+    if (
+      !id ||
+      (opts.chatOnly && isTaggedNonChatModel(entry)) ||
+      opts.excludedModelIdPrefixes?.some((prefix) => id.startsWith(prefix))
+    )
+      continue;
     if (id.length > MAX_MODEL_ID_LENGTH || ids.length >= maxModelIds) {
       throw new ConnectionSetupError("Model server returned too many or overly long model ids");
     }
@@ -706,6 +715,7 @@ type OpenAiCompatibleListInput = {
 };
 type OpenAiCompatibleListOptions = OpenAiCompatibleUrlPolicy & {
   catalogProbe?: boolean;
+  excludedModelIdPrefixes?: readonly string[];
   onLabel?: (id: string, name: string) => void;
 };
 
@@ -730,9 +740,11 @@ export async function probeOpenAiCompatibleModelDetails(
 ): Promise<Record<string, ListedModelDetails>> {
   const details: Record<string, ListedModelDetails> = Object.create(null);
   await listOpenAiCompatibleModels(input, fetchImpl, signal, opts, details);
+  const presetLevels = compatibleEndpointPreset(input.baseUrl)?.thinkingLevels;
   // A later row or page can increase the context window for the same model.
   for (const model of Object.values(details)) {
     if (!modelOutputLeavesInputRoom(model.maxTokens, model.contextWindow)) delete model.maxTokens;
+    if (model.reasoning && presetLevels) model.thinkingLevels ??= [...presetLevels];
     // A model can reason internally without accepting any named effort.
     if (model.thinkingLevels?.length === 0) model.reasoning = false;
     else if (!model.reasoning) delete model.thinkingLevels;
@@ -799,11 +811,17 @@ async function listOpenAiCompatibleModels(
       }
       return overTransport(readBoundedJson(response, opts));
     };
+    const excludedModelIdPrefixes = compatibleEndpointPreset(baseUrl.href)?.excludedModelIdPrefixes;
     while (true) {
       const body = await readPage();
       const pageIds = probeModelIds(
         body,
-        { ...opts, containsSecret, chatOnly: baseUrl.hostname === "api.deepinfra.com" },
+        {
+          ...opts,
+          containsSecret,
+          chatOnly: baseUrl.hostname === "api.deepinfra.com",
+          excludedModelIdPrefixes,
+        },
         details,
       );
       if (ids.length + pageIds.length > maxModelIds) {

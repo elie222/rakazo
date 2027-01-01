@@ -324,6 +324,7 @@ describe("reasoning efforts an endpoint refuses", () => {
       "400: Invalid reasoning effort",
       "400: reasoning_effort is not supported for this model",
       "400: Unsupported reasoning_effort: it must be omitted for this model",
+      '400: {"message":"Reasoning is mandatory for this model and cannot be disabled."}',
     ])
       expect(acceptedReasoningEfforts(model({ off: "none" }), message)).toEqual({ off: null });
     expect(

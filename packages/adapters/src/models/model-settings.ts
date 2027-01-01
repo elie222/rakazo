@@ -48,6 +48,7 @@ export function compatibleModelDefaults(
   const {
     displayName: _displayName,
     thinkingLevels: _levels,
+    cost: _cost,
     ...listed
   } = secret.listedModels?.[modelId.trim()] ?? {};
   const url = URL.parse(secret.baseUrl);

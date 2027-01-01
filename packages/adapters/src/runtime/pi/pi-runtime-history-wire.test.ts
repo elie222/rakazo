@@ -69,6 +69,7 @@ async function wireBody(
     | {
         input?: unknown[];
         messages: WireMessage[];
+        prompt_cache_key?: unknown;
         system?: unknown;
         tools?: Array<{ function: { name: string } }>;
       }
@@ -480,6 +481,24 @@ it("keeps compatible session affinity across turns and isolates users and destin
     {},
   );
   expect(ids.at(-1)).toBe("manual");
+});
+
+it("sends Relace an opaque prompt cache key without a session affinity header", async () => {
+  let affinity: string | null = "missing";
+  const body = await wireBody(
+    {
+      ...compatible,
+      id: "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      baseUrl: "https://models.relace.ai/v1",
+    },
+    (headers) => {
+      affinity = headers.get("x-session-id");
+      return completionsReply();
+    },
+    {},
+  );
+  expect(body.prompt_cache_key).toMatch(/^[a-f0-9]{64}$/);
+  expect(affinity).toBeNull();
 });
 
 const astra = {

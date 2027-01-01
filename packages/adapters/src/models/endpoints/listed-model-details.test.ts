@@ -41,6 +41,88 @@ describe("listedModelDetails", () => {
     ).toEqual({ contextWindow: 200_000, maxTokens: 64_000, images: true, reasoning: false });
   });
 
+  it("reads capabilities and token limits from nested modality documents", () => {
+    expect(
+      listedModelDetails({
+        id: "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        name: "DeepSeek: DeepSeek V4.1 Flash 1214",
+        input_modalities: [
+          {
+            type: "text",
+            supported_inputs: {
+              max_context_length: { value: 1_048_576, unit: "token" },
+            },
+            pricing: [
+              { type: "prompt", unit: "token", cost_usd: "0.0000001" },
+              { type: "cached_prompt", unit: "token", cost_usd: "0.000000002" },
+            ],
+          },
+          {
+            type: "image",
+            supported_inputs: {
+              sources: { type: "enum", values: ["url", "base64"] },
+              references: { type: "integer", min: 0, max: 32 },
+            },
+          },
+        ],
+        output_modalities: [
+          {
+            type: "text",
+            max_length: { value: 393_216, unit: "token" },
+            supported_parameters: {
+              reasoning: { type: "boolean" },
+              reasoning_effort: {
+                type: "enum",
+                values: ["none", "low", "medium", "high", "max"],
+              },
+              tools: { type: "boolean" },
+            },
+            pricing: [{ type: "completion", unit: "token", cost_usd: "0.0000004" }],
+          },
+        ],
+      }),
+    ).toEqual({
+      displayName: "DeepSeek: DeepSeek V4.1 Flash 1214",
+      contextWindow: 1_048_576,
+      maxTokens: 393_216,
+      images: true,
+      maxImagesPerPrompt: 32,
+      reasoning: true,
+      thinkingLevels: ["off", "low", "medium", "high", "max"],
+      cost: { input: 0.1, output: 0.4, cacheRead: 0.002, cacheWrite: 0 },
+    });
+  });
+
+  it("treats unusable modality values as no support", () => {
+    expect(
+      listedModelDetails({
+        input_modalities: [
+          { type: "text" },
+          {
+            type: "image",
+            supported_inputs: { sources: { type: "enum", values: [] } },
+          },
+        ],
+        output_modalities: [
+          {
+            type: "text",
+            supported_parameters: {
+              reasoning_effort: { type: "enum", values: [] },
+            },
+          },
+        ],
+      }),
+    ).toEqual({ images: false, reasoning: false, thinkingLevels: [] });
+    expect(
+      listedModelDetails({
+        input_modalities: [
+          { type: "text" },
+          { type: "image", supported_inputs: { sources: { type: "enum", values: ["url"] } } },
+        ],
+      }).images,
+    ).toBe(false);
+  });
+
   it("distinguishes no usable reasoning efforts from an unreadable list", () => {
     const reasoning = (levels: unknown) =>
       listedModelDetails({ supported_reasoning_levels: levels }).reasoning;
@@ -71,6 +153,32 @@ describe("listedModelPricing", () => {
       input: 1,
       output: 0,
     });
+  });
+
+  it("reads nested modality token pricing", () => {
+    expect(
+      listedModelPricing({
+        input_modalities: [
+          {
+            type: "text",
+            pricing: [
+              { type: "prompt", unit: "token", cost_usd: "0.0000001" },
+              { type: "cached_prompt", unit: "token", cost_usd: "0.000000002" },
+              { type: "cache_write", unit: "token", cost_usd: "0" },
+            ],
+          },
+        ],
+        output_modalities: [
+          {
+            type: "text",
+            pricing: [
+              { type: "completion", unit: "token", cost_usd: "0.0000004" },
+              { type: "completion", unit: "image", cost_usd: "0.05" },
+            ],
+          },
+        ],
+      }),
+    ).toEqual({ input: 0.1, output: 0.4, cacheRead: 0.002, cacheWrite: 0 });
   });
 
   it("ignores a tier whose unit conversion overflows", () => {

@@ -288,9 +288,12 @@ export function withOutputBudget(
   };
 }
 
-/** "Unsupported reasoning effort", "invalid reasoning_effort", "reasoning effort is not supported". */
+/**
+ * "Unsupported reasoning effort", "invalid reasoning_effort", "reasoning effort is not supported",
+ * and "Reasoning is mandatory", which refuses the off value.
+ */
 const UNSUPPORTED_REASONING_EFFORT =
-  /\b(?:unsupported|invalid) reasoning[ _]effort\b|\breasoning[ _]effort\b[^.;:\n]{0,30}?\b(?:not supported|unsupported|invalid)\b/i;
+  /\b(?:unsupported|invalid) reasoning[ _]effort\b|\breasoning[ _]effort\b[^.;:\n]{0,30}?\b(?:not supported|unsupported|invalid)\b|\breasoning is mandatory\b/i;
 
 /**
  * "must be" lists choices only when an effort name follows it, unlike "must be omitted".

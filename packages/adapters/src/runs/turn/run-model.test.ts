@@ -33,7 +33,13 @@ it("runs a model at its own level, else at the one its connection keeps for that
       baseUrl: "https://models.example.com/v1",
       apiProtocol: "responses",
       enabledModelIds: ["served", "other"],
-      listedModels: { other: { reasoning: true, thinkingLevels: ["low", "high"] } },
+      listedModels: {
+        other: {
+          reasoning: true,
+          thinkingLevels: ["low", "high"],
+          cost: { input: 0.1, output: 0.4, cacheRead: 0.002, cacheWrite: 0 },
+        },
+      },
       models,
     });
     const deps = {
@@ -58,7 +64,9 @@ it("runs a model at its own level, else at the one its connection keeps for that
   expect(own.thinkingLevel).toBe("max");
   const other = await fields("other");
   expect(other.thinkingLevel).toBeNull();
+  expect(other.cost).toEqual({ input: 0.1, output: 0.4, cacheRead: 0.002, cacheWrite: 0 });
   const { model } = resolveRuntimeModel({ provider: credential.provider, id: "other", ...other });
+  expect(model?.cost).toEqual({ input: 0.1, output: 0.4, cacheRead: 0.002, cacheWrite: 0 });
   expect(thinkingLevelFor(model!)).toBe("high");
   expect(thinkingLevelFor(model!, "xhigh")).toBe("high");
   const overrides = { other: { apiProtocol: "anthropic-messages" as const } };

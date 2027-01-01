@@ -380,6 +380,7 @@ function storedModelRunFields(
     region: apiKeySecret?.region,
     zeroDataRetention: apiKeySecret?.zeroDataRetention,
     cacheCapabilities: secret.kind !== "oauth" ? secret.cacheCapabilities : undefined,
+    cost: endpoint?.listedModels?.[modelId]?.cost,
     acceptsImages: settings.images,
     maxImagesPerPrompt: settings.maxImagesPerPrompt,
     contextWindow: settings.contextWindow,
