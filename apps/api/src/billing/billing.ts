@@ -593,6 +593,7 @@ export function createBillingService(deps: {
       ]);
       if (granted) {
         evictReadCache(prisma, `memberBillingSummary:${actor.spaceId}:${actor.userId}`);
+        await notifyCreditsAdded(organizationId, deps.onCreditsAdded);
       }
       const credits = granted
         ? await unexpiredCreditBalance(prisma, organizationId)
@@ -916,6 +917,7 @@ export function createBillingService(deps: {
         code,
       });
       await publishOrganizationChange(prisma, deps.realtime, credited);
+      await notifyCreditsAdded(credited, deps.onCreditsAdded);
     },
 
     async cancelForDeletedUser(userId) {
