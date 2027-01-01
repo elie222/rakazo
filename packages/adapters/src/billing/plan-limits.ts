@@ -9,6 +9,12 @@ import {
 } from "../models/model-provider-allowlist.js";
 import { modelProviderDefinition, modelProviders } from "../models/model-provider-registry.js";
 import { parseModelSecret } from "../models/model-secret.js";
+import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
+import type {
+  AntigravityPlanLimitsReading,
+  AntigravityUsageLoader,
+} from "./antigravity-plan-limits.js";
+import { AntigravityPlanLimitsReader } from "./antigravity-plan-limits.js";
 
 export {
   type PlanLimitsProvider,
@@ -23,9 +29,10 @@ const FAILURE_RETRY_MS = 15_000;
 const STALE_MS = 30 * 60_000;
 const MAX_ENTRIES = 512;
 
-export const PLAN_LIMIT_PROVIDERS = Object.keys(modelProviders).filter((id) =>
-  Boolean(modelProviderDefinition(id)?.planLimits),
-);
+export const PLAN_LIMIT_PROVIDERS = [
+  ...Object.keys(modelProviders).filter((id) => Boolean(modelProviderDefinition(id)?.planLimits)),
+  ANTIGRAVITY_CLI_PROVIDER_ID,
+];
 
 type PlanLimitsReading = {
   status: PlanLimitsStatus;
@@ -50,11 +57,27 @@ type Entry = {
 export class PlanLimitsReader {
   private readonly cache = new Map<string, Entry>();
   private readonly pending = new Map<string, Promise<PlanLimitsReading>>();
+  private readonly antigravity: AntigravityPlanLimitsReader;
 
   constructor(
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly now: () => number = Date.now,
-  ) {}
+    antigravity?: AntigravityUsageLoader | AntigravityPlanLimitsReader,
+  ) {
+    this.antigravity =
+      antigravity instanceof AntigravityPlanLimitsReader
+        ? antigravity
+        : antigravity
+          ? new AntigravityPlanLimitsReader(antigravity, now, () => true)
+          : new AntigravityPlanLimitsReader(undefined, now);
+  }
+
+  async readAntigravitySnapshot(
+    key: string,
+    opts?: { refresh?: boolean },
+  ): Promise<AntigravityPlanLimitsReading | null> {
+    return this.antigravity.readSnapshot(key, opts);
+  }
 
   /** Null when the provider has no readable allowance or it could not be read lately. */
   async read(
@@ -201,20 +224,55 @@ export async function readMemberPlanLimits(
   });
   const ciphertexts = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
   const plans = await Promise.all(
-    rows.map(async (row): Promise<PlanLimits | null> => {
+    rows.map(async (row): Promise<PlanLimits[]> => {
       const ciphertext = ciphertexts.get(row.secretId);
-      if (!ciphertext) return null;
-      let credential: OAuthCredential | null = null;
+      if (!ciphertext) return [];
+      let stored: ReturnType<typeof parseModelSecret>;
       try {
-        const stored = parseModelSecret(
+        stored = parseModelSecret(
           await readModelCredential(secretStore, ciphertext, row.secretId, "selection"),
         );
-        // An API key has no subscription allowance to read.
-        if (stored.kind !== "oauth" || stored.reconnectRequired) return null;
-        credential = stored.credential;
       } catch {
-        return null;
+        return [];
       }
+      if (row.provider === ANTIGRAVITY_CLI_PROVIDER_ID) {
+        if (stored.kind !== "cli") return [];
+        const refreshThis = Boolean(
+          opts?.refresh &&
+            (!opts.credentialId ||
+              opts.credentialId === row.id ||
+              opts.credentialId.startsWith(`${row.id}:`)),
+        );
+        const reading = await reader.readAntigravitySnapshot(
+          `${userId}:${row.secretId}`,
+          refreshThis ? { refresh: true } : undefined,
+        );
+        if (!reading) return [];
+        if (!reading.groups.length) {
+          if (!opts?.includeUnavailable) return [];
+          return [
+            {
+              credentialId: row.id,
+              name: "Antigravity",
+              label: row.label,
+              status: reading.status,
+              fetchedAt: reading.fetchedAt,
+              windows: [],
+            },
+          ];
+        }
+        return reading.groups.map((group) => ({
+          credentialId: `${row.id}:${group.slug}`,
+          name: "Antigravity",
+          label: group.label,
+          status: reading.status,
+          fetchedAt: reading.fetchedAt,
+          windows: group.windows,
+        }));
+      }
+      // An API key has no subscription allowance to read.
+      if (stored.kind !== "oauth" || stored.reconnectRequired) return [];
+      const credential: OAuthCredential = stored.credential;
       if (credential.expires <= Date.now()) onExpiredToken(row.secretId, row.provider);
       // A new sign-in gets a new secret, so its readings never mix with the old account's.
       const reading = await reader.readSnapshot(
@@ -225,18 +283,20 @@ export async function readMemberPlanLimits(
           ? { refresh: true }
           : undefined,
       );
-      if (!reading) return null;
-      if (!reading.windows.length && !opts?.includeUnavailable) return null;
+      if (!reading) return [];
+      if (!reading.windows.length && !opts?.includeUnavailable) return [];
       const name = modelProviderDefinition(row.provider)?.planLimits?.name ?? row.label;
-      return {
-        credentialId: row.id,
-        name,
-        label: row.label,
-        status: reading.status,
-        fetchedAt: reading.fetchedAt,
-        windows: reading.windows,
-      };
+      return [
+        {
+          credentialId: row.id,
+          name,
+          label: row.label,
+          status: reading.status,
+          fetchedAt: reading.fetchedAt,
+          windows: reading.windows,
+        },
+      ];
     }),
   );
-  return plans.filter((plan): plan is PlanLimits => plan !== null);
+  return plans.flat();
 }
