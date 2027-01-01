@@ -758,6 +758,8 @@ export interface BillingProvider {
   firstPaymentAt?(subscriptionId: string): Promise<Date | null>;
   /** Check the caller’s lease before each seat write, including retries after a lookup. */
   updateSeats(customerId: string, seats: number, beforeWrite?: () => Promise<void>): Promise<void>;
+  /** Cancel only this subscription if it is still an unpaid trial. */
+  cancelTrial(customerId: string, subscriptionId: string): Promise<void>;
   cancelCustomerSubscriptions(customerId: string): Promise<void>;
   /**
    * Verifies the signature. `null` means the request is not authentic. An event about a payment

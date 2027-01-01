@@ -168,6 +168,43 @@ dbTests("own-key trial across organizations", () => {
     });
   });
 
+  it("grants one simultaneous trial per card across owners and lets the other pay", async () => {
+    const fingerprint = `shared-card-${stamp}`;
+    const start = async (name: string) => {
+      const { first } = await ownerWith(name);
+      await service.selectFunding(first.actor, "byok");
+      const customerId = await customerOf(first.organizationId);
+      provider.completeByokCheckout(customerId, fingerprint);
+      return { customerId, actor: first.actor };
+    };
+    const [left, right] = await Promise.all([start("left"), start("right")]);
+    await Promise.all([service.sync(left.customerId), service.sync(right.customerId)]);
+    const [accepted, denied] = (await service.status(left.actor)).access
+      ? [left, right]
+      : [right, left];
+    await service.sync(accepted.customerId);
+    await service.sync(denied.customerId);
+    await expect(service.status(accepted.actor)).resolves.toMatchObject({
+      state: "trialing",
+      access: true,
+      balanceUsd: trialTerms()!.includedCreditCents / 100,
+    });
+    await expect(service.status(denied.actor)).resolves.toMatchObject({
+      trialAvailable: false,
+      trialCardBlocked: true,
+      access: false,
+      balanceUsd: 0,
+    });
+    await service.selectFunding(denied.actor, "byok");
+    expect(provider.byokCheckouts.get(denied.customerId)?.trialDays).toBeUndefined();
+    provider.completeByokCheckout(denied.customerId, fingerprint);
+    await service.sync(denied.customerId);
+    await expect(service.status(denied.actor)).resolves.toMatchObject({
+      state: "active",
+      access: true,
+    });
+  });
+
   it("keeps the trial for the same organization's reopened checkout", async () => {
     const owner = await ownerWith("reopen");
     await service.selectFunding(owner.first.actor, "byok");

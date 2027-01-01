@@ -5,7 +5,6 @@ import {
 } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import {
-  encodeStripeForm,
   mapStripeSubscriptionStatus,
   parseStripeWebhook,
   StripeBillingProvider,
@@ -14,6 +13,7 @@ import {
 } from "./stripe-billing.js";
 import type { StripeFailure } from "./stripe-emulator.js";
 import { StripeEmulator } from "./stripe-emulator.js";
+import { encodeStripeForm } from "./stripe-form.js";
 
 function setup(wrapFetch?: (wire: StripeEmulator) => typeof fetch) {
   const wire = new StripeEmulator();
