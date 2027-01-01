@@ -2772,7 +2772,7 @@ msgstr "{time}に"
 
 #: packages/i18n/src/cron.ts
 msgid "at {times} and {last}"
-msgstr "{times}と{last}に"
+msgstr "{times}、{last}に"
 
 #: apps/web/src/pages/routines/RoutineSchedule.tsx
 msgid "at {timeSelect}"
@@ -8999,7 +8999,7 @@ msgstr "毎週{day}"
 
 #: packages/i18n/src/cron.ts
 msgid "Every {days} and {last}"
-msgstr "毎週{days}と{last}"
+msgstr "毎週{days}、{last}"
 
 #: apps/web/src/pages/routines/RoutineSchedule.tsx
 msgid "every {intervalAmountSelect} {intervalUnitSelect}"
