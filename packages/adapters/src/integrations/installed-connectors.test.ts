@@ -93,6 +93,7 @@ describe("OpenAPI connector import", () => {
       workspaceId: "workspace-1",
       userId: "user-1",
       signal: new AbortController().signal,
+      mcpDiscovery: "deferred",
     } as never;
 
     const [search, load, execute] = await provider.discoverTools(context);
@@ -225,6 +226,7 @@ describe("OpenAPI connector import", () => {
       workspaceId: "workspace-1",
       userId: "user-1",
       signal: new AbortController().signal,
+      mcpDiscovery: "deferred",
     } as never;
     const execute = (await provider.discoverTools(context))[2]!;
     const marker = "__rakazoCatalogTool";
@@ -355,6 +357,7 @@ describe("OpenAPI connector import", () => {
       workspaceId: "workspace-1",
       userId: "user-1",
       signal: new AbortController().signal,
+      mcpDiscovery: "deferred",
     } as never;
 
     const discovered = await provider.discoverTools(context);
@@ -433,6 +436,7 @@ describe("OpenAPI connector import", () => {
       workspaceId: "workspace-1",
       userId: "user-1",
       signal: new AbortController().signal,
+      mcpDiscovery: "deferred",
     } as never;
 
     const directPrisma = {
