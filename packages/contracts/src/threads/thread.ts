@@ -61,6 +61,12 @@ const PendingVideoSchema = z.object({
 });
 export type PendingVideo = z.infer<typeof PendingVideoSchema>;
 
+const ThreadPromptSuggestionSchema = z.object({
+  runId: Id,
+  text: z.string(),
+});
+export type ThreadPromptSuggestion = z.infer<typeof ThreadPromptSuggestionSchema>;
+
 export const ThreadSnapshotSchema = z.object({
   threadId: Id,
   spaceId: Id.optional(),
@@ -77,5 +83,6 @@ export const ThreadSnapshotSchema = z.object({
   latestTerminal: RunSchema.pick({ id: true, createdAt: true, completedAt: true }).optional(),
   computer: ComputerStatusSchema.optional(),
   pendingVideos: z.array(PendingVideoSchema).optional(),
+  promptSuggestion: ThreadPromptSuggestionSchema.nullable().optional(),
 });
 export type ThreadSnapshot = z.infer<typeof ThreadSnapshotSchema>;

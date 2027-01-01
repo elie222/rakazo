@@ -2764,6 +2764,46 @@ describe("thread event reduction from sparse live events", () => {
     );
     expect(view?.messages[0]?.threadId).toBe("chat");
   });
+
+  it("applies promptSuggestion from thread.meta and clears it on new activity", () => {
+    const metaEvent = {
+      type: "thread.meta",
+      seq: 4,
+      runId: "run-1",
+      payload: { promptSuggestion: { text: "approved both, go ahead" } },
+    };
+    expect(isThreadSnapshotEvent(metaEvent)).toBe(true);
+    expect(
+      isThreadSnapshotEvent({ type: "thread.meta", payload: { activity: { thinking: true } } }),
+    ).toBe(false);
+
+    const withSuggestion = reduceThreadSnapshot(liveSnapshot(), metaEvent);
+    expect(withSuggestion?.promptSuggestion).toEqual({
+      runId: "run-1",
+      text: "approved both, go ahead",
+    });
+
+    const clearedByMessage = reduceThreadSnapshot(withSuggestion, {
+      type: "thread.message.created",
+      seq: 5,
+      payload: { messageId: "m-2", role: "user", blocks: [{ kind: "text", text: "hi" }] },
+    });
+    expect(clearedByMessage?.promptSuggestion).toBeNull();
+
+    const clearedByRun = reduceThreadSnapshot(withSuggestion, {
+      type: "run.started",
+      seq: 5,
+      runId: "run-2",
+      payload: { trigger: "user" },
+    });
+    expect(clearedByRun?.promptSuggestion).toBeNull();
+
+    const ignoredWhileBusy = reduceThreadSnapshot(clearedByRun, {
+      ...metaEvent,
+      seq: 6,
+    });
+    expect(ignoredWhileBusy?.promptSuggestion).toBeNull();
+  });
 });
 
 type LiveSnapshot = Omit<LiveThreadSnapshot, "members"> & {

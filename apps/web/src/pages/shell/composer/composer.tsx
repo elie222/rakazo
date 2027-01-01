@@ -1,6 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { AgentSkillCatalogEntry, ThreadMessage } from "@rakazo/contracts";
+import type {
+  AgentSkillCatalogEntry,
+  ThreadMessage,
+  ThreadPromptSuggestion,
+} from "@rakazo/contracts";
 import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@rakazo/core";
 import {
   composerMentionQuery,
@@ -16,7 +20,7 @@ import {
 } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { Box } from "lucide-react";
-import type { ClipboardEvent, ComponentProps, ReactNode, RefObject } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
 import {
   memo,
   useEffect,
@@ -44,7 +48,6 @@ import {
   writeComposerDraft,
   writeComposerRetryNonce,
 } from "../../../lib/composer/composer-draft";
-import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { usePageSession } from "../../../lib/pages/pages";
 import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
@@ -67,6 +70,7 @@ import {
   PendingAttachmentChips,
   SlashPicker,
 } from "./composer-parts";
+import { useComposerPaste } from "./composer-paste";
 import type { QuoteActions } from "./composer-quotes";
 import { ComposerQuotes } from "./composer-quotes";
 import { recordMessageSent } from "./github-star-prompt";
@@ -76,6 +80,7 @@ import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
 import { usePageCitations } from "./use-page-citations";
+import { usePromptSuggestion } from "./use-prompt-suggestion";
 
 export const LARGE_PASTE_THRESHOLD = 4_000;
 
@@ -133,6 +138,7 @@ const ComposerBody = memo(function Composer({
   enterToSend,
   sendColors,
   modelPicker,
+  promptSuggestion,
   docked = false,
 }: Omit<ComposerErrorProps, "onSendAsFile" | "textareaRef"> & {
   activeName?: string;
@@ -177,8 +183,8 @@ const ComposerBody = memo(function Composer({
   point?: "pill" | "panel";
   leading?: ReactNode;
   enterToSend: boolean;
-  /** The bot's color, as your messages to it wear it; the send button matches them. */
   sendColors?: { background: string; foreground: string };
+  promptSuggestion?: ThreadPromptSuggestion | null;
   /** The chat's model, shown beside Send when the person turned that on. */
   modelPicker?: ReactNode;
   /** Floating over an open page instead of sitting under the chat. */
@@ -190,12 +196,6 @@ const ComposerBody = memo(function Composer({
     bindings: readComposerDraftBindings(draftKey),
   }));
   const [imeComposing, setImeComposing] = useState(false);
-  const [largePaste, setLargePaste] = useState<{
-    text: string;
-    before: typeof composition;
-    start: number;
-    end: number;
-  } | null>(null);
   const draft = composition.text;
   const mentionBindings = composition.bindings;
   const compositionRef = useRef(composition);
@@ -212,7 +212,7 @@ const ComposerBody = memo(function Composer({
     ].slice(0, 3);
   }
   function commitComposition(next: typeof composition, persist = true) {
-    setLargePaste(null);
+    clearLargePasteRef.current();
     const previous = compositionRef.current;
     compositionRef.current = next;
     setComposition(next);
@@ -451,7 +451,7 @@ const ComposerBody = memo(function Composer({
   const canSend = hasDraft || quoted;
 
   function markEdited() {
-    setLargePaste(null);
+    clearLargePasteRef.current();
     onDraftEdited?.();
     editRevision.current += 1;
     retryNonce.current = null;
@@ -507,7 +507,8 @@ const ComposerBody = memo(function Composer({
 
   async function send(imageHandling?: "file") {
     if (!canSend || sending || disabled || chatWasDeleted(draftKey)) return;
-    setLargePaste(null);
+    suggestion.consume();
+    clearLargePaste();
     const revision = editRevision.current;
     // Recovery rebuilds only plain text. Reusing a nonce for a different payload would lose edits.
     const clientNonce =
@@ -576,43 +577,45 @@ const ComposerBody = memo(function Composer({
     setSelectedSkills(selectedSkills);
   }
 
-  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    const clipboardData = event.clipboardData;
-    if (disabled || !clipboardData) return;
-    const text = clipboardData.getData("text/plain");
-    const files = isFilePaste(clipboardData);
-    if (!files && text.length <= LARGE_PASTE_THRESHOLD) return;
-    event.preventDefault();
-    if (files) pickAttachments(clipboardData.files);
-    if (!text) return;
-    const textarea = event.currentTarget;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const before = compositionRef.current;
-    rememberSelection(textarea);
-    const caret = start + text.length;
-    updateDraft(`${before.text.slice(0, start)}${text}${before.text.slice(end)}`, caret);
-    pendingCaret.current = { start: caret, end: caret };
-    if (!files) setLargePaste({ text, before, start, end });
-  }
-
-  function attachLargePaste() {
-    if (!largePaste || disabled) return;
-    const file = new File([largePaste.text], "pasted-text.txt", { type: "text/plain" });
-    // Rejection leaves the pasted text available and the normal attachment notice visible.
-    if (!onAttachmentPick([file])) return;
-    markEdited();
-    commitComposition(largePaste.before);
-    updatePickers(
-      largePaste.before.text,
-      largePaste.start,
-      largePaste.end,
-      largePaste.before.bindings,
-    );
-    pendingCaret.current = { start: largePaste.start, end: largePaste.end };
-  }
+  const clearLargePasteRef = useRef(() => {});
+  const { largePaste, clearLargePaste, handlePaste, attachLargePaste } = useComposerPaste({
+    disabled,
+    threshold: LARGE_PASTE_THRESHOLD,
+    getBefore: () => compositionRef.current,
+    pickAttachments,
+    onAttachmentPick,
+    rememberSelection,
+    updateDraft,
+    markEdited,
+    commitComposition,
+    updatePickers,
+    setPendingCaret: (range) => {
+      pendingCaret.current = range;
+    },
+  });
+  clearLargePasteRef.current = clearLargePaste;
 
   const showComposerPlaceholder = draft.length === 0 && selectedSkills.length === 0;
+  const suggestion = usePromptSuggestion({
+    suggestion: promptSuggestion,
+    eligible:
+      showComposerPlaceholder &&
+      !running &&
+      !sending &&
+      !disabled &&
+      !replyTarget &&
+      pendingAttachments.length === 0 &&
+      !imeComposing,
+    fallbackPlaceholder: showComposerPlaceholder
+      ? activeName
+        ? t`Message ${activeName}`
+        : t`Message…`
+      : undefined,
+    onAccept: (text) => {
+      updateDraft(text);
+      pendingCaret.current = { start: text.length, end: text.length };
+    },
+  });
 
   const replyName = replyTarget ? (replyTargetName ?? previewMessageText(replyTarget)) : "";
   // A new object restarts the wait; null cancels it.
@@ -738,7 +741,7 @@ const ComposerBody = memo(function Composer({
             variant="ghost"
             size="sm"
             onClick={() => {
-              setLargePaste(null);
+              clearLargePaste();
               textareaRef.current?.focus();
             }}
           >
@@ -930,6 +933,7 @@ const ComposerBody = memo(function Composer({
                   void send();
                   return;
                 }
+                if (suggestion.handleKeyDown(event)) return;
                 handleComposerEscape(event, {
                   pickKeys,
                   running,
@@ -940,13 +944,7 @@ const ComposerBody = memo(function Composer({
                 });
               }}
               disabled={disabled}
-              placeholder={
-                showComposerPlaceholder
-                  ? activeName
-                    ? t`Message ${activeName}`
-                    : t`Message…`
-                  : undefined
-              }
+              placeholder={suggestion.placeholder}
               aria-label={activeName ? t`Message ${activeName}` : t`Message`}
               role="combobox"
               aria-autocomplete="list"

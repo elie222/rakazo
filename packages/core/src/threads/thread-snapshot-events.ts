@@ -1,5 +1,5 @@
 import type { Run, RunStatus, RunTrigger, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
-import { RUN_TRIGGERS } from "@rakazo/contracts";
+import { promptSuggestionFromPayload, RUN_TRIGGERS } from "@rakazo/contracts";
 import {
   clearQuotaWaitActivity,
   isRunTerminalEvent,
@@ -61,6 +61,7 @@ export type LiveThreadSnapshot = ThreadHistory<LiveThreadMessage> & {
   activeRuns?: LiveThreadRun[];
   latestTerminal?: ThreadSnapshot["latestTerminal"];
   members?: { botId: string; status?: string }[];
+  promptSuggestion?: ThreadSnapshot["promptSuggestion"];
 };
 
 const runTriggers = new Set<string>(RUN_TRIGGERS);
@@ -87,7 +88,10 @@ export function groupRunHeadline<R extends LiveThreadRun>(
   return primary;
 }
 
-export function isThreadSnapshotEvent(event: { type: string }): boolean {
+export function isThreadSnapshotEvent(event: {
+  type: string;
+  payload?: Record<string, unknown>;
+}): boolean {
   return (
     event.type === "thread.cleared" ||
     event.type === "thread.progress" ||
@@ -97,6 +101,7 @@ export function isThreadSnapshotEvent(event: { type: string }): boolean {
     event.type === "agent.tool.completed" ||
     event.type === "thread.message.created" ||
     event.type === "thread.message.updated" ||
+    (event.type === "thread.meta" && Boolean(promptSuggestionFromPayload(event.payload))) ||
     event.type === "run.started" ||
     event.type === "run.waiting_input" ||
     event.type === "computer.takeover.requested" ||
@@ -150,8 +155,29 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   }
 
   if (event.type === "thread.cleared") {
-    const { skippedImageIds: _skips, latestTerminal: _terminal, ...rest } = prev;
-    return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
+    const {
+      skippedImageIds: _skips,
+      latestTerminal: _terminal,
+      promptSuggestion: _suggestion,
+      ...rest
+    } = prev;
+    return {
+      ...rest,
+      cursor,
+      messages: [],
+      olderCursor: null,
+      run: null,
+      activeRuns: [],
+      ...(prev.promptSuggestion ? { promptSuggestion: null } : {}),
+    };
+  }
+  if (event.type === "thread.meta") {
+    const suggestion = promptSuggestionFromPayload(payload);
+    if (!suggestion || !event.runId) return advanced();
+    if (activeThreadRuns(prev).some((candidate) => isActive(candidate.status as RunStatus))) {
+      return advanced();
+    }
+    return { ...prev, cursor, promptSuggestion: { runId: event.runId, text: suggestion.text } };
   }
   if (event.type === "run.started") {
     // Background runs (ticket work) stay invisible in the transcript; the server
@@ -161,7 +187,14 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     }
     const members = updateMemberStatus(prev.members, event.botId, "running");
     if (!event.runId) {
-      return members === prev.members ? advanced() : { ...prev, cursor, members };
+      return members === prev.members && !prev.promptSuggestion
+        ? advanced()
+        : {
+            ...prev,
+            cursor,
+            members,
+            ...(prev.promptSuggestion ? { promptSuggestion: null } : {}),
+          };
     }
     const runId = event.runId;
     const previousRun =
@@ -190,6 +223,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       messages,
       run: prev.groupId && prev.run?.status === "failed" && prev.run.id !== run.id ? prev.run : run,
       activeRuns,
+      ...(prev.promptSuggestion ? { promptSuggestion: null } : {}),
     };
   }
   if (event.type === "run.waiting_input" || event.type === "computer.takeover.requested") {
@@ -512,6 +546,9 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       messages,
       activeRuns,
       run: settledHelper && prev.run?.id === requestRunId ? (activeRuns?.[0] ?? null) : prev.run,
+      ...(event.type === "thread.message.created" && prev.promptSuggestion
+        ? { promptSuggestion: null }
+        : {}),
     };
   }
   return prev;

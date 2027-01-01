@@ -526,6 +526,16 @@ function modelTurnRequest(
     onTranscript: (transcript) => {
       state.reply.transcript = transcript;
     },
+    ...(run.trigger === "user" &&
+    !thread.groupId &&
+    !thread.sideChatOfMessageId &&
+    !thread.externalConversationId
+      ? {
+          onPromptSuggestionSampler: (sampler: (signal: AbortSignal) => Promise<string | null>) => {
+            state.reply.promptSuggestionSampler = sampler;
+          },
+        }
+      : {}),
     ...(!turn.records.replaysToolHistory && turn.records.historyReach !== "recent"
       ? {
           onVisibleTurnCache: (hint: string) => {

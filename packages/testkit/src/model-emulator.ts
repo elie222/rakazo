@@ -3,6 +3,7 @@ import type { ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { PROMPT_SUGGESTION_INSTRUCTION } from "@rakazo/adapters";
 
 export interface ModelEmulatorRequest {
   model: string;
@@ -91,10 +92,38 @@ export async function startModelEmulator(options: {
         chunks.push(Buffer.from(chunk));
       }
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelEmulatorRequest;
-      requests.push(body);
       assert.equal(body.model, modelId, "Model routing changed");
       assert.equal(body.stream, true, "Expected streaming model request");
       assert.ok(Array.isArray(body.messages), "Expected model messages");
+      const lastMessage = body.messages.at(-1);
+      // Background prompt-suggestion side-calls run after finalizeRun and must not steal a
+      // sequential scripted turn step in fixtures that only script the conversation turns.
+      if (lastMessage?.role === "user" && lastMessage.content === PROMPT_SUGGESTION_INSTRUCTION) {
+        response.writeHead(200, {
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache",
+        });
+        response.flushHeaders();
+        for (const [delta, finishReason] of [
+          [{ role: "assistant" }, null],
+          [{ content: "NO_RESPONSE" }, null],
+          [{}, "stop"],
+        ] as const) {
+          response.write(
+            `data: ${JSON.stringify({
+              id: "fixture-prompt-suggestion",
+              object: "chat.completion.chunk",
+              created: 0,
+              model: modelId,
+              choices: [{ index: 0, delta, finish_reason: finishReason }],
+            })}\n\n`,
+          );
+        }
+        response.write("data: [DONE]\n\n");
+        response.end();
+        return;
+      }
+      requests.push(body);
       const step = options.steps[stepIndex++];
       assert.ok(step, `Unexpected model request ${stepIndex}`);
       await step.expect(body);

@@ -966,6 +966,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               onSlashAction={composer.runSlashAction}
               onEmptied={composer.composerEmptied}
               model={composerModel}
+              promptSuggestion={!inGroup && !sideThreadId ? (snap?.promptSuggestion ?? null) : null}
               userBubble={userBubble}
             />
           </ThreadComposerDock>

@@ -67,6 +67,16 @@ export function hasThinkingActivityMarker(payload: Record<string, unknown>): pay
   return activity !== null && typeof activity === "object" && "thinking" in activity;
 }
 
+/** Extract a predicted next-message suggestion from a `thread.meta` event payload. */
+export function promptSuggestionFromPayload(payload: unknown): { text: string } | null {
+  if (!payload || typeof payload !== "object") return null;
+  const candidate = (payload as { promptSuggestion?: unknown }).promptSuggestion;
+  if (!candidate || typeof candidate !== "object") return null;
+  const text = (candidate as { text?: unknown }).text;
+  if (typeof text !== "string" || !text.trim()) return null;
+  return { text };
+}
+
 export const ProductEventSchema = z
   .object({
     id: Id,

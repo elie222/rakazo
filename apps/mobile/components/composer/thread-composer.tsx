@@ -3,7 +3,11 @@ import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { AgentSkillCatalogEntry, ReplyQuoteInput } from "@rakazo/contracts";
+import type {
+  AgentSkillCatalogEntry,
+  ReplyQuoteInput,
+  ThreadPromptSuggestion,
+} from "@rakazo/contracts";
 import type {
   buildComposerMentionOptions,
   ComposerMention,
@@ -54,8 +58,9 @@ import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
 import { ComposerKeyboard } from "./composer-keyboard";
 import { ComposerMentionPicker } from "./composer-mention-picker";
-import { ModelChip, TrailingControls } from "./composer-model-chip";
+import { ComposerActionPill, ModelChip, SkillChip, TrailingControls } from "./composer-model-chip";
 import { DictationBar } from "./dictation-bar";
+import { PromptSuggestionChip } from "./prompt-suggestion-chip";
 
 type NativeEdit = {
   beforeText: string;
@@ -107,9 +112,8 @@ type ThreadComposerProps = {
   onSlashAction: (action: SlashActionId) => void;
   /** The composer holds no text: the last of it was deleted or sent. */
   onEmptied?: () => void;
-  /** The chat's model, shown in the box when the person turned the model picker on. */
   model?: ComposerModel;
-  /** The bot's chat bubble colors; send and voice call actions match them, as on web. */
+  promptSuggestion?: ThreadPromptSuggestion | null;
   userBubble?: UserBubble;
 };
 
@@ -135,6 +139,7 @@ export function ThreadComposer({
   allowSideChat,
   onEmptied,
   model,
+  promptSuggestion,
   userBubble,
 }: ThreadComposerProps) {
   const tokens = useMobileTokens();
@@ -151,6 +156,7 @@ export function ThreadComposer({
   const inputRef = useRef<TextInputInstance>(null);
   const [saved] = useState(() => readComposerDraft(draftScope));
   const [draft, setDraft] = useState(saved.text);
+  const [consumedSuggestionRunId, setConsumedSuggestionRunId] = useState<string | null>(null);
   const [emptyRow, setEmptyRow] = useState<{ scale: number; height: number }>();
   const emptyRowHeight = emptyRow?.scale === textScale ? emptyRow.height : undefined;
   // Text past one line moves the model, dictation and send to a row under it until the box empties.
@@ -221,6 +227,7 @@ export function ThreadComposer({
   }
   const [sendAfterDictation, setSendAfterDictation] = useState(false);
   function sendOrFinish() {
+    if (promptSuggestion) setConsumedSuggestionRunId(promptSuggestion.runId);
     if (recording) dictation.finish(() => setSendAfterDictation(true));
     else void send();
   }
@@ -674,6 +681,25 @@ export function ThreadComposer({
           ))}
         </ScrollView>
       ) : null}
+      <PromptSuggestionChip
+        suggestion={promptSuggestion}
+        consumedRunId={consumedSuggestionRunId}
+        visible={
+          !optionCount &&
+          !draft &&
+          !selectedSkills.length &&
+          !sending &&
+          !onCall &&
+          !replyTargetId &&
+          !replyQuotes.length &&
+          !attachmentIds.length
+        }
+        onAccept={(accepted) => {
+          setConsumedSuggestionRunId(accepted.runId);
+          updateDraft(accepted.text);
+          inputRef.current?.focus();
+        }}
+      />
       <GlassSurface
         shape="roundedRectangle"
         style={{
@@ -735,46 +761,11 @@ export function ThreadComposer({
             }}
           >
             {selectedSkills.map((selectedSkill) => (
-              <View
+              <SkillChip
                 key={selectedSkill.id}
-                testID="skill-chip"
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  backgroundColor: tokens.muted,
-                  borderRadius: 999,
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  maxWidth: "100%",
-                }}
-              >
-                <NativeSymbol
-                  ios="cube"
-                  android="cube-outline"
-                  size={13}
-                  color={tokens.mutedForeground}
-                />
-                <Text
-                  numberOfLines={1}
-                  style={{ color: tokens.foreground, fontSize: 13, flexShrink: 1 }}
-                >
-                  {selectedSkill.name}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t`Remove skill ${ph({ name: selectedSkill.name })}`}
-                  hitSlop={8}
-                  onPress={() => removeSkill(selectedSkill)}
-                >
-                  <NativeSymbol
-                    ios="xmark"
-                    android="close"
-                    size={12}
-                    color={tokens.mutedForeground}
-                  />
-                </Pressable>
-              </View>
+                name={selectedSkill.name}
+                onRemove={() => removeSkill(selectedSkill)}
+              />
             ))}
             <Pressable
               accessible={false}
@@ -949,44 +940,25 @@ export function ThreadComposer({
                 />
               ) : null}
               {onCall ? null : (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t`Dictate`}
+                <ComposerActionPill
+                  label={t`Dictate`}
                   hitSlop={pillHitSlop}
+                  marginBottom={pillInset}
                   onPress={toggleDictation}
-                  style={{ marginBottom: pillInset }}
-                >
-                  <View style={composerPillStyle}>
-                    <NativeSymbol
-                      ios="mic"
-                      android="mic-outline"
-                      size={18}
-                      color={tokens.foreground}
-                    />
-                  </View>
-                </Pressable>
+                  pillStyle={composerPillStyle}
+                  icon={{ ios: "mic", android: "mic-outline", size: 18, color: tokens.foreground }}
+                />
               )}
               {!canSend && botId && !onCall ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t`Call`}
+                <ComposerActionPill
+                  label={t`Call`}
                   hitSlop={pillHitSlop}
+                  marginBottom={pillInset}
                   onPress={() => void startVoiceCall()}
-                  style={{ marginBottom: pillInset }}
-                >
-                  <GlassSurface
-                    tint={actionBg}
-                    style={composerPillStyle}
-                    fallbackStyle={{ backgroundColor: actionBg }}
-                  >
-                    <NativeSymbol
-                      ios="waveform"
-                      android="pulse-outline"
-                      size={15}
-                      color={actionFg}
-                    />
-                  </GlassSurface>
-                </Pressable>
+                  pillStyle={composerPillStyle}
+                  icon={{ ios: "waveform", android: "pulse-outline", size: 15, color: actionFg }}
+                  glass={{ tint: actionBg, fallbackBg: actionBg }}
+                />
               ) : (
                 sendButton
               )}

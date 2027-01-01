@@ -367,6 +367,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
         enterToSend={enterToSend}
         sendColors={sendColors}
         modelPicker={modelPickerElement}
+        promptSuggestion={!inGroup ? (activeSnapshot?.promptSuggestion ?? null) : null}
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
         running={running}
         disabled={recordingSkill || pointProps?.disabled}

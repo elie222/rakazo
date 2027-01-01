@@ -135,8 +135,18 @@ export interface ThreadEvents {
   pauseRunForTakeover(
     input: PauseRunForTakeover,
   ): Promise<boolean | { continuationRunId: string; waiting?: true }>;
+  recordPromptSuggestion?(input: RecordPromptSuggestionInput): Promise<ProductEvent | null>;
   sendUserMessage(input: SendUserMessageInput): Promise<SendUserMessageResult>;
   follow(threadId: string, cursor: number, signal?: AbortSignal): AsyncGenerator<ProductEvent>;
+}
+
+interface RecordPromptSuggestionInput {
+  spaceId: string;
+  threadId: string;
+  botId: string;
+  runId: string;
+  messageId: string;
+  text: string;
 }
 
 export interface ClearThreadInput {
@@ -296,6 +306,7 @@ export function createThreadEvents(
       notifyCommittedEvent(prisma, realtime, threadId, seq, firstResponseRunId),
     pauseRunForInput: (input) => pauseRunForInput(prisma, input, realtime),
     pauseRunForTakeover: (input) => pauseRunForTakeover(prisma, input, realtime),
+    recordPromptSuggestion: (input) => recordPromptSuggestion(prisma, input, realtime),
     sendUserMessage: (input) => sendUserMessage(prisma, input, realtime, options.analytics),
     follow: (threadId, cursor, signal) =>
       followThreadEvents(prisma, threadId, cursor, realtime, signal, options.catchUpMs),
@@ -676,6 +687,49 @@ export async function appendEvent(
   }
   await notifyAppendedEvent(prisma, realtime, input, event);
   return mapProductEvent(event);
+}
+
+/**
+ * Records a predicted next-message suggestion only while `messageId` is still the newest message
+ * on the thread and no active run has started after it. Locking the thread row serializes against
+ * new sends, clears, and other bot replies so stale suggestions never land on a moved-on chat.
+ */
+export async function recordPromptSuggestion(
+  prisma: PrismaClient,
+  input: RecordPromptSuggestionInput,
+  realtime?: RealtimeFanout,
+): Promise<ProductEvent | null> {
+  const committed = await withTransactionRetry(async () =>
+    prisma.$transaction(async (tx) => {
+      await lockRows(tx, { threads: input.threadId }, { mode: "update" });
+      const [latestMessage, activeRun] = await Promise.all([
+        tx.message.findFirst({
+          where: { threadId: input.threadId },
+          orderBy: { seq: "desc" },
+          select: { id: true },
+        }),
+        tx.run.findFirst({
+          where: {
+            threadId: input.threadId,
+            status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (latestMessage?.id !== input.messageId || activeRun) return null;
+      return appendEventInTransaction(tx, {
+        spaceId: input.spaceId,
+        threadId: input.threadId,
+        botId: input.botId,
+        runId: input.runId,
+        type: "thread.meta",
+        payload: { promptSuggestion: { text: input.text } },
+      });
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
+  if (!committed) return null;
+  await notifyCommittedEvent(prisma, realtime, input.threadId, committed.seq);
+  return mapProductEvent(committed);
 }
 
 /**
