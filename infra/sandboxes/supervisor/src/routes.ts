@@ -736,7 +736,7 @@ app.get("/computers/:id/files", async (c) => {
         return c.json({ error: `computer file exceeds ${limit} bytes` }, 413);
       }
       if (result.code !== 0) return c.json({ error: result.stderr || "file not found" }, 404);
-      return c.json({ content: result.stdout.trim() });
+      return c.body(result.stdoutBytes ?? "", 200, { "content-type": "application/json" });
     }
     const script = [
       "import json, os, stat, sys",
