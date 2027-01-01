@@ -11,19 +11,7 @@ const KILL = /^(?:pkill|killall|kill)$/;
 const SHARED_PATH = /\.browser-profiles|\/tmp\/\.x11-unix|\/tmp\/\.x\d+-lock/;
 const CHANGE =
   /^(?:rm|rmdir|unlink|mv|cp|rsync|dd|tee|ln|shred|truncate|install|chmod|chown|-delete)$/;
-const SHELL_KEYWORDS = new Set([
-  "if",
-  "then",
-  "elif",
-  "else",
-  "do",
-  "while",
-  "until",
-  "!",
-  "{",
-  "time",
-  "coproc",
-]);
+const SHELL_KEYWORDS = new Set(["if", "then", "elif", "else", "do", "while", "until", "!", "{"]);
 // Commands that evaluate a string argument as shell code or a subcommand: inspect the full segment.
 const STRING_EXEC_COMMANDS = new Set([
   "sh",
@@ -55,6 +43,8 @@ const COMMAND_WRAPPERS = new Set([
   "doas",
   "env",
   "nohup",
+  "time",
+  "coproc",
   "timeout",
   "setsid",
   "nice",

@@ -103,6 +103,10 @@ describe("desktop-protection guard", () => {
     "xargs kill -9 -1",
     "find . -exec sh -c 'pkill chromium' \\;",
     "sudo env bash -lc 'systemctl restart display'",
+    "time -p pkill chromium",
+    "time -p rm -rf ~/.browser-profiles",
+    "time -p sh -c 'systemctl restart display'",
+    "coproc JOB pkill chromium",
     // Quoted or path-qualified destructive binaries and flags, and redirections.
     "'systemctl' restart display",
     '"pkill" chrome',
