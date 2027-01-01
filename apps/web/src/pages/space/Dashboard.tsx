@@ -61,7 +61,8 @@ export function DashboardPage() {
   const queryClient = useQueryClient();
 
   const [status, setStatus] = useState<DashboardCardStatus>("pending");
-  const [botIdFilter, setBotIdFilter] = useState<string>("all");
+  const [pickedBot, setPickedBot] = useState<{ value: string; label: string } | null>(null);
+  const botIdFilter = pickedBot?.value ?? "all";
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
 
@@ -82,13 +83,20 @@ export function DashboardPage() {
   const pendingCount = dashboardQuery.data?.pendingCount ?? 0;
 
   // Built from the server's unfiltered bot list for this status so switching bots stays one click.
+  // The picked bot stays listed after the server drops it, so the filter never shows its raw id.
   const botOptions = useMemo(() => {
-    const bots = dashboardQuery.data?.bots ?? [];
-    return [
-      { value: "all", label: t`All bots` },
-      ...bots.map((bot) => ({ value: bot.id, label: bot.name })),
-    ];
-  }, [dashboardQuery.data?.bots, t]);
+    const bots = (dashboardQuery.data?.bots ?? []).map((bot) => ({
+      value: bot.id,
+      label: bot.name,
+    }));
+    if (pickedBot && !bots.some((bot) => bot.value === pickedBot.value)) bots.push(pickedBot);
+    return [{ value: "all", label: t`All bots` }, ...bots];
+  }, [dashboardQuery.data?.bots, pickedBot, t]);
+
+  const pickBot = (value: string) => {
+    setPickedBot(value === "all" ? null : (botOptions.find((bot) => bot.value === value) ?? null));
+    setSelectedId(null);
+  };
 
   const selectedItem = useMemo(() => {
     if (items.length === 0) return null;
@@ -190,10 +198,7 @@ export function DashboardPage() {
                         aria-label={t`Filter by bot`}
                         size="sm"
                         value={botIdFilter}
-                        onValueChange={(value) => {
-                          setBotIdFilter(value);
-                          setSelectedId(null);
-                        }}
+                        onValueChange={pickBot}
                         options={botOptions}
                       />
                     </div>
@@ -300,10 +305,7 @@ export function DashboardPage() {
                     aria-label={t`Filter by bot`}
                     size="sm"
                     value={botIdFilter}
-                    onValueChange={(value) => {
-                      setBotIdFilter(value);
-                      setSelectedId(null);
-                    }}
+                    onValueChange={pickBot}
                     options={botOptions}
                   />
                 </div>
@@ -340,7 +342,7 @@ export function DashboardPage() {
                 </EmptyHeader>
                 {botIdFilter !== "all" ? (
                   <EmptyContent>
-                    <Button variant="secondary" onClick={() => setBotIdFilter("all")}>
+                    <Button variant="secondary" onClick={() => setPickedBot(null)}>
                       <Trans>Show all bots</Trans>
                     </Button>
                   </EmptyContent>
