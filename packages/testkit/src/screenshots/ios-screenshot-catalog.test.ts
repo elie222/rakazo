@@ -26,6 +26,8 @@ const UNCOVERED: Record<string, string> = {
   "model-settings": "opens only for a model the catalog cannot describe; the fixtures connect none",
   "new-section":
     "opens on Android or when the account has multiple spaces; single-space iOS uses the native prompt",
+  "onboarding/apps":
+    "opens after the signup survey only when a managed connector catalog is configured; the catalog fixtures run without one",
   pair: "requires a desktop This computer pairing code; the catalog fixtures run without a desktop host",
   share: "Android only: iOS has no share extension yet",
   "bot-templates/share":
