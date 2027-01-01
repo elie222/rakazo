@@ -380,6 +380,31 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
     ).toMatchObject({ count: 100, sum: 10 });
   });
 
+  it("names a meeting on the calendar after its platform", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const startsAt = new Date("2026-07-20T14:00:00.000Z");
+    await system.meetingSession.create({
+      data: {
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        botId: owner.botId,
+        provider: "recall",
+        platform: "google_meet",
+        status: "scheduled",
+        scheduledFor: startsAt,
+        expiresAt: startsAt,
+      },
+    });
+
+    const range = await runAsTenant(actor, () =>
+      listWorkspaceCalendarRange(prisma, actor, {
+        from: new Date("2026-07-01T00:00:00.000Z"),
+        to: new Date("2026-07-31T00:00:00.000Z"),
+      }),
+    );
+    expect(range.find((entry) => entry.source === "meeting")?.title).toBe("Google Meet");
+  });
+
   it("projects dated records and calendar entries into calendar range", async () => {
     const ownerActor = { spaceId: owner.spaceId, userId: owner.userId };
     const created = await runAsTenant(ownerActor, () =>
