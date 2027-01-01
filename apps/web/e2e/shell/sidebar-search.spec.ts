@@ -18,11 +18,11 @@ test("sidebar search opens from its icon and closes without moving chats mid-cli
   await captureScreenshot(page, testInfo, "sidebar-search-open");
 
   // Leaving an empty field keeps the roster still, so a chat click lands.
-  const chief = sidebar.getByRole("button", { name: /^Chief/ }).first();
-  const before = await chief.boundingBox();
-  await chief.click();
+  const firstBot = sidebar.getByRole("button", { name: /^Rakazo/ }).first();
+  const before = await firstBot.boundingBox();
+  await firstBot.click();
   await expect(search).toBeVisible();
-  expect((await chief.boundingBox())?.y).toBe(before?.y);
+  expect((await firstBot.boundingBox())?.y).toBe(before?.y);
 
   await search.fill("no roster matches");
   const originalSearch = (await search.elementHandle())!;
@@ -96,9 +96,9 @@ test("a bot found by search can be pinned from its result", async ({ page }, tes
   const sidebar = page.locator("aside").first();
   await sidebar.getByTestId("sidebar-search-trigger").click();
   const search = sidebar.getByRole("textbox", { name: "Search", exact: true });
-  await search.fill("Chief");
+  await search.fill("Rakazo");
 
-  const result = sidebar.getByRole("button", { name: /^Chief.*Bot/ }).first();
+  const result = sidebar.getByRole("button", { name: /^Rakazo.*Bot/ }).first();
   await result.click({ button: "right" });
   const pin = page.getByRole("menuitem", { name: "Pin", exact: true });
   await expect(pin).toBeVisible();
@@ -106,5 +106,48 @@ test("a bot found by search can be pinned from its result", async ({ page }, tes
   await pin.click();
 
   await search.press("Escape");
-  await expect(sidebar.locator('[data-sidebar-group="pinned"]')).toContainText("Chief");
+  await expect(sidebar.locator('[data-sidebar-group="pinned"]')).toContainText("Rakazo");
+});
+
+test("a result whose bot and text use different scripts keeps its order and its opening words", async ({
+  page,
+}) => {
+  await signup(
+    page,
+    `sidebar-search-rtl-${Date.now()}@rakazo.test`,
+    "password12",
+    "Search Scripts",
+  );
+  await completeOnboarding(page);
+  // Long enough to be cut off in the sidebar.
+  const flight = "The flight to Lisbon leaves on Saturday at nine in the morning";
+  const trip = "رحلة لشبونة تغادر يوم السبت في التاسعة صباحا من المبنى الأول";
+  const hit = (botName: string, snippet: string) => ({
+    kind: "message",
+    botId: botName,
+    botName,
+    title: botName,
+    snippet,
+    messageId: botName,
+    seq: 1,
+  });
+  await page.route("**/rpc/search/query", (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          hits: [hit("مساعد السفر", flight), hit("Travel helper", trip)],
+        },
+      },
+    }),
+  );
+  const sidebar = page.locator("aside").first();
+  await sidebar.getByTestId("sidebar-search-trigger").click();
+  await sidebar.getByRole("textbox", { name: "Search", exact: true }).fill("flight");
+
+  const arabicBot = sidebar.getByRole("button", { name: flight });
+  // Cut-off text loses its end, not its beginning, only when it follows its own direction.
+  await expect(arabicBot.getByText(flight, { exact: true })).toHaveCSS("direction", "ltr");
+  await expect(sidebar.getByText(trip, { exact: true })).toHaveCSS("direction", "rtl");
+  const [title, name] = await arabicBot.getByText("مساعد السفر", { exact: true }).all();
+  expect((await name!.boundingBox())!.x).toBe((await title!.boundingBox())!.x);
 });

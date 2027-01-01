@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import {
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_MEMORY_FULL_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
@@ -34,8 +36,10 @@ export function workspaceSaveTarget(id: string, ref: ComputerRef) {
 const COMPUTER_RUN_ERRORS = new Set([
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_UNRESPONSIVE_ERROR,
   COMPUTER_START_FAILED_ERROR,
+  COMPUTER_MEMORY_FULL_ERROR,
 ]);
 
 /** The computer cannot be used until its owner recovers it, so trying again cannot help. */

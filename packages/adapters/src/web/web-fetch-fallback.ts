@@ -53,12 +53,26 @@ export function webWithProviderFallbacks(
   now: () => number = Date.now,
 ): WebProvider {
   const providerCooldowns = new Map<object, number>();
+  const free = providers.filter((provider) => !provider.describe().capabilities.searchCostUsd);
+  const search = withFallback("search", providers, (provider) => provider.search.bind(provider), {
+    now,
+    providerCooldowns,
+  });
   return {
-    describe: () => providers[0].describe(),
-    search: withFallback("search", providers, (provider) => provider.search.bind(provider), {
-      now,
-      providerCooldowns,
-    }),
+    describe: () => {
+      const description = providers[0].describe();
+      // Any of them may answer a search, so one is held at the dearest.
+      const searchCostUsd = Math.max(
+        0,
+        ...providers.map((provider) => provider.describe().capabilities.searchCostUsd ?? 0),
+      );
+      return {
+        ...description,
+        capabilities: { ...description.capabilities, ...(searchCostUsd ? { searchCostUsd } : {}) },
+      };
+    },
+    search,
+    searchFree: free.length ? (request, context) => search(request, context, free) : undefined,
     fetch: withFallback("fetch", readers, (provider) => provider.fetch.bind(provider), {
       now,
       providerCooldowns,
@@ -97,9 +111,16 @@ function withFallback<
       attempt.busyUntil,
       attempt.originReader ? 0 : (providerCooldowns?.get(attempt.provider) ?? 0),
     );
-  return async (request: Request, context: AdapterContext): Promise<Result> => {
+  return async (
+    request: Request,
+    context: AdapterContext,
+    allowed?: readonly Provider[],
+  ): Promise<Result> => {
+    const eligible = allowed
+      ? attempts.filter(({ provider }) => allowed.includes(provider))
+      : attempts;
     let lastError: unknown;
-    for (const attempt of attempts) {
+    for (const attempt of eligible) {
       context.signal.throwIfAborted();
       request.signal?.throwIfAborted();
       if (now() < availableAt(attempt)) continue;
@@ -144,7 +165,7 @@ function withFallback<
     request.signal?.throwIfAborted();
     if (lastError !== undefined) throw lastError;
     throw new WebProviderBusyError("All configured web providers are temporarily unavailable.", {
-      retryAfterMs: Math.max(0, Math.min(...attempts.map(availableAt)) - now()),
+      retryAfterMs: Math.max(0, Math.min(...eligible.map(availableAt)) - now()),
     });
   };
 }

@@ -93,7 +93,7 @@ export {
   readGrokBotArchive,
   resolveGrokBotGroups,
 } from "./grok-bot-archive.js";
-export { bundledSkillNames } from "./hermes.js";
+export { bundledSkillNames, replaceHermesSilentToken } from "./hermes.js";
 export type { RakazoBotArchiveEntry } from "./rakazo-bot.js";
 export {
   RAKAZO_BOTS_EXPORT_MAX,

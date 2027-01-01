@@ -3,7 +3,7 @@ import type { SecurityEventMetadata, SecurityEventType } from "@rakazo/contracts
 import { getLogContext, getLogger, redactBindings } from "@rakazo/logging";
 import type { PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
-import { parseRetentionDays } from "../history/retention-days.js";
+import { parseRetentionDays, pruneOlderThanRetentionDays } from "../history/retention-days.js";
 import { recordAuditEvent } from "./audit-events.js";
 
 export type { SecurityEventType } from "@rakazo/contracts";
@@ -163,14 +163,12 @@ export function securityEventRetentionDays(source: NodeJS.ProcessEnv = process.e
   );
 }
 
-export async function pruneSecurityEvents(
+export function pruneSecurityEvents(
   db: SecurityEventDb,
   retentionDays: number,
   now = new Date(),
 ): Promise<number> {
-  const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
-  const { count } = await db.securityEvent.deleteMany({ where: { createdAt: { lt: cutoff } } });
-  return count;
+  return pruneOlderThanRetentionDays(db.securityEvent, retentionDays, now);
 }
 
 export function createSecurityEventPruner(

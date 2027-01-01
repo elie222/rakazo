@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { shellQuote } from "../computers/screens/computer-support.js";
 import {
   installAgentBrowserCommand,
+  installBrowserEgressHelperCommand,
   installPageBrowserFilesCommand,
 } from "./page-browser-install.js";
 
@@ -30,6 +31,7 @@ it("writes this release's page-browser files once, and again when they differ", 
   execFileSync("mkdir", ["-p", `${root}/usr/local/bin`]);
   const wrapper = `${root}/usr/local/bin/rakazo-page-browser`;
   const secrets = `${root}/usr/local/lib/rakazo/page_secrets.py`;
+  const hydrate = `${root}/usr/local/lib/rakazo/session_hydrate.py`;
 
   runUnder(installPageBrowserFilesCommand(), root);
   expect(readFileSync(wrapper, "utf8")).toBe(
@@ -38,8 +40,12 @@ it("writes this release's page-browser files once, and again when they differ", 
   expect(readFileSync(secrets, "utf8")).toBe(
     readFileSync(path.join(computer, "page_secrets.py"), "utf8"),
   );
+  expect(readFileSync(hydrate, "utf8")).toBe(
+    readFileSync(path.join(computer, "session_hydrate.py"), "utf8"),
+  );
   expect(statSync(wrapper).mode & 0o777).toBe(0o755);
   expect(statSync(secrets).mode & 0o777).toBe(0o644);
+  expect(statSync(hydrate).mode & 0o777).toBe(0o644);
 
   // A computer already on this release keeps its files untouched.
   writeFileSync(secrets, "edited");
@@ -77,4 +83,13 @@ it("installs agent-browser with the computer image's pinned script", () => {
   expect(installAgentBrowserCommand()).toContain(
     shellQuote(readFileSync(path.join(computer, "install-agent-browser.sh"), "utf8")),
   );
+});
+
+it("refuses a websockets download that is not the pinned one", () => {
+  root = mkdtempSync(path.join(tmpdir(), "page-browser-install-"));
+  execFileSync("mkdir", ["-p", `${root}/usr/local/bin`]);
+  const curl = 'curl() { while [ "$1" != -o ]; do shift; done; echo other >"$2"; }';
+
+  expect(() => runUnder(`${curl}\n${installBrowserEgressHelperCommand()}`, root!)).toThrow();
+  expect(existsSync(`${root}/usr/local/lib/rakazo`)).toBe(false);
 });

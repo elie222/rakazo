@@ -1,8 +1,10 @@
 import { bestEffort } from "@rakazo/logging";
 import type { PrismaClient } from "../database/client.js";
 import { retryWhileDatabaseUnavailable } from "../database/database-outage.js";
+import { lockRows } from "../database/row-locks.js";
 import { runAsSystem } from "../database/row-security.js";
 import type { Prisma } from "../generated/prisma/client.js";
+import { isSpaceMember } from "../spaces/space-members.js";
 import type { ThreadEvents } from "../threads/events.js";
 
 export const pageChangesScope = (userId: string) => `pages:${userId}`;
@@ -20,6 +22,36 @@ export async function signalPageUsers(events: ThreadEvents, userIds: readonly (s
   );
 }
 
+/** Everyone who may open a page now: its owner, the people granted and, when shared with it, its Space. */
+export async function pageReaderIds(
+  db: Pick<PrismaClient, "page" | "spaceMember">,
+  pageId: string,
+): Promise<string[]> {
+  const page = await db.page.findUnique({
+    where: { id: pageId },
+    select: {
+      userId: true,
+      spaceId: true,
+      visibility: true,
+      spaceAccess: true,
+      grants: { where: { user: verifiedPageAccount }, select: { userId: true } },
+    },
+  });
+  if (!page) return [];
+  if (page.visibility !== "people") return [page.userId];
+  const members = page.spaceAccess
+    ? await db.spaceMember.findMany({
+        where: { spaceId: page.spaceId },
+        select: { userId: true },
+      })
+    : [];
+  return [
+    page.userId,
+    ...page.grants.flatMap(({ userId }) => (userId ? [userId] : [])),
+    ...members.map(({ userId }) => userId),
+  ];
+}
+
 export async function signalPage(
   prisma: PrismaClient,
   events: ThreadEvents,
@@ -30,40 +62,26 @@ export async function signalPage(
   await bestEffort(
     "signal page reviewers",
     (async () => {
-      const page = await runAsSystem("find recipients of a page change", () =>
-        retryWhileDatabaseUnavailable(
-          () =>
-            prisma.page.findUnique({
-              where: { id: pageId },
-              select: {
-                userId: true,
-                grants: {
-                  where: { page: { visibility: "people" }, user: verifiedPageAccount },
-                  select: { userId: true },
-                },
-              },
-            }),
-          { source: "page signal", waitMs: 15_000 },
-        ),
+      const readers = await runAsSystem("find recipients of a page change", () =>
+        retryWhileDatabaseUnavailable(() => pageReaderIds(prisma, pageId), {
+          source: "page signal",
+          waitMs: 15_000,
+        }),
       );
-      await signalPageUsers(events, [
-        ...formerUsers,
-        ...(page ? [page.userId, ...page.grants.map(({ userId }) => userId)] : []),
-      ]);
+      await signalPageUsers(events, [...formerUsers, ...readers]);
     })(),
   );
 }
 
 /** Serialize collaboration writes with page saves, visibility changes, and each other. */
 export async function lockPage(tx: Prisma.TransactionClient, pageId: string) {
-  await tx.$queryRaw`SELECT "id" FROM "pages" WHERE "id" = ${pageId} FOR UPDATE`;
+  await lockRows(tx, { pages: pageId });
 }
 
 export const activePageAccount = { deactivatedAt: null };
 export const verifiedPageAccount = { ...activePageAccount, emailVerified: true };
 
 export const pageRevisionBotSelect = {
-  user: { select: { deactivatedAt: true } },
   bot: { select: { id: true, spaceId: true, archivedAt: true } },
 } satisfies Prisma.PageSelect;
 
@@ -73,19 +91,16 @@ export async function canPageRequestRevision(
     select: typeof pageRevisionBotSelect & { spaceId: true; userId: true };
   }>,
 ) {
-  if (
-    page.user.deactivatedAt ||
-    !page.bot ||
-    page.bot.archivedAt ||
-    page.bot.spaceId !== page.spaceId
-  )
-    return false;
-  return Boolean(
-    await tx.spaceMember.findFirst({
-      where: { spaceId: page.spaceId, userId: page.userId },
-      select: { userId: true },
-    }),
-  );
+  if (!page.bot || page.bot.archivedAt || page.bot.spaceId !== page.spaceId) return false;
+  return pageOwnerIsActive(tx, page);
+}
+
+/** A page reaches anyone but its owner only while the owner is an active member of its Space. */
+export async function pageOwnerIsActive(
+  db: Pick<Prisma.TransactionClient, "spaceMember">,
+  page: { userId: string; spaceId: string },
+) {
+  return isSpaceMember(db, page, { activeAccount: true });
 }
 
 export const pageOwnerWhere = ({

@@ -64,6 +64,12 @@ export type TrialResult = {
   artifacts: Record<string, string | null>;
 };
 
+/** Whether the trial's outcome is the bot's, not the harness's, provider's or clock's. */
+export const isScored = (trial: Pick<TrialResult, "status" | "category" | "cleanupFailed">) =>
+  !trial.cleanupFailed &&
+  (trial.status === "passed" ||
+    (trial.status === "failed" && (trial.category === "agent" || trial.category === "product")));
+
 export function summarize(results: readonly TrialResult[]) {
   return [...new Set(results.map((r) => JSON.stringify([r.caseId, r.strategy])))].map((key) => {
     const [caseId, strategy] = JSON.parse(key) as [string, string | undefined];
@@ -72,6 +78,7 @@ export function summarize(results: readonly TrialResult[]) {
     );
     const attempted = trials.filter((r) => r.status !== "not-run");
     const passed = trials.filter((r) => r.status === "passed").length;
+    const scored = trials.filter(isScored);
     return {
       caseId,
       ...(strategy ? { strategy } : {}),
@@ -132,8 +139,12 @@ export function summarize(results: readonly TrialResult[]) {
       passed,
       failed: trials.filter((r) => r.status === "failed").length,
       notRun: trials.filter((r) => r.status === "not-run").length,
+      /** Trials whose outcome is the bot's; the success rate covers only these. */
+      scored: scored.length,
       firstAttemptPassed: trials.find((r) => r.trial === 1)?.status === "passed",
-      autonomousSuccessRate: attempted.length ? passed / attempted.length : null,
+      autonomousSuccessRate: scored.length
+        ? scored.filter((r) => r.status === "passed").length / scored.length
+        : null,
       meanLatencyMs: attempted.length
         ? Math.round(attempted.reduce((n, r) => n + r.latencyMs, 0) / attempted.length)
         : null,

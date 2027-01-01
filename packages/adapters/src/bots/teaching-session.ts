@@ -19,6 +19,7 @@ import {
   createThreadMessageInTransaction,
   draftTeachingRecordingInTransaction,
   IsolationError,
+  lockRows,
   storedMessageBlocks,
   taughtSkillChatId,
 } from "@rakazo/db";
@@ -163,7 +164,7 @@ async function mutateRecording(
   options?: { requireRecording?: boolean },
 ): Promise<TaughtSkillRow> {
   return deps.prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT id FROM taught_skills WHERE id = ${skillId} FOR UPDATE`;
+    await lockRows(tx, { taught_skills: skillId });
     const skill = await tx.taughtSkill.findUniqueOrThrow({ where: { id: skillId } });
     if (options?.requireRecording !== false && skill.status !== "recording") {
       return skill;
@@ -215,7 +216,7 @@ async function finalizeTeachingRecording(
   stopSnapshot?: TeachSnapshot,
 ): Promise<{ skill: TaughtSkillRow | null; stopped: { threadId: string; seq: number } | null }> {
   return deps.prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT id FROM taught_skills WHERE id = ${skillId} FOR UPDATE`;
+    await lockRows(tx, { taught_skills: skillId });
     const skill = await tx.taughtSkill.findUnique({ where: { id: skillId } });
     if (!skill) return { skill: null, stopped: null };
     if (skill.status === "draft" || skill.status === "saved") {
@@ -366,7 +367,7 @@ async function emitSkillDraftMessages(
   const threadId = await taughtSkillChatId(deps.prisma, skill);
   if (!threadId) return;
   const published = await deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$executeRaw`SELECT id FROM taught_skills WHERE id = ${skill.id} FOR UPDATE`;
+    await lockRows(tx, { taught_skills: skill.id });
     const current = await tx.taughtSkill.findUnique({ where: { id: skill.id } });
     if (current?.status !== "draft") return null;
     let created = await findSkillDraftMessage(tx, threadId, skill.id);
@@ -559,7 +560,7 @@ export async function recordTeachingInputEvent(
             }),
   });
   const prepared = await deps.prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT id FROM taught_skills WHERE id = ${skill.id} FOR UPDATE`;
+    await lockRows(tx, { taught_skills: skill.id });
     const current = await tx.taughtSkill.findUnique({ where: { id: skill.id } });
     if (current?.status !== "recording") return { kind: "stale" as const };
     if (current.expiresAt && current.expiresAt.getTime() <= Date.now()) {
@@ -594,7 +595,7 @@ export async function recordTeachingInputEvent(
     );
   }
   const recorded = await deps.prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT id FROM taught_skills WHERE id = ${skill.id} FOR UPDATE`;
+    await lockRows(tx, { taught_skills: skill.id });
     const current = await tx.taughtSkill.findUnique({ where: { id: skill.id } });
     if (current?.status !== "recording") return "stale" as const;
     if (current.expiresAt && current.expiresAt.getTime() <= Date.now()) return "expired" as const;

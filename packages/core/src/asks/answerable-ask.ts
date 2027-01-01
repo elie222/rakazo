@@ -1,10 +1,17 @@
+import { isToolQuestionOpen } from "../messages/interactive-card-state.js";
 import { isSecretAskBlock } from "../runs/action-approval.js";
 
 type AskSnapshot = {
   messages: readonly {
     id: string;
     runId?: string | null;
-    blocks: readonly { kind: string; status?: string; input?: string; approvalEffectId?: string }[];
+    blocks: readonly {
+      kind: string;
+      status?: string;
+      input?: string;
+      approvalEffectId?: string;
+      expiresAt?: string;
+    }[];
   }[];
   run?: { id: string; status: string; userId?: string } | null;
   activeRuns?: readonly { id: string; status: string; userId?: string }[];
@@ -35,7 +42,7 @@ export function answerableAskMessageIds(
         message.blocks.some((block) => block.kind === "computer")) ||
       (waitingRunIds.has(message.runId) && pending("ask", (status) => status !== "answered")) ||
       (runningRunIds.has(message.runId) &&
-        pending("tool_question", (status) => status === "pending"))
+        message.blocks.some((block) => isToolQuestionOpen(block)))
     ) {
       answerable.add(message.id);
     }
@@ -66,6 +73,18 @@ export function dismissableAskMessageIds(
     }
   }
   return dismissable;
+}
+
+export function askSelection(selectedIds: string[], other: string | undefined) {
+  if (other !== undefined) {
+    const otherAnswer = other.trim();
+    return otherAnswer ? { selectedIds, otherAnswer } : undefined;
+  }
+  return selectedIds.length ? { selectedIds } : undefined;
+}
+
+export function toggleAskChoice(ids: string[], id: string): string[] {
+  return ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
 }
 
 export function selectedAskActionLabel(

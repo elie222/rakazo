@@ -3,7 +3,9 @@ import { t } from "@lingui/core/macro";
 import type { OrganizationList } from "@rakazo/contracts";
 import {
   activeOrganizationForSpace,
+  createListeners,
   errorStatus,
+  hasMultipleOrganizations,
   organizationLandingSpaceId,
   organizationOfSpace,
   refreshQueriesAfterSignal,
@@ -29,7 +31,7 @@ export type Organization = OrganizationList["organizations"][number];
 const ORGANIZATION_ACTION_PREFIX = "organization:";
 
 let switchEpoch = 0;
-const switchListeners = new Set<() => void>();
+const switchListeners = createListeners();
 
 /** Bumped after the selection moves to another organization, so the inbox remounts. */
 export function organizationSwitchEpoch(): number {
@@ -37,15 +39,12 @@ export function organizationSwitchEpoch(): number {
 }
 
 export function subscribeOrganizationSwitch(listener: () => void): () => void {
-  switchListeners.add(listener);
-  return () => {
-    switchListeners.delete(listener);
-  };
+  return switchListeners.subscribe(listener);
 }
 
 function noteOrganizationSwitch(): void {
   switchEpoch += 1;
-  for (const listener of [...switchListeners]) listener();
+  switchListeners.emit();
 }
 
 /** A server without organizations refuses the list, so it is not asked again. */
@@ -105,13 +104,13 @@ export function refreshOrganizationUnread(): Promise<void> {
   return queryClient.invalidateQueries({
     predicate: ({ queryKey, state }) =>
       queryKey.includes("organizations/list") &&
-      ((state.data as OrganizationList | undefined)?.organizations.length ?? 0) > 1,
+      hasMultipleOrganizations(state.data as OrganizationList | undefined),
   });
 }
 
 /** Organization rows with a check on the active one; none until there is a second. */
 export function organizationSwitchActions(list: OrganizationList | undefined): MenuAction[] {
-  if (!list || list.organizations.length < 2) return [];
+  if (!hasMultipleOrganizations(list)) return [];
   return organizationActions(list);
 }
 
@@ -236,6 +235,22 @@ async function switchNow(
 }
 
 /**
+ * Whether the newest list read, from any Space, puts this one in the selected organization. Older
+ * lists and ones the server has since changed may not: a guest Space moves when its guest joins.
+ */
+function inSelectedOrganization(spaceId: string): boolean {
+  const [newest] = queryClient
+    .getQueryCache()
+    .findAll({
+      predicate: ({ queryKey, state }) => queryKey[3] === "organizations/list" && !!state.data,
+    })
+    .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+  if (!newest || newest.state.isInvalidated) return false;
+  const { organizations } = newest.state.data as OrganizationList;
+  return !!organizationOfSpace(organizations, selectedSpaceId())?.spaceIds.includes(spaceId);
+}
+
+/**
  * Selects a Space a notification or link points at. One in another organization switches to it,
  * remembering where this one was left; the opened chat stays on top. A failed list read falls
  * back to the last one this session had, so the Space being left is still remembered.
@@ -246,6 +261,7 @@ export async function selectSpaceAcrossOrganizations(
 ): Promise<boolean> {
   return afterPendingSwitch(async () => {
     if (selectedSpaceId() === spaceId) return select ? select(spaceId) : true;
+    if (inSelectedOrganization(spaceId)) return (select ?? selectSpace)(spaceId);
     const account = currentSessionAccountGeneration();
     const query = organizationsQuery();
     const list = await queryClient

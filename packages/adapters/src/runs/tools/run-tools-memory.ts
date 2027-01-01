@@ -14,9 +14,11 @@ import {
   createMemorySuggestion,
   isPrivateBot,
   isSpaceOwner,
+  readCodeModeActivity,
   readHistory,
   searchHistory,
 } from "@rakazo/db";
+
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
@@ -38,9 +40,10 @@ import { shownRecalledMemory } from "../../memory/recalled-memory.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { markReadOutsideContent } from "../assembly/run-context.js";
+import { recordOutsideText } from "../assembly/run-context.js";
 import { notifyMemorySuggestion } from "../lifecycle/run-notifications.js";
 import { argsError } from "../turn/tool-args.js";
+import { indexSavedNotes, noteMatches } from "./note-index.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import {
   ALREADY_SAVED_NOTE,
@@ -78,7 +81,42 @@ export function withoutBlankFields(args: Record<string, unknown>): Record<string
 
 async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   const { deps, run } = ctx;
-  const { name, args } = call;
+  const { name } = call;
+  const args = withoutBlankFields(call.args);
+  if (name === "read_history" && args.scriptIndex !== undefined) {
+    if (
+      !ctx.source.myChatsAllowed ||
+      (args.threadId !== undefined && args.threadId !== run.threadId) ||
+      ctx.source.channelId ||
+      (await ctx.trust.receivedOutsideMessage()) ||
+      typeof args.messageId !== "string" ||
+      typeof args.scriptIndex !== "number" ||
+      !Number.isSafeInteger(args.scriptIndex) ||
+      args.scriptIndex < 0
+    )
+      return call.finish({ available: false });
+    const records = await readCodeModeActivity(deps.prisma, run, args.messageId, run.threadId);
+    const entry = records[args.scriptIndex];
+    if (!entry) return call.finish({ available: false, count: records.length });
+    const offset =
+      typeof args.sourceOffset === "number" && Number.isSafeInteger(args.sourceOffset)
+        ? Math.max(0, args.sourceOffset)
+        : 0;
+    const source = entry.source?.slice(offset, offset + 3000) ?? null;
+    return call.finish(
+      redactConnectorPayload(
+        {
+          untrusted: true,
+          codeModeInspection: true,
+          ...entry,
+          source,
+          count: records.length,
+          nextOffset: entry.source && offset + 3000 < entry.source.length ? offset + 3000 : null,
+        },
+        ctx.secrets,
+      ),
+    );
+  }
   // A search in this chat uses the grant too, to offer continuing in the user's other chats.
   const usesGrant =
     name === "search_history" ||
@@ -99,14 +137,13 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     searchAt: run.createdAt,
     ...(run.trigger === "routine" ? { ownerOnly: run.userId } : {}),
   };
-  const given = withoutBlankFields(args);
   let response: Awaited<ReturnType<typeof searchHistory | typeof readHistory>>;
   if (name === "search_history") {
-    const parsed = HistorySearchInputSchema.safeParse(given);
+    const parsed = HistorySearchInputSchema.safeParse(args);
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
     response = await searchHistory(deps.prisma, scope, parsed.data);
   } else {
-    const parsed = HistoryReadInputSchema.safeParse(given);
+    const parsed = HistoryReadInputSchema.safeParse(args);
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
     response = await readHistory(deps.prisma, scope, parsed.data);
   }
@@ -354,6 +391,7 @@ export const memoryTools: ToolHandlers = {
           },
           context,
         );
+        await indexSavedNotes(ctx, existing?.content ?? "", content, operations);
         return call.finish(result);
       } catch (error) {
         if (!(error instanceof MemoryRevisionConflictError) || attempt >= 3) throw error;
@@ -444,9 +482,11 @@ export const memoryTools: ToolHandlers = {
           redactSecrets(query, ctx.secrets),
           (content) => redactSecrets(content, ctx.secrets),
           context,
+          undefined,
+          await noteMatches(ctx, redactSecrets(query, ctx.secrets)),
         )
       : [];
-    if (local.length) await markReadOutsideContent(ctx, local);
+    if (local.length) recordOutsideText(ctx, local);
     if (!ctx.memory.semantic) return { ok: true, value: local };
     const response = await ctx.memory.semantic.recall(
       {
@@ -467,7 +507,7 @@ export const memoryTools: ToolHandlers = {
     // Ids and entities stay as the provider gave them: forget_memory sends them back.
     const shown = response.value.map((recalled) => shownRecalledMemory(recalled, ctx.secrets));
     // All recalled knowledge is derived data; an omitted provider marker cannot certify it.
-    if (shown.length > 0) await markReadOutsideContent(ctx, shown);
+    if (shown.length > 0) recordOutsideText(ctx, shown);
     return { ...response, value: [...local, ...shown] };
   },
   async reflect_memory(ctx, call) {
@@ -483,7 +523,7 @@ export const memoryTools: ToolHandlers = {
     if (!response.ok) return response;
     const text = response.value.trim();
     // Reflection is provider-generated prose; it cannot attest that its answer is clean.
-    if (text) await markReadOutsideContent(ctx, text);
+    if (text) recordOutsideText(ctx, text);
     // Hidden before trimming, so a value with edge whitespace is still matched whole.
     const shown = redactSecrets(response.value, ctx.secrets).trim();
     return { ok: true, value: shown || "No relevant memories." };

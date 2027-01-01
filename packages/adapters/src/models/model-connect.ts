@@ -15,6 +15,7 @@ import {
 } from "@rakazo/contracts";
 import { CHATGPT_OAUTH_PROVIDER } from "../runtime/pi/models/pi-oauth.js";
 import {
+  compatibleMessagesModel,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   openAiCompatibleModel,
   openAiCompatibleVisionModelIds,
@@ -26,6 +27,7 @@ import {
   isCloudflareModelProvider,
 } from "./endpoints/cloudflare-ai-gateway.js";
 import { dataRetentionForConnect } from "./endpoints/data-retention.js";
+import { daybreakForConnect } from "./endpoints/daybreak.js";
 import { vertexRoutingForConnect } from "./endpoints/google-vertex-routing.js";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
 import {
@@ -98,6 +100,11 @@ export function buildModelConnectPlaintext(
   };
   const retention = dataRetentionForConnect(input, inherited?.zeroDataRetention);
   const zdr = retention ? { zeroDataRetention: retention } : {};
+  const daybreakFlag = daybreakForConnect(
+    input,
+    previous?.kind === "oauth" ? previous.daybreak : undefined,
+  );
+  const daybreak = daybreakFlag ? { daybreak: daybreakFlag } : {};
   if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
     const policy = { allowPrivate: options?.allowPrivateEndpoint };
     const prepared = prepareOpenAiCompatibleConnect(input, policy);
@@ -188,6 +195,7 @@ export function buildModelConnectPlaintext(
       ...keptCompatibleModels(
         previous?.kind === "openai_compatible" ? previous.models : undefined,
         enabledModelIds,
+        sameEndpoint,
       ),
     };
     return serializeModelSecret(secret);
@@ -298,11 +306,18 @@ export function buildModelConnectPlaintext(
     return serializeModelSecret({ kind: "cli", ...limit });
   }
   if (previous?.kind === "oauth") {
-    const limit = { ...(maxTokens !== undefined ? { maxTokens } : {}), ...models };
+    const limit = { ...(maxTokens !== undefined ? { maxTokens } : {}), ...daybreak, ...models };
     return serializeModelSecret(
       previous.reconnectRequired
         ? { kind: "oauth", reconnectRequired: true, ...limit }
-        : { kind: "oauth", credential: previous.credential, ...limit },
+        : {
+            kind: "oauth",
+            credential: previous.credential,
+            ...(previous.signInExpiresAt !== undefined
+              ? { signInExpiresAt: previous.signInExpiresAt }
+              : {}),
+            ...limit,
+          },
     );
   }
   if (input.provider === CHATGPT_OAUTH_PROVIDER) {
@@ -314,10 +329,16 @@ export function buildModelConnectPlaintext(
 function keptCompatibleModels(
   models: Record<string, ModelSettings> | undefined,
   enabledModelIds: readonly string[],
+  sameEndpoint: boolean,
 ): { models?: Record<string, ModelSettings> } {
   if (!models) return {};
   const kept = Object.fromEntries(
-    Object.entries(models).filter(([modelId]) => enabledModelIds.includes(modelId)),
+    Object.entries(models).flatMap(([id, model]) => {
+      if (!enabledModelIds.includes(id)) return [];
+      if (sameEndpoint || !model.apiProtocol) return [[id, model] as const];
+      const { apiProtocol: _protocol, ...settings } = model;
+      return Object.keys(settings).length ? [[id, settings] as const] : [];
+    }),
   );
   return Object.keys(kept).length > 0 ? { models: kept } : {};
 }
@@ -427,17 +448,45 @@ export function compatibleModelThinkingLevels(
   modelId: string,
   row?: { supportsImages?: boolean; defaultModel?: string | null },
 ): ThinkingLevel[] {
+  const settings = connectionModelSettings(secret, CONTRACT_OPENAI_COMPAT, modelId, row);
   return getSupportedThinkingLevels(
     openAiCompatibleModel(
       modelId,
       secret.baseUrl,
-      connectionModelSettings(secret, CONTRACT_OPENAI_COMPAT, modelId, row).reasoning,
+      settings.reasoning,
       false,
       undefined,
       undefined,
-      secret.apiProtocol,
+      settings.apiProtocol,
+      secret.listedModels?.[modelId]?.thinkingLevels,
     ),
   ) as ThinkingLevel[];
+}
+
+const DEFAULT_SIGN_IN_WARN_BEFORE_MS = 4 * 24 * 60 * 60 * 1000;
+
+/**
+ * ISO timestamp when an active subscription sign-in will end, returned only
+ * inside its pre-expiry warning window. Uses the provider-reported end time
+ * when saved, otherwise falls back to the provider's fixed lifetime from when
+ * the secret was created.
+ */
+export function expiringModelSignInAt(
+  provider: string,
+  source: StoredModelSecret | ModelDisplay | undefined,
+  secretCreatedAt?: Date,
+  now = Date.now(),
+): string | undefined {
+  if (source?.kind !== "oauth" || source.reconnectRequired) return undefined;
+  const signIn = modelProviderDefinition(provider)?.signIn;
+  const expiresAtMs =
+    source.signInExpiresAt ??
+    (signIn?.lifetimeMs && secretCreatedAt
+      ? secretCreatedAt.getTime() + signIn.lifetimeMs
+      : undefined);
+  if (expiresAtMs === undefined) return undefined;
+  const warnBeforeMs = signIn?.warnBeforeMs ?? DEFAULT_SIGN_IN_WARN_BEFORE_MS;
+  return expiresAtMs - now <= warnBeforeMs ? new Date(expiresAtMs).toISOString() : undefined;
 }
 
 export function modelCredentialDto(
@@ -450,8 +499,11 @@ export function modelCredentialDto(
     defaultModel?: string | null;
     thinkingLevel?: string | null;
     supportsImages?: boolean;
+    /** When the current secret row was created (the last sign-in time). */
+    secretCreatedAt?: Date;
   },
   source?: string | StoredModelSecret | ModelDisplay,
+  now?: number,
 ): ModelCredential {
   const parsed =
     typeof source === "string" ? (source ? parseModelSecret(source) : undefined) : source;
@@ -471,10 +523,12 @@ export function modelCredentialDto(
   };
   if (row.provider !== CONTRACT_OPENAI_COMPAT) {
     if (!parsed) return credential;
+    const signInExpiresAt = expiringModelSignInAt(row.provider, parsed, row.secretCreatedAt, now);
     return {
       ...credential,
       authKind: parsed.kind,
       ...(parsed.kind === "oauth" && parsed.reconnectRequired ? { reconnectRequired: true } : {}),
+      ...(signInExpiresAt ? { signInExpiresAt } : {}),
       ...(parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {}),
       ...(parsed.kind !== "oauth"
         ? {
@@ -487,6 +541,7 @@ export function modelCredentialDto(
       ...(parsed.kind === "api_key" && parsed.projectId ? { projectId: parsed.projectId } : {}),
       ...(parsed.kind === "api_key" && parsed.region ? { region: parsed.region } : {}),
       ...(parsed.kind === "api_key" && parsed.zeroDataRetention ? { zeroDataRetention: true } : {}),
+      ...(parsed.kind === "oauth" && parsed.daybreak ? { daybreak: true } : {}),
       ...(parsed.kind === "cli" && parsed.enabledModelIds !== undefined
         ? {
             enabledModelIds: [
@@ -514,6 +569,14 @@ export function modelCredentialDto(
   }
   const operatorVisionModels = openAiCompatibleVisionModelIds();
   const enabled = enabledOpenAiCompatibleModelIds(parsed, row.defaultModel);
+  const modelThinkingLevels = enabled.flatMap((id) => {
+    const levels = parsed.listedModels?.[id]?.thinkingLevels;
+    return levels?.length ? [[id, levels] as const] : [];
+  });
+  const messagesLevels = enabled.flatMap((id) => {
+    const model = compatibleMessagesModel(id);
+    return model?.thinkingLevelMap ? [[id, getSupportedThinkingLevels(model)] as const] : [];
+  });
   const labels = enabled.flatMap((id) => {
     const name = parsed.listedModels?.[id]?.displayName;
     return name ? [[id, name] as const] : [];
@@ -552,6 +615,12 @@ export function modelCredentialDto(
     ),
     ...(parsed.models ? { modelSettings: parsed.models } : {}),
     ...compatibleModelDefaultsDto(parsed, row),
+    ...(messagesLevels.length
+      ? { messagesThinkingLevels: Object.fromEntries(messagesLevels) }
+      : {}),
+    ...(modelThinkingLevels.length
+      ? { modelThinkingLevels: Object.fromEntries(modelThinkingLevels) }
+      : {}),
     thinkingLevels: compatibleModelThinkingLevels(parsed, row.defaultModel ?? "custom", row),
     modelId: row.defaultModel ?? undefined,
   };

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ComposerMention } from "@rakazo/core";
 import { act } from "react";

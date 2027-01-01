@@ -27,6 +27,18 @@ export const collectionToolDefinitions: ConnectorTool[] = [
           maximum: 500,
           description: "Maximum records to return when collection_id is provided.",
         },
+        summary: {
+          type: "object",
+          description:
+            "Exact totals over every record, instead of records. Use it for any count, sum or average. A date group_by groups by month.",
+          properties: {
+            number_field: { type: "string", description: "Number field id to total." },
+            group_by: { type: "string", description: "Field id to group by." },
+            date_field: { type: "string", description: "Date field id that from and to filter." },
+            from: { type: "string", description: "First day, YYYY-MM-DD." },
+            to: { type: "string", description: "Last day, YYYY-MM-DD." },
+          },
+        },
       },
     },
     readOnly: true,
@@ -34,7 +46,7 @@ export const collectionToolDefinitions: ConnectorTool[] = [
   {
     name: "save_collection",
     description:
-      "Create or update a collection's schema/views and/or upsert or archive its records in one call. Matching normalized keys updates and unarchives an existing record.",
+      "Create or update a collection's schema/views and/or upsert or archive its records in one call. Matching normalized keys updates and unarchives an existing record. For a tracker, CRM or planner the user will use themselves, create its collections first, then build a page on them with save_page.",
     inputSchema: {
       type: "object",
       properties: {
@@ -109,7 +121,11 @@ export const collectionToolDefinitions: ConnectorTool[] = [
             type: "object",
             properties: {
               record_id: { type: "string", description: "Optional existing record id." },
-              values: { type: "object", description: "Field values by field id." },
+              values: {
+                type: "object",
+                description:
+                  "Field values by field id: numbers as numbers, dates as YYYY-MM-DD, links as arrays of record ids. null clears a field.",
+              },
               starts_at: { type: "string", description: "Optional ISO-8601 start timestamp." },
               ends_at: { type: "string", description: "Optional ISO-8601 end timestamp." },
               all_day: { type: "boolean" },

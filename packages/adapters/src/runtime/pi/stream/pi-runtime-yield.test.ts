@@ -5,6 +5,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { isConversationalRun } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { approvalPausedToolResult } from "../../../approvals/approval-effect.js";
 import { checkpointAnswerHistory } from "../../../runs/assembly/checkpoint-answer-history.js";
 import { readThreadHistory } from "../../../runs/assembly/run-assembly-history.js";
 import { claimRunSteering } from "../../../runs/turn/run-turn-images.js";
@@ -118,6 +119,26 @@ beforeEach(() => {
 });
 
 describe("a turn whose process starts stopping", () => {
+  it("verifies the resumed main request when a computer model is available", async () => {
+    const input = request(new AbortController(), "a");
+    input.model.cacheCapabilities = { scope: "account", retentionMs: 300_000, minimumTokens: 1 };
+    input.contextStrategy = "retrieval";
+    input.computerModel = { provider: "test", id: "computer", apiKey: "fake-key" };
+    script(["a", undefined]);
+    const yielded = (await run(input)).find((event) => event.type === "yielded");
+    const decisions: unknown[] = [];
+    const runtime = new PiAgentRuntime({
+      onContextDecision: (decision) => decisions.push(decision.turnReuse),
+    });
+    for await (const event of runtime.run(
+      { ...input, yieldSignal: undefined, turnCheckpoint: yielded?.checkpoint },
+      {},
+    )) {
+      expect(event.type).not.toBe("error");
+    }
+    expect(decisions[0]).toMatchObject({ resumed: true, reason: "matched" });
+  });
+
   it("hands back after the step in flight, and resumes with the next model call", async () => {
     const stopping = new AbortController();
     const input = request(stopping, "a");
@@ -789,6 +810,54 @@ it("keeps the resumed ask_user choice when newer turns arrived while the card wa
       (message) => message.role === "toolResult" && message.toolName === "ask_user",
     ),
   ).toBe(true);
+});
+
+it.each([
+  ["approved", { entries: ["a/file.txt"] }],
+  ["denied", { denied: true }],
+  ["expired", { denied: true, expired: true }],
+])("keeps to its own request when an approval is %s after a later exchange", async (_, outcome) => {
+  const first = request(new AbortController());
+  first.sourceMessageId = "request-a";
+  first.history = [
+    { id: "old", role: "user", content: "Earlier request" },
+    { id: "request-a", role: "user", content: "[from Planner] Check folder a" },
+  ];
+  let checkpoint = "";
+  let capture: (() => string) | undefined;
+  first.onCheckpoint = async (fn) => {
+    capture = fn;
+  };
+  first.executeTool = vi.fn(async () => {
+    checkpoint = capture!();
+    return approvalPausedToolResult();
+  });
+  script(["a"]);
+  await run(first);
+
+  script([undefined]);
+  const resumed = request(new AbortController());
+  resumed.executeTool = vi.fn(async () => outcome);
+  await run({
+    ...resumed,
+    runId: first.runId,
+    sourceMessageId: first.sourceMessageId,
+    turnCheckpoint: checkpoint,
+    history: [
+      ...first.history,
+      { id: "request-b", role: "user", content: "[from Reviewer] Does search work?" },
+      { id: "answer-b", role: "assistant", content: "Search works." },
+    ],
+  });
+
+  // The paused call runs once, with its saved arguments, before the model continues.
+  expect(resumed.executeTool).toHaveBeenCalledTimes(1);
+  expect(calledPaths(resumed)).toEqual(["a"]);
+  const { messages } = fake.stream.mock.calls.at(-1)![1] as Context;
+  const last = JSON.stringify(messages.at(-1));
+  expect(messages.at(-1)?.role).toBe("user");
+  expect(last).toContain("Check folder a");
+  expect(last).not.toContain("Does search work?");
 });
 
 it.each([

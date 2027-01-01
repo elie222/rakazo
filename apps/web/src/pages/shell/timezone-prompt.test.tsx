@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Me } from "@rakazo/contracts";
 import { act } from "react";

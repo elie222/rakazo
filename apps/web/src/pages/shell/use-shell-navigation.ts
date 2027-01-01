@@ -4,6 +4,7 @@ import { chatSnoozed } from "@rakazo/core";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { NavigateFunction, NavigateOptions, To } from "react-router-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useEventListener } from "../../lib/use-event-listener";
 import type { ShellOverlay } from "./shell-overlay-url";
 import {
   readShellOverlay,
@@ -18,14 +19,18 @@ export function useShellNavigation() {
   const routerNavigate = useNavigate();
   const navigateRef = useRef(routerNavigate);
   navigateRef.current = routerNavigate;
+  const navigationRevision = useRef(0);
   const alive = useRef(true);
+  useEventListener(window, "popstate", () => {
+    navigationRevision.current += 1;
+  });
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
+      navigationRevision.current += 1;
     };
   }, []);
-  const navigationRevision = useRef(0);
   const overlayRevision = useRef(0);
   const guardedNavigate = useMemo(
     () =>
@@ -52,7 +57,7 @@ export function useShellNavigation() {
   const redirectKeepingOverlay = useCallback(
     (pathname: string) =>
       guardedNavigate(
-        { pathname, search: shellOverlaySearch(searchParamsRef.current) },
+        { pathname, search: shellOverlaySearch(new URLSearchParams(window.location.search)) },
         { replace: true },
       ),
     [guardedNavigate],

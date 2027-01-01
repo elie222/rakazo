@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { AppBootstrap, Bot } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -19,6 +19,7 @@ vi.mock("../../../lib/bootstrap", () => ({
   primeSpaceBootstrap: () => {},
   discardPrimedBootstrap: () => {},
   peekBootstrapSeed: () => undefined,
+  peekLoadedBootstrap: () => undefined,
 }));
 vi.mock("../../../lib/calls/call-session", () => ({
   getSnapshot: () => null,

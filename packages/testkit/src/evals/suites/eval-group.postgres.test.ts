@@ -87,7 +87,7 @@ async function runGroupBudgetTrial(fixture: {
             type: "tool" as const,
             id: "load-handoff",
             name: "find_tool",
-            arguments: { names: ["handoff_to_bot"] },
+            arguments: { names: ["message_group"] },
           };
         if (subjectCalls <= subjectTools)
           return {
@@ -102,7 +102,7 @@ async function runGroupBudgetTrial(fixture: {
             id: "handoff-stage",
             name: "use_tool",
             arguments: {
-              name: "handoff_to_bot",
+              name: "message_group",
               arguments: { bot_id: handoffTarget, message: "Check the archive for blockers." },
             },
           };
@@ -130,7 +130,7 @@ async function runGroupBudgetTrial(fixture: {
     steps: fixture.handoff
       ? [{ fromMember: "Email", text: "Check whether anything blocks tonight's release." }]
       : [{ ask: "Quick check: does anything block tonight's release?", unaddressed: true }],
-    alwaysAllowTools: fixture.handoff ? ["handoff_to_bot"] : [],
+    alwaysAllowTools: fixture.handoff ? ["message_group"] : [],
     group: {
       members: fixture.handoff ? ["Email", "Mika"] : ["Mika"],
       roles: {
@@ -148,8 +148,7 @@ async function runGroupBudgetTrial(fixture: {
   const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-group-budget-"));
   // The per-run product cap would end Mika's turn at the trial budget, hiding the
   // window the trial itself must guard; keep the run cap above it for this fixture.
-  const previousRunCap = process.env.MAX_TOOL_CALLS_PER_TURN;
-  process.env.MAX_TOOL_CALLS_PER_TURN = "0";
+  vi.stubEnv("MAX_TOOL_CALLS_PER_TURN", "0");
   try {
     const { createApp } = await import("@rakazo/api/app");
     const result = await runTrial(scenario, 1, {
@@ -195,8 +194,7 @@ async function runGroupBudgetTrial(fixture: {
     });
     return { result, memberCalls, totalCalls, requests: model.requests.length, mikaRun };
   } finally {
-    if (previousRunCap === undefined) delete process.env.MAX_TOOL_CALLS_PER_TURN;
-    else process.env.MAX_TOOL_CALLS_PER_TURN = previousRunCap;
+    vi.unstubAllEnvs();
     await model.close();
     await db.prisma.$disconnect();
     await db.pool.end();

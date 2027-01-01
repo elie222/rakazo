@@ -1,5 +1,9 @@
 import { buildTrustedOrigins } from "@rakazo/auth";
+import { SERVER_BUILD_HEADER } from "@rakazo/contracts";
+import type { MiddlewareHandler } from "hono";
+import { cors } from "hono/cors";
 import type { AppEnv } from "../env.js";
+import { isPublicPluginSubmissionPath } from "../integrations/plugin-submissions.js";
 
 type OriginEnv = Pick<AppEnv, "webOrigin" | "apiUrl" | "authUrl"> & {
   extraAuthOrigins?: string[];
@@ -35,4 +39,17 @@ export function trustedRequestOrigins(env: OriginEnv) {
     extraOrigins: env.extraAuthOrigins,
     requestOrigins: true,
   });
+}
+
+export function createApiCors(env: OriginEnv): MiddlewareHandler {
+  const middleware = cors({
+    origin: (origin, c) => {
+      if (isPublicPluginSubmissionPath(c.req.path)) return "*";
+      if (!origin) return env.webOrigin;
+      return isTrustedOrigin(origin, env) ? origin : "";
+    },
+    credentials: true,
+    exposeHeaders: [SERVER_BUILD_HEADER, "x-voice-id"],
+  });
+  return (c, next) => (c.req.path.startsWith("/api/browser-sync/") ? next() : middleware(c, next));
 }

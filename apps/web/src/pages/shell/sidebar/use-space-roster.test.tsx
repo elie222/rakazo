@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { AppBootstrap, Bot, Group, Me } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import type { NavigateFunction } from "react-router-dom";
 import { BrowserRouter, Route, Routes, useMatch } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { localCache } from "../../../lib/cache/local-cache";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ThreadState } from "../chat/use-thread-state";
 import { useSpaceEpoch } from "../space-switch";
@@ -23,12 +24,14 @@ const state = vi.hoisted(() => ({
   storageWritable: true,
   labs: [] as string[],
   take: vi.fn(),
+  loaded: vi.fn(),
   prime: vi.fn(),
   applyAccount: vi.fn(),
 }));
 vi.mock("../../../lib/bootstrap", () => ({
   getLabs: () => state.labs,
   takeInitialBootstrap: state.take,
+  peekLoadedBootstrap: state.loaded,
   applyAccountCapabilities: state.applyAccount,
   primeSpaceBootstrap: state.prime,
   discardPrimedBootstrap: () => {},
@@ -40,6 +43,7 @@ vi.mock("../../../lib/calls/call-session", () => ({
 vi.mock("../../../lib/spaces/organizations", () => ({ leaveOrganization: async () => {} }));
 vi.mock("../../../lib/query/query", () => ({
   queryClient: { getQueryData: () => undefined, setQueryData: () => {} },
+  spaceQueries: () => ({ threads: { get: { queryKey: () => [] } } }),
   spaceSeedKey: () => [],
   lastChatKey: () => [],
   seedOnLeave: () => undefined,
@@ -63,6 +67,7 @@ let shell: {
   signals: RosterSignals;
   refreshBots: () => Promise<void>;
   navigate: NavigateFunction;
+  setOverlay: ReturnType<typeof useShellNavigation>["setOverlay"];
   openSpaceChat: (spaceId: string, path: string) => void;
 };
 /** Settles the load of the other space, in the order the switches asked for it. */
@@ -73,6 +78,14 @@ let rosterHeld: Promise<void> | undefined;
 let meHeld: Promise<void> | undefined;
 /** The page other than the shell that is on screen. */
 let pageShown: string | undefined;
+
+function listedSpaces() {
+  return Object.entries(server).map(([id, { bots, groups }]) => ({
+    id,
+    bots: bots.map((botId) => ({ id: botId })),
+    groups: groups.map((groupId) => ({ id: groupId })),
+  }));
+}
 
 function bootstrapOf(spaceId: string, botId?: string, groupId?: string) {
   const { bots, groups } = server[spaceId]!;
@@ -87,7 +100,7 @@ function bootstrapOf(spaceId: string, botId?: string, groupId?: string) {
     botSections: [],
     archivedBots: [],
     archivedGroups: [],
-    spaces: [],
+    spaces: listedSpaces(),
     routines: [],
     ...(botSpaceId ? { botSpaceId } : {}),
     ...(groupSpaceId ? { groupSpaceId } : {}),
@@ -100,7 +113,7 @@ function rpcOf(spaceId: string) {
       list: async () => {
         if (rosterHeld) await rosterHeld;
         const { bots, groups, botSections } = bootstrapOf(spaceId);
-        return { current: { bots, groups, botSections }, spaces: [] };
+        return { current: { bots, groups, botSections }, spaces: listedSpaces() };
       },
     },
     bots: { listArchived: async () => [] },
@@ -126,7 +139,7 @@ function SpaceShell() {
   const botId = useMatch("/app/:botId")?.params.botId;
   const [shellSpaceId] = useState(state.space);
   const [rpc] = useState(() => rpcOf(shellSpaceId));
-  const { navigate, navigationRevision, overlayRevision, redirectKeepingOverlay } =
+  const { navigate, navigationRevision, overlayRevision, redirectKeepingOverlay, setOverlay } =
     useShellNavigation();
   const roster = useSpaceRoster({
     rpc,
@@ -167,6 +180,7 @@ function SpaceShell() {
     setBootstrapMe: roster.setBootstrapMe,
     signals,
     refreshBots: roster.refreshBots,
+    setOverlay,
     navigate,
     openSpaceChat,
   };
@@ -306,6 +320,7 @@ async function finishLoadingSpace(index = 0, outcome: "finish" | "fail" = "finis
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  state.loaded.mockReset();
   vi.useFakeTimers();
   state.space = "personal";
   state.storageWritable = true;
@@ -338,6 +353,20 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("drops saved chats deleted while the app was closed or away, and not on every re-read", async () => {
+  const forget = vi.spyOn(localCache, "forgetUnlistedThreads").mockResolvedValue();
+  const listed = () => forget.mock.lastCall?.[2].flatMap((space) => space.bots.map(({ id }) => id));
+  await open("/app/home");
+  expect(listed()).toEqual(["home", "errands", "sales", "support"]);
+  await rosterSignal();
+  expect(forget).toHaveBeenCalledTimes(1);
+
+  server.work!.bots = ["support"];
+  await windowFocus();
+  expect(listed()).toEqual(["home", "errands", "support"]);
+  forget.mockRestore();
 });
 
 describe("a roster re-read while the shell opens a chat in another space", () => {
@@ -462,6 +491,15 @@ describe("a roster re-read while the shell opens a chat in another space", () =>
     expect(state.space).toBe("club");
     expect(window.location.pathname).toBe("/app/chess");
   });
+});
+
+it("keeps the linked message when settings open while the other space loads", async () => {
+  await open("/app/sales?message=m1");
+  await act(async () => shell.setOverlay({ kind: "settings", section: "general", spaceId: null }));
+  await finishLoadingSpace();
+  expect(window.location.pathname + window.location.search).toBe(
+    "/app/sales?message=m1&settings=general",
+  );
 });
 
 it("keeps the linked pricing plan when the shell opens an existing chat", async () => {
@@ -700,6 +738,19 @@ describe("a failed first load on an enabled workspace app", () => {
   );
 });
 
+it("keeps the overlay opened just as a delayed roster repairs a removed chat", async () => {
+  await open("/app/home");
+  const answer = holdRoster();
+  await rosterSignal();
+  server.personal!.bots = ["errands"];
+  await act(async () => {
+    void shell.navigate("/app/home?skills", { replace: true });
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(window.location.pathname + window.location.search).toBe("/app/errands?skills");
+});
+
 describe("a re-read that answers as the user opens another chat", () => {
   it("stays on the chat just opened when the one before it is gone", async () => {
     server.personal!.bots = ["home", "errands", "chores"];
@@ -867,4 +918,35 @@ describe("a first load that fails", () => {
     await vi.waitFor(() => expect(shell.me).toEqual(me));
     expect(state.applyAccount).toHaveBeenCalledWith(me);
   });
+});
+
+it("repairs a missing bot link when only a group remains", async () => {
+  server.personal = { bots: [], groups: ["room"] };
+  const answer = await openHoldingFirstLoad("/app/retired?settings=general&message=old");
+  await answer();
+  expect(window.location.pathname + window.location.search).toBe("/app/g/room?settings=general");
+});
+
+it("skips the snoozed first bot when opening the shell without a selection", async () => {
+  const bootstrap = bootstrapOf("personal");
+  const first = bootstrap.bots[0]!;
+  state.take.mockResolvedValueOnce({
+    ...bootstrap,
+    bots: [
+      { ...first, snoozedUntil: new Date(Date.now() + 60_000).toISOString() },
+      ...bootstrap.bots.slice(1),
+    ],
+    thread: { botId: first.id },
+  });
+  await open("/app");
+  expect(window.location.pathname).toBe("/app/errands");
+});
+
+it("hands over a chat that loaded before the shell opened without waiting for another read", async () => {
+  const loaded = { ...bootstrapOf("personal", "home"), thread: { botId: "home" } };
+  state.loaded.mockReturnValue(loaded);
+  state.take.mockReturnValue(new Promise(() => {}));
+  await open("/app/home");
+  expect(thread.bootstrappedThread.current).toBe(loaded.thread);
+  thread.bootstrappedThread.current = null;
 });

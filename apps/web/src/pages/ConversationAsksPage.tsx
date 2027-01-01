@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { LoginFieldInput, MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput, MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import { PAGE_WEB_APP_SPACE_PARAM } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
 import { buttonVariants } from "@rakazo/ui-web";
@@ -8,6 +8,7 @@ import { ChevronLeft } from "lucide-react";
 import { useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AskCard } from "../components/messages/AskCard";
+import { LazyOutgoingDraftCard } from "../components/messages/LazyOutgoingDraftCard";
 import { PageLoading } from "../components/PageLoading";
 import { WindowChrome } from "../components/WindowChrome";
 import { useSpaceQueries } from "../lib/query/query";
@@ -40,21 +41,25 @@ function ConversationAsks({ conversationId }: { conversationId: string }) {
     }),
     refetchOnWindowFocus: "always",
   });
-  const subscribe = queries.notifications.subscribe.call;
-  const { refetch } = asks;
-  useEffect(
-    () =>
-      followStream(
-        (signal) => subscribe(undefined, { signal }),
-        (frame) => {
-          if (frame.type === "runs") void refetch();
-        },
-      ),
-    [subscribe, refetch],
-  );
+  const { refetch, isPending } = asks;
+  useEffect(() => {
+    // Each stream opens with a runs signal. During the first read, refetch would join it.
+    if (isPending) return;
+    return followStream(
+      (signal) => queries.notifications.subscribe.call(undefined, { signal }),
+      (frame) => {
+        if (frame.type === "runs") void refetch();
+      },
+    );
+  }, [queries, refetch, isPending]);
   const answer = async (
     message: ThreadMessage,
-    input: { answer: string; fields?: LoginFieldInput[]; remember?: false; dismiss?: true },
+    input: {
+      answer: CardAnswer["answer"];
+      fields?: LoginFieldInput[];
+      remember?: false;
+      dismiss?: true;
+    },
   ) => {
     await rpc.externalConversations.answer({
       externalConversationId: conversationId,
@@ -93,23 +98,32 @@ function ConversationAsks({ conversationId }: { conversationId: string }) {
           ) : cards.length === 0 ? (
             <p className="text-body text-muted-foreground">{t`Nothing is waiting on you here.`}</p>
           ) : (
-            cards.map(({ message, block, key }) => (
-              <AskCard
-                key={key}
-                block={block}
-                canAnswer
-                canDismiss
-                rpc={rpc}
-                onAnswer={(text, fields, remember) =>
-                  answer(message, {
-                    answer: text,
-                    ...(fields ? { fields } : {}),
-                    ...(remember === false ? { remember } : {}),
-                  })
-                }
-                onDismiss={() => answer(message, { answer: "", dismiss: true })}
-              />
-            ))
+            cards.map(({ message, block, key }) =>
+              block.outgoingDraft ? (
+                <LazyOutgoingDraftCard
+                  key={key}
+                  block={block}
+                  canAnswer
+                  onAnswer={(text) => answer(message, { answer: text })}
+                />
+              ) : (
+                <AskCard
+                  key={key}
+                  block={block}
+                  canAnswer
+                  canDismiss
+                  rpc={rpc}
+                  onAnswer={(text, fields, remember) =>
+                    answer(message, {
+                      answer: text,
+                      ...(fields ? { fields } : {}),
+                      ...(remember === false ? { remember } : {}),
+                    })
+                  }
+                  onDismiss={() => answer(message, { answer: "", dismiss: true })}
+                />
+              ),
+            )
           )}
         </main>
       )}

@@ -6,28 +6,36 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
-import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { OpenedLiveVoice, UserDeviceGateway } from "@rakazo/adapters";
 import {
   defaultLiveRate,
   LiveVoiceBridge,
   resolveModelConnectionKey,
-  VoiceProviderRefusedError,
   VoiceProviderUnavailableError,
   voiceCallModelProvider,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { admitSpeech, runAsTenant, settleSpeech } from "@rakazo/db";
+import type { PrismaClient, SpeechPrice, ThreadEvents } from "@rakazo/db";
+import {
+  admitLiveSpeech,
+  largestLiveHoldSeconds,
+  longestHoldSeconds,
+  recordLiveSpeechProgress,
+  renewLiveSpeech,
+  runAsTenant,
+  settleSpeech,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import {
   deploymentSupportsRealtime,
   MAX_DEPLOYMENT_LIVE_SECONDS,
+  MIN_DEPLOYMENT_LIVE_SECONDS,
 } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
+import { speechRefused } from "../voice/operator-cost.js";
 import { includedBotVoice } from "./bot-voice.js";
 import type { VoiceDeps } from "./voice.js";
 import {
@@ -131,20 +139,6 @@ export async function openInAppRealtime(
       }
       const configured = backup?.pricing ?? deploymentPolicy?.pricing.live;
       const pricing = configured && screenRate ? { ...configured, ...screenRate } : configured;
-      const maxDurationSeconds =
-        pricing &&
-        (pricing.microsPerUnit > 0
-          ? Math.min(
-              MAX_DEPLOYMENT_LIVE_SECONDS,
-              Math.floor(pricing.maxRequestMicros / pricing.microsPerUnit),
-            )
-          : MAX_DEPLOYMENT_LIVE_SECONDS);
-      if (pricing && !maxDurationSeconds) {
-        throw new ClientError(
-          "BAD_REQUEST",
-          "Deployment voice reservation is too small for a live call.",
-        );
-      }
       const voiceId =
         backup?.voiceId ??
         (deploymentPolicy
@@ -158,8 +152,15 @@ export async function openInAppRealtime(
             )
           : (request.voiceId ?? loaded.cred.voiceId));
       request.signal?.throwIfAborted();
-      const speechCostId = pricing
-        ? await admitSpeech(deps.prisma, actor, id, "live", pricing)
+      const hold = pricing
+        ? await admitLiveSpeech(
+            deps.prisma,
+            actor,
+            id,
+            pricing,
+            longestLiveSeconds(),
+            MIN_DEPLOYMENT_LIVE_SECONDS,
+          )
         : undefined;
       const cancelledBeforeDispatch = request.signal?.aborted;
       let session: RealtimeVoiceSession;
@@ -190,14 +191,10 @@ export async function openInAppRealtime(
       } catch (error) {
         const limited = error instanceof ClientError && error.code === "VOICE_RATE_LIMITED";
         // A timeout or cancellation after dispatch can still leave a billable session.
-        const refused =
-          limited ||
-          error instanceof VoiceAccountError ||
-          error instanceof VoiceProviderRefusedError;
-        if (speechCostId && pricing && (cancelledBeforeDispatch || refused)) {
+        if (hold && pricing && (cancelledBeforeDispatch || speechRefused(error))) {
           await bestEffort(
             "live-voice.release-unused-reservation",
-            settleSpeech(deps.prisma, speechCostId, {
+            settleSpeech(deps.prisma, hold.id, {
               model: pricing.model,
               unit: "seconds",
               units: 0,
@@ -212,35 +209,111 @@ export async function openInAppRealtime(
       if (backup)
         getLogger().info("live voice fallback connected", { primary: providerId, provider: id });
       const opened = { provider: id, session, account: accountOf(backup) };
-      if (!speechCostId || !pricing || !maxDurationSeconds) return opened;
-      return meteredSession(deps, actor, opened, speechCostId, pricing.model, maxDurationSeconds);
+      if (!hold || !pricing) return opened;
+      return meteredSession(deps, actor, opened, hold, pricing, {
+        end: () => request.onEvent({ type: "closed", error: "Call duration limit reached." }),
+        timeLimit: (endsAt) =>
+          request.onEvent(endsAt ? { type: "time_limit", endsAt } : { type: "time_limit" }),
+      });
     }
     throw lastError;
   });
 }
 
+/** How long one live hold covers: the deployment's longest speech hold, else the built-in cap. */
+function longestLiveSeconds() {
+  return longestHoldSeconds("speech") ?? MAX_DEPLOYMENT_LIVE_SECONDS;
+}
+
+/** A hold is renewed this long before it runs out. */
+const RENEW_BEFORE_MS = 60_000;
+/** How often a running session records how long it has lasted. */
+const PROGRESS_INTERVAL_MS = 60_000;
+
+/**
+ * A deployment-paid session limited to the time its holds cover. Shortly before they run out it
+ * reserves again; when nothing more can be funded, `end` closes the call at the limit. While the
+ * credits, not the longest hold, set where it ends, `timeLimit` tells the caller. Closing settles
+ * the exact duration.
+ */
 function meteredSession(
   deps: VoiceDeps,
   actor: Actor,
   opened: OpenedLiveVoice,
-  speechCostId: string,
-  model: string,
-  maxDurationSeconds: number,
+  hold: { id: string; seconds: number },
+  pricing: SpeechPrice,
+  { end, timeLimit }: { end: () => void; timeLimit: (endsAt?: string) => void },
 ): OpenedLiveVoice {
   const { session } = opened;
   const startedAt = Date.now();
+  let limitSeconds = hold.seconds;
+  let segment = 0;
+  let exhausted = false;
+  let limited = false;
+  // A hold shorter than the longest one took all the credits allow: the call ends there.
+  const showLimit = (finalHold: boolean) => {
+    if (finalHold) {
+      limited = true;
+      timeLimit(new Date(startedAt + limitSeconds * 1000).toISOString());
+    } else if (limited) {
+      limited = false;
+      timeLimit();
+    }
+  };
+  showLimit(hold.seconds < largestLiveHoldSeconds(pricing, longestLiveSeconds()));
   let settled = false;
+  let renewing: Promise<void> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const elapsedSeconds = () => Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+  const progress = setInterval(() => {
+    void bestEffort(
+      "live-voice.record-progress",
+      recordLiveSpeechProgress(deps.prisma, hold.id, elapsedSeconds()),
+    );
+  }, PROGRESS_INTERVAL_MS);
+  const renew = async () => {
+    const seconds = await bestEffort(
+      "live-voice.renew-hold",
+      renewLiveSpeech(deps.prisma, hold.id, segment + 1, pricing, longestLiveSeconds()),
+    );
+    if (seconds) {
+      segment += 1;
+      limitSeconds += seconds;
+    } else exhausted = true;
+    showLimit(exhausted || (seconds ?? 0) < largestLiveHoldSeconds(pricing, longestLiveSeconds()));
+  };
+  const schedule = () => {
+    if (settled) return;
+    const left = startedAt + limitSeconds * 1000 - Date.now();
+    if (exhausted) {
+      timer = setTimeout(end, Math.max(0, left));
+      return;
+    }
+    timer = setTimeout(
+      () => {
+        renewing = renew().finally(() => {
+          renewing = undefined;
+          schedule();
+        });
+      },
+      Math.max(0, left - RENEW_BEFORE_MS),
+    );
+  };
+  schedule();
   const settleDeploymentSession = async () => {
     if (settled) return;
     settled = true;
-    const elapsed = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-    const seconds = Math.min(maxDurationSeconds, elapsed);
+    clearTimeout(timer);
+    clearInterval(progress);
+    // A renewal in flight finishes first, so its hold is settled with the rest.
+    await renewing;
+    const seconds = Math.min(limitSeconds, elapsedSeconds());
     const live = session.liveUsage?.();
     await bestEffort(
       "live-voice.settle-deployment-speech",
       runAsTenant(actor, () =>
-        settleSpeech(deps.prisma, speechCostId, {
-          model,
+        settleSpeech(deps.prisma, hold.id, {
+          model: pricing.model,
           unit: "seconds",
           units: seconds,
           ...(live && { live }),
@@ -250,7 +323,6 @@ function meteredSession(
   };
   return {
     ...opened,
-    maxDurationSeconds,
     session: {
       delegates: session.delegates,
       historySeeded: session.historySeeded,

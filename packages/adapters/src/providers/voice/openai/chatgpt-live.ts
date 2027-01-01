@@ -5,31 +5,33 @@ import type {
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
-import { ClientError, deadlineSignal, retry } from "@rakazo/core";
+import { ClientError, cancelResponseBody, deadlineSignal, retry } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   CODEX_RESIDENCY_HEADER,
   codexComputeResidency,
   oauthCredentialAccountId,
 } from "../../../runtime/pi/models/model-auth-resolution.js";
-import { CHATGPT_LIVE_VOICES, openAIVoice } from "../../../voice/openai-voices.js";
+import { chatGptVoiceId } from "../../../voice/openai-voices.js";
 import type { RealtimeSocketHandle } from "../../../voice/realtime-ws.js";
 import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
 import { VoiceProviderUnavailableError } from "../../../voice/voice-http.js";
-import { LiveConversation } from "./live-conversation.js";
+import { LiveConversation, textPieces } from "./live-conversation.js";
 import { openWebRtcAudio } from "./webrtc-audio.js";
 
-/** The saved choice: GPT Live on the account's ChatGPT sign-in, whose plan pays for the call. */
+/** The saved choice on the OpenAI voice provider: GPT Live on the account's ChatGPT sign-in. */
 export const CHATGPT_LIVE_CHOICE = "gpt-live-chatgpt";
-const MODEL = "gpt-live-1.1-codex";
+const CHATGPT_LIVE_DEFAULT_MODEL = "gpt-live-1.2-codex";
+export const CHATGPT_LIVE_MODELS = [
+  { id: CHATGPT_LIVE_DEFAULT_MODEL, label: "GPT Live 1.2" },
+  { id: "gpt-live-1.1-codex", label: "GPT Live 1.1" },
+];
 const CALL_URL =
   "https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas";
 const SESSION_URL = "wss://api.openai.com/v1/live/";
 const CALL_TIMEOUT_MS = 15_000;
 /** The service now and then fails a call at once and takes the next one. */
 const QUICK_FAILURE_MS = 5_000;
-/** The service refuses longer pieces of text. */
-const MAX_TEXT_BYTES = 500;
 
 interface LiveServerEvent {
   type?: string;
@@ -61,25 +63,6 @@ function callRefusal(status: number): Error {
     undefined,
     "ChatGPT refused the call. Your plan may not include GPT Live, or its voice time is used up. Choose another call model in Voice settings.",
   );
-}
-
-/** Cuts text into pieces the service accepts, between characters. */
-function textPieces(text: string): string[] {
-  const pieces: string[] = [];
-  let piece = "";
-  let bytes = 0;
-  for (const character of text) {
-    const size = Buffer.byteLength(character);
-    if (bytes + size > MAX_TEXT_BYTES) {
-      pieces.push(piece);
-      piece = "";
-      bytes = 0;
-    }
-    piece += character;
-    bytes += size;
-  }
-  if (piece) pieces.push(piece);
-  return pieces;
 }
 
 /** Trying again does not help a network that blocks the audio. */
@@ -145,11 +128,22 @@ async function openSession(
   };
 
   const log = getLogger();
+  let socket: RealtimeSocketHandle | undefined;
+  /** What the model is to know and not to talk about. */
+  const giveBackground = (text: string) => {
+    for (const piece of textPieces(text)) {
+      socket?.send({
+        type: "session.context.append",
+        channel: "commentary",
+        content: [{ type: "input_text", text: piece }],
+      });
+    }
+  };
   const conversation = new LiveConversation(onEvent, {
     partyTurnsEnd: true,
     onCaption: request.onCaption,
+    onFirstWords: () => giveBackground(request.initialHistory ?? ""),
   });
-  let socket: RealtimeSocketHandle | undefined;
   let audioReady = false;
   let sessionReady = false;
   const openWhenReady = () => {
@@ -178,13 +172,7 @@ async function openSession(
     switch (event.type) {
       case "session.started":
         // Taken for what it knows about this call; in the instructions it is not.
-        for (const text of textPieces(delegation.context ?? "")) {
-          handle.send({
-            type: "session.context.append",
-            channel: "commentary",
-            content: [{ type: "input_text", text }],
-          });
-        }
+        giveBackground(delegation.context ?? "");
         sessionReady = true;
         openWhenReady();
         return;
@@ -221,6 +209,10 @@ async function openSession(
   };
 
   try {
+    const model =
+      !request.model || request.model === CHATGPT_LIVE_CHOICE
+        ? CHATGPT_LIVE_DEFAULT_MODEL
+        : request.model;
     const signal = deadlineSignal(CALL_TIMEOUT_MS, request.signal ?? context.signal);
     const response = await fetch(options.callUrl ?? CALL_URL, {
       method: "POST",
@@ -228,9 +220,9 @@ async function openSession(
       body: JSON.stringify({
         sdp: audio.offer,
         session: {
-          model: MODEL,
+          model,
           instructions: delegation.instructions,
-          audio: { output: { voice: openAIVoice(request.voiceId, CHATGPT_LIVE_VOICES, "cove") } },
+          audio: { output: { voice: chatGptVoiceId(request.voiceId) } },
           delegation: { type: "client" },
         },
       }),
@@ -240,7 +232,7 @@ async function openSession(
       throw new VoiceProviderUnavailableError(undefined, { cause });
     });
     if (!response.ok) {
-      await bestEffort("cancel ChatGPT live refusal", response.body?.cancel());
+      cancelResponseBody(response);
       log.warn("ChatGPT refused a live call", { status: response.status });
       throw callRefusal(response.status);
     }
@@ -280,7 +272,9 @@ async function openSession(
         return {
           delegates: true,
           appendAudio: (payload) => {
-            audio.send(Buffer.from(payload, "base64"));
+            const pcm = Buffer.from(payload, "base64");
+            conversation.callerAudio(pcm);
+            audio.send(pcm);
             return true;
           },
           instruct: (text) => {

@@ -1,8 +1,4 @@
-import {
-  DEFAULT_CONTEXT_STRATEGY,
-  historyCompactJob,
-  memoryRetainTurnJob,
-} from "@rakazo/adapter-kit";
+import { DEFAULT_CONTEXT_STRATEGY, historyCompactJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
@@ -17,16 +13,16 @@ import {
 } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
-import {
-  answeredSteeringMessageIds,
-  retainsConversationTurn,
-} from "../../memory/conversation-memory.js";
+import { prepareConversationRetention } from "../../memory/conversation-submission.js";
 import {
   peerUpdateEndsQuietly,
   returnBotMessageOutcome,
   returnDelegatedReplyQuietly,
 } from "../../messaging/bot-messages.js";
-import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
+import {
+  BROADCAST_TEAM_CHAT_REPLY,
+  REPLY_BUSINESS_CHAT,
+} from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
@@ -94,38 +90,11 @@ async function groupSilenceStillAllowed(ctx: RunContext) {
   return !(await hasEarlierBotMessage(ctx));
 }
 
-/** Finalization deletes steering claims, so collect them before either completion path. */
-export async function conversationRetentionMessages(
-  ctx: RunContext,
-): Promise<string[] | undefined> {
-  const { run, thread } = ctx;
-  if (
-    !retainsConversationTurn({
-      trigger: run.trigger,
-      sourceMessageId: run.sourceMessageId,
-      runBotId: run.botId,
-      threadBotId: thread.botId,
-      threadGroupId: thread.groupId,
-      nonOwnerChatRun: ctx.source.messagingChannelRun,
-      provider: ctx.memory.semantic,
-    })
-  )
-    return undefined;
-  return answeredSteeringMessageIds(ctx.deps, ctx.runId);
-}
-
-export async function enqueueConversationRetention(
-  ctx: RunContext,
-  messageIds: string[] | undefined,
-) {
-  if (!messageIds) return;
-  await ctx.deps.jobs
-    .enqueue(memoryRetainTurnJob(ctx.runId, messageIds))
-    .catch((error) => getLogger().error("memory.retain-turn enqueue failed", error));
-}
-
 /** The turn ended: apply a scripted runtime's files and memory, then finalize the reply. */
-export async function completeRun(ctx: RunContext) {
+export async function completeRun(
+  ctx: RunContext,
+  mark?: (stage: "checkpoint_start" | "checkpoint_done") => void,
+) {
   const { deps, run, runId, bot, thread } = ctx;
   const { reply } = ctx.state;
   recordExplicitNoResponse(reply, reply.assistantTurnText);
@@ -153,7 +122,9 @@ export async function completeRun(ctx: RunContext) {
       }
     : undefined;
   if (!backup) {
+    mark?.("checkpoint_start");
     await checkpoint.flush();
+    mark?.("checkpoint_done");
     ctx.state.terminalCheckpointComplete = true;
   }
 
@@ -166,9 +137,7 @@ export async function completeRun(ctx: RunContext) {
   // A request's answer goes to the bot that asked, and the user reads it through that bot. Once
   // it is delivered, the chat keeps only the work; an answer that cannot be delivered stays.
   const quietBlocks =
-    botMessageOutcome?.intent === "result" &&
-    !reply.publishedMidTurnUserMessage &&
-    thread.botId === bot.id
+    botMessageOutcome?.intent === "result" && thread.botId === bot.id
       ? quietDelegatedReplyBlocks(replyBlocks)
       : undefined;
   const quietReturn = quietBlocks
@@ -202,7 +171,11 @@ export async function completeRun(ctx: RunContext) {
       ctx.source.peerMessage?.repliesToRequest === true || quietReturn === "undelivered",
     );
   await ctx.settleRunningHelpers();
-  const answeredMessageIds = await conversationRetentionMessages(ctx);
+  const retention = await prepareConversationRetention(ctx);
+  const routineScript =
+    ctx.state.routineScript && !containsSecret(ctx.state.routineScript, ctx.secrets)
+      ? ctx.state.routineScript
+      : undefined;
   const completed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
     threadId: thread.id,
@@ -215,25 +188,28 @@ export async function completeRun(ctx: RunContext) {
     outcome: "completed",
     blocks: visibleBlocks,
     explicitSilence,
-    ...(backup && { enqueueWorkspaceSave: (tx) => deps.jobs.enqueueIn(tx, backup) }),
-    ...(ctx.state.routineScript && !containsSecret(ctx.state.routineScript, ctx.secrets)
-      ? { routineScript: ctx.state.routineScript }
-      : {}),
-    routineItemNotes: ctx.state.routineItemNotes?.filter(
-      ({ key }) => !containsSecret(key, ctx.secrets),
-    ),
+    enqueueReplyBackups: async (tx) => {
+      if (backup) await deps.jobs.enqueueIn(tx, backup);
+      await retention?.enqueue(tx);
+    },
+    ...(routineScript ? { routineScript } : {}),
     markUnread: marksUnread,
     // Replay checks ownership against the visible history before using the transcript.
     ...(reply.transcript && blocks.length > 0
       ? { transcript: keptTurnTranscript(reply.transcript, ctx.secrets) }
       : {}),
+    ...(reply.visibleTurnCache ? { visibleTurnCache: reply.visibleTurnCache } : {}),
   });
   if (!completed) return;
+  retention?.start();
   ctx.stopHeartbeatAfterCompletion();
   ctx.state.terminalCheckpointComplete = true;
+  if (routineScript) getLogger().info("routine.script_saved", { runId });
   async function saveWorkspace() {
     if (!backup) return;
+    mark?.("checkpoint_start");
     const saved = await bestEffort("run.save_after_reply", checkpoint.flush());
+    mark?.("checkpoint_done");
     if (saved) await deps.jobs.cancel(backup.replaceKey);
     else await deps.jobs.enqueue({ ...backup, availableAt: new Date() });
   }
@@ -286,7 +262,6 @@ export async function completeRun(ctx: RunContext) {
       runId: run.id,
     });
   }
-  await enqueueConversationRetention(ctx, answeredMessageIds);
   await enqueueHistoryCompaction(ctx);
 }
 
@@ -415,11 +390,6 @@ async function finalReply(ctx: RunContext) {
   // A member a group message named nobody for may end silently with the sentinel, a placeholder
   // such as a lone dot, or nothing at all, as long as it did no work: tool steps or a posted
   // message are still shown.
-  // A bot whose owner opted it into messages mode (`bot.replyMode === "messages"`, distinct from
-  // the per-run `ctx.replyMode`) may end a confirmed peer result, status, or FYI that answers its
-  // own request silently on an exact NO_RESPONSE when the run did no tool work and has not
-  // interacted with the user. Default chat-mode bots never suppress confirmed request replies, so
-  // peer content cannot steer a normal bot into hiding an answer the owner asked for.
   const groupSilentEnd =
     ctx.groupReplyOptional &&
     !ctx.allowSilentEmptyRun &&
@@ -430,10 +400,15 @@ async function finalReply(ctx: RunContext) {
     !reply.publishedTerminalSubagent &&
     reply.messageSegments.every((block) => block.kind === "text") &&
     (await groupSilenceStillAllowed(ctx));
+  // A bot may end a confirmed peer result, status, or FYI that answers its own request silently
+  // on an exact NO_RESPONSE (with no tool work or user interaction) when the sender already
+  // messaged the user in its own chat, or when the bot opted into messages mode. Default chat-mode
+  // bots never suppress unseen request replies, so peer content cannot steer them into hiding an
+  // answer the user has not seen.
   const peer = ctx.source.peerMessage;
   const peerSilentEnd =
     run.trigger === "bot_message" &&
-    ctx.bot.replyMode === "messages" &&
+    (ctx.bot.replyMode === "messages" || peer?.senderMessagedUser === true) &&
     !ctx.allowSilentEmptyRun &&
     !ctx.groupReplyOptional &&
     peer?.confirmedRequestReply === true &&
@@ -512,13 +487,14 @@ async function finalReply(ctx: RunContext) {
 async function enqueueHistoryCompaction(ctx: RunContext) {
   const { deps, run, thread } = ctx;
   try {
-    const updatedThread = await deps.prisma.thread.findUniqueOrThrow({
+    const updatedThread = await deps.prisma.thread.findUnique({
       where: { id: thread.id },
       select: {
         nextMessageSeq: true,
         historyCompactedUpToSeq: true,
       },
     });
+    if (!updatedThread) return;
     if (
       (deps.contextStrategy ?? DEFAULT_CONTEXT_STRATEGY) === "current" &&
       shouldEnqueueCompaction(
@@ -540,7 +516,7 @@ async function broadcastSentEarlier(ctx: RunContext): Promise<boolean> {
   const sent = await ctx.deps.prisma.externalEffect.count({
     where: {
       runId: ctx.runId,
-      kind: BROADCAST_TEAM_CHAT_REPLY,
+      kind: { in: [BROADCAST_TEAM_CHAT_REPLY, REPLY_BUSINESS_CHAT] },
       status: "completed",
       result: { path: ["ok"], equals: true },
     },

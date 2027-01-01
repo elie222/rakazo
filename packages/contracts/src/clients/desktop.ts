@@ -179,6 +179,8 @@ export interface DesktopRecentBot {
 }
 
 export interface RakazoDesktop {
+  /** Older releases intercept browser navigation without reporting launch failures. */
+  openCheckout?: (url: string) => Promise<boolean>;
   /** Optional for older desktop releases. Returns false when the native write is refused. */
   clipboard?: {
     writeText: (text: string) => Promise<boolean>;
@@ -272,6 +274,12 @@ export interface RakazoDesktop {
     /** Relying parties this build is associated with for system passkeys (macOS); others fail. */
     rpIds: () => Promise<string[]>;
   };
+  previewReply?: (
+    threadId: string,
+    body: string,
+    kind: "message" | "completion",
+    sound: boolean,
+  ) => Promise<boolean>;
   pointAsk?: RakazoDesktopPointAsk;
   pointAskSettings?: {
     onSetup?: (listener: () => void) => () => void;

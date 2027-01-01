@@ -631,6 +631,7 @@ describe("Team run checkpoints", () => {
             updateMany,
             findFirst: async () => ({ state: "suspending", screenGeneration: 0, updatedAt: stamp }),
           },
+          computerExecutionLease: { findFirst: async () => null },
         },
         home: { commit },
         sandbox: {
@@ -667,6 +668,111 @@ describe("Team run checkpoints", () => {
       const writes = updateMany.mock.calls.length;
       await vi.advanceTimersByTimeAsync(2 * 60_000);
       expect(updateMany).toHaveBeenCalledTimes(writes);
+    },
+  );
+
+  it.each([true, false])(
+    "gives the computer up mid-save only to a run that keeps waiting (waits=%s)",
+    async (waits) => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const started = deferred<void>();
+      const finish = deferred<void>();
+      const commit = vi.fn(async () => "revision");
+      const updateMany = vi.fn(async (_: unknown) => ({ count: 1 }));
+      let looks = 0;
+      const deps = {
+        prisma: {
+          computer: {
+            updateMany,
+            findFirst: async () => ({ state: "suspending", screenGeneration: 0 }),
+          },
+          // A run that asks once and goes away must not cost the save.
+          computerExecutionLease: {
+            findFirst: async () => (waits || looks++ === 0 ? { id: "waiting" } : null),
+          },
+        },
+        home: { commit },
+        sandbox: {
+          async *exportWorkspace(_ref: ComputerRef, ctx: typeof context) {
+            started.resolve();
+            await Promise.race([
+              finish.promise,
+              new Promise((_, reject) =>
+                ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason)),
+              ),
+            ]);
+            yield { path: "file", content: new Uint8Array([1]) };
+          },
+        },
+      };
+      const saving = checkpointRunComputerWorkspace(
+        deps as never,
+        { id: "computer", homeKey: "home", scope: "dedicated", spaceId: "workspace" },
+        { id: "remote", providerRef: "remote", kind: "boat", botId: "home" },
+        context,
+        { resumedSave: true },
+      );
+      await Promise.race([started.promise, saving]);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(updateMany).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(40_000);
+      if (!waits) finish.resolve();
+      await expect(saving).resolves.toBe(waits ? undefined : "revision");
+      expect(commit).toHaveBeenCalledTimes(waits ? 0 : 1);
+      expect(updateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ state: "running" }) }),
+      );
+    },
+  );
+
+  it.each(["object-storage", "remote-disk"])(
+    "stops storing a save for a waiting run only when the store publishes in one step (%s)",
+    async (store) => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const storing = deferred<AbortSignal>();
+      const finish = deferred<void>();
+      const deps = {
+        prisma: {
+          computer: {
+            updateMany: async () => ({ count: 1 }),
+            findFirst: async () => ({ state: "suspending", screenGeneration: 0 }),
+          },
+          computerExecutionLease: { findFirst: async () => ({ id: "waiting" }) },
+        },
+        home: {
+          describe: () => ({ id: store }),
+          commit: async (_key: string, _source: string, ctx: typeof context) => {
+            storing.resolve(ctx.signal);
+            await finish.promise;
+            ctx.signal.throwIfAborted();
+            return "revision";
+          },
+        },
+        sandbox: {
+          async *exportWorkspace() {
+            yield { path: "file", content: new Uint8Array([1]) };
+          },
+        },
+      };
+      const saving = checkpointRunComputerWorkspace(
+        deps as never,
+        { id: "computer", homeKey: "home", scope: "dedicated", spaceId: "workspace" },
+        { id: "remote", providerRef: "remote", kind: "boat", botId: "home" },
+        context,
+        { resumedSave: true },
+      );
+      const signal = await storing.promise;
+      await vi.advanceTimersByTimeAsync(60_000);
+      const stops = store === "object-storage";
+      expect(signal.aborted).toBe(stops);
+      finish.resolve();
+      await expect(saving).resolves.toBe(stops ? undefined : "revision");
     },
   );
 

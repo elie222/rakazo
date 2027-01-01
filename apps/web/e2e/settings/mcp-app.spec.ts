@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Frame, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import { deferred } from "@rakazo/core/test-async";
 import { captureScreenshot } from "../helpers/helpers";
 
 const fixture = "/e2e/fixtures/mcp-app.html";
@@ -52,6 +53,47 @@ test("an MCP server's app shows its tool result in the chat", async ({ page }, t
       await captureScreenshot(page, testInfo, `mcp-app-${theme}-${viewport.name}`);
     }
   }
+});
+
+test("names above a message start on the chat's side in a right-to-left app", async ({ page }) => {
+  await serveApp(page);
+  await page.setViewportSize(viewports[0]!);
+  await openChat(page);
+  await page.evaluate(() => {
+    document.documentElement.dir = "rtl";
+  });
+  // English names, so their own direction is the opposite of the chat's.
+  const message = page.locator('[data-message-id="bot-app"]');
+  const edge = await page
+    .getByTestId("mcp-app")
+    .evaluate((element) => element.getBoundingClientRect().right);
+  const inset = (text: string) =>
+    message.getByText(text, { exact: true }).evaluate((element, right) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return right - range.getBoundingClientRect().right;
+    }, edge);
+  const label = await inset("Forecast");
+  expect(label).toBeGreaterThanOrEqual(0);
+  expect(label).toBeLessThan(10);
+  // Only the 22px avatar comes before the bot's name.
+  const name = await inset("Chief");
+  expect(name).toBeGreaterThan(22);
+  expect(name).toBeLessThan(40);
+});
+
+test("a loading app holds its place until it starts", async ({ page }) => {
+  const ready = deferred<void>();
+  await page.route("**/api/artifacts/*", async (route) => {
+    await ready.promise;
+    await route.fulfill({ body: appHtml, contentType: "text/html;profile=mcp-app" });
+  });
+  await page.goto(fixture);
+  const placeholder = page.getByTestId("mcp-app").locator('[data-slot="skeleton"]');
+  await expect(placeholder.first()).toBeVisible();
+  ready.resolve();
+  await expect(page.locator('iframe[title="Forecast"]')).toBeVisible();
+  await expect(placeholder).toHaveCount(0);
 });
 
 test("an app with nothing to show leaves no empty card", async ({ page }) => {

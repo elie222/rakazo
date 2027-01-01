@@ -5,7 +5,7 @@ import {
   SERVER_BUILD_HEADER,
 } from "@rakazo/contracts";
 import { toast } from "@rakazo/ui-web";
-import { voiceWorkInProgress } from "../calls/call-activity";
+import { voiceWorkInProgress } from "../calls/call-runtime-hooks";
 import {
   composerBlocksRequiredReload,
   composerHoldsUnsavedWork,
@@ -21,6 +21,11 @@ const ATTEMPT_KEY = "rk:client-update-attempt";
 export const CLIENT_UPDATE_IDLE_MS = 5 * 60_000;
 /** Ask the web server at most this often whether it already serves the newer build. */
 export const CLIENT_UPDATE_CHECK_SPACING_MS = 30_000;
+/**
+ * Tabs nobody is using reload at their own moment within this long of hearing about a build. A
+ * deploy reaches every open tab at once, and each reload loads the whole app again.
+ */
+export const CLIENT_UPDATE_SPREAD_MS = 10 * 60_000;
 /** A refused tab re-checks the served build each minute for this many minutes (a rollout). */
 export const CLIENT_UPDATE_REQUIRED_RETRIES = 10;
 const INPUT_EVENTS = ["keydown", "pointerdown", "input", "wheel", "touchstart"] as const;
@@ -38,11 +43,11 @@ const NON_TEXT_INPUT_TYPES = new Set([
 ]);
 
 /** `required`: the server refused this build. */
-type Moment = "hidden" | "navigation" | "idle" | "required";
+type Moment = "hidden" | "idle" | "required";
 
 export type ClientUpdateDeps = {
   build: string;
-  document: Pick<Document, "visibilityState" | "activeElement" | "querySelector">;
+  document: Pick<Document, "visibilityState" | "activeElement" | "querySelector" | "hasFocus">;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   listen: (type: string, listener: () => void) => () => void;
   /** Every API reply. */
@@ -60,16 +65,18 @@ export type ClientUpdateDeps = {
   /** Also saved-but-unsent text, which blocks only the idle reload. */
   hasUnsentDraft: () => boolean;
   now: () => number;
+  random: () => number;
   setInterval: (callback: () => void, ms: number) => unknown;
   clearInterval: (handle: unknown) => void;
 };
 
 /**
  * Moves an open tab onto a newer deployment without interrupting anyone. API replies name the
- * deployed build; once it is newer than this bundle, the tab reloads at the first safe moment —
- * hidden, navigating, or idle with nothing unsent — and only after the web server confirms it
- * already serves a newer build, which it may not yet mid-deploy. A refused client (426) reloads as
- * soon as no typed text, open dialog, or unsaved work would be lost, offering a reload meanwhile.
+ * deployed build; once it is newer than this bundle, the tab reloads as the person leaves it, or at
+ * a random moment while it is hidden or unfocused and idle with nothing unsent. It reloads only
+ * after the web server confirms it already serves a newer build, which it may not yet mid-deploy. A
+ * refused client (426) reloads as soon as no typed text, open dialog, or unsaved work would be
+ * lost, offering a reload meanwhile.
  *
  * Loops are impossible by construction: every reload records the build it left and the build it
  * expected, and a tab that comes back on the same build never reloads for that target again (a
@@ -78,6 +85,7 @@ export type ClientUpdateDeps = {
  */
 export function createClientUpdates(deps: ClientUpdateDeps) {
   let target: string | null = null;
+  let unattendedFrom = 0;
   let lastInput = deps.now();
   let lastCheck = Number.NEGATIVE_INFINITY;
   let checking = false;
@@ -120,7 +128,11 @@ export function createClientUpdates(deps: ClientUpdateDeps) {
       return false;
     }
     if (moment !== "idle") return true;
-    return deps.now() - lastInput >= CLIENT_UPDATE_IDLE_MS && !deps.hasUnsentDraft();
+    return (
+      !deps.document.hasFocus() &&
+      deps.now() - lastInput >= CLIENT_UPDATE_IDLE_MS &&
+      !deps.hasUnsentDraft()
+    );
   };
 
   const remember = (value: string | null) => {
@@ -187,7 +199,7 @@ export function createClientUpdates(deps: ClientUpdateDeps) {
       if (!newer(build) || attempted(build)) return;
       if (target && (compareBuilds(target, build) ?? 0) >= 0) return;
       target = build;
-      if (deps.document.visibilityState === "hidden") tryAt("hidden");
+      unattendedFrom = deps.now() + deps.random() * CLIENT_UPDATE_SPREAD_MS;
     },
     /**
      * The server refused this build: reload now unless that would lose work, else once it is gone.
@@ -197,9 +209,6 @@ export function createClientUpdates(deps: ClientUpdateDeps) {
       if (!deps.build) return;
       requiredRetries = CLIENT_UPDATE_REQUIRED_RETRIES;
       tryRequired();
-    },
-    navigated() {
-      tryAt("navigation");
     },
     install(): () => void {
       if (!deps.build) return () => {};
@@ -219,7 +228,8 @@ export function createClientUpdates(deps: ClientUpdateDeps) {
       const idle = deps.setInterval(() => {
         if (requiredRetries > 0) {
           if (tryRequired()) requiredRetries--;
-        } else tryAt("idle");
+        } else if (deps.now() >= unattendedFrom)
+          tryAt(deps.document.visibilityState === "hidden" ? "hidden" : "idle");
       }, 60_000);
       return () => {
         for (const stop of stops) stop();
@@ -268,6 +278,7 @@ export function clientUpdates(): ReturnType<typeof createClientUpdates> {
       }),
     hasUnsentDraft: () => hasUnsentComposerDraft(),
     now: () => Date.now(),
+    random: Math.random,
     setInterval: (callback, ms) => window.setInterval(callback, ms),
     clearInterval: (handle) => window.clearInterval(handle as number),
   });

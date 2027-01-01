@@ -59,6 +59,7 @@ describe("peer exchanges", () => {
     ).toEqual([file]);
     const transcript = foldPeerReplies(deliveries, { includePeerReceipts: true });
     expect(transcript.messages).toContainEqual(deliveries[1]);
+    expect([...peerExchangeLines(transcript).lines.keys()]).toEqual(["m1", "m2"]);
   });
 
   it("keeps a linked shared-computer file delivery in the transcript", () => {
@@ -218,7 +219,7 @@ describe("peer exchanges", () => {
     expect(peerMessagesFrom(messages).map((m) => m.messageId)).toEqual(["m1", "m3"]);
   });
 
-  it("does not merge across a visible row or another peer", () => {
+  it("keeps one line per peer between visible rows", () => {
     const messages = [
       received("m1"),
       message("m2", [{ kind: "ask", text: "Choose" }]),
@@ -226,9 +227,15 @@ describe("peer exchanges", () => {
       received("m4", undefined, "other"),
       received("m5"),
     ];
-    expect(
-      peerExchangeLines(foldPeerReplies(messages, { includePeerReceipts: true })).lines.size,
-    ).toBe(4);
+    const { lines, lineOf } = peerExchangeLines(
+      foldPeerReplies(messages, { includePeerReceipts: true }),
+    );
+    expect([...lines].map(([id, line]) => [id, line.peerBotId, line.count])).toEqual([
+      ["m1", "peer", 1],
+      ["m3", "peer", 2],
+      ["m4", "other", 1],
+    ]);
+    expect(lineOf.get("m5")).toBe("m3");
   });
 
   it("retains attachments and repeated text from different runs chronologically", () => {

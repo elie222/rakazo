@@ -7,6 +7,8 @@ import {
   botNameColor,
   chatUserBubbleColors,
   contrastRatio,
+  personColors,
+  resolvePersonaColorDef,
 } from "./bot-avatar-colors.js";
 
 describe("botEyeTone", () => {
@@ -58,9 +60,37 @@ describe("chatUserBubbleColors", () => {
     expect(contrastRatio(bubble.background, bubble.foreground)).toBeGreaterThanOrEqual(3);
   });
 
-  it("keeps the neutral bubble for a photo or the white bot", () => {
-    expect(chatUserBubbleColors("data:image/png;base64,AAAA", "bot-1")).toBeUndefined();
+  it("gives custom photo avatars a stable, accessible chromatic fallback", () => {
+    const dataPhoto = "data:image/png;base64,AAAA";
+    const filePhoto = "/api/v1/bot-avatars/space-1/bot-1/0123456789abcdef0123456789abcdef";
+    const chromaticIds = new Set(
+      BOT_COLOR_LIST.filter(({ id }) => id !== "white" && id !== "gray").map(({ id }) => id),
+    );
+    const seen = new Set<string>();
+    for (let i = 0; i < 40; i += 1) {
+      const id = `bot-photo-${i}`;
+      const def = resolvePersonaColorDef(id, dataPhoto);
+      expect(chromaticIds.has(def.id)).toBe(true);
+      expect(resolvePersonaColorDef(id, filePhoto)).toEqual(def);
+
+      const fromData = chatUserBubbleColors(dataPhoto, id);
+      const fromFile = chatUserBubbleColors(filePhoto, id);
+      expect(fromData).toBeDefined();
+      expect(fromFile).toEqual(fromData);
+      expect(fromData).toEqual(chatUserBubbleColors(def.hex, id));
+      expect(fromData!.foreground).toBe("#FFFFFF");
+      expect(contrastRatio(fromData!.background, fromData!.foreground)).toBeGreaterThanOrEqual(3);
+      seen.add(fromData!.background);
+    }
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
+  it("keeps the neutral bubble for explicit white avatars while honoring explicit slate", () => {
     expect(chatUserBubbleColors("#FFFFFF", "bot-1")).toBeUndefined();
+    expect(chatUserBubbleColors("#fff", "bot-1")).toBeUndefined();
+    expect(chatUserBubbleColors("white", "bot-1")).toBeUndefined();
+    expect(chatUserBubbleColors("#FFFFFF::shape_0", "bot-1")).toBeUndefined();
+    expect(chatUserBubbleColors("#94A3B8", "bot-1")).toBeDefined();
   });
 });
 
@@ -70,6 +100,19 @@ it("cuts bot eyes in the page color unless the body is nearly white", () => {
   expect(botEyeInk("#FF5EB1", dark)).toBe("#121212");
   expect(botEyeInk("#FF5EB1", light)).toBe("#FFFFFF");
   expect(botEyeInk("#FFFFFF", light)).toBe("#1C1C1C");
+});
+
+it("gives each person a readable bubble apart from a bot's in every theme", () => {
+  for (const surface of [lightTokens, darkTokens, webLightTokens, webDarkTokens]) {
+    for (let person = 0; person < 40; person += 1) {
+      const colors = personColors(`person-${person}`, surface);
+      expect(colors.bubble).not.toBe(surface.muted);
+      expect(contrastRatio(surface.foreground, colors.bubble)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.name, colors.bubble)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.name, surface.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.avatarText, colors.avatar)).toBeGreaterThanOrEqual(3);
+    }
+  }
 });
 
 it("keeps peer names readable for every palette color on light and dark bubbles", () => {

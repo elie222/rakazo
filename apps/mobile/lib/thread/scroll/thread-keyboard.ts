@@ -1,5 +1,5 @@
-import { useTimeout } from "@rakazo/chat-ui/hooks";
-import { useState } from "react";
+import { useImperativeTimeout } from "@rakazo/chat-ui/hooks";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   KeyboardController,
   useKeyboardContext,
@@ -38,24 +38,40 @@ export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?:
   // True while an unfocused settle timer is pending so onMove/onInteractive can rearm once
   // without posting to JS on every frame.
   const settleArmed = useSharedValue(true);
-  const [focused, setFocused] = useState(false);
-  // Bumped only when a keyboard frame arrives above zero while unfocused and no timer is pending.
-  const [settleKey, setSettleKey] = useState(0);
-  const bumpSettle = () => setSettleKey((key) => key + 1);
+  const restoreOnFocusRef = useRef(restoreOnFocus);
+  restoreOnFocusRef.current = restoreOnFocus;
 
-  const onFocusChange = (isFocused: boolean) => {
-    setFocused(isFocused);
-    if (
-      isFocused &&
-      restoreOnFocus &&
-      KeyboardController.isVisible() &&
-      height.value === 0 &&
-      contextHeight.value < 0
-    ) {
-      height.value = -contextHeight.value;
-      progress.value = 1;
-    }
-  };
+  const settle = useImperativeTimeout(() => {
+    if (focusedWorklet.value) return;
+    settleArmed.value = false;
+    if (progress.value === 0 && height.value === 0) return;
+    progress.value = 0;
+    height.value = 0;
+  });
+
+  const bumpSettle = useCallback(() => settle.schedule(KEYBOARD_SETTLE_MS), [settle]);
+
+  useEffect(() => {
+    bumpSettle();
+  }, [bumpSettle]);
+
+  const onFocusChange = useCallback(
+    (isFocused: boolean) => {
+      if (isFocused) settle.cancel();
+      else bumpSettle();
+      if (
+        isFocused &&
+        restoreOnFocusRef.current &&
+        KeyboardController.isVisible() &&
+        height.value === 0 &&
+        contextHeight.value < 0
+      ) {
+        height.value = -contextHeight.value;
+        progress.value = 1;
+      }
+    },
+    [settle, bumpSettle, height, progress, contextHeight],
+  );
 
   useKeyboardHandler(
     {
@@ -113,24 +129,13 @@ export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?:
     [],
   );
 
-  useTimeout(
-    () => {
-      settleArmed.value = false;
-      if (progress.value === 0 && height.value === 0) return;
-      progress.value = 0;
-      height.value = 0;
-    },
-    focused ? null : KEYBOARD_SETTLE_MS,
-    settleKey,
-  );
-
   const { input } = useReanimatedFocusedInput();
   useAnimatedReaction(
     () => input.value !== null,
     (current, previous) => {
       if (current === previous) return;
       focusedWorklet.value = current;
-      // Losing focus starts useTimeout; gaining focus cancels it.
+      // Losing focus starts the settle timer; gaining focus cancels it.
       settleArmed.value = !current;
       scheduleOnRN(onFocusChange, current);
     },

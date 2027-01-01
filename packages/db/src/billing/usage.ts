@@ -1,10 +1,13 @@
 import type { AgentRuntimeEvent, UsageOperationKind } from "@rakazo/adapter-kit";
-import { withTransactionRetry } from "../database/transaction-retry.js";
+import {
+  CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
+} from "../database/transaction-retry.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import {
   hasFinalModelCost,
   RECONCILED_ESTIMATE_COST_SOURCE,
-  settleModelCreditsTx,
+  settleCreditsTx,
 } from "./model-credits.js";
 
 type UsageEvent = Extract<AgentRuntimeEvent, { type: "usage" }>;
@@ -76,7 +79,7 @@ export async function recordUsage(
         return;
       }
       const entry = event.callId
-        ? await tx.modelCreditEntry.findUnique({ where: { callId: event.callId } })
+        ? await tx.billingEntry.findUnique({ where: { callId: event.callId } })
         : null;
       if (!entry) return;
       if (
@@ -119,9 +122,9 @@ export async function recordUsage(
           data: observation,
         });
       }
-      await settleModelCreditsTx(tx, entry.id, usage.costUsd, reconcile || correctsEstimate);
+      await settleCreditsTx(tx, entry.id, usage.costUsd, reconcile || correctsEstimate);
       const complete = correctsEstimate || hasFinalModelCost(usage);
-      await tx.modelCreditEntry.update({
+      await tx.billingEntry.update({
         where: { id: entry.id },
         data: {
           reconciliationState: complete ? "complete" : "pending",
@@ -129,6 +132,6 @@ export async function recordUsage(
           ...(complete ? { nextReconcileAt: null } : {}),
         },
       });
-    }),
+    }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS),
   );
 }

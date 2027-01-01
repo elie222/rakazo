@@ -287,6 +287,19 @@ describe("thread message pages", () => {
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
 
+  it("evicts a rejected run lookup so a subsequent classification retries", async () => {
+    const findUnique = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("transient db error"))
+      .mockResolvedValueOnce({ trigger: "bot_message" });
+    const prisma = { run: { findUnique } } as unknown as PrismaClient;
+    const classifyRun = createThreadRunClassifier(prisma);
+
+    await expect(classifyRun("run-1")).rejects.toThrow("transient db error");
+    await expect(classifyRun("run-1")).resolves.toBe("peer");
+    expect(findUnique).toHaveBeenCalledTimes(2);
+  });
+
   it("forwards only explicit user contact from a background run", () => {
     expect(
       shouldForwardBackgroundThreadEvent({
@@ -1293,4 +1306,38 @@ it("derives attachment metadata from a validated parent outside the loaded page"
   } as unknown as PrismaClient;
   const page = await loadMessagePage(prisma, "thread", undefined, 1);
   expect(page.messages[0]?.replyPreview).toEqual({ role: "user", text: "", attachment: image });
+});
+
+describe("shouldForwardPeerThreadEvent user-input cards", () => {
+  it.each([
+    "computer",
+    "ask",
+    "mcp_approval",
+    "app_connect",
+    "trial_upgrade",
+    "tool_question",
+    "choice",
+  ])("forwards %s messages from peer runs", (kind) => {
+    expect(
+      shouldForwardPeerThreadEvent({
+        type: "thread.message.created",
+        payload: { blocks: [{ kind }] },
+      }),
+    ).toBe(true);
+    expect(
+      shouldForwardPeerThreadEvent({
+        type: "thread.message.updated",
+        payload: { blocks: [{ kind }] },
+      }),
+    ).toBe(true);
+  });
+
+  it("still drops non-visible peer run message blocks", () => {
+    expect(
+      shouldForwardPeerThreadEvent({
+        type: "thread.message.created",
+        payload: { blocks: [{ kind: "tool_call", name: "browse" }] },
+      }),
+    ).toBe(false);
+  });
 });

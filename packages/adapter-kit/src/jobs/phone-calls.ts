@@ -14,6 +14,16 @@ export function phoneCallRecoverJob(callId: string, availableAt: Date): Backgrou
   };
 }
 
+/** Renews a call's credit hold at `availableAt`, or ends the call when it cannot. */
+export function phoneCallHoldJob(callId: string, availableAt: Date): BackgroundJob {
+  return {
+    name: "phone_call.recover",
+    payload: { callId, hold: true },
+    availableAt,
+    replaceKey: `phone_call.hold:${callId}`,
+  };
+}
+
 export function phoneCallHangupJobKey(callId: string): string {
   return `phone_call.hangup:${callId}`;
 }

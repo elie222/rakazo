@@ -11,14 +11,19 @@ describe("ui-appearance", () => {
     expect(readSystemAppearance({ matches: false })).toBe("dark");
   });
 
-  it("writes data-theme and color-scheme on the root", () => {
+  it("writes data-theme, data-ui-theme, and color-scheme on the root", () => {
     const root = {
       dataset: {} as DOMStringMap,
       style: { colorScheme: "" },
     };
-    applyResolvedAppearance("light", root as unknown as HTMLElement);
+    applyResolvedAppearance("light", root as unknown as HTMLElement, "paper");
     expect(root.dataset.theme).toBe("light");
+    expect(root.dataset.uiTheme).toBe("paper");
     expect(root.style.colorScheme).toBe("light");
+
+    applyResolvedAppearance("dark", root as unknown as HTMLElement, "default");
+    expect(root.dataset.theme).toBe("dark");
+    expect(root.dataset.uiTheme).toBeUndefined();
   });
 
   it("forwards the appearance preference to desktop when running inside the desktop shell", () => {

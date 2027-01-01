@@ -142,12 +142,35 @@ describe("call session", () => {
 
   it("goes on turn by turn, saying why, when a live call is refused", async () => {
     const live = await liveCall();
+    live.onUpdate({ endsAt: new Date(Date.now() + 60_000).toISOString() });
     live.onFallback("No access to this model.");
     expect(getSnapshot()).toMatchObject({
       phase: "listening",
       caption: "No access to this model.",
+      endsAt: undefined,
     });
     expect(listen).toHaveBeenCalledOnce();
+  });
+
+  it("releases a live-only answer when the browser has no WebSocket", async () => {
+    vi.stubGlobal("WebSocket", undefined);
+    try {
+      const settle = vi.fn();
+      startCall({
+        botId: "call-bot",
+        botName: "Test",
+        realtime: true,
+        realtimeOnly: true,
+        answered: { callId: "incoming", opening: "Hello", settle },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settle.mock.calls).toEqual([[false]]);
+      expect(getSnapshot()).toBeNull();
+      expect(pickUp).not.toHaveBeenCalled();
+      expect(speak).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("ends a refused live call that must not be billed to the voice provider", async () => {
@@ -223,6 +246,84 @@ describe("call session", () => {
     live.onEnd("The voice service ended the call.");
     expect(getSnapshot()).toBeNull();
     expect(toastError.mock.calls).toEqual([["The voice service ended the call."]]);
+  });
+
+  it("tells the caller to enter a pending secret code on screen during a live call", async () => {
+    getThread.mockResolvedValueOnce(secretAskSnapshot() as never);
+
+    const live = await liveCall();
+    const client = vi.mocked(startLiveVoiceSession).mock.results[0]!.value as {
+      setMuted: ReturnType<typeof vi.fn>;
+    };
+    const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+
+    // Thread loads before live audio is ready: still ringing, mic held muted.
+    await feed.refresh();
+    expect(live.isMuted()).toBe(true);
+    expect(client.setMuted).toHaveBeenLastCalledWith(true);
+
+    // Once live voice connects, the prompt appears instead of blank Listening.
+    live.onUpdate({ phase: "listening", connectedAt: Date.now(), caption: "" });
+    expect(getSnapshot()).toMatchObject({
+      phase: "listening",
+      caption: "Hang up, then enter the code on screen.",
+    });
+
+    // Toggling mute does not unmute the live mic while the secret ask is pending.
+    toggleMute();
+    toggleMute();
+    expect(live.isMuted()).toBe(true);
+    expect(client.setMuted).toHaveBeenLastCalledWith(true);
+
+    // Once the secret ask is resolved, the prompt clears and the mic unmutes.
+    getThread.mockResolvedValueOnce({
+      ...snapshot([], { id: "run-secret", status: "running" } as ThreadSnapshot["run"]),
+      cursor: 4,
+    } as never);
+    await feed.refresh();
+    expect(live.isMuted()).toBe(false);
+    expect(client.setMuted).toHaveBeenLastCalledWith(false);
+    expect(getSnapshot()?.caption).toBe("");
+  });
+
+  it("shows the secret code prompt if the thread loads after live voice connects", async () => {
+    getThread.mockResolvedValueOnce(secretAskSnapshot() as never);
+
+    const live = await liveCall();
+    const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+
+    live.onUpdate({ phase: "listening", connectedAt: Date.now(), caption: "" });
+    expect(getSnapshot()?.caption).toBe("");
+
+    await feed.refresh();
+    expect(live.isMuted()).toBe(true);
+    expect(getSnapshot()).toMatchObject({
+      phase: "listening",
+      caption: "Hang up, then enter the code on screen.",
+    });
+  });
+
+  it("tells the caller to enter a pending secret code on screen in a turn-based call and resumes once cleared", async () => {
+    getThread.mockResolvedValueOnce(secretAskSnapshot() as never);
+
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+    expect(listen).toHaveBeenCalledTimes(1);
+
+    await feed.refresh();
+    expect(dictation.stop).toHaveBeenCalledWith("cancel");
+    expect(getSnapshot()).toMatchObject({
+      phase: "listening",
+      caption: "Hang up, then enter the code on screen.",
+    });
+
+    getThread.mockResolvedValueOnce({
+      ...snapshot([], { id: "run-secret", status: "running" } as ThreadSnapshot["run"]),
+      cursor: 4,
+    } as never);
+    await feed.refresh();
+    expect(getSnapshot()?.caption).toBe("");
+    expect(listen).toHaveBeenCalledTimes(2);
   });
 
   it("ends the call once the bot has moved this person to another chat", async () => {
@@ -726,13 +827,14 @@ describe("call session", () => {
         seq: 10,
         type: `run.${status}`,
         runId: "run-1",
-        payload: status === "failed" ? { error: "Something went wrong. Try again." } : {},
+        payload: status === "failed" ? { error: "402 private diagnostic" } : {},
       } as ProductEvent);
-      expect(getSnapshot()).toMatchObject({
-        phase: "listening",
-        caption: "Something went wrong. Try again.",
-      });
-      expect(speak).not.toHaveBeenCalled();
+      if (status === "failed") {
+        expect(speak).toHaveBeenCalledWith(expect.stringContaining("credits"), expect.anything());
+        expect(speak.mock.calls[0]?.[0]).not.toContain("private");
+        await finishSpeaking();
+      } else expect(speak).not.toHaveBeenCalled();
+      expect(getSnapshot()?.phase).toBe("listening");
 
       send.mockResolvedValue({ runId: "run-2", taskId: "task-2" } as never);
       getThread.mockResolvedValue({
@@ -774,13 +876,13 @@ describe("call session", () => {
       phase: "listening",
       caption: "Something went wrong. Try again.",
     });
-    expect(speak).toHaveBeenCalledTimes(1);
+    expect(speak).toHaveBeenCalledTimes(status === "failed" ? 2 : 1);
     // A late unrelated message cannot become the failed approval's answer.
     getThread.mockResolvedValue(
       snapshot([turn, answered(approval), botMessage("late", "Late reply")]) as never,
     );
     await feed?.refresh();
-    expect(speak).toHaveBeenCalledTimes(1);
+    expect(speak).toHaveBeenCalledTimes(status === "failed" ? 2 : 1);
   });
 
   it("ignores an unrelated run's reply while awaiting the caller's run", async () => {
@@ -1373,6 +1475,23 @@ describe("call session", () => {
     await heard("hey I am here and here");
 
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed follow-up even though its receipt has no run id", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+    getThread.mockResolvedValue(snapshot([], runningRun) as never);
+    await feed.refresh();
+    followUp.mockResolvedValueOnce({ ok: true });
+    await heard("also check tomorrow");
+    feed.applyEvent({
+      ...userMessageEvent("call-1"),
+      seq: 10,
+      type: "run.failed",
+      runId: "run-1",
+      payload: { error: "402" },
+    } as ProductEvent);
+    expect(speak).toHaveBeenCalledWith(expect.stringContaining("credits"), expect.anything());
   });
 
   it("keeps a turn taken mid-run in the call's card", async () => {
@@ -2394,6 +2513,20 @@ function snapshot(messages: ThreadMessage[], run: ThreadSnapshot["run"] = null):
     olderCursor: null,
     run,
   };
+}
+
+function secretAskSnapshot(): ThreadSnapshot {
+  return snapshot(
+    [
+      {
+        id: "ask-secret",
+        role: "bot",
+        runId: "run-secret",
+        blocks: [{ kind: "ask", text: "Enter code", input: "secret", status: "pending" }],
+      } as ThreadMessage,
+    ],
+    { id: "run-secret", status: "waiting_input" } as ThreadSnapshot["run"],
+  );
 }
 
 describe("call pickup", () => {

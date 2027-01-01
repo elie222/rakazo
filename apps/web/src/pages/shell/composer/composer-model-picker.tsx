@@ -1,10 +1,25 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, ThinkingLevel } from "@rakazo/contracts";
-import { botModelKey, botModelPick, botModelState } from "@rakazo/core";
+import {
+  botModelKey,
+  botModelPick,
+  botModelState,
+  fallbackModelOffer,
+  hasWarmPromptCache,
+} from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
-import { Command, CommandGroup, CommandItem, CommandList, Kbd, toast } from "@rakazo/ui-web";
+import {
+  Button,
+  Command,
+  CommandGroup,
+  CommandItem,
+  CommandList,
+  Kbd,
+  toast,
+} from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
@@ -26,6 +41,7 @@ export type ComposerModelKeys = {
 export function ComposerModelPicker({
   bot,
   disabled,
+  lastReplyAt,
   onSaved,
   onConnect,
   onConnectProvider,
@@ -35,6 +51,8 @@ export function ComposerModelPicker({
 }: {
   bot: Bot;
   disabled?: boolean;
+  /** Latest assistant reply timestamp in the active thread, used to note warm prompt caches. */
+  lastReplyAt?: string | null;
   onSaved: (bot: Bot) => void;
   /** Opens the model connections, offered when no provider is connected yet. */
   onConnect: () => void;
@@ -56,11 +74,39 @@ export function ComposerModelPicker({
   // A model the Space locks is not the chat's to change.
   const locked = Boolean(useMemberLimits().model);
   const onFailed = (error: Error) => toast.error(errorText(error, t`Could not change the model`));
+  const pendingUndo = useRef<{ key: string; thinkingLevel: ThinkingLevel | null } | null>(null);
+  const restoreModel = useSave({
+    save: (prev: { key: string; thinkingLevel: ThinkingLevel | null }, client) =>
+      client.bots.update({
+        botId: bot.id,
+        ...botModelPick(prev.key),
+        thinkingLevel: prev.thinkingLevel,
+      }),
+    stale: [queries.bots.list.key()],
+    onSaved: (updated) => onSaved(updated),
+    onFailed,
+  });
   const saveModel = useSave({
     save: (key: string, client) => client.bots.update({ botId: bot.id, ...botModelPick(key) }),
     stale: [queries.bots.list.key()],
-    onSaved,
-    onFailed,
+    onSaved: (updated) => {
+      onSaved(updated);
+      const restore = pendingUndo.current;
+      pendingUndo.current = null;
+      if (restore) {
+        toast(t`Prompt cache reset`, {
+          description: t`Switching models means the next reply may take longer and use more tokens.`,
+          action: {
+            label: t`Undo`,
+            onClick: () => restoreModel.run(restore),
+          },
+        });
+      }
+    },
+    onFailed: (error) => {
+      pendingUndo.current = null;
+      onFailed(error);
+    },
   });
   const saveThinking = useSave({
     save: (level: ThinkingLevel | null, client) =>
@@ -88,10 +134,15 @@ export function ComposerModelPicker({
     return null;
   }
   const savedKey = botModelKey(bot);
-  const pendingModel = saveModel.pending ? saveModel.input : undefined;
+  const pendingModel = saveModel.pending
+    ? saveModel.input
+    : restoreModel.pending
+      ? restoreModel.input?.key
+      : undefined;
   const modelPending = pendingModel !== undefined;
   const {
     shownKey,
+    selectedProvider,
     selectedName,
     selectedMark,
     choices,
@@ -116,7 +167,7 @@ export function ComposerModelPicker({
   // The level in use: the saved one, or the model's default while none is saved.
   const level = thinking ?? defaultThinkingLevel;
   const shownThinking = thinkingLevels.length ? thinkingLevelLabel(level) : undefined;
-  const busy = disabled || saveModel.pending || saveThinking.pending;
+  const busy = disabled || saveModel.pending || restoreModel.pending || saveThinking.pending;
   // A pick made mid-save would be dropped, so the key opens the list only when a click could.
   saving.current = busy;
   // Steps from the level in use (the default's when none is saved) to the next, wrapping. Landing
@@ -137,6 +188,7 @@ export function ComposerModelPicker({
   const apple = isApplePlatform();
   const modelKeys = chordKeys({ apple }, "M", true);
   const thinkingKeys = chordKeys({ apple }, "E", true);
+  const cacheWarm = hasWarmPromptCache(lastReplyAt, selectedProvider);
   return (
     <ChatModelPicker
       compact
@@ -164,11 +216,16 @@ export function ComposerModelPicker({
       }
       onChange={(key) => {
         const saved = pickedModelKey(key);
-        if (saved !== undefined) saveModel.run(saved);
+        if (saved !== undefined) {
+          pendingUndo.current = cacheWarm
+            ? { key: savedKey, thinkingLevel: bot.thinkingLevel }
+            : null;
+          saveModel.run(saved);
+        }
       }}
       // A model with thinking levels keeps the panel open, so its level can be set next.
-      // With no provider connected there is nothing to switch to, so the list offers a connection.
-      onConnect={nothingConnected ? onConnect : undefined}
+      onConnect={onConnect}
+      connectLabel={nothingConnected ? undefined : t`Add provider`}
       connectProviders={connectableCliProviders}
       onConnectProvider={onConnectProvider}
       staysOpen={(key) =>
@@ -208,5 +265,65 @@ export function ComposerModelPicker({
           : undefined
       }
     />
+  );
+}
+
+export type ModelFallbackTarget = {
+  bot: Bot;
+  onBotSaved: (bot: Bot) => void;
+  onRetryRun: () => void;
+};
+
+/**
+ * Offered when a user chat run fails with the composer model picker on.
+ * Switches the bot to the first usable configured backup model and retries in one click,
+ * or renders `fallback` (such as "Try again") when no usable backup is configured.
+ */
+export function ModelFallbackButton({
+  bot,
+  onBotSaved,
+  onRetryRun,
+  fallback = null,
+}: ModelFallbackTarget & { fallback?: ReactNode }) {
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const backups = useQuery(queries.models.backups.queryOptions()).data;
+  const credentials = useQuery(queries.models.credentials.queryOptions()).data;
+  const catalog = useQuery(queries.models.list.queryOptions()).data;
+  const me = useQuery(queries.me.queryOptions()).data;
+  const switchAndRetry = useSave({
+    save: (key: string, client) => client.bots.update({ botId: bot.id, ...botModelPick(key) }),
+    stale: [queries.bots.list.key()],
+    onSaved: (updated) => {
+      onBotSaved(updated);
+      onRetryRun();
+    },
+    onFailed: (error: Error) => toast.error(errorText(error, t`Could not switch model`)),
+  });
+
+  const offer =
+    backups && credentials && catalog && me
+      ? fallbackModelOffer({
+          backups,
+          credentials,
+          catalog: catalog.map(localizeModelEntry),
+          me,
+          modelKey: botModelKey(bot),
+        })
+      : null;
+
+  if (!offer) return fallback;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={switchAndRetry.pending}
+      data-testid="composer-error-use-fallback"
+      onClick={() => switchAndRetry.run(offer.key)}
+      className="shrink-0"
+    >
+      {t`Use ${offer.label}`}
+    </Button>
   );
 }

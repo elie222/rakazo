@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { ProductEvent, RoutineHistory, RoutineRun, ThreadSnapshot } from "@rakazo/contracts";
@@ -323,21 +323,33 @@ it("opens a group run in its group thread", async () => {
   }
 });
 
-it("shows a silent failed run summary with diagnostics behind Details", async () => {
+it("shows a silent failed run directly without Details, and keeps Details when extra diagnostic exists", async () => {
   i18n.loadAndActivate({ locale: "en", messages: {} });
-  const error = "504: request timed out";
-  routines.history.mockResolvedValue(page([{ ...run, status: "failed", messageId: null, error }]));
+  const simpleError = "504: request timed out";
+  const detailedError =
+    '403: {"message":"Key limit exceeded (weekly limit). Manage it using https://openrouter.ai/workspaces/default/keys/abc $20.05 of $20.00 used.","metadata":{"limit_source":"openrouter_key_limit"}}';
+  routines.history.mockResolvedValue(
+    page([
+      { ...run, id: "run-simple", status: "failed", messageId: null, error: simpleError },
+      { ...run, id: "run-detailed", status: "failed", messageId: null, error: detailedError },
+    ]),
+  );
   const view = await mounted();
   try {
-    await view.settled(() => expect(view.rows()).toHaveLength(1));
-    expect(view.container.textContent).toContain(
+    await view.settled(() => expect(view.rows()).toHaveLength(2));
+    const [simpleRow, detailedRow] = view.rows();
+    expect(simpleRow?.textContent).toContain(
       "Your model provider took too long to respond. Try again.",
     );
-    const details = view.container.querySelector("details");
+    expect(simpleRow?.querySelector("details")).toBeNull();
+    expect(simpleRow?.querySelector("a")).toBeNull();
+
+    expect(detailedRow?.textContent).toContain("Your OpenRouter key hit its weekly limit.");
+    const details = detailedRow?.querySelector("details");
     expect(details?.open).toBe(false);
     expect(details?.querySelector("summary")?.textContent).toBe("Details");
-    expect(details?.querySelector("pre")?.textContent).toBe(error);
-    expect(view.container.querySelector("a")).toBeNull();
+    expect(details?.querySelector("pre")?.textContent).toBe(detailedError);
+    expect(detailedRow?.querySelector("a")).toBeNull();
   } finally {
     await view.close();
   }
@@ -424,5 +436,46 @@ it("leaves the history alone when a run it does not list ends", async () => {
   } finally {
     await view.close();
     queryClient.clear();
+  }
+});
+
+it("cannot cancel a run update by loading older runs during the refresh", async () => {
+  vi.useFakeTimers();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const finish = deferred<RoutineHistory>();
+  const previous = ["4", "3", "2", "1"].map((id) => ({
+    ...run,
+    id,
+    createdAt: "2026-01-01T12:00:00Z",
+    messageId: null,
+  }));
+  const cursor = { id: "1", createdAt: "2026-01-01T12:00:00Z" };
+  routines.history
+    .mockResolvedValueOnce(
+      page([{ ...run, status: "running", completedAt: null }, ...previous], cursor),
+    )
+    .mockReturnValueOnce(finish.promise)
+    .mockResolvedValue(
+      page([{ ...run, id: "older", createdAt: "2025-12-31T12:00:00Z", messageId: null }]),
+    );
+  const view = await mounted({ client });
+  try {
+    expect(view.container.textContent).toContain("Running");
+    const refresh = spaceChanged("runs", client);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(routines.history).toHaveBeenCalledTimes(2);
+    await act(async () => view.button("Load older runs")?.click());
+    await act(async () => {
+      finish.resolve(page([run, ...previous], cursor));
+      await refresh;
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(view.container.textContent).not.toContain("Running");
+    expect(view.rows()).toHaveLength(5);
+    await act(async () => view.button("Load older runs")?.click());
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(view.rows()).toHaveLength(6);
+  } finally {
+    await view.close();
   }
 });

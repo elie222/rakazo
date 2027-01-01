@@ -82,12 +82,14 @@ describe("createSecretMatcher", () => {
 
   it("stays linear in the text with many values", () => {
     const next = random(7);
-    const secrets = Array.from({ length: 5_000 }, () =>
-      Array.from({ length: 40 }, () => String.fromCharCode(97 + next(26))).join(""),
-    );
-    const text = Array.from({ length: 2_000_000 }, () => String.fromCharCode(97 + next(26)))
-      .join("")
-      .concat(secrets[1_234]!);
+    const secrets = Array.from({ length: 5_000 }, () => {
+      const buf = Buffer.allocUnsafe(40);
+      for (let i = 0; i < 40; i += 1) buf[i] = 97 + next(26);
+      return buf.toString("ascii");
+    });
+    const textBuf = Buffer.allocUnsafe(2_000_000);
+    for (let i = 0; i < textBuf.length; i += 1) textBuf[i] = 97 + next(26);
+    const text = textBuf.toString("ascii").concat(secrets[1_234]!);
     const nested = Array.from({ length: 2_000 }, (_, length) => "a".repeat(length + 1));
     expectLinearTime(() => {
       expect(redactedRanges(text, secrets)).toEqual([[2_000_000, 2_000_040]]);

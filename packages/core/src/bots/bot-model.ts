@@ -1,5 +1,12 @@
-import type { ModelCatalogEntry, ModelCredential, ThinkingLevel } from "@rakazo/contracts";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+import type {
+  ModelCatalogEntry,
+  ModelCredential,
+  ModelRoleChoice,
+  ThinkingLevel,
+  ThreadMessage,
+} from "@rakazo/contracts";
+import { modelRoleConnectionId, OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+import { isDurableMessage } from "../messages/message-pages.js";
 import { modelMark } from "../models/model-marks.js";
 import type { ChatModelChoice, ConnectedModelChoice } from "../models/model-providers.js";
 import {
@@ -266,6 +273,7 @@ export function botModelState({
     },
     /** No connected provider offers a model, so a picker should offer to connect one. */
     nothingConnected: connected.length === 0,
+    selectedProvider: provider,
     selectedName,
     selectedMark,
     thinkingLevels,
@@ -348,4 +356,123 @@ export function botModelPick(key: string) {
     modelCredentialId: model?.credentialId ?? null,
     thinkingLevel: null,
   };
+}
+
+type FallbackModelOffer = {
+  /** Short model label for a one-click recovery button (includes connection when same model). */
+  label: string;
+  /** Picker key to pass to `botModelPick(...)` when switching the bot to this backup. */
+  key: string;
+};
+
+/**
+ * First configured main-role backup model that is currently selectable and differs from the bot's
+ * active model, or null when no usable backup is available.
+ */
+export function fallbackModelOffer({
+  backups,
+  credentials,
+  catalog,
+  me,
+  modelKey,
+}: {
+  backups: readonly ModelRoleChoice[];
+  credentials: readonly ModelCredential[];
+  catalog: readonly ModelCatalogEntry[];
+  me: SpaceDefault | null;
+  modelKey: string;
+}): FallbackModelOffer | null {
+  if (!backups.length) return null;
+  const state = botModelState({ credentials, catalog, me, modelKey });
+  const active = state.choices.find((choice) => choice.key === state.shownKey);
+  const connected = connectedModelChoices(credentials, catalog, { byConnection: true });
+  for (const backup of backups) {
+    const resolvedId = resolveSelectableModelId(catalog, backup.provider, backup.modelId);
+    const connectionId = modelRoleConnectionId(backup);
+    if (backup.creditOfferingId) {
+      const offering = catalog.find(
+        (entry) =>
+          entry.creditOfferingId === backup.creditOfferingId &&
+          entry.provider === backup.provider &&
+          resolveSelectableModelId(catalog, entry.provider, entry.id) === resolvedId,
+      );
+      if (!offering) continue;
+      const creditKey = modelOptionKey(backup.provider, resolvedId, connectionId);
+      if (creditKey === state.selectedModelKey || creditKey === state.shownKey) continue;
+      const sameModel = active?.modelId !== undefined && resolvedId === active.modelId;
+      const baseName = offering.offeringLabel ?? offering.label;
+      const label = sameModel ? baseName : (shortModelName(baseName) ?? resolvedId);
+      return { label, key: state.savedModelKey(creditKey) };
+    }
+    const rowKey = connectionRowKey(
+      connected,
+      credentials,
+      backup.provider,
+      resolvedId,
+      connectionId,
+    );
+    if (rowKey === state.shownKey) continue;
+    const choice = state.choices.find((item) => item.key === rowKey);
+    if (!choice) continue;
+    const sameModel = active?.modelId !== undefined && choice.modelId === active.modelId;
+    const label = sameModel
+      ? choice.label
+      : (shortModelName(choice.modelLabel ?? choice.label) ?? choice.modelId ?? choice.label);
+    return { label, key: state.savedModelKey(choice.key) };
+  }
+  return null;
+}
+
+const PROMPT_CACHE_WINDOW_MS: Record<string, number> = {
+  deepseek: 60 * 60_000,
+  "openai-codex": 30 * 60_000,
+  openai: 10 * 60_000,
+};
+const DEFAULT_PROMPT_CACHE_WINDOW_MS = 5 * 60_000;
+
+/** Latest bot reply timestamp in a thread snapshot, ignoring live progress placeholders. */
+export function lastAssistantReplyAt(
+  snapshot:
+    | {
+        messages?: readonly {
+          id: string;
+          role: ThreadMessage["role"];
+          runId?: string | null;
+          createdAt?: string | null;
+        }[];
+        latestTerminal?: { completedAt?: string | null };
+      }
+    | null
+    | undefined,
+): string | null {
+  if (!snapshot) return null;
+  const messages = snapshot.messages;
+  if (messages) {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const message = messages[i];
+      // A message without a run, such as a greeting, did not come from a model.
+      if (
+        message?.role === "bot" &&
+        message.runId &&
+        message.createdAt &&
+        isDurableMessage(message)
+      )
+        return message.createdAt;
+    }
+  }
+  return snapshot.latestTerminal?.completedAt ?? null;
+}
+
+/** Whether the active thread likely still has a warm prompt cache for the current provider. */
+export function hasWarmPromptCache(
+  lastReplyAt: string | null | undefined,
+  provider?: string | null,
+  now = Date.now(),
+): boolean {
+  if (!lastReplyAt) return false;
+  const ts = Date.parse(lastReplyAt);
+  if (!Number.isFinite(ts)) return false;
+  const windowMs = (provider && PROMPT_CACHE_WINDOW_MS[provider]) || DEFAULT_PROMPT_CACHE_WINDOW_MS;
+  const ageMs = now - ts;
+  return ageMs >= -60_000 && ageMs < windowMs;
 }

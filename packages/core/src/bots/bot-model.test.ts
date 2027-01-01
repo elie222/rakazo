@@ -1,7 +1,14 @@
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { connectedModelChoices } from "../models/model-providers.js";
-import { botModelPick, botModelSelection, botModelState } from "./bot-model.js";
+import {
+  botModelPick,
+  botModelSelection,
+  botModelState,
+  fallbackModelOffer,
+  hasWarmPromptCache,
+  lastAssistantReplyAt,
+} from "./bot-model.js";
 
 const credentials = [{ provider: "acme", label: "Acme" }] as unknown as ModelCredential[];
 const catalog = [
@@ -632,5 +639,80 @@ describe("botModelState", () => {
       modelKey: "",
     });
     expect(connected.connectableCliProviders).toEqual([]);
+  });
+
+  it("offers the first usable backup that differs from the active model", () => {
+    const offer = fallbackModelOffer({
+      backups: [
+        { provider: "acme", modelId: "fast" },
+        { provider: "beta", modelId: "smart" },
+      ],
+      credentials: [
+        ...credentials,
+        { id: "cred-beta", provider: "beta", label: "Beta", authKind: "api_key" },
+      ] as unknown as ModelCredential[],
+      catalog: [
+        ...catalog,
+        { provider: "beta", providerName: "Beta", id: "smart", label: "Beta: Smart" },
+      ] as unknown as ModelCatalogEntry[],
+      me,
+      modelKey: "",
+    });
+    expect(offer).toEqual({ label: "Smart", key: "beta::smart" });
+    expect(
+      fallbackModelOffer({
+        backups: [{ provider: "acme", modelId: "fast" }],
+        credentials,
+        catalog,
+        me,
+        modelKey: "",
+      }),
+    ).toBeNull();
+  });
+
+  it("preserves a creditOfferingId backup even when a personal connection offers the same model", () => {
+    const offer = fallbackModelOffer({
+      backups: [{ provider: "acme", modelId: "fast", creditOfferingId: "offer-fast" }],
+      credentials: [
+        { id: "cred-acme", provider: "acme", label: "Acme", authKind: "api_key" },
+      ] as unknown as ModelCredential[],
+      catalog: [
+        {
+          provider: "acme",
+          providerName: "Acme",
+          id: "fast",
+          label: "Acme: Fast",
+          creditOfferingId: "offer-fast",
+          offeringLabel: "Fast (Credits)",
+        },
+      ] as unknown as ModelCatalogEntry[],
+      me: { defaultProvider: "acme", defaultModel: "fast", defaultCredentialId: "cred-acme" },
+      modelKey: "",
+    });
+    expect(offer).toEqual({
+      label: "Fast (Credits)",
+      key: "acme@credits:offer-fast::fast",
+    });
+  });
+
+  it("detects warm prompt caches from the latest non-progress bot reply", () => {
+    const now = Date.parse("2027-01-01T12:00:00.000Z");
+    const recent = "2027-01-01T11:57:00.000Z";
+    const twelveMinAgo = "2027-01-01T11:48:00.000Z";
+
+    expect(
+      lastAssistantReplyAt({
+        messages: [
+          { id: "m1", role: "user", createdAt: "2027-01-01T11:55:00.000Z" },
+          { id: "m2", role: "bot", runId: "run-1", createdAt: recent },
+          { id: "m3", role: "bot", createdAt: "2027-01-01T11:59:40.000Z" },
+          { id: "progress:1", role: "bot", runId: "run-1", createdAt: "2027-01-01T11:59:50.000Z" },
+        ],
+      }),
+    ).toBe(recent);
+    expect(hasWarmPromptCache(recent, "anthropic", now)).toBe(true);
+    expect(hasWarmPromptCache(twelveMinAgo, "anthropic", now)).toBe(false);
+    expect(hasWarmPromptCache(twelveMinAgo, "openai-codex", now)).toBe(true);
+    expect(hasWarmPromptCache(null, "openai", now)).toBe(false);
   });
 });

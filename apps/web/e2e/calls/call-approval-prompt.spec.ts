@@ -72,10 +72,11 @@ async function startCall(page: Page) {
       finishClip: () => clips.at(-1)?.dispatchEvent(new Event("ended")),
     });
   });
-  const voiceStatus = page.waitForResponse((response) => response.url().includes("/voice/status"));
   await page.reload();
-  await voiceStatus;
-  await page.getByTestId("call-button").click();
+  const callButton = page.getByTestId("call-button");
+  // Until the voice status loads, the button opens Voice settings instead.
+  await expect(callButton).toHaveAttribute("data-voice-ready", "");
+  await callButton.click();
   const call = page.getByTestId("call-view");
   await expect(call.getByText("Listening", { exact: true })).toBeVisible();
   return call;

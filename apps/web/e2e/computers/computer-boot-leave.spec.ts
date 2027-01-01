@@ -4,6 +4,7 @@ import {
   activeBotId,
   captureScreenshot,
   completeOnboarding,
+  createNamedBot,
   openBotPanel,
   rpc,
   signup,
@@ -26,11 +27,31 @@ async function routeScreen(page: Page) {
   );
 }
 
+test("an unreadable backup offers a permission check instead of cleanup", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `backup-read-${Date.now()}@rakazo.test`, "password12", "Backup Read");
+  await completeOnboarding(page);
+  await createNamedBot(page, "Workspace helper");
+  await page.route("**/rpc/threads/get", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { json?: { computer?: object } };
+    if (body.json?.computer) Object.assign(body.json.computer, { backupUnreadable: true });
+    await route.fulfill({ response, json: body });
+  });
+  await openBotPanel(page);
+  const warning = page.getByTestId("computer-backup-warning");
+  await warning.getByRole("button", { name: /Backup skipped/ }).click();
+  await expect(warning.getByRole("button", { name: "Ask bot to check permissions" })).toBeVisible();
+  await captureScreenshot(page, testInfo, "computer-backup-permissions");
+});
+
 test("a retrying computer can be closed and keeps booting without a stale error label", async ({
   page,
 }, testInfo) => {
   await signup(page, `boot-leave-${Date.now()}@rakazo.test`, "password12", "Boot Leave");
   await completeOnboarding(page);
+  await createNamedBot(page, "Team helper");
   await routeScreen(page);
   let staleError = true;
   await page.route("**/rpc/threads/get", async (route) => {
@@ -58,10 +79,11 @@ test("a retrying computer can be closed and keeps booting without a stale error 
   const preview = page.getByTestId("computer-preview");
   await expect(preview).toContainText("Computer failed to boot");
   const warning = page.getByRole("button", { name: /Backup skipped/ });
-  await expect(warning).toContainText("Move at least 2 GB");
+  await expect(warning).toContainText("14\u00a0GB / 12\u00a0GB");
   await captureScreenshot(page, testInfo, "computer-backup-limit");
   await warning.click();
-  await expect(page.getByText(/Start with old archives/)).toBeVisible();
+  await expect(page.getByText(/Free at least 2\u00a0GB, starting with old archives/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask bot to clean up" })).toBeVisible();
   expect(held).toHaveLength(0);
   await warning.click();
   await expect(page.getByText("error", { exact: true })).toHaveCount(0);
@@ -101,6 +123,8 @@ test("a retrying computer can be closed and keeps booting without a stale error 
   await held[0]!.fulfill({ response });
   await expect(preview.locator("iframe")).toHaveAttribute("src", screenUrl);
   await expect(close).toHaveCount(0);
+  // A thread refetch still inside the handler would otherwise read a response the closing page disposed.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("the preview shows progress while a running computer's screen connects", async ({

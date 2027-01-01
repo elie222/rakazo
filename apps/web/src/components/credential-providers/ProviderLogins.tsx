@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useProviderLoginDraft } from "@rakazo/chat-ui/settings";
 import type { BotSecretMetadata, ProviderLogin, SettingsScope } from "@rakazo/contracts";
-import { itemHttpsSites, neverAnswered } from "@rakazo/contracts";
+import { neverAnswered, providerLoginSources } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
 import {
   Button,
@@ -29,26 +30,30 @@ function useProviderLabel() {
 }
 
 /** Vault → New: a login from each paired provider, after the typed Login. */
-export function ProviderLoginMenuItems({ onPick }: { onPick: (connectionId: string) => void }) {
+export function ProviderLoginMenuItems({
+  onPick,
+  scope,
+}: {
+  scope: SettingsScope;
+  onPick: (connectionId: string) => void;
+}) {
   const { t } = useLingui();
   const status = useCredentialProviders().data;
   if (!status?.available) return null;
-  return status.connections
-    .filter((connection) => connection.allowed && connection.paired)
-    .map((connection) => {
-      const label = connection.label;
-      return (
-        <DropdownMenuItem
-          key={connection.id}
-          data-testid="vault-new-provider-login"
-          data-connection={connection.id}
-          onClick={() => onPick(connection.id)}
-        >
-          <VaultTile kind="login" title="" className="size-5 rounded-none bg-transparent" />
-          {t`Login from ${label}`}
-        </DropdownMenuItem>
-      );
-    });
+  return providerLoginSources(status.connections, scope).map((connection) => {
+    const label = connection.label;
+    return (
+      <DropdownMenuItem
+        key={connection.id}
+        data-testid="vault-new-provider-login"
+        data-connection={connection.id}
+        onClick={() => onPick(connection.id)}
+      >
+        <VaultTile kind="login" title="" className="size-5 rounded-none bg-transparent" />
+        {t`Login from ${label}`}
+      </DropdownMenuItem>
+    );
+  });
 }
 
 /** The line under a provider login in the vault list that says where it fills from. */
@@ -392,14 +397,8 @@ function ProviderLoginNewPage({
   const connection = useCredentialProviders().data?.connections.find(
     (entry) => entry.id === connectionId,
   );
-  const items = (connection?.items ?? []).filter((item) => itemHttpsSites(item.urls).length > 0);
-  const [itemId, setItemId] = useState("");
-  const item = items.find((entry) => entry.id === itemId) ?? items[0];
-  const sites = item ? itemHttpsSites(item.urls) : [];
-  const [site, setSite] = useState("");
-  const chosenSite = sites.includes(site) ? site : sites[0];
-  const [title, setTitle] = useState("");
-  const [note, setNote] = useState("");
+  const { items, item, sites, chosenSite, setItemId, setSite, title, setTitle, note, setNote } =
+    useProviderLoginDraft(connection);
   const [noteShown, setNoteShown] = useState(false);
   const label = connection?.label ?? "";
   const create = useSave({

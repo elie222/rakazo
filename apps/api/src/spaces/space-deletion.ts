@@ -7,7 +7,11 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { devSandboxTemplateDeleteJob } from "@rakazo/adapter-kit";
-import type { MeetingCalendarService, MemoryProviderResolver } from "@rakazo/adapters";
+import type {
+  AppTriggerService,
+  MeetingCalendarService,
+  MemoryProviderResolver,
+} from "@rakazo/adapters";
 import {
   destroyBot,
   forgetPageShareSecrets,
@@ -62,15 +66,21 @@ export type SpaceDeletionDeps = {
     MeetingCalendarService,
     "disconnectSpace" | "disconnectOwner" | "disconnectUser" | "prepareCalendarCleanup"
   >;
+  appTriggers?: Pick<AppTriggerService, "disconnectTriggersForScope">;
   /** Removes deleted page links' tokens from a remote secret store. */
   secrets?: Pick<SecretStore, "delete">;
 };
 
 /** Keep provider handles available until the disconnect has been confirmed. */
 export async function disconnectMeetingCalendarsForDeletion(
-  { prisma, meetingCalendar }: Pick<SpaceDeletionDeps, "prisma" | "meetingCalendar">,
+  {
+    prisma,
+    meetingCalendar,
+    appTriggers,
+  }: Pick<SpaceDeletionDeps, "prisma" | "meetingCalendar" | "appTriggers">,
   scope: { spaceId: string } | { userId: string },
 ) {
+  await appTriggers?.disconnectTriggersForScope(scope);
   const requireDisconnected = async (cause?: unknown) => {
     const remaining = await runAsSystem("check meeting calendar teardown before deletion", () =>
       prisma.meetingCalendarConnection.findFirst({ where: scope, select: { id: true } }),
@@ -223,17 +233,7 @@ export async function deleteSpaceWithContent(
     // Cleaned up here rather than after the lease, so a deletion that commits just as the attempt
     // is cut off still removes what it left behind. The rows are gone and leftover stored files are
     // unreachable, so cleanup failures only log.
-    const cleanup = await Promise.allSettled([
-      ...deleted.artifactKeys.map((storageKey) => deps.artifacts.remove(storageKey, context())),
-      ...deleted.homeKeys.map((homeKey) => removeAgentHome(deps.home, homeKey, deps.dataDir)),
-      ...(deleted.devSandboxTemplates ?? []).map((template) =>
-        deps.jobs.enqueue(devSandboxTemplateDeleteJob(template)),
-      ),
-    ]);
-    for (const result of cleanup) {
-      if (result.status === "rejected") getLogger().error("space file cleanup", result.reason);
-    }
-    if (deps.secrets) await forgetPageShareSecrets(deps.secrets, deleted.pageShareSecrets);
+    await cleanupDeletedSpaceResources(deps, deleted, context());
     return deleted.id;
   };
 
@@ -260,4 +260,28 @@ export async function deleteSpaceWithContent(
     throw error;
   }
   return { activeSpaceId };
+}
+
+/** Removes artifacts, agent homes, dev sandbox templates, and page share secrets after a space row is gone. */
+export async function cleanupDeletedSpaceResources(
+  deps: Pick<SpaceDeletionDeps, "artifacts" | "home" | "jobs" | "dataDir" | "secrets">,
+  deleted: {
+    artifactKeys: readonly string[];
+    homeKeys?: readonly string[];
+    devSandboxTemplates?: ReadonlyArray<Parameters<typeof devSandboxTemplateDeleteJob>[0]>;
+    pageShareSecrets: Parameters<typeof forgetPageShareSecrets>[1];
+  },
+  context: AdapterContext,
+): Promise<void> {
+  const cleanup = await Promise.allSettled([
+    ...deleted.artifactKeys.map((storageKey) => deps.artifacts.remove(storageKey, context)),
+    ...(deleted.homeKeys ?? []).map((homeKey) => removeAgentHome(deps.home, homeKey, deps.dataDir)),
+    ...(deleted.devSandboxTemplates ?? []).map((template) =>
+      deps.jobs.enqueue(devSandboxTemplateDeleteJob(template)),
+    ),
+  ]);
+  for (const result of cleanup) {
+    if (result.status === "rejected") getLogger().error("space file cleanup", result.reason);
+  }
+  if (deps.secrets) await forgetPageShareSecrets(deps.secrets, deleted.pageShareSecrets);
 }

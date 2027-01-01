@@ -4,7 +4,9 @@ import {
   BACKGROUND_RUN_TRIGGERS,
   isDeliveryMessage,
   plainTextFromMarkdown,
+  recordedSpeech,
 } from "@rakazo/core";
+import { businessVisibleWhere } from "../bots/business-chats.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 
@@ -36,13 +38,18 @@ export function primaryActiveRun<T extends { status: string }>(runs: readonly T[
   );
 }
 
-/** Each bot's status from its active runs in any thread; idle without one. */
+/** Each bot's status from its active runs in any thread this member may know of; idle without one. */
 export async function botRunStatuses(
   prisma: Pick<PrismaClient, "run">,
   botIds: string[],
+  userId: string | undefined,
 ): Promise<Map<string, string>> {
   const runs = await prisma.run.findMany({
-    where: { botId: { in: botIds }, ...activeRunSelection.where },
+    where: {
+      botId: { in: botIds },
+      ...activeRunSelection.where,
+      thread: businessVisibleWhere(userId),
+    },
     orderBy: activeRunSelection.orderBy,
     select: { botId: true, status: true },
   });
@@ -102,7 +109,8 @@ export function previewFromBlocks(blocks: unknown): string {
       "text" in block &&
       typeof (block as { text?: unknown }).text === "string"
     ) {
-      return plainTextFromMarkdown((block as { text: string }).text);
+      const { text } = block as { text: string };
+      return plainTextFromMarkdown(recordedSpeech(text) ?? text);
     }
   }
   return "";

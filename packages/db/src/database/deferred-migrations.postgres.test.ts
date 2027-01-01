@@ -1,11 +1,9 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   DEFERRED_MIGRATION_MARKER,
   deployMigrations,
@@ -34,6 +32,8 @@ dbTests("deferred migrations", () => {
   const rolloutTable = `deferred_rollout_${stamp}`;
   const rolloutAdded = `29990101000007_rollout_add_${stamp}`;
   const rolloutDropped = `29990101000008_rollout_drop_${stamp}`;
+  const retryTable = `deferred_retry_${stamp}`;
+  const retryIndex = `29990101000009_retry_index_${stamp}`;
   const freshSchema = `deferred_fresh_${stamp}`;
   const dir = mkdtempSync(path.join(tmpdir(), "deferred-migrations-"));
   let client: Client;
@@ -66,6 +66,7 @@ dbTests("deferred migrations", () => {
     await client.query(`DROP TABLE IF EXISTS "${lockTable}"`);
     await client.query(`DROP TABLE IF EXISTS "${indexTable}"`);
     await client.query(`DROP TABLE IF EXISTS "${rolloutTable}"`);
+    await client.query(`DROP TABLE IF EXISTS "${retryTable}"`);
     await client.query("DELETE FROM _prisma_migrations WHERE migration_name = ANY($1)", [
       [
         added,
@@ -78,6 +79,7 @@ dbTests("deferred migrations", () => {
         indexAdded,
         rolloutAdded,
         rolloutDropped,
+        retryIndex,
       ],
     ]);
     await client.query('DELETE FROM "_deferred_migrations" WHERE name = ANY($1)', [
@@ -166,19 +168,33 @@ dbTests("deferred migrations", () => {
     await reader.connect();
     await reader.query("BEGIN");
     await reader.query(`LOCK TABLE "${lockTable}" IN ACCESS SHARE MODE`);
-    const released = new Promise((resolve) => setTimeout(resolve, 1_000)).then(async () => {
-      await reader.query("COMMIT");
-      await reader.end();
-    });
+    // Release the lock as soon as Prisma has lost it and rolled the failed attempt back.
+    const released = vi
+      .waitFor(
+        async () => {
+          const { rows } = await client.query(
+            "SELECT 1 FROM _prisma_migrations WHERE migration_name = $1 AND rolled_back_at IS NOT NULL",
+            [lockAdded],
+          );
+          expect(rows).toHaveLength(1);
+        },
+        { interval: 25, timeout: 10_000 },
+      )
+      .then(() => reader.query("COMMIT"));
 
-    await deployMigrations({
-      migrationUrl: databaseUrl!,
-      dbPackageDir,
-      migrationsDir: dir,
-      lockRetryDelaysMs: [2_000],
-      lockTimeoutMs: 200,
-    });
-    await released;
+    try {
+      await deployMigrations({
+        migrationUrl: databaseUrl!,
+        dbPackageDir,
+        migrationsDir: dir,
+        lockRetryDelaysMs: [200],
+        lockTimeoutMs: 200,
+      });
+      await released;
+    } finally {
+      await reader.query("ROLLBACK").catch(() => {});
+      await reader.end();
+    }
     const retried = await client.query(
       "SELECT 1 FROM _prisma_migrations WHERE migration_name = $1 AND rolled_back_at IS NOT NULL",
       [lockAdded],
@@ -193,41 +209,73 @@ dbTests("deferred migrations", () => {
       indexAdded,
       `-- builds without blocking writes\nCREATE INDEX CONCURRENTLY "${indexTable}_id" ON "${indexTable}" (id);\n`,
     );
-    // deployMigrations blocks this process while prisma runs, so another process holds the snapshot.
-    const reader = spawn(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `import pg from "pg";
-const client = new pg.Client({ connectionString: process.argv[1] });
-await client.connect();
-await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
-await client.query("SELECT 1");
-console.log("ready");
-await new Promise((resolve) => setTimeout(resolve, 1500));
-await client.query("COMMIT");
-await client.end();`,
-        databaseUrl!,
-      ],
-      { cwd: dbPackageDir, stdio: ["ignore", "pipe", "inherit"] },
-    );
-    const exited = once(reader, "exit");
-    await once(reader.stdout!, "data");
+    const reader = new Client({ connectionString: databaseUrl });
+    await reader.connect();
+    await reader.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+    await reader.query("SELECT 1");
+    // Hold the snapshot past lockTimeoutMs while CREATE INDEX CONCURRENTLY is waiting on it.
+    const released = vi
+      .waitFor(
+        async () => {
+          const { rows } = await client.query(
+            `SELECT 1 FROM pg_stat_activity
+              WHERE query LIKE $1
+                AND wait_event_type = 'Lock'
+                AND now() - query_start > interval '200 milliseconds'`,
+            [`%${indexTable}_id%`],
+          );
+          expect(rows).toHaveLength(1);
+        },
+        { interval: 25, timeout: 10_000 },
+      )
+      .then(() => reader.query("COMMIT"));
 
-    const started = Date.now();
-    await deployMigrations({
-      migrationUrl: databaseUrl!,
-      dbPackageDir,
-      migrationsDir: dir,
-      lockRetryDelaysMs: [],
-      lockTimeoutMs: 200,
-    });
-    expect(Date.now() - started).toBeGreaterThan(1_000);
-    expect(await exited).toEqual([0, null]);
+    try {
+      await deployMigrations({
+        migrationUrl: databaseUrl!,
+        dbPackageDir,
+        migrationsDir: dir,
+        lockRetryDelaysMs: [],
+        lockTimeoutMs: 100,
+      });
+      await released;
+    } finally {
+      await reader.query("ROLLBACK").catch(() => {});
+      await reader.end();
+    }
     const { rows } = await client.query("SELECT 1 FROM pg_indexes WHERE indexname = $1", [
       `${indexTable}_id`,
     ]);
     expect(rows).toHaveLength(1);
+  });
+
+  it("refuses to mark a concurrent index migration applied until its invalid index is repaired", async () => {
+    const index = `${retryTable}_uniqueId`;
+    const input = { migrationUrl: databaseUrl!, dbPackageDir, migrationsDir: dir };
+    await client.query(`CREATE TABLE "${retryTable}" (id INT)`);
+    await client.query(`INSERT INTO "${retryTable}" VALUES (1), (1)`);
+    migration(
+      retryIndex,
+      `-- build online\nCREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "${index}" ON "${retryTable}" (id);`,
+    );
+
+    // Duplicate keys leave an invalid index behind even after the failed migration is resolved.
+    await expect(deployMigrations(input)).rejects.toThrow();
+    // Until then, Prisma still reports the unresolved failure.
+    await expect(deployMigrations(input)).rejects.toThrow("exited with code 1");
+    await client.query(
+      "UPDATE _prisma_migrations SET rolled_back_at = now() WHERE migration_name = $1",
+      [retryIndex],
+    );
+    await client.query(`DELETE FROM "${retryTable}"`);
+    await expect(deployMigrations(input)).rejects.toThrow(`Index "${index}" is invalid`);
+    const applied = await client.query(
+      "SELECT 1 FROM _prisma_migrations WHERE migration_name = $1 AND finished_at IS NOT NULL",
+      [retryIndex],
+    );
+    expect(applied.rows).toHaveLength(0);
+
+    await client.query(`REINDEX INDEX "${index}"`);
+    await deployMigrations(input);
   });
 });

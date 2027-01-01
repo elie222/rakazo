@@ -20,6 +20,8 @@ export interface CallState {
   phase: CallPhase;
   /** The connection is lost and the call is being taken back. */
   reconnecting?: boolean;
+  /** Where the call ends because its credits allow no more. */
+  endsAt?: string;
   muted: boolean;
   microphoneError?: string;
   /** The call window is tucked away; the call keeps running. */

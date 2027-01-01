@@ -1,3 +1,4 @@
+import { createListeners } from "@rakazo/core";
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { NavigateFunction, NavigateOptions, To } from "react-router-dom";
@@ -8,7 +9,7 @@ import type { NavigateFunction, NavigateOptions, To } from "react-router-dom";
  * without reloading the page.
  */
 let epoch = 0;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 /** Resolves the transition currently waiting for the new shell, if any. */
 let shellReady: (() => void) | null = null;
 let activeTransitions = 0;
@@ -17,32 +18,30 @@ let activeTransitions = 0;
 const READY_TIMEOUT_MS = 1_500;
 const SWITCHING_CLASS = "rk-space-switching";
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
 export function useSpaceEpoch(): number {
-  return useSyncExternalStore(subscribe, () => epoch);
+  return useSyncExternalStore(listeners.subscribe, () => epoch);
 }
 
 /**
  * Remounts the shell for another space. `commit` selects the space and moves
  * the route; it returns false to abandon the switch, and then nothing remounts.
- * Where the browser supports view transitions, the old screen stays up until
- * the new shell has its bots and conversation, then crossfades to it, so
- * nothing flashes empty. `commit` runs after the old screen is captured, so the
+ * A shell that can draw its bots and conversation in its first frame (`complete`)
+ * replaces the old screen at once. Otherwise, where the browser supports view
+ * transitions, the old screen stays up until the new shell has them, then
+ * crossfades to it, so nothing flashes empty. `commit` runs after the old screen is captured, so the
  * old shell keeps talking to its own space until then.
  */
-export function remountShellForSpace(commit: () => boolean): void {
+export function remountShellForSpace(commit: () => boolean, complete = false): void {
   const remount = () => {
     if (!commit()) return false;
     epoch += 1;
-    for (const listener of listeners) listener();
+    listeners.emit();
     return true;
   };
+  if (complete) {
+    flushSync(() => void remount());
+    return;
+  }
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   if (typeof document.startViewTransition !== "function" || reducedMotion) {
     remount();

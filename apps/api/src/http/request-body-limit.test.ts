@@ -1,4 +1,4 @@
-import { ATTACHMENT_MAX_BASE64_LENGTH } from "@rakazo/contracts";
+import { LEGACY_RPC_ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -26,7 +26,7 @@ function testApp(maxSize: number, parse = vi.fn(async (request: Request) => requ
 }
 
 describe("API request body limits", () => {
-  it("expands the HTTP envelope for a larger configured upload", async () => {
+  it("caps the JSON RPC envelope at 10 MiB even when streaming uploads allow more", async () => {
     const limit = 25 * 1024 * 1024;
     const { app } = rpcApp(true, limit);
     const request = (length: number) =>
@@ -35,11 +35,15 @@ describe("API request body limits", () => {
         headers: { "content-length": String(length) },
         body: "{}",
       });
-    expect((await request(Math.ceil(limit / 3) * 4 + 100)).status).toBe(200);
+    expect(rpcRequestMaxBytes(limit)).toBe(MAX_RPC_REQUEST_BYTES);
+    expect((await request(Math.ceil(LEGACY_RPC_ATTACHMENT_MAX_BYTES / 3) * 4 + 100)).status).toBe(
+      200,
+    );
     const rejected = await request(rpcRequestMaxBytes(limit) + 1);
     expect(rejected.status).toBe(413);
     expect(await rejected.json()).toEqual({
-      error: "Request body is too large. Upload limit: 25 MiB per file.",
+      error:
+        "Request body is too large. Upload limit: 10 MiB per file over JSON RPC; update the app for larger uploads.",
     });
   });
 
@@ -70,8 +74,10 @@ describe("API request body limits", () => {
     expect(upload.status).toBe(200);
   });
 
-  it("keeps the RPC allowance above the largest supported attachment envelope", () => {
-    expect(MAX_RPC_REQUEST_BYTES).toBeGreaterThan(ATTACHMENT_MAX_BASE64_LENGTH);
+  it("keeps the RPC allowance above the legacy 10 MiB base64 attachment envelope", () => {
+    expect(rpcRequestMaxBytes()).toBeGreaterThan(
+      Math.ceil(LEGACY_RPC_ATTACHMENT_MAX_BYTES / 3) * 4,
+    );
     expect(MAX_AUTH_REQUEST_BYTES).toBeLessThan(MAX_RPC_REQUEST_BYTES);
   });
 

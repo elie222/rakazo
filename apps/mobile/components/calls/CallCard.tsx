@@ -15,6 +15,7 @@ import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/
 import { startCallBackground, stopCallBackground } from "../../lib/calls/call-background";
 import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/calls/call-session";
 import type { CallPhase } from "../../lib/calls/call-state";
+import { useCallTimeLimit } from "../../lib/calls/use-call-time-limit";
 import { useMobileTokens } from "../../lib/native/native";
 import { accountRpcQuery, queryClient } from "../../lib/query/query";
 import { getVoicePlaybackState, subscribeVoicePlayback } from "../../lib/voice/voice";
@@ -33,7 +34,7 @@ const START_ATTEMPTS = 20;
 
 /** Fallback until the native call service owns the call. */
 function KeepCallAwake() {
-  useKeepAwake("rakazo-call");
+  useKeepAwake("rakazo-call", { suppressDeactivateWarnings: true });
   return null;
 }
 
@@ -50,6 +51,7 @@ export function CallCard() {
   const serviceStartedFor = useRef<string | null>(null);
   const startSeq = useRef(0);
   const onCall = Boolean(call);
+  const { line: timeLimit, counting } = useCallTimeLimit(call?.endsAt);
   const me = useQuery({ ...accountRpcQuery("me"), enabled: onCall }, queryClient).data;
   const initial = me ? (accountDisplay(me, t`You`).initial ?? "") : "";
   // A crash inside the call UI unmounts this card without ending the call, so the
@@ -158,6 +160,14 @@ export function CallCard() {
         )}
         <AccountInitial initial={initial} />
       </View>
+      {timeLimit ? (
+        <Text
+          accessibilityRole={counting ? "timer" : "text"}
+          style={[styles.timeLimit, { color: counting ? tokens.warning : tokens.mutedForeground }]}
+        >
+          {timeLimit}
+        </Text>
+      ) : null}
       <View style={styles.actions}>
         <SpeechRateButton color={tokens.foreground} borderColor={tokens.border} />
         <RoundButton
@@ -334,6 +344,7 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   reconnecting: { ...typeScale.secondary, flex: 1, textAlign: "center" },
+  timeLimit: { ...typeScale.secondary, textAlign: "center", fontVariant: ["tabular-nums"] },
   actions: { flexDirection: "row", justifyContent: "center", gap: 12, marginTop: 12 },
   buttonFallback: { borderWidth: StyleSheet.hairlineWidth },
   transcript: { marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, gap: 5 },
