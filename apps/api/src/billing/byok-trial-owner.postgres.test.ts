@@ -23,6 +23,7 @@ import {
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { deleteOrganization } from "../account/account-deletion.js";
+import { backfillTrialCards } from "../cli/admin/trial-card-backfill.js";
 import { createBillingService, TRIAL_DAYS } from "./billing.js";
 import { expireCheckoutLease, watchCheckoutLeaseClaims } from "./checkout-lease.test-support.js";
 
@@ -165,6 +166,41 @@ dbTests("own-key trial across organizations", () => {
       access: true,
       balanceUsd: 0,
       state: "active",
+    });
+  });
+
+  it("imports historical cards once without changing existing access", async () => {
+    const { first } = await ownerWith("historical");
+    await service.selectFunding(first.actor, "byok");
+    const customerId = await customerOf(first.organizationId);
+    provider.completeByokCheckout(customerId);
+    await service.sync(customerId);
+    const fingerprint = `historical-card-${stamp}`;
+    const old = { customerId, subscriptionId: "ended", fingerprint };
+    const history = [
+      old,
+      old,
+      { customerId, subscriptionId: "missing" },
+      { ...old, customerId: "unknown" },
+    ];
+    await expect(backfillTrialCards(prisma, history, false)).resolves.toMatchObject({
+      cards: 1,
+      missing: 1,
+      unmatched: 1,
+      inserted: 0,
+    });
+    expect((await backfillTrialCards(prisma, history, true)).inserted).toBe(1);
+    expect((await backfillTrialCards(prisma, history, true)).inserted).toBe(0);
+    await service.sync(customerId);
+    expect((await service.status(first.actor)).access).toBe(true);
+    const { first: other } = await ownerWith("after-import");
+    await service.selectFunding(other.actor, "byok");
+    const next = await customerOf(other.organizationId);
+    provider.completeByokCheckout(next, fingerprint);
+    await service.sync(next);
+    await expect(service.status(other.actor)).resolves.toMatchObject({
+      access: false,
+      trialCardBlocked: true,
     });
   });
 

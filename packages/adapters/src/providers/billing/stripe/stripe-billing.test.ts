@@ -49,6 +49,19 @@ async function seedHistory(
 }
 
 describe("Stripe billing HTTP boundary", () => {
+  it("finds cards on ended trials across pages and skips paid-only subscriptions", async () => {
+    const { wire, provider } = setup();
+    wire.pageSize = 1;
+    const { customerId } = await provider.createCustomer(owner);
+    await provider.createCheckout({ customerId, seats: 1, trialDays: 7, ...urls });
+    wire.completeCheckout(customerId, "canceled", "trial-card");
+    await provider.createCheckout({ customerId, seats: 1, ...urls });
+    wire.completeCheckout(customerId, "active", "paid-card");
+    expect(await provider.listTrialCards()).toEqual([
+      { customerId, subscriptionId: wire.subscriptions[0]!.id, fingerprint: "trial-card" },
+    ]);
+  });
+
   it("encodes nested form keys and omits undefined values", () => {
     expect(
       decodeURIComponent(

@@ -106,10 +106,6 @@ const subscriptionSchema = z.object({
     ),
   }),
 });
-const subscriptionListSchema = z.object({
-  data: z.array(subscriptionSchema),
-  has_more: z.boolean(),
-});
 const checkoutListSchema = z.object({
   data: z.array(z.object({ id: z.string().min(1) })),
   has_more: z.boolean(),
@@ -924,25 +920,28 @@ export class StripeBillingProvider implements BillingProvider {
     });
   }
 
-  private async listSubscriptions(customerId: string): Promise<StripeSubscription[]> {
-    const all: StripeSubscription[] = [];
-    let startingAfter: string | undefined;
-    for (;;) {
-      const query = encodeStripeForm({
-        customer: customerId,
-        status: "all",
-        limit: 100,
-        starting_after: startingAfter,
-        expand: ["data.default_payment_method", "data.latest_invoice"],
-      });
-      const page = subscriptionListSchema.parse(
-        await this.request("GET", `/v1/subscriptions?${query}`),
-      );
-      all.push(...page.data);
-      const last = page.data.at(-1);
-      if (!page.has_more || !last) return all;
-      startingAfter = last.id;
-    }
+  private listSubscriptions(customerId: string) {
+    const query = encodeStripeForm({
+      customer: customerId,
+      status: "all",
+      expand: ["data.default_payment_method", "data.latest_invoice"],
+    });
+    return this.listPages(`/v1/subscriptions?${query}`, subscriptionSchema);
+  }
+
+  async listTrialCards() {
+    const query = encodeStripeForm({ status: "all", expand: ["data.default_payment_method"] });
+    const schema = subscriptionSchema
+      .pick({ id: true, default_payment_method: true })
+      .extend({ customer: z.string(), trial_start: z.number().nullish() });
+    const rows = await this.listPages(`/v1/subscriptions?${query}`, schema);
+    return rows
+      .filter((s) => s.trial_start != null)
+      .map((s) => ({
+        customerId: s.customer,
+        subscriptionId: s.id,
+        fingerprint: cardSnapshotFields(s.default_payment_method).cardFingerprint,
+      }));
   }
 
   private async request(

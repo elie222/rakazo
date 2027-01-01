@@ -57,6 +57,14 @@ export function isBlockedTrialCard(
   );
 }
 
+export function trialCardClaim(fingerprint: string, customerId: string, subscriptionId: string) {
+  const cardDigest = createHash("sha256").update(fingerprint).digest("hex");
+  const trialDigest = createHash("sha256")
+    .update(JSON.stringify([customerId, subscriptionId]))
+    .digest("hex");
+  return { cardDigest, trialDigest };
+}
+
 // A unique insert arbitrates simultaneous checkouts. A replay belongs to the same trial.
 async function claimTrialCard(
   prisma: PrismaClient,
@@ -64,10 +72,7 @@ async function claimTrialCard(
   customerId: string,
   subscriptionId: string,
 ) {
-  const cardDigest = createHash("sha256").update(fingerprint).digest("hex");
-  const trialDigest = createHash("sha256")
-    .update(JSON.stringify([customerId, subscriptionId]))
-    .digest("hex");
+  const { cardDigest, trialDigest } = trialCardClaim(fingerprint, customerId, subscriptionId);
   const inserted = await prisma.trialCardClaim.createMany({
     data: { cardDigest, trialDigest },
     skipDuplicates: true,
