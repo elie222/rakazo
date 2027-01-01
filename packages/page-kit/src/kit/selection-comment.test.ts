@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { expect, it, vi } from "vitest";
 import { installSelectionComment } from "./selection-comment.js";
 

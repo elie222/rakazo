@@ -1,15 +1,17 @@
 import type { AgentToolExecutionResult, AgentToolResultContent } from "@rakazo/adapter-kit";
 import type { AttachmentImageMimeType } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import { internalAgentToolResult } from "../approvals/approval-effect.js";
+import { imageByteDimensions } from "./image-dimensions.js";
 import { detectImageMimeType } from "./image-mime-type.js";
 import { IMAGE_MODEL_CANNOT_SEE, IMAGE_UNREADABLE } from "./tool-result-image.prompt.js";
 
 /** Largest picture a tool reads to show the model. */
-export const TOOL_IMAGE_MAX_BYTES = ATTACHMENT_MAX_BYTES;
+export const TOOL_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 /** Longest edge sent to the model; larger pictures are scaled down to fit. */
 export const TOOL_IMAGE_MAX_EDGE = 1568;
+/** Provider-safe pixel ceiling for pass-through images (covers 8000px Anthropic and 8192px DeepSeek limits). */
+export const MODEL_IMAGE_MAX_DIMENSION = 8000;
 /**
  * Base64 size ceiling for images sent inline to model providers (5 MiB covers strict
  * direct provider APIs as well as 10 MB proxies).
@@ -76,7 +78,10 @@ export async function prepareImageForModel(
   declaredMimeType: AttachmentImageMimeType,
 ): Promise<{ data: Uint8Array; mimeType: AttachmentImageMimeType } | undefined> {
   const format = detectImageMimeType(bytes);
-  if (bytes.byteLength <= MODEL_IMAGE_MAX_RAW_BYTES) {
+  const dimensions = format ? imageByteDimensions(bytes, format) : undefined;
+  const withinDimensions =
+    !dimensions || Math.max(dimensions[0], dimensions[1]) <= MODEL_IMAGE_MAX_DIMENSION;
+  if (bytes.byteLength <= MODEL_IMAGE_MAX_RAW_BYTES && withinDimensions) {
     return { data: bytes, mimeType: format ?? declaredMimeType };
   }
   if (!format) {

@@ -3,6 +3,7 @@ import { Id, IsoDate } from "../ids.js";
 import { PAGE_TITLE_MAX_LENGTH, PageIconColorSchema } from "./pages.js";
 
 export const COLLECTION_NAME_MAX_LENGTH = 120;
+export const MAX_SIDEBAR_PINS = 200;
 
 const SidebarPinPageSchema = z.strictObject({
   id: Id,

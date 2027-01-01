@@ -14,6 +14,7 @@ import type {
   ProcessEvent,
   SandboxDestroyOptions,
   SandboxProvider,
+  SandboxStopOptions,
   ScreenRequest,
   SecretStore,
   TerminalRequest,
@@ -25,6 +26,7 @@ import { SandboxProviderAccountError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { credentialDigest } from "../../secrets/credential-digest.js";
+import { matchesSecretRef } from "../../secrets/secret-changes.js";
 import { cancelComputerRunWork, probeBackgroundWork, providerKeepsHome } from "../computer-idle.js";
 import {
   computerProviderDescriptor,
@@ -283,7 +285,7 @@ export class ConfiguredSandbox implements SandboxProvider {
   ) {
     options.onSecretChange?.((ref) => {
       for (const [key, entry] of this.providers)
-        if (entry.ciphertext === ref) this.providers.delete(key);
+        if (matchesSecretRef(ref, entry.ciphertext)) this.providers.delete(key);
       // Evict cached owner settings so a revoked account connection stops immediately.
       this.owners.clear();
     });
@@ -669,11 +671,7 @@ export class ConfiguredSandbox implements SandboxProvider {
     await (await this.route(computer)).releaseScreen?.(computer, context);
   }
 
-  async stop(
-    computer: ComputerRef,
-    context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
-  ) {
+  async stop(computer: ComputerRef, context: AdapterContext, options?: SandboxStopOptions) {
     return (await this.route(computer)).stop(computer, context, options);
   }
 

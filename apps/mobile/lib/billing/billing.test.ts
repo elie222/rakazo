@@ -1,6 +1,13 @@
 import type { BillingStatus } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { currentPlan, ownKeyOffer, planEndsAt, purchaseCompleted, subscribedPlan } from "./billing";
+import {
+  checkoutRoute,
+  currentPlan,
+  ownKeyOffer,
+  planEndsAt,
+  purchaseCompleted,
+  subscribedPlan,
+} from "./billing";
 
 vi.mock("../api/api", () => ({ rpc: vi.fn() }));
 vi.mock("react-native", () => ({ Linking: { openURL: vi.fn() } }));
@@ -24,6 +31,13 @@ function status(overrides: Partial<BillingStatus> = {}): BillingStatus {
     ...overrides,
   };
 }
+
+it("prefers native checkout for Standard and always sends credit plans to the web", () => {
+  expect(checkoutRoute("byok", true)).toBe("store");
+  expect(checkoutRoute("byok", false)).toBe("web");
+  expect(checkoutRoute("credits", true)).toBe("web");
+  expect(checkoutRoute("credits", false)).toBe("web");
+});
 
 describe("own-key offer", () => {
   it("leads with the trial until it has been used", () => {

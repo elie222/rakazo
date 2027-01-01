@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import type { ListedObject, ObjectStorage } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 
 /** Upload part size: large enough that most homes are one request, small enough to hold in memory. */
-export const PART_BYTES = 16 * 1024 * 1024;
+const PART_BYTES = 16 * 1024 * 1024;
 /**
  * Parts of one object sent at once: enough to keep a slow link busy while each part waits on its
  * round trips. An upload holds about one part more than this in memory.
@@ -54,8 +56,8 @@ export function objectStorageTargetFromEnv(
 /**
  * The shared settings plus key-based credentials. Credentials are required rather than taken from
  * an SDK's default chain, so object storage never borrows credentials configured for something
- * else. Backends that authenticate differently, such as the Azure backend's Entra ID kinds, read
- * their own credentials and take only the target from {@link objectStorageTargetFromEnv}.
+ * else. The kinds `OBJECT_STORAGE_AUTH` names instead of a key read their own credentials and take
+ * only the target from {@link objectStorageTargetFromEnv}.
  */
 export function objectStorageConnectionFromEnv(
   env: NodeJS.ProcessEnv,
@@ -69,6 +71,20 @@ export function objectStorageConnectionFromEnv(
       "OBJECT_STORAGE_ACCESS_KEY_ID and OBJECT_STORAGE_SECRET_ACCESS_KEY are required with OBJECT_STORAGE_BUCKET",
     );
   return { ...target, accessKeyId, secretAccessKey };
+}
+
+/**
+ * The SDKs read the federated token on each exchange; prove the file is readable while the settings
+ * are parsed, so a missing mount fails at startup instead of on the first home save.
+ */
+export function assertFederatedTokenReadable(tokenFile: string): void {
+  try {
+    readFileSync(tokenFile);
+  } catch (error) {
+    throw new Error(
+      `OBJECT_STORAGE_FEDERATED_TOKEN_FILE could not be read: ${(error as Error).message}`,
+    );
+  }
 }
 
 /** Regroups a stream into buffers of exactly `size` bytes, except a shorter last one. */
@@ -141,4 +157,66 @@ export async function uploadParts<T, Input>(
   }
   if (failure) throw failure.error;
   return answers;
+}
+
+/**
+ * Splits `body` into `PART_BYTES` chunks and chooses a single-request write when the whole body
+ * fits in one part, or a multipart upload otherwise, always closing the underlying iterator.
+ */
+export async function writePartitionedObject(
+  body: AsyncIterable<Uint8Array>,
+  signal: AbortSignal | undefined,
+  handlers: {
+    writeSingle: (bytes: Buffer) => Promise<void>;
+    writeMultipart: (initialParts: [Buffer, Buffer], rest: AsyncIterator<Buffer>) => Promise<void>;
+  },
+): Promise<void> {
+  const source = parts(body, PART_BYTES)[Symbol.asyncIterator]();
+  // Closing the source stops packing and releases any file it holds open, on every path.
+  try {
+    const first = await source.next();
+    const second = first.done ? first : await source.next();
+    signal?.throwIfAborted();
+    if (second.done) {
+      await handlers.writeSingle(first.done ? Buffer.alloc(0) : first.value);
+      return;
+    }
+    await handlers.writeMultipart(
+      [(first as IteratorYieldResult<Buffer>).value, second.value],
+      source,
+    );
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
+  } finally {
+    await source.return?.(undefined);
+  }
+}
+
+/** Shared key-prefix and put/putIfAbsent write routing for partitioned object storage backends. */
+export abstract class PartitionedObjectStorage implements ObjectStorage {
+  protected abstract readonly prefix: string;
+
+  protected key(key: string): string {
+    return `${this.prefix}${key}`;
+  }
+
+  put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<void> {
+    return this.write(key, body, false, signal);
+  }
+
+  putIfAbsent(key: string, body: AsyncIterable<Uint8Array>): Promise<void> {
+    return this.write(key, body, true);
+  }
+
+  protected abstract write(
+    key: string,
+    body: AsyncIterable<Uint8Array>,
+    createOnly: boolean,
+    signal?: AbortSignal,
+  ): Promise<void>;
+
+  abstract get(key: string, signal?: AbortSignal): AsyncGenerator<Uint8Array>;
+  abstract list(prefix: string, signal?: AbortSignal): AsyncGenerator<ListedObject>;
+  abstract delete(keys: readonly string[], signal?: AbortSignal): Promise<void>;
 }

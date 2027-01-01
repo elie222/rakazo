@@ -13,10 +13,12 @@ export default function SettingsModelPickerScreen() {
   useScreenHeader({ title: request?.title ?? t`Model` });
   return (
     <ModelPickerList
+      latestOnly
       choices={request?.choices ?? []}
       connectChoices={request?.connectChoices}
       selectedKey={request?.selectedKey ?? ""}
       providerLabel={request?.providerLabel}
+      rootTitle={request?.title}
       header={
         request?.connectionNotice ? (
           <SettingsFooter>{request.connectionNotice}</SettingsFooter>

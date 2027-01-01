@@ -31,9 +31,10 @@ export function inboxChats(items: readonly InboxItem[]): ChatTarget[] {
     spaceId?: string;
     updatedAt: string;
     preview: string;
-    threadId?: string;
+    conversationMode?: string;
   };
-  const revision = (row: Row) => JSON.stringify([row.threadId, row.updatedAt, row.preview]);
+  // Bots list their threadId only in the selected Space, and the mode that decides it in every one.
+  const revision = (row: Row) => JSON.stringify([row.conversationMode, row.updatedAt, row.preview]);
   const bot = (row: Row) => ({ botId: row.id, spaceId: row.spaceId, revision: revision(row) });
   const group = (row: Row) => ({ groupId: row.id, spaceId: row.spaceId, revision: revision(row) });
   return items.flatMap((item): ChatTarget[] => {

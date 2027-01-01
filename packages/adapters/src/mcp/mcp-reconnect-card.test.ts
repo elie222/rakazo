@@ -34,7 +34,7 @@ function fixture(
 ) {
   const askedBy = (runId: string) => askers[runId] ?? "member";
   const tx = {
-    $executeRaw: vi.fn(),
+    $queryRaw: vi.fn(async () => []),
     run: {
       findMany: vi.fn(
         async ({ where }: { where: { id: { in: string[] }; userId: { not: string } } }) =>

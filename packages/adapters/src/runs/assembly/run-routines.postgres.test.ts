@@ -156,7 +156,10 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     await executor.wakeRoutine(routine.id, dueAt.toISOString());
 
     const run = await system.run.findFirstOrThrow({ where: { routineId: routine.id } });
-    const task = await system.task.findUniqueOrThrow({ where: { id: run.taskId } });
+    const task = await system.run.findUniqueOrThrow({
+      where: { taskId: run.taskId },
+      omit: { prompt: false },
+    });
     expect(task.prompt).toContain("CORRECTED");
     expect(task.routinePromptPluginFree).toBe(true);
     expect(run).toMatchObject({ modelProvider: "prov-b", modelId: "model-B", modelPinned: true });
@@ -249,10 +252,10 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     await tick(3);
     const runs = await system.run.findMany({
       where: { routineId: routine.id },
-      include: { task: true },
+      omit: { prompt: false },
     });
     expect(runs).toHaveLength(1);
-    expect(runs[0]?.task.prompt).toContain("passed");
+    expect(runs[0]?.prompt).toContain("passed");
     expect(cursors).toEqual([null, "cursor-1", "cursor-2"]);
     expect(await system.routine.findUniqueOrThrow({ where: { id: routine.id } })).toMatchObject({
       watchState: { outcome: "unchanged", mcp: { cursor: "cursor-3" } },
@@ -347,6 +350,56 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     }
   });
 
+  it.each([false, true])(
+    "discards a stale MCP poll after a filter-only edit (matching event: %s)",
+    async (matched) => {
+      const nextRunAt = new Date(Date.now() - 60_000);
+      const watch = { kind: "mcp", mcpEvent: { serverId: "server-1", name: "build.completed" } };
+      const routine = await system.routine.create({
+        data: {
+          ...identity,
+          name: "Build",
+          prompt: "Check",
+          crons: [],
+          active: true,
+          watch,
+          nextRunAt,
+        },
+      });
+      const where = { id: routine.id };
+      const replacement = { ...watch, filter: { contains: ["urgent"] } };
+      const executor = createRunExecutor({
+        prisma: system,
+        mcpEvents: {
+          poll: async () => {
+            await system.routine.update({ where, data: { watch: replacement } });
+            return {
+              revision: 1,
+              cursor: "next",
+              truncated: false,
+              nextPollMs: 0,
+              events: matched
+                ? [{ eventId: "one", timestamp: nextRunAt.toISOString(), data: "{}" }]
+                : [],
+            };
+          },
+          stillAuthorized: async () => true,
+        },
+      } as unknown as Parameters<typeof createRunExecutor>[0]);
+      try {
+        await executor.wakeRoutine(routine.id, nextRunAt.toISOString());
+        expect(await system.routine.findUniqueOrThrow({ where })).toMatchObject({
+          nextRunAt,
+          watch: replacement,
+          watchState: null,
+        });
+        expect(await system.run.count({ where: { routineId: routine.id } })).toBe(0);
+      } finally {
+        await system.routine.delete({ where });
+      }
+    },
+  );
+
   it("leaves the MCP wakeup retryable when access changes during a poll", async () => {
     const due = new Date(Date.now() - 60_000);
     const routine = await system.routine.create({
@@ -394,18 +447,22 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
         create({}),
         create({ active: true, nextRunAt: new Date(Date.now() + 60 * 60_000) }),
         create({ crons: ["0 9 * * *"] }),
-        create({ webhookEnabled: true }),
+        create({ subscriptions: [{ kind: "webhook" }] }),
         create({}),
         create({ lastRunAt: null }),
         create({ crons: ["0 9 * * *"], active: true, endsAt: new Date(Date.now() - 60_000) }),
         create({ crons: ["0 9 * * *"], endsAt: new Date(Date.now() - 60_000) }),
       ]);
-    const task = await system.task.create({
-      data: { ...identity, prompt: "remind me", status: "completed" },
-    });
+
     const runFor = (routineId: string, status: string) =>
       system.run.create({
-        data: { ...identity, taskId: task.id, status, trigger: "routine", routineId },
+        data: {
+          ...identity,
+          prompt: "remind me",
+          status,
+          trigger: "routine",
+          routineId,
+        },
       });
     const finished = await runFor(done.id, "completed");
     await runFor(busy.id, "running");
@@ -492,13 +549,11 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
         nextRunAt: new Date(Date.now() + 24 * 60 * 60_000),
       },
     });
-    const task = await system.task.create({
-      data: { ...identity, prompt: "report", status: "failed" },
-    });
+
     const failed = await system.run.create({
       data: {
         ...identity,
-        taskId: task.id,
+        prompt: "report",
         status: "failed",
         trigger: "routine",
         routineId: routine.id,
@@ -574,11 +629,8 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
   }
 
   async function queuedRun(trigger: string) {
-    const task = await system.task.create({
-      data: { ...identity, prompt: trigger, status: "queued" },
-    });
     return system.run.create({
-      data: { ...identity, taskId: task.id, status: "queued", trigger },
+      data: { ...identity, prompt: trigger, status: "queued", trigger },
     });
   }
 
@@ -773,13 +825,10 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
         nextRunAt: new Date(Date.now() + 24 * 60 * 60_000),
       },
     });
-    const task = await system.task.create({
-      data: { ...identity, prompt: "report", status: "failed" },
-    });
     const failed = await system.run.create({
       data: {
         ...identity,
-        taskId: task.id,
+        prompt: "report",
         status: "failed",
         trigger: "routine",
         routineId: routine.id,

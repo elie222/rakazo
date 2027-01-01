@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import type { SavedSnapshot } from "@boatdev/sdk";
 import type {
@@ -32,7 +32,7 @@ import {
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
 } from "@rakazo/adapter-kit";
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal, errorMessage } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import {
@@ -45,11 +45,11 @@ import {
   computerSnapshotName,
 } from "../../../computers/computer-base-snapshot.js";
 import { ComputerPreparation } from "../../../computers/computer-preparation.js";
+import { describeGraphicalSandbox } from "../../../computers/computer-provider-descriptor.js";
 import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
 } from "../../../computers/sandbox/sandbox-cleanup.js";
-import { sandboxCommandArgv } from "../../../computers/sandbox/sandbox-command-environment.js";
 import {
   abortedCommandEvents,
   timedOutCommandEvents,
@@ -59,10 +59,7 @@ import {
   isSandboxNotFoundError,
   SandboxConnectionRequiredError,
 } from "../../../computers/sandbox/sandbox-errors.js";
-import {
-  shellExportScript,
-  sourceEnvironmentCommand,
-} from "../../../computers/sandbox/sandbox-shell-environment.js";
+import { prepareShellEnvCommand } from "../../../computers/sandbox/sandbox-shell-environment.js";
 import {
   shellQuote,
   workspaceCwd,
@@ -72,7 +69,6 @@ import {
 import {
   LinuxDesktop,
   LinuxDesktopSandbox,
-  onBotScreen,
   PREPARE_LINUX_DESKTOP,
   VERIFY_LINUX_DESKTOP,
 } from "../../../computers/screens/linux-desktop.js";
@@ -174,7 +170,13 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const inputFile = `${BOAT_COMMAND_ENV}/${randomUUID()}`;
       let removed = false;
       try {
-        await this.writePrivateFile(sandbox, inputFile, input, context.signal);
+        await this.commands.writePrivateFile(
+          sandbox,
+          inputFile,
+          input,
+          commandEnvDirectoryCommand(),
+          context.signal,
+        );
         const result = await this.commands.runCommand(
           sandbox,
           `exec 0< ${shellQuote(inputFile)} || exit 1; rm -f -- ${shellQuote(inputFile)}; ${command}`,
@@ -220,19 +222,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   }
 
   describe() {
-    return {
-      id: "boat",
-      contractVersion: "1",
-      adapterVersion: "0.1.0",
-      capabilities: {
-        graphical: true,
-        pty: false,
-        snapshots: true,
-        takeover: true,
-        persistentHome: true,
-        multiScreen: true,
-      },
-    };
+    return describeGraphicalSandbox("boat");
   }
 
   async provision(
@@ -272,35 +262,46 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       }
     }
 
-    const create = (from?: string) =>
-      this.client.create(
-        {
-          createSandboxRequest: {
-            ttlSeconds: BOAT_TTL_SECONDS,
-            noEnv: true,
-            env: {
-              RAKAZO_BOT_ID: request.botId,
-              RAKAZO_SANDBOX: "computer",
-            },
-            ...(from ? { from } : {}),
-            ...(type ? { type } : {}),
-          },
-        },
+    const template = await this.computerSnapshot(context.signal);
+    const allocation = (await request.beginCreate?.({ template })) ?? { template, key: undefined };
+    const create = ({ template: snapshot, key: nonce }: { template?: string; key?: string }) => {
+      const createSandboxRequest = {
+        ttlSeconds: BOAT_TTL_SECONDS,
+        noEnv: true,
+        env: { RAKAZO_BOT_ID: request.botId, RAKAZO_SANDBOX: "computer" },
+        ...(snapshot ? { from: snapshot } : {}),
+        ...(type ? { type } : {}),
+      };
+      // Boat rejects a reused key with a changed body, including the plain-sandbox fallback.
+      const idempotencyKey = nonce
+        ? createHash("sha256")
+            .update(nonce)
+            .update(JSON.stringify(createSandboxRequest))
+            .digest("hex")
+        : undefined;
+      return this.client.create(
+        { createSandboxRequest, idempotencyKey },
         { signal: context.signal },
       );
-    const from = await this.computerSnapshot(context.signal);
+    };
     let created: Awaited<ReturnType<typeof create>>;
     try {
-      created = await create(from);
+      created = await create(allocation);
     } catch (error) {
-      if (!from || !(error instanceof BoatApiError) || error.code !== "snapshot_not_found") {
+      if (
+        !allocation.template ||
+        !(error instanceof BoatApiError) ||
+        error.code !== "snapshot_not_found"
+      ) {
         throw boatSizeError(error);
       }
       // Removed from the account since this process saw it; rebuild it and install as before.
       this.baseSnapshot.lost();
-      created = await create().catch((failure: unknown) => {
-        throw boatSizeError(failure);
-      });
+      created = await create((await request.beginCreate?.({ afterRefusal: true })) ?? {}).catch(
+        (failure: unknown) => {
+          throw boatSizeError(failure);
+        },
+      );
     }
     getLogger().info("sandbox.deadline", {
       provider: "boat",
@@ -425,7 +426,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       if (result.timedOut)
         throw new SandboxUnresponsiveError("could not prepare Boat workspace (timed out)");
       if (result.exitCode !== 0) {
-        throw new Error(`could not prepare Boat workspace (${commandFailure(result)})`);
+        await this.commands.failSetupCommand(
+          id,
+          result.stderr,
+          new Error(`could not prepare Boat workspace (${commandFailure(result)})`),
+        );
       }
       const runtime = await this.commands.runCommand(
         sandbox,
@@ -436,10 +441,15 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       );
       if (runtime.timedOut)
         throw new SandboxUnresponsiveError("could not prepare computer desktop tools (timed out)");
-      if (runtime.exitCode !== 0)
-        throw new Error("could not prepare computer desktop tools", {
-          cause: new Error(commandFailure(runtime)),
-        });
+      if (runtime.exitCode !== 0) {
+        await this.commands.failSetupCommand(
+          id,
+          runtime.stderr,
+          new Error("could not prepare computer desktop tools", {
+            cause: new Error(commandFailure(runtime)),
+          }),
+        );
+      }
       const pageBrowser = await this.commands.runCommand(
         sandbox,
         installPageBrowserCommand(),
@@ -462,29 +472,31 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     requested: CommandRequest,
     context: AdapterContext,
   ): AsyncIterable<ProcessEvent> {
-    const request = onBotScreen(requested, context, DISPLAY_START);
     if (context.signal.aborted) {
       yield* abortedCommandEvents();
       return;
     }
     const sandbox = this.target(computer);
     const { id } = sandbox;
-    const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
-    const argv = sandboxCommandArgv({
-      ...request,
-      argv: request.argv.length ? request.argv : ["true"],
-    })
-      .map(shellQuote)
-      .join(" ");
     // Boat's command API has no env field, and command text shows in `ps` and Boat's logs.
-    const environment = shellExportScript(request.env ?? {});
-    const envFile = environment ? `${BOAT_COMMAND_ENV}/${randomUUID()}` : undefined;
+    const { request, timeoutMs, command, envFile, environment } = prepareShellEnvCommand(
+      requested,
+      context,
+      { displayStart: DISPLAY_START, envDir: BOAT_COMMAND_ENV },
+    );
     let envFileRemoved = !envFile;
     try {
-      if (envFile) await this.writePrivateFile(sandbox, envFile, environment, context.signal);
+      if (envFile)
+        await this.commands.writePrivateFile(
+          sandbox,
+          envFile,
+          environment,
+          commandEnvDirectoryCommand(),
+          context.signal,
+        );
       const result = await this.commands.runCommand(
         sandbox,
-        envFile ? sourceEnvironmentCommand(envFile, argv) : argv,
+        command,
         request.outsideWorkspace
           ? undefined
           : path.posix.relative(BOAT_HOME, workspaceCwd(BOAT_WORKSPACE, request.cwd, [BOAT_HOME])),
@@ -609,7 +621,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   ): AsyncIterable<PortableFile | StreamedPortableFile> {
     const sandbox = this.target(computer);
     await this.desktops.stopBrowsers(computer, context).catch((error: unknown) => {
-      const reason = diskFailure(error instanceof Error ? error.message : String(error));
+      const reason = diskFailure(errorMessage(error));
       throw reason ? new WorkspaceSaveFailedError(reason, { cause: error }) : error;
     });
     // A large export can outlive both the run heartbeat and the guest's idle deadline.
@@ -647,10 +659,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const { sandbox } = await this.client.get(
         { sandboxId: this.id(computer) },
         {
-          signal: AbortSignal.any([
-            context.signal,
-            AbortSignal.timeout(BOAT_GONE_CHECK_TIMEOUT_MS),
-          ]),
+          signal: deadlineSignal(BOAT_GONE_CHECK_TIMEOUT_MS, context.signal),
         },
       );
       if (!RUNNABLE_STATES.has(sandbox.state)) {
@@ -911,41 +920,6 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       if (error instanceof BoatApiError && error.response.status === 404) return;
       throw error;
     }
-  }
-
-  /** Writes a file only `user` can read, into the command environment directory. */
-  private async writePrivateFile(
-    sandbox: BoatTarget,
-    file: string,
-    content: string,
-    signal: AbortSignal,
-  ): Promise<void> {
-    // Preparation makes the private directory; repeat it for commands that skipped preparation.
-    if (!this.preparations.isReady(sandbox.id)) {
-      const result = await this.commands.runCommand(
-        sandbox,
-        commandEnvDirectoryCommand(),
-        undefined,
-        60_000,
-        signal,
-      );
-      if (result.exitCode !== 0) {
-        throw new Error(`could not prepare Boat command environment (${commandFailure(result)})`);
-      }
-    }
-    await this.lifecycle.whenRunnable(sandbox, signal, () =>
-      this.client.writeFile(
-        {
-          sandboxId: sandbox.id,
-          fileWriteRequest: {
-            path: file,
-            content: Buffer.from(content).toString("base64"),
-            encoding: "base64",
-          },
-        },
-        { signal },
-      ),
-    );
   }
 
   private ref(id: string, botId: string, fresh: boolean): ComputerRef {

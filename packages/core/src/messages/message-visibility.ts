@@ -64,6 +64,7 @@ export function isBackgroundInputBlock(block: unknown): boolean {
       block.kind === "computer" ||
       block.kind === "mcp_approval" ||
       block.kind === "app_connect" ||
+      block.kind === "trial_upgrade" ||
       block.kind === "tool_question")
   );
 }

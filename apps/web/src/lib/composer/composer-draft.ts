@@ -1,3 +1,4 @@
+import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMentionBinding, PageCitation } from "@rakazo/core";
 import {
   composerDraftKey,
@@ -30,24 +31,38 @@ type MemoryDraft = Draft & {
 const unsavedDrafts = new Map<string, MemoryDraft>();
 const pendingSubmissions = new Map<string, ComposerDraftSubmission>();
 const acceptedListeners = new Map<string, Set<(text: string) => void>>();
-// Keep quoted page content in this tab only, including while another chat is open.
-const citationDrafts = new Map<string, PageCitation[]>();
-const citationChanges = createKeyedListeners<void>();
-export const subscribeDraftCitations = citationChanges.subscribe;
-
-export function readDraftCitations(key: string) {
-  return citationDrafts.get(key);
+// Keep quoted page content and picked skills in this tab only, including while another chat is open.
+function createTabDrafts<Item>() {
+  const drafts = new Map<string, Item[]>();
+  const changes = createKeyedListeners<void>();
+  return {
+    drafts,
+    subscribe: changes.subscribe,
+    read: (key: string) => drafts.get(key),
+    write(key: string, items: Item[]) {
+      if (items.length) {
+        if (!key || chatWasDeleted(key)) return;
+        drafts.set(key, items);
+      } else {
+        drafts.delete(key);
+      }
+      changes.emit(key);
+    },
+  };
 }
-
-export function writeDraftCitations(key: string, quotes: PageCitation[]) {
-  if (quotes.length) {
-    if (!key || chatWasDeleted(key)) return;
-    citationDrafts.set(key, quotes);
-  } else {
-    citationDrafts.delete(key);
-  }
-  citationChanges.emit(key);
-}
+const citationDrafts = createTabDrafts<PageCitation>();
+const skillDrafts = createTabDrafts<AgentSkillCatalogEntry>();
+const tabDrafts = [citationDrafts, skillDrafts];
+export const {
+  subscribe: subscribeDraftCitations,
+  read: readDraftCitations,
+  write: writeDraftCitations,
+} = citationDrafts;
+export const {
+  subscribe: subscribeDraftSkills,
+  read: readDraftSkills,
+  write: writeDraftSkills,
+} = skillDrafts;
 
 const replacedDrafts = createKeyedListeners<string>();
 
@@ -109,6 +124,28 @@ export function replaceComposerDraft(
   const persisted = !unsavedDrafts.has(threadKey);
   replacedDrafts.emit(threadKey, text);
   return persisted;
+}
+
+/**
+ * Puts a refused send back in front of the dictation queued behind it. Once the chat was left, a
+ * composer reopened for it owns the saved draft; only a draft still holding just the dictation,
+ * mentions and skills included, is that send's to restore, and the reopened field follows it. The
+ * same spelling bound to a mention there is a newer edit.
+ */
+export function recoverLeftComposerDraft(
+  threadKey: string,
+  dictated: Draft,
+  restored: Draft,
+  skills: AgentSkillCatalogEntry[],
+): void {
+  if (
+    readComposerDraft(threadKey) !== dictated.text ||
+    JSON.stringify(readComposerDraftBindings(threadKey)) !== JSON.stringify(dictated.bindings) ||
+    readDraftSkills(threadKey)
+  )
+    return;
+  replaceComposerDraft(threadKey, restored.text, restored.bindings);
+  writeDraftSkills(threadKey, skills);
 }
 
 export function beginComposerDraftSubmission(
@@ -204,7 +241,10 @@ export function composerHoldsUnsavedWork(): boolean {
 /** Even a required update must wait for pending sends and drafts held only in memory. */
 export function composerBlocksRequiredReload(): boolean {
   return (
-    pendingSubmissions.size > 0 || sendingWork || unsavedDrafts.size > 0 || citationDrafts.size > 0
+    pendingSubmissions.size > 0 ||
+    sendingWork ||
+    unsavedDrafts.size > 0 ||
+    tabDrafts.some(({ drafts }) => drafts.size > 0)
   );
 }
 
@@ -281,8 +321,10 @@ function forgetChat(chat: string) {
   for (const key of pendingSubmissions.keys()) {
     if (belongs(key)) pendingSubmissions.delete(key);
   }
-  for (const key of citationDrafts.keys()) {
-    if (belongs(key)) writeDraftCitations(key, []);
+  for (const { drafts, write } of tabDrafts) {
+    for (const key of drafts.keys()) {
+      if (belongs(key)) write(key, []);
+    }
   }
   for (const key of unsavedDrafts.keys()) {
     if (belongs(key)) unsavedDrafts.delete(key);
@@ -291,12 +333,40 @@ function forgetChat(chat: string) {
 
 /** Signing out leaves no saved draft, its mentions or its retry nonce for whoever uses this browser next. */
 export function clearComposerDrafts(): void {
-  recording = undefined;
   deletedChats.clear();
+  for (const { drafts, write } of tabDrafts) {
+    for (const key of drafts.keys()) write(key, []);
+  }
+  forgetMemoryDrafts();
+  removeStoredDrafts(() => true);
+}
+
+function forgetMemoryDrafts(): void {
+  recording = undefined;
   pendingSubmissions.clear();
   unsavedDrafts.clear();
-  for (const key of citationDrafts.keys()) writeDraftCitations(key, []);
-  removeStoredDrafts(() => true);
+  for (const { drafts } of tabDrafts) drafts.clear();
+}
+
+const DRAFT_OWNER_STORAGE_KEY = "rakazo.composerDraftOwner";
+// Apart from the saved owner, which another tab can change and full storage cannot record.
+let memoryDraftOwner: string | undefined;
+
+/**
+ * Removes the drafts of another account whose session ended without a sign-out. The same
+ * account keeps its drafts, as do drafts from releases that recorded no owner.
+ */
+export function claimComposerDrafts(userId: string): void {
+  if (memoryDraftOwner !== undefined && memoryDraftOwner !== userId) forgetMemoryDrafts();
+  memoryDraftOwner = userId;
+  try {
+    const owner = localStorage.getItem(DRAFT_OWNER_STORAGE_KEY);
+    if (owner === userId) return;
+    if (owner !== null) removeStoredDrafts(() => true);
+    localStorage.setItem(DRAFT_OWNER_STORAGE_KEY, userId);
+  } catch {
+    // Without storage, drafts live only in memory.
+  }
 }
 
 function removeStoredDrafts(matches: (threadKey: string, prefix: string) => boolean) {
@@ -401,6 +471,29 @@ export function readComposerRetryNonce(
   }
 }
 
+const knownCleanNonces = new WeakMap<DraftStorage, Set<string>>();
+const knownCleanBindings = new WeakMap<DraftStorage, Set<string>>();
+
+function storageKeySet(map: WeakMap<DraftStorage, Set<string>>, storage: DraftStorage) {
+  let set = map.get(storage);
+  if (!set) {
+    set = new Set();
+    map.set(storage, set);
+  }
+  return set;
+}
+
+function removeStorageItemIfNeeded(
+  storage: DraftStorage,
+  key: string,
+  cleanMap: WeakMap<DraftStorage, Set<string>>,
+) {
+  const clean = storageKeySet(cleanMap, storage);
+  if (clean.has(key)) return;
+  storage.removeItem(key);
+  clean.add(key);
+}
+
 /** A null nonce clears it; writes are best-effort, like the draft itself. */
 export function writeComposerRetryNonce(
   threadKey: string,
@@ -411,8 +504,12 @@ export function writeComposerRetryNonce(
   if (memory) memory.nonce = nonce ?? undefined;
   if (!storage || !threadKey || memory) return;
   try {
-    if (nonce === null) storage.removeItem(composerNonceStorageKey(threadKey));
-    else storage.setItem(composerNonceStorageKey(threadKey), nonce);
+    const key = composerNonceStorageKey(threadKey);
+    if (nonce === null) removeStorageItemIfNeeded(storage, key, knownCleanNonces);
+    else {
+      storageKeySet(knownCleanNonces, storage).delete(key);
+      storage.setItem(key, nonce);
+    }
   } catch {
     // The in-memory nonce still covers the retry while this chat stays open.
   }
@@ -515,13 +612,19 @@ export function writeComposerDraft(
     // Plain-text callers preserve bindings only when they are resubmitting the
     // unchanged draft. New text without bindings cannot inherit old identities,
     // and a changed draft no longer matches the nonce its predecessor left.
-    if (!unchanged) storage.removeItem(composerNonceStorageKey(threadKey));
+    if (!unchanged)
+      removeStorageItemIfNeeded(storage, composerNonceStorageKey(threadKey), knownCleanNonces);
     if (draft.length === 0) storage.removeItem(composerDraftStorageKey(threadKey));
     else storage.setItem(composerDraftStorageKey(threadKey), draft);
     textWritten = true;
-    if (!unchanged) storage.removeItem(composerDraftBindingsKey(threadKey));
+    const bindingsKey = composerDraftBindingsKey(threadKey);
     const record = bindings && draft && bindingRecordFor(draft, bindings);
-    if (record) storage.setItem(composerDraftBindingsKey(threadKey), record);
+    if (record) {
+      storageKeySet(knownCleanBindings, storage).delete(bindingsKey);
+      storage.setItem(bindingsKey, record);
+    } else if (!unchanged) {
+      removeStorageItemIfNeeded(storage, bindingsKey, knownCleanBindings);
+    }
     unsavedDrafts.delete(threadKey);
   } catch {
     // A failed edit replaces only the version this composer actually displayed.

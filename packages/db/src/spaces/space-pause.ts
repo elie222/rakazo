@@ -1,12 +1,11 @@
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import { z } from "zod";
-import { expireComputerExecutionLeases } from "../computers/computers.js";
-import type { Prisma, PrismaClient } from "../database/client.js";
+import type { PrismaClient } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
-import { withTransactionRetry } from "../database/transaction-retry.js";
-import { cancelRunsInTransaction } from "../runs/cancel-runs.js";
+import { lockRows } from "../database/row-locks.js";
+import { transaction } from "../database/transaction-retry.js";
+import { cancelActiveRunsByThread } from "../runs/cancel-active-runs.js";
 import type { ThreadEvents } from "../threads/events.js";
-import { appendEventInTransaction, transientRunEventsWhere } from "../threads/events.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "../threads/thread-steering.js";
 import { lockSpaceDeletion, SpacePausedError } from "./spaces.js";
 
@@ -55,86 +54,24 @@ export async function cancelPausedSpaceRuns(
   spaceId: string,
   runId?: string,
 ): Promise<number> {
-  const where = {
-    spaceId,
-    status: { in: [...ACTIVE_RUN_STATUSES] },
-    ...(runId ? { id: runId } : {}),
-  };
-  const threads = await prisma.run.findMany({
-    where,
-    distinct: ["threadId"],
-    select: { threadId: true },
-  });
-  let cancelled = 0;
-  for (const { threadId } of threads) {
-    const stopped = await withTransactionRetry(() =>
-      prisma.$transaction((tx) => cancelInThread(tx, threadId, where)),
-    );
-    if (!stopped) continue;
-    cancelled += stopped.count;
-    await events.notify(threadId, stopped.seq);
-  }
-  if (cancelled) await events.publishSpaceChange?.(spaceId, "runs");
-  return cancelled;
-}
-
-async function cancelInThread(
-  tx: Prisma.TransactionClient,
-  threadId: string,
-  where: Prisma.RunWhereInput & { spaceId: string },
-): Promise<{ seq: number; count: number } | null> {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-  // A resume can land between the caller's read and this lock.
-  if (!(await spacePaused(tx, where.spaceId))) return null;
-  const runs = await tx.run.findMany({
-    where: { ...where, threadId },
-    select: {
-      id: true,
-      taskId: true,
-      userId: true,
-      spaceId: true,
-      botId: true,
-      status: true,
-      leaseExpiresAt: true,
+  const { runs } = await cancelActiveRunsByThread(prisma, events, {
+    where: { spaceId },
+    runId,
+    // A resume can land between the caller's read and the thread lock.
+    stillActive: (tx) => spacePaused(tx, spaceId),
+    reason: "space_paused",
+    eventPayload: (run, isIdle) => {
+      // A live worker notices at its next lease renewal, so it stops before its old lease ends.
+      const workerStopsBy = isIdle ? null : run.leaseExpiresAt;
+      return workerStopsBy ? { workerStopsBy: workerStopsBy.toISOString() } : {};
     },
+    // As when a person stops a run: a routine's handover waits for the next turn.
+    afterEvents: async (tx, _threadId, cancelledRuns) => {
+      for (const run of cancelledRuns) await releaseUnreadHandovers(tx, run.id);
+    },
+    publishSpaceChange: { spaceId },
   });
-  const now = new Date();
-  const cancelled = await cancelRunsInTransaction(tx, runs, now);
-  if (!cancelled.length) return null;
-  // A live worker releases its run's computer once it sees the cancellation. A waiting or
-  // queued run has no worker, and one whose lease ran out lost its worker.
-  const idle = cancelled
-    .filter(
-      (run) =>
-        (run.status !== "leased" && run.status !== "running") ||
-        !run.leaseExpiresAt ||
-        run.leaseExpiresAt <= now,
-    )
-    .map((run) => run.id);
-  if (idle.length) await expireComputerExecutionLeases(tx, { runId: { in: idle } });
-  let seq = 0;
-  for (const run of cancelled) {
-    // A live worker notices at its next lease renewal, so it stops before its old lease ends.
-    const workerStopsBy = idle.includes(run.id) ? null : run.leaseExpiresAt;
-    const event = await appendEventInTransaction(tx, {
-      spaceId: run.spaceId,
-      threadId,
-      botId: run.botId,
-      type: "run.cancelled",
-      runId: run.id,
-      payload: {
-        reason: "space_paused",
-        ...(workerStopsBy ? { workerStopsBy: workerStopsBy.toISOString() } : {}),
-      },
-    });
-    seq = event.seq;
-  }
-  // As when a person stops a run: a routine's handover waits for the next turn.
-  for (const run of cancelled) await releaseUnreadHandovers(tx, run.id);
-  await tx.event.deleteMany({
-    where: { runId: { in: cancelled.map((run) => run.id) }, ...transientRunEventsWhere() },
-  });
-  return { seq, count: cancelled.length };
+  return runs;
 }
 
 /**
@@ -154,12 +91,10 @@ export async function queueSteeringAfterResume(
   );
   let queued = 0;
   for (const { threadId, botId } of chats.values()) {
-    const runId = await withTransactionRetry(() =>
-      prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-        return createPendingSteeringRun(tx, { spaceId, threadId, botId });
-      }),
-    );
+    const runId = await transaction(prisma, async (tx) => {
+      await lockRows(tx, { threads: threadId });
+      return createPendingSteeringRun(tx, { spaceId, threadId, botId });
+    });
     if (runId) queued++;
   }
   return queued;

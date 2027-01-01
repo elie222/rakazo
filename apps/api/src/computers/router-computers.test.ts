@@ -64,6 +64,10 @@ describe("computer screen url", () => {
       return true;
     });
     const prisma = {
+      spaceMember: {
+        count: vi.fn(async () => 1),
+        findUnique: vi.fn(async () => ({ role: "owner" })),
+      },
       bot: {
         findFirst: vi.fn().mockImplementation(async () => ({
           id: "bot-1",
@@ -84,6 +88,8 @@ describe("computer screen url", () => {
       computer: { updateMany, findUnique: vi.fn().mockResolvedValue(null) },
       $executeRaw: endRun,
       computerExecutionLease: { findUnique: vi.fn().mockResolvedValue(null) },
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({ ...prisma })),
     } as unknown as PrismaClient;
     const deps = {
       prisma,
@@ -283,7 +289,14 @@ describe("computer screen url", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ json: { url: null } });
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "computer-1", providerRef: "sandbox-ref-1" },
+      where: {
+        id: "computer-1",
+        providerRef: "sandbox-ref-1",
+        kind: "e2b",
+        state: "running",
+        screenGeneration: 3,
+        maintenanceId: null,
+      },
       data: {
         state: "stopped",
         runningSince: null,
@@ -375,7 +388,10 @@ describe("computer terminal and file transfer", () => {
       writeFile: vi.fn().mockResolvedValue(undefined),
     };
     const prisma = {
-      spaceMember: { count: vi.fn(async () => 1) },
+      spaceMember: {
+        count: vi.fn(async () => 1),
+        findUnique: vi.fn(async () => ({ role: "owner" })),
+      },
       bot: {
         findUnique: vi.fn(async () => prisma.bot.findFirst({} as never)),
         findFirst: vi.fn().mockResolvedValue({
@@ -412,6 +428,9 @@ describe("computer terminal and file transfer", () => {
       },
       run: { findFirst: vi.fn().mockResolvedValue(null) },
       taughtSkill: { findFirst: vi.fn().mockResolvedValue(null) },
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({ ...prisma })),
     } as unknown as PrismaClient;
     const deps = {
       prisma,
@@ -454,7 +473,10 @@ describe("computer terminal and file transfer", () => {
     const { sandbox, call, prisma } = setup({ kind: "e2b", ownConnection: true });
     Object.assign(sandbox, { billsWhileRunning: () => true });
     const viewer = { role: "user" };
-    Object.assign(prisma, { botMember: { findFirst: async () => viewer } });
+    Object.assign(prisma, {
+      botMember: { findFirst: async () => viewer },
+      spaceMember: { count: async () => 1, findUnique: async () => ({ role: "member" }) },
+    });
     Object.assign((await prisma.bot.findFirst())!, {
       userId: "another-user",
       access,
@@ -525,6 +547,21 @@ describe("computer terminal and file transfer", () => {
       status: 409,
       body: { json: { message: "Someone else is using this computer" } },
     });
+    expect(prisma.computer.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("judges Take control on the computer the bot uses when control is granted", async () => {
+    const { prisma, call } = setup();
+    vi.mocked(prisma.spaceMember.findUnique).mockResolvedValue({ role: "member" } as never);
+    const onTeam = (await prisma.bot.findFirst({} as never)) as unknown as {
+      computer: Record<string, unknown>;
+    };
+    // The bot was on this member's own computer when they asked, then moved to the Team Computer.
+    vi.mocked(prisma.bot.findFirst).mockResolvedValueOnce({
+      ...onTeam,
+      computer: { ...onTeam.computer, scope: "member", userId: "user-1" },
+    } as never);
+    await expect(call("takeover", {})).resolves.toMatchObject({ status: 403 });
     expect(prisma.computer.updateMany).not.toHaveBeenCalled();
   });
 
@@ -600,7 +637,7 @@ describe("computer terminal and file transfer", () => {
     const { prisma, call } = setup({ ...controlled, controlUserId: "user-1" });
     const held = (await prisma.bot.findFirst({} as never)) as unknown as { computer: object };
     // The lease lapsed meanwhile: the renew finds nothing live, and the computer is free again.
-    vi.mocked(prisma.computer.updateMany).mockResolvedValueOnce({ count: 0 });
+    vi.mocked(prisma.$executeRaw).mockResolvedValueOnce(0);
     vi.mocked(prisma.bot.findFirst)
       .mockResolvedValueOnce(held as never)
       .mockResolvedValue({
@@ -616,7 +653,7 @@ describe("computer terminal and file transfer", () => {
     const response = await call("takeover", {});
     expect(response).toMatchObject({ status: 200 });
     expect((response.body as { json: { leaseId: string } }).json.leaseId).not.toBe("lease-1");
-    expect(vi.mocked(prisma.computer.updateMany).mock.calls[1]?.[0].data).toMatchObject({
+    expect(vi.mocked(prisma.computer.updateMany).mock.calls[0]?.[0].data).toMatchObject({
       controlHolder: "user",
       controlUserId: "user-1",
     });
@@ -644,16 +681,16 @@ describe("computer terminal and file transfer", () => {
       controlLeaseExpiresAt: soon,
     });
     await expect(call("heartbeat", {})).resolves.toMatchObject({ status: 200 });
-    expect(prisma.computer.updateMany).toHaveBeenCalledWith({
-      where: {
-        id: "computer-1",
-        controlHolder: "user",
-        controlLeaseId: "lease-1",
-        // Only a live lease renews; a lapsed one is on its way to revocation.
-        controlLeaseExpiresAt: { gt: expect.any(Date) },
-      },
-      data: { controlLeaseExpiresAt: expect.any(Date) },
-    });
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    const [sqlStrings, expiresAt, computerId, leaseId, now] = vi.mocked(prisma.$executeRaw).mock
+      .calls[0]!;
+    expect((sqlStrings as unknown as string[]).join("?")).toContain(
+      `CASE WHEN state = 'booting' THEN "updatedAt" ELSE NOW() END`,
+    );
+    expect(expiresAt).toBeInstanceOf(Date);
+    expect(computerId).toBe("computer-1");
+    expect(leaseId).toBe("lease-1");
+    expect(now).toBeInstanceOf(Date);
   });
 
   it("records input only for the current controller and the lease that saw it", async () => {
@@ -732,7 +769,14 @@ describe("computer terminal and file transfer", () => {
 
     await expect(call("boot", {})).resolves.toMatchObject({ status: 409 });
     expect(prisma.computer.updateMany).toHaveBeenCalledWith({
-      where: { id: "computer-1", providerRef: "sandbox-ref-1" },
+      where: {
+        id: "computer-1",
+        providerRef: "sandbox-ref-1",
+        kind: "docker",
+        state: "running",
+        screenGeneration: 3,
+        maintenanceId: null,
+      },
       data: {
         state: "stopped",
         runningSince: null,
@@ -786,7 +830,14 @@ describe("computer terminal and file transfer", () => {
       body: { json: { url: null } },
     });
     expect(gone.prisma.computer.updateMany).toHaveBeenCalledWith({
-      where: { id: "computer-1", providerRef: "sandbox-ref-1" },
+      where: {
+        id: "computer-1",
+        providerRef: "sandbox-ref-1",
+        kind: "docker",
+        state: "running",
+        screenGeneration: 3,
+        maintenanceId: null,
+      },
       data: {
         state: "stopped",
         runningSince: null,
@@ -967,7 +1018,7 @@ describe("computer terminal and file transfer", () => {
       expect.anything(),
       "bots/bot-1/notes.txt",
       expect.anything(),
-      { maxBytes: 10 * 1024 * 1024 },
+      { maxBytes: 250 * 1024 * 1024 },
     );
     const stopped = setup({ state: "stopped" });
     await expect(stopped.call("downloadFile", { path: "notes.txt" })).resolves.toMatchObject({
@@ -1060,7 +1111,10 @@ describe("quarantined computer stop", () => {
         return { count: 1 };
       });
       const prisma = {
-        spaceMember: { count: vi.fn(async () => 1) },
+        spaceMember: {
+          count: vi.fn(async () => 1),
+          findUnique: vi.fn(async () => ({ role: "owner" })),
+        },
         bot: {
           findFirst: vi.fn(async () => {
             const snapshot = { ...row };
@@ -1105,7 +1159,7 @@ describe("quarantined computer stop", () => {
         },
       } as unknown as RouterDeps;
       try {
-        const handler = new RPCHandler(createRouter(deps));
+        const handler = appHandler(deps);
         const response = await handle(
           handler,
           new Request("http://127.0.0.1/rpc/computer/stop", {

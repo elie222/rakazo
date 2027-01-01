@@ -11,6 +11,7 @@ import {
   rememberTerminalRun,
   requestDeadline,
   retryDelayMs,
+  shownBotThreadId,
   spaceAvailabilityGeneration,
   waitForSpaceChange,
 } from "@rakazo/core";
@@ -107,30 +108,35 @@ export function useThreadLiveSubscription({
   const feedbackBoundary = useRef<FeedbackBoundary | null>(null);
   const visible = useRef(false);
   visible.current = foreground && focused;
-  const previousChat = useRef<{
-    botId?: string;
-    groupId?: string;
-    chatThreadId?: string;
-    sessionEpoch: number;
-  } | null>(null);
+  // A bot opened from another Space learns its thread ID late. The chat starts over when a known ID
+  // changes, or when a late one is not the thread that loaded.
+  const latest = { botId, groupId, sessionEpoch, threadId: chatThreadId, late: !chatThreadId };
+  const openChat = useRef(latest);
+  const opened = openChat.current;
+  const threadId = opened.late
+    ? shownBotThreadId(botId, snapRef.current, opened.threadId)
+    : opened.threadId;
+  const chat =
+    opened.botId !== botId ||
+    opened.groupId !== groupId ||
+    opened.sessionEpoch !== sessionEpoch ||
+    (chatThreadId && threadId && chatThreadId !== threadId)
+      ? latest
+      : opened;
 
   useEffect(() => {
-    const previous = previousChat.current;
-    previousChat.current = { botId, groupId, chatThreadId, sessionEpoch };
-    if (
-      previous &&
-      jumpGeneration &&
-      (previous.botId !== botId ||
-        previous.groupId !== groupId ||
-        previous.sessionEpoch !== sessionEpoch ||
-        (previous.chatThreadId && chatThreadId && previous.chatThreadId !== chatThreadId))
-    ) {
-      jumpGeneration.current += 1;
-    }
+    if (openChat.current !== chat && jumpGeneration) jumpGeneration.current += 1;
+    openChat.current = chat;
     liveCursor.current = null;
     liveProjectionFloor.current = -1;
     completedRuns.current.clear();
-  }, [botId, chatThreadId, groupId, sessionEpoch]);
+  }, [chat]);
+
+  useEffect(() => {
+    if (!chatThreadId) return;
+    chat.threadId = chatThreadId;
+    if (snapRef.current?.threadId === chatThreadId) chat.late = false;
+  });
 
   useEffect(() => {
     feedbackBoundary.current = null;
@@ -204,7 +210,7 @@ export function useThreadLiveSubscription({
       boundary.pending.clear();
       if (feedbackBoundary.current === boundary) feedbackBoundary.current = null;
     };
-  }, [botId, chatThreadId, groupId, foreground, focused, readOnly, sessionEpoch]);
+  }, [chat, foreground, focused, readOnly]);
 
   useEffect(() => {
     // Resume the same chat from its applied cursor so pinned and expanded windows catch up.
@@ -438,17 +444,7 @@ export function useThreadLiveSubscription({
       snapshotRefresh.dispose();
       abort.abort();
     };
-  }, [
-    botId,
-    chatThreadId,
-    groupId,
-    foreground,
-    readOnly,
-    markReadIfVisible,
-    refreshMentionBots,
-    sessionEpoch,
-    userId,
-  ]);
+  }, [chat, foreground, readOnly, markReadIfVisible, refreshMentionBots, userId]);
 
   return liveSubscribed;
 }

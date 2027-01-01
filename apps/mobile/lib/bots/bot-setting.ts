@@ -10,10 +10,13 @@ type BotSettingKey =
   | "name"
   | "notifyOnFinish"
   | "dailyCheckIns"
+  | "isPrimary"
+  | "proactiveEnabled"
   | "speakInInternalMeetings"
   | "speakInExternalMeetings"
   | "crossSpaceCommunication"
   | "fleetManagement"
+  | "disabledBuiltinTools"
   | "replyMode"
   | "conversationMode";
 
@@ -130,4 +133,18 @@ export function useNotifyOnFinish(botId: string, saved: boolean, onFailed: (erro
     },
     onFailed,
   });
+}
+
+export function usePrimaryBotSettings(
+  botId: string,
+  bot: Pick<Bot, "isPrimary" | "proactiveEnabled"> | undefined | null,
+  saveFailed: (error: Error) => void,
+) {
+  const primary = useBotSetting(botId, "isPrimary", bot?.isPrimary ?? false, {
+    onFailed: saveFailed,
+  });
+  const proactive = useBotSetting(botId, "proactiveEnabled", bot?.proactiveEnabled ?? false, {
+    onFailed: saveFailed,
+  });
+  return { primary, proactive, pending: primary.pending || proactive.pending };
 }

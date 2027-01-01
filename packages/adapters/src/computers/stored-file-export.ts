@@ -1,12 +1,19 @@
 import { createHash } from "node:crypto";
-import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
+import type {
+  PortableFile,
+  StreamedPortableFile,
+  WorkspaceExportLimits,
+} from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import type { StoredPart } from "../storage/home-archive.js";
 import type { StoredParts } from "../storage/home-incremental.js";
 import { StoredPartError } from "../storage/home-incremental.js";
+import { PackedFiles, teamFolder } from "../storage/packed-files.js";
+import { shouldSkipPortableWorkspaceFile } from "../storage/workspace-save-policy.js";
+import { normalizeWorkspacePath } from "./screens/computer-support.js";
 
 /**
- * Lets a computer leave out the parts of large files a backup already holds. The computer
+ * Lets a computer leave out the parts a backup already holds. The computer
  * hashes each part itself, so a change is found from its contents, never from its timestamps.
  */
 export class StoredFileExport {
@@ -60,4 +67,30 @@ export function nextStreamAttempt(
   const { bytes, files } = error.selected;
   if (bytes <= attempt.maxBytes || bytes > allowed.maxBytes || files > allowed.maxFiles) return;
   return { ...attempt, maxBytes: allowed.maxBytes };
+}
+
+/** What a streamed save keeps of `file`, counted against the limits. */
+export function keepExported(
+  file: PortableFile | StreamedPortableFile,
+  excluded: ReadonlySet<string> | undefined,
+  copied: { bytes: number; files: number },
+  limits: WorkspaceExportLimits,
+) {
+  let kept: typeof file | undefined;
+  if (file instanceof PackedFiles) {
+    // The computer already left out what a save skips.
+    const packed = file.without(excluded);
+    copied.files += packed?.files.length ?? 0;
+    kept = packed;
+  } else {
+    const path = normalizeWorkspacePath(file.path);
+    if (shouldSkipPortableWorkspaceFile(path) || excluded?.has(teamFolder(path))) return;
+    copied.files++;
+    kept = { ...file, path };
+  }
+  if (!kept) return;
+  copied.bytes += "body" in file ? (file.size ?? 0) : file.content.length;
+  if (copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
+  if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
+  return kept;
 }

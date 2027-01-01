@@ -49,8 +49,7 @@ describePostgres("the operator's space pause commands (PostgreSQL)", () => {
     const thread = await system.thread.findFirstOrThrow({ where: { botId: bot.id } });
     const ids = { userId: id, spaceId, botId: bot.id, threadId: thread.id };
     const run = async (status: string) => {
-      const task = await system.task.create({ data: { ...ids, prompt: "Draft it", status } });
-      return system.run.create({ data: { ...ids, taskId: task.id, trigger: "chat", status } });
+      return system.run.create({ data: { ...ids, prompt: "Draft it", trigger: "chat", status } });
     };
     return { ids, run };
   }

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { flush } from "@rakazo/core/test-async";
 import type { ReactNode, Ref } from "react";
@@ -49,6 +49,10 @@ vi.mock("../../components/native/native-action-button", () => ({
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/media/inline-image-attachment", () => ({
   InlineImageAttachment: () => null,
+}));
+vi.mock("../../components/messages/chart-card", () => ({
+  ChartCard: ({ block }: { block: { name: string } }) =>
+    createElement("div", { "data-testid": "peer-chart" }, block.name),
 }));
 vi.mock("../artifacts/artifact-open", () => ({ openMobileArtifact: vi.fn() }));
 vi.mock("../layout/floating-header", () => ({ useFloatingHeaderInset: () => 56 }));
@@ -215,7 +219,7 @@ it("names both bots in the header and closes the read-only chat", async () => {
   expect(back).toHaveBeenCalledOnce();
 });
 
-it("keeps rich replies visible using native pages and the chart and product text fallbacks", async () => {
+it("keeps rich replies visible using native pages and charts and the product text fallback", async () => {
   const screen = await open([
     {
       id: "wake",
@@ -270,7 +274,7 @@ it("keeps rich replies visible using native pages and the chart and product text
       ],
     },
   ]);
-  expect(screen.textContent).toContain("[chart: Daily chart]");
+  expect(screen.querySelector('[data-testid="peer-chart"]')?.textContent).toBe("Daily chart");
   expect(screen.textContent).toContain("Kettle: $32 (Shop)");
   expect(screen.textContent).toContain("Latest report");
   expect(

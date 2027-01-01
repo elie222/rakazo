@@ -13,7 +13,7 @@ export const EMAIL_ADDRESS_SETUP =
 function searchHistoryTool(myChats: boolean): ConnectorTool {
   return {
     name: "search_history",
-    description: `Search messages and filenames in this chat. All literal words must match one message.${myChats ? " For other chats use scope my_chats (direct human app runs only), 2–4 keyword variants, and date or botId hints." : ""} Up to ${HISTORY_SEARCH_MAX_RESULTS} hits (${HISTORY_SEARCH_COMPACT_PAGE_SIZE} for kinds alone), newest first by chat. matchedQueryIndexes is zero-based. Continue with nextSearch arguments. Coverage is per query and range: empty subsets never exhaust broader searches. Check context and corrections via read_history with threadId. Read attachments by path and cite filenames.`,
+    description: `Search messages and filenames in this chat. All literal words must match one message.${myChats ? " For other chats use scope my_chats (direct human app runs only), 2–4 keyword variants, and date or botId hints." : ""} Up to ${HISTORY_SEARCH_MAX_RESULTS} hits (${HISTORY_SEARCH_COMPACT_PAGE_SIZE} for kinds alone), newest first by chat. matchedQueryIndexes is zero-based. Continue with nextSearch arguments. Coverage is per query and range: empty subsets never exhaust broader searches. read_history with threadId shows a hit’s context and later corrections. Read attachments by path and cite filenames.`,
     inputSchema: {
       type: "object",
       properties: {

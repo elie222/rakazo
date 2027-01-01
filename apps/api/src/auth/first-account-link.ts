@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
 import { MESSAGING_EMAIL_SUFFIX } from "@rakazo/core";
+import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { Db, Prisma } from "@rakazo/db";
 import { runAsSystem, spaceCreationOptions } from "@rakazo/db";
 
@@ -30,10 +30,6 @@ export function cacheFirstAccountAvailability(load: () => Promise<boolean>) {
       entry = { value: Promise.resolve(false), expiresAt: Date.now() + availabilityTtlMs };
     },
   };
-}
-
-function tokenDigest(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
 }
 
 export function firstAccountAvailable(
@@ -71,8 +67,8 @@ export async function issueFirstAccountLink(prisma: Db, origin: string, now = Da
   return runAsSystem("issue a private first-account link", () =>
     withFirstAccountSetupTransaction(prisma, async (tx) => {
       if (!(await firstAccountAvailable(tx))) return null;
-      const token = randomBytes(32).toString("base64url");
-      const value = tokenDigest(token);
+      const token = mintToken();
+      const value = hashToken(token);
       const expiresAt = new Date(now + linkLifetimeMs);
       await tx.verification.upsert({
         where: { id: verificationId },
@@ -87,5 +83,5 @@ export async function issueFirstAccountLink(prisma: Db, origin: string, now = Da
 }
 
 export function firstAccountTokenWhere(token: string) {
-  return { id: verificationId, value: tokenDigest(token), expiresAt: { gt: new Date() } };
+  return { id: verificationId, value: hashToken(token), expiresAt: { gt: new Date() } };
 }

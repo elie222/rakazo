@@ -1,7 +1,9 @@
 import type { App, WebContents } from "electron";
 import { net } from "electron";
-import { serverUrlsForSender } from "../desktop-state.js";
+import { desktop, serverUrlsForSender } from "../desktop-state.js";
 import { handleIpc } from "../ipc/ipc.js";
+import { serverHeadersFor } from "../setup/setup-config.js";
+import { serverWindowTarget } from "../windows/server-windows.js";
 import { createBrowserAuthHandlers } from "./browser-auth.js";
 import { createMcpBrowserAuthHandlers } from "./mcp-browser-auth.js";
 import { createSsoHandlers, sessionExchange } from "./sso-browser.js";
@@ -31,7 +33,14 @@ export function registerBrowserSignIns(
   app.on("before-quit", mcpBrowserAuth.cancelAll);
   const sso = createSsoHandlers(
     openExternal,
-    sessionExchange((input, init) => net.fetch(input, init)),
+    sessionExchange(
+      (input, init) => net.fetch(input, init),
+      (url, sender) =>
+        serverHeadersFor(
+          url,
+          (sender ? serverWindowTarget(sender)?.setup : undefined) ?? desktop.currentSetup,
+        ),
+    ),
     reveal,
   );
   handleIpc("desktop.sso.prepare", sso.prepare);

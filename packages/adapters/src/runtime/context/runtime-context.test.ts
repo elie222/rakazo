@@ -397,10 +397,10 @@ describe("runtime context policy", () => {
     context.messages.push(
       call("read", "skill_read"),
       result("read", "skill_read", skill),
-      call("fleet", "list_fleet"),
+      call("fleet", "list_bots"),
       result(
         "fleet",
-        "list_fleet",
+        "list_bots",
         JSON.stringify({ bot: { instructionsVersion: "v2", instructions: "0".repeat(20_000) } }),
       ),
       call("shell-1", "shell"),
@@ -481,11 +481,11 @@ describe("runtime context policy", () => {
     expect(text("mail")).toBe(mail);
     expect(text("shell-1")).toContain("[Earlier result shortened after you read it");
   });
-  it.each([65_536, 10_000])(
+  it.each([65_536, 5_000])(
     "retains individual parallel results within a %i budget",
     (contextWindow) => {
       const { request, context } = fixture(0);
-      const bodies = Array.from({ length: 4 }, (_, i) => `${i}: ${"evidence ".repeat(1333)}`);
+      const bodies = Array.from({ length: 4 }, (_, i) => `${i}: ${"evidence ".repeat(600)}`);
       context.messages.push({
         role: "assistant",
         content: bodies.slice(0, 3).map((_, i) => ({

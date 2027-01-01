@@ -89,6 +89,7 @@ function server(event: Record<string, unknown>) {
 function open(
   overrides: {
     apiKey?: string;
+    model?: string;
     voiceId?: string;
     initialHistory?: string;
     connects?: (connect: () => void) => void;
@@ -153,7 +154,7 @@ it("starts the call as Rakazo on the ChatGPT account, over WebRTC and a socket b
   expect(call!.body).toEqual({
     sdp: "offer-sdp",
     session: {
-      model: "gpt-live-1.1-codex",
+      model: "gpt-live-1.2-codex",
       instructions: "Hand work over.",
       audio: { output: { voice: "maple" } },
       delegation: { type: "client" },
@@ -179,6 +180,11 @@ it("starts the call as Rakazo on the ChatGPT account, over WebRTC and a socket b
   }
 });
 
+it("forwards an explicit ChatGPT live model id when chosen", async () => {
+  await open({ model: "gpt-live-1.3-codex", voiceId: "cove" });
+  expect(call!.body).toMatchObject({ session: { model: "gpt-live-1.3-codex" } });
+});
+
 it("gives the earlier chat silently, once, when the caller first speaks", async () => {
   const history = "Earlier chat: zażółć gęślą jaźń. ".repeat(30);
   const session = await open({ initialHistory: history });
@@ -197,6 +203,11 @@ it("gives the earlier chat silently, once, when the caller first speaks", async 
 it("speaks with ChatGPT's default voice when the chosen one belongs to another model", async () => {
   await open({ voiceId: "marin" });
   expect(call!.body).toMatchObject({ session: { audio: { output: { voice: "cove" } } } });
+});
+
+it("asks for a voice by the id ChatGPT lists it under", async () => {
+  await open({ voiceId: "arbor" });
+  expect(call!.body).toMatchObject({ session: { audio: { output: { voice: "fathom" } } } });
 });
 
 it("is not ready before the audio connection is", async () => {
@@ -220,9 +231,9 @@ it("carries the caller's audio out and the model's back", async () => {
   const session = await open();
   session.appendAudio(Buffer.from([1, 2, 3, 4]).toString("base64"));
   expect(audio.send).toHaveBeenCalledWith(Buffer.from([1, 2, 3, 4]));
-  const loud = Buffer.alloc(4_800, 0x20);
+  const loud = Buffer.alloc(14_400, 0x20);
   audio.onAudio(loud);
-  expect(events).toEqual([{ type: "audio", payload: loud.toString("base64") }]);
+  expect(events).toEqual([{ type: "audio", payload: loud.toString("base64"), pauseMs: 1_000 }]);
 });
 
 it("hands a spoken request over, and marks the line that reads its result out", async () => {
@@ -262,6 +273,17 @@ it("hands a spoken request over, and marks the line that reads its result out", 
     { type: "transcript", speaker: "agent", text: "To był piątek.", relayed: true },
     { type: "closed" },
   ]);
+});
+
+it("holds the model's voice back once the caller talks over it", async () => {
+  const session = await open();
+  const voice = Buffer.alloc(14_400, 0x20);
+  // Alternating samples, which the rumble filter keeps.
+  const speech = Buffer.alloc(4_800, Buffer.from(Int16Array.of(4_000, -4_000).buffer));
+  audio.onAudio(voice);
+  for (let i = 0; i < 3; i++) session.appendAudio(speech.toString("base64"));
+  audio.onAudio(voice);
+  expect(events.map(({ type }) => type)).toEqual(["audio", "speech_started"]);
 });
 
 it("keeps the caller's sentence whole through an early answer and a turn cut in two", async () => {

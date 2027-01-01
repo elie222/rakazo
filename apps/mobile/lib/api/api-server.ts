@@ -43,6 +43,7 @@ import type { ServerSession, SignedInAccount } from "./server-sessions";
 import {
   currentSessionAccount,
   forgetServerSession,
+  invalidateAccountCache,
   loadParkedAccounts,
   loadServerSession,
   noteSessionAccount,
@@ -99,7 +100,16 @@ export async function checkAccountSession(signal: AbortSignal): Promise<void> {
     await rejectAccountSession(context);
 }
 
-export async function loadApiBase() {
+let loadingApiBase: Promise<string> | undefined;
+
+export function loadApiBase() {
+  loadingApiBase ??= loadApiBaseOnce().finally(() => {
+    loadingApiBase = undefined;
+  });
+  return loadingApiBase;
+}
+
+async function loadApiBaseOnce() {
   let apiBase = defaultApiBase();
   const [storedEndpoint, storedSpace] = await Promise.all([
     readSecureItem(ENDPOINT_KEY),
@@ -343,15 +353,19 @@ async function snapshotSpace(): Promise<{ ok: true; value: string } | { ok: fals
     return { ok: false };
   }
 }
-/**
- * Hangs up an active call while its session can still authorize the hang-up. Set by the call
- * module; a server switch runs it before it discards the old server's session, which would
- * otherwise leave the old server holding an answered call with no marker or wrap-up.
- */
+/** Set by the call module, so this module need not import it. */
 let hangUpBeforeCredentialsCleared: (() => Promise<void>) | undefined;
-/** Registers (or clears) the hang-up that runs before an endpoint change clears credentials. */
+/** Registers (or clears) the hang-up that runs before the session in use ends. */
 export function configureSessionEndHangUp(hangUp: (() => Promise<void>) | undefined): void {
   hangUpBeforeCredentialsCleared = hangUp;
+}
+/**
+ * Hangs up an active call while its session can still authorize the hang-up. Anything that ends
+ * the session in use runs it first; otherwise the server keeps an answered call with no marker.
+ */
+export async function hangUpBeforeSessionEnd(): Promise<void> {
+  if (hangUpBeforeCredentialsCleared)
+    await bestEffort("call hang-up before session end", hangUpBeforeCredentialsCleared());
 }
 type ClearedCredentials = {
   previousToken: string;
@@ -565,6 +579,7 @@ export async function revokeServerSession(
   const kept = await loadServerSession(apiBase, userId);
   if (!kept.ok) return false;
   if (kept.value && !(await revokeSession(apiBase, headers, kept.value.token))) return false;
+  if (userId) invalidateAccountCache(apiBase, userId);
   // An account listed without a session is still unlisted.
   return (!kept.value && !userId) || forgetServerSession(apiBase, userId);
 }
@@ -577,6 +592,7 @@ async function revokeServerSessions(
   for (const account of parkedAccounts().filter((entry) => entry.apiBase === apiBase)) {
     revoked = (await revokeServerSession(apiBase, account.headers, account.userId)) && revoked;
   }
+  if (revoked) invalidateAccountCache(apiBase);
   return revoked;
 }
 /**
@@ -600,24 +616,31 @@ export async function revokeParkedSessions(): Promise<boolean> {
  * be restored in memory stays kept: per server for the next launch to adopt, an account's for
  * sign-in to offer.
  */
-async function resumeServerSession(apiBase: string, userId: string): Promise<void> {
-  const kept = await loadServerSession(apiBase, userId);
-  if (!kept.ok || !kept.value) return;
+async function resumeServerSession(
+  apiBase: string,
+  userId: string,
+  preloaded?: ServerSession,
+): Promise<void> {
+  const session =
+    preloaded ??
+    (await loadServerSession(apiBase, userId).then((loaded) => (loaded.ok ? loaded.value : null)));
+  if (!session) return;
   const listed = parkedAccounts().find(
     (entry) => entry.apiBase === apiBase && entry.userId === userId,
   );
-  const restoring = restoreCredentials(kept.value.token, kept.value.spaceId);
+  const restoring = restoreCredentials(session.token, session.spaceId);
   // The restore starts a new session generation before it first waits; a later save starts another.
   const generation = currentSessionGeneration();
-  const restored = await restoring;
-  // Known from the moment it is back, so a switch away before the server reports it parks it as itself.
+  // Record the target identity before `restoreSessionToken` publishes readiness and remounts Home,
+  // so `useInbox` bootstraps from this account's cached snapshot on frame 1.
   if (listed) {
     noteSessionAccount(generation, apiBase, {
       userId: listed.userId,
       email: listed.email,
     });
   }
-  const organizations = JSON.stringify(kept.value.organizationSpaces);
+  const restored = await restoring;
+  const organizations = JSON.stringify(session.organizationSpaces);
   if ((await writeStoredValue(ORGANIZATION_SPACES_KEY, organizations)) && restored) {
     await forgetServerSession(apiBase, userId);
   }
@@ -649,7 +672,7 @@ async function adoptServerSession(apiBase: string, account?: string | null): Pro
   const stored = await snapshotStoredSessionToken();
   if (!stored.ok) return;
   if (!stored.value) {
-    await resumeServerSession(apiBase, userId);
+    await resumeServerSession(apiBase, userId, kept.value);
     return;
   }
   if (stored.value === kept.value.token) await forgetServerSession(apiBase, userId);
@@ -666,24 +689,31 @@ export async function forgetSavedServer(apiBase: string): Promise<boolean> {
 }
 /** Returns the restored token, or "" when it is kept only in memory and a restart would lose it. */
 async function restoreCredentials(previousToken: string, previousSpace: string): Promise<string> {
-  let persisted = !previousToken || (await restoreSessionToken(previousToken));
-  if (!persisted) {
-    // A clear that failed too may have left the token stored, where a restart still finds it.
-    const stored = await snapshotStoredSessionToken();
-    persisted = stored.ok && stored.value === previousToken;
-  }
-  if (previousSpace) {
-    setSelectedSpace(previousSpace);
+  if (previousSpace) setSelectedSpace(previousSpace);
+  const persistSpace = async () => {
+    if (!previousSpace) return;
     try {
       await SecureStore.setItemAsync(SPACE_KEY, previousSpace);
       await clearStoredValue(SPACE_ROLLBACK_KEY);
     } catch {
       // The endpoint-bound rollback record restores this selection after restart.
     }
+  };
+  const [tokenPersisted] = await Promise.all([
+    !previousToken ? Promise.resolve(true) : restoreSessionToken(previousToken),
+    persistSpace(),
+  ]);
+  let persisted = tokenPersisted;
+  if (!persisted) {
+    // A clear that failed too may have left the token stored, where a restart still finds it.
+    const stored = await snapshotStoredSessionToken();
+    persisted = stored.ok && stored.value === previousToken;
   }
   if (previousToken) {
-    await resumeLiveNotifications(currentApiBase(), previousToken, previousSpace).catch(
-      () => undefined,
+    // Live notifications reconnect in the background so switching accounts does not block opening a chat.
+    void bestEffort(
+      "resume live notifications",
+      resumeLiveNotifications(currentApiBase(), previousToken, previousSpace),
     );
   }
   return persisted ? previousToken : "";
@@ -734,8 +764,7 @@ function changeEndpoint(
   return queueEndpointChange(url, async (previous, switching) => {
     // An account switch on the same server ends the session in use just as a server switch does.
     if (!switching && !switchingAccount) return change(previous, switching);
-    if (hangUpBeforeCredentialsCleared)
-      await bestEffort("server switch call hang-up", hangUpBeforeCredentialsCleared());
+    await hangUpBeforeSessionEnd();
     return holdSessionReads(() => change(previous, switching));
   });
 }

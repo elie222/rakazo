@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { Bot, BotTemplateListing } from "@rakazo/contracts";
 import { BOT_TEMPLATE_CHANGED } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";

@@ -65,12 +65,19 @@ export function ThreadErrorNotice({
             color={tokens.warning}
           />
         </View>
-        <Text style={[styles.headline, { color: tokens.foreground }]}>{summary ?? error}</Text>
+        <Text selectable style={[styles.headline, { color: tokens.foreground }]}>
+          {summary ?? error}
+        </Text>
       </View>
       {hasBody ? (
         <View style={[styles.body, { marginLeft: 18 * fontScale + 8 }]}>
           {summary && error ? (
-            <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{error}</Text>
+            <Text
+              numberOfLines={3}
+              style={{ color: tokens.mutedForeground, fontSize: 14, lineHeight: 20 }}
+            >
+              {error}
+            </Text>
           ) : null}
           {upcomingReset ? (
             <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{upcomingReset}</Text>

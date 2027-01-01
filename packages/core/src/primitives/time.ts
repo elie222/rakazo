@@ -120,7 +120,9 @@ export function wallClock(instant: Date, timezone = "UTC"): string {
   return `${local.year}-${pad(local.month + 1)}-${pad(local.day)}T${pad(local.hour)}:${pad(local.minute)}:${pad(local.second)}`;
 }
 
-export const DAY_MS = 86_400_000;
+export const MINUTE_MS = 60_000;
+export const HOUR_MS = 60 * MINUTE_MS;
+export const DAY_MS = 24 * HOUR_MS;
 
 function zoneOffset(instant: number, zone: string): number {
   const local = new CronDate(new Date(instant), zone);

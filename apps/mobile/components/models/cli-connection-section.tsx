@@ -87,14 +87,12 @@ export function CliConnectionSection({
             label={saving ? t`Saving…` : hasCredential ? t`Save` : t`Connect`}
             onPress={onConnect}
             prominence={hasCredential ? "secondary" : "primary"}
-            style={{ marginTop: 12 }}
           />
           <NativeActionButton
             disabled={busy || probing}
             label={probing ? t`Checking…` : t`Refresh models`}
             onPress={() => void probe.refetch()}
             prominence="secondary"
-            style={{ marginTop: 8 }}
           />
         </>
       ) : !probing ? (
@@ -103,7 +101,6 @@ export function CliConnectionSection({
           label={t`Verify`}
           onPress={() => void probe.refetch()}
           prominence="secondary"
-          style={{ marginTop: 12 }}
         />
       ) : null}
     </View>

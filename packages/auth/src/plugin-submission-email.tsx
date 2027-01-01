@@ -1,8 +1,16 @@
 /** @jsxRuntime automatic */
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
-import { Img, Link, Section, Text } from "react-email";
-import { Button, emailText, FinePrint, linkStyle, message, withNodes } from "./email.js";
+import {
+  actionEmail,
+  Button,
+  emailText,
+  FinePrint,
+  linkStyle,
+  message,
+  withNodes,
+} from "./email.js";
 import { emailCopy, emailCopyAvailable } from "./email-copy/deployment-copy.js";
+import { Img, Link, Section, Text } from "./email-elements.js";
 
 // Anyone can submit with any address, so the submitter's copy repeats nothing they typed.
 export function pluginSubmissionReceivedEmail(
@@ -29,20 +37,13 @@ export function integrationClaimConfirmEmail(
   locale = "en",
 ): Promise<TransactionalEmail> {
   const say = emailText(locale);
-  return message(
-    email,
-    locale,
-    say("Confirm your Rakazo page claim"),
-    <>
-      <Button href={url}>{say("Confirm claim")}</Button>
-      <Text>
-        {say("We review every claim once it's confirmed and will email you when it's done.")}
-      </Text>
-      <FinePrint>
-        {say("This link expires in one day. If you did not claim a page, ignore this email.")}
-      </FinePrint>
-    </>,
-  );
+  return actionEmail(email, locale, {
+    subject: say("Confirm your Rakazo page claim"),
+    url,
+    button: say("Confirm claim"),
+    note: say("We review every claim once it's confirmed and will email you when it's done."),
+    finePrint: say("This link expires in one day. If you did not claim a page, ignore this email."),
+  });
 }
 
 export function pluginSubmissionAdminEmail(

@@ -42,7 +42,6 @@ describe("bot intro run", () => {
     const enqueue = vi.fn().mockResolvedValue(undefined);
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([]),
-      task: { create },
       run: {
         create,
         findFirst: vi.fn().mockResolvedValue(options.existingRun ? { id: "run-0" } : null),
@@ -94,18 +93,15 @@ describe("bot intro run", () => {
         }),
       }),
     );
-    const [taskCall, runCall] = create.mock.calls as Array<
+    const [runCall] = create.mock.calls as Array<
       [{ data: { prompt?: string; trigger?: string; taskId?: string } }]
     >;
-    expect(taskCall?.[0].data.prompt).toBe(
+    expect(runCall?.[0].data.prompt).toBe(
       botIntroPrompt({ userName: "Ada Lovelace", spaceName: null, disabledBuiltinTools: [] }),
     );
     expect(runCall?.[0].data.trigger).toBe("created");
-    // The Run must reference the Task this same call created, not a stale or
-    // mismatched id, and the enqueued job must target that Run.
-    expect(runCall?.[0].data.taskId).toBe("record-1");
     expect(enqueue).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ payload: { runId: "record-2" } }),
+      expect.objectContaining({ payload: { runId: "record-1" } }),
     );
     // The intro locks the thread row, which snapshot reads hold for up to 15s.
     expect(deps.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
@@ -121,8 +117,8 @@ describe("bot intro run", () => {
 
     await enqueueBotIntroRun(deps, actor, bot);
 
-    const [taskCall] = create.mock.calls as Array<[{ data: { prompt?: string } }]>;
-    expect(taskCall?.[0].data.prompt).toBe(
+    const [runCall] = create.mock.calls as Array<[{ data: { prompt?: string } }]>;
+    expect(runCall?.[0].data.prompt).toBe(
       botIntroPrompt({ userName: "", spaceName: null, disabledBuiltinTools: [] }),
     );
   });
@@ -173,8 +169,8 @@ describe("bot intro run", () => {
       spawnKey: FIRST_BOT_SPAWN_KEY,
     } as unknown as Bot);
 
-    const [taskCall] = create.mock.calls as Array<[{ data: { prompt?: string } }]>;
-    expect(taskCall?.[0].data.prompt).toBe(
+    const [runCall] = create.mock.calls as Array<[{ data: { prompt?: string } }]>;
+    expect(runCall?.[0].data.prompt).toBe(
       botIntroPrompt({
         userName: "Ada Lovelace",
         spaceName: null,
@@ -208,6 +204,7 @@ describe("group restore with archived bots", () => {
       chatGroupMember: {
         findMany: vi.fn(async () =>
           archivedBots.map(({ id, computerId }) => ({
+            botId: id,
             bot: { id, computer: computerId ? { id: computerId, userId: "user-1" } : null },
           })),
         ),
@@ -215,13 +212,11 @@ describe("group restore with archived bots", () => {
       computer: {
         count: vi.fn(async (args: { where: { id?: string } }) => (args.where.id ? 0 : inUse)),
       },
-      $queryRaw: vi.fn(async () => [{ id: "group-1", lock: "1" }]),
+      // The group lock, then each bot's settings lock: the caller owns every bot.
+      $queryRaw: vi.fn(async () => [{ id: "group-1", lock: "1", userId: "user-1" }]),
     };
     const routine = { findMany: vi.fn(async () => []) };
     const prisma = {
-      chatGroupMember: {
-        findMany: vi.fn(async () => archivedBots.map(({ id }) => ({ botId: id }))),
-      },
       routine,
       botTemplateShare: { findFirst: vi.fn(async () => (shared ? { id: "share-1" } : null)) },
       $transaction: vi.fn(async (callback: (client: unknown) => Promise<unknown>) => callback(tx)),
@@ -339,7 +334,6 @@ describe("groups.archive", () => {
         ),
       },
       attempt: { updateMany: vi.fn() },
-      task: { updateMany: vi.fn() },
       secret: { deleteMany: vi.fn() },
       computerExecutionLease: {
         findMany: vi
@@ -457,6 +451,7 @@ describe("groups.remove", () => {
         findUnique: vi.fn().mockResolvedValue({ id: "thread-1", historyCompactionGeneration: 3 }),
       },
       chatGroup: {
+        findFirst: vi.fn().mockResolvedValue({ userId: "user-1" }),
         findUnique: vi.fn().mockResolvedValue({
           artifacts: [],
           members: [{ botId: "bot-1" }],
@@ -475,7 +470,6 @@ describe("groups.remove", () => {
         }),
       },
       attempt: { updateMany: vi.fn() },
-      task: { updateMany: vi.fn() },
       // No page in the group had a link, so there are no tokens to delete.
       pageImage: { findMany: vi.fn(async () => []) },
       page: { updateMany: vi.fn(async () => ({ count: 0 })) },
@@ -594,6 +588,7 @@ describe("groups.remove", () => {
         findUnique: vi.fn().mockResolvedValue({ id: "thread-1", historyCompactionGeneration: 3 }),
       },
       chatGroup: {
+        findFirst: vi.fn().mockResolvedValue({ userId: "user-1" }),
         findUnique: vi.fn().mockResolvedValue({
           artifacts: [{ storageKey: "artifacts/group-1/report.pdf" }],
           members: [{ botId: "bot-1" }],
@@ -609,7 +604,6 @@ describe("groups.remove", () => {
         ),
       },
       attempt: { updateMany: vi.fn() },
-      task: { updateMany: vi.fn() },
       pageImage: { findMany: vi.fn(async () => []) },
       page: { updateMany: vi.fn(async () => ({ count: 1 })) },
       secret: {
@@ -672,211 +666,6 @@ describe("groups.remove", () => {
       "vault-ref-1",
       expect.objectContaining({ recordId: "secret-1" }),
     );
-  });
-});
-
-describe("boards.rename", () => {
-  const actor = {
-    spaceId: "workspace-1",
-    userId: "user-1",
-    email: "user@rakazo.test",
-    isDeploymentOwner: true,
-  } satisfies Actor;
-
-  function boardRow(ticketPrefix = "RAK") {
-    return {
-      id: "board-1",
-      spaceId: "workspace-1",
-      name: "Personal",
-      ticketPrefix,
-      nextNumber: 2,
-      createdAt: new Date("2026-06-01T00:00:00.000Z"),
-      updatedAt: new Date("2026-06-01T00:00:00.000Z"),
-    };
-  }
-
-  function renameDeps(tickets: number, ticketPrefix = "RAK") {
-    const count = vi.fn(async () => tickets);
-    const applied = ({ data }: { data: { name?: string; ticketPrefix?: string } }) => ({
-      ...boardRow(ticketPrefix),
-      ...data,
-      updatedAt: new Date("2026-06-02T00:00:00.000Z"),
-    });
-    const update = vi.fn(applied);
-    const updateManyAndReturn = vi.fn(
-      async (args: { data: { name?: string; ticketPrefix?: string } }) => [applied(args)],
-    );
-    const prisma = {
-      board: {
-        findUnique: vi.fn(async () => boardRow(ticketPrefix)),
-        update,
-        updateManyAndReturn,
-      },
-      ticket: { count },
-      user: { findUnique: vi.fn(async () => ({ labs: ["board"] })) },
-    } as unknown as PrismaClient;
-    const deps = { prisma, env: {} } as unknown as RouterDeps;
-    return { count, update, updateManyAndReturn, handler: new RPCHandler(createRouter(deps)) };
-  }
-
-  async function rename(handler: RouterHandler, body: unknown) {
-    const response = await handle(
-      handler,
-      new Request("http://127.0.0.1/rpc/boards/rename", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ json: body }),
-      }),
-      { prefix: "/rpc", context: { actor } },
-    );
-    return response;
-  }
-
-  it("rejects a prefix change after tickets exist", async () => {
-    const { count, update, updateManyAndReturn, handler } = renameDeps(2);
-    const response = await rename(handler, { ticketPrefix: "OPS" });
-    expect(response?.status).toBe(400);
-    await expect(response?.json()).resolves.toEqual({
-      json: expect.objectContaining({
-        code: "BAD_REQUEST",
-        message: "Cannot change the ticket prefix once tickets exist.",
-      }),
-    });
-    expect(count).toHaveBeenCalledWith({
-      where: { boardId: "board-1", spaceId: "workspace-1" },
-    });
-    expect(update).not.toHaveBeenCalled();
-    expect(updateManyAndReturn).not.toHaveBeenCalled();
-  });
-
-  it("changes the prefix while the board has no tickets", async () => {
-    const { count, update, updateManyAndReturn, handler } = renameDeps(0);
-    const response = await rename(handler, { ticketPrefix: "OPS" });
-    expect(response?.status).toBe(200);
-    await expect(response?.json()).resolves.toEqual({
-      json: expect.objectContaining({ ticketPrefix: "OPS" }),
-    });
-    expect(count).toHaveBeenCalledWith({
-      where: { boardId: "board-1", spaceId: "workspace-1" },
-    });
-    expect(updateManyAndReturn).toHaveBeenCalledWith({
-      where: {
-        id: "board-1",
-        spaceId: "workspace-1",
-        nextNumber: 2,
-        tickets: { none: {} },
-      },
-      data: { ticketPrefix: "OPS" },
-    });
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it("rejects the prefix change when a ticket lands between the count and the write", async () => {
-    const { count, update, updateManyAndReturn, handler } = renameDeps(0);
-    updateManyAndReturn.mockResolvedValueOnce([]);
-    const response = await rename(handler, { name: "Launch", ticketPrefix: "OPS" });
-    expect(response?.status).toBe(400);
-    await expect(response?.json()).resolves.toEqual({
-      json: expect.objectContaining({
-        code: "BAD_REQUEST",
-        message: "Cannot change the ticket prefix once tickets exist.",
-      }),
-    });
-    expect(count).toHaveBeenCalledTimes(1);
-    expect(updateManyAndReturn).toHaveBeenCalledWith({
-      where: {
-        id: "board-1",
-        spaceId: "workspace-1",
-        nextNumber: 2,
-        tickets: { none: {} },
-      },
-      data: { name: "Launch", ticketPrefix: "OPS" },
-    });
-    // The conditional write matched nothing, so no unconditional retry may
-    // apply the name change either.
-    expect(update).not.toHaveBeenCalled();
-    expect(updateManyAndReturn).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps the normal update path when the prefix only differs in case", async () => {
-    const { count, update, updateManyAndReturn, handler } = renameDeps(2);
-    const response = await rename(handler, { ticketPrefix: "rak" });
-    expect(response?.status).toBe(200);
-    await expect(response?.json()).resolves.toEqual({
-      json: expect.objectContaining({ ticketPrefix: "RAK" }),
-    });
-    expect(count).not.toHaveBeenCalled();
-    // The case-only request rewrites nothing, so the write must not replay the
-    // observed prefix over one a concurrent rename may have committed.
-    expect(update).toHaveBeenCalledWith({
-      where: { id: "board-1" },
-      data: {},
-    });
-    expect(updateManyAndReturn).not.toHaveBeenCalled();
-  });
-
-  it("renames the board without changing the prefix", async () => {
-    const { count, update, updateManyAndReturn, handler } = renameDeps(2);
-    const response = await rename(handler, { name: "Launch" });
-    expect(response?.status).toBe(200);
-    await expect(response?.json()).resolves.toEqual({
-      json: expect.objectContaining({ name: "Launch", ticketPrefix: "RAK" }),
-    });
-    expect(count).not.toHaveBeenCalled();
-    expect(update).toHaveBeenCalledWith({
-      where: { id: "board-1" },
-      data: { name: "Launch" },
-    });
-    expect(updateManyAndReturn).not.toHaveBeenCalled();
-  });
-});
-
-describe("boards.tickets.list", () => {
-  const actor = {
-    spaceId: "workspace-1",
-    userId: "user-1",
-    email: "user@rakazo.test",
-    isDeploymentOwner: true,
-  } satisfies Actor;
-
-  function listDeps() {
-    type TextMatch = { contains: string };
-    type Where = { OR?: Array<{ title?: TextMatch; description?: TextMatch }> };
-    const findMany = vi.fn(async (_args: { where: Where }) => []);
-    const prisma = {
-      board: {
-        findUnique: vi.fn(async () => ({
-          id: "board-1",
-          spaceId: "workspace-1",
-          name: "Personal",
-          ticketPrefix: "RAK",
-          nextNumber: 2,
-          createdAt: new Date("2026-06-01T00:00:00.000Z"),
-          updatedAt: new Date("2026-06-01T00:00:00.000Z"),
-        })),
-      },
-      ticket: { findMany },
-      user: { findUnique: vi.fn(async () => ({ labs: ["board"] })) },
-    } as unknown as PrismaClient;
-    const deps = { prisma, env: {} } as unknown as RouterDeps;
-    return { findMany, handler: new RPCHandler(createRouter(deps)) };
-  }
-
-  it("searches ticket text for the characters the user typed, not SQL wildcards", async () => {
-    const { findMany, handler } = listDeps();
-    const response = await handle(
-      handler,
-      new Request("http://127.0.0.1/rpc/tickets/list", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ json: { q: "50%_off" } }),
-      }),
-      { prefix: "/rpc", context: { actor } },
-    );
-    expect(response?.status).toBe(200);
-    const where = findMany.mock.calls[0]?.[0]?.where;
-    expect(where?.OR?.[0]?.title?.contains).toBe("50\\%\\_off");
-    expect(where?.OR?.[1]?.description?.contains).toBe("50\\%\\_off");
   });
 });
 

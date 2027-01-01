@@ -89,7 +89,7 @@ const ExpectSchema = z
   );
 export type ToolChoiceExpect = z.infer<typeof ExpectSchema>;
 
-const BotSetupSchema = z
+export const BotSetupSchema = z
   .object({
     name: z.string().optional(),
     description: z.string().optional(),

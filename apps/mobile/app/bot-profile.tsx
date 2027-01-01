@@ -77,6 +77,7 @@ function BotProfileScreen() {
         {bot ? (
           <BotAvatar
             color={bot.color}
+            isPrimary={bot.isPrimary}
             avatarSet={bot.avatarSet}
             identity={bot.id}
             size={96}
@@ -172,7 +173,7 @@ function BotProfileScreen() {
       </SettingsGroup>
       <BotEmailGroup botId={botId} botName={name} />
       {bot ? (
-        <SettingsGroup footer={t`Get notified when this Bot finishes or needs input`}>
+        <SettingsGroup footer={t`Get notified when this bot finishes or needs input`}>
           <SettingsSwitch
             key="notifications"
             label={t`Notifications`}

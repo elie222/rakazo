@@ -5,6 +5,7 @@ import { FetchError, ResponseError } from "@boatdev/sdk";
 import type { ComputerRef, PortableFile, StreamedPortableFile } from "@rakazo/adapter-kit";
 import {
   DEV_SANDBOX_IDLE_TTL_SECONDS,
+  SandboxCwdMissingError,
   SandboxDamagedError,
   SandboxDiskTooLargeError,
   SandboxFileTooLargeError,
@@ -771,6 +772,29 @@ describe("BoatSandboxProvider", () => {
       .find((request) => request.command.includes("--create"));
     expect(archive).toMatchObject({ detached: true });
     expect(archive).not.toHaveProperty("timeoutSeconds");
+  });
+
+  it("runs commands over 4 minutes detached so Node's 300s fetch header timeout cannot drop them", async () => {
+    const command = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    command.mockClear();
+
+    const events = [];
+    for await (const event of provider.execute(
+      computer,
+      { argv: ["echo", "ok"], timeoutMs: 5 * 60_000 },
+      context,
+    )) {
+      events.push(event);
+    }
+
+    expect(events).toEqual([
+      { type: "stdout", data: "ok\n" },
+      { type: "exit", code: 0 },
+    ]);
+    expect(command.mock.calls[0]?.[0].commandRequest).toMatchObject({ detached: true });
+    expect(command.mock.calls[0]?.[0].commandRequest).not.toHaveProperty("timeoutSeconds");
   });
 
   it("keeps command secrets out of command text and removes the env file as the command starts", async () => {
@@ -1745,12 +1769,14 @@ describe("BoatSandboxProvider", () => {
     "ENOENT: no such file or directory, posix_spawn 'systemd-run'",
     "environment: line 7: /usr/bin/grep: cannot execute: required file not found\nenvironment: line 8: /usr/bin/grep: cannot execute: required file not found",
     "sudo: you do not exist in the passwd database",
+    "bash: error while loading shared libraries: libtinfo.so.6: cannot open shared object file: Permission denied",
+    "/usr/bin/sh: error while loading shared libraries: libc.so.6: cannot open shared object file: No such file or directory",
   ])("reports a machine that cannot start programs as damaged: %s", async (stderr) => {
     vi.spyOn(FakeBoatApi.prototype, "command").mockResolvedValue({
       ok: true,
       type: "command.finished",
       success: false,
-      exitCode: 1,
+      exitCode: 127,
       stdout: "",
       stderr,
       timedOut: false,
@@ -1765,6 +1791,26 @@ describe("BoatSandboxProvider", () => {
         for await (const event of run) events.push(event);
       })(),
     ).rejects.toBeInstanceOf(SandboxDamagedError);
+  });
+
+  it("does not treat a user binary missing a shared library as a damaged machine", async () => {
+    vi.spyOn(FakeBoatApi.prototype, "command").mockResolvedValue({
+      ok: true,
+      type: "command.finished",
+      success: false,
+      exitCode: 127,
+      stdout: "",
+      stderr:
+        "./app: error while loading shared libraries: libfoo.so: cannot open shared object file: No such file or directory\n",
+      timedOut: false,
+    });
+    const { provider, computer } = await boat();
+
+    const events = [];
+    for await (const event of provider.execute(computer, { argv: ["./app"] }, context)) {
+      events.push(event);
+    }
+    expect(events).toContainEqual({ type: "exit", code: 127 });
   });
 
   it("says what Boat reports about a damaged machine and checks it again on the next prepare", async () => {
@@ -1795,6 +1841,189 @@ describe("BoatSandboxProvider", () => {
     } finally {
       installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
     }
+  });
+
+  it("reports a read-only Boat sandbox filesystem (EROFS) as damaged and re-checks on next prepare", async () => {
+    let readOnly = false;
+    const original = FakeBoatApi.prototype.command;
+    const command = vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(function (
+      this: FakeBoatApi,
+      ...args
+    ) {
+      if (readOnly) {
+        return Promise.reject(
+          boatError(
+            400,
+            "sandbox_direct_failed",
+            "EROFS: read-only file system, open '/home/user/.ascii/processes/tmp-123.log'",
+          ),
+        );
+      }
+      return original.apply(this, args);
+    });
+
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    readOnly = true;
+    command.mockClear();
+
+    await expect(
+      drain(provider.execute(computer, { argv: ["ls"] }, context)),
+    ).rejects.toBeInstanceOf(SandboxDamagedError);
+    await expect(provider.prepare(computer, context)).rejects.toBeInstanceOf(SandboxDamagedError);
+    expect(command).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a read-only Boat workspace during prepare as damaged", async () => {
+    const original = FakeBoatApi.prototype.command;
+    vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(function (
+      this: FakeBoatApi,
+      request,
+    ) {
+      if (request.commandRequest.command.includes(".rakazo-command-env")) {
+        return Promise.resolve({
+          ok: true,
+          type: "command.finished",
+          success: false,
+          stdout: "",
+          stdoutTruncated: false,
+          stderr:
+            "chmod: changing permissions of '/home/user/.rakazo-command-env': Read-only file system\n",
+          exitCode: 1,
+          timedOut: false,
+        });
+      }
+      return original.call(this, request);
+    });
+
+    const { provider, computer } = await boat();
+    await expect(provider.prepare(computer, context)).rejects.toBeInstanceOf(SandboxDamagedError);
+  });
+
+  it("reports a read-only Boat filesystem during desktop tool prepare as damaged", async () => {
+    const original = FakeBoatApi.prototype.command;
+    let calls = 0;
+    vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(function (
+      this: FakeBoatApi,
+      request,
+    ) {
+      calls += 1;
+      if (calls === 2) {
+        return Promise.resolve({
+          ok: true,
+          type: "command.finished",
+          success: false,
+          stdout: "",
+          stdoutTruncated: false,
+          stderr: "mkdir: cannot create directory '/tmp/rakazo': Read-only file system\n",
+          exitCode: 1,
+          timedOut: false,
+        });
+      }
+      return original.call(this, request);
+    });
+
+    const { provider, computer } = await boat();
+    await expect(provider.prepare(computer, context)).rejects.toBeInstanceOf(SandboxDamagedError);
+  });
+
+  it("reports a read-only Boat filesystem during env file write as damaged and re-checks on next prepare", async () => {
+    let readOnly = false;
+    const originalWriteFile = FakeBoatApi.prototype.writeFile;
+    vi.spyOn(FakeBoatApi.prototype, "writeFile").mockImplementation(function (
+      this: FakeBoatApi,
+      request,
+    ) {
+      if (readOnly) {
+        return Promise.reject(
+          boatError(
+            400,
+            "sandbox_direct_failed",
+            "EROFS: read-only file system, open '/home/user/.rakazo-command-env/env'",
+          ),
+        );
+      }
+      return originalWriteFile.call(this, request);
+    });
+    const command = vi.spyOn(FakeBoatApi.prototype, "command");
+
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    readOnly = true;
+    command.mockClear();
+
+    await expect(
+      drain(provider.execute(computer, { argv: ["ls"], env: { FOO: "bar" } }, context)),
+    ).rejects.toBeInstanceOf(SandboxDamagedError);
+    readOnly = false;
+    await provider.prepare(computer, context);
+    expect(command).toHaveBeenCalled();
+  });
+
+  it("reports a missing default home directory as damaged while keeping workspace cwd errors distinct", async () => {
+    let missingCwd = false;
+    const original = FakeBoatApi.prototype.command;
+    const command = vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(function (
+      this: FakeBoatApi,
+      ...args
+    ) {
+      if (missingCwd) {
+        return Promise.reject(
+          boatError(400, "sandbox_direct_failed", "cwd must be an existing directory."),
+        );
+      }
+      return original.apply(this, args);
+    });
+
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    missingCwd = true;
+    command.mockClear();
+
+    // A command with a requested workspace cwd still reports SandboxCwdMissingError.
+    await expect(
+      drain(
+        provider.execute(computer, { argv: ["ls"], cwd: "/home/user/rakazo-home/sub" }, context),
+      ),
+    ).rejects.toBeInstanceOf(SandboxCwdMissingError);
+
+    // A command without a requested cwd (default home directory) reports SandboxDamagedError
+    // and invalidates the cached preparation so the next prepare re-checks the machine.
+    await expect(
+      drain(provider.execute(computer, { argv: ["ls"], outsideWorkspace: true }, context)),
+    ).rejects.toBeInstanceOf(SandboxDamagedError);
+    await expect(provider.prepare(computer, context)).rejects.toBeInstanceOf(SandboxDamagedError);
+    expect(command).toHaveBeenCalledTimes(3);
+  });
+
+  it("reports disconnected Boat filesystem mounts (ENOTCONN and prepare disk errors) as damaged", async () => {
+    vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(() =>
+      Promise.reject(
+        boatError(
+          400,
+          "sandbox_direct_failed",
+          "ENOTCONN: socket is not connected, mkdir '/home/user/.ascii/processes'",
+        ),
+      ),
+    );
+    const { provider, computer } = await boat();
+    await expect(provider.prepare(computer, context)).rejects.toBeInstanceOf(SandboxDamagedError);
+    await expect(
+      drain(provider.execute(computer, { argv: ["ls"] }, context)),
+    ).rejects.toBeInstanceOf(SandboxDamagedError);
+
+    vi.spyOn(FakeBoatApi.prototype, "command").mockResolvedValue({
+      ok: true,
+      type: "command.finished",
+      success: false,
+      exitCode: 1,
+      stdout: "",
+      stderr:
+        "mkdir: cannot create directory '/home/user/rakazo-home': Transport endpoint is not connected",
+      timedOut: false,
+    });
+    const { provider: provider2, computer: computer2 } = await boat();
+    await expect(provider2.prepare(computer2, context)).rejects.toBeInstanceOf(SandboxDamagedError);
   });
 
   it.each(["cancelled", "data_expired"])(
@@ -3212,36 +3441,50 @@ describe("BoatSandboxProvider", () => {
   );
 
   it.each([
-    ["timed out", { exitCode: 124, timedOut: true }, "timed out"],
-    ["lost output", { exitCode: 0, timedOut: false, stdoutTruncated: true }, "incomplete output"],
-    ["met an unreadable file", { exitCode: 3, timedOut: false }, "an entry could not be read"],
-  ])("reports a workspace archive that %s without its output", async (_name, ending, status) => {
-    const output = "/home/user/rakazo-home/private.txt\n";
-    const run = FakeBoatApi.prototype.command;
-    vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(async function (
-      this: FakeBoatApi,
-      request,
-    ) {
-      if (!request.commandRequest.command.includes("archive=")) return run.call(this, request);
-      return {
-        ok: true,
-        type: "command.finished",
-        success: false,
-        stdout: output.repeat(1_000),
-        stderr: output,
-        ...ending,
-      };
-    });
-    const createDownloadUrl = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
-    const { provider, computer } = await boat();
+    ["timed out", { exitCode: 124, timedOut: true }, "timed out", "timed_out"],
+    [
+      "lost output",
+      { exitCode: 0, timedOut: false, stdoutTruncated: true },
+      "incomplete output",
+      "incomplete_output",
+    ],
+    [
+      "met an unreadable file",
+      { exitCode: 3, timedOut: false },
+      "an entry could not be read",
+      "unreadable",
+    ],
+  ])(
+    "reports a workspace archive that %s without its output",
+    async (_name, ending, status, reason) => {
+      const output = "/home/user/rakazo-home/private.txt\n";
+      const run = FakeBoatApi.prototype.command;
+      vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(async function (
+        this: FakeBoatApi,
+        request,
+      ) {
+        if (!request.commandRequest.command.includes("archive=")) return run.call(this, request);
+        return {
+          ok: true,
+          type: "command.finished",
+          success: false,
+          stdout: output.repeat(1_000),
+          stderr: output,
+          ...ending,
+        };
+      });
+      const createDownloadUrl = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
+      const { provider, computer } = await boat();
 
-    const error = await exportAll(provider, computer).catch((failure: Error) => failure);
+      const error = await exportAll(provider, computer).catch((failure: Error) => failure);
 
-    const failure = error instanceof WorkspaceSaveFailedError ? error.cause : error;
-    expect(error).toBeInstanceOf(WorkspaceSaveFailedError);
-    expect((failure as Error).message).toBe(`could not archive Boat workspace (${status})`);
-    expect(createDownloadUrl).not.toHaveBeenCalled();
-  });
+      const failure = error instanceof WorkspaceSaveFailedError ? error.cause : error;
+      expect(error).toBeInstanceOf(WorkspaceSaveFailedError);
+      expect(error).toMatchObject({ reason });
+      expect((failure as Error).message).toBe(`could not archive Boat workspace (${status})`);
+      expect(createDownloadUrl).not.toHaveBeenCalled();
+    },
+  );
 
   it("fails an export whose archive download was cut short and removes the archive", async () => {
     const { api, provider, computer } = await boat();

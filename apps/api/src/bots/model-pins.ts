@@ -3,13 +3,17 @@ import type { CodexLiveCatalog, parseModelSecret } from "@rakazo/adapters";
 import {
   assertModelProviderAllowed,
   assertPersonalCliAvailable,
+  CLAUDE_CODE_PROVIDER_ID,
+  claudeCodeCatalogEntries,
   connectablePersonalCli,
   findConnectedModelCredential,
+  personalCliAccessCheck,
   validateConnectedModelChoice,
 } from "@rakazo/adapters";
 import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
 import {
   MAX_MODEL_DISCONNECT_NAMES,
+  MediaModelRoleSchema,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   usableModelId,
 } from "@rakazo/contracts";
@@ -27,6 +31,8 @@ async function dynamicModelPins(
   provider = OPENAI_COMPATIBLE_PROVIDER_ID,
 ) {
   const where = { userId: actor.userId, modelId };
+  // A server's image and video aliases need not be enabled for chat.
+  const chatRoles = { ...where, provider, role: { notIn: MediaModelRoleSchema.options } };
   const pin = { spaceId: true, modelId: true } as const;
   const role = { modelId: true, role: true, position: true, credentialId: true } as const;
   // A connection is the account's, so its pins are checked in every Space it is used in.
@@ -42,11 +48,10 @@ async function dynamicModelPins(
           where: { ...where, modelProvider: provider, bot: { archivedAt: null } },
           select: { ...pin, name: true },
         }),
-        deps.prisma.userModelRoleChoice.findMany({ where: { ...where, provider }, select: role }),
+        deps.prisma.userModelRoleChoice.findMany({ where: chatRoles, select: role }),
         deps.prisma.spaceModelRoleChoice.findMany({
           where: {
-            ...where,
-            provider,
+            ...chatRoles,
             spaceMember: { settingOverrides: { some: { setting: "models" } } },
           },
           select: { ...role, spaceId: true },
@@ -245,6 +250,21 @@ export async function assertRoutineModel(
 ) {
   if (!model.modelProvider || !model.modelId) return;
   assertModelProviderAllowed(model.modelProvider);
+  if (
+    model.modelProvider === CLAUDE_CODE_PROVIDER_ID &&
+    !deps.billing?.modelCreditsEnabled &&
+    deps.env.deploymentModelConfigured &&
+    deps.env.defaultProvider === CLAUDE_CODE_PROVIDER_ID
+  ) {
+    const refusal = await personalCliAccessCheck({ prisma: deps.prisma, billingEnabled: false })();
+    if (refusal) throw new ORPCError("BAD_REQUEST", { message: refusal });
+    if (
+      !claudeCodeCatalogEntries(deps.env.defaultModel).some((entry) => entry.id === model.modelId)
+    ) {
+      throw new ORPCError("BAD_REQUEST", { message: "Unknown model for Claude Code." });
+    }
+    return;
+  }
   if (connectablePersonalCli(model.modelProvider)) {
     await assertPersonalCliAvailable(model.modelProvider, {
       prisma: deps.prisma,

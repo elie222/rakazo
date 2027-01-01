@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { WorkspaceAppDescriptor, WorkspaceAppId } from "@rakazo/contracts";
 import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
 import { Button, buttonVariants, cn, TooltipProvider } from "@rakazo/ui-web";
-import { Calendar, Mail, MessagesSquare, SquareKanban, Table2 } from "lucide-react";
+import { Calendar, LayoutDashboard, Mail, MessagesSquare, Table2 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { createContext, Suspense, use, useLayoutEffect, useMemo, useRef } from "react";
 import { Link, matchPath, Outlet, useLocation } from "react-router-dom";
@@ -17,6 +17,7 @@ import { switchOrganization, useOrganizations } from "../../lib/spaces/organizat
 type OpenSpaceChat = (spaceId: string, path: string) => void;
 
 const AppRailContext = createContext<{
+  apps: readonly WorkspaceAppDescriptor[];
   shown: boolean;
   openSpaceChat: RefObject<OpenSpaceChat | undefined>;
 } | null>(null);
@@ -24,6 +25,13 @@ const AppRailContext = createContext<{
 /** True when the rail is on screen from the md breakpoint up and holds the window controls there. */
 export function useAppRail() {
   return use(AppRailContext)?.shown ?? false;
+}
+
+const NO_APPS: readonly WorkspaceAppDescriptor[] = [];
+
+/** The rail's apps, for the menu that lists them where the rail is hidden. */
+export function useRailApps() {
+  return use(AppRailContext)?.apps ?? NO_APPS;
 }
 
 /** Lets the rail switch organizations in place while this shell is open. */
@@ -48,7 +56,7 @@ export function AppRailLayout({ apps }: { apps: readonly WorkspaceAppDescriptor[
   const showOrganizations = organizations.length > 1;
   const shown = apps.length > 0 || showOrganizations;
   const openSpaceChat = useRef<OpenSpaceChat | undefined>(undefined);
-  const context = useMemo(() => ({ shown, openSpaceChat }), [shown]);
+  const context = useMemo(() => ({ apps, shown, openSpaceChat }), [apps, shown]);
   // The same tree either way, so the rail appearing never remounts the page beside it.
   return (
     <AppRailContext value={context}>
@@ -102,9 +110,12 @@ function AppRail({
   const hasWindowChrome = windowChromeKind(desktop) !== "none";
   const hasApps = apps.length > 0;
   const appMeta: Record<WorkspaceAppId, { label: string; icon: ReactNode }> = {
+    dashboard: {
+      label: workspaceAppLabel("dashboard"),
+      icon: <LayoutDashboard strokeWidth={1.75} />,
+    },
     mail: { label: workspaceAppLabel("mail"), icon: <Mail strokeWidth={1.75} /> },
     calendar: { label: workspaceAppLabel("calendar"), icon: <Calendar strokeWidth={1.75} /> },
-    board: { label: workspaceAppLabel("board"), icon: <SquareKanban strokeWidth={1.75} /> },
     collections: { label: workspaceAppLabel("collections"), icon: <Table2 strokeWidth={1.75} /> },
   };
   const activeAppId =

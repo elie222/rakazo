@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { INVITED_TRIAL_WEEKS } from "@rakazo/contracts";
+import { AppLocaleSchema, INVITED_TRIAL_WEEKS } from "@rakazo/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { agentImportEmail } from "./agent-import-email.js";
 import {
@@ -16,6 +16,7 @@ import {
 import { writeEmailCopyDir } from "./email-copy/email-copy.test-support.js";
 import { homeDeletionEmail } from "./home-deletion-email.js";
 import { modelCreditEmail } from "./model-connection-email.js";
+import { noteEmail } from "./note-email.js";
 import {
   organizationInvitationEmail,
   spaceInvitationEmail,
@@ -34,6 +35,7 @@ const copyDir = writeEmailCopyDir({
   referral: true,
   "model-credit": true,
   "agent-import": true,
+  "first-job": true,
 });
 beforeEach(() => {
   vi.stubEnv("EMAIL_COPY_DIR", copyDir);
@@ -114,6 +116,18 @@ it("shares the layout across account, product and marketplace emails", async () 
     expect(message.text.length).toBeGreaterThan(0);
     expect(message.text).not.toContain("<table");
   }
+});
+
+it("writes a note as plain text that can be unsubscribed from", async () => {
+  const unsubscribeUrl = "https://app.example.com/unsubscribe";
+  const message = await noteEmail("first-job")(
+    { name: "Alex", email: "alex@example.com" },
+    { unsubscribeUrl },
+  );
+  expect(message.html).toBeUndefined();
+  expect(message.text).toMatch(/^Hi Alex,\n\n/);
+  expect(message.text.match(/https?:\/\/\S+/g)).toEqual([unsubscribeUrl]);
+  expect(message.headers?.["List-Unsubscribe"]).toBe(`<${unsubscribeUrl}>`);
 });
 
 describe("email languages", () => {
@@ -288,6 +302,11 @@ describe("email languages", () => {
     const turkish = await spaceInvitationEmail("guest@example.test", invitation, "tr");
     expect(turkish.subject).toBe("Ana sizi Rakazo'da Clients alanına davet etti");
     expect(turkish.text).not.toContain("kuruluş");
+  });
+
+  it("has an email catalog for every app language but English", () => {
+    const languages = AppLocaleSchema.options.filter((locale) => locale !== "en");
+    expect(Object.keys(CATALOGS)).toEqual(expect.arrayContaining(languages));
   });
 
   it.each(Object.entries(CATALOGS))(

@@ -1,5 +1,6 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { ClientError } from "@rakazo/core";
+import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import { GUEST_ROLE } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -42,10 +43,6 @@ export class SpaceInviteNotFoundError extends ClientError {
   }
 }
 
-function hashInviteToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
 /**
  * A new single-use link. Only its SHA-256 is stored; the token is returned once. With an address,
  * the link is also for emailing there, under the daily limits organization invitations count
@@ -67,7 +64,7 @@ export async function createSpaceInvite(
   expiresAt: Date;
   email?: { to: string; spaceName: string; inviterName: string };
 }> {
-  const token = randomBytes(32).toString("base64url");
+  const token = mintToken();
   const expiresAt = new Date(Date.now() + SPACE_INVITE_TTL_MS);
   const to = input.email && normalizeEmail(input.email.address);
   const mail =
@@ -103,7 +100,7 @@ export async function createSpaceInvite(
     await tx.spaceInvite.create({
       data: {
         spaceId: input.spaceId,
-        tokenHash: hashInviteToken(token),
+        tokenHash: hashToken(token),
         createdByUserId: input.userId,
         expiresAt,
       },
@@ -153,7 +150,7 @@ async function findInvite(
   userId: string,
 ): Promise<{ invite: InviteRow; alreadyMember: boolean }> {
   const invite = await db.spaceInvite.findUnique({
-    where: { tokenHash: hashInviteToken(token) },
+    where: { tokenHash: hashToken(token) },
     select: {
       id: true,
       spaceId: true,

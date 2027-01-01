@@ -298,6 +298,27 @@ describe("confirmed plugin installation", () => {
     ).rejects.toThrow();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+  it("records why when no client could sign in to a plugin's connector", async () => {
+    const { deps, prisma } = setup();
+    const inspectOAuth = async () => ({
+      oauthClientRequired: true,
+      authorizationServer: "https://auth.example.test",
+      unsupportedAuthMethods: ["private_key_jwt"],
+    });
+    const pluginDigest = (await previewPluginInstall({ source, fetcher: headerlessFetcher }))
+      .digest;
+    await installPlugin({ ...deps, fetcher: headerlessFetcher, inspectOAuth }, actor, {
+      ...(await input()),
+      pluginDigest,
+    });
+    expect(prisma.mcpServer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        healthStatus: "error",
+        healthMessage:
+          "This server requires an OAuth client-authentication method Rakazo does not support (private_key_jwt).",
+      }),
+    });
+  });
   it("installs the other skills when one repeats a built-in skill", async () => {
     const { deps, prisma } = setup();
     const builtin = BUILTIN_AGENT_SKILLS[0]!;

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -838,6 +838,7 @@ it("closes an HTML artifact when Escape arrives from its focused sandboxed ifram
       ),
     );
     const iframe = page.container.querySelector<HTMLIFrameElement>('iframe[title="report.html"]')!;
+    expect(iframe.getAttribute("sandbox")).toBe("allow-scripts allow-modals");
     // Unfocused iframe escape is ignored.
     await act(async () =>
       window.dispatchEvent(

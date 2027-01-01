@@ -3,15 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Bot } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
-
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 
@@ -36,11 +32,7 @@ describe.skipIf(!hasDb)("COMPUTER_DEFAULT_MODE for new bots", () => {
   });
 
   beforeEach(() => {
-    delete process.env.COMPUTER_DEFAULT_MODE;
-  });
-
-  afterEach(() => {
-    delete process.env.COMPUTER_DEFAULT_MODE;
+    vi.stubEnv("COMPUTER_DEFAULT_MODE", undefined);
   });
 
   afterAll(async () => {
@@ -77,7 +69,7 @@ describe.skipIf(!hasDb)("COMPUTER_DEFAULT_MODE for new bots", () => {
 
   it("follows the deployment default, and an explicit choice still wins", async () => {
     const cookie = await signup(app, `default-private-${Date.now()}@rakazo.test`);
-    process.env.COMPUTER_DEFAULT_MODE = "dedicated";
+    vi.stubEnv("COMPUTER_DEFAULT_MODE", "dedicated");
 
     const first = await create(cookie, "Private one");
     const second = await create(cookie, "Private two");
@@ -96,7 +88,7 @@ describe.skipIf(!hasDb)("COMPUTER_DEFAULT_MODE for new bots", () => {
     const cookie = await signup(app, `default-existing-${Date.now()}@rakazo.test`);
     const before = await create(cookie, "Before");
     const beforeComputer = await computerOf(before.id);
-    process.env.COMPUTER_DEFAULT_MODE = "dedicated";
+    vi.stubEnv("COMPUTER_DEFAULT_MODE", "dedicated");
     await create(cookie, "After");
     expect((await computerOf(before.id))?.id).toBe(beforeComputer?.id);
     const listed = await rpc<Bot[]>(app, cookie, "bots/list");
