@@ -86,6 +86,25 @@ it.skipIf(!databaseUrl)(
         "fake-client-secret",
       );
 
+      await saveMcpDefaultClient(deps, admin, {
+        issuer: "https://issuer.example/",
+        clientId: "fake-client",
+        clientSecret: "        ",
+        servers: ["https://mcp.example.test"],
+      });
+      expect((await defaults.load())["https://issuer.example/"]?.client_secret).toBe(
+        "fake-client-secret",
+      );
+      await saveMcpDefaultClient(deps, admin, {
+        issuer: "https://issuer.example/",
+        clientId: "fake-client",
+        clientSecret: "   ",
+        servers: ["https://mcp.example.test"],
+      });
+      expect((await defaults.load())["https://issuer.example/"]?.client_secret).toBe(
+        "fake-client-secret",
+      );
+
       await expect(
         saveMcpDefaultClient(deps, admin, {
           issuer: "https://issuer.example",
