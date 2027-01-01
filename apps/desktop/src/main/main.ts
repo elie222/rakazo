@@ -611,11 +611,30 @@ app.whenReady().then(async () => {
   if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
   installPermissions(session.defaultSession);
   const userDataDir = app.getPath("userData");
-  startDesktopLocale(
-    await readUiLocale(userDataDir),
-    app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
-  );
-  await startAppAppearance(userDataDir);
+  const userStackDir = stackDir(userDataDir);
+  const [savedLocale, , savedSetupState, localWebUrl, serverBundle] = await Promise.all([
+    readUiLocale(userDataDir),
+    startAppAppearance(userDataDir),
+    readSavedSetup(userDataDir),
+    process.env.RAKAZO_LOCAL_WEB_URL?.trim()
+      ? Promise.resolve(process.env.RAKAZO_LOCAL_WEB_URL.trim())
+      : readStackWebUrl(userStackDir, LOCAL_WEB_URL),
+    nativeStackEligible({
+      platform: process.platform,
+      arch: process.arch,
+      release: os.release(),
+    })
+      ? readServerBundle({
+          resourcesPath: process.resourcesPath,
+          packaged: app.isPackaged,
+          override: process.env.RAKAZO_SERVER_BUNDLE,
+        })
+      : Promise.resolve(null),
+    startAppIcon(userDataDir),
+  ]);
+  startDesktopLocale(savedLocale, app.getPreferredSystemLanguages()[0] ?? app.getLocale());
+  desktop.currentSetup = savedSetupState.setup;
+  desktop.savedServers = savedSetupState.servers;
   desktop.desktopUpdater = new DesktopUpdateController(
     updaterEnvironment,
     // Loaded only when a packaged build actually checks for updates.
@@ -722,17 +741,11 @@ app.whenReady().then(async () => {
       });
     },
   });
-  ({ setup: desktop.currentSetup, servers: desktop.savedServers } =
-    await readSavedSetup(userDataDir));
-  const userStackDir = stackDir(userDataDir);
   const resourceDir = stackResourceDir({
     packaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
     appPath: app.getAppPath(),
   });
-  const localWebUrl =
-    process.env.RAKAZO_LOCAL_WEB_URL?.trim() ||
-    (await readStackWebUrl(userStackDir, LOCAL_WEB_URL));
   const imageTag = resolveImageTag({
     version: app.getVersion(),
     packaged: app.isPackaged,
@@ -751,17 +764,6 @@ app.whenReady().then(async () => {
     // the stop item.
     stopStackMenu.stackChanged(state.phase);
   };
-  const serverBundle = nativeStackEligible({
-    platform: process.platform,
-    arch: process.arch,
-    release: os.release(),
-  })
-    ? await readServerBundle({
-        resourcesPath: process.resourcesPath,
-        packaged: app.isPackaged,
-        override: process.env.RAKAZO_SERVER_BUNDLE,
-      })
-    : null;
   // Read again when the choice is settled later: Docker or either stack may have changed since.
   const stackFacts = async () => ({
     ...stackExists(userStackDir, existsSync),
@@ -852,7 +854,6 @@ app.whenReady().then(async () => {
     );
     markOnce("rk:main:caches-cleared");
   }
-  await startAppIcon(userDataDir);
   installApplicationMenu();
   // Signing an MCP server in again with another account starts from an empty
   // browser: no cookies, no cached login pages, no stored site data.
