@@ -22,6 +22,8 @@ export const SpacePolicySchema = z.object({
     .nullable(),
   /** Whether members who don't own the Space may create bots in it. */
   membersCreateBots: z.boolean(),
+  /** Whether members who don't own the Space may take control of its Team Computer screen. */
+  membersControlTeamComputer: z.boolean().default(false),
   /** Null allows every tool; otherwise runs use only these and members connect nothing else. */
   allowedTools: z.array(SpaceToolKeySchema).max(SPACE_ALLOWED_TOOLS_MAX).nullable(),
 });
@@ -43,6 +45,7 @@ export type SpacePolicyView = z.infer<typeof SpacePolicyViewSchema>;
 export const NO_SPACE_POLICY: SpacePolicy = {
   model: null,
   membersCreateBots: true,
+  membersControlTeamComputer: false,
   allowedTools: null,
 };
 
@@ -78,6 +81,7 @@ export function memberLimits(view: SpacePolicyView | null | undefined) {
   return {
     model: view?.model ?? null,
     botsLocked: member && !view?.membersCreateBots,
+    teamComputerLocked: member && !view?.membersControlTeamComputer,
     toolsLimited: member && view?.allowedTools != null,
   };
 }

@@ -1111,7 +1111,8 @@ model SpacePolicy {
   /// Every bot in the Space runs this model; null leaves each bot its own.
   modelProvider     String?
   modelId           String?
-  membersCreateBots Boolean  @default(true)
+  membersCreateBots          Boolean  @default(true)
+  membersControlTeamComputer Boolean  @default(false)
   /// When set, runs use only the tools in `allowedTools` and members connect nothing else.
   restrictTools     Boolean  @default(false)
   /// `app:<slug>`, `mcp:<server id>` or `capability:<install id>`.
