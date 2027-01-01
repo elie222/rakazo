@@ -73,7 +73,7 @@ import {
 } from "../lib/inbox/inbox-spaces";
 import { applyUnreadOverrides, withoutArchiving } from "../lib/inbox/inbox-swipe";
 import { inboxChats, preloadChats } from "../lib/inbox/preload-chats";
-import { loadSavedInbox } from "../lib/inbox/saved-chats";
+import { loadSavedInbox, warmSavedThreadHref } from "../lib/inbox/saved-chats";
 import type { OrganizeTarget } from "../lib/inbox/sections/organize-target";
 import { findOrganizeTarget } from "../lib/inbox/sections/organize-target";
 import { useCollapsedSections } from "../lib/inbox/sections/use-collapsed-sections";
@@ -470,9 +470,9 @@ function Home({
       : pathname === "/group-thread"
         ? (openParams.groupId ?? null)
         : null;
-  // Beside the list, a chat replaces the open one instead of stacking on it.
   const openChat = useCallback(
     (href: Href) => {
+      warmSavedThreadHref(href);
       if (!embedded) router.push(href);
       else if (pathname === "/thread" || pathname === "/group-thread") router.replace(href);
       else {

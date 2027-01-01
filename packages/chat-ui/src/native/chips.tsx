@@ -1,9 +1,8 @@
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, pageIconBars, typeScale } from "@rakazo/ui-tokens";
-import type { MarkdownStyleMap } from "@ronradtke/react-native-markdown-display";
 import type { ReactNode } from "react";
 import { createContext, useContext } from "react";
-import type { StyleProp, ViewStyle } from "react-native";
+import type { StyleProp, TextStyle, ViewStyle } from "react-native";
 import { Text, View } from "react-native";
 import type { ChatMarkdownProps } from "../markdown";
 import { PAGE_ICON } from "../page-icon";
@@ -121,7 +120,7 @@ export function MarkdownPageChip({
 }: {
   pageId: string;
   children: ReactNode;
-  titleStyle: MarkdownStyleMap[string];
+  titleStyle: StyleProp<TextStyle>;
   /** A user bubble's opener; Markdown reads it from the message. */
   onOpenPage?: (pageId: string) => void;
 }) {

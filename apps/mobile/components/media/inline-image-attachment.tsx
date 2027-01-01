@@ -3,7 +3,6 @@ import { useContext } from "react";
 import type { PressableProps } from "react-native";
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -15,6 +14,7 @@ import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { fitImageSize } from "../../lib/messages/inline-image";
 import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column";
 import { NativeSymbol } from "../native/native-symbol";
+import { CachedImage } from "../ui/cached-image";
 import { useImagePreview } from "./use-image-preview";
 
 const MAX_INLINE_HEIGHT = 360;
@@ -62,7 +62,7 @@ export function InlineImageAttachment({
         accessibilityLabel={openLabel}
         onPress={onOpen}
       >
-        <Image
+        <CachedImage
           source={{ uri: state.uri }}
           style={[styles.image, size, { backgroundColor: tokens.muted }]}
           accessibilityIgnoresInvertColors

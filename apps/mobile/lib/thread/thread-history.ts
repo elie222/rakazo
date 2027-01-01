@@ -42,14 +42,39 @@ export type ThreadHistory = {
   loadingNewerContent: RefObject<boolean>;
 };
 
+type InitialSavedThread = {
+  snapshot: MobileSnapshot;
+  origin: SavedChatsScope;
+};
+
 /** Owns the chat's snapshot: what is committed, what is shown, and the history window refs. */
-export function useThreadSnapshot(accountStreamReplies?: boolean | null): ThreadHistory {
-  const [snap, setSnap] = useState<MobileSnapshot | null>(null);
+export function useThreadSnapshot(
+  accountStreamReplies?: boolean | null,
+  readInitialSaved?: () => InitialSavedThread | null,
+): ThreadHistory {
+  const deviceStreamReplies = useSyncExternalStore(
+    subscribeResponseStreaming,
+    getCachedResponseStreamingEnabled,
+    () => false,
+  );
+  const streamResponses = accountStreamReplies ?? deviceStreamReplies;
+  const streamResponsesRef = useRef(streamResponses);
+  streamResponsesRef.current = streamResponses;
+
+  const initialSavedRef = useRef<InitialSavedThread | null | undefined>(undefined);
+  if (initialSavedRef.current === undefined) {
+    initialSavedRef.current = readInitialSaved ? readInitialSaved() : null;
+  }
+  const initialSaved = initialSavedRef.current;
+
+  const [snap, setSnap] = useState<MobileSnapshot | null>(() =>
+    initialSaved ? withLiveStreamingProgress(initialSaved.snapshot, streamResponses) : null,
+  );
   const [composingBots, setComposingBots] = useState("");
-  const [showingSaved, setShowingSaved] = useState(false);
-  const snapRef = useRef<MobileSnapshot | null>(null);
+  const [showingSaved, setShowingSaved] = useState(() => Boolean(initialSaved));
+  const snapRef = useRef<MobileSnapshot | null>(initialSaved?.snapshot ?? null);
   const terminalRunIds = useRef(new Set<string>());
-  const snapshotOrigin = useRef<SavedChatsScope | null>(null);
+  const snapshotOrigin = useRef<SavedChatsScope | null>(initialSaved?.origin ?? null);
   const pendingSave = useRef<(() => void) | null>(null);
   const expandedHistoryThread = useRef<string | null>(null);
   const historyEpoch = useRef(0);
@@ -63,14 +88,6 @@ export function useThreadSnapshot(accountStreamReplies?: boolean | null): Thread
   const pinnedScrollMetrics = useRef({ offset: 0, viewport: 0, content: 0 });
   const loadingOlderContent = useRef(false);
   const loadingNewerContent = useRef(false);
-  const deviceStreamReplies = useSyncExternalStore(
-    subscribeResponseStreaming,
-    getCachedResponseStreamingEnabled,
-    () => false,
-  );
-  const streamResponses = accountStreamReplies ?? deviceStreamReplies;
-  const streamResponsesRef = useRef(streamResponses);
-  streamResponsesRef.current = streamResponses;
 
   const commitSnap = useCallback((next: MobileSnapshot | null) => {
     snapRef.current = next;

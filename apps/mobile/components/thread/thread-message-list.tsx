@@ -195,6 +195,8 @@ export function ThreadMessageList({
               // batches, so opening a chat neither waits on rows off screen nor stalls behind them.
               initialNumToRender={6}
               maxToRenderPerBatch={4}
+              updateCellsBatchingPeriod={30}
+              removeClippedSubviews={Platform.OS === "android"}
               // Keep three screens buffered on either side instead of React Native's default 21.
               windowSize={7}
             />

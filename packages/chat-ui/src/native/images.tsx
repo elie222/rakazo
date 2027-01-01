@@ -1,13 +1,37 @@
-import { FitImage as UntypedFitImage } from "@ronradtke/react-native-markdown-display";
-import type { ComponentType } from "react";
 import { useContext, useState } from "react";
 import type { ImageProps } from "react-native";
-import { Pressable, Text, View } from "react-native";
+import { Image, Pressable, Text, View } from "react-native";
 import { markRemoteImageLoaded, RemoteImagesContext, remoteImageRenders } from "../markdown";
 import type { FenceStyles } from "./styles";
 
-// Its declared props extend a type React Native's public API no longer exports.
-export const FitImage = UntypedFitImage as ComponentType<ImageProps & { indicator?: boolean }>;
+/** Aspect-ratio-preserving image without pulling in `@ronradtke/react-native-markdown-display`. */
+export function FitImage({
+  style,
+  source,
+  indicator: _indicator,
+  onLoad,
+  ...rest
+}: ImageProps & { indicator?: boolean }) {
+  const [aspectRatio, setAspectRatio] = useState<number | undefined>(undefined);
+  return (
+    <Image
+      {...rest}
+      source={source}
+      resizeMode="contain"
+      onLoad={(event) => {
+        const size = event?.nativeEvent?.source;
+        if (size && size.width > 0 && size.height > 0) {
+          setAspectRatio(size.width / size.height);
+        }
+        onLoad?.(event);
+      }}
+      style={[
+        style,
+        aspectRatio ? { width: "100%", aspectRatio } : { width: "100%", minHeight: 120 },
+      ]}
+    />
+  );
+}
 
 export function RemoteMarkdownImage({
   image,

@@ -775,13 +775,13 @@ describe("native markdown images", () => {
     await act(async () => {
       view.container.querySelector<HTMLElement>("[data-accessibility-role='button']")?.click();
     });
-    expect(view.container.querySelector("rn-stub")).not.toBeNull();
+    expect(view.container.querySelector("rn-image")).not.toBeNull();
     expect(view.container.querySelector("[data-accessibility-role='button']")).toBeNull();
     expect(linking.openURL).not.toHaveBeenCalled();
     await view.cleanup();
 
     // The reader's choice holds for the session, so a remounted bubble keeps the image.
-    expect(renderToStaticMarkup(<ChatMarkdown>{markdown}</ChatMarkdown>)).toContain("<rn-stub");
+    expect(renderToStaticMarkup(<ChatMarkdown>{markdown}</ChatMarkdown>)).toContain("<rn-image");
   });
 
   it("shows a placeholder when a tapped image is replaced with another url", async () => {
@@ -797,10 +797,10 @@ describe("native markdown images", () => {
     await act(async () => {
       view.container.querySelector<HTMLElement>("[data-accessibility-role='button']")?.click();
     });
-    expect(view.container.querySelector("rn-stub")).not.toBeNull();
+    expect(view.container.querySelector("rn-image")).not.toBeNull();
 
     await view.render(remote("https://images.example.test/native-second.png"));
-    expect(view.container.querySelector("rn-stub")).toBeNull();
+    expect(view.container.querySelector("rn-image")).toBeNull();
     expect(view.container.querySelector("[data-accessibility-role='button']")).not.toBeNull();
     await view.cleanup();
   });
@@ -811,7 +811,7 @@ describe("native markdown images", () => {
         <ChatMarkdown>{"![chart](https://images.example.test/auto.png)"}</ChatMarkdown>
       </RemoteImagesContext.Provider>,
     );
-    expect(html).toContain("<rn-stub");
+    expect(html).toContain("<rn-image");
     expect(html).not.toContain('data-accessibility-role="button"');
     for (const placement of ["inline", "list", "table", "link"] as const) {
       await expect(
