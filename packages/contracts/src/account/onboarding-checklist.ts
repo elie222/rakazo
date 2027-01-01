@@ -5,6 +5,7 @@ export const ONBOARDING_CHECKLIST_STEP_IDS = [
   "connect_app",
   "create_routine",
   "second_bot",
+  "get_app",
 ] as const;
 
 export const OnboardingChecklistStepIdSchema = z.enum(ONBOARDING_CHECKLIST_STEP_IDS);
@@ -15,6 +16,7 @@ export const ONBOARDING_CHECKLIST_REWARD_CENTS: Record<OnboardingChecklistStepId
   connect_app: 200,
   create_routine: 200,
   second_bot: 200,
+  get_app: 200,
 };
 
 const OnboardingChecklistStepSchema = z.object({

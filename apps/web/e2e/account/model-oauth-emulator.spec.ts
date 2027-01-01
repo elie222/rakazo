@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, rpc, signup } from "../helpers/helpers";
+import { captureScreenshot, dismissOnboardingAppsIfShown, rpc, signup } from "../helpers/helpers";
 
 const EMULATED_ORIGINS = [
   "https://claude.ai/**",
@@ -163,6 +163,7 @@ test("Claude subscription sign-in works end-to-end through the interactive OAuth
   await expect(codeInput).toHaveValue(/^syn_code_[^#]+#.+$/);
   await page.getByRole("button", { name: "Submit", exact: true }).click();
 
+  await dismissOnboardingAppsIfShown(page);
   await expect(page).toHaveURL(/\/app\//, { timeout: 20_000 });
 
   // Verify the real backend exchanged the code and persisted an anthropic OAuth credential.
@@ -227,6 +228,7 @@ test("Claude sign-in recovers after denial and an invalid code using Start over"
   await expect(retryInput).toHaveValue(/^syn_code_[^#]+#.+$/);
   await page.getByRole("button", { name: "Submit", exact: true }).click();
 
+  await dismissOnboardingAppsIfShown(page);
   await expect(page).toHaveURL(/\/app\//, { timeout: 20_000 });
 });
 
@@ -264,6 +266,7 @@ test("ChatGPT device-code sign-in works end-to-end through the interactive OAuth
   await deviceTab.close();
 
   await page.bringToFront();
+  await dismissOnboardingAppsIfShown(page);
   await expect(page).toHaveURL(/\/app\//, { timeout: 20_000 });
 
   const after = await readEmulatorStats(page);

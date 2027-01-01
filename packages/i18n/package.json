@@ -31,6 +31,7 @@
     "./model-disconnect": "./src/model-disconnect.ts",
     "./voice": "./src/voice.ts",
     "./model-provider": "./src/model-provider.ts",
+    "./onboarding-apps": "./src/account/onboarding-apps.ts",
     "./page-review": "./src/page-review.ts",
     "./phone-call": "./src/phone-call.ts",
     "./plugin-catalog": "./src/plugin-catalog.ts",

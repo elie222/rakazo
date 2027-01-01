@@ -121,6 +121,7 @@ export { mcpAppLogo } from "./integrations/mcp-app-logos.js";
 export * from "./integrations/mcp-oauth-issuers.js";
 export * from "./integrations/mcp-server-update.js";
 export * from "./integrations/mcp-source-presets.js";
+export * from "./integrations/onboarding-apps.js";
 export * from "./integrations/plugin-catalog.js";
 export * from "./integrations/vault.js";
 export * from "./locale/device-timezone.js";
