@@ -7004,6 +7004,11 @@ msgstr "Не вдалося це транскрибувати."
 msgid "Could not try again"
 msgstr "Не вдалося повторити"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "Не вдалося відʼєднати адресу електронної пошти"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "Не вдалося оновити"
@@ -12420,6 +12425,10 @@ msgstr "Ні"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "Без аксесуара"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "Немає активної адреси"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18571,6 +18580,11 @@ msgstr "Обдумовую…"
 msgid "This account is deactivated"
 msgstr "Цей обліковий запис деактивовано"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "Ця адреса більше не отримуватиме пошту, і її не можна буде заявити знову. Бот і його наявна пошта залишаться."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "Це також вилучить його фільтр повідомлень."
@@ -19506,9 +19520,24 @@ msgid "Unit"
 msgstr "Одиниця"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "Відв'язати"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "Відʼєднати {address}?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "Відʼєднати {unlinking}?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "Відʼєднати адресу електронної пошти"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx

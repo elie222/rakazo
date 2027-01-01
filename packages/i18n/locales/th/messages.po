@@ -7003,6 +7003,11 @@ msgstr "ถอดเสียงไม่สำเร็จ"
 msgid "Could not try again"
 msgstr "ลองอีกครั้งไม่สำเร็จ"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "ยกเลิกการเชื่อมโยงที่อยู่อีเมลไม่สำเร็จ"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "อัปเดตไม่สำเร็จ"
@@ -12419,6 +12424,10 @@ msgstr "ไม่ใช่"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "ไม่มีเครื่องประดับ"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "ไม่มีที่อยู่ที่ใช้งานอยู่"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18570,6 +18579,11 @@ msgstr "กำลังคิด…"
 msgid "This account is deactivated"
 msgstr "บัญชีนี้ถูกปิดการใช้งาน"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "ที่อยู่นี้จะหยุดรับอีเมลและไม่สามารถนำกลับมาใช้อีกได้ บอทและอีเมลเดิมจะยังคงอยู่"
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "การดำเนินการนี้จะลบตัวกรองข้อความของรูทีนด้วย"
@@ -19505,9 +19519,24 @@ msgid "Unit"
 msgstr "หน่วย"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "ยกเลิกการเชื่อมโยง"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "ยกเลิกการเชื่อมโยง {address} ไหม"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "ยกเลิกการเชื่อมโยง {unlinking} ไหม"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "ยกเลิกการเชื่อมโยงที่อยู่อีเมล"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx

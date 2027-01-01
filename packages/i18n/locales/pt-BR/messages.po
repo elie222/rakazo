@@ -7009,6 +7009,11 @@ msgstr "Não foi possível transcrever isso."
 msgid "Could not try again"
 msgstr "Não foi possível tentar novamente"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "Não foi possível desvincular o endereço de e-mail"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "Não foi possível atualizar"
@@ -12425,6 +12430,10 @@ msgstr "Não"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "Sem acessório"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "Nenhum endereço ativo"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18576,6 +18585,11 @@ msgstr "Pensando…"
 msgid "This account is deactivated"
 msgstr "Esta conta está desativada"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "Este endereço deixará de receber e-mails e nunca mais poderá ser reivindicado. O bot e os e-mails existentes serão mantidos."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "Isso também remove o filtro de mensagens dele."
@@ -19511,9 +19525,24 @@ msgid "Unit"
 msgstr "Unidade"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "Desvincular"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "Desvincular {address}?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "Desvincular {unlinking}?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "Desvincular endereço de e-mail"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx

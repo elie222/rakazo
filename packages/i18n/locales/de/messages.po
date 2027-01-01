@@ -7009,6 +7009,11 @@ msgstr "Das konnte nicht transkribiert werden."
 msgid "Could not try again"
 msgstr "Erneuter Versuch fehlgeschlagen"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "Die Verknüpfung der E-Mail-Adresse konnte nicht aufgehoben werden"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "Aktualisierung fehlgeschlagen"
@@ -12425,6 +12430,10 @@ msgstr "Nein"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "Kein Accessoire"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "Keine aktive Adresse"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18576,6 +18585,11 @@ msgstr "Denkt nach…"
 msgid "This account is deactivated"
 msgstr "Dieses Konto ist deaktiviert"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "Diese Adresse empfängt keine E-Mails mehr und kann nie wieder beansprucht werden. Der Bot und seine vorhandenen E-Mails bleiben erhalten."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "Dadurch wird auch der Nachrichtenfilter entfernt."
@@ -19511,9 +19525,24 @@ msgid "Unit"
 msgstr "Einheit"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "Verknüpfung aufheben"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "Verknüpfung von {address} aufheben?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "Verknüpfung von {unlinking} aufheben?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "Verknüpfung der E-Mail-Adresse aufheben"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx

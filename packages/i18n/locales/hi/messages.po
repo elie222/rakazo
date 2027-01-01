@@ -7009,6 +7009,11 @@ msgstr "वह ट्रांसक्राइब नहीं हो सक�
 msgid "Could not try again"
 msgstr "फिर से कोशिश नहीं की जा सकी"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "ईमेल पता अनलिंक नहीं किया जा सका"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "अपडेट नहीं हो सका"
@@ -12425,6 +12430,10 @@ msgstr "नहीं"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
 msgstr "कोई एक्सेसरी नहीं"
+
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "कोई सक्रिय पता नहीं"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -18576,6 +18585,11 @@ msgstr "सोच रहा है…"
 msgid "This account is deactivated"
 msgstr "यह खाता निष्क्रिय है"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "यह पता मेल प्राप्त करना बंद कर देगा और इसे दोबारा कभी क्लेम नहीं किया जा सकेगा। बॉट और उसका मौजूदा मेल सुरक्षित रहेंगे।"
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "इससे इसका संदेश फ़िल्टर भी हट जाता है।"
@@ -19511,9 +19525,24 @@ msgid "Unit"
 msgstr "इकाई"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "अनलिंक करें"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "{address} अनलिंक करें?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "{unlinking} अनलिंक करें?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "ईमेल पता अनलिंक करें"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
