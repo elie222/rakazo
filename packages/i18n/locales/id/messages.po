@@ -1733,6 +1733,7 @@ msgid "Add person"
 msgstr "Tambahkan orang"
 
 #: apps/mobile/app/(settings)/models.tsx
+#: apps/mobile/app/bot-model.tsx
 #: apps/mobile/app/chat-model.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
@@ -2916,6 +2917,7 @@ msgstr "Di luar rumah"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
+#: apps/mobile/components/models/model-picker-list.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4866,6 +4868,7 @@ msgid "Connect {selectedProviderName}"
 msgstr "Hubungkan {selectedProviderName}"
 
 #: apps/mobile/app/(settings)/models.tsx
+#: apps/mobile/app/bot-model.tsx
 #: apps/mobile/app/chat-model.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -11769,6 +11772,7 @@ msgstr "Mode"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/mobile/components/models/model-picker-list.tsx
 #: apps/mobile/components/settings/space-policy-group.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
