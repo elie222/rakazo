@@ -13,6 +13,7 @@
 - `brave`、`exa`、`octen` 从对应服务搜索，并在本地提取页面。将相应服务的密钥设为 `WEB_SEARCH_API_KEY`。
 - `json` 向 `WEB_SEARCH_URL` 指定的公网 HTTPS 完整地址发送 POST 请求，使用独立的 `WEB_SEARCH_API_KEY` 作为 Bearer 令牌，在本地提取页面。地址中不能包含凭据、查询参数或片段，也不支持重定向。请求体仅含查询，例如 `{"query":"example"}`。服务须返回 `{"results":[{"url":"https://example.com/"}]}` 或 `{"results":[]}`，由 Rakazo 在本地限制结果数。将 `WEB_SEARCH_COST_USD` 设为每次成功搜索的固定美元成本，最多六位小数，免费时填 `0`。有效的空结果也算成功。搜索不会使用模型连接的密钥或地址。
 - `searxng` 使用自建实例搜索，并在本地提取页面。将实例的 `/search` 完整地址设为 `WEB_SEARCH_URL`，并在实例中启用 JSON 格式。
+- `serpapi` 使用 [SerpApi](https://serpapi.com/search-api) 搜索，并在本地提取页面。需设置 `SERPAPI_API_KEY`。`SERPAPI_ENGINE` 默认为 `google`，也可设为 `search_index`、`google_news` 或 `google_scholar` 等。
 
 可以使用逗号分隔的列表按顺序尝试备用提供商。例如设置 `WEB_PROVIDER=parallel,brave,keyless-http`，并在 `WEB_SEARCH_API_KEY` 中配置 Brave 密钥。搜索遇到速率限制、临时 HTTP 错误或提供商超时时会自动转向下一个提供商。页面读取按相同顺序尝试已配置的读取器，并可最终回退到本地 Readability；Brave 的页面读取使用本地 Readability。由于 Brave、Exa、Octen 和 JSON 共用同一个密钥配置，每个列表最多只能包含其中之一。JSON 和 SearXNG 共用同一个地址配置，也只能选用其中之一。
 

@@ -22,6 +22,7 @@ and worker and restart both.
 | `octen`        | [Octen Search](https://docs.octen.ai/introduction/getting-started/quickstart). Set `WEB_SEARCH_API_KEY` to an Octen key.                                                             | Local Readability |
 | `json`         | Set `WEB_SEARCH_URL` to the exact public HTTPS endpoint, `WEB_SEARCH_API_KEY` to a dedicated search key and `WEB_SEARCH_COST_USD` to the fixed cost per successful search.           | Local Readability |
 | `searxng`      | [SearXNG](https://docs.searxng.org/dev/search_api.html). Set `WEB_SEARCH_URL` to the instance's exact `/search` URL and enable the JSON response format in SearXNG.                  | Local Readability |
+| `serpapi`      | [SerpApi](https://serpapi.com/search-api). Set `SERPAPI_API_KEY`. `SERPAPI_ENGINE` defaults to `google`. Others include `search_index`, `google_news` and `google_scholar`.          | Local Readability |
 
 Choose `json` only for an endpoint that accepts a Bearer-authenticated POST with
 `{"query":"example"}` and returns `{"results":[{"url":"https://example.com/"}]}` or

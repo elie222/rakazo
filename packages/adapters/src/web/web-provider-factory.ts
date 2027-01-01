@@ -75,20 +75,21 @@ function singleWebProvider(
     reader: provider,
     directFallback,
   });
+  // Load only the JSON search backends selected in the runtime provider list.
   const jsonSearch = (
     load: () => Promise<JsonWebSearch>,
-    usesSharedSearchKey: boolean,
+    credential: "shared-key" | "dedicated-key" | "none",
     searchCostUsd?: number,
     fetch = options?.fetch,
   ): WebProviderSelection => ({
     provider: webWithJsonSearch(
-      { id: kind, keyless: !usesSharedSearchKey, searchCostUsd },
+      { id: kind, keyless: credential === "none", searchCostUsd },
       direct,
       load,
       { ...options, fetch },
     ),
     reader: direct,
-    usesSharedSearchKey,
+    usesSharedSearchKey: credential === "shared-key",
   });
   switch (kind) {
     case "parallel":
@@ -98,21 +99,21 @@ function singleWebProvider(
     case "brave":
       return jsonSearch(
         async () => (await import("../providers/web/brave/brave-web.js")).braveSearch,
-        true,
+        "shared-key",
         // List price per search: $5 per 1,000 requests.
         0.005,
       );
     case "exa":
       return jsonSearch(
         async () => (await import("../providers/web/exa/exa-web.js")).exaSearch,
-        true,
+        "shared-key",
         // List price per search with highlights: $7 per 1,000 requests.
         0.007,
       );
     case "octen":
       return jsonSearch(
         async () => (await import("../providers/web/octen/octen-web.js")).octenSearch,
-        true,
+        "shared-key",
         // List price per search: $5 per 1,000 requests.
         0.005,
       );
@@ -126,7 +127,7 @@ function singleWebProvider(
       }
       return jsonSearch(
         async () => (await import("../providers/web/json/json-web.js")).jsonSearch,
-        true,
+        "shared-key",
         cost,
         createPublicOnlyFetch(options?.resolveHostname, options?.fetch),
       );
@@ -134,7 +135,12 @@ function singleWebProvider(
     case "searxng":
       return jsonSearch(
         async () => (await import("../providers/web/searxng/searxng-web.js")).searxngSearch,
-        false,
+        "none",
+      );
+    case "serpapi":
+      return jsonSearch(
+        async () => (await import("../providers/web/serpapi/serpapi-web.js")).serpApiSearch,
+        "dedicated-key",
       );
     case "fake":
       return ownReader(new FakeWebProvider());
