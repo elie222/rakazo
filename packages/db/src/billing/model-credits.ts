@@ -11,6 +11,7 @@ import {
 import type { PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import { lockRows } from "../database/row-locks.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { FREE_BYOK_ACCOUNT_SELECT } from "./billing.js";
 import { kindHasLimit, limitingPlan } from "./billing-configuration.js";
@@ -343,7 +344,7 @@ export async function reconcileCreditPurchase(
     );
     await expireCreditLots(tx, organizationId, now);
     return existing ? 0 : Number(amountMicros);
-  });
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }
 
 type BillingSnapshot = {
@@ -792,7 +793,7 @@ export async function reserveCredits(
           },
         })
       ).id;
-    });
+    }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
     if (grantedLot) {
       markConfirmedPlanLot(prisma, organizationId, grantedLot.lotId, grantedLot.targetMicros);
     }
@@ -905,7 +906,10 @@ export function settleCredits(
   costUsd: number | null,
   now = new Date(),
 ) {
-  return prisma.$transaction((tx) => settleCreditsTx(tx, reservationId, costUsd, false, now));
+  return prisma.$transaction(
+    (tx) => settleCreditsTx(tx, reservationId, costUsd, false, now),
+    CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+  );
 }
 
 /** A provider cost, the reconciler's last resort, or a proven pre-generation stop is final. */
@@ -949,7 +953,7 @@ export async function recordCreditReceipt(
         where: { id, reconciliationState: "pending" },
         data: { nextReconcileAt: new Date() },
       });
-    });
+    }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }
 
 /** The background reconciler calls this when no new invoice arrives. */
@@ -964,7 +968,7 @@ export async function expireModelCredits(
     if (!account) return;
     await prepareCreditLots(tx, organizationId, now);
     await expireCreditLots(tx, organizationId, now);
-  });
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }
 
 /** Reconciles every purchase the provider lists; true when a new one added credits. */
