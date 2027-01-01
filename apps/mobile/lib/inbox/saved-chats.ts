@@ -279,6 +279,29 @@ export function currentSavedChatsScope(): SavedChatsScope | null {
   return scope && isVerifiedScopeCurrent(scope) ? scope : null;
 }
 
+/**
+ * Primes `knownScopes` right after switching into a known parked account so the first tapped
+ * thread can read its SQLite snapshot synchronously on frame 1 without waiting on `verifiedScope`.
+ */
+export async function primeSavedChatsScope(input: {
+  apiBase: string;
+  userId: string;
+  spaceId: string;
+}): Promise<SavedChatsScope | null> {
+  if (!input.userId || !input.spaceId || input.apiBase !== currentApiBase()) return null;
+  const generation = currentSessionGeneration();
+  const selectionId = selectedSpaceId();
+  const scope = await withSessionNamespace({
+    apiBase: input.apiBase,
+    userId: input.userId,
+    spaceId: input.spaceId,
+    sessionGeneration: generation,
+    selectionId,
+  });
+  if (scope) knownScopes.set(selectionId ?? "", scope);
+  return scope;
+}
+
 export async function savedChatsScope(): Promise<SavedChatsScope | null> {
   clearLegacySavedChats();
   const generation = currentSessionGeneration();

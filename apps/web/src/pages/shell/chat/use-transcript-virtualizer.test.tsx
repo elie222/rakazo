@@ -130,6 +130,7 @@ it("falls back to mounting all rows when clientHeight is 0 in unmeasured DOMs", 
 
 it("scrolls an unmounted target row into the virtual window on scrollRequest", () => {
   mockViewportHeight(600);
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(16_000);
   const messages = makeMessages(200);
   const props = baseProps(messages);
   act(() => root.render(<Transcript {...props} />));
@@ -141,10 +142,78 @@ it("scrolls an unmounted target row into the virtual window on scrollRequest", (
   expect(container.querySelector('[data-message-id="m5"]')).toBeNull();
 
   act(() => root.render(<Transcript {...props} scrollRequest={{ messageId: "m5", nonce: 1 }} />));
-  const target = container.querySelector('[data-message-id="m5"]');
-  expect(target).not.toBeNull();
-  expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toContain(target);
+  expect(container.querySelector('[data-message-id="m5"]')).not.toBeNull();
+  // Five rows of 72px and their 8px gaps above it, centered in 600px.
+  expect(scroller.scrollTop).toBe(5 * 80 - (600 - 72) / 2);
   expect(props.onScrollRequestHandled).toHaveBeenCalledTimes(1);
+
+  // A mounted row goes through the list too: its neighbours can still change height.
+  act(() => root.render(<Transcript {...props} scrollRequest={{ messageId: "m7", nonce: 2 }} />));
+  expect(scroller.scrollTop).toBe(7 * 80 - (600 - 72) / 2);
+});
+
+it("keeps a focused row mounted, with what was typed in it, while other rows are windowed", () => {
+  mockViewportHeight(600);
+  const messages = makeMessages(200);
+  messages[199]!.blocks = [
+    {
+      kind: "ask",
+      text: "Which city?",
+      status: "pending",
+      actions: [{ id: "paris", label: "Paris" }],
+    },
+  ];
+  act(() =>
+    root.render(<Transcript {...baseProps(messages)} answerableAskIds={new Set(["m199"])} />),
+  );
+  const scroller = scrollRef.current!;
+  const row = (id: string) => container.querySelector(`[data-message-id="${id}"]`);
+  const answer = () => row("m199")?.querySelector<HTMLInputElement>("input");
+  act(() => {
+    scroller.scrollTo({ top: 15_400 });
+  });
+  const other = [...row("m199")!.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Something else"),
+  )!;
+  act(() => {
+    other.focus();
+    other.click();
+  });
+  act(() => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setValue.call(answer(), "Lisbon");
+    answer()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  act(() => {
+    scroller.scrollTo({ top: 0 });
+  });
+  expect(row("m0")).not.toBeNull();
+  expect(row("m198")).toBeNull();
+  expect(answer()?.value).toBe("Lisbon");
+
+  act(() => {
+    scroller.scrollTo({ top: 15_400 });
+  });
+  expect(answer()?.value).toBe("Lisbon");
+});
+
+it("jumps to a message between kept rows at both ends", () => {
+  mockViewportHeight(600);
+  const props = baseProps(makeMessages(200));
+  act(() => root.render(<Transcript {...props} />));
+  const scroller = scrollRef.current!;
+  const row = (id: string) => container.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
+  act(() => row("m0")!.click());
+  act(() => {
+    scroller.scrollTo({ top: 15_400 });
+  });
+  act(() => row("m199")!.click());
+
+  act(() => root.render(<Transcript {...props} scrollRequest={{ messageId: "m5", nonce: 1 }} />));
+  expect(props.onScrollRequestHandled).toHaveBeenCalledTimes(1);
+  expect(row("m0")).not.toBeNull();
+  expect(row("m199")).not.toBeNull();
 });
 
 it("temporarily mounts all rows while in-chat Find is open and re-virtualizes on close", () => {

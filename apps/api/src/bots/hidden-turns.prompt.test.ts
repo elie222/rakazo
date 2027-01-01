@@ -42,6 +42,17 @@ describe("hidden turn prompts", () => {
     expect(noName).not.toContain("first name");
   });
 
+  it("anchors options in apps connected during onboarding", () => {
+    const prompt = botIntroPrompt({
+      userName: "Ada",
+      spaceName: null,
+      disabledBuiltinTools: [],
+      connectedApps: ["Gmail", "Google Calendar"],
+    });
+    expect(prompt).toContain('They already connected "Gmail", "Google Calendar".');
+    expect(prompt).toContain("Anchor your options in the apps they connected");
+  });
+
   it("escapes quotes in connected MCP server names", () => {
     expect(mcpConnectedPrompt('Docs "beta"')).toContain('"Docs \\"beta\\""');
   });

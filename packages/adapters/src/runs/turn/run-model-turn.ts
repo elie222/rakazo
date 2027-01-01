@@ -339,7 +339,7 @@ function modelTurnRequest(
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
-    ...(personalCheck ? { contextBudgetTokens: 32000, wrapUpAfterToolCalls: 6 } : {}),
+    ...(personalCheck ? { contextBudgetTokens: 32000, wrapUpAfterToolCalls: 12 } : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
     isolateSession: turn.records.firstSiblingSeq != null,
     ...(shouldUseLongRoutineCache(run.trigger, routineNextRunAt, hold.executionStartedAt)

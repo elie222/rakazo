@@ -595,3 +595,22 @@ it("keeps the open mailbox through reorder and clears its label and reader on re
   expect.soft(api.mail.threads.mock.lastCall![0].labelId).toBeUndefined();
   expect(container.querySelector("main")?.textContent ?? "").not.toContain(first.subject);
 });
+
+it("keeps an unlinked mailbox readable while hiding compose and reply", async () => {
+  api.mail.mailboxes.mockResolvedValue([
+    {
+      id: "mailbox-1",
+      provider: "bot",
+      address: null,
+      displayName: "Reports",
+      unreadCount: 1,
+    },
+  ]);
+  await renderMail();
+  expect(container.textContent).toContain("No active address");
+  expect(container.querySelector('[data-testid="mail-compose-button"]')).toBeNull();
+
+  await openConversation(first.subject);
+  expect(container.querySelector("main")?.textContent).toContain(first.subject);
+  expect(container.querySelector("textarea")).toBeNull();
+});

@@ -94,6 +94,7 @@ export default function SettingsLayout() {
         }}
       />
       <Stack.Screen name="signup-survey" options={{ headerShown: false }} />
+      <Stack.Screen name="onboarding/apps" options={{ headerShown: false }} />
       <Stack.Screen name="language" options={glassHeaderOptions(t`Language`)} />
       <Stack.Screen
         name="appearance/custom-theme"

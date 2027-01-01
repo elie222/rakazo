@@ -14,7 +14,7 @@ async function fetchGithubStars(fetchImpl: typeof fetch = fetch): Promise<number
 }
 
 // Last known count, shown when the build cannot reach GitHub.
-const GITHUB_STARS_FALLBACK = 8_000;
+const GITHUB_STARS_FALLBACK = 13_000;
 let githubStars: Promise<number> | undefined;
 let latestReleaseVersion: Promise<string | null> | undefined;
 

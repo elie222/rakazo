@@ -1739,6 +1739,7 @@ msgid "Add person"
 msgstr "사람 추가"
 
 #: apps/mobile/app/(settings)/models.tsx
+#: apps/mobile/app/bot-model.tsx
 #: apps/mobile/app/chat-model.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
@@ -2922,6 +2923,7 @@ msgstr "외부에서 접속"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
+#: apps/mobile/components/models/model-picker-list.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4844,7 +4846,10 @@ msgstr "연결"
 
 #. placeholder {0}: data.calendarLabel
 #. placeholder {0}: list.data.calendarLabel
+#. placeholder {0}: nextApp.item.name
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Connect {0}"
 msgstr "{0} 연결"
@@ -4872,6 +4877,7 @@ msgid "Connect {selectedProviderName}"
 msgstr "{selectedProviderName} 연결"
 
 #: apps/mobile/app/(settings)/models.tsx
+#: apps/mobile/app/bot-model.tsx
 #: apps/mobile/app/chat-model.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -4966,6 +4972,11 @@ msgstr "WhatsApp 연결"
 msgid "Connect your AI"
 msgstr "AI 연결하기"
 
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "Connect your apps"
+msgstr "앱 연결하기"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "Connect your own API key in Models or choose Rakazo credits in Billing."
@@ -4981,6 +4992,7 @@ msgid "Connected"
 msgstr "연결됨"
 
 #: apps/mobile/app/(settings)/computers.tsx
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/bots/bot-template-adds.tsx
 #: apps/mobile/components/cards/McpApprovalCard.tsx
@@ -4991,6 +5003,7 @@ msgstr "연결됨"
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/pages/integrations/McpOAuthCallback.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -5058,6 +5071,7 @@ msgstr "연결"
 msgid "Connection not found"
 msgstr "연결을 찾을 수 없습니다"
 
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
 msgid "Connection pending"
@@ -5109,6 +5123,7 @@ msgid "Context limit"
 msgstr "컨텍스트 한도"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -5123,6 +5138,7 @@ msgstr "컨텍스트 한도"
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -5566,8 +5582,11 @@ msgid "Could not connect"
 msgstr "연결하지 못했습니다."
 
 #. placeholder {0}: account.name
+#. placeholder {0}: item.name
 #. placeholder {0}: nameOf(failed.provider)
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not connect {0}"
 msgstr "{0}에 연결하지 못했습니다."
@@ -7006,6 +7025,11 @@ msgstr "텍스트로 변환하지 못했습니다."
 msgid "Could not try again"
 msgstr "다시 시도하지 못했습니다"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "이메일 주소 연결을 해제할 수 없습니다"
+
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "업데이트하지 못했습니다."
@@ -8310,6 +8334,7 @@ msgstr "연결 해제 중…"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
+#: apps/web/src/main.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
@@ -8401,7 +8426,6 @@ msgstr "완료"
 #: apps/web/src/components/vault/VaultImport.tsx
 #: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -8510,6 +8534,10 @@ msgstr "초안 준비됨"
 #: apps/mobile/app/page-review.tsx
 msgid "Draft revision"
 msgstr "수정본 초안"
+
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Drafts your replies"
+msgstr "답장 초안을 작성합니다"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Drag, drop, or paste an image"
@@ -9398,6 +9426,16 @@ msgid "Finish setting up"
 msgstr "설정 마무리"
 
 #. placeholder {0}: item.name
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "Finish signing in to {0} in the browser window, then try again or continue."
+msgstr "브라우저 창에서 {0} 로그인을 완료한 다음 다시 시도하거나 계속하세요."
+
+#. placeholder {0}: item.name
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
+msgid "Finish signing in to {0} in the browser, then try again or continue."
+msgstr "브라우저에서 {0} 로그인을 완료한 다음 다시 시도하거나 계속하세요."
+
+#. placeholder {0}: item.name
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Finish signing in to {0} in the browser. If the connection stays pending, select Reconnect."
 msgstr "브라우저에서 {0} 로그인을 완료하세요. 연결이 계속 대기 중이면 다시 연결을 선택하세요."
@@ -9638,6 +9676,15 @@ msgstr "이메일 주소 받기"
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Get code"
 msgstr "코드 받기"
+
+#: apps/mobile/components/inbox/onboarding-checklist.tsx
+#: apps/web/src/components/account/OnboardingChecklist.tsx
+msgid "Get desktop app"
+msgstr "데스크톱 앱 받기"
+
+#: apps/web/src/components/account/OnboardingChecklist.tsx
+msgid "Get mobile app"
+msgstr "모바일 앱 받기"
 
 #: apps/mobile/app/bot-profile.tsx
 msgid "Get notified when this bot finishes or needs input"
@@ -9953,6 +10000,10 @@ msgstr "채팅 숨기기"
 #: apps/mobile/components/inbox/inbox-header.tsx
 msgid "Hide chats"
 msgstr "채팅 숨기기"
+
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "Hide full list"
+msgstr "전체 목록 숨기기"
 
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 msgid "Hide key"
@@ -11775,6 +11826,7 @@ msgstr "모드"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/mobile/components/models/model-picker-list.tsx
 #: apps/mobile/components/settings/space-policy-group.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -12422,6 +12474,10 @@ msgstr "아니요"
 msgid "No accessory"
 msgstr "액세서리 없음"
 
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "활성 주소 없음"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "구성된 AI 서비스가 없습니다."
@@ -12585,6 +12641,10 @@ msgstr "일치하는 봇 없음"
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "No matching events"
 msgstr "일치하는 이벤트 없음"
+
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "No matching integrations"
+msgstr "일치하는 연동이 없습니다"
 
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
@@ -12887,12 +12947,14 @@ msgstr "Rakazo 카탈로그에 없음"
 msgid "Not in the plugin catalog"
 msgstr "플러그인 카탈로그에 없음"
 
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/auth/passkey.ts
 #: apps/mobile/lib/billing/self-hosted-support.ts
 #: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/mobile/lib/thread/thread-voice.ts
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
 #: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
@@ -14305,6 +14367,10 @@ msgstr "환경설정"
 msgid "Preparing transcript…"
 msgstr "대화 기록 준비 중…"
 
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Preps you for meetings"
+msgstr "회의 준비를 도와줍니다"
+
 #: apps/web/src/pages/settings/PointShortcut.tsx
 msgid "Press keys…"
 msgstr "키를 누르세요…"
@@ -14678,6 +14744,10 @@ msgstr "봇의 이메일 대화를 읽고 답장하거나 승인할 수 있습�
 #: packages/i18n/src/approval-action.ts
 msgid "Reads"
 msgstr "읽기"
+
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Reads and creates files"
+msgstr "파일을 읽고 만듭니다"
 
 #: apps/web/src/pages/shell/bots/import-status.ts
 msgid "Ready"
@@ -15481,7 +15551,6 @@ msgstr "코드 다시 보내기"
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Reset"
 msgstr "재설정"
 
@@ -16025,6 +16094,7 @@ msgstr "토요일"
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -16320,6 +16390,10 @@ msgstr "봇, 작업, 설정 검색"
 msgid "Search by domain"
 msgstr "도메인으로 검색"
 
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "Search integrations"
+msgstr "연동 검색"
+
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 msgid "Search integrations.sh"
 msgstr "integrations.sh 검색"
@@ -16384,6 +16458,10 @@ msgstr "보관함 검색"
 msgid "Search: {0}"
 msgstr "검색: {0}"
 
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Searches and updates notes"
+msgstr "메모를 검색하고 업데이트합니다"
+
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/app/search.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
@@ -16432,6 +16510,10 @@ msgstr "보안 및 운영"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Security code"
 msgstr "보안 코드"
+
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "See the full list"
+msgstr "전체 목록 보기"
 
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -18572,6 +18654,11 @@ msgstr "생각 중…"
 msgid "This account is deactivated"
 msgstr "이 계정은 비활성화되었습니다"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "이 주소는 더 이상 메일을 받지 않으며 다시는 받을 수 없습니다. 봇과 기존 메일은 유지됩니다."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "메시지 필터도 함께 삭제됩니다."
@@ -19208,6 +19295,10 @@ msgstr "합계"
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "봇이 최신 상태로 유지하는 연락처, 거래, 프로젝트, 사용자 지정 목록 관리"
 
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Tracks issues and PRs"
+msgstr "이슈와 PR을 추적합니다"
+
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Transcribe audio"
@@ -19507,9 +19598,24 @@ msgid "Unit"
 msgstr "단위"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "연결 해제"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "{address} 연결을 해제하시겠습니까?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "{unlinking} 연결을 해제하시겠습니까?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "이메일 주소 연결 해제"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
@@ -19846,6 +19952,10 @@ msgstr "클라우드만 사용"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Use connected account"
 msgstr "연결된 계정 사용"
+
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Use default"
+msgstr "기본값 사용"
 
 #: apps/mobile/app/server.tsx
 msgid "Use default server"
@@ -20477,6 +20587,11 @@ msgstr "봇이 실행 전에 확인을 받는 경우."
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "When enabled, audio stays on this Mac. Your voice provider receives text and screen context."
 msgstr "사용하면 오디오는 이 Mac에만 남습니다. 음성 서비스에는 텍스트와 화면 컨텍스트가 전달됩니다."
+
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "When Google asks, check “Select all”."
+msgstr "Google에서 요청하면 “모두 선택”을 체크하세요."
 
 #: apps/mobile/app/bot-settings.tsx
 msgid "When it finishes or needs input"

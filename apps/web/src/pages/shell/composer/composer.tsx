@@ -97,6 +97,7 @@ const ComposerBody = memo(function Composer({
   runError,
   runErrorId,
   modelSignIn,
+  modelConnection,
   modelFallback,
   onSwitchModel,
   onRunErrorPresented,
@@ -671,6 +672,7 @@ const ComposerBody = memo(function Composer({
         runError={runError}
         runErrorId={runErrorId}
         modelSignIn={modelSignIn}
+        modelConnection={modelConnection}
         modelFallback={modelFallback}
         onSwitchModel={onSwitchModel}
         onRunErrorPresented={onRunErrorPresented}

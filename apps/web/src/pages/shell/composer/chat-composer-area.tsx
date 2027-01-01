@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useDismissOnModelChange } from "@rakazo/chat-ui/hooks";
 import type {
   AgentSkillCatalogEntry,
   Bot,
@@ -8,20 +9,26 @@ import type {
 } from "@rakazo/contracts";
 import type { SlashActionId } from "@rakazo/core";
 import {
+  activeModelCredential,
   chatThreadKey,
+  effectiveBotModelKey,
   isDiagnoseCommand,
-  lastAssistantReplyAt,
   messageAuthorName,
+  normalizeRunError,
+  promptCacheReplyAt,
+  runErrorOffersModelFallback,
   shownBotThreadId,
   sideChatQuestion,
 } from "@rakazo/core";
 import { Button, toast } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
 import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorBoundary } from "../../../components/ErrorBoundary";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
+import { useSpaceQueries } from "../../../lib/query/query";
 import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
@@ -108,6 +115,13 @@ export const ChatComposerArea = memo(function ChatComposerArea({
   setModelFocusRequest: (request: number) => void;
 }) {
   const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const hasBotError = !inGroup && Boolean(composer.displayedRunError);
+  const credentials = useQuery({
+    ...queries.models.credentials.queryOptions(),
+    enabled: hasBotError,
+  }).data;
+  const me = useQuery({ ...queries.me.queryOptions(), enabled: hasBotError }).data;
   const [diagnosing, setDiagnosing] = useState(false);
   const lockedModel = useMemberLimits().model;
   const failedRun = activeSnapshot?.run;
@@ -121,6 +135,31 @@ export const ChatComposerArea = memo(function ChatComposerArea({
     failedRun?.userId === meId ? composer.displayedRunErrorId : null,
     openModelsProvider,
   );
+  const activeCredential = useMemo(
+    () => (inGroup ? null : activeModelCredential({ bot: active, me, credentials })),
+    [inGroup, active, me, credentials],
+  );
+  const modelConnection = useMemo(
+    () =>
+      activeCredential
+        ? {
+            authKind: activeCredential.authKind,
+            onOpen: () => openModelsProvider(activeCredential.id),
+          }
+        : null,
+    [activeCredential, openModelsProvider],
+  );
+  const activeModelKey = inGroup ? "" : effectiveBotModelKey(active, me);
+  useDismissOnModelChange({
+    botId: inGroup ? undefined : active?.id,
+    runId: composer.displayedRunErrorId,
+    modelKey: activeModelKey,
+    shouldDismiss: Boolean(
+      composer.displayedRunError &&
+        runErrorOffersModelFallback(normalizeRunError(composer.displayedRunError)),
+    ),
+    onDismiss: composer.dismissComposerError,
+  });
   const showModelPicker = Boolean(
     modelPicker && active && !inGroup && !composer.pointAsk && !lockedModel,
   );
@@ -251,7 +290,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
     },
     [startSideChat, setPanel, inGroup, openSettings],
   );
-  const lastReplyAt = useMemo(() => lastAssistantReplyAt(activeSnapshot), [activeSnapshot]);
+  const lastReplyAt = useMemo(() => promptCacheReplyAt(activeSnapshot), [activeSnapshot]);
   const modelPickerElement = useMemo(
     () =>
       modelPicker && active && !inGroup && !point && !lockedModel ? (
@@ -342,6 +381,7 @@ export const ChatComposerArea = memo(function ChatComposerArea({
         runError={composer.displayedRunError}
         runErrorId={composer.displayedRunErrorId}
         modelSignIn={modelSignIn}
+        modelConnection={modelConnection}
         modelFallback={modelFallback}
         onSwitchModel={openComposerModelPicker}
         onRunErrorPresented={composer.handleRunErrorPresented}

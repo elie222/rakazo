@@ -1,6 +1,6 @@
 import type { AgentToolExecutionObserver } from "@rakazo/adapter-kit";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
-import { finishQueryTiming, withQueryTiming } from "@rakazo/db";
+import { finishQueryTiming, isPrivateBot, isSoloPersonalSpace, withQueryTiming } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   isInternalTermination,
@@ -340,8 +340,12 @@ async function dispatchTimedTool(
   };
   const refuse = logRefusal;
   if (isPersonalCheckIn(ctx.run)) {
+    const allowedMember = isPrivateBot(ctx.bot)
+      ? ctx.privateMemberUserId === ctx.run.userId
+      : ctx.bot.primaryForUserId === ctx.run.userId &&
+        (await isSoloPersonalSpace(ctx.deps.prisma, ctx.bot.spaceId, ctx.run.userId));
     if (
-      ctx.privateMemberUserId !== ctx.run.userId ||
+      !allowedMember ||
       ctx.bot.userId !== ctx.run.userId ||
       toolHandler(name) !== connectorTool ||
       !ctx.tools.connector.has(name)

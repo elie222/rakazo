@@ -1,3 +1,4 @@
+import type { AppBootstrap, Space } from "@rakazo/contracts";
 import { createListeners } from "@rakazo/core";
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
@@ -88,6 +89,41 @@ export function guardShellNavigate(
     const navigate = getNavigate();
     return typeof to === "number" ? navigate(to) : navigate(to, options);
   };
+}
+
+/**
+ * What a space visited before opens with: its saved chat, beside the sidebar on screen now. The
+ * sidebar saved with it is from the last visit, so chats deleted or renamed since would come back.
+ * Nothing when the chat to open was added since: the space loads first, or another chat would show.
+ */
+export function seedForSwitch(
+  saved: AppBootstrap,
+  shown: Space[],
+  { botId, groupId }: { botId?: string; groupId?: string },
+): AppBootstrap | undefined {
+  const space = shown.find(({ id }) => id === saved.me.spaceId);
+  const seed = space
+    ? {
+        ...saved,
+        spaces: shown,
+        bots: relist(saved.bots, space.bots),
+        groups: relist(saved.groups, space.groups),
+        botSections: space.botSections,
+      }
+    : saved;
+  const hasChat = groupId
+    ? seed.groups.some(({ id }) => id === groupId)
+    : !botId || seed.bots.some(({ id }) => id === botId);
+  return hasChat ? seed : undefined;
+}
+
+/** The `shown` rows over their saved records. One added since has no record until the load answers. */
+function relist<T extends { id: string }>(saved: T[], shown: (Partial<T> & { id: string })[]): T[] {
+  const records = new Map(saved.map((record) => [record.id, record]));
+  return shown.flatMap((row) => {
+    const record = records.get(row.id);
+    return record ? [{ ...record, ...row }] : [];
+  });
 }
 
 export function spaceSwitchDecision(

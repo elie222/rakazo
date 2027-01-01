@@ -1065,10 +1065,10 @@ describe("provider connection screen", () => {
     expect(mocks.back).toHaveBeenCalledOnce();
   });
 
-  it("offers signing in again only once a subscription needs it", async () => {
+  it("offers signing in again on connected subscriptions whether or not reconnect is required", async () => {
     mocks.subscriptionSignIn = true;
     await renderConnection();
-    expect(buttonWithText("Sign in again")).toBeUndefined();
+    expect(buttonWithText("Sign in again")).toBeDefined();
     act(() => root.render(null));
     mocks.reconnectRequired = true;
     await renderConnection();

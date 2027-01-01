@@ -380,6 +380,31 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
     ).toMatchObject({ count: 100, sum: 10 });
   });
 
+  it("names a meeting on the calendar after its platform", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const startsAt = new Date("2026-07-20T14:00:00.000Z");
+    await system.meetingSession.create({
+      data: {
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        botId: owner.botId,
+        provider: "recall",
+        platform: "google_meet",
+        status: "scheduled",
+        scheduledFor: startsAt,
+        expiresAt: startsAt,
+      },
+    });
+
+    const range = await runAsTenant(actor, () =>
+      listWorkspaceCalendarRange(prisma, actor, {
+        from: new Date("2026-07-01T00:00:00.000Z"),
+        to: new Date("2026-07-31T00:00:00.000Z"),
+      }),
+    );
+    expect(range.find((entry) => entry.source === "meeting")?.title).toBe("Google Meet");
+  });
+
   it("projects dated records and calendar entries into calendar range", async () => {
     const ownerActor = { spaceId: owner.spaceId, userId: owner.userId };
     const created = await runAsTenant(ownerActor, () =>
@@ -401,5 +426,49 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
       }),
     );
     expect(range.some((entry) => entry.recordId === created.recordId)).toBe(true);
+  });
+
+  it("leaves a meeting that was called off out of the calendar", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const startsAt = new Date("2026-07-20T14:00:00.000Z");
+    const calledOffAt = new Date("2026-07-15T09:00:00.000Z");
+    const meeting = (status: string, receivedAt: Date | null, closedAt: Date | null) => ({
+      id: randomUUID(),
+      spaceId: owner.spaceId,
+      userId: owner.userId,
+      botId: owner.botId,
+      provider: "recall",
+      platform: "zoom",
+      status,
+      scheduledFor: startsAt,
+      receivedAt,
+      closedAt,
+      expiresAt: startsAt,
+    });
+    const shown = [
+      meeting("scheduled", null, null),
+      meeting("ended", startsAt, startsAt),
+      meeting("failed", startsAt, startsAt),
+    ];
+    await system.meetingSession.createMany({
+      data: [
+        ...shown,
+        meeting("ended", null, calledOffAt),
+        // The provider reported the removal itself.
+        meeting("ended", calledOffAt, calledOffAt),
+      ],
+    });
+
+    const range = await runAsTenant(actor, () =>
+      listWorkspaceCalendarRange(prisma, actor, {
+        from: new Date("2026-07-01T00:00:00.000Z"),
+        to: new Date("2026-07-31T00:00:00.000Z"),
+        includeCancelled: true,
+      }),
+    );
+    const meetings = range.filter((entry) => entry.source === "meeting");
+    expect(meetings.map((entry) => entry.meetingSessionId).sort()).toEqual(
+      shown.map((row) => row.id).sort(),
+    );
   });
 });

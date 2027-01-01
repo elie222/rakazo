@@ -1,7 +1,7 @@
 import type { RosterSignals } from "../use-browser-notifications";
 
 /**
- * Re-reads the roster on each server signal, including the one each (re)connection opens with,
+ * Re-reads the roster on each server signal, including the one each reconnect opens with,
  * and each return to the window. One during the page's own first load waits for it: a refresh
  * racing that load can redirect away from a chat it is still opening, or keep it from sending an
  * empty organization to onboarding, but the change it reports may postdate that load's read.

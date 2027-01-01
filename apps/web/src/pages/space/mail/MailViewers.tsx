@@ -44,6 +44,7 @@ import { parseRecipientInput } from "./recipient-input";
 export function ThreadViewer({
   detail,
   allLabels,
+  canReply = true,
   archivePending,
   readPending,
   labelsPending,
@@ -57,6 +58,7 @@ export function ThreadViewer({
 }: {
   detail: MailThreadDetailDto;
   allLabels: readonly MailLabelDto[];
+  canReply?: boolean;
   archivePending: boolean;
   readPending: boolean;
   labelsPending: boolean;
@@ -263,7 +265,7 @@ export function ThreadViewer({
         ))}
       </div>
 
-      {replyToAddress ? (
+      {replyToAddress && canReply ? (
         <form
           className="border-t border-border bg-background px-6 py-4"
           onSubmit={(event) => {

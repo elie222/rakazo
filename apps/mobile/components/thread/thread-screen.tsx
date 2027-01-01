@@ -9,11 +9,11 @@ import {
   isComposingProgress,
   isRunWaitingOnUser,
   isRunWorking,
-  lastAssistantReplyAt,
   liveActivityLine,
   messageAuthorName,
   newClientId,
   newestPageCards,
+  promptCacheReplyAt,
   resolvePersonaColorDef,
   runErrorDisplay,
   displayName as safeDisplayName,
@@ -367,7 +367,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       mentionRoutines,
     ],
   );
-  const lastReplyAt = useMemo(() => lastAssistantReplyAt(snap), [snap]);
+  const lastReplyAt = useMemo(() => promptCacheReplyAt(snap), [snap]);
   const composerModel = useComposerModel(inGroup ? undefined : botId, uploadConfig, lastReplyAt);
   const titleBot = currentBot ?? inboxBot;
   // Without a name yet (a notification can leave it out), the title shows a placeholder.
