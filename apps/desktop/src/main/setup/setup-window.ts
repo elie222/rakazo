@@ -1,4 +1,5 @@
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { DesktopReachability, DesktopSetup } from "@rakazo/contracts";
 import { parseServerHeaders } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
@@ -133,6 +134,7 @@ const setupContexts = new WeakMap<
 function createSetupWindow() {
   setSetupAppearance(true);
   const icon = windowIcon();
+  const setupUrl = pathToFileURL(path.join(import.meta.dirname, "setup.html")).href;
   const win = new BrowserWindow({
     ...setupWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
     ...(icon ? { icon } : {}),
@@ -148,6 +150,11 @@ function createSetupWindow() {
   desktop.setupWindow = win;
   setupContexts.set(win, { owner: desktop.mainWindow, saved: desktop.currentSetup });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  const keepOnSetupPage = (event: { preventDefault: () => void }, url: string) => {
+    if (url !== setupUrl) event.preventDefault();
+  };
+  win.webContents.on("will-navigate", keepOnSetupPage);
+  win.webContents.on("will-frame-navigate", keepOnSetupPage);
   win.once("closed", () => {
     withDeferredThemeSync(() => {
       if (desktop.setupWindow === win) {

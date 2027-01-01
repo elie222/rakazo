@@ -1,4 +1,6 @@
 import { EventEmitter } from "node:events";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { deferred } from "@rakazo/core/test-async";
 import { BrowserWindow } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,11 +39,12 @@ vi.mock("./setup-store.js", () => ({
 const SERVER = "https://rakazo.example";
 const FAILURE = "Could not open that server. The server page did not become ready.";
 
-function fakeWindow() {
-  const frame = {};
+function fakeWindow(url = "file:///resources/dist/setup.html") {
+  const frame = { url };
   const webContents = Object.assign(new EventEmitter(), {
     mainFrame: frame,
     isCrashed: () => false,
+    getURL: () => url,
   });
   return {
     isDestroyed: () => false,
@@ -297,6 +300,25 @@ describe("app readiness after setup", () => {
         }),
     };
   }
+
+  it("blocks navigation away from the local setup page", () => {
+    const { setup } = openSetup();
+    const samePage = vi.fn();
+    const away = vi.fn();
+    for (const event of ["will-navigate", "will-frame-navigate"] as const) {
+      const listener = setup.webContents.listeners(event)[0] as
+        | ((event: { preventDefault: () => void }, url: string) => void)
+        | undefined;
+      expect(listener, event).toBeTypeOf("function");
+      listener?.(
+        { preventDefault: samePage },
+        pathToFileURL(path.join(import.meta.dirname, "setup.html")).href,
+      );
+      listener?.({ preventDefault: away }, "https://evil.example.test");
+    }
+    expect(samePage).not.toHaveBeenCalled();
+    expect(away).toHaveBeenCalledTimes(2);
+  });
 
   it("resumes a local start only when setup reopens from the window that started it", async () => {
     const previous = desktop.localStack;

@@ -53,12 +53,15 @@ export function sentFrom(window: IpcWindow, event: IpcCaller): boolean {
         (window === "appOrReplaced" && fromAppFrame(replacedAppTarget(), event))
       );
     const setup = desktop.setupWindow;
+    const setupUrl = setup?.webContents.getURL();
     return (
       setup !== null &&
       !setup.isDestroyed() &&
       event.sender === setup.webContents &&
       event.senderFrame !== null &&
-      event.senderFrame === event.sender.mainFrame
+      event.senderFrame === event.sender.mainFrame &&
+      Boolean(setupUrl) &&
+      event.senderFrame.url === setupUrl
     );
   } catch {
     // Reading a frame that has gone throws. That caller is refused like any other, and

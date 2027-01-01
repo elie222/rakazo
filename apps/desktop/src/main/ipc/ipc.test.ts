@@ -33,7 +33,11 @@ const APP_URL = "https://app.example.com";
 
 function fakeWindow(url: string) {
   const frame = { url };
-  const contents = { mainFrame: frame, isDestroyed: () => false } as unknown as WebContents;
+  const contents = {
+    mainFrame: frame,
+    isDestroyed: () => false,
+    getURL: () => url,
+  } as unknown as WebContents;
   const win = { webContents: contents, isDestroyed: () => false } as unknown as BrowserWindow;
   return { win, frame, event: { sender: contents, senderFrame: frame } as IpcCaller };
 }
@@ -210,6 +214,12 @@ describe("sentFrom", () => {
     expect(sentFrom("setup", setup.event)).toBe(true);
     expect(sentFrom("app", setup.event)).toBe(false);
     expect(sentFrom("setup", app.event)).toBe(false);
+  });
+
+  it("refuses setup IPC from a frame that navigated away from the setup page", () => {
+    const { setup } = open();
+    setup.frame.url = "https://evil.example.test";
+    expect(sentFrom("setup", setup.event)).toBe(false);
   });
 
   it("lets a committed background page finish sign-in and end dictation without starting either", () => {
