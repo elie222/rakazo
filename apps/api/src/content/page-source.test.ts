@@ -4,7 +4,7 @@ import type {
   ConnectorEvent,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
-import { InstalledConnectorProvider } from "@rakazo/adapters";
+import { ConnectorRegistry, InstalledConnectorProvider, McpConnector } from "@rakazo/adapters";
 import type { PageLiveBinding } from "@rakazo/contracts";
 import { PAGE_LIVE_RESULT_MAX_BYTES, PAGE_SOURCE_ERROR_CODES } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
@@ -46,7 +46,9 @@ function setup(config: Setup = {}) {
   const executed: { call: ConnectorCall; ctx: AdapterContext }[] = [];
   const connector = {
     describe: () => ({ id: "fake", contractVersion: "1", adapterVersion: "1", capabilities: {} }),
-    discoverTools: vi.fn(async () => config.tools ?? [READ_TOOL]),
+    discoverTools: vi.fn(async (ctx: AdapterContext) =>
+      ctx.connectedConnections?.length ? (config.tools ?? [READ_TOOL]) : [],
+    ),
     resolveCall: vi.fn(async () => undefined),
     execute(call: ConnectorCall, ctx: AdapterContext) {
       executed.push({ call, ctx });
@@ -154,11 +156,7 @@ describe("reading a live source", () => {
       const read = createPageSourceReader({
         connector: connector as never,
         binding: vi.fn(async () => ({ tool: "installed__fastmail-1__read_email", args: {} })),
-        context: vi.fn(async () => ({
-          connectedConnections: [
-            { id: "conn-1", connectorId: "installed", externalId: "fastmail", displayName: "Mail" },
-          ],
-        })),
+        context: vi.fn(async () => ({ connectedConnections: [] })),
         rules: vi.fn(async () => []),
       });
       const result = await read(ALICE, INPUT);
@@ -331,6 +329,7 @@ describe("the stored binding", () => {
             id: "page-1",
             userId: "alice",
             spaceId: "space-1",
+            bot: { id: "bot-1" },
             visibility: "private",
             currentVersion: 3,
             grants: [],
@@ -428,6 +427,120 @@ describe("the stored binding", () => {
     expect(await storedPageBinding(fakePrisma({ source: null }).prisma)(ALICE, INPUT)).toBeNull();
     const bad = fakePrisma({ source: source({ tool: 4 }) });
     expect(await storedPageBinding(bad.prisma)(ALICE, INPUT)).toBeNull();
+  });
+});
+
+describe("a live source on a custom MCP server", () => {
+  const TOOL = "mcp__budget__get_accounts";
+  const server = {
+    id: "server-1",
+    slug: "budget",
+    name: "Budget",
+    transport: "streamable_http",
+    endpoint: "https://mcp.example.test/mcp",
+    secretId: null,
+    args: [],
+    revision: 1,
+  };
+
+  /** Alice's page from `bot-1`, shared with Bob. `grants` lists who turned the server on for it. */
+  function shared(grants: string[]) {
+    const called: string[] = [];
+    const reply = (id: unknown, result: unknown) => Response.json({ jsonrpc: "2.0", id, result });
+    const fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const message = (await request.json()) as { id?: number; method: string };
+      called.push(message.method);
+      if (message.method === "initialize")
+        return reply(message.id, {
+          protocolVersion: "2025-11-25",
+          capabilities: { tools: {} },
+          serverInfo: { name: "budget", version: "1" },
+        });
+      if (message.method === "tools/list")
+        return reply(message.id, {
+          tools: [
+            {
+              name: "get_accounts",
+              inputSchema: { type: "object" },
+              annotations: { readOnlyHint: true },
+            },
+          ],
+        });
+      if (message.method === "tools/call")
+        return reply(message.id, { content: [{ type: "text", text: "Savings" }] });
+      return new Response(null, { status: 202 });
+    };
+    const assigned = ({ where }: { where: { botId: string; userId: string } }) =>
+      where.botId === "bot-1" && grants.includes(where.userId)
+        ? [{ ...where, serverId: server.id, allowAllTools: true, allowedTools: [], server }]
+        : [];
+    const source = { sales: { snapshot: 1, live: { tool: TOOL } } };
+    const prisma = {
+      page: {
+        findFirst: async () => ({
+          id: "page-1",
+          userId: "alice",
+          spaceId: "space-1",
+          bot: { id: "bot-1", spaceId: "space-1", archivedAt: null },
+          visibility: "people",
+          currentVersion: 3,
+          space: { memberships: [] },
+          grants: [{ id: "grant-1", firstVersion: 1, access: "view" }],
+        }),
+      },
+      pageVersion: {
+        findUnique: async () => ({
+          source: `/* page-sources\n${JSON.stringify(source)}\n*/\nexport default 1;`,
+        }),
+      },
+      spaceMember: { findUnique: async () => ({ id: "member-owner" }) },
+      spacePolicy: { findUnique: async () => null },
+      botMcpServer: {
+        findMany: async (query: never) => assigned(query),
+        findFirst: async (query: never) => assigned(query)[0] ?? null,
+      },
+      mcpServer: {
+        findMany: async () => [],
+        findFirst: async () => null,
+        updateMany: async () => ({ count: 1 }),
+      },
+      $transaction: async (work: (tx: unknown) => unknown) => work(prisma),
+    };
+    const connector = new McpConnector(prisma as never, {} as never, {
+      network: { fetch, resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }] },
+    });
+    const context = vi.fn(async () => ({ connectedConnections: [] }));
+    const read = createPageSourceReader({
+      connector: new ConnectorRegistry([connector]),
+      binding: storedPageBinding(prisma as never),
+      context,
+      rules: async () => [],
+    });
+    return { read, called, context };
+  }
+
+  it("reads through the page's bot for its owner, who has no connected app", async () => {
+    const { read, called } = shared(["alice"]);
+    expect((await read(ALICE, INPUT)).value).toEqual({
+      content: [{ type: "text", text: "Savings" }],
+    });
+    expect(called).toContain("tools/call");
+  });
+
+  it("answers not_connected, without reaching a server, for anyone else or once it is turned off", async () => {
+    // Bob's own grant on the same bot does not let someone else's page call his server. He is
+    // refused before any of his apps are looked up.
+    for (const [viewer, grants, lookups] of [
+      [BOB, ["alice", "bob"], 0],
+      [ALICE, [], 1],
+    ] as const) {
+      const { read, called, context } = shared([...grants]);
+      expect((await refusal(read(viewer, INPUT))).code).toBe(PAGE_SOURCE_ERROR_CODES.not_connected);
+      expect(called).toEqual([]);
+      expect(context).toHaveBeenCalledTimes(lookups);
+    }
   });
 });
 
