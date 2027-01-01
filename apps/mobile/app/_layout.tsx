@@ -292,7 +292,7 @@ function WideSplitFrame({
   const handleStyle = useAnimatedStyle(() => {
     const edge = paneWidth.value * openProgress.value - DIVIDER_GRAB_WIDTH / 2;
     return {
-      ...(rtl ? { right: edge } : { left: edge }),
+      start: edge,
       opacity: openProgress.value,
     };
   });
