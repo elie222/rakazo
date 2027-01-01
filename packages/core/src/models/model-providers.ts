@@ -897,6 +897,8 @@ export function chatModelChoices(
       label: missing?.label ?? saved?.modelId ?? selectedKey,
       provider: saved?.provider,
       modelId: saved?.modelId,
+      // No connection lists it, so it never belongs behind a router's drill-down row.
+      modelRouter: false,
       ...(missing?.images === undefined ? {} : { images: missing.images }),
     });
   }

@@ -122,6 +122,19 @@ describe("botModelState", () => {
     expect(state.savedModelKey("gone::old")).toBe("");
   });
 
+  it("names a pinned model by its catalog label after its provider is removed", () => {
+    const state = botModelState({
+      credentials,
+      catalog: [
+        ...catalog,
+        { provider: "gone", id: "old", label: "Vendor: Old" },
+      ] as ModelCatalogEntry[],
+      me,
+      modelKey: "gone::old",
+    });
+    expect(state.choices[0]).toMatchObject({ key: "gone::old", label: "Old" });
+  });
+
   it("follows the bot's own model", () => {
     const state = botModelState({
       credentials,
