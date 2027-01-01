@@ -1,11 +1,14 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { toolRequiresApproval } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OpenRouterMediaGenerationProvider } from "../providers/media/openrouter/openrouter-media.js";
+import { clearOpenRouterMediaModelsForTest } from "../providers/media/openrouter/openrouter-media-models.js";
 import { selectBuiltinToolsForRun } from "../runs/tools/run-tool-selection.js";
-import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
+import {
+  FakeMediaGenerationProvider,
+  GENERATED_IMAGE_MAX_BYTES,
+} from "./media-generation-provider.js";
 import { generateMediaFromTool, IMAGE_EDITS_UNAVAILABLE } from "./media-generation-tools.js";
 
 const run = { id: "run", threadId: "thread", botId: "bot", spaceId: "space", userId: "owner" };
@@ -56,6 +59,7 @@ function setup() {
 }
 
 describe("bot media tools", () => {
+  beforeEach(clearOpenRouterMediaModelsForTest);
   it("uses existing approval and per-bot disable controls, hidden by default", () => {
     for (const name of ["generate_image", "generate_video"])
       expect(toolRequiresApproval(name, false)).toBe(true);
@@ -109,6 +113,10 @@ describe("bot media tools", () => {
       });
     for (const seconds of [undefined, 0, 4, 4.5, 31, 12])
       expect(await submit(seconds)).toHaveProperty("error");
+    expect(await submit(15)).toEqual({
+      error:
+        "The selected video model does not support that duration. Supported durations: 30, 60 seconds.",
+    });
     expect(externalEffect.create).not.toHaveBeenCalled();
     expect(await submit(60)).toMatchObject({ status: "queued" });
     expect(price).toHaveBeenCalledWith("video", 0, (provider.prices.videoMicros * 60) / 4);
@@ -116,6 +124,30 @@ describe("bot media tools", () => {
       prompt: "move",
       duration: 60,
     });
+  });
+  it("formats contiguous supported durations as a range when a length is rejected", async () => {
+    const { options, externalEffect } = setup();
+    const provider = new OpenRouterMediaGenerationProvider({
+      apiKey: "fake",
+      videoModel: "lab/range",
+      fetch: vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
+        Response.json({
+          data: [{ id: "lab/range", name: "Range", supported_durations: [4, 5, 6, 7, 8, 10, 15] }],
+        }),
+      ),
+    });
+    expect(
+      await generateMediaFromTool({
+        ...options,
+        provider,
+        name: "generate_video",
+        args: { prompt: "move", durationSeconds: 20 },
+      }),
+    ).toEqual({
+      error:
+        "The selected video model does not support that duration. Supported durations: 4–8, 10, 15 seconds.",
+    });
+    expect(externalEffect.create).not.toHaveBeenCalled();
   });
   it.each([400, 422, 502])(
     "releases a video hold only on definite rejection (HTTP %i)",
@@ -568,7 +600,7 @@ describe("bot media tools", () => {
     const { options, provider, attach, externalEffect } = setup();
     vi.spyOn(provider, "generateImage")
       .mockResolvedValueOnce({
-        bytes: new Uint8Array(ATTACHMENT_MAX_BYTES + 1),
+        bytes: new Uint8Array(GENERATED_IMAGE_MAX_BYTES + 1),
         mimeType: "image/png",
       })
       .mockResolvedValueOnce({ bytes: new Uint8Array([1]), mimeType: "video/mp4" });

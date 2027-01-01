@@ -38,6 +38,8 @@ import {
 import { composioSlugKey } from "./composio-connection-state.js";
 import { personalDiscovery } from "./composio-discovery.js";
 import {
+  classifyComposioError,
+  classifyComposioResultError,
   collectLogIds,
   composioResultError,
   isComposioOutage,
@@ -657,7 +659,7 @@ export class ComposioConnector implements ComposioProvider {
     try {
       const scopedError = scopedAccountCallError(call, context);
       if (scopedError) {
-        yield { type: "error", message: scopedError };
+        yield { type: "error", reason: "not_connected", message: scopedError };
         return;
       }
       const connections = personalSessionConnections(context);
@@ -673,12 +675,17 @@ export class ComposioConnector implements ComposioProvider {
         });
         yield {
           type: "error",
+          reason: "auth_required",
           message: `The ${stale} connection is no longer active. Ask the user to reconnect ${stale}.`,
         };
         return;
       }
       if (!session) {
-        yield { type: "error", message: "No active Composio connection for this tool." };
+        yield {
+          type: "error",
+          reason: "not_connected",
+          message: "No active Composio connection for this tool.",
+        };
         return;
       }
       const planned = expandComposioMultiExecute(call.tool, call.args ?? {}).map((item) => ({
@@ -689,6 +696,7 @@ export class ComposioConnector implements ComposioProvider {
       if (unpinned) {
         yield {
           type: "error",
+          reason: "not_connected",
           message: `The account requested for ${unpinned.tool} is not connected to this workspace.`,
         };
         return;
@@ -708,13 +716,11 @@ export class ComposioConnector implements ComposioProvider {
         // A failed or hook-blocked call can come back with an empty error.
         if (result.error || result.resultType !== "completed") {
           const logIds = collectLogIds(executed);
+          const rawError = composioResultError(result.error || `${item.tool} failed`, result.data);
           yield {
             type: "error",
-            message: withRecoveryHint(
-              sanitizeIntegrationError(
-                composioResultError(result.error || `${item.tool} failed`, result.data),
-              ),
-            ),
+            reason: classifyComposioResultError(rawError),
+            message: withRecoveryHint(sanitizeIntegrationError(rawError)),
             ...(logIds.length > 0 ? { logIds } : {}),
           };
           return;
@@ -743,6 +749,7 @@ export class ComposioConnector implements ComposioProvider {
       const logIds = collectLogIds(executed);
       yield {
         type: "error",
+        reason: classifyComposioError(error),
         message: withRecoveryHint(sanitizeIntegrationError(error)),
         ...(logIds.length > 0 ? { logIds } : {}),
       };

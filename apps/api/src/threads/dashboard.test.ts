@@ -48,7 +48,7 @@ describe("extractDashboardCardsFromMessage", () => {
       }),
       "user-2",
     );
-    expect(otherUser[0]?.canAnswer).toBe(false);
+    expect(otherUser).toEqual([]);
 
     const answered = extractDashboardCardsFromMessage(
       makeMessage({
@@ -92,6 +92,14 @@ describe("extractDashboardCardsFromMessage", () => {
             status: "connected",
           },
           {
+            kind: "app_connect",
+            provider: "slack",
+            name: "Slack",
+            description: "Read messages",
+            logo: null,
+            status: "dismissed",
+          },
+          {
             kind: "tool_question",
             question: { message: "Enter region", fields: [] },
             status: "pending",
@@ -108,6 +116,7 @@ describe("extractDashboardCardsFromMessage", () => {
       ["choice", "pending", "Pick a plan", true],
       ["mcp_approval", "pending", "CRM Server", true],
       ["app_connect", "resolved", "Google Drive", false],
+      ["app_connect", "resolved", "Slack", false],
       ["tool_question", "pending", "Enter region", true],
     ]);
   });
@@ -169,6 +178,39 @@ describe("extractDashboardCardsFromMessage", () => {
       Date.parse("2026-12-27T10:30:00.000Z"),
     );
     expect(endedToolQuestion[0]).toMatchObject({ status: "resolved", canAnswer: false });
+  });
+
+  it("keeps another member's pending connection card out of the viewer's queue", () => {
+    const extract = (
+      viewerUserId: string,
+      status: "pending" | "dismissed",
+      overrides: Parameters<typeof makeMessage>[0] = {},
+    ) =>
+      extractDashboardCardsFromMessage(
+        makeMessage({
+          run: { status: "completed", trigger: "user", userId: "user-1" },
+          blocks: [
+            {
+              kind: "mcp_approval",
+              name: "CRM Server",
+              serverId: "srv-1",
+              transport: "streamable_http",
+              endpoint: "https://example.com/mcp",
+              needsOAuth: true,
+              status,
+            },
+          ],
+          ...overrides,
+        }),
+        viewerUserId,
+      );
+
+    expect(extract("user-2", "pending")).toEqual([]);
+    expect(extract("user-1", "pending")[0]).toMatchObject({ status: "pending", canAnswer: true });
+    expect(extract("user-2", "pending", { runId: null, run: null })[0]).toMatchObject({
+      status: "pending",
+    });
+    expect(extract("user-2", "dismissed")[0]).toMatchObject({ status: "resolved" });
   });
 
   it("resolves bots on group threads (via run.bot) and private member chats (via memberBot)", () => {

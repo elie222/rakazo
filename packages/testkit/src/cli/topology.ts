@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import path from "node:path";
 import type { RunsListOutput } from "@rakazo/contracts";
-import { isTerminal } from "@rakazo/core";
+import { errorMessage, isTerminal } from "@rakazo/core";
 import { computerNetworkNameFor } from "@rakazo/sandbox-supervisor/computer-spec";
 
 const composeFile = path.resolve("infra/compose/docker-compose.topology.yml");
@@ -264,7 +264,7 @@ async function waitForHealth(baseUrl: string, timeoutMs: number) {
       }
       last = JSON.stringify(body);
     } catch (error) {
-      last = error instanceof Error ? error.message : String(error);
+      last = errorMessage(error);
     }
     await delay(500);
   }

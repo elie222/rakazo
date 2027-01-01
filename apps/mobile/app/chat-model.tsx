@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ThinkingLevel } from "@rakazo/contracts";
-import { botModelKey, botModelPick, botModelState } from "@rakazo/core";
+import { botModelKey, botModelPick, botModelState, hasWarmPromptCache } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -17,23 +17,46 @@ import { useScreenQuery } from "../lib/query/screen-query";
 export default function ChatModelScreen() {
   const { t } = useLingui();
   const router = useRouter();
-  const { botId } = useLocalSearchParams<{ botId: string }>();
+  const { botId, lastReplyAt } = useLocalSearchParams<{ botId: string; lastReplyAt?: string }>();
   const botRead = rpcQuery("bots/get", { botId });
   const bot = useScreenQuery(botRead);
   const me = useScreenQuery(rpcQuery("me"));
   const catalog = useScreenQuery(rpcQuery("models/list"));
   const credentials = useScreenQuery(rpcQuery("models/credentials"));
   const save = useSave({
-    // A model pick also resets thinking; a thinking pick sends only the level.
-    save: (patch: { modelKey?: string; thinkingLevel: ThinkingLevel | null }, send) =>
+    // A model pick also resets thinking unless restoring a previous model; a thinking pick sends only the level.
+    save: (
+      patch: {
+        modelKey?: string;
+        thinkingLevel: ThinkingLevel | null;
+        undo?: { modelKey: string; thinkingLevel: ThinkingLevel | null };
+      },
+      send,
+    ) =>
       send("bots/update", {
         botId,
         ...(patch.modelKey === undefined
           ? { thinkingLevel: patch.thinkingLevel }
-          : botModelPick(patch.modelKey)),
+          : { ...botModelPick(patch.modelKey), thinkingLevel: patch.thinkingLevel }),
       }),
     // The chat's chip and the bot's settings read the bot again.
     stale: [botRead.queryKey],
+    onSaved: (_updated, patch) => {
+      const restore = patch.undo;
+      if (!restore) return;
+      Alert.alert(
+        t`Prompt cache reset`,
+        t`Switching models means the next reply may take longer and use more tokens.`,
+        [
+          {
+            text: t`Undo`,
+            onPress: () =>
+              save.run({ modelKey: restore.modelKey, thinkingLevel: restore.thinkingLevel }),
+          },
+          { text: t`OK`, style: "cancel" },
+        ],
+      );
+    },
     onFailed: (error) => Alert.alert(errorText(error, t`Could not change the model`)),
   });
 
@@ -57,6 +80,7 @@ export default function ChatModelScreen() {
   const failure = bot.error ?? me.error ?? catalog.error ?? credentials.error;
   // With no provider connected there is nothing to switch to, so the sheet offers a connection.
   const connectable = Boolean(state?.nothingConnected);
+  const cacheWarm = hasWarmPromptCache(lastReplyAt, state?.selectedProvider);
 
   return (
     <ModelPickerList
@@ -77,7 +101,17 @@ export default function ChatModelScreen() {
         const modelKey = state?.pickedModelKey(choice.key);
         if (modelKey === undefined) return;
         // A new model starts on its own default thinking, as it does from the bot's settings.
-        save.run({ modelKey, thinkingLevel: null });
+        save.run({
+          modelKey,
+          thinkingLevel: null,
+          undo: cacheWarm
+            ? {
+                modelKey: savedKey,
+                thinkingLevel:
+                  (bot.data?.thinkingLevel as ThinkingLevel | null | undefined) ?? null,
+              }
+            : undefined,
+        });
       }}
       header={
         state?.thinkingLevels.length || connectable ? (
@@ -110,6 +144,18 @@ export default function ChatModelScreen() {
               </SettingsGroup>
             ) : null}
           </View>
+        ) : undefined
+      }
+      footer={
+        state && !connectable ? (
+          <SettingsGroup>
+            <SettingsRow
+              accessibilityRole="button"
+              chevron="right"
+              onPress={() => router.push("/models")}
+              title={t`Add provider`}
+            />
+          </SettingsGroup>
         ) : undefined
       }
     />

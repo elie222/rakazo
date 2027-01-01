@@ -7,6 +7,7 @@ import { otherAccounts } from "../api/server-menu";
 import { currentSessionAccount, loadServerSession, parkedAccounts } from "../api/server-sessions";
 import { currentSessionGeneration, loadVerifiedScope, settledSessionToken } from "../api/session";
 import { hasSignedInBefore, rememberSignedIn } from "../auth/returning-user";
+import { localCacheDb } from "../cache/local-db";
 import { cacheFolder } from "../platform/cache-folder";
 import { loadActivityMode } from "../preferences/activity-mode";
 import {
@@ -20,12 +21,17 @@ import { loadSavedInbox } from "./saved-chats";
 import { preloadCollapsedSections } from "./sections/use-collapsed-sections";
 
 const ROOT = "inbox-cache-v1";
+const KIND_ACCOUNT_INBOX = "inbox-account";
 const MAX_ACCOUNT_FILE_BYTES = 1024 * 1024;
 const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 const MAX_ACCOUNTS = 20;
 const MAX_ROWS = 200;
 const MAX_SPACES = 40;
 const folder = cacheFolder(ROOT);
+const ACCOUNT_INBOX_BUDGET = {
+  totalBytes: MAX_TOTAL_BYTES,
+  maxCount: MAX_ACCOUNTS,
+} as const;
 
 type StoredAccountInbox = {
   key: string;
@@ -182,45 +188,66 @@ function isRowArray(value: unknown): value is Array<{ id: string }> {
   );
 }
 
+function parseStoredAccountInbox(
+  raw: string,
+  apiBase: string,
+  userId: string,
+): StoredAccountInbox | null {
+  const key = accountKey({ apiBase, userId });
+  const parsed = JSON.parse(raw) as StoredAccountInbox | null;
+  if (!parsed || typeof parsed !== "object" || parsed.key !== key) return null;
+  const active =
+    parsed.active &&
+    typeof parsed.active.spaceId === "string" &&
+    parsed.active.userId === userId &&
+    parsed.active.apiBase === apiBase &&
+    isRowArray(parsed.active.bots) &&
+    isRowArray(parsed.active.groups) &&
+    isRowArray(parsed.active.botSections) &&
+    isRowArray(parsed.active.spaces)
+      ? (displayIdentityResult(
+          ["bootstrap"],
+          parsed.active,
+          identityLabels(),
+        ) as ActiveInboxSnapshot)
+      : undefined;
+  const parked =
+    parsed.parked &&
+    typeof parsed.parked.id === "string" &&
+    isRowArray(parsed.parked.bots) &&
+    isRowArray(parsed.parked.groups) &&
+    isRowArray(parsed.parked.botSections)
+      ? (displayIdentityResult(
+          ["bootstrap"],
+          parsed.parked,
+          identityLabels(),
+        ) as ParkedInboxSnapshot)
+      : undefined;
+  if (!active && !parked) return null;
+  return { key, active, parked };
+}
+
 function readStoredAccountInbox(apiBase: string, userId: string): StoredAccountInbox | null {
   try {
+    if (localCacheDb.isAvailable()) {
+      const entry = localCacheDb.get(apiBase, KIND_ACCOUNT_INBOX, userId);
+      if (entry) {
+        if (entry.byteSize > MAX_ACCOUNT_FILE_BYTES) return null;
+        return parseStoredAccountInbox(entry.payload, apiBase, userId);
+      }
+    }
     const file = accountFile(apiBase, userId);
     if (!file.exists || file.size > MAX_ACCOUNT_FILE_BYTES) return null;
-    const key = accountKey({ apiBase, userId });
-    const parsed = JSON.parse(file.textSync()) as StoredAccountInbox | null;
-    if (!parsed || typeof parsed !== "object" || parsed.key !== key) return null;
-    const active =
-      parsed.active &&
-      typeof parsed.active.spaceId === "string" &&
-      parsed.active.userId === userId &&
-      parsed.active.apiBase === apiBase &&
-      isRowArray(parsed.active.bots) &&
-      isRowArray(parsed.active.groups) &&
-      isRowArray(parsed.active.botSections) &&
-      isRowArray(parsed.active.spaces)
-        ? (displayIdentityResult(
-            ["bootstrap"],
-            parsed.active,
-            identityLabels(),
-          ) as ActiveInboxSnapshot)
-        : undefined;
-    const parked =
-      parsed.parked &&
-      typeof parsed.parked.id === "string" &&
-      isRowArray(parsed.parked.bots) &&
-      isRowArray(parsed.parked.groups) &&
-      isRowArray(parsed.parked.botSections)
-        ? (displayIdentityResult(
-            ["bootstrap"],
-            parsed.parked,
-            identityLabels(),
-          ) as ParkedInboxSnapshot)
-        : undefined;
-    if (!active && !parked) return null;
-    return { key, active, parked };
+    return parseStoredAccountInbox(file.textSync(), apiBase, userId);
   } catch {
     return null;
   }
+}
+
+const onDiskFingerprint = new Map<string, string>();
+
+function fingerprintKey(apiBase: string, userId: string): string {
+  return `${encodeURIComponent(apiBase)}/${encodeURIComponent(userId)}`;
 }
 
 /** Epoch-fenced disk write for one signed-in account. Drops quietly if signed out before commit. */
@@ -233,20 +260,54 @@ export function writeCachedAccountInbox(
   const entry = inboxCache.get(key);
   if (entry.source === "empty" || (!entry.active && !entry.parked)) return;
   try {
+    const active = entry.active ? sanitizeActive(entry.active) : undefined;
+    const parked = entry.parked ? sanitizeParked(entry.parked) : undefined;
     const payload: StoredAccountInbox = {
       key,
-      ...(entry.active ? { active: sanitizeActive(entry.active) } : {}),
-      ...(entry.parked ? { parked: sanitizeParked(entry.parked) } : {}),
+      ...(active ? { active } : {}),
+      ...(parked ? { parked } : {}),
     };
     if (epoch !== inboxCache.epoch(key)) return;
+    // Compare ignoring `savedAt` so an unchanged refresh skips TextEncoder + disk writes.
+    const fingerprint = JSON.stringify({
+      key,
+      ...(active ? { active: { ...active, savedAt: 0 } } : {}),
+      ...(parked ? { parked: { ...parked, savedAt: 0 } } : {}),
+    });
+    const fpKey = fingerprintKey(account.apiBase, account.userId);
+    if (localCacheDb.isAvailable()) {
+      if (onDiskFingerprint.get(fpKey) === fingerprint) return;
+      const text = JSON.stringify(payload);
+      const bytes = new TextEncoder().encode(text).length;
+      if (bytes > MAX_ACCOUNT_FILE_BYTES) return;
+      onDiskFingerprint.delete(fpKey);
+      if (
+        localCacheDb.set({
+          scope: account.apiBase,
+          kind: KIND_ACCOUNT_INBOX,
+          cacheKey: account.userId,
+          payload: text,
+          byteSize: bytes,
+          budget: ACCOUNT_INBOX_BUDGET,
+          guard: () => epoch === inboxCache.epoch(key),
+        })
+      ) {
+        onDiskFingerprint.set(fpKey, fingerprint);
+        return;
+      }
+    }
+    const file = accountFile(account.apiBase, account.userId);
+    if (onDiskFingerprint.get(fpKey) === fingerprint && file.exists) return;
     const text = JSON.stringify(payload);
     const bytes = new TextEncoder().encode(text).length;
     if (bytes > MAX_ACCOUNT_FILE_BYTES) return;
-    folder.write(accountFile(account.apiBase, account.userId), text, {
+    onDiskFingerprint.delete(fpKey);
+    folder.write(file, text, {
       totalBytes: MAX_TOTAL_BYTES,
       bytes,
       counts: [{ matches: () => true, max: MAX_ACCOUNTS }],
     });
+    onDiskFingerprint.set(fpKey, fingerprint);
   } catch {
     // Disk cache is best-effort; memory remains authoritative.
   }
@@ -259,6 +320,8 @@ export function forgetCachedAccountInbox(apiBase: string, userId = ""): void {
     return;
   }
   inboxCache.forgetAccount(apiBase, userId);
+  onDiskFingerprint.delete(fingerprintKey(apiBase, userId));
+  localCacheDb.remove(apiBase, KIND_ACCOUNT_INBOX, userId);
   try {
     const file = accountFile(apiBase, userId);
     if (file.exists) folder.remove(file);
@@ -270,6 +333,11 @@ export function forgetCachedAccountInbox(apiBase: string, userId = ""): void {
 /** Forgets every cached account belonging to a removed server. */
 export function forgetCachedServerInboxes(apiBase: string): void {
   inboxCache.forgetServer(apiBase);
+  const prefix = `${encodeURIComponent(apiBase)}/`;
+  for (const fpKey of [...onDiskFingerprint.keys()]) {
+    if (fpKey.startsWith(prefix)) onDiskFingerprint.delete(fpKey);
+  }
+  localCacheDb.removeByScope(apiBase, KIND_ACCOUNT_INBOX);
   try {
     const dir = new Directory(Paths.cache, ROOT, encodeURIComponent(apiBase));
     if (dir.exists) dir.delete();
@@ -281,7 +349,9 @@ export function forgetCachedServerInboxes(apiBase: string): void {
 /** Forgets every account's cached inbox in memory and on disk (full sign-out). */
 export function clearAllCachedAccountInboxes(): void {
   startupSession = null;
+  onDiskFingerprint.clear();
   inboxCache.clearAll();
+  localCacheDb.clearKinds([KIND_ACCOUNT_INBOX]);
   try {
     folder.clear();
   } catch {

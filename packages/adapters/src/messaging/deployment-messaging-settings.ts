@@ -1,9 +1,10 @@
 import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import { ClientError, retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma, withTransactionRetry } from "@rakazo/db";
+import { transaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { credentialDigest } from "../secrets/credential-digest.js";
+import { matchesSecretRef } from "../secrets/secret-changes.js";
 import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup.js";
 import {
   cleanUpUnsavedSecret,
@@ -95,7 +96,7 @@ export class DeploymentMessagingSettings {
     this.codecs = new Map(codecs.map((codec) => [codec.provider, codec]));
     this.secrets.onChange?.((ref) => {
       for (const [provider, entry] of this.cache) {
-        if (entry.ciphertext === ref) this.cache.delete(provider);
+        if (matchesSecretRef(ref, entry.ciphertext)) this.cache.delete(provider);
       }
     });
   }
@@ -146,7 +147,7 @@ export class DeploymentMessagingSettings {
     let invalidated = false;
     const unsubscribe =
       this.secrets.onChange?.((ref) => {
-        if (ref === row.ciphertext) invalidated = true;
+        if (matchesSecretRef(ref, row.ciphertext)) invalidated = true;
       }) ?? (() => {});
     try {
       const plaintext = await this.secrets.load(
@@ -238,33 +239,32 @@ export class DeploymentMessagingSettings {
     const recordId = deploymentMessagingRecordId(provider);
     const stored = await this.secrets.put(JSON.stringify(config), context, { recordId });
     const cleanup = (ref: string): SecretCleanup => ({ kind: "secret_tables", recordId, ref });
-    const dropped = await withTransactionRetry(() =>
-      this.prisma.$transaction(
-        async (tx) => {
-          const current = await tx.integrationProviderConfig.findUnique({ where: { id: rowId } });
-          if (
-            options.expectedCiphertext !== undefined &&
-            current?.ciphertext !== options.expectedCiphertext
-          ) {
-            throw new ConcurrentConfigChangeError();
-          }
-          await tx.integrationProviderConfig.upsert({
-            where: { id: rowId },
-            create: { id: rowId, ciphertext: stored.ciphertext },
-            update: { ciphertext: stored.ciphertext },
-          });
-          await savedSecretIn({ secrets: this.secrets, jobs }, tx, stored.ciphertext);
-          const old =
-            current && current.ciphertext !== stored.ciphertext
-              ? cleanup(current.ciphertext)
-              : undefined;
-          if (old) {
-            await recordSecretCleanup({ secrets: this.secrets, jobs }, tx, old);
-          }
-          return old;
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
+    const dropped = await transaction(
+      this.prisma,
+      async (tx) => {
+        const current = await tx.integrationProviderConfig.findUnique({ where: { id: rowId } });
+        if (
+          options.expectedCiphertext !== undefined &&
+          current?.ciphertext !== options.expectedCiphertext
+        ) {
+          throw new ConcurrentConfigChangeError();
+        }
+        await tx.integrationProviderConfig.upsert({
+          where: { id: rowId },
+          create: { id: rowId, ciphertext: stored.ciphertext },
+          update: { ciphertext: stored.ciphertext },
+        });
+        await savedSecretIn({ secrets: this.secrets, jobs }, tx, stored.ciphertext);
+        const old =
+          current && current.ciphertext !== stored.ciphertext
+            ? cleanup(current.ciphertext)
+            : undefined;
+        if (old) {
+          await recordSecretCleanup({ secrets: this.secrets, jobs }, tx, old);
+        }
+        return old;
+      },
+      { serializable: true },
     ).catch(async (error: unknown) => {
       await cleanUpUnsavedSecret(
         { prisma: this.prisma as PrismaClient, secrets: this.secrets, jobs },
@@ -333,22 +333,21 @@ export class DeploymentMessagingSettings {
     }
     const rowId = deploymentMessagingRowId(provider);
     const recordId = deploymentMessagingRecordId(provider);
-    const dropped = await withTransactionRetry(() =>
-      this.prisma.$transaction(
-        async (tx) => {
-          const current = await tx.integrationProviderConfig.findUnique({ where: { id: rowId } });
-          if (!current) return undefined;
-          await tx.integrationProviderConfig.delete({ where: { id: rowId } });
-          const cleanup: SecretCleanup = {
-            kind: "secret_tables",
-            recordId,
-            ref: current.ciphertext,
-          };
-          await recordSecretCleanup({ secrets: this.secrets, jobs }, tx, cleanup);
-          return cleanup;
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
+    const dropped = await transaction(
+      this.prisma,
+      async (tx) => {
+        const current = await tx.integrationProviderConfig.findUnique({ where: { id: rowId } });
+        if (!current) return undefined;
+        await tx.integrationProviderConfig.delete({ where: { id: rowId } });
+        const cleanup: SecretCleanup = {
+          kind: "secret_tables",
+          recordId,
+          ref: current.ciphertext,
+        };
+        await recordSecretCleanup({ secrets: this.secrets, jobs }, tx, cleanup);
+        return cleanup;
+      },
+      { serializable: true },
     );
     this.cache.delete(provider);
     if (!dropped) return false;

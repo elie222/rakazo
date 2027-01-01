@@ -1,3 +1,4 @@
+import { errorMessage } from "@rakazo/core";
 import type { ReactNode } from "react";
 import { Component, createContext } from "react";
 
@@ -19,7 +20,7 @@ export class ErrorBoundary extends Component<{ children?: ReactNode }, { message
   declare context: string;
   override state = { message: null as string | null };
   static getDerivedStateFromError(error: unknown) {
-    return { message: error instanceof Error ? error.message : String(error) };
+    return { message: errorMessage(error) };
   }
   override componentDidUpdate(prevProps: { children?: ReactNode }) {
     // New content (say, after the reader picks another period) gets a fresh try. Unchanged

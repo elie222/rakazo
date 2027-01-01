@@ -21,13 +21,10 @@ import {
   openAISpeechVoice,
 } from "../../../voice/openai-voices.js";
 import {
+  postVoiceTranscription,
   readVoiceAudio,
-  readVoiceJson,
   requireOk,
-  speechUploadName,
   verifyVoiceHttpGet,
-  voiceLanguageHint,
-  voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
 import { CHATGPT_LIVE_CHOICE, openChatGptLiveSession } from "./chatgpt-live.js";
@@ -100,25 +97,15 @@ export class OpenAIVoiceProvider implements VoiceProvider {
     request: VoiceTranscribeRequest,
     context: AdapterContext,
   ): Promise<{ text: string; usage?: VoiceUsage; providerRequestId?: string }> {
-    const form = new FormData();
     const model = request.model || STT_MODEL;
-    form.set("model", model);
-    if (model === "whisper-1") form.set("response_format", "verbose_json");
-    const language = voiceLanguageHint(request.language);
-    if (language?.length === 2) form.set("language", language);
-    form.set(
-      "file",
-      new Blob([new Uint8Array(request.audio)], { type: request.mimeType || "audio/webm" }),
-      speechUploadName(request.mimeType),
-    );
-    const res = await fetch(`${API}/audio/transcriptions`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${request.apiKey}` },
-      body: form,
-      signal: deadlineSignal(60_000, request.signal ?? context.signal),
+    const { res, body } = await postVoiceTranscription({
+      url: `${API}/audio/transcriptions`,
+      provider: "OpenAI",
+      model,
+      request,
+      context,
+      ...(model === "whisper-1" ? { responseFormat: "verbose_json" } : {}),
     });
-    const body = await readVoiceJson(res, { requireValid: res.ok });
-    if (!res.ok) throw voiceRequestError(res.status, "OpenAI", "transcribing", body);
     const result = body as {
       text?: unknown;
       duration?: number;

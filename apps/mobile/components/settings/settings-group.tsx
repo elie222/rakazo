@@ -1,4 +1,4 @@
-import { mobileRadius, typeScale } from "@rakazo/ui-tokens";
+import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { Children, Fragment, isValidElement } from "react";
 import type { PressableProps, TextInputProps } from "react-native";
@@ -14,6 +14,7 @@ import {
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { androidRipple } from "../../lib/appearance/ripple";
 import { stacksAtTextScale } from "../../lib/appearance/text-scale";
+import { getMobileRadius } from "../../lib/appearance/ui-theme";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeSwitch } from "../native/native-switch";
 import { Chevron } from "../ui/row-accessories";
@@ -251,7 +252,7 @@ function createSettingsStyles() {
       paddingHorizontal: 16,
     },
     card: {
-      borderRadius: mobileRadius.group,
+      borderRadius: getMobileRadius().group,
       borderCurve: "continuous",
       overflow: "hidden",
       backgroundColor: native.groupedCell,

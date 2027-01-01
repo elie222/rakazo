@@ -34,6 +34,7 @@ import {
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
+  lockBotForDeletion,
   pageImageStorageKeys,
   recordComputerRunEnd,
   retireMemberComputers,
@@ -44,6 +45,7 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { stopBotBackgroundWork } from "../computers/bot-background-work.js";
 import {
   checkpointAndStopComputer,
   isTeamBotFolderName,
@@ -56,7 +58,7 @@ import { deleteRetiredMemberComputers } from "../computers/member-computers.js";
 import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { BrowserStoppedReleaseError } from "../computers/screens/computer-screens.js";
-import { toComputerRef } from "../computers/screens/computer-support.js";
+import { screenIsAsleep, toComputerRef } from "../computers/screens/computer-support.js";
 import {
   purgeDeletedBotMemory,
   recordDeletedBotMemoryPurge,
@@ -387,6 +389,7 @@ export async function archiveBot(
     ...activeRoutines.map((routine) => deps.jobs.cancel(routineJobKey(routine.id))),
   ]);
   await releaseTeamComputerScreen(deps, bot, dedicated?.id, context);
+  await stopBotBackgroundWork(deps, bot, context, { excludeRunId: options?.keepRunId });
   const currentDedicated = dedicated
     ? await deps.prisma.computer.findUnique({ where: { id: dedicated.id } })
     : null;
@@ -404,12 +407,8 @@ export async function archiveBot(
     await stopRunning(currentDedicated);
 
   async function stopRunning(computer: Computer) {
-    const reason = await checkpointAndStopComputer(
-      deps,
-      computer,
-      toComputerRef(computer),
-      context,
-    );
+    const ref = toComputerRef(computer);
+    const reason = await checkpointAndStopComputer(deps, computer, ref, context);
     const stopped = await deps.prisma.computer.updateMany({
       where: { id: computer.id, state: "running", providerRef: computer.providerRef },
       data: stoppedComputer({ machine: "kept", control: "keep" }),
@@ -466,6 +465,7 @@ export async function destroyBot(
   const sharedComputer = await releaseTeamComputerScreen(deps, bot, dedicated?.id, context, {
     cancelRunWork: true,
   });
+  await stopBotBackgroundWork(deps, bot, context);
   if (ref) {
     if (options.strictTeardown) await deps.sandbox.destroy(ref, context, { requireRemoval: true });
     else await deps.sandbox.destroy(ref, context).catch(() => undefined);
@@ -484,12 +484,7 @@ export async function destroyBot(
   // Deleting the bot deletes its thread, so this waits out snapshot reads holding that row.
   const deletion = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<Array<{ id: string; webhookSecretId: string | null }>>`
-        SELECT id, "webhookSecretId"
-        FROM bots
-        WHERE id = ${bot.id} AND "spaceId" = ${bot.spaceId}
-        FOR UPDATE
-      `;
+      const locked = await lockBotForDeletion(tx, bot);
       // A concurrent removal of the same bot committed while this one waited for the lock;
       // it owns the deletion and the cleanup that follows.
       if (locked.length === 0) return null;
@@ -809,11 +804,6 @@ async function removeStoredArtifacts(
 function archivedMemoryDirectory(name: string, botId: string) {
   const safeName = name.replace(/[\\/]/g, "-").trim() || "Bot";
   return `Archived bots/${safeName} (${botId})`;
-}
-
-// Releasing a screen runs a command that can resume a sleeping computer.
-function screenIsAsleep(state: string) {
-  return state === "stopped" || state === "suspended";
 }
 
 async function releaseTeamComputerScreen(

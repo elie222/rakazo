@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import type {
   BrowserSyncConfigPatch,
@@ -19,8 +19,9 @@ import {
   normalizeBrowserSyncHost,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { isSpaceOwner, runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { isPermanentDecryptFailure } from "../secrets/secrets.js";
 
@@ -64,14 +65,6 @@ interface LockedConnectionRow {
   revision: number;
   pairedAt: Date | null;
   revokedAt: Date | null;
-}
-
-function browserSyncTokenHash(token: string): string {
-  return createHash("sha256").update(token, "utf8").digest("hex");
-}
-
-function generateBrowserSyncToken(): string {
-  return `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
 }
 
 /** Deterministic AAD bound to connection + siteKey so concurrent upserts never mismatch AAD. */
@@ -207,8 +200,8 @@ export async function createBrowserSyncConnection(
   input: { name?: string },
   apiUrl: string,
 ): Promise<BrowserSyncConnectResult> {
-  const token = generateBrowserSyncToken();
-  const tokenHash = browserSyncTokenHash(token);
+  const token = mintToken(TOKEN_PREFIX);
+  const tokenHash = hashToken(token);
   const now = new Date();
 
   const { created, spaceName } = await prisma.$transaction(async (tx) => {
@@ -490,13 +483,9 @@ export async function revokeMemberBrowserSync(
  */
 async function isActiveSpaceOwner(
   db: Pick<PrismaClient, "spaceMember">,
-  { spaceId, userId }: { spaceId: string; userId: string },
+  ref: { spaceId: string; userId: string },
 ): Promise<boolean> {
-  const owner = await db.spaceMember.findFirst({
-    where: { spaceId, userId, role: "owner", member: { user: { deactivatedAt: null } } },
-    select: { id: true },
-  });
-  return owner !== null;
+  return isSpaceOwner(db, ref, { activeAccount: true });
 }
 
 export async function authenticateBrowserSyncToken(
@@ -505,7 +494,7 @@ export async function authenticateBrowserSyncToken(
 ): Promise<BrowserSyncAuthConnection | null> {
   const token = rawToken.trim();
   if (!token.startsWith(TOKEN_PREFIX) || token.length < 20) return null;
-  const tokenHash = browserSyncTokenHash(token);
+  const tokenHash = hashToken(token);
   return runAsSystem("authenticate browser sync extension token", async () => {
     const row = await prisma.browserSyncConnection.findUnique({
       where: { tokenHash },
@@ -816,12 +805,9 @@ export async function loadBrowserSyncStateForSpace(
   );
   if (!connection) return null;
   const owner = await runAsSystem("verify browser sync owner membership", () =>
-    prisma.spaceMember.findUnique({
-      where: { spaceId_userId: { spaceId, userId: connection.userId } },
-      select: { role: true },
-    }),
+    isSpaceOwner(prisma, { spaceId, userId: connection.userId }),
   );
-  if (owner?.role !== "owner") return null;
+  if (!owner) return null;
 
   const policy = {
     mode: toMode(connection.mode),

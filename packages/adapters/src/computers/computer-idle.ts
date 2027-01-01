@@ -52,7 +52,10 @@ import { announceUnsavedHome, postComputerNote, reportStuckComputer } from "./co
 import { lostComputerDiskUpdate } from "./computer-recovery.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace, sleepDeferReason } from "./computer-workspace.js";
-import { LINUX_BACKGROUND_HOLDERS } from "./linux-background-holders.js";
+import {
+  LINUX_BACKGROUND_HOLDERS,
+  REAP_STALE_LINUX_BACKGROUND_HOLDERS,
+} from "./linux-background-holders.js";
 import { computerTimeUsedUp } from "./sandbox/sandbox-billing.js";
 import {
   isSandboxDamagedError,
@@ -105,7 +108,7 @@ type SleepHold =
   | "coding_agent"
   | "suspension_claim_unavailable"
   | "suspension_claim_changed";
-const BACKGROUND_WORK_MARKER_PREFIX = "/tmp/rakazo-background-";
+export const BACKGROUND_WORK_MARKER_PREFIX = "/tmp/rakazo-background-";
 const BACKGROUND_WORK_IDLE_SENTINEL = "rakazo-background-idle";
 
 export const BACKGROUND_WORK_LAUNCH = [
@@ -291,6 +294,7 @@ export const BACKGROUND_WORK_PROBE = [
   LINUX_BACKGROUND_HOLDERS,
   'markers=("$prefix"*)',
   "if [ -d /proc ]; then",
+  REAP_STALE_LINUX_BACKGROUND_HOLDERS,
   `  holders="$(linux_background_holders --sweep "\${markers[@]}")" || exit 2`,
   '  [ -n "$holders" ] && exit 0',
   "  idle",
@@ -513,11 +517,10 @@ export async function sleepComputerIfIdle(
     const cleared = await deps.prisma.$transaction(async (tx) =>
       tx.computer.updateMany({
         where: ownClaim,
-        data: await lostComputerDiskUpdate(
-          tx,
-          computer,
-          ignoreOwnPending ? checkpointedAt : undefined,
-        ),
+        data: await lostComputerDiskUpdate(tx, computer, {
+          control: "release",
+          ignorePendingAt: ignoreOwnPending ? checkpointedAt : undefined,
+        }),
       }),
     );
     if (cleared.count === 1) {

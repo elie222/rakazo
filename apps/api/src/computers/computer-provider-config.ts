@@ -34,8 +34,8 @@ import type { Actor, ComputerProviderSettings, ComputerProviderUpdate } from "@r
 import { COMPUTER_SIGN_IN_CALLBACK_PATH } from "@rakazo/contracts";
 import { computerProviderProblems } from "@rakazo/contracts/computer";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { Prisma, runAsSystem, withTransactionRetry } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import { runAsSystem, transaction } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { requireAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
@@ -224,35 +224,34 @@ export async function updateComputerProviderSettings(
   let replaced: SecretCleanup | undefined;
   try {
     // Read what this save replaces in the same transaction, so concurrent saves each remove theirs.
-    replaced = await withTransactionRetry(() =>
-      runAsSystem("an admin configures computers", () =>
-        deps.prisma.$transaction(
-          async (tx) => {
-            const current = await tx.deploymentSettings.findUnique({
-              where: { id: "default" },
-              select: { computerProviderCipher: true },
-            });
-            await tx.deploymentSettings.upsert({
-              where: { id: "default" },
-              create: {
-                id: "default",
-                computerProvider: input.provider,
-                computerProviderCipher: stored.ciphertext,
-              },
-              update: {
-                computerProvider: input.provider,
-                computerProviderCipher: stored.ciphertext,
-              },
-            });
-            await savedSecretIn(deps, tx, stored.ciphertext);
-            const previous = current?.computerProviderCipher;
-            if (!previous || previous === stored.ciphertext) return undefined;
-            const cleanup = deploymentSecret(previous);
-            await recordSecretCleanup(deps, tx, cleanup);
-            return cleanup;
-          },
-          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-        ),
+    replaced = await runAsSystem("an admin configures computers", () =>
+      transaction(
+        deps.prisma,
+        async (tx) => {
+          const current = await tx.deploymentSettings.findUnique({
+            where: { id: "default" },
+            select: { computerProviderCipher: true },
+          });
+          await tx.deploymentSettings.upsert({
+            where: { id: "default" },
+            create: {
+              id: "default",
+              computerProvider: input.provider,
+              computerProviderCipher: stored.ciphertext,
+            },
+            update: {
+              computerProvider: input.provider,
+              computerProviderCipher: stored.ciphertext,
+            },
+          });
+          await savedSecretIn(deps, tx, stored.ciphertext);
+          const previous = current?.computerProviderCipher;
+          if (!previous || previous === stored.ciphertext) return undefined;
+          const cleanup = deploymentSecret(previous);
+          await recordSecretCleanup(deps, tx, cleanup);
+          return cleanup;
+        },
+        { serializable: true },
       ),
     );
   } catch (error) {
@@ -376,23 +375,22 @@ async function saveAccountConnection(
   // Serializable, so a token refresh committed meanwhile makes this read again, never act on a
   // copy the refresh replaced.
   const replace = (label: string, create?: (tx: Prisma.TransactionClient) => Promise<string>) =>
-    withTransactionRetry(() =>
-      runAsSystem(label, () =>
-        deps.prisma.$transaction(
-          async (tx) => {
-            const kept = await create?.(tx);
-            const rows = await tx.secret.findMany({
-              where: { ...mine, ...(kept ? { id: { not: kept } } : {}) },
-              select: { id: true, ciphertext: true },
-            });
-            // Read before the rows go: once deleted, their sign-ins could never be ended.
-            const ended = await endedSignIns(deps, rows, saved);
-            await tx.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
-            await recordRowCleanups(deps, tx, rows);
-            return { rows, ended };
-          },
-          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-        ),
+    runAsSystem(label, () =>
+      transaction(
+        deps.prisma,
+        async (tx) => {
+          const kept = await create?.(tx);
+          const rows = await tx.secret.findMany({
+            where: { ...mine, ...(kept ? { id: { not: kept } } : {}) },
+            select: { id: true, ciphertext: true },
+          });
+          // Read before the rows go: once deleted, their sign-ins could never be ended.
+          const ended = await endedSignIns(deps, rows, saved);
+          await tx.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
+          await recordRowCleanups(deps, tx, rows);
+          return { rows, ended };
+        },
+        { serializable: true },
       ),
     );
   let replaced: Awaited<ReturnType<typeof replace>>;

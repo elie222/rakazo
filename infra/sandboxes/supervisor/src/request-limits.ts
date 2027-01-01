@@ -12,15 +12,17 @@ function supervisorFileContentLimit(maxBytes: number): number {
 export const MAX_SUPERVISOR_FILE_REQUEST_BYTES =
   supervisorFileContentLimit(maxUploadSizeBytes) + 64 * 1024;
 
-/** Keep normal control requests small; file writes also need a base64 JSON envelope. */
+/** Keep normal control requests small; file writes also need room for binary or base64 uploads. */
 export function supervisorRequestBodyLimit(
   method: string,
   pathname: string,
   maxBytes = maxUploadSizeBytes,
 ): number {
-  return method === "POST" && /^\/computers\/[^/]+\/files\/?$/.test(pathname)
-    ? supervisorFileContentLimit(maxBytes) + 64 * 1024
-    : MAX_SUPERVISOR_REQUEST_BYTES;
+  if (/^\/computers\/[^/]+\/files\/?$/.test(pathname)) {
+    if (method === "PUT") return Math.max(MAX_SUPERVISOR_REQUEST_BYTES, maxBytes);
+    if (method === "POST") return supervisorFileContentLimit(maxBytes) + 64 * 1024;
+  }
+  return MAX_SUPERVISOR_REQUEST_BYTES;
 }
 
 export function supervisorFileWriteSchema(maxBytes = maxUploadSizeBytes) {

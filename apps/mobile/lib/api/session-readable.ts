@@ -10,6 +10,7 @@ export async function untilSessionReadable(
   currentState: () => string | null | undefined,
   subscribe: (listener: (state: AppStateStatus) => void) => () => void,
 ): Promise<void> {
+  if (currentState() === "active") return;
   let onScreen: (() => void) | undefined;
   const shown = new Promise<void>((resolve) => {
     onScreen = resolve;

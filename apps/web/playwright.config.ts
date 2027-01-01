@@ -16,9 +16,12 @@ const skipHeavy = process.env.E2E_SKIP_HEAVY === "1";
 const heavySpecs = ["page-browser", "pages"];
 export const PR_SMOKE_SPECS = [
   "golden.spec.ts",
+  "account/account-deletion.spec.ts",
   "account/desktop-checkout.spec.ts",
   "account/first-account-setup.spec.ts",
+  "account/model-oauth-emulator.spec.ts",
   "account/onboarding-model-required.spec.ts",
+  "account/ui-appearance.spec.ts",
   "approvals/consequential-approval.spec.ts",
   "bots/bot-crud.spec.ts",
   "bots/routine-execution.spec.ts",
@@ -34,6 +37,7 @@ export const PR_SMOKE_SPECS = [
   "chat/unusable-answer-retry.spec.ts",
   "computers/computer-boot-leave.spec.ts",
   "pages/page-web-app.spec.ts",
+  "settings/add-provider-labels.spec.ts",
   "settings/integration-setup.spec.ts",
   "settings/trusted-link-sites-settings.spec.ts",
   "shell/point-ask.spec.ts",
@@ -70,9 +74,10 @@ export default defineConfig({
   grepInvert: skipNightly ? /@nightly/ : undefined,
   forbidOnly: Boolean(process.env.CI),
   // Specs that must stay ordered opt into test.describe.configure({ mode: "serial" }).
-  // CI keeps two workers per shard: GitHub's 4-vCPU runners starve at four concurrent Chromiums,
-  // and wall clock drops more from extra shards (separate machines) than from packing one box.
-  // Heavy page-browser runs alone with one worker so its second Chromium is not fighting a peer.
+  // CI defaults to two workers per shard (nightly runs against vite dev); PR preview shards pass
+  // E2E_WORKERS=3 because serving a built bundle leaves headroom on GitHub's 4-vCPU runners,
+  // whereas four concurrent Chromiums still starve. Heavy page-browser runs alone with one worker
+  // so its second Chromium is not fighting a peer.
   fullyParallel: !realSandbox,
   workers: realSandbox
     ? 1
@@ -93,7 +98,10 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: process.env.E2E_PREVIEW === "1" ? "pnpm preview --strictPort" : "pnpm dev",
+    command:
+      process.env.E2E_PREVIEW === "1"
+        ? "./node_modules/.bin/vite preview --strictPort"
+        : "pnpm dev",
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

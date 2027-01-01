@@ -142,7 +142,7 @@ export function VoiceChatCard({
       ) : null}
       <Collapsible open={open} className="contents">
         <CollapsibleContent className="flex flex-col">
-          <div className="space-y-1.5 px-3 pb-3 text-body">
+          <div className="space-y-1.5 px-3 pb-3 text-body wrap-anywhere">
             {transcript.map((line) => {
               if (!line.text) {
                 return <span key={line.id} data-message-id={line.id} className="sr-only" />;
@@ -151,14 +151,14 @@ export function VoiceChatCard({
                 <p
                   key={line.id}
                   data-message-id={line.id}
-                  dir="auto"
                   className={cn(
                     line.role === "user"
                       ? "text-end text-muted-foreground"
                       : "rounded-md bg-muted/60 px-3 py-2 text-foreground",
                   )}
                 >
-                  {line.text}
+                  {/* Only the words follow their language: the side says who spoke. */}
+                  <span dir="auto">{line.text}</span>
                 </p>
               );
             })}

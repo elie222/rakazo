@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { INVITED_TRIAL_WEEKS } from "@rakazo/contracts";
+import { AppLocaleSchema, INVITED_TRIAL_WEEKS } from "@rakazo/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { agentImportEmail } from "./agent-import-email.js";
 import {
@@ -302,6 +302,11 @@ describe("email languages", () => {
     const turkish = await spaceInvitationEmail("guest@example.test", invitation, "tr");
     expect(turkish.subject).toBe("Ana sizi Rakazo'da Clients alanına davet etti");
     expect(turkish.text).not.toContain("kuruluş");
+  });
+
+  it("has an email catalog for every app language but English", () => {
+    const languages = AppLocaleSchema.options.filter((locale) => locale !== "en");
+    expect(Object.keys(CATALOGS)).toEqual(expect.arrayContaining(languages));
   });
 
   it.each(Object.entries(CATALOGS))(

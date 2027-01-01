@@ -229,13 +229,21 @@ function makeDisconnectDeps(
   const prisma = {
     userVoiceCredential: {
       findMany,
+      findFirst: vi.fn().mockResolvedValue(null),
       deleteMany: credentialDeleteMany,
       count: voiceCount,
     },
-    spaceVoicePreference: { deleteMany: preferenceDeleteMany },
-    userVoicePreference: { deleteMany: accountPreferenceDeleteMany },
+    spaceVoicePreference: {
+      findMany: vi.fn().mockResolvedValue([]),
+      deleteMany: preferenceDeleteMany,
+    },
+    userVoicePreference: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      deleteMany: accountPreferenceDeleteMany,
+    },
     userModelCredential: { count: modelCount },
     secret: { deleteMany: secretDeleteMany },
+    $queryRaw: vi.fn().mockResolvedValue([{ bypass: "off", key: "", login: "" }]),
     $transaction: vi.fn(),
   };
   prisma.$transaction.mockImplementation(async (callback: (tx: typeof prisma) => unknown) =>
@@ -378,6 +386,501 @@ describe("disconnectVoiceCredential", () => {
       },
     );
     expect(transaction).not.toHaveBeenCalled();
+  });
+
+  function makeStatefulVoiceDeps(initial: {
+    credentials: Array<{
+      id: string;
+      userId: string;
+      provider: string;
+      secretId: string;
+      transcriptionEnabled?: boolean;
+      createdAt?: Date;
+      updatedAt?: Date;
+    }>;
+    accountPreferences?: Array<{
+      userId: string;
+      credentialId: string;
+      isDefault: boolean;
+      voiceId: string;
+      speechModel?: string | null;
+      realtimeModel?: string | null;
+      updatedAt?: Date;
+    }>;
+    spacePreferences?: Array<{
+      spaceId: string;
+      userId: string;
+      credentialId: string;
+      isDefault: boolean;
+      voiceId: string;
+      speechModel?: string | null;
+      realtimeModel?: string | null;
+      updatedAt?: Date;
+    }>;
+    spaceOverrides?: Array<{ spaceId: string; userId: string }>;
+  }) {
+    const credentials = initial.credentials.map((row) => ({
+      transcriptionEnabled: true,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      ...row,
+    }));
+    const accountPreferences = (initial.accountPreferences ?? []).map((row) => ({
+      speechModel: null,
+      realtimeModel: null,
+      updatedAt: new Date(0),
+      ...row,
+    }));
+    const spacePreferences = (initial.spacePreferences ?? []).map((row) => ({
+      speechModel: null,
+      realtimeModel: null,
+      updatedAt: new Date(0),
+      ...row,
+    }));
+    const spaceOverrides = initial.spaceOverrides ?? [];
+
+    const matchesIn = (value: string, filter: string | { in: string[] } | { not: string }) => {
+      if (typeof filter === "string") return value === filter;
+      if ("in" in filter) return filter.in.includes(value);
+      return value !== filter.not;
+    };
+
+    const byRecency = <T extends { updatedAt: Date; credentialId?: string; id?: string }>(
+      rows: T[],
+    ) =>
+      [...rows].sort((a, b) => {
+        const time = b.updatedAt.getTime() - a.updatedAt.getTime();
+        if (time !== 0) return time;
+        return (b.credentialId ?? b.id ?? "").localeCompare(a.credentialId ?? a.id ?? "");
+      });
+
+    const prisma = {
+      userVoiceCredential: {
+        findMany: vi.fn(async ({ where }: { where: { userId: string; provider?: string } }) =>
+          credentials.filter(
+            (row) =>
+              row.userId === where.userId &&
+              (where.provider === undefined || row.provider === where.provider),
+          ),
+        ),
+        findFirst: vi.fn(async ({ where }: { where: { userId: string; provider?: string } }) => {
+          const matching = credentials.filter(
+            (row) =>
+              row.userId === where.userId &&
+              (where.provider === undefined || row.provider === where.provider),
+          );
+          return byRecency(matching)[0] ?? null;
+        }),
+        deleteMany: vi.fn(
+          async ({ where }: { where: { userId: string; id: { in: string[] } } }) => {
+            const before = credentials.length;
+            for (let i = credentials.length - 1; i >= 0; i--) {
+              if (
+                credentials[i]!.userId === where.userId &&
+                where.id.in.includes(credentials[i]!.id)
+              ) {
+                credentials.splice(i, 1);
+              }
+            }
+            return { count: before - credentials.length };
+          },
+        ),
+        count: vi.fn(
+          async ({ where }: { where: { secretId: string } }) =>
+            credentials.filter((row) => row.secretId === where.secretId).length,
+        ),
+      },
+      userVoicePreference: {
+        findFirst: vi.fn(
+          async ({
+            where,
+            include,
+          }: {
+            where: {
+              userId: string;
+              isDefault?: boolean;
+              credentialId?: string | { in: string[] };
+            };
+            include?: { credential?: boolean };
+          }) => {
+            const matching = accountPreferences.filter(
+              (row) =>
+                row.userId === where.userId &&
+                (where.isDefault === undefined || row.isDefault === where.isDefault) &&
+                (where.credentialId === undefined ||
+                  matchesIn(row.credentialId, where.credentialId)),
+            );
+            const sorted = [...matching].sort((a, b) => {
+              if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+              return byRecency([a, b])[0] === a ? -1 : 1;
+            });
+            const row = sorted[0];
+            if (!row) return null;
+            if (!include?.credential) return row;
+            const credential = credentials.find((c) => c.id === row.credentialId);
+            return credential ? { ...row, credential } : null;
+          },
+        ),
+        deleteMany: vi.fn(
+          async ({ where }: { where: { userId: string; credentialId: { in: string[] } } }) => {
+            const before = accountPreferences.length;
+            for (let i = accountPreferences.length - 1; i >= 0; i--) {
+              if (
+                accountPreferences[i]!.userId === where.userId &&
+                where.credentialId.in.includes(accountPreferences[i]!.credentialId)
+              ) {
+                accountPreferences.splice(i, 1);
+              }
+            }
+            return { count: before - accountPreferences.length };
+          },
+        ),
+        updateMany: vi.fn(
+          async ({
+            where,
+            data,
+          }: {
+            where: {
+              userId: string;
+              isDefault?: boolean;
+              credentialId?: string | { not: string };
+            };
+            data: { isDefault?: boolean };
+          }) => {
+            let count = 0;
+            for (const row of accountPreferences) {
+              if (
+                row.userId === where.userId &&
+                (where.isDefault === undefined || row.isDefault === where.isDefault) &&
+                (where.credentialId === undefined ||
+                  matchesIn(row.credentialId, where.credentialId))
+              ) {
+                if (data.isDefault !== undefined) row.isDefault = data.isDefault;
+                count++;
+              }
+            }
+            return { count };
+          },
+        ),
+        upsert: vi.fn(
+          async ({
+            where,
+            create,
+            update,
+          }: {
+            where: { userId_credentialId: { userId: string; credentialId: string } };
+            create: {
+              userId: string;
+              credentialId: string;
+              isDefault?: boolean;
+              voiceId?: string;
+            };
+            update: { isDefault?: boolean; voiceId?: string };
+          }) => {
+            const existing = accountPreferences.find(
+              (row) =>
+                row.userId === where.userId_credentialId.userId &&
+                row.credentialId === where.userId_credentialId.credentialId,
+            );
+            if (existing) {
+              Object.assign(existing, update);
+              return existing;
+            }
+            const created = {
+              userId: create.userId,
+              credentialId: create.credentialId,
+              isDefault: create.isDefault ?? false,
+              voiceId: create.voiceId ?? "",
+              speechModel: null,
+              realtimeModel: null,
+              updatedAt: new Date(),
+            };
+            accountPreferences.push(created);
+            return created;
+          },
+        ),
+      },
+      spaceVoicePreference: {
+        findMany: vi.fn(
+          async ({
+            where,
+          }: {
+            where: {
+              userId: string;
+              spaceId?: string;
+              isDefault?: boolean;
+              credentialId?: string | { in: string[] };
+            };
+          }) =>
+            spacePreferences.filter(
+              (row) =>
+                row.userId === where.userId &&
+                (where.spaceId === undefined || row.spaceId === where.spaceId) &&
+                (where.isDefault === undefined || row.isDefault === where.isDefault) &&
+                (where.credentialId === undefined ||
+                  matchesIn(row.credentialId, where.credentialId)),
+            ),
+        ),
+        findFirst: vi.fn(
+          async ({
+            where,
+            include,
+          }: {
+            where: {
+              userId: string;
+              spaceId: string;
+              isDefault?: boolean;
+              credentialId?: string | { in: string[] };
+            };
+            include?: { credential?: boolean };
+          }) => {
+            const matching = spacePreferences.filter(
+              (row) =>
+                row.userId === where.userId &&
+                row.spaceId === where.spaceId &&
+                (where.isDefault === undefined || row.isDefault === where.isDefault) &&
+                (where.credentialId === undefined ||
+                  matchesIn(row.credentialId, where.credentialId)),
+            );
+            const sorted = [...matching].sort((a, b) => {
+              if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+              return byRecency([a, b])[0] === a ? -1 : 1;
+            });
+            const row = sorted[0];
+            if (!row) return null;
+            if (!include?.credential) return row;
+            const credential = credentials.find((c) => c.id === row.credentialId);
+            return credential ? { ...row, credential } : null;
+          },
+        ),
+        deleteMany: vi.fn(
+          async ({ where }: { where: { userId: string; credentialId: { in: string[] } } }) => {
+            const before = spacePreferences.length;
+            for (let i = spacePreferences.length - 1; i >= 0; i--) {
+              if (
+                spacePreferences[i]!.userId === where.userId &&
+                where.credentialId.in.includes(spacePreferences[i]!.credentialId)
+              ) {
+                spacePreferences.splice(i, 1);
+              }
+            }
+            return { count: before - spacePreferences.length };
+          },
+        ),
+        updateMany: vi.fn(
+          async ({
+            where,
+            data,
+          }: {
+            where: {
+              userId: string;
+              spaceId?: string;
+              isDefault?: boolean;
+              credentialId?: string | { not: string };
+            };
+            data: { isDefault?: boolean };
+          }) => {
+            let count = 0;
+            for (const row of spacePreferences) {
+              if (
+                row.userId === where.userId &&
+                (where.spaceId === undefined || row.spaceId === where.spaceId) &&
+                (where.isDefault === undefined || row.isDefault === where.isDefault) &&
+                (where.credentialId === undefined ||
+                  matchesIn(row.credentialId, where.credentialId))
+              ) {
+                if (data.isDefault !== undefined) row.isDefault = data.isDefault;
+                count++;
+              }
+            }
+            return { count };
+          },
+        ),
+        upsert: vi.fn(
+          async ({
+            where,
+            create,
+            update,
+          }: {
+            where: {
+              spaceId_userId_credentialId: {
+                spaceId: string;
+                userId: string;
+                credentialId: string;
+              };
+            };
+            create: {
+              spaceId: string;
+              userId: string;
+              credentialId: string;
+              isDefault?: boolean;
+              voiceId?: string;
+            };
+            update: { isDefault?: boolean; voiceId?: string };
+          }) => {
+            const key = where.spaceId_userId_credentialId;
+            const existing = spacePreferences.find(
+              (row) =>
+                row.spaceId === key.spaceId &&
+                row.userId === key.userId &&
+                row.credentialId === key.credentialId,
+            );
+            if (existing) {
+              Object.assign(existing, update);
+              return existing;
+            }
+            const created = {
+              spaceId: create.spaceId,
+              userId: create.userId,
+              credentialId: create.credentialId,
+              isDefault: create.isDefault ?? false,
+              voiceId: create.voiceId ?? "",
+              speechModel: null,
+              realtimeModel: null,
+              updatedAt: new Date(),
+            };
+            spacePreferences.push(created);
+            return created;
+          },
+        ),
+      },
+      spaceSettingOverride: {
+        findUnique: vi.fn(
+          async ({
+            where,
+          }: {
+            where: {
+              spaceId_userId_setting: { spaceId: string; userId: string; setting: string };
+            };
+          }) => {
+            const key = where.spaceId_userId_setting;
+            return spaceOverrides.some(
+              (row) => row.spaceId === key.spaceId && row.userId === key.userId,
+            )
+              ? { setting: key.setting }
+              : null;
+          },
+        ),
+      },
+      userModelCredential: { count: vi.fn().mockResolvedValue(0) },
+      secret: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      $queryRaw: vi.fn().mockResolvedValue([{ bypass: "off", key: "", login: "" }]),
+      $transaction: vi.fn(),
+    };
+    prisma.$transaction.mockImplementation(async (callback: (tx: typeof prisma) => unknown) =>
+      callback(prisma),
+    );
+    return {
+      prisma: prisma as unknown as PrismaClient,
+      deps: {
+        prisma: prisma as unknown as PrismaClient,
+        secrets: { put: vi.fn(), load: vi.fn() },
+      } as unknown as VoiceDeps,
+    };
+  }
+
+  it("promotes the remaining connected provider to account default when disconnecting the default", async () => {
+    const { deps, prisma } = makeStatefulVoiceDeps({
+      credentials: [
+        { id: "cred-openai", userId: actor.userId, provider: "openai", secretId: "sec-openai" },
+        { id: "cred-11", userId: actor.userId, provider: "elevenlabs", secretId: "sec-11" },
+      ],
+      accountPreferences: [
+        { userId: actor.userId, credentialId: "cred-openai", isDefault: false, voiceId: "alloy" },
+        { userId: actor.userId, credentialId: "cred-11", isDefault: true, voiceId: "rachel" },
+      ],
+    });
+
+    await disconnectVoiceCredential(deps, actor, { provider: "elevenlabs" });
+
+    await expect(db.findDefaultVoiceCredential(prisma, actor)).resolves.toMatchObject({
+      id: "cred-openai",
+      provider: "openai",
+      isDefault: true,
+      voiceId: "alloy",
+    });
+    await expect(effectiveVoiceStatus(deps, actor)).resolves.toMatchObject({
+      configured: true,
+      ready: true,
+      provider: "openai",
+      voiceId: "alloy",
+    });
+  });
+
+  it("promotes a remaining credential that had no account preference row yet", async () => {
+    const { deps, prisma } = makeStatefulVoiceDeps({
+      credentials: [
+        { id: "cred-openai", userId: actor.userId, provider: "openai", secretId: "sec-openai" },
+        { id: "cred-11", userId: actor.userId, provider: "elevenlabs", secretId: "sec-11" },
+      ],
+      accountPreferences: [
+        { userId: actor.userId, credentialId: "cred-11", isDefault: true, voiceId: "rachel" },
+      ],
+    });
+
+    await disconnectVoiceCredential(deps, actor, { provider: "elevenlabs" });
+
+    await expect(db.findDefaultVoiceCredential(prisma, actor)).resolves.toMatchObject({
+      id: "cred-openai",
+      provider: "openai",
+      isDefault: true,
+    });
+  });
+
+  it("promotes a remaining provider in every Space override whose default was disconnected", async () => {
+    const overrideSpace = { userId: actor.userId, spaceId: "space-2" };
+    const { deps, prisma } = makeStatefulVoiceDeps({
+      credentials: [
+        { id: "cred-openai", userId: actor.userId, provider: "openai", secretId: "sec-openai" },
+        { id: "cred-11", userId: actor.userId, provider: "elevenlabs", secretId: "sec-11" },
+      ],
+      accountPreferences: [
+        { userId: actor.userId, credentialId: "cred-openai", isDefault: true, voiceId: "alloy" },
+      ],
+      spacePreferences: [
+        {
+          spaceId: "space-2",
+          userId: actor.userId,
+          credentialId: "cred-11",
+          isDefault: true,
+          voiceId: "rachel",
+        },
+        {
+          spaceId: "space-2",
+          userId: actor.userId,
+          credentialId: "cred-openai",
+          isDefault: false,
+          voiceId: "nova",
+        },
+      ],
+      spaceOverrides: [overrideSpace],
+    });
+
+    await disconnectVoiceCredential(deps, actor, { provider: "elevenlabs" });
+
+    await expect(db.findDefaultVoiceCredential(prisma, overrideSpace)).resolves.toMatchObject({
+      id: "cred-openai",
+      provider: "openai",
+      isDefault: true,
+      voiceId: "nova",
+    });
+  });
+
+  it("does not promote another provider when disconnecting a non-default provider", async () => {
+    const { deps, prisma } = makeStatefulVoiceDeps({
+      credentials: [
+        { id: "cred-openai", userId: actor.userId, provider: "openai", secretId: "sec-openai" },
+        { id: "cred-11", userId: actor.userId, provider: "elevenlabs", secretId: "sec-11" },
+      ],
+      accountPreferences: [
+        { userId: actor.userId, credentialId: "cred-openai", isDefault: false, voiceId: "alloy" },
+        { userId: actor.userId, credentialId: "cred-11", isDefault: false, voiceId: "rachel" },
+      ],
+    });
+
+    await disconnectVoiceCredential(deps, actor, { provider: "elevenlabs" });
+
+    await expect(db.findDefaultVoiceCredential(prisma, actor)).resolves.toBeNull();
   });
 });
 
@@ -633,6 +1136,66 @@ describe("synthesizeVoice", () => {
     expect(synthesize.mock.calls[0]?.[0]).toMatchObject({ voiceId: "account-voice" });
     await synthesizeVoice(deps, actor, { text: "Hello" });
     expect(synthesize.mock.calls[1]?.[0]).toMatchObject({ voiceId: "space-voice" });
+  });
+
+  function botVoiceDeps(synthesize: ReturnType<typeof vi.fn>) {
+    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
+    const prisma = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ voiceId: "bot-voice" }) },
+      spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
+      userVoicePreference: {
+        findFirst: vi.fn().mockResolvedValue({
+          voiceId: "voice-1",
+          credential: { id: "cred-1", provider: "fish-audio", secretId: "secret-1" },
+        }),
+      },
+      secret: {
+        findFirst: vi.fn().mockResolvedValue({ id: "secret-1", ciphertext: "cipher" }),
+      },
+    };
+    return { prisma, secrets: { load: () => "fish-key" } } as unknown as VoiceDeps;
+  }
+
+  it("speaks with the default voice when the provider refuses the bot's saved one", async () => {
+    const synthesize = vi
+      .fn()
+      .mockRejectedValueOnce(new VoiceProviderRefusedError("unknown voice", 400))
+      .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/mpeg" });
+
+    const clip = await synthesizeVoice(botVoiceDeps(synthesize), actor, {
+      botId: "bot-1",
+      text: "Hello",
+    });
+
+    expect(synthesize.mock.calls.map(([request]) => request.voiceId)).toEqual([
+      "bot-voice",
+      "voice-1",
+    ]);
+    expect(clip.voiceId).toBe("voice-1");
+  });
+
+  it("retries only once and reports why the default voice failed", async () => {
+    const synthesize = vi
+      .fn()
+      .mockRejectedValueOnce(new VoiceProviderRefusedError("unknown voice", 404))
+      .mockRejectedValue(new VoiceProviderRefusedError("busy", 429));
+
+    await expect(
+      synthesizeVoice(botVoiceDeps(synthesize), actor, { botId: "bot-1", text: "Hello" }),
+    ).rejects.toMatchObject({ code: "VOICE_RATE_LIMITED" });
+    expect(synthesize).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["a voice named in the request", "asked-voice", 404],
+    ["a rate limit", undefined, 429],
+  ])("does not retry %s", async (_case, voiceId, status) => {
+    const synthesize = vi.fn().mockRejectedValue(new VoiceProviderRefusedError("refused", status));
+
+    await expect(
+      synthesizeVoice(botVoiceDeps(synthesize), actor, { botId: "bot-1", voiceId, text: "Hello" }),
+    ).rejects.toThrow();
+    expect(synthesize).toHaveBeenCalledOnce();
   });
 
   it.each([

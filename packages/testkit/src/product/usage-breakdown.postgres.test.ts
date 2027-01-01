@@ -9,10 +9,6 @@ import { asSystem } from "../system-db.js";
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
 
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
-
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeBreakdown = hasDb ? describe : describe.skip;
 const DAY = 24 * 60 * 60 * 1000;
@@ -459,6 +455,8 @@ describeBreakdown("usage.breakdown", () => {
         call(work.id, home.userId, 200),
         // Their own Space, and this member's id on it: still not the member's usage.
         call(elsewhere.id, home.userId, 3000),
+        // Someone else's call in the member's Space.
+        call(work.id, "someone-else", 4000),
       ],
     });
     const tokens = async (input: Partial<UsageBreakdownInput>) =>
@@ -467,6 +465,8 @@ describeBreakdown("usage.breakdown", () => {
     expect(await tokens({})).toBe(210);
     expect(await tokens({ spaceId: work.id })).toBe(200);
     expect(await tokens({ spaceId: elsewhere.id })).toBe(0);
+    // The phone reads the summary, which counts the same Spaces.
+    expect((await rpc<UsageSummary>(app, cookie, "usage/summary")).totalTokens).toBe(210);
   });
 
   it("counts own-key media in cost and models without making token or cost totals unknown", async () => {

@@ -3035,4 +3035,19 @@ describe("PiOAuthLogins across API processes", () => {
     expect(rows.has(adding.loginId)).toBe(true);
     await a.logins.abortAll();
   });
+
+  it("rejects unsupported providers with a BAD_REQUEST ClientError", async () => {
+    const { store } = handoffStore();
+    const a = deviceCodeProcess(store);
+    await expect(
+      a.logins.begin({
+        ...member,
+        provider: "openrouter",
+        persist: keep,
+      }),
+    ).rejects.toMatchObject({
+      name: "ClientError",
+      kind: "BAD_REQUEST",
+    });
+  });
 });

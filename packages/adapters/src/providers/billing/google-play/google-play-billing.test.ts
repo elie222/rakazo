@@ -73,11 +73,27 @@ describe("GooglePlayBillingProvider", () => {
     },
   );
 
+  it("records paidAt from order.createTime when CHARGE_FULL_PRICE defers the service period", async () => {
+    const { play, provider } = setup();
+    play.buy("token-immediate", { accountId: "org-1", interval: "month", plan: "immediate" });
+    const deferredPeriodStart = "2026-12-08T00:00:00Z";
+    play.update("token-immediate", {
+      orderCreateTime: new Date(NOW).toISOString(),
+      servicePeriodStartTime: deferredPeriodStart,
+      expiryTime: "2027-01-08T00:00:00Z",
+    });
+
+    const snapshot = (await provider.readPurchase("token-immediate"))?.snapshot;
+
+    expect(snapshot?.paidAt).toEqual(new Date(NOW));
+    expect(snapshot?.currentPeriodStartsAt).toEqual(new Date(deferredPeriodStart));
+  });
+
   it.each([
     ["SUBSCRIPTION_STATE_ACTIVE", true, "active", true],
     ["SUBSCRIPTION_STATE_ACTIVE", false, "canceled", false],
     ["SUBSCRIPTION_STATE_IN_GRACE_PERIOD", false, "canceled", false],
-    ["SUBSCRIPTION_STATE_IN_GRACE_PERIOD", true, "active", false],
+    ["SUBSCRIPTION_STATE_IN_GRACE_PERIOD", true, "canceled", false],
     ["SUBSCRIPTION_STATE_CANCELED", true, "active", true],
     ["SUBSCRIPTION_STATE_CANCELED", false, "canceled", false],
     ["SUBSCRIPTION_STATE_ON_HOLD", false, "past_due", false],
@@ -98,6 +114,22 @@ describe("GooglePlayBillingProvider", () => {
     expect(Boolean(snapshot?.paidAt)).toBe(paid);
     expect(snapshot?.cancelAtPeriodEnd).toBe(state === "SUBSCRIPTION_STATE_CANCELED" && unexpired);
     expect(snapshot?.endedAt !== null).toBe(status === "canceled");
+  });
+
+  it("cancels a trial immediately when its first payment enters grace period", async () => {
+    const { play, provider } = setup();
+    play.buy("token-trial-grace", { accountId: "org-1", trial: true });
+    play.update("token-trial-grace", {
+      subscriptionState: "SUBSCRIPTION_STATE_IN_GRACE_PERIOD",
+      expiryTime: new Date(NOW + 7 * 86_400_000).toISOString(),
+    });
+
+    const snapshot = (await provider.readPurchase("token-trial-grace"))?.snapshot;
+
+    expect(snapshot?.status).toBe("canceled");
+    expect(snapshot?.trialEndsAt).toBeNull();
+    expect(snapshot?.endedAt).toEqual(new Date(NOW));
+    expect(snapshot?.paidAt).toBeUndefined();
   });
 
   it("returns null for a token Play does not know", async () => {

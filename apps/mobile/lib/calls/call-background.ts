@@ -1,3 +1,4 @@
+import { requestDeadline, withAbort } from "@rakazo/core";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { Platform } from "react-native";
 
@@ -36,16 +37,16 @@ export async function startCallBackground(title: string, owner: Owner = "call"):
   if (!nativeCall) return false;
   return serialized(async () => {
     activeOwner = owner;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = requestDeadline(START_TIMEOUT_MS, "Call background start timed out");
     try {
-      return await Promise.race([
+      return await withAbort(
         nativeCall.startCall(title).catch(() => false),
-        new Promise<boolean>((resolve) => {
-          timer = setTimeout(() => resolve(false), START_TIMEOUT_MS);
-        }),
-      ]);
+        deadline.signal,
+      );
+    } catch {
+      return false;
     } finally {
-      clearTimeout(timer);
+      deadline.dispose();
     }
   });
 }

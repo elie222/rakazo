@@ -321,10 +321,13 @@ describe("mobile call session", () => {
       { ...fake.deps, startLive },
     );
     expect(getSnapshot()?.phase).not.toBe("listening");
-    startLive.mock.calls[0]![0].onFallback("Repeat the request");
+    const live = startLive.mock.calls[0]![0];
+    live.onUpdate({ endsAt: new Date(Date.now() + 60_000).toISOString() });
+    live.onFallback("Repeat the request");
     await waitForListening();
     expect(fake.spoken).toEqual([]);
     expect(getSnapshot()?.caption).toBeTruthy();
+    expect(getSnapshot()?.endsAt).toBeUndefined();
     fake.hear("Repeat this");
     await flush();
     expect(fake.send).toHaveBeenCalledTimes(1);

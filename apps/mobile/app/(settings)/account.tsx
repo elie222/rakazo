@@ -53,6 +53,7 @@ import {
 import { SpendingLimitRow, useSpendingStatus } from "../../components/settings/spending-limit-row";
 import { AccountInitial } from "../../components/ui/account-initial";
 import { AppMark } from "../../components/ui/app-mark";
+import { ErrorText } from "../../components/ui/error-text";
 import { RowMenu } from "../../components/ui/row-menu";
 import { currentApiBase, rpc } from "../../lib/api/api";
 import { displaySavedServer } from "../../lib/api/endpoint";
@@ -74,7 +75,6 @@ import { errorText } from "../../lib/api/user-error";
 import { signOut } from "../../lib/auth/api-auth";
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
 import { selfHosted, showSelfHostedSupport } from "../../lib/billing/self-hosted-support";
-import { endCallBeforeSessionEnd } from "../../lib/calls/call-session";
 import { appUsageSupported } from "../../lib/devices/app-usage";
 import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -233,6 +233,7 @@ export default function Account() {
   const usageFooter = usage?.partial?.some((key) => key === "totalTokens" || key === "costUsd")
     ? t`+ means some calls did not report this figure.`
     : undefined;
+  const runCount = usage ? count.format(usage.runs) : "";
   const usageBlock = (
     <SettingsRow
       key="usage"
@@ -241,8 +242,8 @@ export default function Account() {
       detail={
         usage
           ? `${plural(usage.runs, {
-              one: `${count.format(usage.runs)} run`,
-              other: `${count.format(usage.runs)} runs`,
+              one: `${runCount} run`,
+              other: `${runCount} runs`,
             })}, ${t`${ph({ tokens: tokenCount(usage) })} tokens`}`
           : undefined
       }
@@ -346,9 +347,10 @@ export default function Account() {
       {usage.models.map((row) => {
         const key = usageModelKey(row);
         const { label, providerLabel } = labels.byKey.get(key)!;
+        const callCount = count.format(row.modelCalls);
         const totals = `${plural(row.modelCalls, {
-          one: `${count.format(row.modelCalls)} call`,
-          other: `${count.format(row.modelCalls)} calls`,
+          one: `${callCount} call`,
+          other: `${callCount} calls`,
         })}, ${t`${ph({ tokens: tokenCount(row) })} tokens`}`;
         return (
           <SettingsRow
@@ -374,8 +376,6 @@ export default function Account() {
     setSigningOut(true);
     setSignOutError(null);
     try {
-      // Hang up while the session still exists, so the server records the call's end.
-      await endCallBeforeSessionEnd();
       await signOut({ allAccounts: severalAccounts });
       replaceWithSignIn();
     } catch (err) {
@@ -732,11 +732,7 @@ export default function Account() {
             onPress={() => void handleSignOut()}
             prominence="secondary"
           />
-          {signOutError ? (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {signOutError}
-            </Text>
-          ) : null}
+          {signOutError ? <ErrorText style={styles.error}>{signOutError}</ErrorText> : null}
         </View>
 
         <View style={styles.about}>

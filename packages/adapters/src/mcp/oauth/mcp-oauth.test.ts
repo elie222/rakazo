@@ -8,6 +8,7 @@ import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "../mcp-server-health.js";
 import { MAX_AUTHORIZATION_URL_LENGTH, McpSession } from "../mcp-transport.js";
+import { expectedFailure } from "../sessions/mcp-connection-errors.js";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import { MCP_LOOPBACK_REDIRECT_URI, McpOAuthBroker, StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import type { McpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
@@ -20,6 +21,7 @@ import {
   McpOAuthRefusedError,
   McpOAuthStoreError,
   McpOAuthUnavailableError,
+  McpOAuthUnsupportedAuthError,
   McpReauthorizationRequiredError,
 } from "./mcp-oauth-errors.js";
 import { oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
@@ -108,6 +110,7 @@ async function rejectedOAuthBegin(
   secret?: string,
   put: () => Promise<unknown> = async () => ({ id: "secret-1", ciphertext: "encrypted" }),
   mobileCallback?: string,
+  authMethods?: string[],
 ): Promise<Error> {
   vi.stubGlobal(
     "fetch",
@@ -139,6 +142,7 @@ async function rejectedOAuthBegin(
           response_types_supported: ["code"],
           grant_types_supported: ["authorization_code"],
           code_challenge_methods_supported: ["S256"],
+          ...(authMethods ? { token_endpoint_auth_methods_supported: authMethods } : {}),
         });
       }
       if (register && url === "https://auth.example.test/register" && request.method === "POST") {
@@ -1892,7 +1896,7 @@ describe("MCP OAuth", () => {
       );
     });
 
-    it("asks for a pre-registered client when no advertised method can be performed", () => {
+    it("refuses to register when no advertised method can be performed", () => {
       // Omitting here would register for client_secret_basic, which this server never
       // offered, leaving a client that cannot authenticate. private_key_jwt and mTLS
       // both need key material this client does not hold.
@@ -1903,10 +1907,11 @@ describe("MCP OAuth", () => {
       } catch (error) {
         thrown = error;
       }
-      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).toBeInstanceOf(McpOAuthUnsupportedAuthError);
       expect((thrown as Error).message).toContain("private_key_jwt, tls_client_auth");
-      // Routes to the same "enter an OAuth client" state as a server without registration.
-      expect(needsMcpOAuthClient(thrown)).toBe(true);
+      // Not the "enter an OAuth client" state, and still the user's to resolve rather than a bug.
+      expect(needsMcpOAuthClient(thrown)).toBe(false);
+      expect(expectedFailure(thrown)).toBe("reconnect");
     });
 
     it("reads a pre-registered client's document for its scope without judging the method", () => {
@@ -2729,6 +2734,17 @@ describe("MCP OAuth", () => {
 
     expect(error).toBeInstanceOf(McpOAuthClientRequiredError);
     expect(error).toMatchObject({ code: MCP_OAUTH_CLIENT_REQUIRED });
+  });
+
+  it("says why instead of asking for a client when no client could authenticate", async () => {
+    const error = await rejectedOAuthBegin(null, undefined, undefined, undefined, [
+      "private_key_jwt",
+    ]);
+
+    expect(error).not.toBeInstanceOf(McpOAuthClientRequiredError);
+    expect(error.message).toBe(
+      "This server requires an OAuth client-authentication method Rakazo does not support (private_key_jwt).",
+    );
   });
 
   it("asks for a pre-registered client when the server refuses to register one", async () => {
@@ -6051,6 +6067,7 @@ describe("McpOAuthBroker.inspectOAuthRequirements", () => {
     expect(await broker.inspectOAuthRequirements(ENDPOINT)).toEqual({
       oauthClientRequired: true,
       authorizationServer: ISSUER,
+      unsupportedAuthMethods: ["private_key_jwt"],
     });
   });
 

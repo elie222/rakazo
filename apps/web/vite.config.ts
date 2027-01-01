@@ -40,8 +40,13 @@ export default defineConfig(({ command, mode }) => {
   let proxyHosts: readonly string[] | true = [];
   const proxy = apiProxy(api, () => proxyHosts);
   return {
+    optimizeDeps: {
+      // Shell, settings, and markdown are lazy-loaded; crawling them at dev startup prevents
+      // mid-navigation dep re-optimization (504 Outdated Optimize Dep) in dev and E2E runs.
+      entries: ["index.html", "src/pages/Shell.tsx", "src/pages/settings/SettingsOverlay.tsx"],
+    },
     build: {
-      sourcemap: true,
+      sourcemap: !e2ePreview,
       // Keep `:dir(rtl)`/`:dir(ltr)` intact instead of LightningCSS lowering them to `:lang(...)`.
       cssTarget: ["chrome120", "edge120", "firefox120", "safari16.4"],
       rolldownOptions: {

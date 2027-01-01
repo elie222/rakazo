@@ -1073,6 +1073,94 @@ describe("Docker sandbox", () => {
       signal: abort.signal,
     });
     expect(fetchMock.mock.calls[2]?.[1]?.headers).not.toHaveProperty("x-rakazo-preserve-screen");
+
+    await provider.releaseScreen(computer, {
+      ...context,
+      keepScreenWarm: true,
+      browserEgressActive: true,
+    });
+    expect(fetchMock.mock.calls[3]?.[1]?.headers).toMatchObject({
+      "x-rakazo-preserve-screen": "1",
+      "x-rakazo-browser-egress-active": "1",
+    });
+  });
+});
+
+describe("Docker browser routing", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const computer = {
+    id: "computer-1",
+    botId: "bot",
+    kind: "docker" as const,
+    providerRef: "computer-1",
+  };
+  const route = {
+    relay: "wss://rakazo.example/api/devices/browser-egress",
+    hosts: ["example.com"],
+    ticket: "signed-ticket",
+  };
+
+  it("installs a desktop browser route through the supervisor and forwards lease headers", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ active: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+
+    await expect(provider.configureBrowserEgress(computer, route, context)).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://supervisor.test/computers/computer-1/browser-egress",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          authorization: "Bearer test-token",
+          "x-rakazo-bot-id": "bot",
+          "x-rakazo-space-id": "workspace",
+          "x-rakazo-screen-id": "bot",
+          "x-rakazo-screen-lease-id": "run-1:1",
+        }),
+        body: JSON.stringify(route),
+      }),
+    );
+  });
+
+  it("returns false without calling the supervisor when no screen lease is active", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ active: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+
+    await expect(
+      provider.configureBrowserEgress(computer, route, { ...context, screenLeaseId: undefined }),
+    ).resolves.toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns false when an operator proxy is configured or an older supervisor lacks the route", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ active: false, operatorProxy: true }))
+      .mockResolvedValueOnce(new Response("404 Not Found", { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ running: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+
+    await expect(provider.configureBrowserEgress(computer, route, context)).resolves.toBe(false);
+    await expect(provider.configureBrowserEgress(computer, route, context)).resolves.toBe(false);
+  });
+
+  it("reports a missing container as gone and throws on supervisor errors", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ error: "computer not found" }, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ error: "install failed" }, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ running: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+
+    await expect(provider.configureBrowserEgress(computer, route, context)).rejects.toSatisfy(
+      isSandboxGoneError,
+    );
+    await expect(provider.configureBrowserEgress(computer, route, context)).rejects.toThrow(
+      "Could not confirm the desktop browser route was installed.",
+    );
   });
 });
 

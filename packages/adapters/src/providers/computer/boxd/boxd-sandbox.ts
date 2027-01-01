@@ -20,20 +20,19 @@ import {
   SandboxUnavailableError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
-import { withAbort } from "@rakazo/core";
-import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
+import { cancelResponseBody, deadlineSignal, withAbort } from "@rakazo/core";
 import {
   BASE_SNAPSHOT_BUILD_TIMEOUT_MS,
   BaseSnapshotCache,
   computerSnapshotName,
 } from "../../../computers/computer-base-snapshot.js";
 import { ComputerPreparation } from "../../../computers/computer-preparation.js";
+import { describeGraphicalSandbox } from "../../../computers/computer-provider-descriptor.js";
 import { batchesOf, writePortableFilesInBatches } from "../../../computers/computer-workspace.js";
 import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
 } from "../../../computers/sandbox/sandbox-cleanup.js";
-import { sandboxCommandArgv } from "../../../computers/sandbox/sandbox-command-environment.js";
 import {
   abortedCommandEvents,
   timedOutCommandEvents,
@@ -42,10 +41,7 @@ import {
   isSandboxNotFoundError,
   sandboxNotFoundError,
 } from "../../../computers/sandbox/sandbox-errors.js";
-import {
-  shellExportScript,
-  sourceEnvironmentCommand,
-} from "../../../computers/sandbox/sandbox-shell-environment.js";
+import { prepareShellEnvCommand } from "../../../computers/sandbox/sandbox-shell-environment.js";
 import { FIND_ENTRY_FORMAT, parseFindEntries } from "../../../computers/sandbox/workspace-shell.js";
 import {
   normalizeWorkspacePath,
@@ -58,7 +54,6 @@ import {
   INSTALL_LINUX_BROWSER,
   LinuxDesktop,
   LinuxDesktopSandbox,
-  onBotScreen,
   PREPARE_LINUX_DESKTOP,
   VERIFY_LINUX_DESKTOP,
 } from "../../../computers/screens/linux-desktop.js";
@@ -164,19 +159,7 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   }
 
   describe() {
-    return {
-      id: "boxd",
-      contractVersion: "1",
-      adapterVersion: "0.1.0",
-      capabilities: {
-        graphical: true,
-        pty: false,
-        snapshots: true,
-        takeover: true,
-        persistentHome: true,
-        multiScreen: true,
-      },
-    };
+    return describeGraphicalSandbox("boxd");
   }
 
   async provision(
@@ -319,28 +302,23 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     requested: CommandRequest,
     context: AdapterContext,
   ): AsyncIterable<ProcessEvent> {
-    const request = onBotScreen(requested, context, DISPLAY_START);
     if (context.signal.aborted) {
       yield* abortedCommandEvents();
       return;
     }
     const id = this.id(computer);
-    const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
-    const argv = sandboxCommandArgv({
-      ...request,
-      argv: request.argv.length ? request.argv : ["true"],
-    })
-      .map(shellQuote)
-      .join(" ");
     // A command line shows in the machine's process list; values travel in a file instead.
-    const environment = shellExportScript(request.env ?? {});
-    const envFile = environment ? `${COMMAND_ENV}/${randomUUID()}` : undefined;
+    const { request, timeoutMs, command, envFile, environment } = prepareShellEnvCommand(
+      requested,
+      context,
+      { displayStart: DISPLAY_START, envDir: COMMAND_ENV },
+    );
     let result: BoxdCommandResult | undefined;
     try {
       if (envFile) {
         await this.client.machines.fs.write(id, envFile, environment, { mode: 0o600 });
       }
-      result = await this.run(id, envFile ? sourceEnvironmentCommand(envFile, argv) : argv, {
+      result = await this.run(id, command, {
         cwd: request.outsideWorkspace ? "/tmp" : workspaceCwd(WORKSPACE, request.cwd, [HOME]),
         timeoutMs,
         signal: context.signal,
@@ -739,9 +717,9 @@ async function proxyReady(origin: string, signal: AbortSignal): Promise<boolean>
   try {
     const response = await fetch(`${origin}/__boxd/ready`, {
       redirect: "manual",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
+      signal: deadlineSignal(5_000, signal),
     });
-    await response.body?.cancel();
+    cancelResponseBody(response);
     // A proxy from before the readiness path forwards it to the machine, which also means live.
     const ready = response.headers.get("x-boxd-proxy");
     return ready === null || ready === "ready";

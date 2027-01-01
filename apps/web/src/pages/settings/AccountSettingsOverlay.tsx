@@ -76,6 +76,7 @@ import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppIconPicker } from "./AppIconPicker";
 import { ServerAdminRow } from "./ServerAdminRow";
+import { ThemePicker } from "./ThemePicker";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -339,6 +340,7 @@ export function GeneralSettingsPanels({
             }
           />
         ) : null}
+        <SettingsRow label={<Trans>Theme</Trans>} control={<ThemePicker />} />
         <AppIconPicker />
         <SettingsRow
           label={

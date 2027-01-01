@@ -1,11 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { APP_LOCALE_LABELS, reportUiLocale } from "@rakazo/core";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { ErrorText } from "../../components/ui/error-text";
 import { Checkmark } from "../../components/ui/row-accessories";
 import { currentApiBase, selectedSpaceId } from "../../lib/api/api";
 import { loadSessionToken } from "../../lib/api/session";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { getActiveUiLocale, setUiLocale, useUiLocale } from "../../lib/i18n/i18n";
 import type { UiLocale } from "../../lib/i18n/ui-locale";
 import { UI_LOCALES } from "../../lib/i18n/ui-locale";
@@ -69,23 +69,16 @@ export default function Language() {
           );
         })}
       </SettingsGroup>
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <ErrorText style={styles.error}>{error}</ErrorText> : null}
     </ScrollView>
   );
 }
 
 function createStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32 },
     error: {
-      color: tokens.destructive,
-      fontSize: 15,
       paddingHorizontal: 16,
       paddingVertical: 10,
     },

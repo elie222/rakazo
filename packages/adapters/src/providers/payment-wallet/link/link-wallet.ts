@@ -19,8 +19,8 @@ import { PaymentWalletDisconnected, PaymentWalletRequestRejected } from "@rakazo
 import { abortableDelay, readJsonObjectWithin } from "@rakazo/core";
 import Link, { getDuplicateSpendRequest, LinkApiError } from "@stripe/link-sdk";
 import {
-  readStripeChargeChallenge,
-  stripeChargeAuthorization,
+  authorizeStripeHttpPayment,
+  readStripeHttpPaymentChallenge,
   stripeChargeTerms,
 } from "./mpp-stripe.js";
 
@@ -69,7 +69,9 @@ interface SpendRequest {
     };
   };
   status_details?: {
-    requires_action?: { next_action: { resolution: string; action_url: string | null } };
+    requires_action?: {
+      next_action?: { resolution: string; action_url: string | null } | null;
+    } | null;
   } | null;
   credential_type?: string;
   link_pay_token?: string;
@@ -289,11 +291,8 @@ export class LinkWalletProvider implements PaymentWalletProvider {
     return request.link_pay_token;
   }
 
-  async readHttpPaymentChallenge(wwwAuthenticate: string): Promise<HttpPaymentChallenge | null> {
-    const charge = await readStripeChargeChallenge(wwwAuthenticate);
-    return (
-      charge && { challenge: charge.challenge, amount: charge.amount, currency: charge.currency }
-    );
+  readHttpPaymentChallenge(wwwAuthenticate: string): Promise<HttpPaymentChallenge | null> {
+    return readStripeHttpPaymentChallenge(wwwAuthenticate);
   }
 
   async authorizeHttpPayment(
@@ -313,10 +312,7 @@ export class LinkWalletProvider implements PaymentWalletProvider {
     }
     const token = request?.shared_payment_token?.id;
     if (!token) throw new Error("Link did not issue the payment token.");
-    return {
-      headers: { authorization: await stripeChargeAuthorization(approved, wwwAuthenticate, token) },
-      secrets: [token],
-    };
+    return authorizeStripeHttpPayment(approved, wwwAuthenticate, token);
   }
 
   private async chargeNetwork(challenge: string, request: PurchaseRequest) {
@@ -436,7 +432,7 @@ function mapStatus(request: SpendRequest): PurchaseStatus {
     case "pending_approval":
       return "pending_approval";
     case "requires_action":
-      return request.status_details?.requires_action?.next_action.resolution === "auto_resume"
+      return request.status_details?.requires_action?.next_action?.resolution === "auto_resume"
         ? "pending_approval"
         : "needs_action";
     case "submitted":

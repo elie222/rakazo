@@ -118,22 +118,41 @@ export async function loadVerifiedScope(): Promise<SavedVerifiedScope | null> {
   }
 }
 
+let lastSavedVerifiedScope: { generation: number; serialized: string } | undefined;
+
 export async function saveVerifiedScope(
   generation: number,
   scope: SavedVerifiedScope,
 ): Promise<void> {
   // The launch's first token read queues its recovery write, so it cannot run inside the queue.
-  if (!(await snapshotSessionToken()).ok) return;
+  const pre = await snapshotSessionToken();
+  if (!pre.ok) return;
+  if (
+    !scopeInvalidated &&
+    pre.value &&
+    lastSavedVerifiedScope?.generation === generation &&
+    lastSavedVerifiedScope.serialized === JSON.stringify({ ...scope, token: pre.value })
+  ) {
+    return;
+  }
   return enqueueScopeWrite(async () => {
     if (generation !== sessionGeneration) return;
     const token = await snapshotSessionToken({ fresh: true });
     if (!token.ok || !token.value || generation !== sessionGeneration) return;
+    const serialized = JSON.stringify({ ...scope, token: token.value });
+    if (
+      !scopeInvalidated &&
+      lastSavedVerifiedScope?.generation === generation &&
+      lastSavedVerifiedScope.serialized === serialized
+    ) {
+      return;
+    }
     try {
-      await SecureStore.setItemAsync(
-        VERIFIED_SCOPE_KEY,
-        JSON.stringify({ ...scope, token: token.value }),
-      );
-      if (generation === sessionGeneration) scopeInvalidated = false;
+      await SecureStore.setItemAsync(VERIFIED_SCOPE_KEY, serialized);
+      if (generation === sessionGeneration) {
+        scopeInvalidated = false;
+        lastSavedVerifiedScope = { generation, serialized };
+      }
     } catch {
       // Verified scope persistence is optional.
     }
@@ -425,15 +444,23 @@ async function recoverRotatedToken(): Promise<boolean> {
   // A session change in this launch owns the store; nothing is left to recover.
   if (sessionGeneration !== 0) return true;
   const generation = sessionGeneration;
+  let stored: string | null = null;
   let token: string | undefined;
   try {
-    const stored = await SecureStore.getItemAsync(SESSION_KEY);
+    stored = await SecureStore.getItemAsync(SESSION_KEY);
     // Only the token the change replaced is swapped; any other session ignores the record.
     token = stored ? await rotatedArtifactCacheToken(stored) : undefined;
   } catch {
     return generation !== sessionGeneration;
   }
-  if (!token || generation !== sessionGeneration) return true;
+  if (!token) {
+    // Seed the in-memory cache so the immediately following snapshotSessionToken skips a second read.
+    if (stored && generation === sessionGeneration && !sessionInvalidated) {
+      cachedSessionToken = { generation, value: stored };
+    }
+    return true;
+  }
+  if (generation !== sessionGeneration) return true;
   try {
     await saveRotatedToken(generation, token);
   } catch {

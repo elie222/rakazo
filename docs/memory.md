@@ -112,6 +112,11 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   but only one in a domain they can recall from, not the rest of your Mnemoverse account. A fact over 10,000 characters is not saved.
   Summaries of long chats stay in Rakazo.
 
+Deleting a bot with its memories, its space or your account also deletes the facts that bot saved to
+its own memory in Supermemory, Hindsight or Mnemoverse. Facts saved to the space's shared memory stay
+there, because other bots may use them. Honcho, Serenity and Caura keep everything a deleted bot
+saved: remove it with the provider.
+
 For Caura and Honcho, **Send new durable notes for search** is off by default.
 When enabled, a bot with permission to save external memories also sends newly saved
 single-line notes to a separate search index for that bot, including notes it writes

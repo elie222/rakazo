@@ -8,6 +8,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { listUserDevices, removeUserDevice } from "../../lib/auth/user-devices";
+import { queryClient } from "../../lib/query/query";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { rpc } from "../../lib/query/rpc";
 import { ComputerDeviceSettings } from "./ComputerDeviceSettings";
@@ -132,6 +133,22 @@ it("says the devices could not be read and reads them again on Retry", async () 
   await act(flush);
   await vi.waitFor(() => expect(host.textContent).toContain("LaptopConnected"));
   expect(host.textContent).not.toContain("Could not load");
+});
+
+it("reads a computer's status again when the window regains focus", async () => {
+  // The app's own defaults, which leave open screens alone on focus.
+  root.queryClient.setDefaultOptions(queryClient.getDefaultOptions());
+  vi.mocked(listUserDevices)
+    .mockResolvedValueOnce(listed([laptop]))
+    .mockResolvedValueOnce(listed([{ ...laptop, connected: false }]));
+  await renderSettings();
+  expect(host.textContent).toContain("LaptopConnected");
+
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+  await act(flush);
+  await vi.waitFor(() => expect(host.textContent).toContain("LaptopOffline"));
 });
 
 it("lists computers with their status and removes one", async () => {

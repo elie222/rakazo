@@ -1,6 +1,6 @@
-import { timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { HostScreen } from "../screens/host-screen.js";
 import { HOST_COMPUTER_MAX_BYTES } from "./host-computer-protocol.js";
 import { createHostComputerRunner } from "./host-computer-runner.js";
@@ -16,15 +16,10 @@ export async function startHostComputerServer(options: {
 }) {
   if (!/^[a-f0-9]{64}$/.test(options.token)) throw new Error("Invalid local computer credential");
   const runner = createHostComputerRunner({ root: options.root, screen: options.screen });
-  const secret = Buffer.from(`Bearer ${options.token}`);
+  const secret = `Bearer ${options.token}`;
   const server = createServer(async (request, response) => {
-    const credential = Buffer.from(request.headers.authorization ?? "");
     // Reject browser-origin requests even when they somehow obtain a credential; no CORS.
-    if (
-      request.headers.origin ||
-      credential.length !== secret.length ||
-      !timingSafeEqual(credential, secret)
-    ) {
+    if (request.headers.origin || !secretEquals(request.headers.authorization, secret)) {
       response.writeHead(401).end();
       return;
     }

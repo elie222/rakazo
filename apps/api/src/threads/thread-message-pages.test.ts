@@ -1307,3 +1307,37 @@ it("derives attachment metadata from a validated parent outside the loaded page"
   const page = await loadMessagePage(prisma, "thread", undefined, 1);
   expect(page.messages[0]?.replyPreview).toEqual({ role: "user", text: "", attachment: image });
 });
+
+describe("shouldForwardPeerThreadEvent user-input cards", () => {
+  it.each([
+    "computer",
+    "ask",
+    "mcp_approval",
+    "app_connect",
+    "trial_upgrade",
+    "tool_question",
+    "choice",
+  ])("forwards %s messages from peer runs", (kind) => {
+    expect(
+      shouldForwardPeerThreadEvent({
+        type: "thread.message.created",
+        payload: { blocks: [{ kind }] },
+      }),
+    ).toBe(true);
+    expect(
+      shouldForwardPeerThreadEvent({
+        type: "thread.message.updated",
+        payload: { blocks: [{ kind }] },
+      }),
+    ).toBe(true);
+  });
+
+  it("still drops non-visible peer run message blocks", () => {
+    expect(
+      shouldForwardPeerThreadEvent({
+        type: "thread.message.created",
+        payload: { blocks: [{ kind: "tool_call", name: "browse" }] },
+      }),
+    ).toBe(false);
+  });
+});

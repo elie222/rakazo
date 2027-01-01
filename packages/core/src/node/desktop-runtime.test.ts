@@ -24,6 +24,7 @@ import {
   BROWSER_STILL_RUNNING_EXIT,
   browserCloseProgram,
   browserProfilePathForScreen,
+  clearStaleBrowserEgressCommand,
   configureBrowserEgressCommand,
   DEFAULT_DESKTOP_ENV,
   desktopControlCommand,
@@ -31,12 +32,14 @@ import {
   desktopUrl,
   desktopWorkCommand,
   ensureScreenCommand,
+  installBrowserEgressCommand,
   interactiveScreenCommand,
   MAX_DESKTOP_DISPLAY,
   managedDesktopCommand,
   quiesceBrowserProfilesCommand,
   releaseDesktopCommand,
   resetDesktopRuntimeCommand,
+  retireBrowserEgressCommand,
   screenDisplayArgv,
   screenPorts,
   shellQuote,
@@ -200,6 +203,52 @@ describe("shared Linux desktop lifecycle", () => {
     expect(f.run(releaseDesktopCommand("a", undefined, env)).status).toBe(0);
     expect(existsSync(marker)).toBe(true);
     expect(f.release("a", "run:3").status).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("installs, fences, clears stale, and retires browser egress without a .slot file", () => {
+    const f = fixture();
+    const bin = path.join(f.root, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      path.join(bin, "rakazo-browser-egress"),
+      `#!/bin/sh
+if [ "$1" = "--stop" ]; then
+  printf '%s %s\\n' "$2" "$3" >> ${shellQuote(path.join(f.root, "stopped.log"))}
+  exit 0
+fi
+printf 'run:2\\n4242\\ndata:application/x-ns-proxy-autoconfig;base64,QQ==\\ninst-2\\n' > "$1"
+`,
+    );
+    chmodSync(path.join(bin, "rakazo-browser-egress"), 0o755);
+    const withBin = (cmd: string) => `PATH=${shellQuote(bin)}:"$PATH"\n${cmd}`;
+
+    expect(f.run(withBin(installBrowserEgressCommand("a", "run:2", env))).status).toBe(0);
+    const marker = path.join(
+      f.root,
+      readdirSync(f.root).find((entry) => entry.startsWith("browser-egress-"))!,
+    );
+    expect(readFileSync(marker, "utf8")).toContain("run:2\n4242\n");
+
+    // Stale lease cannot overwrite, clear, or retire a newer marker.
+    expect(f.run(withBin(installBrowserEgressCommand("a", "run:1", env))).status).toBe(75);
+    expect(f.run(withBin(clearStaleBrowserEgressCommand("a", "run:1", env))).status).toBe(75);
+    expect(f.run(withBin(retireBrowserEgressCommand("a", "run:1", env))).status).toBe(75);
+    expect(existsSync(marker)).toBe(true);
+
+    // Matching lease leaves the live marker intact during screen setup.
+    expect(f.run(withBin(clearStaleBrowserEgressCommand("a", "run:2", env))).status).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+
+    // A newer cloud lease clears the stale marker and stops its daemon.
+    expect(f.run(withBin(clearStaleBrowserEgressCommand("a", "other:3", env))).status).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+    expect(readFileSync(path.join(f.root, "stopped.log"), "utf8")).toContain("4242 inst-2");
+
+    // Re-install and retire on matching lease.
+    expect(f.run(withBin(installBrowserEgressCommand("a", "run:2", env))).status).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+    expect(f.run(withBin(retireBrowserEgressCommand("a", "run:2", env))).status).toBe(0);
     expect(existsSync(marker)).toBe(false);
   });
   it("keeps the viewer slot and only stops the browser when retiring a route", () => {
@@ -603,7 +652,7 @@ describe("shared Linux desktop lifecycle", () => {
     expect(command).toContain("unset LD_PRELOAD");
     expect(command).toContain('[ "$(cat /tmp/rakazo/desktop-targets/view-1)" != "$desired" ]');
     expect(command).toContain(
-      "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
+      "command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
     );
     const lines = command.split("\n");
     const unsetAt = lines.findIndex((line) => line.includes("unset LD_PRELOAD"));
@@ -649,6 +698,7 @@ describe("shared Linux desktop lifecycle", () => {
       const script = ensureScreenCommand(0, "bot", "token", local)
         .replaceAll("/var/tmp/rakazo-browser-$UID", "optional-browser")
         .replaceAll("/tmp/rakazo", runtime)
+        .replaceAll("/opt/", `${root}/opt/`)
         .replaceAll("/usr/share/novnc", root);
       const launcherWritten = script.indexOf("\nchmod 700 ");
       expect(launcherWritten).toBeGreaterThan(-1);
@@ -675,10 +725,14 @@ describe("shared Linux desktop lifecycle", () => {
         "https://example.test",
       ]);
 
+      const pac = "data:application/x-ns-proxy-autoconfig;base64,QQ==";
       const viaRaw = spawnSync(launcher, ["https://example.test"], {
         encoding: "utf8",
         timeout: 5_000,
-        env: { PATH: `${rawBin}${path.delimiter}/usr/bin:/bin` },
+        env: {
+          PATH: `${rawBin}${path.delimiter}/usr/bin:/bin`,
+          RAKAZO_BROWSER_PROXY_PAC_URL: pac,
+        },
       });
       expect(viaRaw.status, viaRaw.stderr).toBe(0);
       const rawLines = readFileSync(rawArgs, "utf8").trim().split("\n");
@@ -686,8 +740,27 @@ describe("shared Linux desktop lifecycle", () => {
       expect(rawLines).toContain("--test-type");
       expect(rawLines).toContain("--restore-last-session");
       expect(rawLines).toContain(`--remote-debugging-port=${debugPort}`);
+      expect(rawLines).toContain(`--proxy-pac-url=${pac}`);
       expect(rawLines).toContain(`--user-data-dir=${profile}`);
       expect(rawLines.at(-1)).toBe("https://example.test");
+
+      const chromeArgs = path.join(root, "chrome-args");
+      const chromeDir = path.join(root, "opt/google/chrome");
+      const scriptDir = path.join(root, "opt/desktop-wrappers");
+      mkdirSync(chromeDir, { recursive: true });
+      mkdirSync(scriptDir, { recursive: true });
+      writeRecorder(path.join(chromeDir, "google-chrome"), chromeArgs);
+      writeRecorder(path.join(scriptDir, "google-chrome"), rawArgs);
+      rmSync(rawArgs);
+      const viaScript = spawnSync(launcher, ["https://example.test"], {
+        encoding: "utf8",
+        timeout: 5_000,
+        env: { PATH: `${scriptDir}${path.delimiter}/usr/bin:/bin` },
+      });
+      expect(viaScript.status, viaScript.stderr).toBe(0);
+      expect(existsSync(rawArgs)).toBe(false);
+      expect(readFileSync(chromeArgs, "utf8")).toContain(`--user-data-dir=${profile}`);
+      rmSync(path.join(root, "opt"), { recursive: true });
 
       // Older images delegate to Chromium by name, without checking the selection.
       writeFileSync(path.join(wrapperBin, "rakazo-browser"), '#!/bin/sh\nexec chromium "$@"\n');

@@ -1,3 +1,4 @@
+import { errorMessage } from "@rakazo/core";
 import { PNG } from "pngjs";
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -32,7 +33,7 @@ export function validatePngScreenshot(buffer: Buffer, source: string): void {
       throw new Error("decoded dimensions do not match IHDR");
     }
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = errorMessage(error);
     throw new Error(`Invalid PNG screenshot ${source}: ${detail}`);
   }
 }
