@@ -22,7 +22,10 @@ import {
   READ_MEETING_TRANSCRIPT,
 } from "../../meetings/meeting-chat.tool-definition.js";
 import { teamChatTools } from "../../messaging/team-chat/team-chat-tools.js";
-import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
+import {
+  BROADCAST_TEAM_CHAT_REPLY,
+  REPLY_BUSINESS_CHAT,
+} from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
@@ -39,6 +42,7 @@ import { recordOutsideText } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
 import { locationInputRefusal, refusal, refusalCode } from "../turn/tool-refusal.js";
+import { toolResultError } from "../turn/tool-result-error.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolHandler } from "./run-tool-gate.js";
 import { gateToolCall } from "./run-tool-gate.js";
@@ -440,7 +444,7 @@ async function dispatchTimedTool(
     // A replayed broadcast already answered in the channel, as a fresh one does.
     if (
       gate.replayed &&
-      request.name === BROADCAST_TEAM_CHAT_REPLY &&
+      (request.name === BROADCAST_TEAM_CHAT_REPLY || request.name === REPLY_BUSINESS_CHAT) &&
       (gate.result as { ok?: unknown } | null)?.ok === true
     )
       ctx.state.teamChatBroadcastSent = true;
@@ -461,7 +465,7 @@ async function dispatchTimedTool(
   let outcome: "success" | "failure" = "failure";
   try {
     const result = await runHandler();
-    if (!isToolError(result)) outcome = "success";
+    if (!isToolError(result) && toolResultError(result) === undefined) outcome = "success";
     return result;
   } finally {
     advance("audit");

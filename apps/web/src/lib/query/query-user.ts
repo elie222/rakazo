@@ -1,5 +1,7 @@
+import { createListeners } from "@rakazo/core";
+
 let cachedUserId: string | null | undefined;
-const listeners = new Set<(userId: string | null) => void>();
+const listeners = createListeners<string | null>();
 
 /** Current signed-in user id tracked by the query cache, or `undefined` before auth settles. */
 export function getQueryUserId(): string | null | undefined {
@@ -8,10 +10,7 @@ export function getQueryUserId(): string | null | undefined {
 
 /** Subscribes to sign-in, sign-out, and user-switch transitions without importing `query.ts`. */
 export function onQueryUserChange(listener: (userId: string | null) => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return listeners.subscribe(listener);
 }
 
 /** Records the active user id and notifies subscribers (returns subscriber count). */
@@ -24,6 +23,6 @@ export function notifyQueryUserChange(userId: string | null): number {
       // Ignore storage failures in private mode.
     }
   }
-  for (const listener of listeners) listener(userId);
+  listeners.emit(userId);
   return listeners.size;
 }

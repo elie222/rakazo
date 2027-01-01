@@ -26,7 +26,7 @@ type ConnectionOrigin = Pick<db.Run, "id" | "botId" | "status" | "trigger"> & {
 function fixture(catalog: unknown[]) {
   posted.length = 0;
   const tx = {
-    $executeRaw: vi.fn(),
+    $queryRaw: vi.fn(async () => []),
     run: {
       findMany: vi.fn(async (): Promise<ConnectionOrigin[]> => []),
       create: vi.fn(async () => ({ id: "follow-up-run" })),

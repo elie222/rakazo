@@ -38,7 +38,7 @@ test("closing an edited new routine asks before discarding changes", async ({ pa
 
 async function addScheduleTrigger(page: Page, freq: string) {
   await page.getByRole("button", { name: "Add trigger" }).click();
-  await page.getByRole("menuitem", { name: "On a schedule" }).hover();
+  await page.getByRole("menuitem", { name: "On a schedule" }).press("ArrowRight");
   await page.getByRole("menuitem", { name: freq, exact: true }).click();
 }
 
@@ -418,10 +418,9 @@ test("a successful routine create is not reported as failed when refresh fails",
   await page.getByLabel("Instruction").fill("Run once each morning");
   await addScheduleTrigger(page, "Every day");
 
-  await page.route(
-    "**/rpc/routines/list",
-    (route) => route.fulfill({ status: 500, body: "refresh failed" }),
-    { times: 1 },
+  // Every refresh fails: a newer refresh aborts an older one, so failing only the first may fail none.
+  await page.route("**/rpc/routines/list", (route) =>
+    route.fulfill({ status: 500, body: "refresh failed" }),
   );
   const createResponse = page.waitForResponse(
     (response) => response.url().includes("/rpc/routines/create") && response.ok(),

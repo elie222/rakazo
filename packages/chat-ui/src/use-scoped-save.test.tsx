@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement, Suspense, startTransition } from "react";
 import { createRoot } from "react-dom/client";

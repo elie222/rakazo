@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import type { ModelCatalogEntry, ModelRoleView as Settings } from "@rakazo/contracts";
 import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";

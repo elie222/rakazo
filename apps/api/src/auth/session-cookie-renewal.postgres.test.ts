@@ -1,13 +1,13 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DAY_MS } from "@rakazo/core";
 import { asSystem } from "@rakazo/db";
 import { expect, it } from "vitest";
 import { createApp } from "../app.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const origin = "http://127.0.0.1:5173";
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 it.skipIf(!databaseUrl)(
   "sends the browser a renewed session cookie when an app request renews the session",

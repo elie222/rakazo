@@ -4,10 +4,9 @@ import {
   findDefaultVoiceCredential,
   lockSpaceSettings,
   newestVoiceCredentialOrder,
-  Prisma,
   selectVoicePreference,
+  transaction,
   voicePreferenceTarget,
-  withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { VoiceDeps } from "./voice.js";
@@ -26,38 +25,37 @@ export async function selectVoice(
   if ("useIncluded" in input && !included?.synthesize) {
     throw new ClientError("BAD_REQUEST", "Included voice is unavailable.");
   }
-  const selected = await withTransactionRetry(() =>
-    deps.prisma.$transaction(
-      async (tx) => {
-        await lockSpaceSettings(tx, actor);
-        if ("useIncluded" in input) {
-          await tx.userVoicePreference.updateMany({
-            where: { userId: actor.userId, isDefault: true },
-            data: { isDefault: false },
-          });
-          return null;
-        }
-        const target = await voicePreferenceTarget(tx, actor, input.scope);
-        const found = input.provider
-          ? await tx.userVoiceCredential.findFirst({
-              where: { userId: actor.userId, provider: input.provider },
-              orderBy: newestVoiceCredentialOrder,
-            })
-          : await findDefaultVoiceCredential(tx, actor, target.scope);
-        if (!found) {
-          throw new ClientError("BAD_REQUEST", "Connect a voice provider first.");
-        }
-        // Picking a voice also makes its provider the one speak/transcribe use.
-        const saved = await selectVoicePreference(tx, target, found.id, input.voiceId);
-        return {
-          provider: found.provider,
-          transcriptionEnabled: found.transcriptionEnabled,
-          voiceId: input.voiceId,
-          realtimeModel: saved.realtimeModel,
-        };
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
+  const selected = await transaction(
+    deps.prisma,
+    async (tx) => {
+      await lockSpaceSettings(tx, actor);
+      if ("useIncluded" in input) {
+        await tx.userVoicePreference.updateMany({
+          where: { userId: actor.userId, isDefault: true },
+          data: { isDefault: false },
+        });
+        return null;
+      }
+      const target = await voicePreferenceTarget(tx, actor, input.scope);
+      const found = input.provider
+        ? await tx.userVoiceCredential.findFirst({
+            where: { userId: actor.userId, provider: input.provider },
+            orderBy: newestVoiceCredentialOrder,
+          })
+        : await findDefaultVoiceCredential(tx, actor, target.scope);
+      if (!found) {
+        throw new ClientError("BAD_REQUEST", "Connect a voice provider first.");
+      }
+      // Picking a voice also makes its provider the one speak/transcribe use.
+      const saved = await selectVoicePreference(tx, target, found.id, input.voiceId);
+      return {
+        provider: found.provider,
+        transcriptionEnabled: found.transcriptionEnabled,
+        voiceId: input.voiceId,
+        realtimeModel: saved.realtimeModel,
+      };
+    },
+    { serializable: true },
   );
   return toVoiceStatus(selected, included);
 }

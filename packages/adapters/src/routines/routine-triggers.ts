@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import type { AdapterContext, ProductAnalytics, SecretStore } from "@rakazo/adapter-kit";
 import type {
   AnalyticsEvent,
@@ -34,6 +33,7 @@ import {
   quotedEventPhrases,
   routinesMatchingSubscription,
 } from "@rakazo/core";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 import type { PrismaClient } from "@rakazo/db";
 import { JsonColumnMismatchError, readJsonColumn, reportJsonColumnOnce } from "@rakazo/db";
 import { persistPreparedSecret } from "../secrets/secret-persistence.js";
@@ -635,7 +635,7 @@ export async function storeBotWebhookKey(
     });
     if (current?.webhookSecretId) return null;
   }
-  const plaintext = randomBytes(32).toString("base64url");
+  const plaintext = mintToken();
   const stored = await deps.secretStore.put(plaintext, context);
   // A key another request saved first, or a bot gone meanwhile, leaves this one unheld: drop it.
   const saved = await persistPreparedSecret(deps.prisma, deps.secretStore, stored, () =>

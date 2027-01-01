@@ -3,7 +3,7 @@ appId: com.rakazo.app
 - runFlow: launch-app.yaml
 - runFlow:
     when:
-      visible: "Sign up for Rakazo"
+      visible: "Create your account"
     commands:
       - tapOn: "Sign in"
 - extendedWaitUntil:

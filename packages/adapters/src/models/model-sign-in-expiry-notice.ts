@@ -1,5 +1,5 @@
 import type { NotificationProvider, SecretStore } from "@rakazo/adapter-kit";
-import { daysUntilSignInExpiry } from "@rakazo/core";
+import { DAY_MS, daysUntilSignInExpiry } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -10,7 +10,6 @@ import type { ModelProviderDefinition } from "./model-provider-registry.js";
 import { modelProviders } from "./model-provider-registry.js";
 import { parseModelSecret } from "./model-secret.js";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** Only notify accounts that ran something recently or keep an active routine. */
 const ACTIVE_USAGE_WINDOW_MS = 14 * DAY_MS;
 /** Stop warning ancient logins well past their fixed lifetime. */

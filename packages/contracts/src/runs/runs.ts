@@ -21,6 +21,10 @@ export const COMPUTER_UNRESPONSIVE_ERROR = "The computer stopped responding. Try
 /** The computer did not start or could not be set up; a later start may work. */
 export const COMPUTER_START_FAILED_ERROR = "The computer did not start. Try again.";
 
+/** The machine has no memory left for this computer, which stayed as it was. */
+export const COMPUTER_MEMORY_FULL_ERROR =
+  "Not enough memory to start this computer. Stop another computer, then try again.";
+
 /** The computer's system can no longer run programs; only Recover rebuilds it. */
 export const COMPUTER_DAMAGED_ERROR =
   "This computer's system is damaged. Recover the computer to rebuild it.";
@@ -36,6 +40,11 @@ export const COMPUTER_DISK_TOO_LARGE_ERROR =
 /** Whether an error says the computer hours are spent, which only a plan change can fix. */
 export function isComputerAllowanceUsed(message: string | null | undefined): boolean {
   return message?.startsWith(COMPUTER_ALLOWANCE_USED_ERROR) ?? false;
+}
+
+/** Whether an error says the account the person connected themselves refused to start a computer. */
+export function isComputerOwnAccountRefused(message: string | null | undefined): boolean {
+  return message?.startsWith(COMPUTER_OWN_ACCOUNT_ERROR) ?? false;
 }
 
 /** Exact token a silent run must emit as its entire final assistant reply. */

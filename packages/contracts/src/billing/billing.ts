@@ -167,6 +167,8 @@ export const BillingStatusSchema = z.object({
   byokFreeUntil: z.string().nullable().optional(),
   /** The organization's free period has run out and it has never subscribed. */
   freePeriodEnded: z.literal(true).optional(),
+  /** An unpaid trial was cancelled because the card was not eligible for a free trial. */
+  trialCardBlocked: z.literal(true).optional(),
   access: z.boolean(),
   /** Only organization owners start checkout or open the billing portal. */
   canManage: z.boolean(),
@@ -209,20 +211,10 @@ export const BillingStatusSchema = z.object({
     .object({ leftCents: z.number().int().nonnegative(), limitCents: z.number().int().positive() })
     .optional(),
   /**
-   * Spend this period by kind, chat first and then by spend. A kind the plan limits also carries
-   * its limit on included credits and what is left of it; kinds with neither are left out.
+   * Kinds whose limit on the plan's included credits is used up this period, with when that limit
+   * resets. Bought credits are not limited by kind and still pay for them.
    */
-  kindUsage: z
-    .array(
-      z.object({
-        kind: BillingKindSchema,
-        usedUsd: z.number().nonnegative(),
-        limit: z
-          .object({ limitUsd: z.number().nonnegative(), leftUsd: z.number().nonnegative() })
-          .optional(),
-      }),
-    )
-    .optional(),
+  usedUpKinds: z.array(z.object({ kind: BillingKindSchema, resetsAt: z.string() })).optional(),
   /** Present once the organization has subscribed: its invite link and free months earned. */
   referral: z
     .object({ url: z.string().url(), rewards: z.number().int().nonnegative() })
@@ -317,10 +309,22 @@ export function byokTrialRenewalOffered(status: BillingStatus): boolean {
   );
 }
 
-/** Why computers ran out of hours: a trial's smaller allowance, a cancelled trial, or the plan's. */
-export function computerHoursOut(status: BillingStatus): "trial" | "cancelled_trial" | "plan" {
-  if (status.state !== "trialing") return "plan";
-  return status.cancelAtPeriodEnd ? "cancelled_trial" : "trial";
+/**
+ * Why a reply had no computer time left: a trial's smaller allowance, a cancelled trial's, a plan
+ * whose own computer limit is spent this period, or the credits that pay for computer time along
+ * with the rest of the plan, which the member may have spent elsewhere.
+ */
+type ComputerHoursOut = "trial" | "cancelled_trial" | "plan" | "credits" | "credits_plan";
+
+export function computerHoursOut(status: BillingStatus): ComputerHoursOut {
+  if (status.state === "trialing") return status.cancelAtPeriodEnd ? "cancelled_trial" : "trial";
+  // A plan that limits what computers may spend has hours of its own; the message names them.
+  if (status.usedUpKinds?.some((entry) => entry.kind === "computer")) return "plan";
+  // Otherwise computer time draws on the same credits as everything else, so name what ran out.
+  const exhausted = creditsExhausted(status);
+  if (exhausted === "plan") return "credits_plan";
+  if (exhausted === "credits") return "credits";
+  return "plan";
 }
 
 /** The percent a yearly own-key price saves over twelve months at `monthlyCents`. */

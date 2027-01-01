@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { MessageBlock } from "@rakazo/contracts";
@@ -465,6 +465,60 @@ describe("thread cards", () => {
     ]);
   });
 
+  it("draws a chart between its text, grows to fit it, and names it once its viewer keeps exiting", async () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => new Response(`/* ${new URL(url).pathname} */`)),
+    );
+    await act(async () =>
+      renderBlocks([
+        text("Before"),
+        {
+          kind: "chart",
+          name: "plot-1.png",
+          spec: { title: "Sales by brand" },
+          data: [{ brand: "A", sales: 3 }],
+        },
+        text("After"),
+      ]),
+    );
+    const pieces = () =>
+      [...container.firstElementChild!.children].map((piece) => piece.textContent);
+    const viewer = () =>
+      appWebView.mock.lastCall?.[0] as unknown as {
+        source: { html: string };
+        onMessage: (event: { nativeEvent: { data: string } }) => void;
+        onRenderProcessGone: () => void;
+      };
+    await vi.waitFor(() =>
+      expect(viewer()?.source.html).toContain("/* /api/v1/assets/chart-runtime.js */"),
+    );
+    expect(viewer().source.html).toContain('"brand":"A"');
+    expect(pieces()).toEqual(["Before", "", "After"]);
+
+    const report = (height: unknown) =>
+      act(() =>
+        viewer().onMessage({
+          nativeEvent: { data: JSON.stringify({ type: "rakazo-chart:height", height }) },
+        }),
+      );
+    const chart = () => styleOf(container.querySelector('[aria-label="Sales by brand"]'));
+    report(588);
+    expect(chart()).toMatchObject({ height: 588 });
+    report("tall");
+    expect(chart()).toMatchObject({ height: 588 });
+    report(1e9);
+    expect(chart()).toMatchObject({ height: 1280 });
+
+    act(() => viewer().onRenderProcessGone());
+    act(() => viewer().onRenderProcessGone());
+    expect(pieces()).toEqual(["Before", "", "After"]);
+    act(() => viewer().onRenderProcessGone());
+    expect(pieces()).toEqual(["Before", "Sales by brandCould not render chart", "After"]);
+  });
+
   it("folds an MCP app card away while its app reports no height", async () => {
     await act(async () => {
       root.render(
@@ -514,7 +568,7 @@ describe("thread cards", () => {
     renderBlocks([block]);
     expect(container.children).toHaveLength(1);
     expect(styleOf(container.firstElementChild)).toMatchObject({
-      width: "90%",
+      width: "100%",
       borderRadius: 18,
     });
     if (block.kind === "subagent") {
@@ -1199,7 +1253,11 @@ describe("thread cards", () => {
     const stopButton = () =>
       [...container.querySelectorAll("button")].find((node) => node.textContent === "Stop");
     const show = (message: MobileMessage) =>
-      act(() => root.render(<Bubble botId="bot-1" bots={[]} message={message} actionProps={{}} />));
+      act(() =>
+        root.render(
+          <Bubble botId="bot-1" sideThreadId="side" bots={[]} message={message} actionProps={{}} />,
+        ),
+      );
     show(helper("subagent:live", "running"));
     expect(stopButton()).toBeUndefined();
     show(helper("card-1", "running"));
@@ -1207,7 +1265,7 @@ describe("thread cards", () => {
     await vi.waitFor(() =>
       expect(rpc).toHaveBeenCalledExactlyOnceWith(
         "threads/stopHelper",
-        { botId: "bot-1", messageId: "card-1" },
+        { botId: "bot-1", sideThreadId: "side", messageId: "card-1" },
         expect.anything(),
       ),
     );
@@ -1215,6 +1273,54 @@ describe("thread cards", () => {
     expect(container.textContent).toContain("Stopped");
     expect(container.textContent).not.toContain("Failed");
     expect(stopButton()).toBeUndefined();
+  });
+
+  it.each([
+    {
+      label: "Decline",
+      procedure: "threads/answerToolQuestion",
+      block: {
+        kind: "tool_question",
+        status: "pending",
+        question: { source: "Calendar", message: "Add this event?", fields: [] },
+      },
+    },
+    {
+      label: "Discard",
+      procedure: "threads/answer",
+      block: {
+        kind: "ask",
+        text: "Send this email?",
+        status: "pending",
+        actions: [{ id: "allow", label: "Allow" }],
+        outgoingDraft: {
+          source: "Gmail",
+          values: { kind: "email", to: "ada@example.com", subject: "Notes", body: "Hello" },
+          keys: { to: "to", subject: "subject", body: "body" },
+        },
+      },
+    },
+  ])("sends $label from a side chat's card to that chat", async ({ label, procedure, block }) => {
+    const message = {
+      id: "card-1",
+      role: "bot",
+      botId: "bot-1",
+      runId: "run-1",
+      blocks: [block],
+    } as unknown as MobileMessage;
+    act(() =>
+      root.render(<Bubble sideThreadId="side" canAnswer message={message} actionProps={{}} />),
+    );
+    act(() =>
+      [...container.querySelectorAll("button")].find((node) => node.textContent === label)?.click(),
+    );
+    await vi.waitFor(() =>
+      expect(rpc).toHaveBeenCalledExactlyOnceWith(
+        procedure,
+        expect.objectContaining({ botId: "bot-1", sideThreadId: "side", messageId: "card-1" }),
+        expect.anything(),
+      ),
+    );
   });
 
   it("folds a helper card to one line of the task until it is pressed, across its saved message", () => {

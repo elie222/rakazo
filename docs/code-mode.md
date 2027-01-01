@@ -45,7 +45,7 @@ The model chooses the script and sees its return value. It can return raw data. 
 
 ## Reuse across scheduled runs
 
-On a recurring timer the bot can set `save: true` on its first tool call to `code_mode`. For the inbox example, each morning starts with a new inbox query. On replay the model receives a saved-call marker and today's result. The source stays on the server. Nested calls remain visible in activity. Later chat turns can see a short activity note without replaying those calls and their data. A script can also perform writes. Only mark actions intended to happen every time. The runtime cannot detect hardcoded dates or one-time actions.
+On a recurring timer, a successful first-call `code_mode` script (after `find_tool` if needed) without literal `YYYY-MM-DD` dates or secrets is cached automatically for the next tick. For the inbox example, each morning starts with a new inbox query. On replay the model receives a saved-call marker and today's result. The source stays on the server. Nested calls remain visible in activity. Later chat turns can see a short activity note without replaying those calls and their data. A script can also perform writes, so avoid one-time actions in a first-call routine script.
 
 The completed task stores the script source and a fingerprint under the same content encryption settings as its prompt. The reuse record contains no tool results. Only the latest earlier tick for that routine, user, space, bot and thread is eligible. A change to the expanded task prompt, bot instructions, model identity or tool definitions discards the match. Manual runs, events, retries, resumed runs and turns with initial steering do not replay scripts.
 

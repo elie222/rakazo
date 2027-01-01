@@ -8,7 +8,7 @@ import type {
   UsageBillingSource,
   UsageBreakdown,
 } from "@rakazo/contracts";
-import { planUsageMultiple, usdToCredits } from "@rakazo/contracts";
+import { planUsageMultiple } from "@rakazo/contracts";
 import { billingDate, formatMinorAmount, futureTimeUntilParts, transcriptTime } from "@rakazo/core";
 import { usageModelKey } from "@rakazo/core/usage-model-labels";
 
@@ -72,9 +72,11 @@ export function tierAiUsageLabel(multiple: number | undefined, locale: string): 
 
 /** "2,000 credits" formatted with the locale's grouping separator. */
 export function formatCredits(credits: number, locale: string): string {
-  return plural(Math.round(credits), {
-    one: `${new Intl.NumberFormat(locale).format(Math.round(credits))} credit`,
-    other: `${new Intl.NumberFormat(locale).format(Math.round(credits))} credits`,
+  const rounded = Math.round(credits);
+  const formatted = new Intl.NumberFormat(locale).format(rounded);
+  return plural(rounded, {
+    one: `${formatted} credit`,
+    other: `${formatted} credits`,
   });
 }
 
@@ -207,21 +209,26 @@ function billingKindLabel(kind: BillingKind): string {
   }
 }
 
-/** Each kind's spend this period and, where the plan limits it, what is left of that limit. */
-export function kindUsageRows(usage: NonNullable<BillingStatus["kindUsage"]>, locale: string) {
-  const number = new Intl.NumberFormat(locale);
-  return usage.map(({ kind, usedUsd, limit }) => ({
-    kind,
-    label: billingKindLabel(kind),
-    used: t`${ph({ credits: formatCredits(usdToCredits(usedUsd), locale) })} used`,
-    limit: limit && {
-      leftPercent:
-        limit.limitUsd > 0
-          ? Math.max(0, Math.min(100, Math.round((limit.leftUsd / limit.limitUsd) * 100)))
-          : 0,
-      text: t`${ph({ left: number.format(usdToCredits(limit.leftUsd)) })} of ${ph({ limit: formatCredits(usdToCredits(limit.limitUsd), locale) })} left`,
-    },
-  }));
+/**
+ * One notice per kind whose included limit is used up, such as "Images" with "This plan's included
+ * usage is used up until Feb 1." Bought credits still pay for it, which only matters to an
+ * organization that can buy them.
+ */
+export function usedUpKindNotices(
+  usedUp: NonNullable<BillingStatus["usedUpKinds"]>,
+  locale: string,
+  canAddCredits: boolean,
+) {
+  return usedUp.map(({ kind, resetsAt }) => {
+    const date = formatBillingDate(resetsAt, locale);
+    return {
+      kind,
+      label: billingKindLabel(kind),
+      text: canAddCredits
+        ? t`This plan's included usage is used up until ${ph({ date })}. Added credits still pay for it.`
+        : t`This plan's included usage is used up until ${ph({ date })}.`,
+    };
+  });
 }
 
 /** Shown before an action of unknown length starts, such as "About 12 minutes available". */
@@ -235,8 +242,8 @@ export function countdownLabel(seconds: number): string {
   return t`${ph({ clock: transcriptTime(seconds * 1000) })} left`;
 }
 
-/** The countdown once it runs, else the time available before the action starts, else null. */
+/** The countdown once it runs, else the time available, else null, as once the time is over. */
 export function timeLimitLine(countdown: number | null, availableSeconds?: number): string | null {
   if (countdown !== null) return countdownLabel(countdown);
-  return availableSeconds === undefined ? null : timeAvailableLabel(availableSeconds);
+  return availableSeconds ? timeAvailableLabel(availableSeconds) : null;
 }

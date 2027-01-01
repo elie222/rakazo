@@ -13,6 +13,8 @@ import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
 import {
   AttachmentValidationError,
+  DAY_MS,
+  errorMessage,
   INBOUND_ROUTINE_MAX,
   sanitizeMessagingLabel,
 } from "@rakazo/core";
@@ -151,7 +153,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
     email = deps.readEmail ? await deps.readEmail(raw) : await readInboundEmail(raw);
   } catch (error) {
     getLogger().warn("inbound email was unreadable", {
-      reason: error instanceof Error ? error.message : String(error),
+      reason: errorMessage(error),
     });
     return ignored("unreadable");
   }
@@ -322,7 +324,6 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
 
 /** Messages one bot saves per day; past it, a flood of mail stops being stored. */
 export const INBOX_DAILY_LIMIT = 500;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const LIST_STORED_MAX = 100;
 
 /** A file of a saved email: kept as an artifact, or named only because it was refused. */
@@ -498,7 +499,7 @@ async function storeAttachments(
       if (!(error instanceof AttachmentValidationError)) throw error;
       if (file.inline) continue;
       getLogger().warn("email attachment was not stored", {
-        reason: error instanceof Error ? error.message : String(error),
+        reason: errorMessage(error),
       });
       files.push({ name });
     }

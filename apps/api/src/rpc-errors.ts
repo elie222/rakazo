@@ -5,6 +5,7 @@ import {
   SandboxAllowanceUsedError,
   SandboxDamagedError,
   SandboxDiskTooLargeError,
+  SandboxMemoryFullError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxUnavailableError,
@@ -13,7 +14,7 @@ import {
 } from "@rakazo/adapter-kit";
 import { ComputerRecoveryRequiredError } from "@rakazo/adapters";
 import { ConnectionSetupError } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, errorMessage } from "@rakazo/core";
 import { databaseOutage, IsolationError, ProviderTransactionBusyError } from "@rakazo/db";
 import { enrichLogContext, getLogContext, getLogger, wasReportedError } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
@@ -121,6 +122,11 @@ export function handleRpcError(
     getLogger().warn(`rpc ${path.join("/")} own computer account refused the request`);
     throw new ORPCError("CONFLICT", { message: error.message, cause: error });
   }
+  // Stopping another computer makes room. An outage status would show as an unreachable server.
+  if (error instanceof SandboxMemoryFullError) {
+    getLogger().warn(`rpc ${path.join("/")} no memory left to start the computer`);
+    throw new ORPCError("CONFLICT", { message: error.message, cause: error });
+  }
   // The computer provider did not start the computer in time, or could not be reached: an outage
   // on its side the user can retry, not a server failure.
   if (error instanceof SandboxUnavailableError || error instanceof SandboxUnresponsiveError) {
@@ -169,7 +175,7 @@ export function handleRpcError(
   // The client went away mid-request, so whatever failed next has no one waiting for it.
   if (signal?.aborted && !(error instanceof ORPCError)) {
     getLogger().warn(`rpc ${path.join("/")} client disconnected`, {
-      reason: error instanceof Error ? error.message : String(error),
+      reason: errorMessage(error),
     });
     markExpectedFailure();
     return;

@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@rakazo/adapter-kit";
-import type { PluginMcpServerEntry, PluginRepoFetcher } from "@rakazo/adapters";
+import type { McpOAuthBroker, PluginMcpServerEntry, PluginRepoFetcher } from "@rakazo/adapters";
 import {
   buildMcpCredentialBlob,
   isPluginLoadFault,
-  MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+  mcpOAuthRequirementMessage,
   persistPreparedSecret,
   pluginPreviewDto,
   pluginSourceErrorMessage,
@@ -38,17 +38,12 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { assertNotInOrganization } from "./mcp-servers.js";
 
-type PluginInstallOAuthInspection = {
-  oauthClientRequired: boolean;
-  authorizationServer: string | null;
-};
-
 type PluginInstallDeps = {
   prisma: PrismaClient;
   secrets: SecretStore;
   fetcher?: PluginRepoFetcher;
   assertEndpoint: (endpoint: string) => Promise<void>;
-  inspectOAuth?: (endpoint: string, signal?: AbortSignal) => Promise<PluginInstallOAuthInspection>;
+  inspectOAuth?: McpOAuthBroker["inspectOAuthRequirements"];
   onOrganizationChange?: (id: string) => Promise<void>;
 };
 
@@ -57,7 +52,7 @@ type PreparedServer = {
   server: PluginMcpServerEntry;
   stored: Awaited<ReturnType<SecretStore["put"]>> | null;
   index: number;
-  oauth: PluginInstallOAuthInspection;
+  oauth: Awaited<ReturnType<McpOAuthBroker["inspectOAuthRequirements"]>>;
 };
 
 /**
@@ -282,7 +277,7 @@ async function addServerRows(
         ...(oauth.oauthClientRequired
           ? {
               healthStatus: "error",
-              healthMessage: MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+              healthMessage: mcpOAuthRequirementMessage(oauth.unsupportedAuthMethods),
               healthCheckedAt: new Date(),
             }
           : {}),

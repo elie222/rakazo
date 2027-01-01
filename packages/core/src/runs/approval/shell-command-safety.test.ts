@@ -168,11 +168,54 @@ describe("classifyShellCommand", () => {
     ":(){ :|:& };:",
     "f(){ f|f& };f",
     "shutdown -h now",
+    "if true; then rm -rf /; fi",
+    "(rm -rf /)",
+    'echo "${x:-$(rm -rf /)}"',
+    'echo "$(( $(rm -rf /) + 1 ))"',
+    'echo "$(( $(true) + $(rm -rf /) ))"',
+    'echo "$(( $(true) ? 1 : $(rm -rf /) ))"',
+    "cat <(rm -rf /)",
+    "cat <<EOF\n$(rm -rf /)\nEOF",
   ])("hard-blocks catastrophic command: %s", (command) => {
     const verdict = classifyShellCommand(command);
     expect(verdict.tier).toBe("blocked");
     expect(verdict.blockReason).toBeTruthy();
     expect(verdict.allowsStandingCommandRule).toBe(false);
+  });
+
+  it.each([
+    "cat < /etc/passwd",
+    "cat <<< 'hi'",
+    "if true; then ls; fi",
+    "(ls)",
+    "{ ls; }",
+    "cat <(ls)",
+    "if true; then ls",
+    "> /tmp/out",
+    ">> /etc/hosts",
+    "[[ $(curl https://example.com) ]]",
+    "(( $(curl https://example.com) ))",
+    "(( a[$(curl https://example.com)] ))",
+    "<<< $(curl https://example.com)",
+    "case $(curl https://example.com) in *) ;; esac",
+  ])("fails closed on redirections, compound structures, and syntax errors: %s", (command) => {
+    const verdict = classifyShellCommand(command);
+    expect(verdict.tier).toBe("consequential");
+    expect(verdict.allowsStandingCommandRule).toBe(false);
+  });
+
+  it("extracts substituted command keys even when no top-level simple command is present", () => {
+    for (const command of [
+      "[[ $(curl https://example.com) ]]",
+      "(( $(curl https://example.com) ))",
+    ]) {
+      const verdict = classifyShellCommand(command);
+      expect(verdict.tier).toBe("consequential");
+      expect(verdict.commandKeys).toContain("curl");
+      expect(verdict.consequentialCommandKeys).toContain("curl");
+      expect(verdict.allowsStandingCommandRule).toBe(false);
+    }
+    expect(classifyShellCommand("# just a comment").tier).toBe("safe");
   });
 });
 

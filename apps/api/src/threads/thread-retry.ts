@@ -6,6 +6,7 @@ import {
   appendEventInTransaction,
   findNewerReplyInput,
   IsolationError,
+  lockRows,
   readJsonColumn,
   SpaceDeletionInProgressError,
   spaceTakesWork,
@@ -101,7 +102,7 @@ export async function retryThreadRun(
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
       const members =
         target.kind === "group" ? await lockAndLoadGroupMembers(tx, actor, target) : undefined;
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+      await lockRows(tx, { threads: target.threadId });
       // A concurrent request may have just queued this retry while we waited for the lock.
       const existing = await tx.run.findUnique({
         where: { retryOfRunId: runId },

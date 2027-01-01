@@ -152,6 +152,7 @@ export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): P
         userId: true,
         routinePromptPluginFree: true,
         routinePromptSnapshot: true,
+        bot: { select: { allSkills: true, allowedSkillIds: true } },
       },
     });
     const prompt = task && (await routineHandoverInstructions(deps.prisma, task));

@@ -40,6 +40,21 @@ function fixture() {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe("incoming call delivery", () => {
+  it("rings without the bot's name when previews are off", async () => {
+    const { tokens, voip, sessions, fetch } = fixture();
+    voip.send.mockResolvedValue("unavailable");
+    const provider = new ExpoPushProvider(tokens, {
+      voip,
+      sessionExpiresAt: sessions,
+      previews: false,
+    });
+    await provider.incomingCall("user-1", call);
+    const unnamed = { ...call, botName: "Rakazo" };
+    expect(voip.send).toHaveBeenCalledWith("fake-voip-token", unnamed, undefined);
+    const body = JSON.parse(fetch.mock.calls[0]![1]!.body as string);
+    expect(body).toMatchObject({ title: "Rakazo", data: { kind: "incoming_call", ...unnamed } });
+    expect(JSON.stringify(body)).not.toContain("Caller");
+  });
   it("sends VoIP only to the authenticated owner's iOS devices", async () => {
     const { provider, voip, tokens, fetch } = fixture();
     await provider.incomingCall("user-1", call);

@@ -8,6 +8,7 @@ import {
   isOwnerChat,
   isPermanentDecryptFailure,
   linkedChatThread,
+  matchesSecretRef,
   OwnerChatMovedError,
   ownerChatThreadId,
   wakeRun,
@@ -21,8 +22,10 @@ import {
   ChatMovedError,
   isPrivateBot,
   SpaceDeletionInProgressError,
+  spacePaused,
 } from "@rakazo/db";
 import type { Context } from "hono";
+import { readBoundedBytes } from "../http/http-body.js";
 
 export const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;
 export const WEBHOOK_SECRET_KIND = "webhook";
@@ -161,7 +164,8 @@ function subscribeWebhookCache(secrets: SecretStore, cache: WebhookSecretCache):
   if (caches.has(cache)) return;
   caches.add(cache);
   secrets.onChange?.((ref) => {
-    for (const [botId, entry] of cache) if (entry.ciphertext === ref) cache.delete(botId);
+    for (const [botId, entry] of cache)
+      if (matchesSecretRef(ref, entry.ciphertext)) cache.delete(botId);
   });
 }
 
@@ -292,7 +296,7 @@ export async function loadWebhookTarget(
  * Answers an authenticated delivery. A Space being deleted takes none: the sender gets a 409, not
  * a server error, so the request is not reported as a failure.
  */
-export async function webhookDeliveryResponse(
+async function webhookDeliveryResponse(
   c: Context,
   delivery: ReturnType<typeof deliverWebhookEvent>,
 ): Promise<Response> {
@@ -303,6 +307,75 @@ export async function webhookDeliveryResponse(
       return c.json({ error: "Space deletion in progress" }, 409);
     throw error;
   }
+}
+
+/**
+ * Shared ingress pipeline for bot webhooks: validates credential presence, enforces the body
+ * size cap before target lookup, verifies authentication without revealing active bot ids, drops
+ * deliveries for paused Spaces, loads active routines, and answers with standard delivery codes.
+ */
+export async function handleBotWebhookDelivery<Auth>(
+  c: Context,
+  deps: WebhookDeps,
+  secretCache: WebhookSecretCache,
+  options: {
+    maxBodyBytes: number;
+    routineKind: "webhook" | "git";
+    hasCredentials: () => boolean;
+    verify: (secret: string, raw: Uint8Array) => Auth | null;
+    prepare: (
+      raw: Uint8Array,
+      candidates: Awaited<ReturnType<typeof findInboundRoutines>>,
+      auth: Auth,
+    ) => Parameters<typeof deliverWebhookEvent>[2] | null;
+  },
+): Promise<Response> {
+  const unauthorized = () => c.json({ error: "Unauthorized" }, 401);
+
+  if (!options.hasCredentials()) return unauthorized();
+
+  // Reject oversized bodies before target lookup so size limits do not reveal active bots.
+  // It runs before authentication, so it must not allocate from an unauthenticated length.
+  const raw = await readBoundedBytes(c.req.raw, options.maxBodyBytes, undefined, {
+    preallocateFromContentLength: false,
+  });
+  if (raw === null) {
+    return c.json({ error: "Payload too large" }, 413);
+  }
+
+  const botId = c.req.param("botId");
+  if (!botId) return unauthorized();
+
+  let target: Awaited<ReturnType<typeof loadWebhookTarget>>;
+  try {
+    target = await loadWebhookTarget(deps, secretCache, botId);
+  } catch (error) {
+    if (error instanceof SecretStoreUnavailableError) {
+      return c.json({ error: "Service unavailable" }, 503);
+    }
+    throw error;
+  }
+  // Same 401 for missing bot, missing secret, and a bad key or signature so bot ids are not enumerable.
+  if (!target) return unauthorized();
+  const auth = options.verify(target.expected, raw);
+  if (auth === null) return unauthorized();
+
+  // A paused Space drops deliveries: accepted, so the sender does not retry them later.
+  if (await spacePaused(deps.prisma, target.bot.spaceId)) {
+    return c.json({ ok: true, ignored: true });
+  }
+
+  const candidates = await findInboundRoutines(deps.prisma, target, { kind: options.routineKind });
+  if (candidates.length === 0) {
+    return c.json({ ok: true, ignored: true });
+  }
+
+  const delivery = options.prepare(raw, candidates, auth);
+  if (!delivery) {
+    return c.json({ ok: true, ignored: true });
+  }
+
+  return webhookDeliveryResponse(c, deliverWebhookEvent(deps, target, delivery));
 }
 
 /** A delivery acts as the target user, so only their routines may run with it. */

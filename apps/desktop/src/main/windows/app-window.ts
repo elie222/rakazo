@@ -3,7 +3,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { AppIcon } from "@rakazo/contracts";
 import { DEFAULT_APP_ICON } from "@rakazo/contracts";
-import { requestDeadline, withAbort } from "@rakazo/core";
+import { errorMessage, requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import { app, BrowserWindow, Menu, nativeTheme, screen, session, shell } from "electron";
@@ -42,6 +42,7 @@ import {
   preparePendingAppearance,
   registerDesktopAppearance,
   systemUsesDarkColors,
+  withDeferredThemeSync,
 } from "../system/appearance.js";
 import { DESKTOP_PUSH_BUILD } from "../system/desktop-push.js";
 import { reportDesktopError } from "../system/monitoring.js";
@@ -77,6 +78,8 @@ import {
 import type { SavedBackground, SavedWindowBounds } from "./window-options.js";
 import {
   appWindowBackground,
+  attachMacosTrafficLightSync,
+  attachWindowReveal,
   browserWindowOptions,
   developmentIconFile,
   paintedBackground,
@@ -543,12 +546,18 @@ export function createWindow(
           ...(saved.fullScreen ? { fullscreen: true } : {}),
         }),
     ...(icon ? { icon } : {}),
-    ...(hidden ? { show: false } : {}),
+    // Keep hidden until the renderer paints its first frame (or the fallback timer fires)
+    // so launch does not flash an empty solid-color box.
+    show: false,
     webPreferences: {
       preload: path.join(import.meta.dirname, "preload.cjs"),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      // Native macOS rubber-band overscroll.
+      scrollBounce: true,
+      // Hidden-renderer throttling stalls first paint; re-enabled once the window reveals.
+      backgroundThrottling: false,
       // Cache the page's compiled scripts on their first load, not only after Chromium has
       // seen them run a few times, so the launch right after an update is fast too.
       v8CacheOptions: "bypassHeatCheck",
@@ -556,9 +565,15 @@ export function createWindow(
       ...(additionalArguments.length > 0 ? { additionalArguments } : {}),
     },
   });
-  if (saved?.maximized === true && !saved.fullScreen)
-    if (hidden) win.once("show", () => win.maximize());
-    else win.maximize();
+  if (process.platform === "darwin") {
+    win.setAutoHideCursor?.(false);
+    attachMacosTrafficLightSync(win);
+  }
+  attachWindowReveal(win, {
+    hidden,
+    maximized: saved?.maximized === true && !saved.fullScreen,
+    onReadyToShow: () => markOnce("rk:main:ready-to-show"),
+  });
   const contents = win.webContents;
   const removeHeaders = installServerHeaders(
     contents.session,
@@ -621,7 +636,7 @@ export function createWindow(
     if (external !== null) void bestEffort("open external link", shell.openExternal(external));
   };
   win.webContents.on("context-menu", (_event, params) => {
-    Menu.buildFromTemplate(contextMenuTemplate(params)).popup({ window: win });
+    Menu.buildFromTemplate(contextMenuTemplate(params, win.webContents)).popup({ window: win });
   });
   // Trackpad swipes and mouse side buttons step through the app's history, as in a browser.
   // Each server has its own window, so its history starts at this server's first page.
@@ -699,15 +714,16 @@ export function createWindow(
     }
   });
   win.once("closed", () => {
-    clearTimeout(desktop.warmWindowTimer);
-    windowThemeColors.delete(win);
-    if (desktop.mainWindow === win) desktop.mainWindow = null;
-    clearAppearanceForSender(contents, nativeTheme);
+    withDeferredThemeSync(() => {
+      clearTimeout(desktop.warmWindowTimer);
+      windowThemeColors.delete(win);
+      if (desktop.mainWindow === win) desktop.mainWindow = null;
+      clearAppearanceForSender(contents, nativeTheme);
+    });
   });
   markOnce("rk:main:window-created");
   if (win.isVisible()) markOnce("rk:main:window-shown");
   win.once("show", () => markOnce("rk:main:window-shown"));
-  win.once("ready-to-show", () => markOnce("rk:main:ready-to-show"));
   win.webContents.once("dom-ready", () => markOnce("rk:main:dom-ready"));
   win.webContents.once("did-finish-load", () => markOnce("rk:main:did-finish-load"));
   win.webContents.once("did-stop-loading", () => markOnce("rk:main:did-stop-loading"));
@@ -864,7 +880,7 @@ export function loadAppUrl(
         settle();
       },
       (error: unknown) => {
-        settle(new ServerUnavailable(error instanceof Error ? error.message : String(error)));
+        settle(new ServerUnavailable(errorMessage(error)));
       },
     );
   });

@@ -7,6 +7,7 @@ import {
   askDetailIsMarkdown,
   isApprovalAskBlock,
   isQuestionAskBlock,
+  isRunningHelperCard,
   messagingProviderLabel,
   personColors,
   productOffset,
@@ -14,9 +15,9 @@ import {
 } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
-import { memo, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import type { PressableProps, TextProps } from "react-native";
-import { Alert, Pressable, Text, View } from "react-native";
+import { Alert, Platform, Pressable, Text, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
@@ -24,7 +25,7 @@ import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
 import { attachmentGroups } from "../../lib/messages/attachment-groups";
-import { isInlineImageBlock } from "../../lib/messages/inline-image";
+import { isInlineImageBlock, isInlineVideoBlock } from "../../lib/messages/inline-image";
 import { UserMentionsContext } from "../../lib/messages/message-mentions";
 import {
   askOptions,
@@ -62,6 +63,7 @@ import { AudioAttachment } from "../media/audio-attachment";
 import { ImageAttachmentDeck } from "../media/image-attachment-deck";
 import { InlineImageAttachment } from "../media/inline-image-attachment";
 import { MessageMentions } from "../messages/bot-mention";
+import { ChartCard } from "../messages/chart-card";
 import { MessageCaption } from "../messages/message-caption";
 import { MessageTextCard } from "../messages/message-text-card";
 import { SpeakerLabel } from "../messages/speaker-label";
@@ -112,26 +114,29 @@ function MessageBubbleWithMentions({
 }: ComponentProps<typeof MessageBubbleContent> & {
   mentions?: readonly ChildBotBlock[];
 }) {
+  const colorOf = useCallback(
+    (id: string) =>
+      props.bots.find((bot) => bot.id === id)?.color ??
+      props.members?.find((member) => member.botId === id)?.color,
+    [props.bots, props.members],
+  );
+  const messageWithMentions = useMemo(
+    () =>
+      mentions?.length
+        ? {
+            ...props.message,
+            blocks: withBlockMentions(
+              props.message.blocks,
+              mentions.map((bot) => ({ id: bot.botId, name: bot.name })),
+            ),
+          }
+        : props.message,
+    [props.message, mentions],
+  );
   if (!mentions?.length) return <MessageBubbleBody {...props} />;
   return (
-    <MessageMentions
-      mentions={mentions}
-      colorOf={(id) =>
-        props.bots.find((bot) => bot.id === id)?.color ??
-        props.members?.find((member) => member.botId === id)?.color
-      }
-      onOpenBot={props.onOpenBot}
-    >
-      <MessageBubbleBody
-        {...props}
-        message={{
-          ...props.message,
-          blocks: withBlockMentions(
-            props.message.blocks,
-            mentions.map((bot) => ({ id: bot.botId, name: bot.name })),
-          ),
-        }}
-      />
+    <MessageMentions mentions={mentions} colorOf={colorOf} onOpenBot={props.onOpenBot}>
+      <MessageBubbleBody {...props} message={messageWithMentions} />
     </MessageMentions>
   );
 }
@@ -141,6 +146,7 @@ function isOwnCardBlock(block: MessageBlock): boolean {
   return (
     isSpecialMessageBlock(block) ||
     block.kind === "page" ||
+    block.kind === "chart" ||
     block.kind === "products" ||
     block.kind === "app" ||
     block.kind === "feedback_receipt" ||
@@ -157,15 +163,32 @@ export function hasSenderLabelContent(message: { blocks: MessageBlock[] }): bool
 }
 
 function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
-  const { message } = props;
-  const target = props.groupId ? { groupId: props.groupId } : { botId: props.botId };
-  const pieces = splitMessageBlocks(message.blocks, isOwnCardBlock);
-  if (pieces[0] === message.blocks) return <MessageBubbleContent {...props} />;
+  const { message, onAnswer } = props;
+  const target = useMemo(
+    () => (props.groupId ? { groupId: props.groupId } : { botId: props.botId }),
+    [props.groupId, props.botId],
+  );
+  const pieces = useMemo(
+    () => splitMessageBlocks(message.blocks, isOwnCardBlock),
+    [message.blocks],
+  );
+  const pieceMessages = useMemo(
+    () => (pieces[0] === message.blocks ? null : pieces.map((blocks) => ({ ...message, blocks }))),
+    [message, pieces],
+  );
+  const emptyBlocksMessage = useMemo(() => ({ ...message, blocks: [] }), [message]);
+  const onPieceAnswer = useCallback<typeof onAnswer>(
+    (_, ...answer) => onAnswer(message, ...answer),
+    [onAnswer, message],
+  );
+  if (!pieceMessages) return <MessageBubbleContent {...props} />;
   const firstContent = pieces.findIndex(pieceShowsSender);
   const content = pieces.map((blocks, index) => {
     const first = blocks[0]!;
     if (first.kind === "page")
       return <PageCard key={`page-${index}`} block={first} messageId={message.id} />;
+    if (first.kind === "chart")
+      return <ChartCard key={`chart-${index}`} block={first} actionProps={props.actionProps} />;
     if (first.kind === "feedback_receipt")
       return (
         <FeedbackReceiptCard key={first.reportId} block={first} actionProps={props.actionProps} />
@@ -176,7 +199,7 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`question-${index}`}
           block={first}
           messageId={message.id}
-          target={target}
+          target={{ ...target, sideThreadId: props.sideThreadId }}
           canAnswer={props.canAnswer}
         />
       );
@@ -206,8 +229,8 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
         userBubble={props.userBubble}
         // A saved running card is a background helper's; a live one belongs to this turn.
         stopHelper={
-          first.kind === "subagent" && message.botId && !message.id.startsWith("subagent:")
-            ? { botId: message.botId, messageId: message.id }
+          first.kind === "subagent" && message.botId && isRunningHelperCard(message)
+            ? { ...target, sideThreadId: props.sideThreadId, messageId: message.id }
             : undefined
         }
       />
@@ -217,16 +240,14 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
         key={`content-${index}`}
         quoteLines={index === firstContent ? props.quoteLines : undefined}
         hideSenderLabel={props.hideSenderLabel || index !== firstContent}
-        message={{ ...message, blocks }}
-        onAnswer={(_, ...answer) => props.onAnswer(message, ...answer)}
+        message={pieceMessages[index]!}
+        onAnswer={onPieceAnswer}
       />
     );
   });
   if (props.quoteLines && firstContent === -1) {
     // A standalone card has no caption in which to show the citations.
-    content.unshift(
-      <MessageBubbleContent {...props} key="quotes" message={{ ...message, blocks: [] }} />,
-    );
+    content.unshift(<MessageBubbleContent {...props} key="quotes" message={emptyBlocksMessage} />);
   }
   return content.length === 1 ? (
     content[0]
@@ -243,6 +264,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   showBotSenderName,
   bots,
   groupId,
+  sideThreadId,
   message,
   members,
   canAnswer,
@@ -271,6 +293,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   showBotSenderName: boolean;
   bots: MobileBot[];
   groupId?: string;
+  sideThreadId?: string;
   message: MobileMessage;
   members?: MobileSnapshot["members"];
   canAnswer: boolean;
@@ -420,10 +443,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     const peerBot = bots.find((bot) => bot.id === peerBotId);
     const peerMember = members?.find((member) => member.botId === peerBotId);
     const peerColor = peerBot?.color ?? peerMember?.color ?? tokens.mutedForeground;
+    const peerName =
+      botDisplayName(members, bots, peerBotId) ?? peerExchange?.peerBotName ?? peer ?? t`Bot`;
     return (
       <PeerReceiptLine
         peerBotId={peerBotId}
-        peerBotName={peerExchange?.peerBotName ?? peer ?? t`Bot`}
+        peerBotName={peerName}
         color={peerColor}
         avatarSet={peerBot?.avatarSet ?? peerMember?.avatarSet}
         count={peerExchange?.count ?? 1}
@@ -431,7 +456,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
         actionProps={actionProps}
         onPress={
           !groupId && botId && peerBotId !== botId
-            ? () => onOpenPeerChat({ peerBotId, peerBotName: peer ?? t`Bot` })
+            ? () => onOpenPeerChat({ peerBotId, peerBotName: peerName })
             : undefined
         }
       />
@@ -530,7 +555,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                 block={askBlock}
                 messageId={message.id}
                 runId={message.runId}
-                target={artifactTarget}
+                target={{ ...artifactTarget, sideThreadId }}
                 canAnswer={canAnswer}
               />
             ) : isUndoableChange(askBlock) ? (
@@ -572,7 +597,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                       // under its question reads at the size of the question and its options.
                       ...(askBlock.detailFormat === "code" ||
                       (!askBlock.detailFormat && askBlock.approvalEffectId)
-                        ? { ...typeScale.caption, fontFamily: "Menlo" }
+                        ? {
+                            ...typeScale.caption,
+                            fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+                          }
                         : typeScale.body),
                     }}
                   >
@@ -677,8 +705,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       ),
     });
     const attachmentActions = { ...actionProps, onPressIn: attachmentSwipe?.onPressIn };
-    const hasInlineImages = attachments.some(
-      (group) => group.kind === "pictures" || isInlineImageBlock(group.attachment),
+    const isInlineMediaBlock = (block: MessageBlock) =>
+      isInlineImageBlock(block) || isInlineVideoBlock(block);
+    const hasInlineMedia = attachments.some(
+      (group) => group.kind === "pictures" || isInlineMediaBlock(group.attachment),
     );
     const bubbleStyle = {
       maxWidth: "100%",
@@ -691,10 +721,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     return (
       <View
         onMoveShouldSetResponderCapture={attachmentSwipe?.onMoveShouldSetResponderCapture}
-        style={hasInlineImages ? { maxWidth: "100%", gap: 8 } : bubbleStyle}
+        style={hasInlineMedia ? { maxWidth: "100%", gap: 8 } : bubbleStyle}
       >
         {speakerLabel || caption || quoteLines ? (
-          <View style={hasInlineImages ? bubbleStyle : undefined}>
+          <View style={hasInlineMedia ? bubbleStyle : undefined}>
             {speakerLabel}
             {quoteLines}
             {caption ? (
@@ -723,7 +753,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
             <View
               key={`${group.attachment.artifactId ?? group.attachment.name ?? group.attachment.kind}-${group.index}`}
               style={
-                hasInlineImages && !isInlineImageBlock(group.attachment) ? bubbleStyle : undefined
+                hasInlineMedia && !isInlineMediaBlock(group.attachment) ? bubbleStyle : undefined
               }
             >
               {group.attachment.kind === "image" ? (

@@ -1,5 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { isLoopbackAddress } from "@rakazo/contracts/network-host";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 
 /**
  * The desktop app asks a loopback address whether the stack it manages answers there. Another
@@ -113,9 +114,8 @@ export function provesStackIdentity(
   stackToken: string,
   subject: StackProofSubject,
 ): boolean {
-  // The shape is checked first: the comparison then gets equal lengths and always takes the same time.
   if (typeof proof !== "string" || !PROOF.test(proof)) return false;
   if (!isStackChallenge(subject.challenge)) return false;
   const expected = stackIdentityProof(stackToken, subject);
-  return expected !== null && timingSafeEqual(Buffer.from(proof), Buffer.from(expected));
+  return expected !== null && secretEquals(proof, expected);
 }

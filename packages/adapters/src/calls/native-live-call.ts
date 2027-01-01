@@ -7,6 +7,7 @@ import * as z from "zod";
 const startCall = z.strictObject({
   type: z.literal("start"),
   origin: z.string().url().max(300),
+  callId: z.uuid().optional(),
   botId: z.string().min(1).max(200),
   spaceId: z.string().min(1).max(200),
   token: z
@@ -63,10 +64,16 @@ export function nativeLiveCall(write: (line: string) => boolean, done: () => voi
   function receive(line: string) {
     const value: unknown = JSON.parse(line);
     if (!link) {
-      const { origin, token, botId, spaceId, language } = startCall.parse(value);
+      const {
+        origin,
+        token,
+        botId,
+        spaceId,
+        language,
+        callId = randomUUID(),
+      } = startCall.parse(value);
       const baseUrl = callOrigin(origin);
       if (!baseUrl) return end(true);
-      const callId = randomUUID();
       link = new LiveVoiceLink({
         open(resume) {
           const url = buildLiveVoiceWsUrl({ baseUrl, callId, botId, spaceId, language, resume });
@@ -83,7 +90,7 @@ export function nativeLiveCall(write: (line: string) => boolean, done: () => voi
         onLost: () => end(true),
         onMessage(message) {
           if (message.type === "ready") {
-            if (message.screen) return end(true);
+            if (message.screen || message.callId !== callId) return end(true);
             ready = true;
             // Only the shared link needs the secret for resuming a call.
             emit({ type: "ready", callId, provider: message.provider });

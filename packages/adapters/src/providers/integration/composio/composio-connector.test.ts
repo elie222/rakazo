@@ -822,6 +822,7 @@ describe("composio tool mapping", () => {
         expect(await execute(registry, call)).toEqual([
           {
             type: "error",
+            reason: "not_connected",
             message: expect.stringMatching(
               /gmail has more than one connected account.*composio_search_account_tools.*First inbox.*Second inbox/i,
             ),
@@ -1814,7 +1815,9 @@ describe("composio tool mapping", () => {
       composioSdkState.failTools = null;
     }
 
-    expect(events).toEqual([{ type: "error", message: "listing failed", logIds: ["log-create"] }]);
+    expect(events).toEqual([
+      { type: "error", reason: "tool_error", message: "listing failed", logIds: ["log-create"] },
+    ]);
   });
 
   it("emits each failed tool's error from a failed batch", async () => {
@@ -1867,6 +1870,7 @@ describe("composio tool mapping", () => {
     expect(events).toEqual([
       {
         type: "error",
+        reason: "tool_error",
         message:
           '1 out of 1 tools failed: GITHUB_GET_REPOS: Repository not found. access_token="[redacted]" client_secret: "[redacted]" api_key="[redacted]" password="[redacted]"',
       },
@@ -1919,6 +1923,7 @@ describe("composio tool mapping", () => {
     expect(events).toEqual([
       {
         type: "error",
+        reason: "permission_denied",
         message:
           "Access denied: delegated access to another mailbox requires Mail.Read.Shared or Mail.ReadBasic.Shared. This call needs the Mail.Read.Shared permission; reconnect if the connection was made before it was added.",
       },
@@ -1966,6 +1971,7 @@ describe("composio tool mapping", () => {
     expect(events).toEqual([
       {
         type: "error",
+        reason: "permission_denied",
         message: expect.stringContaining("This call needs the Mail.Send.Shared permission;"),
       },
     ]);
@@ -2043,7 +2049,9 @@ describe("composio tool mapping", () => {
     } finally {
       composioSdkState.executeResult = null;
     }
-    expect(events).toEqual([{ type: "error", message: "GITHUB_GET_REPOS failed" }]);
+    expect(events).toEqual([
+      { type: "error", reason: "tool_error", message: "GITHUB_GET_REPOS failed" },
+    ]);
   });
 
   it("redacts credential values in successful tool results without dropping the payload", async () => {

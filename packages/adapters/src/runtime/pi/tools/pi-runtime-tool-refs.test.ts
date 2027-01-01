@@ -66,6 +66,30 @@ describe("local $ref inputs", () => {
     expect(() => validate({ pt: "text" })).toThrow();
   });
 
+  it("keeps an object $def whose oneOf requires one of its keys", () => {
+    const { wire, validate } = toolFor({
+      type: "object",
+      $defs: {
+        DetailInput: {
+          type: "object",
+          properties: { id: { type: "string" }, name: { type: "string" } },
+          oneOf: [{ required: ["id"] }, { required: ["name"] }],
+          additionalProperties: false,
+        },
+      },
+      properties: { target: { $ref: "#/$defs/DetailInput" } },
+      required: ["target"],
+      additionalProperties: false,
+    });
+    expect(wire.properties.target.type).toBe("object");
+    expect(wire.properties.target.oneOf).toEqual([{ required: ["id"] }, { required: ["name"] }]);
+    expect(validate({ target: { name: "immich" } })).toEqual({ target: { name: "immich" } });
+    expect(validate({ target: { id: "6b2704599e73152b318214af" } })).toEqual({
+      target: { id: "6b2704599e73152b318214af" },
+    });
+    expect(() => validate({ target: "immich" })).toThrow();
+  });
+
   it("resolves draft-07 definitions", () => {
     const { wire, validate } = toolFor({
       type: "object",

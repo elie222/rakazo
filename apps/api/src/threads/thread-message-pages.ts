@@ -7,6 +7,8 @@ import {
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
   isPeerReplyBlock,
+  keysetPage,
+  keysetTake,
   peerReceiptHasFiles,
   visibleTranscriptBlock,
 } from "@rakazo/core";
@@ -103,10 +105,10 @@ export async function loadMessagePage(
         ...(cursor === undefined ? {} : { seq: { lt: cursor } }),
       },
       orderBy: { seq: "desc" },
-      take: pageSize + 1,
+      take: keysetTake(pageSize),
     });
-    const hasOlder = rows.length > pageSize;
-    const pageRows = rows.slice(0, pageSize).reverse();
+    const { items: fetchedRows, hasMore: hasOlder } = keysetPage(rows, pageSize);
+    const pageRows = fetchedRows.reverse();
     const visibleRows = includePeerRuns ? pageRows : await withoutPeerRunMessages(prisma, pageRows);
     const lastOrdinary = visibleRows.findLastIndex(
       (row) => !isPeerReceiptBlocks(storedMessageBlocks(row)),
@@ -249,7 +251,7 @@ export function createThreadRunClassifier(prisma: MessageDb) {
   };
 }
 
-/** Peer-run SSE events that must still reach an open thread (terminals, waits, receipts, asks, text, charts, attachments). */
+/** Peer-run SSE events that must still reach an open thread (terminals, waits, receipts, input cards, text, charts, attachments). */
 export function shouldForwardPeerThreadEvent(event: {
   type: string;
   payload: { blocks?: unknown };
@@ -276,7 +278,8 @@ export function shouldForwardPeerThreadEvent(event: {
         "kind" in block &&
         (block.kind === "bot_message_received" ||
           block.kind === "bot_message_sent" ||
-          block.kind === "ask" ||
+          isBackgroundInputBlock(block) ||
+          block.kind === "choice" ||
           isPeerReplyBlock(block) ||
           block.kind === "app"),
     )
@@ -372,10 +375,14 @@ async function toThreadMessages(
     resolvedRows.flatMap((row) => [row.authorUserId, row.replyTo?.authorUserId]),
   );
   signal?.throwIfAborted();
-  return resolvedRows.map((row) => toThreadMessage(row, authors));
+  return resolvedRows.map((row) => toThreadMessage(row, authors, viewerId));
 }
 
-function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): ThreadMessage {
+function toThreadMessage(
+  row: MessageRow,
+  authors: Map<string, MessageAuthor>,
+  viewerId: string | undefined,
+): ThreadMessage {
   const parent = row.replyTo?.threadId === row.threadId ? row.replyTo : null;
   const parsed = parent ? MessageBlockSchema.array().safeParse(parent.blocks) : undefined;
   const replyPreview =
@@ -404,6 +411,9 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
     ...(replyQuotes.length ? { replyQuotes } : {}),
     replyPreview,
     runId: row.runId ?? undefined,
+    ...(viewerId && row.authorUserId === viewerId && row.role === "user" && row.clientNonce
+      ? { clientNonce: row.clientNonce }
+      : {}),
     callId: callIdFromClientNonce(row.clientNonce),
     createdAt: row.createdAt.toISOString(),
   };

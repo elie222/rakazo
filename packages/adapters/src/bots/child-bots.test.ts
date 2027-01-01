@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import type * as fsPromises from "node:fs/promises";
 import {
   access,
@@ -28,6 +29,7 @@ import { deferred } from "@rakazo/core/test-async";
 import type { createRepos, PrismaClient } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
+import { cancelComputerRunWorkArgv } from "../computers/computer-idle.js";
 import { BrowserStoppedReleaseError } from "../computers/screens/computer-screens.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
 import {
@@ -520,6 +522,7 @@ describe("destroyBot", () => {
     const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
       const result = await callback({
         $queryRaw: botQuery([{ id: "bot-1" }]),
+        thread: { findMany: vi.fn().mockResolvedValue([]) },
         chatGroup: {
           findMany: vi.fn().mockResolvedValue([]),
           deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -596,6 +599,7 @@ describe("destroyBot", () => {
     const transaction = vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
       callback({
         $queryRaw: botQuery([{ id: "bot-1" }]),
+        thread: { findMany: vi.fn().mockResolvedValue([]) },
         chatGroup: {
           findMany: vi.fn().mockResolvedValue([]),
           deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -695,6 +699,7 @@ describe("destroyBot", () => {
     const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
       callback({
         $queryRaw: botQuery([]),
+        thread: { findMany: vi.fn().mockResolvedValue([]) },
         artifact: { findMany: vi.fn(), deleteMany: vi.fn() },
         pageImage: { findMany: vi.fn().mockResolvedValue([]) },
         page: {
@@ -753,6 +758,7 @@ describe("destroyBot", () => {
     const deletion = async (callback: (tx: unknown) => Promise<void>) =>
       callback({
         $queryRaw: botQuery([{ id: "bot-1" }]),
+        thread: { findMany: vi.fn().mockResolvedValue([]) },
         chatGroup: {
           findMany: vi.fn().mockResolvedValue([]),
           deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -857,7 +863,8 @@ describe("destroyBot", () => {
       const memoryProviders = {
         resolve: vi.fn(async () => ({
           provider: {
-            describe: () => ({ capabilities: { purgesByThread: true } }),
+            connectionIdentity: "connection-1",
+            describe: () => ({ capabilities: { purgesByThread: true, deletesBotStore: true } }),
             purgeHistory,
           } as unknown as SemanticMemoryProvider,
           defaultScope: "isolated" as const,
@@ -866,6 +873,8 @@ describe("destroyBot", () => {
       const deleteGroups = vi.fn().mockResolvedValue({ count: 1 });
       const deleteMemberships = vi.fn().mockResolvedValue({ count: 1 });
       const cancel = vi.fn().mockResolvedValue(undefined);
+      const enqueue = vi.fn().mockResolvedValue(undefined);
+      const enqueueIn = vi.fn().mockResolvedValue(undefined);
       const releaseScreen = vi.fn().mockResolvedValue(undefined);
       // finished-run ended after the read, so the conditional cancel leaves it out.
       const cancelRuns = vi.fn().mockResolvedValue([{ id: "group-run" }]);
@@ -907,7 +916,7 @@ describe("destroyBot", () => {
           externalEffect: { deleteMany: vi.fn(async () => ({ count: 0 })) },
           message: { findMany: vi.fn(async () => []) },
           $queryRaw: queryRaw,
-          thread: { findUnique: directThread },
+          thread: { findUnique: directThread, findMany: vi.fn().mockResolvedValue([]) },
           chatGroup: {
             findMany: vi.fn().mockResolvedValue([
               {
@@ -984,7 +993,7 @@ describe("destroyBot", () => {
           prisma,
           sandbox: { releaseScreen } as unknown as SandboxProvider,
           home: {} as AgentHomeStore,
-          jobs: { cancel } as unknown as JobPublisher,
+          jobs: { cancel, enqueue, enqueueIn } as unknown as JobPublisher,
           memoryProviders,
         },
         {
@@ -1059,10 +1068,28 @@ describe("destroyBot", () => {
           ? [
               { botId: "bot-1", threadId: "thread-2", generations: [8, 9] },
               { botId: "bot-1", threadId: "former-group-thread", generations: [10, 11] },
-              { botId: "bot-1", threadId: "direct-thread", generations: [6, 7] },
+              {
+                botId: "bot-1",
+                threadId: "direct-thread",
+                generations: [6, 7],
+                botDeleted: true,
+              },
             ]
           : []),
       ]);
+      // Recorded with the deletion, so a crash before the provider call still deletes the memory.
+      expect(enqueueIn.mock.calls.map(([, job]) => job.payload)).toEqual(
+        deleteMemories
+          ? [
+              expect.objectContaining({
+                threadId: "direct-thread",
+                generations: [6, 7],
+                connectionIdentity: "connection-1",
+                botDeleted: true,
+              }),
+            ]
+          : [],
+      );
       expect(directThread).toHaveBeenCalledTimes(deleteMemories ? 1 : 0);
       expect(purgeHistory.mock.invocationCallOrder[0]!).toBeGreaterThan(
         deleteGroups.mock.invocationCallOrder[0]!,
@@ -1145,6 +1172,7 @@ describe("destroyBot", () => {
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({
           $queryRaw: botQuery([{ id: "bot-1" }]),
+          thread: { findMany: vi.fn().mockResolvedValue([]) },
           artifact: {
             findMany: vi.fn().mockResolvedValue([]),
             deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -1425,6 +1453,99 @@ describe("destroyBot", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it.each([
+    { awake: true, stopped: ["run-1"] },
+    { awake: false, stopped: [] },
+  ])(
+    "stops only the deleted bot's background jobs on a Team Computer (awake: $awake)",
+    async ({ awake, stopped }) => {
+      const team = {
+        id: "team-1",
+        homeKey: "team-workspace-1",
+        kind: "docker",
+        providerRef: "container-1",
+        scope: "team",
+        state: "running",
+      };
+      const marker = (runId: string) => `/tmp/rakazo-background-team-1-${runId}-${randomUUID()}`;
+      const proc = await mkdtemp(path.join(tmpdir(), "rakazo-proc-"));
+      // One command per bot; the first one's marker file is already gone.
+      for (const [pid, target] of [
+        ["11", `${marker("run-1")} (deleted)`],
+        ["12", marker("run-2")],
+      ] as const) {
+        await mkdir(path.join(proc, pid, "fd"), { recursive: true });
+        await symlink(target, path.join(proc, pid, "fd", "9"));
+      }
+      try {
+        const execute = vi.fn(async function* (_computer: unknown, request: CommandRequest) {
+          if (request.argv[3] === "rakazo-list-background-work") {
+            const argv = request.argv.slice(1).map((arg) => arg.replaceAll("/proc", proc));
+            yield {
+              type: "stdout" as const,
+              data: execFileSync("bash", argv, { encoding: "utf8" }),
+            };
+          }
+          yield { type: "exit" as const, code: 0 };
+        });
+        const prisma = deletionPrisma(team);
+        vi.mocked(prisma.computer.findMany).mockResolvedValue([team] as never);
+        const runs = [
+          { id: "run-1", botId: "bot-1" },
+          { id: "run-2", botId: "bot-2" },
+        ];
+        vi.mocked(prisma.run.findMany).mockImplementation((async (query: {
+          where: { botId: string; id?: { in: string[] } };
+        }) =>
+          runs.filter(
+            (run) => run.botId === query.where.botId && query.where.id?.in.includes(run.id),
+          )) as never);
+
+        await destroyBot(
+          {
+            prisma,
+            sandbox: {
+              releaseScreen: vi.fn().mockResolvedValue(undefined),
+              isRunning: async () => awake,
+              execute,
+            } as unknown as SandboxProvider,
+            home: {} as AgentHomeStore,
+            jobs: { cancel: vi.fn() } as unknown as JobPublisher,
+          },
+          {
+            id: "bot-1",
+            spaceId: "workspace-1",
+            userId: "user-1",
+            name: "Researcher",
+            archivedAt: null,
+            computerId: team.id,
+          },
+          context,
+          { deleteMemories: true },
+        );
+
+        const cancels = execute.mock.calls.flatMap(([, request], index) =>
+          request.argv[3] === "rakazo-cancel-run-work"
+            ? [{ argv: request.argv, order: execute.mock.invocationCallOrder[index]! }]
+            : [],
+        );
+        expect(cancels.map((cancel) => cancel.argv)).toEqual(
+          stopped.map((runId) => cancelComputerRunWorkArgv(team.id, runId)),
+        );
+        // The deletion takes the bot's runs with it.
+        const deleted = vi.mocked(prisma.$transaction).mock.invocationCallOrder[0]!;
+        for (const cancel of cancels) expect(cancel.order).toBeLessThan(deleted);
+        // A command would wake it.
+        if (!awake)
+          expect(execute.mock.calls.map(([, request]) => request.argv[3])).not.toContain(
+            "rakazo-list-background-work",
+          );
+      } finally {
+        await rm(proc, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("unlinks a profile symlink instead of following it into another bot's profile", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-symlink-"));
@@ -3107,6 +3228,114 @@ describe("archiveBot", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it("stops the archived bot's background jobs on a Team Computer except keepRunId", async () => {
+    const team = {
+      id: "team-1",
+      homeKey: "team-workspace-1",
+      kind: "docker",
+      providerRef: "container-1",
+      scope: "team",
+      state: "running",
+    };
+    const marker = (runId: string) => `/tmp/rakazo-background-team-1-${runId}-${randomUUID()}`;
+    const proc = await mkdtemp(path.join(tmpdir(), "rakazo-proc-archive-"));
+    for (const [pid, target] of [
+      ["11", marker("run-old")],
+      ["12", marker("run-self")],
+      ["13", marker("run-other-bot")],
+    ] as const) {
+      await mkdir(path.join(proc, pid, "fd"), { recursive: true });
+      await symlink(target, path.join(proc, pid, "fd", "9"));
+    }
+    try {
+      const execute = vi.fn(async function* (_computer: unknown, request: CommandRequest) {
+        if (request.argv[3] === "rakazo-list-background-work") {
+          const argv = request.argv.slice(1).map((arg) => arg.replaceAll("/proc", proc));
+          yield {
+            type: "stdout" as const,
+            data: execFileSync("bash", argv, { encoding: "utf8" }),
+          };
+        }
+        yield { type: "exit" as const, code: 0 };
+      });
+      const groupCleanup = noGroupMemberships();
+      const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          externalEffect: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+          message: { findMany: vi.fn(async () => []) },
+          ...groupCleanup,
+          run: {
+            updateManyAndReturn: vi.fn().mockResolvedValue([]),
+            findMany: vi.fn().mockResolvedValue([]),
+          },
+          attempt: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          secret: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          computer: {
+            updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+            findMany: vi.fn().mockResolvedValue([]),
+          },
+          bot: { update: vi.fn().mockResolvedValue({}) },
+        }),
+      );
+      const runs = [
+        { id: "run-old", botId: "bot-1" },
+        { id: "run-self", botId: "bot-1" },
+        { id: "run-other-bot", botId: "bot-2" },
+      ];
+      const prisma = {
+        computer: {
+          findUnique: vi.fn().mockResolvedValue(null),
+          findMany: vi.fn(async (query: { where?: { scope?: string } }) =>
+            query.where?.scope === "team" ? [team] : [],
+          ),
+        },
+        run: {
+          findMany: vi.fn(async (query: { where?: { botId?: string; id?: { in: string[] } } }) =>
+            query.where?.id?.in
+              ? runs.filter(
+                  (run) => run.botId === query.where?.botId && query.where?.id?.in.includes(run.id),
+                )
+              : [],
+          ),
+        },
+        routine: { findMany: vi.fn().mockResolvedValue([]) },
+        $transaction: transaction,
+      } as unknown as PrismaClient;
+
+      await archiveBot(
+        {
+          prisma,
+          sandbox: {
+            releaseScreen: vi.fn().mockResolvedValue(undefined),
+            isRunning: async () => true,
+            execute,
+          } as unknown as SandboxProvider,
+          home: {} as AgentHomeStore,
+          jobs: { cancel: vi.fn() } as unknown as JobPublisher,
+        },
+        {
+          id: "bot-1",
+          spaceId: "workspace-1",
+          userId: "user-1",
+          name: "Researcher",
+          archivedAt: null,
+          computerId: team.id,
+        },
+        context,
+        { keepRunId: "run-self" },
+      );
+
+      const cancels = execute.mock.calls
+        .filter(([, request]) => request.argv[3] === "rakazo-cancel-run-work")
+        .map(([, request]) => request.argv);
+      expect(cancels).toEqual([cancelComputerRunWorkArgv(team.id, "run-old")]);
+    } finally {
+      await rm(proc, { recursive: true, force: true });
+    }
+  });
 });
 
 function profileDirectory(botId: string) {
@@ -3147,6 +3376,7 @@ function deletionPrisma(team: { id: string }) {
   const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
     callback({
       $queryRaw: botQuery([{ id: "bot-1" }]),
+      thread: { findMany: vi.fn().mockResolvedValue([]) },
       chatGroup: {
         findMany: vi.fn().mockResolvedValue([]),
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),

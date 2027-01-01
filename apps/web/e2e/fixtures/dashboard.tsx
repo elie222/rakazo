@@ -12,6 +12,7 @@ import "../../src/styles.css";
 
 const params = new URLSearchParams(location.search);
 const theme = params.get("theme") ?? "light";
+const startEmpty = params.get("empty") === "1";
 document.documentElement.dataset.theme = theme;
 document.documentElement.classList.toggle("dark", theme === "dark");
 
@@ -233,8 +234,9 @@ window.fetch = async (input, init) => {
   if (pathname.endsWith("/rpc/dashboard/list")) {
     const status = (payload.status as "pending" | "resolved") ?? "pending";
     const botId = payload.botId as string | undefined;
-    const pendingCount = cards.filter((c) => c.status === "pending").length;
-    const matchingStatus = cards.filter((c) => c.status === status);
+    const activeCards = startEmpty ? [] : cards;
+    const pendingCount = activeCards.filter((c) => c.status === "pending").length;
+    const matchingStatus = activeCards.filter((c) => c.status === status);
     const bots = [...new Map(matchingStatus.map((c) => [c.botId, c.botName])).entries()].map(
       ([id, name]) => ({ id, name }),
     );
@@ -257,6 +259,23 @@ window.fetch = async (input, init) => {
       }),
       { headers: { "content-type": "application/json" } },
     );
+  }
+
+  if (pathname.endsWith("/rpc/dashboard/dismiss")) {
+    const messageId = payload.messageId as string;
+    const blockIndex = payload.blockIndex as number;
+    for (const card of cards) {
+      if (card.messageId === messageId && card.blockIndex === blockIndex) {
+        card.status = "resolved";
+        card.canAnswer = false;
+        if (card.block.kind === "ask") {
+          card.block = { ...card.block, status: "answered", dismissed: true };
+        }
+      }
+    }
+    return new Response(JSON.stringify({ json: { ok: true, status: "dismissed" } }), {
+      headers: { "content-type": "application/json" },
+    });
   }
 
   if (pathname.endsWith("/rpc/threads/answer")) {

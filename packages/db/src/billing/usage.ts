@@ -1,15 +1,14 @@
 import type { AgentRuntimeEvent, UsageOperationKind } from "@rakazo/adapter-kit";
-import { withTransactionRetry } from "../database/transaction-retry.js";
+import {
+  CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
+} from "../database/transaction-retry.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import {
   hasFinalModelCost,
   RECONCILED_ESTIMATE_COST_SOURCE,
   settleCreditsTx,
 } from "./model-credits.js";
-
-// Settling a call waits for the organization's wallet lock, which its other calls hold in turn.
-// Prisma's 5s default counts that wait, and expiring fails a run whose reply already finished.
-const USAGE_TRANSACTION_OPTIONS = { timeout: 20_000 };
 
 type UsageEvent = Extract<AgentRuntimeEvent, { type: "usage" }>;
 export interface UsageAttribution {
@@ -133,6 +132,6 @@ export async function recordUsage(
           ...(complete ? { nextReconcileAt: null } : {}),
         },
       });
-    }, USAGE_TRANSACTION_OPTIONS),
+    }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS),
   );
 }

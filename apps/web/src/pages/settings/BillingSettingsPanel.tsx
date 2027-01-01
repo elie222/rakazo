@@ -19,6 +19,12 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
     queryFn: () => client.billing.status(),
   });
   const status = statusRead.data;
+  const credentialsRead = useQuery({
+    ...queries.models.credentials.queryOptions(),
+    queryFn: () => client.models.credentials(),
+    enabled: status?.funding === "byok" && !status.planUsage,
+  });
+  const hasOwnModel = credentialsRead.data ? credentialsRead.data.length > 0 : undefined;
   const error = statusRead.isError && !status;
   // Desktop opens the URL in the system browser and this page stays, so the button comes back.
   const portal = useSave({
@@ -48,6 +54,7 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
     return (
       <ModelCreditsSettings
         status={status}
+        hasOwnModel={hasOwnModel}
         refresh={async () => {
           await statusRead.refetch({ throwOnError: true });
           await queryClient.invalidateQueries({
