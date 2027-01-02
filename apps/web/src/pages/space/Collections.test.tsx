@@ -475,6 +475,43 @@ it("keeps a decimal as typed in a number field and saves it", async () => {
   view.unmount();
 });
 
+it("sets an optional choice back to none and saves it", async () => {
+  api.collections.records.save.mockResolvedValue(record);
+  const view = mount();
+  const card = await waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    ),
+  );
+  act(() => card.click());
+  const edit = await waitForElement(() =>
+    Array.from(document.body.querySelectorAll("button")).find(
+      (el) => el.textContent?.trim() === "Edit",
+    ),
+  );
+  act(() => edit.click());
+
+  const choice = await waitForElement(() =>
+    document.body.querySelector<HTMLElement>("#rec-field-status"),
+  );
+  await act(async () => choice.click());
+  const none = await waitForElement(() =>
+    Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (el) => el.textContent === "None",
+    ),
+  );
+  await act(async () => none.click());
+  expect(choice.textContent).toBe("None");
+
+  await act(async () => {
+    choice.closest("form")!.requestSubmit();
+    await flush();
+  });
+  expect(api.collections.records.save).toHaveBeenCalledWith(
+    expect.objectContaining({ values: { status: "" } }),
+  );
+});
+
 it("starts a new record empty after another list's record was cancelled", async () => {
   api.collections.list.mockResolvedValue([
     {
