@@ -648,7 +648,6 @@
   "packages/core/src/messages/attachments.ts:attachmentKindForMimeType",
   "packages/core/src/messages/chat-events.ts:CHAT_EVENTS",
   "packages/core/src/messages/events.ts:LiveMessageUpdate",
-  "packages/core/src/messages/events.ts:ToolNameStreak",
   "packages/core/src/messages/events.ts:progressMessageText",
   "packages/core/src/messages/message-pages.ts:mergeMessagePages",
   "packages/core/src/messages/message-pages.ts:mergeMessagesById",

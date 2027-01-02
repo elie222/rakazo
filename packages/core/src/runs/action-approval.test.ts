@@ -24,7 +24,6 @@ import {
   planActionGate,
   receiptItems,
   repeatsDeniedAction,
-  resolveActionApproval,
   resolveActionApprovalDetail,
   resolveActionApprovalForTools,
   toolRequiresApproval,
@@ -413,7 +412,9 @@ describe("connectorKindFromToolName", () => {
   });
 });
 
-describe("resolveActionApproval", () => {
+describe("resolveActionApprovalDetail decisions", () => {
+  const resolveActionApproval = (input: Parameters<typeof resolveActionApprovalDetail>[0]) =>
+    resolveActionApprovalDetail(input).decision;
   const alwaysAllowDestination: ActionApprovalRule[] = [
     { effect: "always_allow", matchKind: "tool", matchValue: "destination.write" },
   ];
