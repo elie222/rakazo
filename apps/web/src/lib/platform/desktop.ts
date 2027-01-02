@@ -1,4 +1,5 @@
 import type { RakazoDesktop, RakazoDesktopOAuthCallback } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 
 export type { RakazoDesktop, RakazoDesktopOAuthCallback } from "@rakazo/contracts";
 
@@ -10,6 +11,12 @@ declare global {
 
 export function desktopBridge(): RakazoDesktop | undefined {
   return typeof window === "undefined" ? undefined : window.rakazoDesktop;
+}
+
+/** For a notification click: a desktop window in the tray does not answer `window.focus()`. */
+export function focusAppWindow() {
+  window.focus();
+  void bestEffort("show the desktop window", desktopBridge()?.background?.show());
 }
 
 /** Which app this is, as measurement names it. */

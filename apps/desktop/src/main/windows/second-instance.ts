@@ -1,5 +1,5 @@
 import type { App, BrowserWindow } from "electron";
-import { desktop, POINT_ASK_ARGUMENT } from "../desktop-state.js";
+import { desktop, POINT_ASK_ARGUMENT, SIGN_IN_ARGUMENT } from "../desktop-state.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
 import type { ParsedDeepLink, ParsedMcpOAuthLink, ParsedSsoLink } from "./deep-link.js";
 import {
@@ -12,7 +12,7 @@ import {
   parseMcpOAuthLink,
   parseSsoLink,
 } from "./deep-link.js";
-import { openServerUrls, windowForServer } from "./server-windows.js";
+import { openServerUrls, trayWindows, windowForServer } from "./server-windows.js";
 
 /** The window a duplicate launch raises: setup while onboarding, main after. */
 export function secondInstanceWindow(
@@ -27,6 +27,15 @@ export function revealSecondInstanceWindow(win: BrowserWindow): void {
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+}
+
+/** Opening the app brings back every window in the tray, with `win` in front. */
+export function revealApp(win: BrowserWindow): void {
+  if (win === desktop.mainWindow) {
+    clearTimeout(desktop.warmWindowTimer);
+    for (const hidden of [...trayWindows]) if (hidden !== win) revealSecondInstanceWindow(hidden);
+  }
+  revealSecondInstanceWindow(win);
 }
 
 /** Listen before Electron is ready so macOS can deliver cold-start links. */
@@ -90,8 +99,7 @@ export function registerDeepLinkHandlers(
   function revealWindow() {
     const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
     if (win === null) return false;
-    if (win === desktop.mainWindow) clearTimeout(desktop.warmWindowTimer);
-    revealSecondInstanceWindow(win);
+    revealApp(win);
     return true;
   }
 
@@ -103,7 +111,9 @@ export function registerDeepLinkHandlers(
       .slice(1)
       .filter(
         (arg) =>
-          arg !== POINT_ASK_ARGUMENT && !arg.toLowerCase().startsWith(`${DEEP_LINK_SCHEME}:`),
+          arg !== POINT_ASK_ARGUMENT &&
+          arg !== SIGN_IN_ARGUMENT &&
+          !arg.toLowerCase().startsWith(`${DEEP_LINK_SCHEME}:`),
       );
     if (incomingArg) args.push(incomingArg);
     app.relaunch?.({ args });
@@ -114,6 +124,7 @@ export function registerDeepLinkHandlers(
       relaunchWhileQuitting(rawLink);
       return;
     }
+    desktop.launchHidden = false;
     if (link?.pageServer) {
       pending = link;
       applyPending();
@@ -130,6 +141,7 @@ export function registerDeepLinkHandlers(
   }
 
   app.on("second-instance", (_event, argv) => {
+    if (argv.includes(SIGN_IN_ARGUMENT)) return;
     if (argv.includes(POINT_ASK_ARGUMENT)) {
       if (desktop.quitting) relaunchWhileQuitting(POINT_ASK_ARGUMENT);
       else activatePointAsk();

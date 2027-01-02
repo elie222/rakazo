@@ -12,6 +12,7 @@ import {
   localTranscriptionPrompted,
 } from "../../../lib/calls/tinyasr-preference";
 import { beginDraftDictation } from "../../../lib/composer/composer-draft";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import { TinyAsrSetupDialog } from "./TinyAsrSetupDialog";
 
 /** How far the finger travels up before the recording locks hands-free. */
@@ -132,6 +133,15 @@ export function useHoldToTalk({
     dictation.stop("cancel");
   }, []);
 
+  useEffect(
+    () =>
+      desktopBridge()?.background?.onHidden(() => {
+        // As when leaving the chat: words already being transcribed are kept.
+        if (recordingRef.current && dictation.state.status !== "transcribing") cancel();
+      }),
+    [cancel],
+  );
+
   const lock = useCallback(() => {
     gesture.current = null;
     setLift(0);
@@ -172,7 +182,11 @@ export function useHoldToTalk({
     notice: notice?.text ?? null,
     showTinyAsrSetup,
     closeTinyAsrSetup: () => setShowTinyAsrSetup(false),
-    onTinyAsrReady: () => start(true),
+    onTinyAsrReady: () => {
+      // The model can finish downloading after the window went to the tray.
+      if (desktopBridge()?.background && document.visibilityState !== "visible") return;
+      start(true);
+    },
     submit,
     cancel,
     startHandsFree,

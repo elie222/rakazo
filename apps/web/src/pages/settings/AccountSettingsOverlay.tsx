@@ -39,6 +39,7 @@ import {
 } from "../../components/computers/ComputersUnavailableHint";
 import { AccountDataSettings } from "../../components/settings/AccountDataSettings";
 import { ApiKeysSettings } from "../../components/settings/ApiKeysSettings";
+import { BackgroundSettings } from "../../components/settings/BackgroundSettings";
 import { McpClientsSettings } from "../../components/settings/McpClientsSettings";
 import {
   SettingsGroup,
@@ -445,6 +446,7 @@ export function GeneralSettingsPanels({
             </SettingsRow>
           </div>
         ) : null}
+        <BackgroundSettings />
       </SettingsGroup>
 
       {organizations.length > 1 && me?.chatPreferences?.unifiedInbox !== undefined ? (

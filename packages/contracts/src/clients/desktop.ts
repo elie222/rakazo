@@ -168,6 +168,14 @@ export interface RakazoDesktopPageAppInstall extends RakazoDesktopPageApp {
   icon: { size: number; png: string }[];
 }
 
+/** How the Windows app stays in the tray. */
+export interface RakazoDesktopBackgroundSettings {
+  /** What Windows will do, not what was last chosen. Absent when the app is not installed. */
+  startWithWindows?: boolean;
+  minimizeToTray: boolean;
+  closeToTray: boolean;
+}
+
 export const DESKTOP_RECENT_BOTS_LIMIT = 5;
 
 export interface DesktopRecentBot {
@@ -194,6 +202,19 @@ export interface RakazoDesktop {
   /** Absent on older desktop releases, whose native frame ignores in-app light/dark switches. */
   appearance?: {
     set: (preference: "system" | "light" | "dark") => Promise<void>;
+  };
+  /** Windows only. Absent on older desktop releases. */
+  background?: {
+    get: () => Promise<RakazoDesktopBackgroundSettings>;
+    /** Null when the change could not be made. */
+    set: (
+      setting: keyof RakazoDesktopBackgroundSettings,
+      on: boolean,
+    ) => Promise<RakazoDesktopBackgroundSettings | null>;
+    /** Brings this page's window back; Electron ignores `window.focus()` while it is hidden. */
+    show: () => Promise<void>;
+    /** Fires when this page's window goes to the tray. */
+    onHidden: (listener: () => void) => () => void;
   };
   /** Optional for compatibility with older desktop releases. */
   badge?: {

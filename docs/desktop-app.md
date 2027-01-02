@@ -33,6 +33,20 @@ server. Choosing a server that already has a window brings it to the front.
 > A local server keeps running after you quit the app, so routines still run. Choose
 > **Quit and Stop Bots** in the app menu to shut it down.
 
+## Keep it running on Windows
+
+On Windows, **Settings → General** has three switches, all off at first:
+
+- **Start with Windows**: Rakazo opens in the tray when you sign in. A window still opens if setup is
+  unfinished or, with **This computer**, while your local server is starting.
+- **Minimize to tray**: minimizing hides the window and its taskbar button.
+- **Close to tray**: closing the window keeps Rakazo running. With several server windows open, closing
+  one closes only that one.
+
+In the tray, Rakazo stays connected: notifications arrive and bots can keep using this computer. An
+unsent voice recording is dropped; a call continues. Click the tray icon to bring Rakazo back, or
+right-click it and choose **Quit Rakazo** to quit.
+
 ## Let bots use this computer
 
 The desktop app can give bots access to the computer it runs on, to run commands and work with your

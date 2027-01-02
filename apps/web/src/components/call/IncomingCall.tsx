@@ -15,6 +15,7 @@ import {
   startCall,
   useCallSession,
 } from "../../lib/calls/call-session";
+import { focusAppWindow } from "../../lib/platform/desktop";
 import { rpc, selectedSpaceId } from "../../lib/query/rpc";
 import { useBoundSpaceId } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
@@ -156,7 +157,7 @@ export function IncomingCall({
     notification.current = notice;
     notified.current.add(call.callId);
     notice.onclick = () => {
-      window.focus();
+      focusAppWindow();
       notice.close();
     };
   };

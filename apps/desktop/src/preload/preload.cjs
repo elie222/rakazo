@@ -89,6 +89,21 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   appearance: {
     set: (preference) => ipcRenderer.invoke("desktop.appearance.set", preference),
   },
+  ...(process.platform === "win32" && {
+    background: {
+      get: () => ipcRenderer.invoke("desktop.background.get"),
+      // Only right after a click: otherwise a server could start itself with Windows, or bring its
+      // window forward and with that become the app window. A notification click counts.
+      set: async (setting, on) =>
+        navigator.userActivation.isActive
+          ? ipcRenderer.invoke("desktop.background.set", setting, on)
+          : null,
+      show: async () => {
+        if (navigator.userActivation.isActive) await ipcRenderer.invoke("desktop.background.show");
+      },
+      onHidden: subscribe("desktop.background.hidden"),
+    },
+  }),
   badge: {
     set: (count) => ipcRenderer.invoke("desktop.badge.set", count),
   },

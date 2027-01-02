@@ -271,12 +271,15 @@ describe("useBrowserNotifications chat alerts", () => {
 
   it("opens the alerted chat when clicked", async () => {
     const focus = vi.spyOn(window, "focus").mockImplementation(() => undefined);
+    const show = vi.fn(async () => undefined);
+    vi.stubGlobal("rakazoDesktop", { background: { show } });
     await open({ botId: "bot-a" });
     await send({ groupId: "group-g", threadId: "thread-g" });
     const [notification] = FakeNotification.shown;
     expect(notification!.options.icon).toBe(photo);
     notification!.onclick!();
     expect(focus).toHaveBeenCalled();
+    expect(show).toHaveBeenCalledOnce();
     expect(openChat).toHaveBeenCalledWith(expect.objectContaining({ groupId: "group-g" }));
     expect(notification!.closed).toBe(true);
   });

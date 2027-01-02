@@ -34,6 +34,7 @@ import {
 } from "../../../lib/bootstrap-target";
 import { localCache } from "../../../lib/cache/local-cache";
 import { applyOptimisticUnread } from "../../../lib/chat/optimistic-unread";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import { markOnce } from "../../../lib/platform/performance";
 import type { ChatTarget } from "../../../lib/query/query";
 import {
@@ -838,8 +839,15 @@ export function useSpaceBootstrap({
     let refreshTimer: number | undefined;
     refreshRosterRef.current = (own = false) => {
       // A hidden tab still shows notifications, and only the member's own changes (a mute or a
-      // snooze) decide whether it may; shared roster changes wait for the tab to return.
-      if (document.visibilityState !== "visible" && !callsEnabledRef.current && !own) return;
+      // snooze) decide whether it may; shared roster changes wait for the tab to return, except
+      // in an app that can sit in the tray, whose icon keeps counting unread chats.
+      if (
+        document.visibilityState !== "visible" &&
+        !callsEnabledRef.current &&
+        !own &&
+        !desktopBridge()?.background
+      )
+        return;
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => void refreshBots().catch(() => undefined), 50);
     };

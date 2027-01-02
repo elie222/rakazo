@@ -22,6 +22,7 @@ const native = vi.hoisted(() => ({
     setToolTip: vi.fn(),
     setContextMenu: vi.fn(),
     destroy: vi.fn(),
+    on: vi.fn<(event: string, listener: () => void) => void>(),
   },
 }));
 
@@ -40,6 +41,7 @@ vi.mock("electron", () => ({
     setToolTip = native.tray.setToolTip;
     setContextMenu = native.tray.setContextMenu;
     destroy = native.tray.destroy;
+    on = native.tray.on;
   },
 }));
 vi.mock("../ipc/ipc.js", () => ({ handleIpc: native.handleIpc }));
@@ -52,7 +54,7 @@ afterEach(() => {
   desktop.mainWindow = null;
   desktop.currentTargetUrl = null;
   desktop.setupWindow = null;
-  desktop.quitting = false;
+  desktop.quitting = desktop.trayReady = false;
   document.body.replaceChildren();
 });
 
@@ -261,6 +263,15 @@ describe("desktop tray quick ask", () => {
       undefined,
       "Quit Rakazo",
     ]);
+  });
+
+  it("opens the app when the Windows tray icon is clicked", () => {
+    registerDesktopTrayQuickAsk(vi.fn(), { platform: "win32" }).startTray();
+    const win = testWindow();
+    desktop.mainWindow = win.browserWindow;
+    native.tray.on.mock.calls.find(([event]) => event === "click")?.[1]();
+    expect(win.restore).toHaveBeenCalledOnce();
+    expect(win.focus).toHaveBeenCalledOnce();
   });
 
   it("focuses the composer when it mounts and coalesces repeated Quick Ask actions while waiting", async () => {

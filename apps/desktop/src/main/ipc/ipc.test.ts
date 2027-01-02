@@ -388,6 +388,7 @@ describe("handleIpc", () => {
     ]);
     expect(names.filter((name) => ipcChannels[name].refused === LIVE)).toEqual([
       "desktop.appIcon.get",
+      "desktop.background.get",
       "desktop.update.check",
       "desktop.update.download",
       "desktop.update.install",

@@ -15,7 +15,13 @@ import {
   systemPreferences,
 } from "electron";
 import { desktopBot } from "../desktop-bot.js";
-import { appWindowTargets, desktop, pointAskTarget, pointAskWindow } from "../desktop-state.js";
+import {
+  appWindowTargets,
+  desktop,
+  pointAskTarget,
+  pointAskWindow,
+  SIGN_IN_ARGUMENT,
+} from "../desktop-state.js";
 import { t } from "../i18n.js";
 import { handleIpc, sentFrom } from "../ipc/ipc.js";
 import { registerDesktopTrayQuickAsk } from "../system/tray-quick-ask.js";
@@ -512,6 +518,14 @@ export function registerTrayAndPointAsk(
   const tray = registerDesktopTrayQuickAsk(reopen, { pointAsk });
   return {
     refreshMenu: tray.refreshMenu,
+    /** At sign-in the icon comes first: a slow server cannot delay it, and without it the window shows. */
+    openFirstWindow<T>(open: () => T): T {
+      if (process.argv.includes(SIGN_IN_ARGUMENT)) {
+        tray.startTray();
+        if (!desktop.trayReady) desktop.launchHidden = false;
+      }
+      return open();
+    },
     startTray() {
       desktop.launchHidden = false;
       pointAsk.start();

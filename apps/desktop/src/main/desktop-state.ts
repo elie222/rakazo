@@ -10,6 +10,8 @@ import type { DesktopUpdateController } from "./updates/auto-update.js";
 import type { AppTarget } from "./windows/app-frame.js";
 
 export const POINT_ASK_ARGUMENT = "--point-ask";
+/** Windows passes it when it starts Rakazo at sign-in, to open in the tray. */
+export const SIGN_IN_ARGUMENT = "--opened-at-sign-in";
 
 export const desktop = {
   mainWindow: null,
@@ -28,7 +30,9 @@ export const desktop = {
   // that runs before the first real window exists must not count as "all closed".
   liveProbeWindows: 0,
   launchUpdateCheckScheduled: false,
-  launchHidden: process.argv.includes(POINT_ASK_ARGUMENT),
+  launchHidden:
+    process.argv.includes(POINT_ASK_ARGUMENT) || process.argv.includes(SIGN_IN_ARGUMENT),
+  trayReady: false,
   hostComputer: undefined,
   userDevices: undefined,
   macAppConsent: undefined,
@@ -56,6 +60,8 @@ export const desktop = {
   desktopUpdater: DesktopUpdateController;
   launchUpdateCheckScheduled: boolean;
   launchHidden: boolean;
+  /** The tray icon exists, so a hidden window can be brought back. */
+  trayReady: boolean;
   localStack: StackController;
   hostComputer: Awaited<ReturnType<typeof prepareHostComputer>> | undefined;
   userDevices: UserDeviceAccess | undefined;

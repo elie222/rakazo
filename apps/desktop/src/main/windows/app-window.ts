@@ -44,6 +44,7 @@ import {
   systemUsesDarkColors,
   withDeferredThemeSync,
 } from "../system/appearance.js";
+import { keepInTray } from "../system/background.js";
 import { DESKTOP_PUSH_BUILD } from "../system/desktop-push.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { LocalSignup } from "../this-computer/local-signup.js";
@@ -64,6 +65,7 @@ import { installRendererRecovery } from "./renderer-recovery.js";
 import {
   hasOtherServerWindow,
   openServerUrls,
+  trayWindows,
   usesManagedRenderer,
   warmWindows,
   windowForServer,
@@ -470,6 +472,8 @@ function currentWindowBounds(win: BrowserWindow): SavedWindowBounds {
 }
 /** Synchronous, so a later save can never land before an earlier one and quitting cannot lose it. */
 function saveWindowBounds(win: BrowserWindow) {
+  // In the tray a maximized window does not say it is maximized.
+  if (trayWindows.has(win)) return;
   try {
     writeFileSync(windowBoundsFile(), JSON.stringify(currentWindowBounds(win)), "utf8");
   } catch (error) {
@@ -696,6 +700,7 @@ export function createWindow(
     popup.webContents.on("will-redirect", (details) => capture(details));
     popup.webContents.on("will-navigate", (details) => capture(details));
   });
+  if (process.platform === "win32") keepInTray(win, hidden);
   win.on("show", () => warmWindows.delete(win));
   win.on("close", (event) => {
     if (
