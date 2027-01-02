@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type * as ExeSdk from "@exedev/sdk";
 import type { ExedevClient as Sdk, VM } from "@exedev/sdk";
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal, redactSecrets } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 
 /** Lifetime of the API tokens Rakazo signs with an SSH key; a fresh one is signed before it ends. */
@@ -64,6 +64,23 @@ export interface ExeClient {
   vmToken(name: string, expiresAt: number, signal: AbortSignal): Promise<string>;
 }
 
+/** exe.dev error text and VM boot output can echo a key, a signed URL or a private key. */
+export function redactExeDetail(text: string, secrets: readonly string[] = []): string {
+  return redactSecrets(
+    text
+      .replace(/https?:\/\/[^\s<>"']+/gi, "[redacted URL]")
+      .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+      .replace(
+        /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
+        "[redacted]",
+      ),
+    secrets.filter((secret) => secret.length > 0),
+  )
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 512);
+}
+
 type SdkModule = typeof ExeSdk;
 
 /**
@@ -121,7 +138,10 @@ export class ExeSdkClient implements ExeClient {
     this.vmTokens.delete(name);
     const result = await (await this.sdk()).rm([name], { signal });
     if (result.deleted.includes(name) || result.not_found?.includes(name)) return;
-    throw new Error(`exe.dev did not delete ${name}: ${result.errors?.[name] ?? "unknown error"}`);
+    const secret = "token" in this.key ? this.key.token : this.key.privateKey;
+    throw new Error(
+      `exe.dev did not delete ${name}: ${redactExeDetail(result.errors?.[name] ?? "unknown error", [secret])}`,
+    );
   }
 
   async run(name: string, script: string, options: ExeRunOptions): Promise<number> {
