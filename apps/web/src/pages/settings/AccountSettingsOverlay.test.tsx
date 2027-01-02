@@ -647,7 +647,7 @@ it("keeps bot style available without a saved value and saves an explicit Origin
 });
 
 it.each([undefined, ["social-one"], []])(
-  "gates the Security group on loaded, available contents (%s)",
+  "offers sign-out of other devices without a password, and links only unlinked providers (%s)",
   async (linkedProviderIds) => {
     accountPolicy.hasPassword = false;
     accountPolicy.linkedProviderIds = linkedProviderIds;
@@ -655,7 +655,7 @@ it.each([undefined, ["social-one"], []])(
     const root = createRoot(container);
     try {
       await act(async () => root.render(<GeneralSettingsPanels name="Test" />));
-      expect(container.textContent?.includes("Security")).toBe(linkedProviderIds?.length === 0);
+      expect(container.textContent).toContain("Sign out other devices");
       expect(container.textContent?.includes("Link Provider")).toBe(
         linkedProviderIds?.length === 0,
       );

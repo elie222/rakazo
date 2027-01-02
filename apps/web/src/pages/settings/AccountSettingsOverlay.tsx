@@ -32,6 +32,7 @@ import type { ReactNode } from "react";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
 import { PasskeySettings } from "../../components/account/PasskeySettings";
+import { SignOutOtherDevices } from "../../components/account/SignOutOtherDevices";
 import { ComputerProviderSettings } from "../../components/computers/ComputerProviderSettings";
 import {
   ComputersUnavailableHint,
@@ -48,7 +49,6 @@ import {
 import { TrustedLinkSitesSettings } from "../../components/settings/TrustedLinkSitesSettings";
 import { authClient } from "../../lib/auth/auth";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
-import { usePasskeysSupported } from "../../lib/auth/passkeys";
 import { toolActivityPreference } from "../../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../../lib/composer/composer-enter-to-send-pref";
 import { getActiveUiLocale, setUiLocale } from "../../lib/locale/i18n";
@@ -161,7 +161,6 @@ export function GeneralSettingsPanels({
     accountSecurity?.hasPassword && accountSecurity.passwordChangeEnabled !== false,
   );
   const [providers, setProviders] = useState<SignInProvider[]>([]);
-  const passkeysSupported = usePasskeysSupported();
   useEffect(() => {
     let active = true;
     void fetchAuthCapabilities()
@@ -529,23 +528,22 @@ export function GeneralSettingsPanels({
 
       <TrustedLinkSitesSettings />
 
-      {showPassword || canLinkSso || passkeysSupported || unlinkedProviders.length > 0 ? (
-        <SettingsGroup title={<Trans>Security</Trans>}>
-          {showPassword ? <ChangePasswordRow email={email} /> : null}
-          {canLinkSso ? (
-            <LinkSsoRow
-              provider={
-                accountSecurity?.sso ? { id: "oidc", name: accountSecurity.sso.name } : undefined
-              }
-              onSecurity={setAccountSecurity}
-            />
-          ) : null}
-          {unlinkedProviders.map((provider) => (
-            <LinkSsoRow key={provider.id} provider={provider} onSecurity={setAccountSecurity} />
-          ))}
-          <PasskeySettings />
-        </SettingsGroup>
-      ) : null}
+      <SettingsGroup title={<Trans>Security</Trans>}>
+        {showPassword ? <ChangePasswordRow email={email} /> : null}
+        {canLinkSso ? (
+          <LinkSsoRow
+            provider={
+              accountSecurity?.sso ? { id: "oidc", name: accountSecurity.sso.name } : undefined
+            }
+            onSecurity={setAccountSecurity}
+          />
+        ) : null}
+        {unlinkedProviders.map((provider) => (
+          <LinkSsoRow key={provider.id} provider={provider} onSecurity={setAccountSecurity} />
+        ))}
+        <PasskeySettings />
+        <SignOutOtherDevices />
+      </SettingsGroup>
 
       <ApiKeysSettings />
       <McpClientsSettings />

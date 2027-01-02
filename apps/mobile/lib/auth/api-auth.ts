@@ -391,6 +391,8 @@ async function postSignedInAuth(path: string, payload: Record<string, string> = 
     );
 }
 export const requestAccountDeletionCode = () => postSignedInAuth("/request-account-deletion");
+/** Ends every other session of this account; this one stays signed in. */
+export const signOutOtherDevices = () => postSignedInAuth("/revoke-other-sessions");
 /** Emails a confirmation code to an account without a password. */
 export const requestIdentityCode = () => postSignedInAuth("/request-identity-code");
 /** Confirms this session's identity for the next few minutes. */

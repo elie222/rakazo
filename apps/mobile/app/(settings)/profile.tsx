@@ -20,6 +20,7 @@ import { mobileTokens } from "../../lib/appearance/appearance";
 import {
   fetchAccountSecurity,
   passwordResetCapabilities,
+  signOutOtherDevices,
   updateAccountName,
 } from "../../lib/auth/api-auth";
 import type { MobilePasskey } from "../../lib/auth/passkey";
@@ -35,8 +36,9 @@ import { continueWithSso } from "../../lib/auth/sso";
 import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
-import { accountRpcQuery, queryClient } from "../../lib/query/query";
+import { accountRpcQuery, queryClient, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
+import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { createSettingsPageStyles } from "../../lib/settings/settings-page-styles";
 import {
   loadTrustedLinkSites,
@@ -88,6 +90,12 @@ export default function Profile() {
   const canChangePassword = security?.hasPassword && security.passwordChangeEnabled !== false;
   const deletion = useAccountDeletion({ onSecurity: setSecurity });
   const { run: securityAction, pending } = deletion;
+  const otherDevices = useSave({
+    target: ACCOUNT_SETTINGS,
+    save: () => signOutOtherDevices(),
+    onSaved: () => Alert.alert(t`Signed out other devices`),
+    onFailed: (failure) => Alert.alert(errorText(failure, t`Could not continue`)),
+  });
   const [passkeys, setPasskeys] = useState<MobilePasskey[] | null>(null);
   const [passkeyPending, setPasskeyPending] = useState(false);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
@@ -156,6 +164,17 @@ export default function Profile() {
     }
   }
 
+  function confirmSignOutOtherDevices() {
+    Alert.alert(
+      t`Sign out other devices?`,
+      t`This also disconnects computers paired from them and all pages installed as desktop apps.`,
+      [
+        { text: t`Cancel`, style: "cancel" },
+        { text: t`Sign out`, style: "destructive", onPress: () => otherDevices.run() },
+      ],
+    );
+  }
+
   function removeTrustedSite(site: string) {
     void removeTrustedLinkSite(site).catch((cause: unknown) =>
       Alert.alert(t`Could not continue`, errorText(cause, t`Try again.`)),
@@ -190,49 +209,52 @@ export default function Profile() {
           />
         </SettingsGroup>
 
-        {(security?.sso && !security.ssoLinked) ||
-        unlinkedProviders.length > 0 ||
-        canChangePassword ? (
-          <SettingsGroup>
-            {security?.sso && !security.ssoLinked ? (
-              <SettingsRow
-                accessibilityRole="button"
-                chevron="right"
-                disabled={pending}
-                dimmed={pending}
-                title={t`Link ${security.sso.name === "SSO" ? t`SSO` : security.sso.name}`}
-                onPress={() =>
-                  void securityAction(async () => {
-                    if (await continueWithSso("link")) setSecurity(await fetchAccountSecurity());
-                  })
-                }
-              />
-            ) : null}
-            {unlinkedProviders.map((provider) => (
-              <SettingsRow
-                key={provider.id}
-                accessibilityRole="button"
-                chevron="right"
-                disabled={pending}
-                title={t`Link ${provider.name}`}
-                onPress={() =>
-                  void securityAction(async () => {
-                    if (await continueWithSso("link", provider.id))
-                      setSecurity(await fetchAccountSecurity());
-                  })
-                }
-              />
-            ))}
-            {canChangePassword ? (
-              <SettingsRow
-                accessibilityRole="button"
-                chevron="right"
-                onPress={() => router.push("/change-password")}
-                title={t`Change password`}
-              />
-            ) : null}
-          </SettingsGroup>
-        ) : null}
+        <SettingsGroup>
+          {security?.sso && !security.ssoLinked ? (
+            <SettingsRow
+              accessibilityRole="button"
+              chevron="right"
+              disabled={pending}
+              dimmed={pending}
+              title={t`Link ${security.sso.name === "SSO" ? t`SSO` : security.sso.name}`}
+              onPress={() =>
+                void securityAction(async () => {
+                  if (await continueWithSso("link")) setSecurity(await fetchAccountSecurity());
+                })
+              }
+            />
+          ) : null}
+          {unlinkedProviders.map((provider) => (
+            <SettingsRow
+              key={provider.id}
+              accessibilityRole="button"
+              chevron="right"
+              disabled={pending}
+              title={t`Link ${provider.name}`}
+              onPress={() =>
+                void securityAction(async () => {
+                  if (await continueWithSso("link", provider.id))
+                    setSecurity(await fetchAccountSecurity());
+                })
+              }
+            />
+          ))}
+          {canChangePassword ? (
+            <SettingsRow
+              accessibilityRole="button"
+              chevron="right"
+              onPress={() => router.push("/change-password")}
+              title={t`Change password`}
+            />
+          ) : null}
+          <SettingsRow
+            accessibilityRole="button"
+            disabled={otherDevices.pending}
+            dimmed={otherDevices.pending}
+            onPress={confirmSignOutOtherDevices}
+            title={t`Sign out other devices`}
+          />
+        </SettingsGroup>
 
         {passkeys ? (
           <SettingsGroup accessibilityLabel={t`Passkeys`} label={t`Passkeys`}>
