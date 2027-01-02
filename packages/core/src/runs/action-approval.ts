@@ -3,7 +3,6 @@ import {
   ALLOW_ANY_SITE_ANSWER,
   ANY_SITE_RULE_VALUE,
   canonicalBuiltinToolName,
-  isBuiltinToolName,
   NATIVE_DEVICE_WRITES,
   parseConnectionToolRuleValue,
 } from "@rakazo/contracts";
@@ -15,7 +14,6 @@ import { isRecord } from "../primitives/records.js";
 import {
   classifyShellCommand,
   commandAllowsStandingApproval,
-  shellCommandArg,
 } from "./approval/shell-command-safety.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 
@@ -43,6 +41,7 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
   "user_computer_act",
   "feedback",
   "send_email",
+  "reply_business_chat",
   "create_space",
   "set_child_bot_model",
   "claim_email_address",
@@ -63,11 +62,13 @@ const COMPOUND_CONNECTOR_ACTION_PATTERN = /[_-](and|or|then)[_-]/i;
 const EMAIL_CONNECTOR_SLUGS = new Set(["gmail", "outlook", "microsoft_outlook"]);
 const PURCHASE_CONNECTOR_SLUGS = new Set(["stripe", "shopify", "paypal", "square"]);
 
-/** `forBot` marks a rule saved for this bot alone, which replaces the member's other rule for its target. */
 export type ActionApprovalRule = Pick<
   StoredActionApprovalRule,
   "effect" | "matchKind" | "matchValue"
-> & { forBot?: boolean };
+> & {
+  /** Set for this bot alone; a card's answers save for every bot, so none changes it. */
+  ownBot?: true;
+};
 
 export function connectorKindFromToolName(toolName: string, connectorKinds: string[] = []): string {
   const normalizedTool = toolName.toLowerCase();
@@ -124,7 +125,6 @@ export function watchToolRefusal(input: {
   }
   const decision = resolveActionApprovalDetail({
     toolName,
-    viaConnector: true,
     toolAliases: input.toolAliases,
     connectorKind: input.connectorKind,
     readOnly,
@@ -338,8 +338,9 @@ export function standingApprovalCommands(effect: {
 }
 
 /**
- * Existing account grants cover fetches only. A bot's Every site also allows browser visits,
- * but neither grants paid requests or watches.
+ * An every-site allow covers only fetches, and for one bot opening pages too: other tools send the
+ * run's data to the site, which an approval for reading pages does not cover. Blocking or asking
+ * about every site covers them all.
  */
 function siteRuleCovers(
   rule: ActionApprovalRule,
@@ -351,7 +352,7 @@ function siteRuleCovers(
   return (
     rule.effect !== "always_allow" ||
     toolName === "web_fetch" ||
-    (rule.forBot === true && toolName === "browser_navigate")
+    (rule.ownBot === true && toolName === "browser_navigate")
   );
 }
 
@@ -391,23 +392,6 @@ function commandRuleCoversKey(ruleValue: string, commandKey: string): boolean {
 const SHELL_COMMAND_RULE_TOOLS = new Set(["shell", "user_computer_shell"]);
 /** Always allow is saved from a card about the bot's own computer, so it never covers the owner's. */
 const STANDING_COMMAND_RULE_TOOL = "shell";
-
-/** What a shell call's command runs, or undefined for any other call. */
-export function shellCommandVerdict(toolName: string, args: unknown) {
-  const command = SHELL_COMMAND_RULE_TOOLS.has(toolName)
-    ? shellCommandArg((args ?? {}) as Record<string, unknown>)
-    : undefined;
-  return command === undefined ? undefined : classifyShellCommand(command);
-}
-
-/** The verdict as command rules match it. */
-export function shellCommandRuleInput(verdict: ReturnType<typeof shellCommandVerdict>) {
-  return {
-    commands: verdict?.commandKeys,
-    consequentialCommands: verdict?.consequentialCommandKeys,
-    commandsAllowStanding: verdict?.allowsStandingCommandRule,
-  };
-}
 
 function ruleMatches(
   rule: ActionApprovalRule,
@@ -478,37 +462,6 @@ function ruleSpecificity(rule: ActionApprovalRule): number {
   }
 }
 
-/** The target within one match kind. Connection paths keep their case and ignore the display name. */
-export function approvalRuleTargetKey(matchKind: string, matchValue: string): string {
-  if (matchKind === "connection_tool") {
-    const target = parseConnectionToolRuleValue(matchValue);
-    if (target) return JSON.stringify([target.connectionId, target.path]);
-  }
-  return matchValue.toLowerCase();
-}
-
-/** Fetching or opening a page always goes to a site, so there Every site and the tool are one target. */
-function ruleTarget(rule: ActionApprovalRule, toolName: string): string {
-  return rule.matchValue === ANY_SITE_RULE_VALUE && SITE_SENDING_TOOLS.has(toolName)
-    ? `tool:${toolName}`
-    : `${rule.matchKind}:${approvalRuleTargetKey(rule.matchKind, rule.matchValue)}`;
-}
-
-/**
- * The most specific rules, once no block matched. Between equals an Ask wins, except that the bot's
- * own Allow replaces the member's other rules for the same target.
- */
-function decidingRules(matching: ActionApprovalRule[], toolName: string): ActionApprovalRule[] {
-  const highestSpecificity = Math.max(...matching.map(ruleSpecificity));
-  const winners = matching.filter((rule) => ruleSpecificity(rule) === highestSpecificity);
-  const allowed = new Set(
-    winners
-      .filter((rule) => rule.forBot && rule.effect === "always_allow")
-      .map((rule) => ruleTarget(rule, toolName)),
-  );
-  return winners.filter((rule) => rule.forBot || !allowed.has(ruleTarget(rule, toolName)));
-}
-
 export type ActionApprovalSource =
   | "require_approval"
   | "always_allow"
@@ -538,13 +491,10 @@ export function decisiveActionApprovalRules(
 /**
  * Deterministic rule resolution. A block always wins, so a narrower allow cannot punch through it.
  * Otherwise the most specific rule decides, and `site`, the destination of an outbound fetch,
- * beats a rule for the tool. Between equally specific rules an Ask wins, unless the bot's own Allow
- * is for the same target. That Allow never lets a paid request through that the other rules ask
- * about, and one for a built-in never covers a connected app's action of the same name.
+ * beats a rule for the tool.
  */
 export function resolveActionApprovalDetail(input: {
   toolName: string;
-  viaConnector?: boolean;
   toolAliases?: readonly string[];
   connectorKind?: string;
   readOnly?: boolean;
@@ -568,16 +518,7 @@ export function resolveActionApprovalDetail(input: {
         staleAllows.push(rule);
       return true;
     }
-    if (rule.effect === "always_allow") {
-      if (input.connectionId) return false;
-      if (
-        input.viaConnector &&
-        rule.forBot &&
-        rule.matchKind === "tool" &&
-        isBuiltinToolName(canonicalBuiltinToolName(rule.matchValue.toLowerCase()))
-      )
-        return false;
-    }
+    if (input.connectionId && rule.effect === "always_allow") return false;
     return (
       ruleMatches(
         rule,
@@ -647,13 +588,9 @@ export function resolveActionApprovalDetail(input: {
       decisiveRules: staleAllows,
     };
   }
-  const asking = (rules: ActionApprovalRule[]) =>
-    decidingRules(rules, input.toolName.toLowerCase()).filter(
-      (rule) => rule.effect === "require_approval",
-    );
-  let askingRules = asking(matchingRules);
-  if (askingRules.length === 0 && input.toolName === "paid_request")
-    askingRules = asking(matchingRules.filter((rule) => !rule.forBot));
+  const highestSpecificity = Math.max(...matchingRules.map(ruleSpecificity));
+  const winners = matchingRules.filter((rule) => ruleSpecificity(rule) === highestSpecificity);
+  const askingRules = winners.filter((rule) => rule.effect === "require_approval");
   if (askingRules.length > 0) {
     return {
       decision: "ask",
@@ -706,7 +643,6 @@ export function batchActions(
  * can block every batch, and may also preserve a rule that requires the user's approval.
  */
 export function resolveActionApprovalForTools(input: {
-  viaConnector?: boolean;
   tools: ReadonlyArray<{
     name: string;
     aliases?: readonly string[];
@@ -731,7 +667,6 @@ export function resolveActionApprovalForTools(input: {
   const resolve = (tool: (typeof input.tools)[number]) =>
     resolveActionApprovalDetail({
       toolName: tool.name,
-      viaConnector: input.viaConnector,
       toolAliases: tool.aliases,
       connectorKind: tool.connectorKind,
       readOnly: tool.readOnly,
@@ -762,9 +697,6 @@ export function resolveActionApprovalForTools(input: {
     decisiveRules: [],
   };
 }
-
-/** One call as rules see it: the actions it runs, by the names rules match. */
-export type ApprovalCall = Omit<Parameters<typeof resolveActionApprovalForTools>[0], "rules">;
 
 /**
  * How much a space asks before acting. `never` runs everything without waiting, `auto` lets the approval model pass what
@@ -929,6 +861,16 @@ export function isApprovalAskBlock(block: {
   );
 }
 
+export function continuesReceiptName(suffix: string): boolean {
+  return /^[\p{L}\p{N}]/u.test(suffix);
+}
+
+export const NATIVE_RECEIPT_LABELS = {
+  total: "Total",
+  buttonAmount: "On the button",
+  source: "Unverified page text",
+} as const;
+
 /**
  * A payment receipt's page lines, leaving out any the page named like one of the card's own rows
  * (`labels`, as the app words them), so merchant text never reads as the card's.
@@ -942,7 +884,7 @@ export function receiptItems<Item extends { name: string }>(
     const name = item.name.trim().toLocaleLowerCase();
     // "Total" and "Total due" pose as the card's row; "Totally Oats" doesn't.
     return !own.some(
-      (label) => name.startsWith(label) && !/^[\p{L}\p{N}]/u.test(name.slice(label.length)),
+      (label) => name.startsWith(label) && !continuesReceiptName(name.slice(label.length)),
     );
   });
 }

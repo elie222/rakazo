@@ -13,7 +13,12 @@ import type {
 } from "@rakazo/adapter-kit";
 import { jobDeferral, RetryJobLaterError } from "@rakazo/adapter-kit";
 import type { DatabaseOutage, PrismaClient } from "@rakazo/db";
-import { databaseCapacityBackoffMs, databaseOutage } from "@rakazo/db";
+import {
+  advisoryLockSql,
+  databaseCapacityBackoffMs,
+  databaseOutage,
+  jobQueueOrderLock,
+} from "@rakazo/db";
 import { getLogger, runCorrelatedJob, unwrapJobPayload, wrapJobPayload } from "@rakazo/logging";
 import type { JobHelpers, Runner, WorkerEvents, WorkerUtils } from "graphile-worker";
 import { Logger, makeWorkerUtils, run } from "graphile-worker";
@@ -24,7 +29,7 @@ import { RunExecutionHost } from "../lifecycle/run-execution.js";
 import { dispatchJob } from "./in-memory-job-queue.js";
 import { INTERACTIVE_RUN_TASK, recordJobGaveUp } from "./job-give-up.js";
 import { startJobWorkerLease } from "./job-worker-leases.js";
-import { LOCK_QUEUE_SQL, PENDING_UNTIL_SQL, RELEASE_FOLLOWERS_SQL } from "./named-queue-order.js";
+import { PENDING_UNTIL_SQL, RELEASE_FOLLOWERS_SQL } from "./named-queue-order.js";
 
 export { InMemoryJobQueue } from "./in-memory-job-queue.js";
 export {
@@ -212,7 +217,8 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
   }
 
   async lockQueueIn(tx: JobTransaction, queueName: string): Promise<void> {
-    await tx.$executeRawUnsafe(LOCK_QUEUE_SQL, `job-queue-order:${queueName}`);
+    const lock = advisoryLockSql(jobQueueOrderLock(queueName));
+    await tx.$executeRawUnsafe(lock.text, ...lock.values);
   }
 
   async releaseFollowersIn(tx: JobTransaction, queueName: string, exceptKey?: string) {

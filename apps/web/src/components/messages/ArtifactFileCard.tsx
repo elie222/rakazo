@@ -3,7 +3,7 @@ import { ph, t as translate } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import { artifactPreviewKind, isAttachmentAudioMimeType } from "@rakazo/contracts";
-import { fileSizeParts } from "@rakazo/core";
+import { artifactTypeLabel, fileSizeParts } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
@@ -35,8 +35,12 @@ import { BuiCard } from "../ai/primitives";
 import { SpeechRateButton } from "../call/SpeechRateButton";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
-import { PdfViewer } from "./PdfViewer";
-import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
+
+const PdfViewer = lazyComponent(() => import("./PdfViewer").then((module) => module.PdfViewer));
+
+const SandboxedHtmlViewer = lazyComponent(() =>
+  import("./SandboxedHtmlViewer").then((module) => module.SandboxedHtmlViewer),
+);
 
 const TextArtifactPreview = lazyComponent(() =>
   import("./TextArtifactPreview").then((module) => module.TextArtifactPreview),
@@ -115,7 +119,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
           >
             <div className="font-medium">{props.name}</div>
             <div className="mt-1 flex gap-2 text-muted-foreground">
-              <span>{props.mimeType}</span>
+              <span>{artifactTypeLabel(props.mimeType)}</span>
               <span>{formatSize(props.size)}</span>
             </div>
           </button>
@@ -317,9 +321,13 @@ function FilePreview({
             {state.message}
           </Notice>
         ) : kind === "html" && state.text !== undefined ? (
-          <SandboxedHtmlViewer html={state.text} title={name} allowPrint onEscape={onClose} />
+          <Suspense fallback={loadingPreview}>
+            <SandboxedHtmlViewer html={state.text} title={name} allowPrint onEscape={onClose} />
+          </Suspense>
         ) : kind === "pdf" ? (
-          <PdfViewer bytes={state.bytes} title={name} />
+          <Suspense fallback={loadingPreview}>
+            <PdfViewer bytes={state.bytes} title={name} />
+          </Suspense>
         ) : state.text !== undefined && kind === "text" ? (
           <Suspense fallback={loadingPreview}>
             <TextArtifactPreview text={state.text} name={name} />

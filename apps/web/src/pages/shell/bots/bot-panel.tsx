@@ -30,12 +30,12 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
-import { BotEmailAddressField, BotEmailRecipients } from "../../../components/BotEmailAddressField";
+import { BotEmailSettings } from "../../../components/BotEmailAddressField";
 import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
+import { ComputerTimeLimit } from "../../../components/computers/ComputerTimeLimit";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
-import { ApprovalRulesSettings } from "../../../components/settings/ApprovalRulesSettings";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
 import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
@@ -57,13 +57,13 @@ import {
   ToolsGroup,
   VoiceRow,
 } from "./bot-settings-sections";
+import { BotSkillsRow } from "./bot-skills-row";
 import { BrowserRoutingSetting } from "./browser-routing-setting";
 import { InlineProfileField } from "./inline-profile-field";
 import { InstructionSettings } from "./instruction-settings";
 import { MeetingSpeechSettings } from "./meeting-speech-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
 import { useMemberNotify } from "./use-member-notify";
-import { useSettingsFocus } from "./use-settings-focus";
 
 const ScratchpadSection = lazyComponent(() =>
   import("../../space/ScratchpadSection").then((module) => module.ScratchpadSection),
@@ -108,7 +108,6 @@ export function BotSettings({
   onClear,
   onConnectProvider,
   focusModel = 0,
-  focusRules = 0,
 }: {
   bot: Bot;
   view?: BotPanelView;
@@ -117,7 +116,6 @@ export function BotSettings({
   computer?: ReactNode;
   routines?: Omit<ComponentProps<typeof RoutineList>, "preview">;
   focusModel?: number;
-  focusRules?: number;
   onSave: (patch: {
     name?: string;
     description?: string;
@@ -139,6 +137,8 @@ export function BotSettings({
     modelId?: string | null;
     thinkingLevel?: ThinkingLevel | null;
     disabledBuiltinTools?: string[];
+    allSkills?: boolean;
+    allowedSkillIds?: string[];
   }) => Promise<Bot | void>;
   onExport: () => Promise<void>;
   onClear: () => void;
@@ -147,12 +147,16 @@ export function BotSettings({
 }) {
   const { t } = useLingui();
   const ids = useId();
-  const { modelRef, rulesRef, settingsOpen, setSettingsOpen } = useSettingsFocus({
-    botId: bot.id,
-    view,
-    focusModel,
-    focusRules,
-  });
+  const modelRef = useRef<HTMLDivElement>(null);
+  // A model deep link opens Settings, then focuses the model once Settings is shown: a control
+  // inside a hidden section cannot take focus.
+  const modelFocusPending = useRef(false);
+  useEffect(() => {
+    if (focusModel && view === "settings") {
+      modelFocusPending.current = true;
+      setSettingsOpen(true);
+    }
+  }, [view, focusModel]);
   const [name, setName] = useState(bot.name);
   const savedNameRef = useRef(bot.name);
   const [description, setDescription] = useState(bot.description);
@@ -208,7 +212,14 @@ export function BotSettings({
     Object.entries(changed).some(([key, on]) => on !== changedBefore[key as keyof typeof changed])
   )
     setChangedBefore(changed);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  useEffect(() => {
+    if (!settingsOpen || !modelFocusPending.current) return;
+    modelFocusPending.current = false;
+    modelRef.current?.scrollIntoView?.({ block: "nearest" });
+    modelRef.current?.querySelector<HTMLElement>('[id$="-model"]')?.focus();
+  }, [settingsOpen, view, focusModel]);
   const [claimingEmail, setClaimingEmail] = useState(false);
   const [voiceId, setVoiceId] = useState(bot.voiceId ?? "");
   const [modelKey, setModelKey] = useState(botModelKey(bot));
@@ -270,19 +281,24 @@ export function BotSettings({
         isPrimary?: boolean;
         proactiveEnabled?: boolean;
         replyMode?: ReplyMode;
+        conversationMode?: ConversationMode;
         disabledBuiltinTools?: string[];
         baseDisabledBuiltinTools?: string[];
+        allSkills?: boolean;
+        allowedSkillIds?: string[];
       },
       revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
     ) => Promise<void>
   >(async () => undefined);
-  // The panel can open on a cached bot. When a newer copy arrives, every field not edited since
-  // follows it, so a later save does not send the cached values back over it. A copy that is not
-  // newer (a roster read from before a save) is ignored.
-  const shownBotRef = useRef(bot);
+  // The panel can open on a cached bot, and the bot can change elsewhere while it is open. Every
+  // field not edited since follows. During a save the bot can still hold what that save replaces,
+  // so this waits for it to finish.
+  const latest = advancedValues(bot);
+  const botValues = JSON.stringify([bot.name, bot.description, bot.color, bot.avatarSet, latest]);
+  const shownValuesRef = useRef(botValues);
   useEffect(() => {
-    if (bot.updatedAt <= shownBotRef.current.updatedAt) return;
-    shownBotRef.current = bot;
+    if (saving || botValues === shownValuesRef.current) return;
+    shownValuesRef.current = botValues;
     if (name.trim() === savedNameRef.current.trim()) setName(bot.name);
     savedNameRef.current = bot.name;
     if (description.trim() === savedDescriptionRef.current) setDescription(bot.description);
@@ -299,14 +315,13 @@ export function BotSettings({
       notifyOnFinish: nextNotify,
     };
     const saved = JSON.parse(savedAdvanced) as unknown[];
-    const next = advancedValues(bot);
-    if (modelKey === saved[0]) setModelKey(next[0]);
-    if (thinkingLevel === saved[1]) setThinkingLevel(next[1]);
-    if (computerMode === saved[2]) setComputerMode(next[2]);
-    if (autoSpeak === saved[3]) setAutoSpeak(next[3]);
-    if (voiceId === saved[4]) setVoiceId(next[4]);
-    setSavedAdvanced(JSON.stringify(next));
-  }, [bot]);
+    if (modelKey === saved[0]) setModelKey(latest[0]);
+    if (thinkingLevel === saved[1]) setThinkingLevel(latest[1]);
+    if (computerMode === saved[2]) setComputerMode(latest[2]);
+    if (autoSpeak === saved[3]) setAutoSpeak(latest[3]);
+    if (voiceId === saved[4]) setVoiceId(latest[4]);
+    setSavedAdvanced(JSON.stringify(latest));
+  }, [botValues, saving]);
   const { applyPending: applyPendingMemberNotify, reconcileRef: reconcileMemberNotifyRef } =
     useMemberNotify({
       bot,
@@ -356,6 +371,8 @@ export function BotSettings({
       conversationMode?: ConversationMode;
       disabledBuiltinTools?: string[];
       baseDisabledBuiltinTools?: string[];
+      allSkills?: boolean;
+      allowedSkillIds?: string[];
     },
     revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
   ) {
@@ -366,31 +383,18 @@ export function BotSettings({
     try {
       setSaving(true);
       setError(null);
-      if (patchOverrides?.crossSpaceCommunication !== undefined) {
-        await onSave({ crossSpaceCommunication: patchOverrides.crossSpaceCommunication });
-        return;
-      }
       if (
+        patchOverrides?.crossSpaceCommunication !== undefined ||
         patchOverrides?.isPrimary !== undefined ||
-        patchOverrides?.proactiveEnabled !== undefined
+        patchOverrides?.proactiveEnabled !== undefined ||
+        patchOverrides?.dailyCheckIns !== undefined ||
+        patchOverrides?.fleetManagement !== undefined ||
+        patchOverrides?.replyMode !== undefined ||
+        patchOverrides?.conversationMode !== undefined ||
+        patchOverrides?.allSkills !== undefined ||
+        patchOverrides?.allowedSkillIds !== undefined
       ) {
         await onSave(patchOverrides);
-        return;
-      }
-      if (patchOverrides?.dailyCheckIns !== undefined) {
-        await onSave({ dailyCheckIns: patchOverrides.dailyCheckIns });
-        return;
-      }
-      if (patchOverrides?.fleetManagement !== undefined) {
-        await onSave({ fleetManagement: patchOverrides.fleetManagement });
-        return;
-      }
-      if (patchOverrides?.replyMode !== undefined) {
-        await onSave({ replyMode: patchOverrides.replyMode });
-        return;
-      }
-      if (patchOverrides?.conversationMode !== undefined) {
-        await onSave({ conversationMode: patchOverrides.conversationMode });
         return;
       }
       const selected = selectedModel;
@@ -425,9 +429,15 @@ export function BotSettings({
         if (notifyIsLatest()) setNotifyOnFinish(effective);
         return;
       }
+      const held = JSON.parse(savedAdvanced) as ReturnType<typeof advancedValues>;
+      // A model the Space locks is not the bot's to change.
+      const modelChanged = !lockedModel && modelKey !== held[0];
+      const thinkingChanged =
+        !lockedModel && thinkingOptions.length > 0 && thinkingLevel !== held[1];
+      const level = (thinkingOptions.length ? thinkingLevel || null : null) as ThinkingLevel | null;
+      // Only what changed here goes out, so a setting changed elsewhere is not put back.
       const patch = {
         ...(nextName && nextName !== savedNameRef.current.trim() ? { name: nextName } : {}),
-        // Keep untouched profile fields off the wire.
         ...botProfilePatch(savedDescriptionRef.current, nextDescription),
         // Unchanged color stays off the wire so a legacy named value cannot fail a name save.
         ...(nextColor !== acceptedAutomatic.current.color ? { color: nextColor } : {}),
@@ -441,28 +451,17 @@ export function BotSettings({
         nextNotify !== acceptedAutomatic.current.notifyOnFinish
           ? { notifyOnFinish: nextNotify }
           : {}),
-        computerMode,
-        autoSpeak,
-        voiceId: voiceId || null,
-        // A model the Space locks is not the bot's to change.
-        ...(lockedModel
-          ? {}
-          : {
+        ...(computerMode !== held[2] ? { computerMode } : {}),
+        ...(autoSpeak !== held[3] ? { autoSpeak } : {}),
+        ...(voiceId !== held[4] ? { voiceId: voiceId || null } : {}),
+        ...(modelChanged
+          ? {
               modelProvider: selected?.provider ?? null,
               modelId: selected?.modelId ?? null,
               modelCredentialId: selected?.credentialId ?? null,
-              ...(modelMetaReady &&
-              (thinkingOptions.length > 0 ||
-                (selected?.provider ?? null) !== bot.modelProvider ||
-                (selected?.modelId ?? null) !== bot.modelId ||
-                (selected?.credentialId ?? null) !== (bot.modelCredentialId ?? null))
-                ? {
-                    thinkingLevel: thinkingOptions.length
-                      ? ((thinkingLevel || null) as ThinkingLevel | null)
-                      : null,
-                  }
-                : {}),
-            }),
+            }
+          : {}),
+        ...(modelMetaReady && (modelChanged || thinkingChanged) ? { thinkingLevel: level } : {}),
       };
       const requestedTools = patchOverrides?.disabledBuiltinTools;
       const baseTools = patchOverrides?.baseDisabledBuiltinTools ?? [];
@@ -545,6 +544,8 @@ export function BotSettings({
         setVoiceId(saved[4]);
       }
       setError(errorText(err, t`Could not save`));
+      // The skills row holds its own choice and undoes it when this rejects.
+      if (patchOverrides?.allSkills !== undefined) throw err;
     } finally {
       pendingSavesRef.current -= 1;
       if (pendingSavesRef.current === 0) {
@@ -584,8 +585,10 @@ export function BotSettings({
     replyMode?: ReplyMode;
     conversationMode?: ConversationMode;
     disabledBuiltinTools?: string[];
+    allSkills?: boolean;
+    allowedSkillIds?: string[];
   }) {
-    // Serialize full-object auto-saves so an older in-flight request cannot
+    // Serialize auto-saves so an older in-flight request cannot
     // finish after a newer one and clobber fields. Always call through a ref so
     // queued work reads the latest field values, not a stale render closure.
     pendingSavesRef.current += 1;
@@ -612,6 +615,7 @@ export function BotSettings({
   }, [advancedSnapshot]);
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
+  const [unlinking, setUnlinking] = useState<string | null>(null);
   const canGenerateAvatar = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
   const askForPictures = () => {
     offerComposerText(
@@ -659,6 +663,11 @@ export function BotSettings({
               <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
+              {email?.address ? (
+                <DropdownMenuItem onClick={() => setUnlinking(email.address)}>
+                  <Trans>Unlink email address</Trans>
+                </DropdownMenuItem>
+              ) : null}
               {email && !email.address && !claimingEmail ? (
                 <DropdownMenuItem onClick={() => setClaimingEmail(true)}>
                   <Trans>Get an email address</Trans>
@@ -725,25 +734,23 @@ export function BotSettings({
             }}
           />
           {email && (email.address || claimingEmail) ? (
-            <div data-testid="bot-email" className="mt-2 w-full max-w-sm text-left">
-              <BotEmailAddressField
-                bot={{ id: bot.id, name }}
-                domain={email.domain}
-                address={email.address}
-              />
-              {email.address && email.allowedRecipients ? (
-                <BotEmailRecipients
-                  key={bot.id}
-                  botId={bot.id}
-                  addresses={email.allowedRecipients}
-                />
-              ) : null}
-            </div>
+            <BotEmailSettings
+              bot={{ id: bot.id, name }}
+              email={email}
+              unlinking={unlinking}
+              onClose={() => {
+                setUnlinking(null);
+                setClaimingEmail(false);
+              }}
+            />
           ) : null}
         </div>
         <div className="space-y-6">
           {computer ? (
-            <PanelSection label={<Trans>Computer</Trans>}>{computer}</PanelSection>
+            <PanelSection label={<Trans>Computer</Trans>}>
+              {computer}
+              <ComputerTimeLimit botId={bot.id} />
+            </PanelSection>
           ) : null}
           {routines ? (
             <PanelSection
@@ -877,8 +884,17 @@ export function BotSettings({
                   void enqueueSave({ replyMode: next });
                 }}
               />
-              {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
-              {bot.canChangeConversationMode || conversationMode === "private" ? (
+              {settingsOpen ? (
+                <BotSkillsRow
+                  ids={ids}
+                  bot={bot}
+                  disabled={saving || !canEdit}
+                  onSave={enqueueSave}
+                />
+              ) : null}
+              {/* Multi-member conversation mode only matters once more than one person is in the space. */}
+              {(bot.spaceShared ?? true) &&
+              (bot.canChangeConversationMode || conversationMode === "private") ? (
                 <ConversationModeRow
                   ids={ids}
                   mode={conversationMode}
@@ -892,6 +908,7 @@ export function BotSettings({
             </SettingsCard>
             <PermissionsGroup
               ids={ids}
+              rulesBotId={settingsOpen ? bot.id : undefined}
               allowsUserComputer={allowsUserComputer}
               onAllowsUserComputerChange={(checked) => {
                 const next = withBotUserComputer(disabledBuiltinTools, checked);
@@ -922,47 +939,46 @@ export function BotSettings({
               }}
               disabled={saving || !canEdit}
             />
-            <div ref={rulesRef} className={focusRules ? "min-h-dvh space-y-6" : "space-y-6"}>
-              <ApprovalRulesSettings scope={{ botId: bot.id }} open={settingsOpen} />
-              {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
-              {canManageAccess && settingsOpen ? (
-                <BotAccessSection
-                  botId={bot.id}
-                  refreshKey={`${bot.computerMode ?? ""}:${bot.updatedAt}`}
-                  privateChats={bot.conversationMode === "private"}
-                />
-              ) : null}
-              <InstructionSettings key={bot.id} bot={bot} canEdit={canEdit} />
-              <ErrorBoundary fallback={<SectionLoadFailed />}>
-                <Suspense fallback={null}>
-                  <KnowledgeSection
-                    botId={bot.id}
-                    privateChats={bot.conversationMode === "private"}
-                    canEditBotMemory={canEdit}
-                  />
-                </Suspense>
-              </ErrorBoundary>
-              <DescriptionGroup
-                ids={ids}
-                description={description}
-                onDescriptionChange={setDescription}
-                onCommit={() => void enqueueSave()}
-                disabled={!canEdit}
+            {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
+            {canManageAccess &&
+            settingsOpen &&
+            ((bot.spaceShared ?? true) || bot.access === "selected") ? (
+              <BotAccessSection
+                botId={bot.id}
+                refreshKey={`${bot.computerMode ?? ""}:${bot.updatedAt}`}
+                privateChats={bot.conversationMode === "private"}
               />
-              {changed.tools ? (
-                <ToolsGroup
-                  ids={ids}
-                  disabledBuiltinTools={otherDisabledTools}
-                  disabled={!canEdit}
-                  onDisable={disableBuiltinTool}
-                  onEnable={(toolName) => {
-                    const next = disabledBuiltinTools.filter((entry) => entry !== toolName);
-                    setDisabledBuiltinTools(next);
-                    void enqueueSave({ disabledBuiltinTools: next });
-                  }}
+            ) : null}
+            <InstructionSettings key={bot.id} bot={bot} canEdit={canEdit} />
+            <ErrorBoundary fallback={<SectionLoadFailed />}>
+              <Suspense fallback={null}>
+                <KnowledgeSection
+                  botId={bot.id}
+                  privateChats={bot.conversationMode === "private"}
+                  canEditBotMemory={canEdit}
                 />
-              ) : null}
-            </div>
+              </Suspense>
+            </ErrorBoundary>
+            <DescriptionGroup
+              ids={ids}
+              description={description}
+              onDescriptionChange={setDescription}
+              onCommit={() => void enqueueSave()}
+              disabled={!canEdit}
+            />
+            {changed.tools ? (
+              <ToolsGroup
+                ids={ids}
+                disabledBuiltinTools={otherDisabledTools}
+                disabled={!canEdit}
+                onDisable={disableBuiltinTool}
+                onEnable={(toolName) => {
+                  const next = disabledBuiltinTools.filter((entry) => entry !== toolName);
+                  setDisabledBuiltinTools(next);
+                  void enqueueSave({ disabledBuiltinTools: next });
+                }}
+              />
+            ) : null}
           </div>
         </div>
         {error ? <p className="mt-2 text-body-sm text-destructive">{error}</p> : null}

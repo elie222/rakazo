@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type {
   BillingProvider,
   BillingSubscriptionSnapshot,
+  ProductAnalytics,
   RealtimeFanout,
   StoreBillingProvider,
 } from "@rakazo/adapter-kit";
@@ -9,15 +10,20 @@ import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { BillingAccount, PrismaClient } from "@rakazo/db";
 import {
+  byokTierPriceCents,
   creditAccount,
   hasBillingAccess,
   needsBillingPortal,
+  organizationOwnerHadTrial,
   ownedBillingAccounts,
   personalOrganizationIds,
   publishOrganizationChange,
   releaseByokTrialCheckouts,
   syncBillingSnapshot,
 } from "@rakazo/db";
+import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
+import { byokTrialAvailable } from "./byok-terms.js";
+import { scheduleUnfinishedCheckoutEmails } from "./checkout-emails.js";
 import { withCheckoutLease } from "./checkout-lease.js";
 
 export function storeCheckoutOpen(account: BillingAccount): boolean {
@@ -35,14 +41,21 @@ export async function departingAccounts(prisma: PrismaClient, userId: string) {
 export function createStoreBilling(deps: {
   prisma: PrismaClient;
   activatePlan: (previous: BillingAccount, live: BillingSubscriptionSnapshot) => Promise<void>;
-  reportSync: (previous: BillingAccount, live: BillingSubscriptionSnapshot) => Promise<void>;
+  reportSync: (
+    previous: BillingAccount,
+    live: BillingSubscriptionSnapshot,
+    paymentDate?: (subscriptionId: string) => Promise<Date | null>,
+    billingProvider?: string,
+  ) => Promise<void>;
   provider: BillingProvider;
   stores?: StoreBillingProvider[];
+  analytics?: ProductAnalytics;
   realtime?: RealtimeFanout;
   managedOrganization: (actor: Actor) => Promise<{ organizationId: string }>;
   organizationBeingDeleted: (id: string) => Promise<boolean>;
   billingAccountFor: (actor: Actor, id: string) => Promise<BillingAccount>;
   sync: (customerId: string) => Promise<void>;
+  scheduleLifecycleEmail?: ScheduleLifecycleEmail;
 }) {
   const {
     prisma,
@@ -115,7 +128,7 @@ export function createStoreBilling(deps: {
           );
         return;
       }
-      await deps.reportSync(result.previous, current.snapshot);
+      await deps.reportSync(result.previous, current.snapshot, undefined, store.describe().id);
       if (hasBillingAccess(current.snapshot.status)) {
         await deps.activatePlan(result.previous, current.snapshot);
         if (!current.acknowledged) await store.acknowledge(token);
@@ -147,10 +160,13 @@ export function createStoreBilling(deps: {
           throw new ClientError("FORBIDDEN", "Open billing again.");
         const account = await billingAccountFor(actor, organizationId);
         const retrying = storeCheckoutOpen(account);
-        await creditAccount(prisma, organizationId);
+        const [credits, hadTrial] = await Promise.all([
+          creditAccount(prisma, organizationId),
+          organizationOwnerHadTrial(prisma, organizationId, "byok"),
+        ]);
         await provider.expireOpenCheckouts(account.customerId);
         await sync(account.customerId);
-        return underLease(async (tx) => {
+        const opened = await underLease(async (tx) => {
           const latest = await tx.billingAccount.findUniqueOrThrow({ where: { organizationId } });
           // Replacing an active store trial verifies the device's token belongs to this workspace
           // before the store payment sheet opens.
@@ -186,6 +202,30 @@ export function createStoreBilling(deps: {
           await releaseByokTrialCheckouts(tx, organizationId);
           return { accountId };
         });
+        if (byokTrialAvailable(account, credits, hadTrial))
+          await scheduleUnfinishedCheckoutEmails(deps.scheduleLifecycleEmail, {
+            organizationId,
+            userId: actor.userId,
+          });
+        if (!retrying) {
+          const amountCents = byokTierPriceCents("standard", "month");
+          if (amountCents) {
+            const billingProvider = replacePurchaseToken
+              ? storeFor(replacePurchaseToken).describe().id
+              : stores.length === 1
+                ? stores[0]!.describe().id
+                : "store";
+            deps.analytics?.capture(actor.userId, {
+              name: "checkout_opened",
+              plan: "own_key",
+              tier: "standard",
+              interval: "month",
+              amountCents,
+              billingProvider,
+            });
+          }
+        }
+        return opened;
       });
     },
   };

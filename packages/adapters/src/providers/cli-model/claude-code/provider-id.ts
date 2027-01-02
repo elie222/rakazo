@@ -7,3 +7,5 @@ export const CLAUDE_CODE_PROVIDER_ID = "claude-code";
 
 /** What the deployment's host credentials are, for the existing "Uses this server's own …" line. */
 export const CLAUDE_CODE_CREDENTIAL_SOURCE = "CLI";
+
+export const CLAUDE_CODE_SIGN_IN_COMMAND = "claude auth login";

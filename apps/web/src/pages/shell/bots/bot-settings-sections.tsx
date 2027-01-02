@@ -19,8 +19,10 @@ import {
 } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
+import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { ChatModelPicker } from "../chat/chat-model-picker";
 
 export function ComputerModePicker({
@@ -353,8 +355,15 @@ export function ToolsGroup({
   );
 }
 
+const ApprovalRulesSettings = lazyComponent(() =>
+  import("../../../components/settings/ApprovalRulesSettings").then(
+    (module) => module.ApprovalRulesSettings,
+  ),
+);
+
 export function PermissionsGroup({
   ids,
+  rulesBotId,
   allowsUserComputer,
   onAllowsUserComputerChange,
   dailyCheckIns,
@@ -373,6 +382,8 @@ export function PermissionsGroup({
   disabled,
 }: {
   ids: string;
+  /** Left out while the settings are folded away. */
+  rulesBotId?: string;
   allowsUserComputer: boolean;
   onAllowsUserComputerChange: (checked: boolean) => void;
   dailyCheckIns: boolean;
@@ -445,6 +456,15 @@ export function PermissionsGroup({
           onChange={onFleetManagementChange}
         />
       </SettingsCard>
+      {rulesBotId ? (
+        <div className="mt-4">
+          <ErrorBoundary fallback={<SectionLoadFailed />}>
+            <Suspense fallback={null}>
+              <ApprovalRulesSettings botId={rulesBotId} />
+            </Suspense>
+          </ErrorBoundary>
+        </div>
+      ) : null}
     </PanelSection>
   );
 }

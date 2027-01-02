@@ -63,6 +63,7 @@ export const authCapabilitiesSchema = z.object({
   resetUrl: z.string().url().nullable(),
   // Older servers omit this field; clients treat omission as unavailable.
   emailCode: z.boolean().optional(),
+  phonePairing: z.boolean().optional(),
   /** Whether this request may create an account on the app-managed local stack. Omitted by other servers. */
   registrationOpen: z.boolean().optional(),
   firstAccountSetup: z.boolean().optional(),
@@ -109,6 +110,8 @@ export const accountSecuritySchema = z.object({
   // Older servers omit this field; clients treat omission as enabled.
   passwordChangeEnabled: z.boolean().optional(),
   freshOidcAuth: z.boolean(),
+  recentDeletionAuth: z.boolean().optional(),
+  googleDeletion: z.boolean().optional(),
   ssoLinked: z.boolean(),
   linkedProviderIds: z.array(z.string()).optional(),
   emailDeletion: z.boolean(),
@@ -181,4 +184,13 @@ export async function runWithIdentityConfirmation<T>(
 /** Only organization SSO supports verifiable fresh authentication. */
 export function identityConfirmationProviders(security: AccountSecurity): SignInProvider[] {
   return security.sso && security.ssoLinked ? [{ id: "oidc", name: security.sso.name }] : [];
+}
+
+export function deletionConfirmed(security: AccountSecurity) {
+  return Boolean(security.recentDeletionAuth || (!security.hasPassword && security.freshOidcAuth));
+}
+export function deletionProviders(security: AccountSecurity): SignInProvider[] {
+  const providers = identityConfirmationProviders(security);
+  if (security.googleDeletion) providers.push({ id: "google", name: "Google" });
+  return providers;
 }

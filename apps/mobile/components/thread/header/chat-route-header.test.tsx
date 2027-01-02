@@ -80,16 +80,40 @@ it("declares a bot chat's … menu, which leads with the bot's profile", () => {
   });
 });
 
-it("declares a group chat's settings button, which opens the group's settings", () => {
+it("declares a group chat's … menu, which includes Group settings", () => {
   const options = header({ groupId: "group-1" });
   expect(options.headerTitle).toBeTypeOf("function");
-  const [item] = rightItems(options);
-  expect(item).toMatchObject({ type: "button", icon: { type: "sfSymbol", name: "gearshape" } });
-  (item as { onPress: () => void }).onPress();
+  const [menu] = rightItems(options) as {
+    type: string;
+    menu: { items: { label: string; onPress: () => void }[] };
+  }[];
+  expect(menu?.type).toBe("menu");
+  expect(menu?.menu.items.map((item) => item.label)).toEqual(["Group settings"]);
+  menu?.menu.items[0]?.onPress();
   expect(push).toHaveBeenCalledWith({
     pathname: "/group-settings",
     params: { groupId: "group-1" },
   });
+});
+
+it("includes Find in chat in a group chat's … menu when provided", () => {
+  const onFind = vi.fn();
+  const [menu] = rightItems(
+    threadHeaderRight({
+      readOnly: false,
+      inGroup: true,
+      color: "foreground",
+      onGroupSettings: vi.fn(),
+      onFind,
+    }),
+  ) as {
+    type: string;
+    menu: { items: { label: string; onPress: () => void }[] };
+  }[];
+  expect(menu?.type).toBe("menu");
+  expect(menu?.menu.items.map((item) => item.label)).toEqual(["Find in chat", "Group settings"]);
+  menu?.menu.items[0]?.onPress();
+  expect(onFind).toHaveBeenCalledOnce();
 });
 
 it("declares an archived chat's Restore button in place of the menu", () => {

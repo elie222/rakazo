@@ -4,9 +4,9 @@ import {
   DeviceActions,
   PAIRED_DEVICE_KIND,
 } from "@rakazo/contracts";
+import { hashToken } from "@rakazo/core/node/opaque-token";
 import type { PrismaClient } from "@rakazo/db";
 import { recordSecurityEvent, runAsSystem } from "@rakazo/db";
-import { hashUserDeviceToken } from "../../computers/host/user-device-gateway.js";
 
 export type PairedPhone = { id: string; userId: string; platform: string; sessionId: string };
 
@@ -24,7 +24,7 @@ export async function pairedPhone(
   if (!session.sessionId) return null;
   const device = await runAsSystem("authenticate a paired phone", () =>
     prisma.userDevice.findUnique({
-      where: { tokenHash: hashUserDeviceToken(token) },
+      where: { tokenHash: hashToken(token) },
       select: {
         id: true,
         userId: true,

@@ -769,7 +769,7 @@ describe("append-only run transcript boundaries", () => {
   });
 
   it.each(["shell", "browser_snapshot", "computer_observe"])(
-    "checks a resumed prefix and keeps fresh %s output",
+    "retains a verified resumed prefix below prune thresholds and rebuilds on %s proof failure",
     (toolName) => {
       const run = driver(request({ contextStrategy: "retrieval" }, 0));
       const screenshots = toolName === "computer_observe";
@@ -782,6 +782,12 @@ describe("append-only run transcript boundaries", () => {
       for (const id of ["a", "b", "c"]) step(run.send(), id, screenshots ? id : id.repeat(24000));
       const sent = run.send();
       const proof = run.policy.checkpointProof()!;
+      expect(proof.diagnostics).toMatchObject({
+        route: expect.any(String),
+        system: expect.any(String),
+        tools: expect.any(String),
+        history: expect.any(String),
+      });
       step(sent, "resume", "latest tool result".repeat(150));
       function resume(cacheProof?: typeof proof) {
         const turnCheckpoint = serializeTurnCheckpoint({
@@ -800,24 +806,29 @@ describe("append-only run transcript boundaries", () => {
         });
         const next = policy.prepareContext({ ...run.state, messages: restored.messages }, model);
         expect(JSON.stringify(next)).toContain("latest tool result");
-        if (screenshots) {
+        const reused = cacheProof === proof;
+        if (screenshots && !reused) {
           expect(imageCount(next)).toBe(2);
           expect(JSON.stringify(next)).toContain("frame-resume");
           expect(JSON.stringify(next)).not.toContain("frame-a");
         }
-        if (toolName === "browser_snapshot")
+        if (toolName === "browser_snapshot" && !reused)
           expect(JSON.stringify(next)).not.toContain("a".repeat(1000));
-        expect(extendsPrevious(sent, next)).toBe(cacheProof === proof && toolName === "shell");
+        expect(extendsPrevious(sent, next)).toBe(reused);
         return policy.getDecision()?.turnReuse;
       }
       expect(resume()).toMatchObject({ reason: "checkpoint" });
       expect(resume(proof)).toMatchObject({
-        reason: toolName === "shell" ? "retained" : "superseded-context",
+        reason: "retained",
         resumed: true,
       });
       expect(resume({ ...proof, digest: "0".repeat(64) })).toMatchObject({
         reason: "digest",
         resumed: true,
+        routeChanged: false,
+        systemChanged: false,
+        toolsChanged: false,
+        historyChanged: false,
       });
       expect(resume({ ...proof, startedAt: 0 })).toMatchObject({
         reason: "expired",
@@ -825,6 +836,211 @@ describe("append-only run transcript boundaries", () => {
       });
     },
   );
+
+  it("rebuilds a resumed checkpoint once stale screenshots reach REBUILD_MAX_STALE_IMAGES", () => {
+    const run = driver(request({ contextStrategy: "retrieval" }, 0));
+    function step(context: Context, id: string) {
+      run.act(context, id, `obs-${id}`, "computer_observe");
+      const result = run.messages.at(-1);
+      if (result?.role === "toolResult")
+        result.content.push({ type: "image", mimeType: "image/png", data: `frame-${id}` });
+    }
+    // 9 prior screenshots + 1 on resume = 10 total, 8 stale beyond the 2 kept on rebuild.
+    for (let i = 0; i < 9; i++) step(run.send(), `s${i}`);
+    const sent = run.send();
+    const proof = run.policy.checkpointProof()!;
+    step(sent, "resume");
+    const turnCheckpoint = serializeTurnCheckpoint({
+      version: 1,
+      provider: model.provider,
+      model: model.id,
+      systemPrompt: run.state.systemPrompt,
+      pendingToolCallId: "resume",
+      messages: [...sent.messages, ...run.messages.slice(-2)],
+      cacheProof: proof,
+    });
+    const restored = restoreTurnCheckpoint(turnCheckpoint, model);
+    const policy = createRuntimeContextPolicy(
+      request({ contextStrategy: "retrieval", turnCheckpoint }, 0),
+      undefined,
+      { checkpointProof: restored.cacheProof },
+    );
+    const next = policy.prepareContext({ ...run.state, messages: restored.messages }, model);
+    expect(policy.getDecision()?.turnReuse).toMatchObject({
+      reason: "superseded-context",
+      resumed: true,
+    });
+    expect(imageCount(next)).toBe(2);
+    expect(extendsPrevious(sent, next)).toBe(false);
+  });
+
+  it("retains a historyPrefix cache when the uncached suffix shortens an intervening tool result", () => {
+    const turn1 = driver(request({ contextStrategy: "retrieval" }, 0));
+    const sent1 = turn1.send();
+    const turn1Reply = {
+      role: "assistant" as const,
+      content: [{ type: "text" as const, text: "First reply" }],
+      api: model.api,
+      provider: model.provider,
+      model: model.id,
+      usage: {
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop" as const,
+      timestamp: 2,
+    } as unknown as Message;
+    // Turn 2 sends [sent1, turn1Reply, turn2Prompt] where turn2Prompt has an image/code_mode,
+    // so turnCache captures only the preceding verified history [sent1, turn1Reply].
+    const turn2 = driver(request({ contextStrategy: "retrieval" }, 0));
+    const sent2 = turn2.send([...sent1.messages, turn1Reply]);
+    const prefixHint = turn2.policy.turnCache()!;
+    const turn2Prompt = {
+      role: "user" as const,
+      content: "Run a big tool",
+      timestamp: 3,
+      [turnCache]: prefixHint,
+    } as unknown as Message;
+    const turn2Call = {
+      role: "assistant" as const,
+      content: [{ type: "toolCall" as const, id: "big-call", name: "shell", arguments: {} }],
+      api: model.api,
+      provider: model.provider,
+      model: model.id,
+      usage: {
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "toolUse" as const,
+      timestamp: 4,
+    } as unknown as Message;
+    const turn2BigResult = {
+      role: "toolResult" as const,
+      toolCallId: "big-call",
+      toolName: "shell",
+      content: [{ type: "text" as const, text: "output-line\n".repeat(4000) }],
+      isError: false,
+      timestamp: 5,
+    } as Message;
+    const turn2Reply = {
+      role: "assistant" as const,
+      content: [{ type: "text" as const, text: "Done with big tool" }],
+      api: model.api,
+      provider: model.provider,
+      model: model.id,
+      usage: {
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop" as const,
+      timestamp: 6,
+    } as unknown as Message;
+    const turn3 = driver(request({ contextStrategy: "retrieval" }, 0));
+    const sent3 = turn3.send([
+      ...sent2.messages,
+      turn2Prompt,
+      turn2Call,
+      turn2BigResult,
+      turn2Reply,
+      ...turn3.messages,
+    ]);
+    expect(turn3.policy.getDecision()?.turnReuse).toMatchObject({
+      reason: expect.stringMatching(/^(matched|retained)$/),
+      historyPrefix: true,
+    });
+    expect(extendsPrevious(sent2, sent3)).toBe(true);
+  });
+
+  it("retains a warm prefix when fresh selection pulls in older history before start, unless a summary appears", () => {
+    // Build a long history of 14 exchanges where turn N kept only the recent 8 exchanges.
+    const oldExchanges: Message[] = [];
+    for (let i = 0; i < 14; i++) {
+      oldExchanges.push(
+        { role: "user", content: `Old question ${i}: ${"q".repeat(1200)}`, timestamp: i * 2 + 1 },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: `Old answer ${i}: ${"a".repeat(1200)}` }],
+          api: model.api,
+          provider: model.provider,
+          model: model.id,
+          usage: {
+            input: 1,
+            output: 1,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 2,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: "stop",
+          timestamp: i * 2 + 2,
+        } as unknown as Message,
+      );
+    }
+    const turnN = driver(request({ contextStrategy: "retrieval" }, 0));
+    // Turn N only had the last 8 exchanges (16 messages) in its cached window.
+    const windowMessages = oldExchanges.slice(-16);
+    const sentN = turnN.send([...windowMessages, ...turnN.messages]);
+    const replyN = {
+      role: "assistant" as const,
+      content: [{ type: "text" as const, text: "Turn N reply" }],
+      api: model.api,
+      provider: model.provider,
+      model: model.id,
+      usage: {
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop" as const,
+      timestamp: 100,
+      [turnCache]: turnN.policy.turnCache()!,
+    } as unknown as Message;
+
+    // On Turn N+1, full history includes the earlier 12 messages before start; fresh selection
+    // pulls some of them in under shortHistoryAllowance, but warmHistory should keep Turn N's prefix.
+    const turnNext = driver(request({ contextStrategy: "retrieval" }, 0));
+    const sentNext = turnNext.send([
+      ...oldExchanges,
+      ...turnN.messages,
+      replyN,
+      ...turnNext.messages,
+    ]);
+    expect(turnNext.policy.getDecision()?.turnReuse?.reason).toBe("retained");
+    expect(extendsPrevious(sentN, sentNext)).toBe(true);
+
+    // If a new compaction summary appears before start, warmHistory must NOT displace it.
+    const summary: Message = {
+      role: "user",
+      content: "Rakazo-owned compacted context through message sequence 10:\nSummary text",
+      timestamp: 0,
+      rakazoHistory: true,
+    } as unknown as Message;
+    const withSummary = driver(request({ contextStrategy: "retrieval" }, 0));
+    const sentWithSummary = withSummary.send([
+      summary,
+      ...oldExchanges,
+      ...turnN.messages,
+      replyN,
+      ...withSummary.messages,
+    ]);
+    expect(withSummary.policy.getDecision()?.turnReuse?.reason).toBe("selection");
+    expect(sentWithSummary.messages).toContain(summary);
+  });
 
   it("only extends observed automatic caching until the replay window ends", () => {
     const target = {

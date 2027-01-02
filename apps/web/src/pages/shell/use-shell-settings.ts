@@ -8,7 +8,7 @@ import type { SettingsSection, ShellOverlay } from "./shell-overlay-url";
 /** Opening settings, the space they edit, and routing an import's setup checklist to its fix. */
 export function useShellSettings({
   approvalOverrides,
-  openBotRules,
+  openBotSettings,
   overlay,
   setOverlay,
   searchParams,
@@ -20,7 +20,7 @@ export function useShellSettings({
 }: {
   /** The settings the shown space keeps its own copy of. */
   approvalOverrides: () => Promise<string[]>;
-  openBotRules: (botId: string) => void;
+  openBotSettings: (botId: string) => void;
   overlay: ShellOverlay;
   setOverlay: (overlay: ShellOverlay) => void;
   searchParams: URLSearchParams;
@@ -57,10 +57,10 @@ export function useShellSettings({
   function openSpaceSettings(spaceId: string) {
     openSettings("space", spaceId);
   }
-  // An approval card's answers save to the space's own approvals when it keeps its own. A card one
-  // bot's own rule asked for names that bot.
+  // An approval card's answers save to the space's own approvals when it keeps its own. A card the
+  // person's rule for one bot asked for names that bot.
   function showApprovalSettings(botId?: string) {
-    if (botId) return openBotRules(botId);
+    if (botId) return openBotSettings(botId);
     void approvalOverrides()
       .catch((): string[] => [])
       .then((overrides) =>

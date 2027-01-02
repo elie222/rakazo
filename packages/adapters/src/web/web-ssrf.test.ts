@@ -3,12 +3,14 @@ import type { AddressInfo } from "node:net";
 import { Socket } from "node:net";
 import { fetch as undiciFetch } from "undici";
 import { describe, expect, it, vi } from "vitest";
+import type { ResolveHostname } from "./web-ssrf.js";
 import {
   assertSafeWebUrl,
   createPublicOnlyFetch,
   fetchSafeWebBytes,
   fetchSafeWebText,
   isBlockedHostname,
+  shareLookups,
 } from "./web-ssrf.js";
 
 const publicResolver = async () => [{ address: "203.0.113.10", family: 4 as const }];
@@ -673,6 +675,65 @@ describe("web SSRF policy", () => {
       }),
     ).rejects.toThrow();
     expect(resolveCalls).toBe(1);
+  });
+});
+
+describe("shared lookups", () => {
+  const read = (url: string, resolveHostname: ResolveHostname) =>
+    fetchSafeWebText(url, { resolveHostname, fetch: async () => new Response("ok") });
+
+  it("looks a host up once for many reads, and again 30 seconds later", async () => {
+    vi.useFakeTimers();
+    try {
+      const resolve = vi.fn(publicResolver);
+      const shared = shareLookups(resolve);
+      const urls = Array.from({ length: 20 }, (_, i) => `https://example.test/${i}`);
+
+      await Promise.all(urls.slice(1).map((url) => read(url, shared)));
+      await read(urls[0]!, shared);
+      expect(resolve).toHaveBeenCalledTimes(1);
+
+      await read("https://other.example.test/", shared);
+      expect(resolve).toHaveBeenLastCalledWith("other.example.test");
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      await read(urls[0]!, shared);
+      expect(resolve).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tries a failed lookup again", async () => {
+    const resolve = vi.fn(publicResolver).mockRejectedValueOnce(new Error("DNS failed"));
+    const shared = shareLookups(resolve);
+
+    await expect(read("https://example.test/", shared)).rejects.toThrow("DNS failed");
+    await expect(read("https://example.test/", shared)).resolves.toMatchObject({ body: "ok" });
+    expect(resolve).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks again 30 seconds after a lookup that hangs", async () => {
+    vi.useFakeTimers();
+    try {
+      const resolve = vi.fn(publicResolver).mockReturnValueOnce(new Promise(() => {}));
+      const shared = shareLookups(resolve);
+      void shared("example.test");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await expect(shared("example.test")).resolves.toEqual(await publicResolver());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("checks a shared answer on every read", async () => {
+    const resolve = vi.fn(async () => [{ address: "10.1.2.3", family: 4 }]);
+    const shared = shareLookups(resolve);
+
+    for (const path of ["a", "b"]) {
+      await expect(read(`https://example.test/${path}`, shared)).rejects.toThrow(/private address/);
+    }
+    expect(resolve).toHaveBeenCalledTimes(1);
   });
 });
 

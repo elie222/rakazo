@@ -1,7 +1,12 @@
 import type { AgentRunModel } from "@rakazo/adapter-kit";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
-import { deadlineSignal, isUnreachableModelServerError, normalizeRunError } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import {
+  cancelResponseBody,
+  deadlineSignal,
+  errorMessage,
+  isUnreachableModelServerError,
+  normalizeRunError,
+} from "@rakazo/core";
 import { localBaseUrl, localModelFetch } from "./pi-local-provider.js";
 import { LOCAL_PROVIDER_ID } from "./pi-local-provider-id.js";
 import { createOpenAiCompatibleFetch } from "./pi-openai-compatible-provider.js";
@@ -72,7 +77,7 @@ async function checkModelServer(
   try {
     // A redirect is an answer from this server; following it would check another one.
     const response = await route.fetch(url, { redirect: "manual", signal: deadline });
-    await bestEffort("cancel unread model server check body", response.body?.cancel());
+    cancelResponseBody(response);
     return `${CHECKED} the server answered with response code ${response.status}.`;
   } catch (error) {
     // A cancelled run reports the cancel, not the server.
@@ -101,5 +106,5 @@ function deepestCause(error: unknown): unknown {
 function transportReason(cause: unknown): string {
   const code = (cause as { code?: unknown } | undefined)?.code;
   if (typeof code === "string" && code) return code;
-  return cause instanceof Error ? cause.message : String(cause);
+  return errorMessage(cause);
 }

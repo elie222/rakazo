@@ -1,34 +1,34 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ApprovalRuleChoice } from "@rakazo/core";
-import { approvalRuleChoiceGroups, initialRuleEffect, listSearch } from "@rakazo/core";
-import { approvalRulePickerChoices } from "@rakazo/i18n/approval-settings";
+import { approvalRuleChoiceGroups, listSearch } from "@rakazo/core";
+import { approvalRulePickerChoices } from "@rakazo/i18n/approval-action";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useLayoutEffect, useMemo, useState } from "react";
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { EmptyState } from "../../components/ui/empty-state";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { useThemedStyles } from "../../lib/native/native";
 import { queryClient, targetRpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { settingsTarget } from "../../lib/query/settings-target";
 
 /**
- * Picks the built-in tool or shell command a new rule names, searchable from the header, so nobody types a tool's
- * name, or every site for one bot.
+ * Picks the built-in tool a new rule names, searchable from the header, so nobody types a tool's
+ * name. The rule starts as Always ask; the rules screen moves it.
  */
 export default function AddApprovalRule() {
   const { spaceId, botId } = useLocalSearchParams<{ spaceId?: string; botId?: string }>();
   const target = useMemo(() => settingsTarget(spaceId), [spaceId]);
-  const scope = botId ? { botId } : target.scope;
+  const scope = botId ? undefined : target.scope;
   const { t } = useLingui();
   const router = useRouter();
   const navigation = useNavigation();
   const styles = useThemedStyles(createStyles);
-  const rulesRead = targetRpcQuery(target, "approvalRules/list", { scope });
+  const rulesRead = targetRpcQuery(target, "approvalRules/list", { scope, botId });
   // Shows the list the rules screen holds, and reads it again as the picker opens.
   const rulesQuery = useScreenQuery(rulesRead);
   const choices = useMemo(
@@ -41,7 +41,8 @@ export default function AddApprovalRule() {
     save: (choice: ApprovalRuleChoice, send) =>
       send("approvalRules/set", {
         scope,
-        effect: initialRuleEffect(choice),
+        botId,
+        effect: "require_approval",
         matchKind: choice.matchKind,
         matchValue: choice.matchValue,
       }),
@@ -50,11 +51,7 @@ export default function AddApprovalRule() {
     onSaved: () => {
       // Opened by a link as the first screen, there is nothing to go back to.
       if (router.canGoBack()) router.back();
-      else
-        router.replace({
-          pathname: "/approvals",
-          params: { ...(spaceId && { spaceId }), ...(botId && { botId }) },
-        });
+      else router.replace({ pathname: "/approvals", params: { spaceId, botId } });
     },
     closesScreen: true,
   });
@@ -96,9 +93,7 @@ export default function AddApprovalRule() {
           onRetry={() => void queryClient.resetQueries({ queryKey: rulesRead.queryKey })}
         />
       ) : error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
+        <ErrorText>{error}</ErrorText>
       ) : null}
       {choices && groups.length === 0 ? (
         <EmptyState message={t`No matches`} />
@@ -122,9 +117,7 @@ export default function AddApprovalRule() {
 }
 
 function createStyles() {
-  const tokens = mobileTokens();
   return StyleSheet.create({
     content: { width: "100%", padding: 20, gap: 24, paddingBottom: 40 },
-    error: { color: tokens.destructive, fontSize: 14 },
   });
 }

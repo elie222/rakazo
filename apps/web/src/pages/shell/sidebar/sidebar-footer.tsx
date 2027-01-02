@@ -26,6 +26,7 @@ import {
   FolderOpen,
   Gauge,
   History,
+  LayoutDashboard,
   LayoutTemplate,
   Link2,
   LogOut,
@@ -297,7 +298,9 @@ export function SidebarFooter({
                       className="w-full justify-start gap-2.5 font-normal md:hidden"
                       onClick={() => onWorkspaceApp(app)}
                     >
-                      {id === "mail" ? (
+                      {id === "dashboard" ? (
+                        <LayoutDashboard className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : id === "mail" ? (
                         <Mail className="text-muted-foreground" strokeWidth={1.75} />
                       ) : id === "calendar" ? (
                         <Calendar className="text-muted-foreground" strokeWidth={1.75} />

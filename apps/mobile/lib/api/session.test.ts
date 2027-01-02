@@ -71,7 +71,7 @@ describe("mobile session storage", () => {
     expect(vi.mocked(clearFailedSends).mock.calls.length).toBeGreaterThanOrEqual(3);
   });
 
-  it("deletes registered disk caches on sign-in, sign-out and restore", async () => {
+  it("deletes registered disk caches once on sign-in, sign-out and restore", async () => {
     const clear = vi.fn();
     registerSessionDiskCache(clear);
     await saveSessionToken("fake-a");
@@ -79,7 +79,7 @@ describe("mobile session storage", () => {
     await clearSessionToken();
     expect(clear).toHaveBeenCalledTimes(2);
     await restoreSessionToken("fake-b");
-    expect(clear.mock.calls.length).toBeGreaterThan(2);
+    expect(clear).toHaveBeenCalledTimes(3);
   });
 
   it("clears the icon badge on sign-out and server-session restoration", async () => {

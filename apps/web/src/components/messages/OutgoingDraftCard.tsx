@@ -31,12 +31,10 @@ export function OutgoingDraftCard({
   block,
   onAnswer,
   canAnswer,
-  onOpenApprovalSettings,
 }: {
   block: Extract<MessageBlock, { kind: "ask" }>;
   onAnswer: (answer: string, rpc: RpcClient) => Promise<unknown>;
   canAnswer: boolean;
-  onOpenApprovalSettings?: () => void;
 }) {
   const draft = block.outgoingDraft!;
   const { t } = useLingui();
@@ -51,9 +49,9 @@ export function OutgoingDraftCard({
       canAnswer,
       !answer.pending && !answer.error ? answer.input : undefined,
     );
-  const openApprovalSettings = block.botRule ? onOpenApprovalSettings : undefined;
   const valid = isValidOutgoingDraftValues(draft, values);
   const toLabel = t`To`;
+  const canEditTo = open && !draft.fixedRecipient;
   const Icon = isEmail ? Mail : isPost ? Globe : MessageSquare;
   const [copying, setCopying] = useState(false);
   async function copyDraft() {
@@ -92,7 +90,7 @@ export function OutgoingDraftCard({
               <Trans>View post</Trans>
               <ArrowUpRight aria-hidden="true" className="size-3.5" />
             </a>
-          ) : open && (hasAlways || openApprovalSettings) ? (
+          ) : open && hasAlways ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 aria-label={t`More approval options`}
@@ -108,19 +106,12 @@ export function OutgoingDraftCard({
                 <MoreHorizontal aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {hasAlways ? (
-                  <DropdownMenuItem
-                    disabled={answer.pending || !valid}
-                    onClick={() => answer.run(outgoingDraftAnswer(values, { always: true }))}
-                  >
-                    <Trans>Allow recipients for this bot</Trans>
-                  </DropdownMenuItem>
-                ) : null}
-                {openApprovalSettings ? (
-                  <DropdownMenuItem onClick={openApprovalSettings}>
-                    <Trans>Approval settings…</Trans>
-                  </DropdownMenuItem>
-                ) : null}
+                <DropdownMenuItem
+                  disabled={answer.pending || !valid}
+                  onClick={() => answer.run(outgoingDraftAnswer(values, { always: true }))}
+                >
+                  <Trans>Allow recipients for this bot</Trans>
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null
@@ -148,7 +139,7 @@ export function OutgoingDraftCard({
         {shown.kind === "post" || values.kind === "post" ? null : (
           <div className="space-y-1.5 border-b border-border pb-2">
             <div className="flex min-w-0 items-baseline gap-3">
-              {open ? (
+              {canEditTo ? (
                 <Label
                   htmlFor={`${id}-to`}
                   className="shrink-0 text-body-sm font-normal text-muted-foreground"
@@ -158,7 +149,7 @@ export function OutgoingDraftCard({
               ) : (
                 <span className="shrink-0 text-body-sm text-muted-foreground">{toLabel}</span>
               )}
-              {open ? (
+              {canEditTo ? (
                 <Textarea
                   id={`${id}-to`}
                   rows={1}

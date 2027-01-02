@@ -1,7 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot } from "@rakazo/contracts";
 import { botAllowsUserComputer, withBotUserComputer } from "@rakazo/contracts";
-import { useRouter } from "expo-router";
 import type { usePrimaryBotSettings } from "../../lib/bots/bot-setting";
 import { SettingsGroup, SettingsRow, SettingsSwitch } from "../settings/settings-group";
 
@@ -18,7 +16,7 @@ export function BotPermissionsGroup({
   onCrossSpaceCommunicationChange,
   fleetManagement,
   onFleetManagementChange,
-  bot,
+  onOpenApprovalRules,
   disabled,
 }: {
   disabledBuiltinTools: readonly string[];
@@ -33,11 +31,10 @@ export function BotPermissionsGroup({
   onCrossSpaceCommunicationChange: (value: boolean) => void;
   fleetManagement: boolean;
   onFleetManagementChange: (value: boolean) => void;
-  bot: Pick<Bot, "id" | "name" | "spaceId">;
+  onOpenApprovalRules: () => void;
   disabled: boolean;
 }) {
   const { t } = useLingui();
-  const router = useRouter();
   return (
     <SettingsGroup label={t`Permissions`}>
       <SettingsSwitch
@@ -86,17 +83,7 @@ export function BotPermissionsGroup({
         disabled={disabled}
         onChange={onFleetManagementChange}
       />
-      <SettingsRow
-        accessibilityRole="button"
-        chevron="right"
-        onPress={() =>
-          router.push({
-            pathname: "/approvals",
-            params: { spaceId: bot.spaceId, botId: bot.id, name: bot.name },
-          })
-        }
-        title={t`Approval rules`}
-      />
+      <SettingsRow title={t`Approval rules`} chevron="right" onPress={onOpenApprovalRules} />
     </SettingsGroup>
   );
 }

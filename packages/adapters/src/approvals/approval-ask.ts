@@ -1,10 +1,5 @@
 import type { ConnectorTool, OutgoingDraftDescriptor, ToolBatch } from "@rakazo/adapter-kit";
-import type {
-  AskReceipt,
-  MessageBlock,
-  RoutineUpdateApproval,
-  ScopedBatchAction,
-} from "@rakazo/contracts";
+import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
   ALWAYS_ALLOW_COMMANDS_LABEL,
@@ -14,10 +9,8 @@ import {
   OutgoingDraft,
   TEAM_CHAT_RULES_MAX_LENGTH,
 } from "@rakazo/contracts";
-import type { ActionApprovalRule, ApprovalCall } from "@rakazo/core";
 import {
   batchActions,
-  botRulesDecide,
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
   instructionUpdateDiff,
@@ -27,11 +20,14 @@ import {
   SITE_SENDING_TOOLS,
   sanitizeMessagingLabel,
   sliceWellFormed,
-  standingApprovalRules,
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
+import {
+  REPLY_BUSINESS_CHAT,
+  REPLY_BUSINESS_CHAT_DRAFT,
+} from "../messaging/team-chat/team-chat-tools.tool-definition.js";
 import {
   BOT_EMAIL_SEND_RECIPIENTS_MAX,
   BOT_EMAIL_SUBJECT_MAX_CHARS,
@@ -84,10 +80,8 @@ export type ApprovalCardOptions = {
   batch?: ToolBatch;
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
-  /** This bot's own rules that made it ask. What Always allow saves may not outrank them. */
-  botAsks?: ActionApprovalRule[];
-  /** The call as rules see it, by default one tool under its own name. */
-  call?: ApprovalCall;
+  /** The person's rule for this bot alone asked. */
+  botRule?: boolean;
   /** Consequential shell command keys eligible for a narrow `matchKind: "command"` rule. */
   shellCommands?: string[];
   outgoingDraft?: ConnectorTool["outgoingDraft"];
@@ -97,21 +91,6 @@ export type ApprovalCardOptions = {
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
 const markCardText = (text: string) => markHiddenCharacters(text.replace(/\\(?=u\{)/g, "\\u{5c}"));
 
-/** The actions a batch runs, as its approval stores them and a rule names them. */
-export function batchTargets(
-  actions: readonly string[],
-  scope: ToolBatch["approvalScope"],
-): Array<string | ScopedBatchAction> {
-  if (!scope) return [...actions];
-  const { connectionId, connectionName, connectionRevision } = scope;
-  return actions.map((path) => ({
-    connectionId,
-    path,
-    connectionName,
-    ...(connectionRevision === undefined ? {} : { connectionRevision }),
-  }));
-}
-
 /** The card a person reads. Only its title and detail are marked, never the arguments that run. */
 export function buildApprovalAskBlock(...input: Parameters<typeof approvalAskBlock>): MessageBlock {
   const block = approvalAskBlock(...input);
@@ -119,7 +98,7 @@ export function buildApprovalAskBlock(...input: Parameters<typeof approvalAskBlo
     ...block,
     text: markCardText(block.text),
     detail: block.detail && markCardText(block.detail),
-    ...(input[4]?.botAsks?.length ? { botRule: true } : {}),
+    ...(input[4]?.botRule ? { botRule: true } : {}),
   };
 }
 
@@ -130,22 +109,7 @@ function approvalAskBlock(
   secrets: string[],
   options?: ApprovalCardOptions,
 ): Extract<MessageBlock, { kind: "ask" }> {
-  const fetchSite = webFetchSite(toolName, args);
-  const batch = options?.batch;
-  const scope = batch?.approvalScope;
-  const actions = batch ? batchActions(batch, args).actions : [];
-  const onceOnly =
-    !toolAllowsStandingApproval(toolName) ||
-    Boolean(options?.onceOnly) ||
-    botRulesDecide(
-      options?.botAsks ?? [],
-      standingApprovalRules({
-        site: fetchSite,
-        commands: options?.shellCommands,
-        tools: batch ? batchTargets(actions, scope) : [toolName],
-      }),
-      options?.call ?? { tools: [{ name: toolName }], site: fetchSite },
-    );
+  const onceOnly = !toolAllowsStandingApproval(toolName) || Boolean(options?.onceOnly);
   if (toolName === "send_email" && options?.emailPreview) {
     const { blocked, to, cc, subject, text } = options.emailPreview;
     const draft = options.allowOutgoingDraft
@@ -221,8 +185,9 @@ function approvalAskBlock(
       routineUpdate && options.reviewReason?.trim()
         ? truncate(redactSecrets(options.reviewReason.trim(), secrets), MAX_APPROVAL_SUMMARY_LENGTH)
         : undefined;
-    const lines = truncate(
-      redactSecrets(options.summary.lines.join("\n"), secrets),
+    const allLines = redactSecrets(options.summary.lines.join("\n"), secrets);
+    const lines = fitDetail(
+      allLines,
       reason
         ? Math.max(0, approvalDetailLength(toolName) - reason.length - 2)
         : approvalDetailLength(toolName),
@@ -241,7 +206,7 @@ function approvalAskBlock(
         : {}),
       status: "pending",
       actions:
-        onceOnly || options.summary.onceOnly
+        onceOnly || options.summary.onceOnly || lines !== allLines
           ? [
               // Approving a child bot's instruction replacement applies it at once, so the
               // button names the action instead of a generic allow.
@@ -309,7 +274,10 @@ function approvalAskBlock(
       ],
     };
   }
-  const scopedActions = scope ? actions : [];
+  const fetchSite = webFetchSite(toolName, args);
+  const batch = options?.batch;
+  const scope = batch?.approvalScope;
+  const scopedActions = batch && scope ? batchActions(batch, args).actions : [];
   const scopePreview = scope && [scope.connectionName, ...scopedActions].join("\n");
   const summary = describeApprovalAction(toolName, args, batch, secrets);
   const detail = formatApprovalDetail(
@@ -320,10 +288,12 @@ function approvalAskBlock(
     secrets,
     scopePreview,
   );
-  const safeDetail = detail
-    ? truncate(redactSecrets(detail, secrets), MAX_APPROVAL_DETAIL_LENGTH)
-    : undefined;
-  const fullScopeShown = !scopePreview || safeDetail?.startsWith(scopePreview);
+  const fullDetail = detail ? redactSecrets(detail, secrets) : undefined;
+  const safeDetail = fullDetail && fitDetail(fullDetail, MAX_APPROVAL_DETAIL_LENGTH);
+  // Always allow needs the whole call on the card. A scoped rule covers only the actions named at
+  // the top, so it needs just those.
+  const canAlwaysAllow =
+    !onceOnly && (scopePreview ? safeDetail?.startsWith(scopePreview) : safeDetail === fullDetail);
   return {
     kind: "ask",
     approvalEffectId: effectId,
@@ -340,13 +310,7 @@ function approvalAskBlock(
     ...(fetchSite ? { site: fetchSite } : {}),
     // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
     // flag rather than an action, so apps that predate it keep showing the usual card.
-    ...(toolName === "web_fetch" &&
-    fetchSite &&
-    !onceOnly &&
-    !options?.botAsks?.length &&
-    fullScopeShown
-      ? { anySite: true as const }
-      : {}),
+    ...(toolName === "web_fetch" && fetchSite && canAlwaysAllow ? { anySite: true as const } : {}),
     status: "pending",
     actions:
       toolName === "create_space"
@@ -354,7 +318,7 @@ function approvalAskBlock(
             { id: "allow", label: "Create space", outcome: "created" },
             { id: "deny", label: "Cancel", outcome: "cancelled" },
           ]
-        : onceOnly || !fullScopeShown
+        : !canAlwaysAllow
           ? [
               { id: "allow", label: "Allow once" },
               { id: "deny", label: "Deny" },
@@ -438,7 +402,6 @@ function describeApprovalAction(
   }
   const fetchSite = webFetchSite(toolName, args);
   if (fetchSite) {
-    if (toolName === "browser_navigate") return `Open ${fetchSite}`;
     return toolName === "web_fetch" ? `Fetch ${fetchSite}` : `Request ${fetchSite}`;
   }
   const target = pickScopeLabel(args);
@@ -694,6 +657,17 @@ export function truncate(value: string, maxLength: number): string {
   return value.length > maxLength ? `${sliceWellFormed(value, maxLength)}…` : value;
 }
 
+/** A card's detail within its length budget. A cut one ends by saying how much is not shown. */
+function fitDetail(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  const count = (length: number) => length.toLocaleString("en-US");
+  const notice = (omitted: number) =>
+    `\n… ${count(omitted)} of ${count(text.length)} characters are not shown`;
+  // The notice fits the budget too; no count it carries is longer than the whole length.
+  const shown = sliceWellFormed(text, maxLength - notice(text.length).length);
+  return `${shown}${notice(text.length - shown.length)}`;
+}
+
 const SEND_EMAIL_OUTGOING_DRAFT: OutgoingDraftDescriptor = {
   kind: "email",
   source: "Email",
@@ -715,6 +689,8 @@ export function outgoingDraftForApproval(
   if (options.outgoingDraft) return previewOutgoingDraft(options.outgoingDraft, args, secrets);
   if (toolName === "send_email")
     return previewOutgoingDraft(SEND_EMAIL_OUTGOING_DRAFT, args, secrets);
+  if (toolName === REPLY_BUSINESS_CHAT)
+    return previewOutgoingDraft(REPLY_BUSINESS_CHAT_DRAFT, args, secrets);
   const batch = options.batch;
   if (!batch?.outgoingDrafts) return undefined;
   const { items, action, arguments: argumentKey } = batch;
@@ -833,12 +809,14 @@ function previewOutgoingDraft(
       : undefined;
   const singleRecipient =
     descriptor.kind === "email" && descriptor.singleRecipient ? (true as const) : undefined;
+  const fixedRecipient = descriptor.kind !== "post" && descriptor.fixedRecipient;
   const limits = descriptor.kind === "email" ? descriptor.limits : undefined;
   const parsed = OutgoingDraft.safeParse({
     source,
     keys,
     values,
     ...(singleRecipient ? { singleRecipient } : {}),
+    ...(fixedRecipient ? { fixedRecipient } : {}),
     ...(limits ? { limits } : {}),
     ...(replyLink ? { replyLink } : {}),
   }).data;

@@ -97,11 +97,10 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
       { threadId, trigger }: { threadId: string; trigger: string },
     ) => {
       const work = { ...owner, botId, threadId, status };
-      const task = await db().task.create({ data: { ...work, prompt: `${input.name} wrote` } });
       const { id } = await db().run.create({
         data: {
           ...work,
-          taskId: task.id,
+          prompt: `${input.name} wrote`,
           trigger,
           sourceMessageId: message.id,
           completedAt: status === "completed" ? new Date() : null,

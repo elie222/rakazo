@@ -1,4 +1,9 @@
+import { randomUUID } from "node:crypto";
+import type { AdapterContext, CommandRequest } from "@rakazo/adapter-kit";
+import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { shellQuote } from "../screens/computer-support.js";
+import { onBotScreen } from "../screens/linux-desktop.js";
+import { sandboxCommandArgv } from "./sandbox-command-environment.js";
 
 const SHELL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -24,4 +29,38 @@ export function shellExportScript(env: Record<string, string>): string {
 export function sourceEnvironmentCommand(envFile: string, argv: string): string {
   const file = shellQuote(envFile);
   return `exec 3< ${file} || exit 1; rm -f -- ${file}; eval "$(cat <&3 || echo exit 1)" || exit 1; exec 3<&-; ${argv}`;
+}
+
+/**
+ * Builds the quoted shell command, bounded timeout, and optional private env file path for
+ * providers whose exec API carries no env map.
+ */
+export function prepareShellEnvCommand(
+  requested: CommandRequest,
+  context: AdapterContext,
+  options: { displayStart: number; envDir: string },
+): {
+  request: CommandRequest;
+  timeoutMs: number;
+  command: string;
+  envFile: string | undefined;
+  environment: string;
+} {
+  const request = onBotScreen(requested, context, options.displayStart);
+  const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
+  const argv = sandboxCommandArgv({
+    ...request,
+    argv: request.argv.length ? request.argv : ["true"],
+  })
+    .map(shellQuote)
+    .join(" ");
+  const environment = shellExportScript(request.env ?? {});
+  const envFile = environment ? `${options.envDir}/${randomUUID()}` : undefined;
+  return {
+    request,
+    timeoutMs,
+    command: envFile ? sourceEnvironmentCommand(envFile, argv) : argv,
+    envFile,
+    environment,
+  };
 }

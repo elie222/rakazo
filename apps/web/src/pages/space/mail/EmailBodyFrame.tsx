@@ -1,3 +1,4 @@
+import { urlLinkParts } from "@rakazo/core/user-markdown";
 import { useMemo } from "react";
 
 function escapeHtml(text: string): string {
@@ -9,15 +10,20 @@ function escapeHtml(text: string): string {
     .replaceAll("'", "&#39;");
 }
 
-function linkifyEscapedText(escaped: string): string {
-  return escaped.replace(
-    /\bhttps?:\/\/[^\s<>"')]+/gi,
-    (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`,
-  );
+// Finds links before escaping, so the punctuation around a link never becomes part of it.
+function textToHtml(text: string): string {
+  return urlLinkParts(text)
+    .map((part) => {
+      const label = escapeHtml(part.value);
+      // Web links only: the desktop app opens nothing else from this frame.
+      if (part.type !== "link" || !/^https?:/i.test(part.href)) return label;
+      return `<a href="${escapeHtml(part.href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    })
+    .join("");
 }
 
 function buildSrcDoc(text: string, html?: string | null, dark?: boolean): string {
-  const body = html ? html : `<div class="plain">${linkifyEscapedText(escapeHtml(text))}</div>`;
+  const body = html ? html : `<div class="plain">${textToHtml(text)}</div>`;
   const scheme = dark === true ? "dark" : dark === false ? "light" : "light dark";
   return `<!doctype html>
 <html>

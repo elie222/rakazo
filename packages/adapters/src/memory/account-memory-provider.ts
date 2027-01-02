@@ -19,6 +19,7 @@ export type AccountMemoryProviderValue = z.infer<typeof AccountMemoryProviderSch
 export interface AccountMemoryProvider extends AccountMemoryProviderValue {
   secret: { id: string; ciphertext: string };
   savedAt: Date;
+  accountRefusedAt: Date | null;
 }
 
 export function accountMemoryProviderWhere(userId: string) {
@@ -50,13 +51,18 @@ export async function loadAccountMemoryProvider(
   const row = await prisma.secret.findFirst({
     where: accountMemoryProviderWhere(userId),
     orderBy: { createdAt: "desc" },
-    select: { id: true, ciphertext: true, createdAt: true },
+    select: { id: true, ciphertext: true, createdAt: true, accountRefusedAt: true },
   });
   if (!row) return null;
   const plaintext = await secrets.load(row.ciphertext, row.id);
   try {
     const value = AccountMemoryProviderSchema.parse(JSON.parse(plaintext));
-    return { ...value, secret: { id: row.id, ciphertext: row.ciphertext }, savedAt: row.createdAt };
+    return {
+      ...value,
+      secret: { id: row.id, ciphertext: row.ciphertext },
+      savedAt: row.createdAt,
+      accountRefusedAt: row.accountRefusedAt ?? null,
+    };
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof z.ZodError)
       throw new UnreadableAccountMemoryProviderError(row.id, error);

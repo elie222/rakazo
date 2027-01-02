@@ -18,6 +18,9 @@ Connector reads with arguments count as consequential because even a lookup send
 
 Creating a routine or editing its instructions or events uses the same approval flow. Changing only the time or pausing the routine normally runs without asking. When the routine runs, its actions still follow your current rules.
 
+Creating a bot normally runs without asking. When the request reaches the bot over SMS or RCS, which
+don't prove who sent it, creating the bot follows the approval flow too.
+
 ## Choose a mode
 
 Open **Settings → Approvals** and pick a **Mode**:
@@ -59,16 +62,12 @@ changes until you choose **Apply now**. It can suggest allowing, asking first, b
 removing your rule for one tool or one site. In **Never ask** only a block takes effect, so there
 it only suggests adding or removing a block.
 
-To trust one bot more or less than the others, open its settings and add **Approval rules** there, for
-a tool, a shell command or **Every site**. A new rule starts as **Ask**. **Every site** starts as **Allow**.
-**Ask** or **Block** covers sites the bot fetches, visits, pays or starts to watch. **Allow** lets it
-fetch and visit pages even when your own rules ask about every
-site. These rules are yours alone, even on a bot you share, and add to the ones in **Settings →
-Approvals**. A block in either place wins, then the rule for the more specific target, then the bot's
-own rule for the same target. Allowing a built-in tool for one bot does not allow a connected app's action with the
-same name. A site you chose to be asked about still asks, and a paid request to a site still asks
-when your rules in **Settings → Approvals** would. Duplicating a bot copies your rules for it; a bot
-it creates gets only the ones that ask or block.
+To trust one bot more or less than your others, open its settings and add **Approval rules** there,
+for a tool, a shell command or **Every site**. They are checked together with the rules above: a
+block anywhere wins, then the more specific rule, and between equals **Ask** beats **Allow**. For
+example, set **Every site** to **Allow** for a research bot and it fetches and opens pages without a
+card; paid requests and watches still ask. These rules are yours alone, even on a bot you share. A
+duplicate of the bot keeps them, and a bot it creates keeps only the ones that ask or block.
 
 To stop one bot from ever using a tool, open the bot's settings, expand **Advanced**, and use
 **Disable a tool** under **Tools**.

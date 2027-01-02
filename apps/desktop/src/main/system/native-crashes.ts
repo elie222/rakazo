@@ -5,6 +5,7 @@ import type { ClientOperation } from "@rakazo/logging/monitoring";
 import { app, crashReporter, webContents } from "electron";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 import { createRendererMemoryHistory } from "../windows/renderer-memory.js";
+import { readMinidumpMetadata } from "./minidump-metadata.js";
 
 type Capture = (error: Error, operation: ClientOperation, tags: Record<string, string>) => void;
 let installed = false;
@@ -38,7 +39,7 @@ function sampleRendererMemory(): void {
   memory.retain(live);
 }
 
-/** Collect locally only; raw process memory is never uploaded or read by this module. */
+/** Collect locally only; only exception code and faulting module offset are read, never process memory. */
 export function configureNativeCrashReporting(base: string, next: Capture): void {
   const current = ++epoch;
   capture = next;
@@ -90,14 +91,22 @@ export function configureNativeCrashReporting(base: string, next: Capture): void
         saved.connection === connection &&
         typeof saved.checkedAt === "number"
       ) {
-        const latest = await latestCrashTime();
+        const latest = await latestCrashDump();
         if (current !== epoch) return;
-        if (latest > saved.checkedAt)
-          next(
-            new Error("Desktop native process crashed during the previous session"),
-            "desktop.startup",
-            { "native.crash": "true" },
-          );
+        if (latest && latest.mtimeMs > saved.checkedAt) {
+          const metadata = await readMinidumpMetadata(latest.path);
+          if (current !== epoch) return;
+          const message = metadata?.location
+            ? `Desktop native process crashed (${metadata.code} at ${metadata.location})`
+            : metadata
+              ? `Desktop native process crashed (${metadata.code})`
+              : "Desktop native process crashed during the previous session";
+          next(new Error(message), "desktop.startup", {
+            "native.crash": "true",
+            ...(metadata ? { "crash.code": metadata.code } : {}),
+            ...(metadata?.location ? { "crash.location": metadata.location } : {}),
+          });
+        }
       }
       await writePrivateFile(
         file,
@@ -117,8 +126,8 @@ export function disableNativeCrashReporting(): void {
     .catch(() => undefined);
 }
 
-async function latestCrashTime(): Promise<number> {
-  let latest = 0;
+async function latestCrashDump(): Promise<{ path: string; mtimeMs: number } | null> {
+  let latest: { path: string; mtimeMs: number } | null = null;
   for (const directory of [
     app.getPath("crashDumps"),
     path.join(app.getPath("crashDumps"), "pending"),
@@ -126,8 +135,10 @@ async function latestCrashTime(): Promise<number> {
   ]) {
     for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
       if (!entry.isFile() || !entry.name.endsWith(".dmp")) continue;
-      const metadata = await stat(path.join(directory, entry.name)).catch(() => undefined);
-      latest = Math.max(latest, metadata?.mtimeMs ?? 0);
+      const fullPath = path.join(directory, entry.name);
+      const metadata = await stat(fullPath).catch(() => undefined);
+      const mtimeMs = metadata?.mtimeMs ?? 0;
+      if (mtimeMs > (latest?.mtimeMs ?? 0)) latest = { path: fullPath, mtimeMs };
     }
   }
   return latest;

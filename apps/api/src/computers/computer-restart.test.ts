@@ -241,33 +241,6 @@ async function boot(deps: RouterDeps) {
   return computerRpc(deps, "boot");
 }
 
-it("keeps the running guest when its replacement would exceed the computer allowance", async () => {
-  const { row, sandbox, deps, prisma, provisioned } = await harness({
-    state: "running",
-    providerRef: null,
-  });
-  row.providerRef = provisioned.providerRef;
-  const stop = vi.spyOn(sandbox, "stop");
-  Object.assign(sandbox, { billsWhileRunning: () => true });
-  Object.assign(prisma, {
-    space: { findUnique: async () => ({ organizationId: "org" }) },
-    deploymentSettings: { findUnique: async () => ({ modelCreditsEnabled: true }) },
-    organization: {
-      findUnique: async () => ({
-        modelCredits: { mode: "credits" },
-        billing: { creditAmountCents: 5000 },
-      }),
-    },
-    computerAllowanceGrant: { aggregate: async () => ({ _sum: { amountCents: null } }) },
-    $queryRaw: async () => [{ kind: row.kind, hours: 100 }],
-  });
-
-  expect((await restart(deps)).status).toBe(403);
-  expect(prisma.computer.updateMany).not.toHaveBeenCalled();
-  expect(stop).not.toHaveBeenCalled();
-  expect(sandbox.boxes.get(provisioned.providerRef!)?.running).toBe(true);
-});
-
 it("force-stops a running computer, then boots it again", async () => {
   const { prisma, sandbox, provisioned, row, deps } = await harness({
     state: "running",

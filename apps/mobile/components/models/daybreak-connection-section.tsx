@@ -34,7 +34,6 @@ export function DaybreakConnectionSection({
           label={saving ? t`Saving…` : t`Save`}
           onPress={onSave}
           prominence="secondary"
-          style={{ marginTop: 12 }}
         />
       ) : null}
     </View>

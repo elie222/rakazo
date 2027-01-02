@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type {
   PhoneCallObservation,
   PhoneStreamTarget,
@@ -6,6 +6,7 @@ import type {
   TelephonyProvider,
 } from "@rakazo/adapter-kit";
 import { cancelResponseBody, deadlineSignal, readBoundedJsonResponse } from "@rakazo/core";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { z } from "zod";
 import {
   observation,
@@ -17,6 +18,8 @@ const TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const CALL_SID = /^CA[0-9a-f]{32}$/;
 const NUMBER_SID = /^PN[0-9a-f]{32}$/;
+/** List price of an outgoing US or Canadian minute, $0.014, plus its media stream, $0.004. */
+const MINUTE_COST_USD = 0.018;
 
 const callResource = z.object({
   sid: z.string().regex(CALL_SID),
@@ -51,7 +54,12 @@ export class TwilioTelephonyProvider implements TelephonyProvider {
   ) {}
 
   describe() {
-    return { id: "twilio", contractVersion: "1", adapterVersion: "1", capabilities: {} };
+    return {
+      id: "twilio",
+      contractVersion: "1",
+      adapterVersion: "1",
+      capabilities: { minuteCostUsd: MINUTE_COST_USD },
+    };
   }
 
   async buyNumber(input: { voiceUrl: string }, signal: AbortSignal) {
@@ -227,11 +235,7 @@ function verifyTwilioSignature(
   params: URLSearchParams,
   headers: Headers,
 ) {
-  const signature = headers.get("x-twilio-signature");
-  if (!signature) return false;
-  const expected = Buffer.from(twilioSignature(secret, url, params));
-  const actual = Buffer.from(signature);
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
+  return secretEquals(headers.get("x-twilio-signature"), twilioSignature(secret, url, params));
 }
 
 function streamTwiml({ url, parameters }: PhoneStreamTarget) {

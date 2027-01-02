@@ -276,14 +276,16 @@ function fixture(runId = "run-1") {
     usageRecord: {
       createMany: vi.fn(async (_input: { data: Array<{ model: string }> }) => ({ count: 1 })),
     },
-    aiDataDecline: {
+    aiDataDecision: {
       findMany: vi.fn<() => Promise<{ recipientKey: string }[]>>().mockResolvedValue([]),
     },
-    modelCreditEntry: { findUnique: vi.fn(async () => null) },
+    billingEntry: { findUnique: vi.fn(async () => null) },
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt ? { id: run.taskId, prompt: "Update shared state" } : run,
+      ),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(run, data);
         return { count: 1 };
@@ -291,6 +293,7 @@ function fixture(runId = "run-1") {
     },
     chatGroup: { findMany: vi.fn(async () => []) },
     bot: {
+      findUnique: async () => null,
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.botId,
         name: "Assistant",
@@ -330,9 +333,7 @@ function fixture(runId = "run-1") {
           artifactRows.find((row) => row.id === where.id) ?? null,
       ),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: "Update shared state" })),
-    },
+
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
     userModelRoleChoice: {
@@ -368,7 +369,6 @@ function fixture(runId = "run-1") {
     agentSkill: { findMany: vi.fn(async () => []) },
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     spaceSettingOverride: { findUnique: async () => null },
-    botActionApprovalRule: { findMany: async () => [] },
     userActionApprovalRule: {
       findMany: vi.fn(async () => [
         { effect: "require_approval", matchKind: "tool", matchValue: "browser_act" },

@@ -15,7 +15,6 @@ import { ResizableSidePanel } from "./resizable-side-panel";
 import type { Panel } from "./right-panel-state";
 import { panelClosesOnEscape } from "./right-panel-state";
 import type { SideChatProps } from "./side-chat/side-chat-panel";
-import type { SettingsFocus } from "./use-right-panel";
 import { firstThreadRoute } from "./use-shell-navigation";
 
 const PagesList = lazyComponent(() =>
@@ -59,7 +58,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   routineEditorProps,
   openBot,
   onConnectModelProvider,
-  settingsFocus,
+  modelFocusRequest,
   onClearBot,
   discardChatAttachments,
   onCoversChat,
@@ -85,7 +84,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   routineEditorProps: ComponentProps<typeof RoutineEditorComponent> | null;
   openBot: (botId: string) => void;
   onConnectModelProvider?: (provider: string) => void;
-  settingsFocus: SettingsFocus | null;
+  modelFocusRequest: number;
   onClearBot: (bot: Bot) => void;
   /** Drops a deleted chat's pending attachments with their previews. */
   discardChatAttachments: (threadKey: string) => void;
@@ -228,8 +227,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                   onConnectProvider={onConnectModelProvider}
                   computer={computerPanel}
                   routines={routineList}
-                  focusModel={settingsFocus?.section === "model" ? settingsFocus.at : 0}
-                  focusRules={settingsFocus?.section === "rules" ? settingsFocus.at : 0}
+                  focusModel={modelFocusRequest}
                   onSave={async ({ computerMode, ...patch }) => {
                     if (computerMode !== undefined && computerMode !== active.computerMode) {
                       await rpc.bots.setComputer({

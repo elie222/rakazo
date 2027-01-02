@@ -43,6 +43,15 @@ describe("parseAdminArgs", () => {
     });
   });
 
+  it("reads credits grant with dollar amounts", () => {
+    expect(parseAdminArgs(["credits", "grant", "person@example.test", "10"])).toMatchObject({
+      json: false,
+    });
+    expect(
+      parseAdminArgs(["credits", "grant", "person@example.test", "5.50", "--json"]),
+    ).toMatchObject({ json: true });
+  });
+
   it("reads plugin review with optional --no-notify on reject only", () => {
     expect(parseAdminArgs(["plugin", "review", "sub_1", "approve"])).toMatchObject({ json: false });
     expect(
@@ -71,6 +80,9 @@ describe("parseAdminArgs", () => {
     [["billing", "analytics-backfill", "org_1"]],
     [["access", "grant", "person@example.test", "13"]],
     [["access", "grant", "person@example.test", "6", "premium"]],
+    [["credits", "grant", "person@example.test", "0"]],
+    [["credits", "grant", "person@example.test", "10.123"]],
+    [["credits", "grant", "person@example.test", "1001"]],
   ])("refuses %j", (argv) => {
     expect(parseAdminArgs(argv)).toBeNull();
   });

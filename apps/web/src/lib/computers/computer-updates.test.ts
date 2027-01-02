@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { ComputerUpdate } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

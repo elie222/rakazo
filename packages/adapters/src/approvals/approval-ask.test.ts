@@ -1,4 +1,3 @@
-import type { ActionApprovalRule } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { composioOutgoingDraft } from "../providers/integration/composio/composio-batch.js";
 import {
@@ -51,6 +50,36 @@ describe("buildApprovalAskBlock", () => {
     expect(block).toMatchObject({
       detail: expect.stringMatching(/^Personal notes\ntools\.notes\.writeNote\n/),
       actions: [{ id: "allow" }, { id: "always" }, { id: "deny" }],
+    });
+  });
+
+  it("says how much a cut detail leaves out and offers no Always allow", () => {
+    const secret = "fake-token".repeat(10);
+    const body = `${secret}${"x".repeat(10_000)}`;
+    const block = buildApprovalAskBlock("effect", "notes_write", { body }, [secret]);
+
+    expect(block).toMatchObject({ actions: [{ id: "allow" }, { id: "deny" }] });
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail?.length).toBeLessThanOrEqual(4_000);
+    // Both counts are of the redacted text, so they say nothing more about the secret.
+    const [, shown = "", omitted] =
+      block.detail?.match(/^(.*)\n… ([\d,]+) of 10,016 characters are not shown$/) ?? [];
+    expect(shown.length + Number(omitted?.replace(",", ""))).toBe(10_016);
+  });
+
+  it("keeps a detail that just fits, with Always allow", () => {
+    const body = "x".repeat(4_000 - "Body: ".length);
+    expect(buildApprovalAskBlock("effect", "notes_write", { body }, [])).toMatchObject({
+      detail: `Body: ${body}`,
+      actions: [{ id: "allow" }, { id: "always" }, { id: "deny" }],
+    });
+  });
+
+  it("offers no Always allow when a summary's lines are cut", () => {
+    const summary = { title: "Create group “Launch”?", lines: ["y".repeat(4_001)] };
+    expect(buildApprovalAskBlock("effect", "create_group", {}, [], { summary })).toMatchObject({
+      detail: expect.stringMatching(/\n… [\d,]+ of 4,001 characters are not shown$/),
+      actions: [{ id: "allow" }, { id: "deny" }],
     });
   });
 
@@ -148,8 +177,8 @@ describe("buildApprovalAskBlock", () => {
       subject: "Report",
       text: "Done",
     };
-    const fallbackCard = (onceOnly: boolean, botAsks: ActionApprovalRule[] = []) =>
-      buildApprovalAskBlock("effect", "send_email", args, [], { emailPreview, onceOnly, botAsks });
+    const fallbackCard = (onceOnly: boolean) =>
+      buildApprovalAskBlock("effect", "send_email", args, [], { emailPreview, onceOnly });
     expect(fallbackCard(false)).toMatchObject({
       emailRecipients: emailPreview.blocked,
       emailEnvelope: { to: emailPreview.to, cc: emailPreview.cc },
@@ -160,23 +189,11 @@ describe("buildApprovalAskBlock", () => {
       ],
     });
     expect(fallbackCard(true)).toMatchObject({ actions: [{ id: "allow" }, { id: "deny" }] });
-    // The bot's own Ask rule would keep asking about the saved addresses.
-    const ask = {
-      effect: "require_approval",
-      matchKind: "tool",
-      matchValue: "send_email",
-    } as const;
-    expect(fallbackCard(false, [ask])).toMatchObject({
-      actions: [{ id: "allow" }, { id: "deny" }],
-    });
-    expect(fallbackCard(false, [ask])).toHaveProperty("botRule", true);
-    expect(fallbackCard(false)).not.toHaveProperty("botRule");
 
-    const draftCard = (onceOnly: boolean, botAsks: ActionApprovalRule[] = []) =>
+    const draftCard = (onceOnly: boolean) =>
       buildApprovalAskBlock("effect", "send_email", args, [], {
         emailPreview,
         onceOnly,
-        botAsks,
         allowOutgoingDraft: true,
       });
     expect(draftCard(false)).toMatchObject({
@@ -200,15 +217,6 @@ describe("buildApprovalAskBlock", () => {
     });
     expect(draftCard(true)).toMatchObject({
       outgoingDraft: expect.objectContaining({ source: "Email" }),
-      actions: [
-        { id: "allow", label: "Send" },
-        { id: "deny", label: "Discard" },
-      ],
-    });
-    expect(draftCard(false)).not.toHaveProperty("botRule");
-    expect(draftCard(false, [ask])).toMatchObject({
-      outgoingDraft: expect.objectContaining({ source: "Email" }),
-      botRule: true,
       actions: [
         { id: "allow", label: "Send" },
         { id: "deny", label: "Discard" },
@@ -872,25 +880,6 @@ describe("approval card arguments", () => {
       "POST https://api.example.test/v1/items",
       'Headers: {"x-account":"other-account"}',
       "Body: {}",
-    ]);
-  });
-
-  it("offers a single site, not all sites, when the bot asks before a browser visit", () => {
-    const card = buildApprovalAskBlock(
-      "effect-1",
-      "browser_navigate",
-      { url: "https://example.test/path" },
-      [],
-      {
-        botAsks: [{ effect: "require_approval", matchKind: "site", matchValue: "*" }],
-      },
-    );
-    expect(card).toMatchObject({ text: "Open example.test?", site: "example.test", botRule: true });
-    expect(card).not.toHaveProperty("anySite");
-    expect(card.kind === "ask" && card.actions?.map(({ id }) => id)).toEqual([
-      "allow",
-      "always",
-      "deny",
     ]);
   });
 

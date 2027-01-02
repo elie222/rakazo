@@ -1,12 +1,114 @@
-import type { ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import { t } from "@lingui/core/macro";
+import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import {
   answerableAskMessageIds,
   callRunStatus,
+  errorStatus,
   isActive,
   isApprovalAskBlock,
+  isRunTerminalEvent,
   isRunWorking,
+  isThreadSnapshotEvent,
+  reduceThreadSnapshot,
+  runThreadSubscription,
 } from "@rakazo/core";
+import {
+  newLogoAvatarActivitySource,
+  openLogoAvatarActivityFeed,
+  webLogoAvatarActivity,
+} from "../bots/logo-avatar-activity.js";
+import type { RpcClient } from "../query/rpc.js";
+import { recheckSessionOnUnauthorized } from "../query/rpc.js";
 import type { CallApproval } from "./call-state.js";
+
+export function secretAskPrompt(): string {
+  return t`Hang up, then enter the code on screen.`;
+}
+
+export interface CallThreadFeed {
+  controller: AbortController;
+  load: () => Promise<ThreadSnapshot | null>;
+}
+
+/** Live feed for the bot on the call, independent of whichever thread is on screen. */
+export function openCallThreadFeed(options: {
+  botId: string;
+  callId: string;
+  client: RpcClient;
+  isCurrent: () => boolean;
+  currentThread: () => ThreadSnapshot | null;
+  commit: (next: ThreadSnapshot | null) => ThreadSnapshot | null;
+  onUnauthorized: () => void;
+  onRunFinished: (runId: string) => void;
+  onCallEnded: (payload: Record<string, unknown>) => void;
+}): CallThreadFeed {
+  const { botId, callId, client } = options;
+  const controller = new AbortController();
+  const avatarSource = newLogoAvatarActivitySource();
+  let requestEpoch = 0;
+  let acceptedEpoch = 0;
+  const isCurrent = () => !controller.signal.aborted && options.isCurrent();
+  const load = async () => {
+    if (!isCurrent()) return null;
+    const request = ++requestEpoch;
+    const next = await client.threads.get({ botId }, { signal: controller.signal });
+    if (!isCurrent()) return null;
+    const current = options.currentThread();
+    if (request < acceptedEpoch) return current;
+    if (current?.threadId === next.threadId && current.cursor > next.cursor) return current;
+    acceptedEpoch = request;
+    webLogoAvatarActivity.reconcile(next);
+    return options.commit(next);
+  };
+  // The subscription stops retrying on a 401 and a stalled session lookup may never route to
+  // sign-in, so the call ends on any refused request. A session that expires mid-stream arrives
+  // as an error inside an HTTP 200, which the response hook never sees: recheck it here too.
+  const endOnUnauthorized = (error: unknown): never => {
+    if (errorStatus(error) === 401 && isCurrent()) {
+      recheckSessionOnUnauthorized(401);
+      options.onUnauthorized();
+    }
+    throw error;
+  };
+  const loadOrEnd = () => load().catch(endOnUnauthorized);
+  async function* endOnUnauthorizedEvents(events: AsyncIterable<ProductEvent>) {
+    try {
+      yield* events;
+    } catch (error) {
+      endOnUnauthorized(error);
+    }
+  }
+  void runThreadSubscription({
+    signal: controller.signal,
+    loadInitial: loadOrEnd,
+    loadHead: () =>
+      client.threads.head({ botId }, { signal: controller.signal }).catch(endOnUnauthorized),
+    refresh: loadOrEnd,
+    currentSnapshot: options.currentThread,
+    subscribe: async (cursor, signal) =>
+      endOnUnauthorizedEvents(
+        await openLogoAvatarActivityFeed(
+          avatarSource,
+          options.currentThread(),
+          cursor,
+          signal,
+          () => client.threads.subscribe({ botId, cursor }, { signal }),
+        ).catch(endOnUnauthorized),
+      ),
+    beforeEvent: (event) => webLogoAvatarActivity.apply(avatarSource, event),
+    applyEvent: (event) => {
+      if (event.runId && isRunTerminalEvent(event)) options.onRunFinished(event.runId);
+      if (isThreadSnapshotEvent(event)) {
+        options.commit(reduceThreadSnapshot(options.currentThread(), event));
+      }
+    },
+    onEvent: (event) => {
+      if (event.type !== "thread.call.ended" || event.payload.callId !== callId) return;
+      options.onCallEnded(event.payload);
+    },
+  });
+  return { controller, load: loadOrEnd };
+}
 
 export function pendingApproval(
   snapshot: ThreadSnapshot,

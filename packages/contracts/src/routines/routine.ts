@@ -6,6 +6,7 @@ import {
   hasRoutineTriggers,
   ROUTINE_EVENT_TRIGGERS,
   RoutineEmailSendersSchema,
+  RoutineEventFilterSchema,
   RoutineEventFiltersSchema,
   RoutineSubscriptionsSchema,
 } from "./routine-subscriptions.js";
@@ -135,6 +136,16 @@ export function routineEventFiltersIssue(
   return undefined;
 }
 
+/** A watch owns its filter. Older clients still exchange eventFilters.watch. */
+export const RoutineWatchSettingsSchema = RoutineWatchSchema.and(
+  z.object({
+    filter: RoutineEventFilterSchema.nullable().optional(),
+  }),
+).refine((watch) => !watch.filter || routineWatchNarrowable(watch), {
+  message: ROUTINE_EVENT_FILTER_NEEDS_TRACK,
+  path: ["filter"],
+});
+
 export const RoutineSchema = z.object({
   id: Id,
   botId: Id,
@@ -168,7 +179,7 @@ export const RoutineSchema = z.object({
   modelId: z.string().nullable(),
   thinkingLevel: ThinkingLevelSchema.nullable(),
   /** Null unless the routine starts when something changes. */
-  watch: RoutineWatchSchema.nullable(),
+  watch: RoutineWatchSettingsSchema.nullable(),
   watchState: RoutineWatchStateSchema.nullable(),
   lastRunAt: z.string().nullable(),
   nextRunAt: z.string().nullable(),
@@ -228,7 +239,7 @@ export const CreateRoutineInput = z
     modelProvider: z.string().trim().min(1).max(80).nullable().default(null),
     modelId: z.string().trim().min(1).max(200).nullable().default(null),
     thinkingLevel: ThinkingLevelSchema.nullable().default(null),
-    watch: RoutineWatchSchema.nullable().default(null),
+    watch: RoutineWatchSettingsSchema.nullable().default(null),
     endsAt: IsoDate.nullable().default(null),
   })
   .superRefine((value, ctx) => {

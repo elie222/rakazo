@@ -398,4 +398,137 @@ describe("loadRunHistoryMessages", () => {
       seq: { gt: 149, lte: 200 },
     });
   });
+
+  it("hydrates steering and run owners from the refs query and only fetches replyTo when present", async () => {
+    const ring = {};
+    const findMany = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          id: "m-2",
+          threadId: "t-1",
+          seq: 2,
+          role: "user",
+          botId: null,
+          runId: null,
+          blocks: [],
+          authorUserId: "user-1",
+          createdAt: new Date(0),
+          replyToMessageId: null,
+          replyQuote: null,
+          replyQuotes: null,
+          clientNonce: null,
+          toolHistory: null,
+        },
+        {
+          id: "m-1",
+          threadId: "t-1",
+          seq: 1,
+          role: "bot",
+          botId: "bot-1",
+          runId: "run-other",
+          blocks: [],
+          authorUserId: null,
+          createdAt: new Date(0),
+          replyToMessageId: null,
+          replyQuote: null,
+          replyQuotes: null,
+          clientNonce: null,
+          toolHistory: '{"calls":[]}',
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "m-3",
+          threadId: "t-1",
+          seq: 3,
+          role: "user",
+          botId: null,
+          runId: null,
+          blocks: [],
+          authorUserId: "user-1",
+          createdAt: new Date(0),
+          replyToMessageId: "m-1",
+          replyQuote: "hi",
+          replyQuotes: null,
+          clientNonce: null,
+          toolHistory: null,
+        },
+      ])
+      .mockResolvedValueOnce([
+        { id: "m-1", threadId: "t-1", role: "bot", botId: "bot-1", blocks: [] },
+      ]);
+    const runFindMany = vi.fn();
+    const queryRaw = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          id: "m-2",
+          ver: "2",
+          replyVer: null,
+          replyToMessageId: null,
+          runId: null,
+          runUserId: null,
+          steeringId: "steer-1",
+        },
+        {
+          id: "m-1",
+          ver: "1",
+          replyVer: null,
+          replyToMessageId: null,
+          runId: "run-other",
+          runUserId: "user-2",
+          steeringId: null,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "m-3",
+          ver: "3",
+          replyVer: "1",
+          replyToMessageId: "m-1",
+          runId: null,
+          runUserId: null,
+          steeringId: null,
+        },
+      ]);
+    const prisma = {
+      $transaction: () => undefined,
+      $contentEncryption: () => ({ ring }),
+      $queryRaw: queryRaw,
+      message: { findMany },
+      run: { findMany: runFindMany },
+    } as unknown as PrismaClient;
+
+    const first = await loadRunHistoryMessages(
+      prisma,
+      { id: "run-2", threadId: "t-1", botId: "bot-1", userId: "user-1" },
+      10,
+    );
+
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany.mock.calls[0]?.[0]?.select).not.toHaveProperty("replyTo");
+    expect(findMany.mock.calls[0]?.[0]?.select).not.toHaveProperty("steeringMessages");
+    expect(runFindMany).not.toHaveBeenCalled();
+    expect(first.map((m) => [m.id, m.steeringMessages, m.toolHistory, m.replyTo])).toEqual([
+      ["m-2", [{ id: "steer-1" }], null, null],
+      ["m-1", [], null, null],
+    ]);
+
+    const second = await loadRunHistoryMessages(
+      prisma,
+      { id: "run-3", threadId: "t-1", botId: "bot-1", userId: "user-1" },
+      10,
+    );
+
+    expect(findMany).toHaveBeenCalledTimes(3);
+    expect(findMany.mock.calls[2]?.[0]).toMatchObject({ where: { id: { in: ["m-1"] } } });
+    expect(second[0]?.replyTo).toEqual({
+      id: "m-1",
+      threadId: "t-1",
+      role: "bot",
+      botId: "bot-1",
+      blocks: [],
+    });
+  });
 });

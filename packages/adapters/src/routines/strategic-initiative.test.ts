@@ -35,6 +35,7 @@ function publisher() {
 function strategicPrisma(options: {
   bots: Array<{
     dailyCheckIns?: boolean;
+    conversationMode?: string;
     id: string;
     spaceId: string;
     userId: string;
@@ -62,18 +63,15 @@ function strategicPrisma(options: {
         return found ? { id: found.id } : null;
       },
     ),
-    create: vi.fn(async ({ data }: { data: { clientNonce: string; trigger: string } }) => {
-      if (options.uniqueOnCreate) throw { code: "P2002" };
-      const id = `run-${runs.length + 1}`;
-      runs.push({ id, ...data });
-      return { id };
-    }),
-  };
-  const task = {
-    create: vi.fn(async ({ data }: { data: { prompt: string } }) => {
-      tasks.push({ prompt: data.prompt });
-      return { id: `task-${tasks.length}` };
-    }),
+    create: vi.fn(
+      async ({ data }: { data: { clientNonce: string; trigger: string; prompt: string } }) => {
+        if (options.uniqueOnCreate) throw { code: "P2002" };
+        const id = `run-${runs.length + 1}`;
+        tasks.push({ prompt: data.prompt });
+        runs.push({ id, ...data });
+        return { id };
+      },
+    ),
   };
   const prisma = {
     bot: {
@@ -92,10 +90,8 @@ function strategicPrisma(options: {
     scratchpadItem: { updateMany: vi.fn(async () => ({ count: 2 })) },
     $queryRaw: vi.fn(async () => [{ id: "thread-1" }]),
     run,
-    task,
-    $transaction: vi.fn(
-      async (fn: (tx: { run: typeof run; task: typeof task }) => Promise<unknown>) =>
-        fn(prisma as never),
+    $transaction: vi.fn(async (fn: (tx: { run: typeof run }) => Promise<unknown>) =>
+      fn(prisma as never),
     ),
   } as unknown as PrismaClient;
   return { prisma, tasks, runs };
@@ -628,7 +624,9 @@ it("reads the worker model-credit billing flag from deployment settings", async 
 });
 
 it("routes a personal check only to the owner's member thread, once per interval", async () => {
-  const { prisma, runs } = strategicPrisma({ bots: [{ ...candidate, scratchpadItems: [] }] });
+  const { prisma, runs } = strategicPrisma({
+    bots: [{ ...candidate, conversationMode: "private", scratchpadItems: [] }],
+  });
   const thread = vi
     .fn()
     .mockResolvedValueOnce(null)
@@ -663,9 +661,48 @@ it("routes a personal check only to the owner's member thread, once per interval
   expect(enqueue).toHaveBeenCalledTimes(1);
 });
 
+it("routes a solo personal shared bot's proactive check to its shared thread, and skips it when another member joins", async () => {
+  const { prisma, runs } = strategicPrisma({
+    bots: [{ ...candidate, conversationMode: "shared", scratchpadItems: [] }],
+  });
+  const spaceFindFirst = vi
+    .fn()
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ id: candidate.spaceId });
+  const thread = vi.fn().mockResolvedValue({
+    id: "shared-thread",
+    messages: [{ createdAt: new Date("2026-12-01T10:00:00Z") }],
+  });
+  Object.assign(prisma, {
+    space: { findFirst: spaceFindFirst },
+    thread: { findFirst: thread },
+    connection: { findFirst: async () => ({ id: "crm" }) },
+  });
+  const { jobs, enqueue } = publisher();
+  const opts = { prisma, jobs, now: new Date("2026-12-01T12:00:00Z"), pageSize: 10 };
+  await reconcilePersonalCheckIns(opts);
+  expect(runs).toHaveLength(0);
+  await reconcilePersonalCheckIns(opts);
+  expect(thread).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { spaceId: candidate.spaceId, botId: candidate.id },
+    }),
+  );
+  expect(runs).toEqual([
+    expect.objectContaining({
+      threadId: "shared-thread",
+      userId: candidate.userId,
+      trigger: "routine",
+    }),
+  ]);
+  expect(enqueue).toHaveBeenCalledTimes(1);
+});
+
 it("limits personal reviews to four even with a connected source, and revisits a chat alone just once", async () => {
   for (const connected of [false, true]) {
-    const { prisma, runs } = strategicPrisma({ bots: [{ ...candidate, scratchpadItems: [] }] });
+    const { prisma, runs } = strategicPrisma({
+      bots: [{ ...candidate, conversationMode: "private", scratchpadItems: [] }],
+    });
     const last = new Date("2026-12-01T12:00:00Z");
     Object.assign(prisma, {
       thread: { findFirst: async () => ({ id: "private", messages: [{ createdAt: last }] }) },

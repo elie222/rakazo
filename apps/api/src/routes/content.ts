@@ -14,6 +14,7 @@ import {
   MEDIA_OPERATION_KINDS,
   memberVisibleWhere,
   readUsageBreakdown,
+  runAsSystem,
 } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import { exportBotManifest } from "../bots/bot-export.js";
@@ -206,8 +207,13 @@ export function contentRoutes(ctx: RouterContext) {
         ),
       ),
       summary: authed.usage.summary.handler(async ({ context }) => {
+        const memberships = await deps.prisma.spaceMember.findMany({
+          where: { userId: context.actor.userId },
+          select: { spaceId: true },
+        });
+        // The member's own rows in every Space they belong to, as usage.breakdown counts them.
         const where = {
-          spaceId: context.actor.spaceId,
+          spaceId: { in: memberships.map((membership) => membership.spaceId) },
           userId: context.actor.userId,
           fundingSource: "customer",
         };
@@ -218,21 +224,25 @@ export function contentRoutes(ctx: RouterContext) {
           costUsd: true,
         } as const;
         const counts = { _all: true, ...sums } as const;
-        const [result, modelGroups, runGroups, mediaGroups] = await Promise.all([
-          deps.prisma.usageRecord.aggregate({ where, _sum: sums, _count: counts }),
-          deps.prisma.usageRecord.groupBy({
-            by: ["provider", "model"],
-            where,
-            _sum: sums,
-            _count: counts,
-          }),
-          deps.prisma.usageRecord.groupBy({ by: ["runId", "parentRunId"], where }),
-          deps.prisma.usageRecord.groupBy({
-            by: ["provider", "model"],
-            where: { ...where, operationKind: { in: MEDIA_OPERATION_KINDS } },
-            _count: { _all: true, costUsd: true },
-          }),
-        ]);
+        const [result, modelGroups, runGroups, mediaGroups] = await runAsSystem(
+          "a member's usage across their Spaces",
+          () =>
+            Promise.all([
+              deps.prisma.usageRecord.aggregate({ where, _sum: sums, _count: counts }),
+              deps.prisma.usageRecord.groupBy({
+                by: ["provider", "model"],
+                where,
+                _sum: sums,
+                _count: counts,
+              }),
+              deps.prisma.usageRecord.groupBy({ by: ["runId", "parentRunId"], where }),
+              deps.prisma.usageRecord.groupBy({
+                by: ["provider", "model"],
+                where: { ...where, operationKind: { in: MEDIA_OPERATION_KINDS } },
+                _count: { _all: true, costUsd: true },
+              }),
+            ]),
+        );
         // Media counts no tokens, and one without a known cost leaves the cost total to the others.
         const mediaCalls = (group?: { provider: string; model: string }) =>
           mediaGroups
@@ -309,7 +319,7 @@ export function contentRoutes(ctx: RouterContext) {
     },
     search: {
       query: authed.search.query.handler(async ({ context, input }) => ({
-        hits: await querySpaceSearch(deps.prisma, context.actor, input.q, context.signal),
+        hits: await querySpaceSearch(deps.prisma, context.actor, input.q, context.signal, input),
       })),
     },
     links: {

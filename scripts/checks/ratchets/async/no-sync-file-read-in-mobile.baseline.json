@@ -1,0 +1,8 @@
+{
+  "apps/mobile/lib/artifacts/artifact-open.ts": 1,
+  "apps/mobile/lib/composer/composer-draft.ts": 3,
+  "apps/mobile/lib/inbox/inbox-cache-disk.ts": 1,
+  "apps/mobile/lib/inbox/saved-chats.ts": 1,
+  "apps/mobile/lib/query/saved-reads.ts": 1,
+  "apps/mobile/lib/thread/send/outbox-disk.ts": 4
+}

@@ -54,6 +54,17 @@ function sourceRecords(): AccountExportRecord[] {
       modelId: null,
       thinkingLevel: null,
       disabledBuiltinTools: ["browser"],
+      allSkills: false,
+      allowedSkillIds: ["src-skill", "builtin:Rakazo", "src-plugin-skill"],
+      approvalRules: [
+        {
+          id: "src-rule",
+          effect: "deny",
+          matchKind: "tool",
+          matchValue: "shell",
+          createdAt: new Date(0).toISOString(),
+        },
+      ],
       teamChatAmbientEnabled: false,
       teamChatRules: "",
       crossSpaceCommunication: false,
@@ -470,6 +481,14 @@ describePostgres("account import (PostgreSQL)", () => {
     expect(child.dailyCheckIns).toBe(false);
     expect(parent.dailyCheckIns).toBe(false);
     expect(child.disabledBuiltinTools).toEqual(["browser"]);
+    const skill = await system.agentSkill.findFirstOrThrow({
+      where: { spaceId, name: "triage" },
+    });
+    expect(child.allSkills).toBe(false);
+    expect(child.allowedSkillIds).toEqual([skill.id, "builtin:Rakazo"]);
+    expect(child.approvalRules).toEqual([expect.objectContaining({ matchValue: "shell" })]);
+    // A record without a limit, as in older archives, keeps every skill.
+    expect(parent.allSkills).toBe(true);
     const section = await system.botSection.findFirstOrThrow({ where: { spaceId } });
     expect(child.sectionId).toBe(section.id);
     expect(child.computer).not.toBeNull();
@@ -590,8 +609,8 @@ describePostgres("account import (PostgreSQL)", () => {
           nextRunAt: true,
           threadId: true,
           botId: true,
-          messageProvider: true,
-          eventFilters: true,
+          subscriptions: true,
+          watch: true,
         },
       }),
     ).toEqual({
@@ -601,8 +620,8 @@ describePostgres("account import (PostgreSQL)", () => {
       botId: child.id,
       // The chat trigger and the watch come over with their conditions; the webhook it had stays
       // behind with its own.
-      messageProvider: "slack",
-      eventFilters: { chat: { contains: ["invoice"] }, watch: { where: { status: ["urgent"] } } },
+      subscriptions: [{ kind: "chat", provider: "slack", contains: ["invoice"] }],
+      watch: expect.objectContaining({ filter: { where: { status: ["urgent"] } } }),
     });
     expect(await system.agentSkill.findFirstOrThrow({ where: { spaceId } })).toMatchObject({
       name: "triage",

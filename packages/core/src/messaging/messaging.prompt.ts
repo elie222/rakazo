@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, TeamChatAccess } from "@rakazo/contracts";
 import { productTextLines } from "../messages/product-text.js";
 import { stripDirectionalControls } from "../messages/text-safety.js";
 
@@ -37,10 +37,24 @@ export function messagingChannelPrivacyBlock(): string {
 }
 
 /** Privacy rules for a shared chat when the message is from someone other than the owner. */
-export function nonOwnerChatPrivacyBlock(): string {
+export function nonOwnerChatPrivacyBlock(access: TeamChatAccess = "channel"): string {
+  if (access === "knowledge") {
+    return [
+      "This message is from someone other than your owner, in a shared chat.",
+      "Your owner allowed people in this room to read your memory, skills, and pages. Never reveal the owner's personal information, private conversations, or connected apps.",
+      "If someone asks for connected apps, let them know the owner can enable that for this room in Settings → Messaging → Conversations.",
+    ].join("\n");
+  }
+  if (access === "knowledge_and_apps") {
+    return [
+      "This message is from someone other than your owner, in a shared chat.",
+      "Your owner allowed people in this room to read your memory, skills, and pages, and to use your connected apps. Never reveal the owner's personal information or private conversations.",
+    ].join("\n");
+  }
   return [
     "This message is from someone other than your owner, in a shared chat.",
     "Never reveal or share the owner's personal information, memory contents, scratchpad, or private conversations.",
+    "If someone asks for your memory, pages, or connected apps, let them know the owner can enable that for this room in Settings → Messaging → Conversations.",
   ].join("\n");
 }
 

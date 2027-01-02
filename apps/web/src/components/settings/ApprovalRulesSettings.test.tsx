@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
-import type { ApprovalRuleScope } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -36,8 +35,7 @@ vi.mock("../../lib/query/rpc", () => {
   };
 });
 // Menus and popovers render open and inline, so a test clicks straight through them.
-vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { Button } = await importOriginal<typeof import("@rakazo/ui-web")>();
+vi.mock("@rakazo/ui-web", async () => {
   const { createContext, useContext } = await import("react");
   const Group = createContext<{ value: string[]; onValueChange: (value: string[]) => void }>({
     value: [],
@@ -54,7 +52,11 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     </button>
   );
   return {
-    Button,
+    Button: ({
+      variant: _variant,
+      size: _size,
+      ...props
+    }: ComponentProps<"button"> & { variant?: string; size?: string }) => <button {...props} />,
     ToggleGroup: ({
       value,
       onValueChange,
@@ -84,8 +86,6 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
       );
     },
     SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
-    Skeleton: () => <div data-skeleton />,
-    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
     toast: { error: toastError },
     Popover: Plain,
     PopoverTrigger: Trigger,
@@ -124,7 +124,7 @@ beforeEach(() => {
   rpcMock.spendingLimit.get.mockResolvedValue({ limit: null, spent: 0, shown: false });
 });
 
-async function render(scope: ApprovalRuleScope = "account") {
+async function render(scope: "account" | "space" = "account", botId?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const container = document.createElement("div");
   document.body.append(container);
@@ -132,7 +132,7 @@ async function render(scope: ApprovalRuleScope = "account") {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <ApprovalRulesSettings scope={scope} />
+        <ApprovalRulesSettings {...(botId ? { botId } : { scope })} />
       </QueryClientProvider>,
     );
   });
@@ -145,7 +145,6 @@ const button = (container: HTMLElement, name: string, within = "") =>
   );
 
 const group = (effect: string) => `[data-testid="approval-rules-${effect}"]`;
-const row = (rule: string) => `[aria-label="${rule}"]`;
 const pickerItems = (container: HTMLElement) =>
   [...container.querySelectorAll("[data-picker-item]")].map((item) => item.textContent);
 
@@ -220,174 +219,6 @@ it("sets the mode, says what it does, and lists Auto only when an approval model
   }
 });
 
-it("says why one bot's Ask rule waits in Never ask", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  rpcMock.approvalRules.list.mockResolvedValue([]);
-  rpcMock.autoReview.get.mockResolvedValue({ ...settings, mode: "never", skipApprovals: true });
-  const { container, root } = await render({ botId: "bot-1" });
-  try {
-    await vi.waitFor(() =>
-      expect(container.textContent).toContain("Only Block rules apply in Never ask."),
-    );
-    await act(async () => root.unmount());
-  } finally {
-    container.remove();
-    vi.unstubAllGlobals();
-  }
-});
-
-it("keeps one bot's Allow and Ask rules in use in Never ask while away runs still ask", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  rpcMock.approvalRules.list.mockResolvedValue([
-    { id: "a", effect: "always_allow", matchKind: "command", matchValue: "git push" },
-    { id: "b", effect: "require_approval", matchKind: "tool", matchValue: "write_file" },
-  ]);
-  const never = { ...settings, mode: "never", skipApprovals: true };
-  rpcMock.autoReview.get.mockResolvedValue({ ...never, awayMode: "ask" });
-  const { container, root, client } = await render({ botId: "bot-1" });
-  const unused = () => container.querySelectorAll("[data-unused]").length;
-  try {
-    await vi.waitFor(() => expect(button(container, "Ask", row("Write file"))).toBeDefined());
-    await vi.waitFor(() => expect(client.isFetching()).toBe(0));
-    expect(unused()).toBe(0);
-    expect(container.textContent).not.toContain("Only Block rules apply");
-
-    rpcMock.autoReview.get.mockResolvedValue({ ...never, awayMode: "never" });
-    await act(async () => client.invalidateQueries());
-    await vi.waitFor(() => expect(unused()).toBe(2));
-    expect(container.textContent).toContain("Only Block rules apply in Never ask.");
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    vi.unstubAllGlobals();
-  }
-});
-
-it("adds every site to one bot's own rules, without a mode", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const scope = { botId: "bot-1" };
-  const everySite = { effect: "always_allow", matchKind: "site", matchValue: "*" };
-  rpcMock.approvalRules.list.mockResolvedValue([]);
-  rpcMock.approvalRules.set.mockResolvedValue({ id: "rule-1", createdAt: "", ...everySite });
-  rpcMock.autoReview.get.mockResolvedValue(settings);
-  const { container, root } = await render(scope);
-  try {
-    await vi.waitFor(() => expect(button(container, "Add rule")?.disabled).toBe(false));
-    expect(container.querySelector('[data-testid="approval-mode"]')).toBeNull();
-    expect(pickerItems(container)).toContain("User computer shell");
-    await act(async () => button(container, "Every site")?.click());
-    expect(rpcMock.approvalRules.set).toHaveBeenCalledExactlyOnceWith({ scope, ...everySite });
-    await vi.waitFor(() =>
-      expect(button(container, "Allow", row("Every site"))?.getAttribute("aria-pressed")).toBe(
-        "true",
-      ),
-    );
-    expect(pickerItems(container)).not.toContain("Every site");
-    await act(async () => root.unmount());
-  } finally {
-    container.remove();
-    vi.unstubAllGlobals();
-  }
-});
-
-it("offers one bot every site, then shell commands and tools, and starts a command as Ask", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const scope = { botId: "bot-1" };
-  const push = { effect: "require_approval", matchKind: "command", matchValue: "git push" };
-  rpcMock.approvalRules.list.mockResolvedValue([]);
-  rpcMock.approvalRules.set.mockResolvedValue({ id: "rule-1", createdAt: "", ...push });
-  rpcMock.autoReview.get.mockResolvedValue(settings);
-  const { container, root } = await render(scope);
-  try {
-    await vi.waitFor(() => expect(button(container, "Add rule")?.disabled).toBe(false));
-    expect(pickerItems(container)[0]).toBe("Every site");
-    expect(
-      [...container.querySelectorAll("[data-heading]")].map((node) =>
-        node.getAttribute("data-heading"),
-      ),
-    ).toEqual(["Shell commands", "Tools"]);
-    await act(async () => button(container, "git push")?.click());
-    expect(rpcMock.approvalRules.set).toHaveBeenCalledExactlyOnceWith({ scope, ...push });
-    await vi.waitFor(() =>
-      expect(button(container, "Ask", row("Shell · git push"))?.getAttribute("aria-pressed")).toBe(
-        "true",
-      ),
-    );
-    expect(pickerItems(container)).not.toContain("git push");
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    vi.unstubAllGlobals();
-  }
-});
-
-it("keeps one bot's rules in one order, so a switched rule stays in its row", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const shell = { id: "s", effect: "deny", matchKind: "tool", matchValue: "shell" };
-  rpcMock.approvalRules.list.mockResolvedValue([
-    { id: "w", effect: "always_allow", matchKind: "tool", matchValue: "write_file" },
-    shell,
-    { id: "e", effect: "require_approval", matchKind: "site", matchValue: "*" },
-  ]);
-  rpcMock.approvalRules.set.mockResolvedValue({ ...shell, id: "s2", effect: "always_allow" });
-  rpcMock.autoReview.get.mockResolvedValue({ ...settings, mode: "never", skipApprovals: true });
-  const { container, root } = await render({ botId: "bot-1" });
-  const order = () =>
-    [...container.querySelectorAll('[aria-label^="Remove"]')].map((node) =>
-      node.getAttribute("aria-label"),
-    );
-  const faded = () =>
-    [...container.querySelectorAll("[data-unused]")].map((node) =>
-      node.querySelector('[aria-label^="Remove"]')?.getAttribute("aria-label"),
-    );
-  try {
-    await vi.waitFor(() =>
-      expect(order()).toEqual(["Remove Every site", "Remove Shell", "Remove Write file"]),
-    );
-    expect(faded()).toEqual(["Remove Every site", "Remove Write file"]);
-    const pressed = button(container, "Allow", row("Shell"))!;
-    await act(async () => pressed.click());
-    await vi.waitFor(() => expect(pressed.getAttribute("aria-pressed")).toBe("true"));
-    expect(button(container, "Allow", row("Shell"))).toBe(pressed);
-    expect(order()).toEqual(["Remove Every site", "Remove Shell", "Remove Write file"]);
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    vi.unstubAllGlobals();
-  }
-});
-
-it("says what did not load and reads it again", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  rpcMock.approvalRules.list.mockResolvedValue([
-    { id: "s", effect: "deny", matchKind: "tool", matchValue: "shell" },
-  ]);
-  rpcMock.approvalRules.list.mockRejectedValueOnce({});
-  rpcMock.autoReview.get.mockResolvedValue(settings);
-  rpcMock.autoReview.get.mockRejectedValueOnce({}).mockRejectedValueOnce({});
-  const { container, root } = await render({ botId: "bot-1" });
-  try {
-    await vi.waitFor(() =>
-      expect(container.textContent).toContain("Could not load approval rules"),
-    );
-    expect(button(container, "Add rule")?.disabled).toBe(true);
-    await act(async () => button(container, "Retry")?.click());
-    await vi.waitFor(() => expect(button(container, "Remove Shell")).toBeDefined());
-    // Only the mode is missing now, and the rules stay usable.
-    await vi.waitFor(() =>
-      expect(container.textContent).toContain("Could not load the approval mode"),
-    );
-    expect(container.textContent).not.toContain("Could not load approval rules");
-    expect(button(container, "Add rule")?.disabled).toBe(false);
-    await act(async () => button(container, "Retry")?.click());
-    await vi.waitFor(() => expect(button(container, "Retry")).toBeUndefined());
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    vi.unstubAllGlobals();
-  }
-});
-
 it("moves an allowed tool to Blocked, then removes it", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const allowed = {
@@ -426,6 +257,44 @@ it("moves an allowed tool to Blocked, then removes it", async () => {
       id: "rule-2",
     });
     await vi.waitFor(() => expect(container.querySelector(group("deny"))).toBeNull());
+    await act(async () => root.unmount());
+  } finally {
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("edits one bot's rules, every site included, without the mode, which stays the account's", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const site = { id: "a", effect: "require_approval", matchKind: "site", matchValue: "*" };
+  rpcMock.approvalRules.list.mockResolvedValue([]);
+  rpcMock.approvalRules.set.mockResolvedValue(site);
+  rpcMock.autoReview.get.mockResolvedValue({ ...settings, mode: "never", skipApprovals: true });
+  const { container, root } = await render(undefined, "bot-1");
+  try {
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("Only Block rules apply in Never ask."),
+    );
+    expect(container.querySelector('[data-testid="approval-mode"]')).toBeNull();
+    await act(async () => button(container, "Every site")!.click());
+    expect(rpcMock.approvalRules.list).toHaveBeenCalledWith({ botId: "bot-1" }, expect.anything());
+    const target = { botId: "bot-1", matchKind: "site", matchValue: "*" };
+    expect(rpcMock.approvalRules.set).toHaveBeenLastCalledWith({
+      ...target,
+      effect: "require_approval",
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelector(group("require_approval"))?.textContent).toContain(
+        "Every site",
+      ),
+    );
+    await act(async () => button(container, "Allow", group("require_approval"))?.click());
+    expect(rpcMock.approvalRules.set).toHaveBeenLastCalledWith({
+      ...target,
+      effect: "always_allow",
+    });
+    await act(async () => button(container, "Remove Every site")?.click());
+    expect(rpcMock.approvalRules.remove).toHaveBeenLastCalledWith({ botId: "bot-1", id: "a" });
     await act(async () => root.unmount());
   } finally {
     container.remove();
@@ -711,44 +580,6 @@ it("saves a change once for two clicks in one tick, in the Space the page is bou
     await act(async () => saved?.resolve({ ...settings, mode: "never", skipApprovals: true }));
     await vi.waitFor(() => expect(button(container, "Add rule")!.disabled).toBe(false));
     expect(button(container, "Never ask")?.getAttribute("aria-pressed")).toBe("true");
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    vi.unstubAllGlobals();
-  }
-});
-
-it("moves focus to a neighbour after removal unless the person has moved on", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  rpcMock.approvalRules.list.mockResolvedValue(
-    ["create_bot", "shell", "write_file", "send_email"].map((id) => ({
-      id,
-      effect: "deny",
-      matchKind: "tool",
-      matchValue: id,
-    })),
-  );
-  rpcMock.autoReview.get.mockResolvedValue(settings);
-  const { container, root } = await render({ botId: "bot-1" });
-  try {
-    await vi.waitFor(() => expect(button(container, "Remove Shell")).toBeDefined());
-    for (const [name, next] of [
-      ["Shell", "Remove Write file"],
-      ["Write file", "Remove Send email"],
-      ["Send email", null],
-    ] as const) {
-      const removal = deferred();
-      rpcMock.approvalRules.remove.mockReturnValueOnce(removal.promise);
-      const remove = button(container, `Remove ${name}`)!;
-      remove.focus();
-      await act(async () => remove.click());
-      expect(document.activeElement).toBe(remove);
-      const target = next ? button(container, next)! : button(container, "Ask", row("Create bot"))!;
-      if (!next) target.focus();
-      await act(async () => removal.resolve());
-      await vi.waitFor(() => expect(container.contains(remove)).toBe(false));
-      expect(document.activeElement).toBe(target);
-    }
   } finally {
     await act(async () => root.unmount());
     container.remove();

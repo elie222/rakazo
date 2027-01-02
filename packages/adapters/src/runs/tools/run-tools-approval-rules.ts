@@ -1,22 +1,19 @@
+import type { ActionApprovalRule } from "@rakazo/contracts";
 import {
-  ANY_SITE_RULE_VALUE,
   APPROVAL_RULES_CHANGED,
   BUILTIN_TOOL_NAMES,
   EffectiveApprovalTargetSchema,
 } from "@rakazo/contracts";
-import type { ActionApprovalRule } from "@rakazo/core";
 import {
   approvalModeFromPreference,
   approvalRuleApplies,
   approvalRuleEffectChoices,
   approvalRuleLabel,
   appToolApprovalKey,
-  botRulesDecide,
   CARD_TITLE_ESCAPED_CHARACTERS,
   ClientError,
   connectorToolApprovalIdentity,
   redactSecrets,
-  SITE_SENDING_TOOLS,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import {
@@ -95,7 +92,15 @@ const NOW: Record<Effect | "default", string> = {
   default: "no rule; the approval mode decides",
 };
 
-const SITE_COVERS = "Covers: fetching, browser visits and paid requests to this site.";
+/** What a saved site rule does at the gate: fetches and paid requests, routines, browser review. */
+const SITE_COVERS: Record<Change, string> = {
+  block:
+    "Covers: fetching, paid requests and new routines that watch this site. Browser pages are not affected.",
+  allow:
+    "Covers: fetching and paid requests to this site, and the review of browser pages on it. Routines that watch it still ask.",
+  ask: "Covers: fetching, paid requests and new routines that watch this site. Browser pages are not affected.",
+  remove: "Covers: fetching, paid requests, routines that watch this site and browser page review.",
+};
 
 function cardTitle(change: Change, label: string): string {
   const name = `“${label.replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&")}”`;
@@ -128,11 +133,7 @@ function toolNames(
   }
   // As in an app's permissions: a batch or catalog control runs other actions, which rules match.
   if (!connector || connector.batch || isLazyCatalogControlRoute(connector.route)) return undefined;
-  const identity = connectorToolApprovalIdentity(
-    connector.name,
-    connector.route,
-    connector.previousName,
-  );
+  const identity = connectorToolApprovalIdentity(connector.name, connector.route);
   const names = [identity.name, ...identity.aliases];
   return {
     value: appToolApprovalKey(connector.route) ?? identity.name,
@@ -147,8 +148,8 @@ function siteValue(site: string): string | undefined {
   return /^[\p{L}\p{N}.-]+(:\d+)?$/u.test(site) ? urlSite(`https://${site}`) : undefined;
 }
 
-function rulesFor(
-  rules: ReadonlyArray<{ id: string; matchKind: string; matchValue: string; effect: string }>,
+function rulesFor<Rule extends { matchKind: string; matchValue: string }>(
+  rules: readonly Rule[],
   matchKind: string,
   names: readonly string[],
 ) {
@@ -168,33 +169,6 @@ function currentEffect(rules: ReadonlyArray<{ effect: string }>): Effect | "defa
   const effects = rules.map((rule) => rule.effect as Effect);
   if (!effects.length) return "default";
   return effects.reduce((now, effect) => (LOOSENESS[effect] < LOOSENESS[now] ? effect : now));
-}
-
-type RuleTarget = Pick<z.infer<typeof ApprovedSchema>, "matchKind" | "matchValue" | "names">;
-
-/** Whether the user's rules for this bot alone decide a call the rule covers, over `rules`. */
-function botRulesDecideTarget(
-  botRules: ActionApprovalRule[],
-  rules: ActionApprovalRule[],
-  { matchKind, matchValue, names: [name = matchValue, ...aliases] }: RuleTarget,
-) {
-  if (matchKind === "site")
-    return [...SITE_SENDING_TOOLS].some((tool) =>
-      botRulesDecide(botRules, rules, { tools: [{ name: tool }], site: matchValue }),
-    );
-  // A built-in has one name. An app's action also has the key its permissions use.
-  const viaConnector = aliases.length > 0;
-  return botRulesDecide(botRules, rules, {
-    viaConnector,
-    tools: [{ name, aliases }],
-    site: !viaConnector && SITE_SENDING_TOOLS.has(name) ? ANY_SITE_RULE_VALUE : undefined,
-  });
-}
-
-/** Whether they would still decide once the change is saved. */
-function botRulesStand(botRules: ActionApprovalRule[], target: RuleTarget & { change: Change }) {
-  const effect = CHANGES[target.change];
-  return effect !== null && botRulesDecideTarget(botRules, [{ ...target, effect }], target);
 }
 
 /**
@@ -271,14 +245,11 @@ export async function prepareApprovalRuleSuggestion(
       code: "approval_rule_shared_name",
       error: `The user's rule for ${label} also covers other apps' actions with that name. Tell them to change it in Settings → Approvals.`,
     };
-  const botRules = (await listApprovalRules(deps.prisma, scope, {
-    botId: ctx.bot.id,
-  })) as ActionApprovalRule[];
-  const ruleTarget = { change, matchKind, matchValue, names } as const;
-  if (botRulesStand(botRules, ruleTarget))
+  // The card changes the rule for every bot, which a rule for this bot alone would outlast.
+  if (rulesFor(await ctx.trust.loadApprovalRules(), matchKind, names).some((rule) => rule.ownBot))
     return {
-      code: "approval_rule_bot_rule",
-      error: `The user has a rule for this bot alone that decides ${label}, so this change would not do what its card says. Tell them to change it under Approval rules in this bot's settings.`,
+      code: "approval_rule_own_bot",
+      error: `This bot has its own rule for ${label}. Tell the user to change it under Approval rules in this bot's settings.`,
     };
   const now = currentEffect(shown);
   const mode = preference ? approvalModeFromPreference(preference) : undefined;
@@ -306,15 +277,11 @@ export async function prepareApprovalRuleSuggestion(
     summary: {
       title: cardTitle(change, label),
       lines: [
-        `Now: ${botRulesDecideTarget(botRules, shown as ActionApprovalRule[], ruleTarget) ? "your rule for this bot alone decides" : NOW[now]}`,
+        `Now: ${NOW[now]}`,
         target.scope === "account"
           ? "Applies to: your bots in every Space that follows your account approvals"
           : "Applies to: your bots in this Space",
-        ...(matchKind === "site"
-          ? [
-              `${SITE_COVERS} ${change === "allow" ? "New routines that watch it still ask." : "Also covers new routines that watch it."}`,
-            ]
-          : []),
+        ...(matchKind === "site" ? [SITE_COVERS[change]] : []),
         ...(why ? [`Why: ${why}`] : []),
         "You can change it later in Settings → Approvals.",
       ],
@@ -362,9 +329,6 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
           : currentEffect(current) !== "deny" &&
             !approvalRuleApplies("never", "always_allow", preference.awayMode))
       )
-        throw new ApprovalRulesChangedError();
-      const botRules = await listApprovalRules(tx, scope, { botId: ctx.bot.id });
-      if (botRulesStand(botRules as ActionApprovalRule[], approved.data))
         throw new ApprovalRulesChangedError();
       if (effect)
         await saveApprovalRule(tx, scope, { effect, matchKind, matchValue }, undefined, target);

@@ -58,16 +58,13 @@ describePostgres("xmin-keyed encrypted history cache (PostgreSQL)", () => {
       data: { spaceId, userId, botId },
     });
     threadId = thread.id;
-    const task = await fixture.task.create({
-      data: { spaceId, userId, botId, threadId, prompt: "hi", status: "queued" },
-    });
     const run = await fixture.run.create({
       data: {
         spaceId,
         userId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "hi",
         trigger: "user",
         status: "queued",
       },

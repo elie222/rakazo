@@ -1,5 +1,7 @@
 import type { ConnectorEvent } from "@rakazo/adapter-kit";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { classifyConnectorError } from "../../integrations/connector-safety.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 import { connectorTool } from "./run-tools-integrations.js";
@@ -53,6 +55,7 @@ const app = {
   server: "Weather",
   html: "<html>Forecast</html>",
   csp: { resourceDomains: ["https://cdn.weather.example"] },
+  result: { content: [{ type: "text", text: null }], structuredContent: { high: 23 } },
 };
 
 describe("connector tool with an MCP app", () => {
@@ -62,7 +65,7 @@ describe("connector tool with an MCP app", () => {
   });
 
   it("posts the app as a card with the call's arguments and result", async () => {
-    const result = { content: [{ type: "text", text: "Sunny" }], structuredContent: { high: 23 } };
+    const result = { content: [], structuredContent: { high: 23 } };
     const { ctx, call } = setup([
       { type: "result", data: result },
       { type: "app", app },
@@ -81,7 +84,10 @@ describe("connector tool with an MCP app", () => {
         server: "Weather",
         tool: "get_forecast",
         toolArguments: { city: "Lisbon" },
-        toolResult: result,
+        toolResult: {
+          content: [{ type: "text", text: '{"high":23}' }],
+          structuredContent: { high: 23 },
+        },
         csp: app.csp,
       },
     ]);
@@ -104,11 +110,23 @@ describe("connector tool with an MCP app", () => {
   });
 
   it("keeps secrets revealed in the run out of the card", async () => {
-    const secret = "sk-live-revealed-value";
+    // Written as JSON text, the quote is escaped and the secret no longer matches as is.
+    const secret = 'sk-live-"revealed-value';
+    const structuredContent = { token: secret };
     const { ctx, call } = setup(
       [
-        { type: "result", data: { content: [{ type: "text", text: `token ${secret}` }] } },
-        { type: "app", app: { ...app, html: `<p>${secret}</p>` } },
+        { type: "result", data: { content: [] } },
+        {
+          type: "app",
+          app: {
+            ...app,
+            html: `<p>${secret}</p>`,
+            result: {
+              content: [{ type: "text", text: null }],
+              structuredContent,
+            },
+          },
+        },
       ],
       {},
       [secret],
@@ -118,8 +136,8 @@ describe("connector tool with an MCP app", () => {
     await connectorTool(ctx, call);
 
     const blocks = publishMessage.mock.calls[0]?.[3];
-    expect(JSON.stringify(blocks)).not.toContain(secret);
-    expect(JSON.stringify(storeMcpAppHtml.mock.calls[0]?.[1])).not.toContain(secret);
+    expect(JSON.stringify(blocks)).not.toContain("revealed-value");
+    expect(JSON.stringify(storeMcpAppHtml.mock.calls[0]?.[1])).not.toContain("revealed-value");
     expect(JSON.stringify(blocks)).toContain("Lisbon");
   });
 
@@ -154,5 +172,84 @@ describe("connector tool with an MCP app", () => {
     );
     await connectorTool(ctx, call);
     expect(storeMcpAppHtml).not.toHaveBeenCalled();
+  });
+
+  const previousLogger = getLogger();
+  afterEach(() => {
+    installLogger(previousLogger);
+  });
+
+  it("logs reason and durationMs on connector.tool_failed without leaking provider error text", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
+    const { ctx, call } = setup([
+      { type: "error", reason: "rate_limited", message: "user-private-subject 429" },
+    ]);
+
+    await connectorTool(ctx, call);
+
+    expect(sink.events).toEqual([
+      expect.objectContaining({
+        level: "warn",
+        message: "connector.tool_failed",
+        "tool.name": "get_forecast",
+        "connector.id": "mcp",
+        "run.id": "run-1",
+        "space.id": "space-1",
+        reason: "rate_limited",
+        durationMs: expect.any(Number),
+      }),
+    ]);
+    expect(JSON.stringify(sink.events)).not.toContain("user-private-subject");
+  });
+
+  it("falls back to reason unknown when a connector error omits reason", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
+    const { ctx, call } = setup([{ type: "error", message: "something failed" }]);
+
+    await connectorTool(ctx, call);
+
+    expect(sink.events).toEqual([
+      expect.objectContaining({
+        level: "warn",
+        message: "connector.tool_failed",
+        reason: "unknown",
+        durationMs: expect.any(Number),
+      }),
+    ]);
+  });
+});
+
+describe("classifyConnectorError", () => {
+  it("maps timeout, abort, HTTP, JSON-RPC, and network errors to low-cardinality reasons", () => {
+    expect(classifyConnectorError(new DOMException("timed out", "TimeoutError"))).toBe("timeout");
+    expect(classifyConnectorError(new DOMException("cancelled", "AbortError"))).toBe("aborted");
+    expect(classifyConnectorError(Object.assign(new Error("unauth"), { status: 401 }))).toBe(
+      "auth_required",
+    );
+    expect(classifyConnectorError(Object.assign(new Error("forbidden"), { status: 403 }))).toBe(
+      "permission_denied",
+    );
+    expect(classifyConnectorError(Object.assign(new Error("slow down"), { status: 429 }))).toBe(
+      "rate_limited",
+    );
+    expect(classifyConnectorError(Object.assign(new Error("bad gw"), { status: 502 }))).toBe(
+      "unavailable",
+    );
+    expect(classifyConnectorError(Object.assign(new Error("bad req"), { status: 400 }))).toBe(
+      "invalid_request",
+    );
+    expect(classifyConnectorError(Object.assign(new Error("rpc timeout"), { code: -32001 }))).toBe(
+      "timeout",
+    );
+    expect(
+      classifyConnectorError(
+        new Error("fetch failed", {
+          cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }),
+        }),
+      ),
+    ).toBe("unavailable");
+    expect(classifyConnectorError(new Error("opaque"))).toBe("unknown");
   });
 });

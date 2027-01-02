@@ -2,6 +2,7 @@ import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { botAllowsUserComputer } from "@rakazo/contracts";
 import type { LiveScreenTarget, ScreenApproval } from "@rakazo/contracts/voice-live";
+import type { ActionApprovalRule } from "@rakazo/core";
 import {
   ClientError,
   deadlineSignal,
@@ -14,7 +15,7 @@ import { looksLikeCredential } from "@rakazo/core/credentials";
 import type { PrismaClient } from "@rakazo/db";
 import {
   accountPreferencesChangesScope,
-  listRunApprovalRules,
+  listApprovalRules,
   runAsTenant,
   spaceChangesTopic,
 } from "@rakazo/db";
@@ -122,7 +123,7 @@ export async function liveScreenApprovalId(
         }),
     devices.connected(actor.userId, deviceId),
     devices.pairedSince(actor.userId, deviceId),
-    listRunApprovalRules(prisma, { userId: actor.userId, spaceId: actor.spaceId, botId }),
+    listApprovalRules(prisma, { ...actor, botId }),
   ]);
   if (
     (botId !== undefined &&
@@ -139,7 +140,7 @@ export async function liveScreenApprovalId(
     return;
   const resolved = resolveActionApprovalForTools({
     tools: [...USER_COMPUTER_SCREEN_TOOLS].map((name) => ({ name })),
-    rules,
+    rules: rules as ActionApprovalRule[],
   });
   if (resolved.decision === "deny") return;
   // Session permission comes from the desktop liveGrant (verified before opening audio)

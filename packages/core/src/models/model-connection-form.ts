@@ -14,6 +14,7 @@ import {
   modelHeadersInput,
   modelRoutingInput,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  OPENAI_COMPATIBLE_PROVIDER_NAME,
   openAiCompatibleConnectReady,
   savedCompatibleEndpointMatches,
 } from "@rakazo/contracts";
@@ -256,7 +257,9 @@ export function modelConnectRequest(input: {
   const compatible = selected.provider === OPENAI_COMPATIBLE_PROVIDER_ID;
   const baseUrl = form.baseUrl.trim();
   const modelId = form.modelId.trim();
-  const label = selected.providerName ?? selected.provider;
+  const label = compatible
+    ? OPENAI_COMPATIBLE_PROVIDER_NAME
+    : (selected.providerName ?? selected.provider);
   if (selected.auth === "cli") {
     if (!modelId) return { status: "incomplete" };
     return {

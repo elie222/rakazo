@@ -1,7 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { CalendarEntry } from "@rakazo/contracts";
 import { hasLab } from "@rakazo/contracts";
-import { addDaysLocal, entryDayKeys, localDateOfDay, startOfDayLocal } from "@rakazo/core";
+import {
+  addDaysLocal,
+  entryDayKeys,
+  formatEntryDetails,
+  formatEntryTime,
+  localDateOfDay,
+  startOfDayLocal,
+} from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useIsFocused, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
@@ -20,6 +27,7 @@ import { HeaderAddButtonFallback } from "../../components/native/header-filter-m
 import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import { WorkspaceAppIllustration } from "../../components/ui/workspace-app-illustration";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { useCalendarWindow } from "../../lib/calendar/calendar-window";
@@ -32,14 +40,6 @@ import { useAppForeground } from "../../lib/platform/app-foreground";
 import { queryClient, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
-
-function formatEntryTime(entry: CalendarEntry, allDayLabel: string, locale: string): string {
-  if (entry.allDay) return allDayLabel;
-  return new Date(entry.startsAt).toLocaleTimeString(locale, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
 
 export default function CalendarScreen() {
   useBackToSettings();
@@ -128,11 +128,12 @@ export default function CalendarScreen() {
   }, [query.data, range.toDate, windowStart, dateLocale]);
 
   const allDayLabel = t`All day`;
+  const doneLabel = t`Done`;
 
   function openEntry(entry: CalendarEntry) {
-    const detail = [formatEntryTime(entry, allDayLabel, dateLocale), entry.notes]
-      .filter(Boolean)
-      .join("\n\n");
+    const when = formatEntryDetails(entry, allDayLabel, dateLocale);
+    if (entry.status === "done") when.push(doneLabel);
+    const detail = [when.join("\n"), entry.notes].filter(Boolean).join("\n\n");
     const buttons: Array<{
       text: string;
       style?: "default" | "cancel" | "destructive";
@@ -149,7 +150,11 @@ export default function CalendarScreen() {
       buttons.push({
         text: t`Delete`,
         style: "destructive",
-        onPress: () => remove.run(recordId),
+        onPress: () =>
+          Alert.alert(t`Delete calendar entry?`, t`This removes the entry from your calendar.`, [
+            { text: t`Cancel`, style: "cancel" },
+            { text: t`Delete`, style: "destructive", onPress: () => remove.run(recordId) },
+          ]),
       });
     }
     if (entry.collectionId && collectionsEnabled) {
@@ -208,6 +213,7 @@ export default function CalendarScreen() {
         }
         ListEmptyComponent={
           <EmptyState
+            media={<WorkspaceAppIllustration app="calendar" />}
             title={t`Nothing scheduled`}
             action={{
               label: t`New event`,
@@ -228,7 +234,13 @@ export default function CalendarScreen() {
             style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
           >
             <View style={styles.rowBody}>
-              <Text numberOfLines={1} style={styles.rowTitle}>
+              <Text
+                numberOfLines={1}
+                style={[styles.rowTitle, item.entry.status === "done" && styles.rowTitleDone]}
+                accessibilityLabel={
+                  item.entry.status === "done" ? `${item.entry.title}, ${doneLabel}` : undefined
+                }
+              >
                 {item.entry.title}
               </Text>
               {item.entry.notes ? (
@@ -312,11 +324,17 @@ function createStyles() {
       fontWeight: "500",
       color: native.label,
     },
+    rowTitleDone: {
+      color: native.secondaryLabel,
+      textDecorationLine: "line-through",
+    },
     rowNotes: {
       fontSize: 13,
       color: native.secondaryLabel,
     },
     rowTime: {
+      maxWidth: "50%",
+      textAlign: "right",
       fontSize: 13,
       color: native.secondaryLabel,
       fontVariant: ["tabular-nums"],

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { afterEach, describe, expect, it } from "vitest";
 import { lastSelectedText } from "./quote-selection.js";
 

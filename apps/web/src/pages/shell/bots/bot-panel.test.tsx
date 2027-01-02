@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { ORPCError } from "@orpc/client";
@@ -12,6 +12,9 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../../../components/settings/ApprovalRulesSettings", () => ({
+  ApprovalRulesSettings: () => null,
+}));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     // No earlier versions of the computer's files to restore.
@@ -19,6 +22,7 @@ vi.mock("../../../lib/query/rpc", () => {
       status: vi.fn(async () => ({ state: "stopped" })),
       homeVersions: vi.fn(async () => []),
     },
+    mail: { mailboxes: vi.fn() },
     bots: {
       get: vi.fn(),
       update: vi.fn(),
@@ -28,11 +32,13 @@ vi.mock("../../../lib/query/rpc", () => {
       // Saved instructions mark the roster stale; nothing here reads it.
       list: vi.fn(async () => []),
       // This server receives no email, so the panel offers no address.
+      emailAddresses: vi.fn(),
       emailAddress: vi.fn(async () => null),
+      unlinkEmailAddress: vi.fn(async () => ({ ok: true })),
       claimEmailAddress: vi.fn(async () => ({ address: "ada@bots.test" })),
     },
-    approvalRules: { list: vi.fn(async () => []) },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
+    agentSkills: { list: vi.fn(async () => []) },
     voice: { voices: vi.fn().mockResolvedValue([]) },
     models: {
       credentials: vi.fn().mockResolvedValue([]),
@@ -111,6 +117,23 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
       variant: _variant,
       ...props
     }: ComponentProps<"button"> & { variant?: string }) => <button type="button" {...props} />,
+    DropdownMenuCheckboxItem: ({
+      checked,
+      onCheckedChange,
+      ...props
+    }: ComponentProps<"button"> & {
+      checked?: boolean;
+      onCheckedChange?: (checked: boolean) => void;
+    }) => (
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        aria-checked={checked}
+        onClick={() => onCheckedChange?.(!checked)}
+        {...props}
+      />
+    ),
+    DropdownMenuSeparator: () => <hr />,
     Popover: ({
       onOpenChange,
       children,
@@ -146,9 +169,6 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
   };
 });
 vi.mock("../../../components/pages/PagesList", () => ({ PagesList: () => null }));
-vi.mock("../../../components/settings/ApprovalRulesSettings", () => ({
-  ApprovalRulesSettings: () => null,
-}));
 vi.mock("./avatar-studio-popover", () => ({
   AvatarStudioPopover: ({
     value,
@@ -244,18 +264,12 @@ const onSave = vi.fn(
 );
 const onExport = vi.fn(async () => undefined);
 
-async function render(
-  description = "Billing",
-  overrides: Partial<Bot> = {},
-  focusModel = 0,
-  focusRules = 0,
-) {
+async function render(description = "Billing", overrides: Partial<Bot> = {}, focusModel = 0) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={queryClient}>
         <BotSettings
           focusModel={focusModel}
-          focusRules={focusRules}
           bot={bot(description, overrides)}
           onSave={onSave}
           onExport={onExport}
@@ -366,7 +380,7 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Notifications", "Own computer", "Reply in short texts"]);
+  ).toEqual(["Model", "Notifications", "Own computer", "Reply in short texts", "Skills"]);
   const permissionsCard = settings.children[1]!;
   expect(permissionsCard.textContent).toContain("Permissions");
   expect(
@@ -414,7 +428,37 @@ it("asks once before switching who sees the bot's chats", async () => {
   expect(onSave).toHaveBeenCalledWith({ conversationMode: "private" });
 });
 
+it("hides Conversations and Share in a solo space", async () => {
+  await render("Chief", {
+    canChangeConversationMode: true,
+    canManageAccess: true,
+    spaceShared: false,
+  });
+  await openSettings();
+  expect(container.querySelector('[role="combobox"][id$="-conversations"]')).toBeNull();
+  expect(container.textContent).not.toContain("Who can use");
+});
+
 describe("BotSettings model choices", () => {
+  it("requires confirmation to unlink the displayed address", async () => {
+    const address = "scout@bots.test";
+    vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({ domain: "bots.test", address });
+    await render();
+    const click = async (label: string) =>
+      act(async () => {
+        [...document.querySelectorAll("button")]
+          .find((button) => button.textContent === label)!
+          .click();
+      });
+    await click("Unlink email address");
+    await click("Cancel");
+    expect(rpc.bots.unlinkEmailAddress).not.toHaveBeenCalled();
+    await click("Unlink email address");
+    await click("Unlink");
+    await act(flush);
+    expect(rpc.bots.unlinkEmailAddress).toHaveBeenCalledWith({ botId: "bot-1", address });
+  });
+
   it("offers an email address under the name until the bot has one", async () => {
     vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({
       domain: "bots.test",
@@ -436,6 +480,8 @@ describe("BotSettings model choices", () => {
     await act(async () =>
       document.querySelector<HTMLFormElement>('[data-testid="bot-email"] form')!.requestSubmit(),
     );
+    // The query cache notifies the panel on the next turn after the claim.
+    await act(flush);
     expect(recipient()).not.toBeNull();
 
     vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({
@@ -587,7 +633,7 @@ describe("BotSettings model autosave", () => {
     await renderWithModels();
     await selectThinking("High");
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({ modelId: "beta", thinkingLevel: "high" });
+    expect(onSave.mock.lastCall?.[0]).toEqual({ thinkingLevel: "high" });
     onSave.mockRejectedValueOnce(new Error("offline"));
     await selectThinking("Low");
     expect(onSave.mock.lastCall?.[0]).toMatchObject({ thinkingLevel: "low" });
@@ -994,36 +1040,6 @@ it("focuses the model control for a model deep link", async () => {
   expect(document.activeElement?.id.endsWith("-model")).toBe(true);
 });
 
-it("opens Settings at the approval rules once for each request", async () => {
-  const scrollIntoView = vi.fn();
-  HTMLElement.prototype.scrollIntoView = scrollIntoView;
-  await render("", {}, 0, 1);
-  expect(settingsButton().getAttribute("aria-expanded")).toBe("true");
-  expect(scrollIntoView).toHaveBeenCalledOnce();
-  // Folding and reopening Settings by hand leaves the page where it is.
-  await openSettings();
-  await openSettings();
-  expect(scrollIntoView).toHaveBeenCalledOnce();
-  await render("", {}, 0, 2);
-  expect(scrollIntoView).toHaveBeenCalledTimes(2);
-});
-
-it.each(["load", "fail to load"])("goes to the approval rules once they %s", async (outcome) => {
-  const scrollIntoView = vi.fn();
-  HTMLElement.prototype.scrollIntoView = scrollIntoView;
-  const rules = deferred<never[]>();
-  vi.mocked(rpc.approvalRules.list).mockReturnValueOnce(rules.promise);
-  await render("", {}, 0, 1);
-  expect(settingsButton().getAttribute("aria-expanded")).toBe("true");
-  expect(scrollIntoView).not.toHaveBeenCalled();
-  await act(async () => {
-    if (outcome === "load") rules.resolve([]);
-    else rules.reject(new Error("offline"));
-    await flush();
-  });
-  await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledOnce());
-});
-
 it("saves inline name edits on blur and on Enter", async () => {
   await render();
   for (const [value, event] of [
@@ -1168,19 +1184,39 @@ describe("BotSettings cached data", () => {
     expect(rpc.voice.voices).toHaveBeenCalledTimes(1);
   });
 
-  it("follows a newer bot in fields not edited and keeps the ones that were", async () => {
+  it("follows a bot changed elsewhere in fields not edited and keeps the ones that were", async () => {
     await render("Billing", { computerMode: "team" });
     await setDescription("Invoices");
     await render("Remote edit", {
       name: "Grace",
       computerMode: "dedicated",
-      updatedAt: "2026-09-02T00:00:00.000Z",
     });
     expect(container.querySelector('[aria-label="Edit name"]')?.textContent).toBe("Grace");
     expect(descriptionField().value).toBe("Invoices");
+    expect(
+      container.querySelector('button[id$="-own-computer"]')?.getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("sends only what was changed, so a setting changed elsewhere is not put back", async () => {
+    await render("Billing");
+    await setDescription("Invoices");
+    await act(async () =>
+      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true })),
+    );
+    expect(onSave.mock.lastCall?.[0]).toEqual({ description: "Invoices" });
+  });
+
+  it("keeps a description put back while its save is still out", async () => {
+    await render("Billing");
+    const hold = deferred<undefined>();
+    onSave.mockReturnValueOnce(hold.promise);
+    await setDescription("Invoices");
     await saveProfile();
-    const patch = onSave.mock.lastCall?.[0];
-    expect(patch).toMatchObject({ description: "Invoices", computerMode: "dedicated" });
-    expect(patch).not.toHaveProperty("name");
+    await setDescription("Billing");
+    await render("Invoices");
+    hold.resolve(undefined);
+    await act(flush);
+    expect(descriptionField().value).toBe("Billing");
   });
 });

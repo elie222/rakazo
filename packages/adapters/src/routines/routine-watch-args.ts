@@ -1,6 +1,5 @@
-import { wallClock } from "@rakazo/core";
+import { DAY_MS, wallClock } from "@rakazo/core";
 
-const DAY_MS = 86_400_000;
 const RELATIVE_DAY = /^\{\{today(?:([+-])(\d{1,3})d)?\}\}$/;
 /** Tool arguments are a few levels deep; anything nested further is sent as saved. */
 const MAX_DEPTH = 8;

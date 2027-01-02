@@ -253,11 +253,11 @@ describe("tickRoutineWatch", () => {
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
-        botActionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => []) },
         bot: {
           findUnique: vi.fn(async () => ({
             id: "bot-1",
+            approvalRules: [],
             computer: { id: "computer-1", scope: "team", kind: "vm" },
           })),
         },
@@ -427,68 +427,75 @@ describe("tickRoutineWatch", () => {
     );
   });
 
-  it("reschedules temporary HTTP failures at the watch interval without disabling it", async () => {
-    const { deps, routine, updateMany, messages } = setup(
-      {},
-      { kind: "http", url: "https://example.com/status", everyMinutes: 5 },
-    );
-    deps.http = {
-      fetch: async () => new Response("temporary outage", { status: 503 }),
-      resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
-    };
-    routine.watchState.fingerprint = "last-known";
-    const before = Date.now();
-    expect(await tickRoutineWatch(deps, routine, target, scheduledAt)).toEqual({ run: false });
-    expect(updateMany).toHaveBeenCalledOnce();
-    expect(updateMany).toHaveBeenCalledWith({
-      where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
-      data: {
-        nextRunAt: expect.any(Date),
-        watchState: {
-          checkedAt: expect.any(String),
+  it.each([
+    { everyMinutes: 5, delays: [5, 10, 20, 40, 80, 160, 320, 360, 360] },
+    { everyMinutes: 720, delays: [720, 720, 720] },
+  ])(
+    "backs off HTTP failures and restores the $everyMinutes-minute interval on recovery",
+    async ({ everyMinutes, delays }) => {
+      const { deps, routine, updateMany, messages } = setup(
+        {},
+        { kind: "http", url: "https://example.com/status", everyMinutes },
+      );
+      deps.http = {
+        fetch: async () => new Response("temporary outage", { status: 503 }),
+        resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+      };
+      routine.watchState.fingerprint = "last-known";
+      const writes = updateMany.mock.calls as unknown as Array<
+        [{ data: { nextRunAt: Date; watchState: { checkedAt: string; fingerprint: string } } }]
+      >;
+      let watchState: unknown = routine.watchState;
+      for (const minutes of delays) {
+        expect(
+          await tickRoutineWatch(deps, { ...routine, watchState }, target, scheduledAt),
+        ).toEqual({ run: false });
+        const { nextRunAt, watchState: saved } = writes.at(-1)![0].data;
+        expect(nextRunAt.getTime() - Date.parse(saved.checkedAt)).toBe(minutes * 60_000);
+        expect(saved).toMatchObject({
           outcome: "failed",
           retrying: true,
           fingerprint: "last-known",
           detail: "HTTPS check returned status 503.",
-        },
-      },
-    });
-    const saved = (
-      updateMany.mock.calls[0] as unknown as [
-        {
-          data: {
-            nextRunAt: Date;
-            watchState: {
-              checkedAt: string;
-              outcome: "failed";
-              fingerprint: string;
-              detail: string;
-            };
-          };
-        },
-      ]
-    )[0].data;
-    const retry = saved.nextRunAt;
-    expect(retry.getTime()).toBeGreaterThanOrEqual(before + 5 * 60_000);
-    expect(retry.getTime()).toBeLessThanOrEqual(Date.now() + 5 * 60_000);
-    expect(messages).toHaveLength(1);
-    expect(JSON.stringify(messages[0])).toContain("HTTPS check returned status 503.");
-    expect(messages[0]?.role).toBe("system");
-    expect(deps.jobs.enqueue).toHaveBeenCalledWith(expect.objectContaining({ availableAt: retry }));
-    expect(new Date(saved.watchState.checkedAt).getTime()).toBeGreaterThanOrEqual(before);
-    // A continuing outage refreshes failure state without another thread notice.
-    await tickRoutineWatch(deps, { ...routine, watchState: saved.watchState }, target, new Date());
-    expect(messages).toHaveLength(1);
-    deps.http.fetch = async () => new Response("ready");
-    const recovered = await tickRoutineWatch(
-      deps,
-      { ...routine, watchState: saved.watchState },
-      target,
-      new Date(),
-    );
-    expect(recovered).toMatchObject({ run: true, state: { outcome: "changed", detail: null } });
-    if (recovered.run) expect(recovered.state).not.toHaveProperty("retrying");
-  });
+        });
+        expect(deps.jobs.enqueue).toHaveBeenLastCalledWith(
+          expect.objectContaining({ availableAt: nextRunAt }),
+        );
+        watchState = saved;
+      }
+      expect(updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: routine.id,
+            userId: routine.userId,
+            active: true,
+            nextRunAt: scheduledAt,
+            watch: { equals: expect.any(Object) },
+            spaceId: routine.spaceId,
+            botId: routine.botId,
+          },
+        }),
+      );
+      expect(messages).toHaveLength(1);
+      expect(JSON.stringify(messages[0])).toContain("HTTPS check returned status 503.");
+      expect(messages[0]?.role).toBe("system");
+      deps.http.fetch = async () => new Response("ready");
+      const recovered = await tickRoutineWatch(
+        deps,
+        { ...routine, watchState },
+        target,
+        scheduledAt,
+      );
+      expect(recovered).toMatchObject({ run: true, state: { outcome: "changed", detail: null } });
+      if (recovered.run) {
+        expect(recovered.state).not.toHaveProperty("retrying");
+        expect(recovered.state).not.toHaveProperty("retryMinutes");
+        expect(recovered.nextRunAt.getTime() - Date.parse(recovered.state.checkedAt)).toBe(
+          everyMinutes * 60_000,
+        );
+      }
+    },
+  );
 
   it("announces an HTTP outage after a permanently paused watch is resumed", async () => {
     const { deps, routine, updateMany, messages } = setup(
@@ -568,7 +575,15 @@ describe("tickRoutineWatch", () => {
     });
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: routine.id, userId: "user-1", active: true, nextRunAt: scheduledAt },
+        where: {
+          id: routine.id,
+          userId: "user-1",
+          active: true,
+          nextRunAt: scheduledAt,
+          watch: { equals: expect.any(Object) },
+          spaceId: expect.any(String),
+          botId: expect.any(String),
+        },
       }),
     );
   });
@@ -769,15 +784,6 @@ describe("tickRoutineWatch", () => {
     expect(deps.connector!.execute).not.toHaveBeenCalled();
   });
 
-  it("refuses a tool blocked for the routine's bot alone", async () => {
-    const { deps, routine } = setup({ data: "ok" });
-    vi.mocked(deps.prisma.botActionApprovalRule.findMany).mockResolvedValue([
-      { effect: "deny", matchKind: "tool", matchValue: routine.watch!.tool },
-    ] as never);
-    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow("blocked");
-    expect(deps.connector!.execute).not.toHaveBeenCalled();
-  });
-
   it("refuses under the Space's own rules when it overrides the account's", async () => {
     const { deps, routine } = setup({ data: "ok" });
     vi.mocked(deps.connector!.discoverTools).mockResolvedValue([]);
@@ -865,7 +871,15 @@ describe("tickRoutineWatch", () => {
       detail: "brain_changed failed: 401 unauthorized",
     };
     expect(updateMany).toHaveBeenCalledExactlyOnceWith({
-      where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
+      where: {
+        id: routine.id,
+        userId: routine.userId,
+        active: true,
+        nextRunAt: scheduledAt,
+        watch: { equals: expect.any(Object) },
+        spaceId: expect.any(String),
+        botId: expect.any(String),
+      },
       data: { nextRunAt: expect.any(Date), watchState: retrying },
     });
     const retry = (updateMany.mock.calls[0] as unknown as [{ data: { nextRunAt: Date } }])[0].data
@@ -968,8 +982,8 @@ describe("tool results", () => {
           spacePolicy: { findUnique: async () => null },
           spaceSettingOverride: { findUnique: vi.fn(async () => null) },
           actionApprovalRule: { findMany: vi.fn(async () => []) },
-          botActionApprovalRule: { findMany: vi.fn(async () => []) },
           userActionApprovalRule: { findMany: vi.fn(async () => []) },
+          bot: { findUnique: vi.fn(async () => ({ id: "bot-1", approvalRules: [] })) },
         },
         connector: {
           discoverTools: vi.fn(async () => [
@@ -1036,6 +1050,7 @@ describe("tickRoutineWatch on a computer", () => {
         bot: {
           findUnique: vi.fn(async () => ({
             id: "bot-1",
+            approvalRules: [],
             computer,
           })),
         },
@@ -1666,7 +1681,15 @@ describe("tickRoutineWatch on a computer", () => {
     expect(provisionComputer).not.toHaveBeenCalled();
     expect(messages).toEqual([]);
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "routine-1", userId: "user-1", active: true, nextRunAt: scheduledAt },
+      where: {
+        id: "routine-1",
+        userId: "user-1",
+        active: true,
+        nextRunAt: scheduledAt,
+        watch: { equals: expect.any(Object) },
+        spaceId: expect.any(String),
+        botId: expect.any(String),
+      },
       data: { nextRunAt: expect.any(Date) },
     });
     expect(deps.jobs.enqueue).toHaveBeenCalled();
@@ -1721,7 +1744,15 @@ describe("tickRoutineWatch on a computer", () => {
     expect(provisionComputer).not.toHaveBeenCalled();
     expect(messages).toEqual([]);
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "routine-1", userId: "user-1", active: true, nextRunAt: scheduledAt },
+      where: {
+        id: "routine-1",
+        userId: "user-1",
+        active: true,
+        nextRunAt: scheduledAt,
+        watch: { equals: expect.any(Object) },
+        spaceId: expect.any(String),
+        botId: expect.any(String),
+      },
       data: { nextRunAt: expect.any(Date) },
     });
     expect(deps.jobs.enqueue).toHaveBeenCalled();
@@ -1840,7 +1871,14 @@ describe("tickRoutineWatch on a computer", () => {
     const shells = [
       {
         shell: { platform: "win32", shell: "powershell.exe", home: "C:\\Users\\rakazo" },
-        argv: ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
+        argv: [
+          "powershell.exe",
+          "-NoLogo",
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          expect.stringMatching(new RegExp(`\n${command}$`)),
+        ],
       },
       {
         shell: { platform: "linux", shell: "/bin/bash", home: "/home/rakazo" },
@@ -1891,7 +1929,14 @@ describe("tickRoutineWatch on a computer", () => {
     expect(execute).toHaveBeenCalledWith(
       computer,
       expect.objectContaining({
-        argv: ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
+        argv: [
+          "powershell.exe",
+          "-NoLogo",
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          expect.stringMatching(new RegExp(`\n${command}$`)),
+        ],
       }),
       expect.anything(),
     );
@@ -2364,8 +2409,8 @@ describe("watch tool guard", () => {
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
-        botActionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => rules) },
+        bot: { findUnique: vi.fn(async () => ({ id: "bot-1", approvalRules: [] })) },
       },
       connector: {
         discoverTools: vi.fn(async () => [
@@ -2572,8 +2617,8 @@ describe("watch tool guard", () => {
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
-        botActionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => []) },
+        bot: { findUnique: vi.fn(async () => ({ id: "bot-1", approvalRules: [] })) },
         capabilityInstall: {
           findMany: vi.fn().mockResolvedValue([install]),
           findFirst: vi.fn().mockResolvedValue(install),
@@ -2595,7 +2640,7 @@ describe("watch tool guard", () => {
 
       // A newly visible installation qualifies the previously bare action in both catalogs.
       const notes = { ...routine, watch: { kind: "tool", tool: "list_notes", args: {} } };
-      prisma.capabilityInstall.findMany.mockResolvedValue([makeInstall(0)]);
+      await validateRoutineWatch(deps, RoutineWatchSchema.parse(notes.watch), notes);
       const { state } = await checkRoutineWatch(deps, notes);
       prisma.capabilityInstall.findMany.mockResolvedValue([{ ...install, id: "other" }, install]);
       await expect(checkRoutineWatch(deps, { ...notes, watchState: state })).resolves.toMatchObject(
@@ -2677,8 +2722,8 @@ it("loads authorized connection context for discovery, creation validation and c
       },
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
       actionApprovalRule: { findMany: vi.fn(async () => []) },
-      botActionApprovalRule: { findMany: vi.fn(async () => []) },
       userActionApprovalRule: { findMany: vi.fn(async () => rules) },
+      bot: { findUnique: vi.fn(async () => ({ id: "bot-1", approvalRules: [] })) },
     },
     connector: { discoverTools, execute },
   } as unknown as RoutineWatchTickDeps;
@@ -2794,26 +2839,34 @@ function fakeWatchLeasePrisma(computer: { id: string; scope: string; kind?: stri
           return [{ fence: held.fence }];
         },
       ),
-      create: vi.fn(
+      createManyAndReturn: vi.fn(
         async ({
           data,
+          skipDuplicates,
         }: {
-          data: {
+          data: Array<{
             computerId: string;
             botId: string;
             runId: string;
             fence: number;
             expiresAt: Date;
-          };
+          }>;
+          skipDuplicates?: boolean;
         }) => {
-          if (
-            leases.some(
-              (lease) => lease.computerId === data.computerId && lease.botId === data.botId,
-            )
-          )
-            throw Object.assign(new Error("unique"), { code: "P2002" });
-          leases.push({ ...data });
-          return { fence: data.fence };
+          const inserted: Array<{ fence: number }> = [];
+          for (const entry of data) {
+            if (
+              leases.some(
+                (lease) => lease.computerId === entry.computerId && lease.botId === entry.botId,
+              )
+            ) {
+              if (skipDuplicates) continue;
+              throw Object.assign(new Error("unique"), { code: "P2002" });
+            }
+            leases.push({ ...entry });
+            inserted.push({ fence: entry.fence });
+          }
+          return inserted;
         },
       ),
       updateMany: vi.fn(

@@ -176,7 +176,9 @@ async function runTurn({
       },
       run: {
         findUnique: vi.fn(async () => ({ ...run })),
-        findUniqueOrThrow: vi.fn(async () => ({ ...run })),
+        findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+          args?.select?.prompt ? { id: "task-1", prompt: "hello" } : { ...run },
+        ),
         findFirst: vi.fn(async () => ({
           bot: { notifyOnFinish: false },
           thread: { groupId: null },
@@ -189,6 +191,7 @@ async function runTurn({
       },
       chatGroup: { findMany: vi.fn(async () => []) },
       bot: {
+        findUnique: async () => null,
         findUniqueOrThrow: vi.fn(async () => ({
           id: "bot-1",
           name: "Assistant",
@@ -226,7 +229,7 @@ async function runTurn({
         findUnique: vi.fn(async () => null),
         findFirst: vi.fn(async () => null),
       },
-      task: { findUniqueOrThrow: vi.fn(async () => ({ id: "task-1", prompt: "hello" })) },
+
       computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
       connection: { findMany: vi.fn(async () => []) },
       userModelPreference: {
@@ -284,7 +287,6 @@ async function runTurn({
       agentSkill: { findMany: vi.fn(async () => []) },
       $queryRaw: vi.fn(async () => []),
       externalEffect: { findMany: vi.fn(async () => []) },
-      botActionApprovalRule: { findMany: async () => [] },
       userActionApprovalRule: { findMany: vi.fn(async () => []) },
       userActionAutoReviewPreference: { findUnique: vi.fn(async () => null) },
       artifact: { findMany: vi.fn(async () => []) },

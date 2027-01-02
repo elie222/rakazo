@@ -1,9 +1,12 @@
 import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
 import {
+  legacyRoutineFromSubscriptions,
   PageIconColorSchema,
   ReplyQuotesSchema,
-  RoutineEventFiltersSchema,
+  RoutineEventFilterSchema,
+  RoutineSubscriptionsSchema,
 } from "@rakazo/contracts";
+import { botApprovalRulesFor } from "../bots/approval-settings.js";
 import { conversationModeOf } from "../bots/member-threads.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
@@ -86,24 +89,20 @@ export async function readAccountExport(
     prisma.spaceMember.findMany({
       where: { userId, space: { deletingAt: null } },
       orderBy: [{ space: { createdAt: "asc" } }, { spaceId: "asc" }],
-      select: { role: true, space: { select: { id: true, name: true, createdAt: true } } },
+      select: { space: { select: { id: true, name: true, createdAt: true } } },
     }),
   ]);
   return {
     userId,
     user,
-    spaces: memberships.map(({ role, space }) => {
+    spaces: memberships.map(({ space }) => {
       const tenant = { spaceId: space.id, userId };
       const written: Written = { artifacts: [], botIds: [] };
       return {
         id: space.id,
         name: space.name,
         createdAt: space.createdAt.toISOString(),
-        records: () =>
-          runGeneratorAsTenant(
-            tenant,
-            spaceRecords(prisma, tenant, { owner: role === "owner", written }),
-          ),
+        records: () => runGeneratorAsTenant(tenant, spaceRecords(prisma, tenant, written)),
         artifacts: async function* () {
           yield* written.artifacts;
         },
@@ -142,7 +141,7 @@ const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 async function* spaceRecords(
   prisma: PrismaClient,
   tenant: Tenant,
-  { owner, written }: { owner: boolean; written: Written },
+  written: Written,
 ): AsyncGenerator<AccountExportRecord> {
   const { spaceId, userId } = tenant;
   const sections = await prisma.botSection.findMany({
@@ -196,6 +195,9 @@ async function* spaceRecords(
       modelId: bot.modelId,
       thinkingLevel: bot.thinkingLevel,
       disabledBuiltinTools: bot.disabledBuiltinTools,
+      allSkills: bot.allSkills,
+      allowedSkillIds: bot.allowedSkillIds,
+      approvalRules: botApprovalRulesFor(bot, userId),
       teamChatAmbientEnabled: bot.teamChatAmbientEnabled,
       teamChatRules: bot.teamChatRules,
       crossSpaceCommunication: bot.crossSpaceCommunication,
@@ -504,7 +506,20 @@ async function* spaceRecords(
     where: { ...tenant, botId: { in: [...botIds] }, memberUserId: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  for (const routine of routines)
+  for (const routine of routines) {
+    const subscriptions = readJsonColumn(
+      RoutineSubscriptionsSchema,
+      routine.subscriptions,
+      { table: "routines", column: "subscriptions", id: routine.id },
+      "reject",
+    );
+    const watch = routine.watch;
+    const { filter, ...target } =
+      watch && typeof watch === "object" && !Array.isArray(watch) ? watch : {};
+    const { messageProvider, eventFilters } = legacyRoutineFromSubscriptions(
+      subscriptions,
+      filter == null ? undefined : RoutineEventFilterSchema.parse(filter),
+    );
     yield {
       type: "routine",
       id: routine.id,
@@ -518,22 +533,16 @@ async function* spaceRecords(
       notify: routine.notify,
       sendToMessagingApp: routine.sendToMessagingApp,
       inChat: routine.inChat,
-      messageProvider: routine.messageProvider,
-      // An import brings routines in paused, so a condition that cannot be read is left for the
-      // owner to set again rather than stopping the archive.
-      eventFilters: readJsonColumn(
-        RoutineEventFiltersSchema,
-        routine.eventFilters,
-        { table: "routines", column: "eventFilters", id: routine.id },
-        { fallback: {} },
-      ),
+      messageProvider,
+      eventFilters,
       modelProvider: routine.modelProvider,
       modelId: routine.modelId,
       thinkingLevel: routine.thinkingLevel,
-      watch: json(routine.watch),
+      watch: json(watch ? target : null),
       endsAt: isoOrNull(routine.endsAt),
       createdAt: iso(routine.createdAt),
     };
+  }
 
   const scratchpad = await prisma.scratchpadItem.findMany({
     where: { ...tenant, botId: { in: [...botIds] }, memberUserId: null },
@@ -555,6 +564,18 @@ async function* spaceRecords(
     where: { ...tenant, source: "user" },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
+  const skillRevisions = skills.length
+    ? await prisma.contentRevision.findMany({
+        where: { targetKind: "skill", targetId: { in: skills.map((s) => s.id) } },
+        orderBy: { revision: "desc" },
+      })
+    : [];
+  const revisionsBySkill = new Map<string, typeof skillRevisions>();
+  for (const rev of skillRevisions) {
+    const list = revisionsBySkill.get(rev.targetId) ?? [];
+    list.push(rev);
+    revisionsBySkill.set(rev.targetId, list);
+  }
   for (const skill of skills)
     yield {
       type: "agent_skill",
@@ -563,6 +584,17 @@ async function* spaceRecords(
       description: skill.description,
       content: skill.content,
       files: json(skill.files),
+      edits: (revisionsBySkill.get(skill.id) ?? []).map((rev) => ({
+        id: rev.id,
+        path: rev.path,
+        before: rev.content,
+        after: rev.afterContent,
+        ...(rev.authorBotId ? { botId: rev.authorBotId } : {}),
+        ...(rev.authorBotName ? { botName: rev.authorBotName } : {}),
+        ...(rev.authorUserId ? { userId: rev.authorUserId } : {}),
+        undone: rev.undone,
+        createdAt: iso(rev.createdAt),
+      })),
       createdAt: iso(skill.createdAt),
     };
 }

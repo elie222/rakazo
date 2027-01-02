@@ -169,7 +169,14 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? {
+              id: run.taskId,
+              prompt: "Pause and resume",
+            }
+          : run,
+      ),
       update: vi.fn(async () => run),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(run, data);
@@ -178,6 +185,7 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
     },
     chatGroup: { findMany: vi.fn(async () => []) },
     bot: {
+      findUnique: async () => null,
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.botId,
         name: "Assistant",
@@ -224,12 +232,7 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
       findUnique: vi.fn(async () => null),
       findFirst: vi.fn(async () => null),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: "Pause and resume",
-      })),
-    },
+
     computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: {
@@ -267,7 +270,6 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
       })),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
-    botActionApprovalRule: { findMany: async () => [] },
     userActionApprovalRule: {
       findMany: vi.fn(async () => [
         { effect: "always_allow", matchKind: "tool", matchValue: "get_resume" },

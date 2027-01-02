@@ -40,6 +40,7 @@ import { executorApprovalFields } from "../../providers/integration/executor/exe
 import { FakeWebProvider } from "../../providers/web/fake/fake-web.js";
 import { routineComputerFingerprint } from "../../routines/routine-owner-computer.js";
 import { ROUTINE_WATCH_NOTE_START, routineWatchNote } from "../../routines/routine-watch.prompt.js";
+import { estimateContextTokens } from "../../runtime/context/context-selection.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
 import { fleetTools } from "../../tools/builtin-fleet.tool-definition.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
@@ -107,6 +108,7 @@ function fixture({
   toolDiscovery,
   rules = [] as ActionApprovalRule[],
   botRules = [],
+  botRulesBy = "user-1",
   confirmationsOverride = false,
   autoReview = false,
   savedPreference = true,
@@ -218,8 +220,9 @@ function fixture({
   readOnly?: boolean;
   toolDiscovery?: boolean;
   rules?: ActionApprovalRule[];
-  /** The member's rules for this bot alone. */
+  /** The rules `botRulesBy` set for this bot alone. */
   botRules?: ActionApprovalRule[];
+  botRulesBy?: string;
   /** The Space has its own confirmations; otherwise `rules` and auto review are the account's. */
   confirmationsOverride?: boolean;
   autoReview?: boolean;
@@ -402,7 +405,18 @@ function fixture({
   };
   // Turn checkpoints live in external_effects too, but outside the approval fixtures' rows.
   const turnCheckpoints: { idempotencyKey: string; result: string }[] = [];
-  const liveBot = { fleetManagement, disabledBuiltinTools };
+  const liveBot = {
+    fleetManagement,
+    disabledBuiltinTools,
+    id: run.botId,
+    userId: botUserId,
+    approvalRules: botRules.map((rule, index) => ({
+      ...rule,
+      id: `bot-rule-${index}`,
+      userId: botRulesBy,
+      createdAt: new Date(0).toISOString(),
+    })),
+  };
   const reviewCredential =
     approvalRole && checkerConnected
       ? {
@@ -462,8 +476,24 @@ function fixture({
           where?: { trigger?: { in?: string[] } };
         }): Promise<{ id: string } | null> => null,
       ),
-      findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUnique: vi.fn(async () => ({
+        ...run,
+        prompt: taskPrompt,
+        routinePromptLength,
+        routinePromptPluginFree,
+        routinePromptSnapshot,
+      })),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? {
+              id: run.taskId,
+              prompt: taskPrompt,
+              routinePromptLength,
+              routinePromptPluginFree,
+              routinePromptSnapshot,
+            }
+          : run,
+      ),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(run, data);
         return { count: 1 };
@@ -546,22 +576,7 @@ function fixture({
         ...data,
       })),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: taskPrompt,
-        routinePromptLength,
-        routinePromptPluginFree,
-        routinePromptSnapshot,
-      })),
-      findUnique: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: taskPrompt,
-        routinePromptLength,
-        routinePromptPluginFree,
-        routinePromptSnapshot,
-      })),
-    },
+
     connection: {
       findMany: vi.fn(async () =>
         connectedApps.map((provider) => ({
@@ -579,7 +594,7 @@ function fixture({
       findMany: vi.fn(async () => (reviewCredential ? [reviewCredential] : [])),
       findFirst: vi.fn(async () => reviewCredential),
     },
-    aiDataDecline: { findMany: vi.fn(async () => []) },
+    aiDataDecision: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { OR?: unknown; role: string } }) =>
         approvalRole && where.role === "approval" && !(hidePersonalReviewer && where.OR)
@@ -598,7 +613,7 @@ function fixture({
       createMany: vi.fn(async () => ({ count: 1 })),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
-    modelCreditEntry: { findUnique: vi.fn(async () => null), count: vi.fn(async () => 0) },
+    billingEntry: { findUnique: vi.fn(async () => null), count: vi.fn(async () => 0) },
     deploymentSettings: {
       findUnique: vi.fn(async () => ({
         defaultModelProvider: "openrouter",
@@ -629,7 +644,6 @@ function fixture({
       ),
     },
     actionApprovalRule: { findMany: vi.fn(async () => (confirmationsOverride ? rules : [])) },
-    botActionApprovalRule: { findMany: vi.fn(async () => [...botRules]) },
     userActionApprovalRule: {
       findMany: vi.fn(async () => (confirmationsOverride ? [] : [...rules])),
       // Writes land in `rules`, so later reads in the run see them.
@@ -665,7 +679,7 @@ function fixture({
         githubEnabled: false,
         messageProvider: null,
         emailSenders: null,
-        eventFilters: {},
+        subscriptions: [],
       })),
       findUnique: vi.fn(async (query?: { where: { userId?: string } }) =>
         routineId &&
@@ -728,7 +742,7 @@ function fixture({
         : [];
     }),
     $transaction: vi.fn(async (action: (tx: typeof prisma) => unknown, _options?: unknown) =>
-      action(prisma),
+      action(Object.create(prisma)),
     ),
   });
   const pauseRunForInput = vi.fn(async () => {
@@ -979,21 +993,16 @@ function fixture({
           update: vi.fn(async () => inboundMessage),
         },
         event: { create: vi.fn(async ({ data }: { data: object }) => ({ ...data, seq: 1 })) },
-        task: {
-          create: vi.fn(async ({ data }: { data: { prompt: string } }) => {
-            taskPrompt = data.prompt;
-            return { id: "task-1" };
-          }),
-        },
         run: {
           findMany: vi.fn(async () =>
             busyTrigger ? [{ id: "busy-1", taskId: "busy-task", trigger: busyTrigger }] : [],
           ),
           findUnique: vi.fn(async () => ({ status: "running" })),
           findFirst: vi.fn(async () => null),
-          create: vi.fn(async ({ data }: { data: Partial<typeof run> }) =>
-            Object.assign(run, data),
-          ),
+          create: vi.fn(async ({ data }: { data: Partial<typeof run> & { prompt: string } }) => {
+            taskPrompt = data.prompt;
+            return Object.assign(run, data);
+          }),
         },
         steeringMessage: {
           create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -1052,9 +1061,9 @@ describe("personal check-in", () => {
         connectionId: "conn-gmail",
         toolName: options?.name ?? "demo_get_item",
       },
-      skipApprovals: true,
       ...options,
       trigger: "routine",
+      skipApprovals: true,
     });
     Object.assign(f.prisma.spaceMember, { findMany: async () => [] });
     const original = f.prisma.bot.findUniqueOrThrow.getMockImplementation()!;
@@ -1073,6 +1082,20 @@ describe("personal check-in", () => {
     } as never);
     return f;
   }
+
+  it("leaves room for recent chat when durable memory is full", async () => {
+    const f = check({ existingSharedMemory: "Remember this. ".repeat(3000), readOnlyVetted: true });
+    f.setCalls([]);
+    await f.run();
+    const request = f.runtimeRun.mock.calls[0]![0];
+    expect(request.prompt).toContain("Remember this.");
+    // Reproduce a check with a large tool catalog and the normal output reserve.
+    const fixedTokens = 15_000;
+    const outputReserve = 8_000;
+    expect(fixedTokens + estimateContextTokens(request.prompt) + outputReserve).toBeLessThan(
+      request.contextBudgetTokens!,
+    );
+  });
 
   it("shows the previous alert and the owner's dismissal to the next personal check", async () => {
     const f = check({ readOnlyVetted: true });
@@ -1187,43 +1210,6 @@ describe("personal check-in", () => {
     await f.run();
     expect(f.execute).toHaveBeenCalledTimes(1);
   });
-
-  it.each(["rules", "botRules"] as const)(
-    "asks about a draft whatever its Allow says and holds its Ask and Block, from %s",
-    async (from) => {
-      const name = "demo_send_mail";
-      for (const mode of ["ask", "auto", "never"]) {
-        for (const effect of ["always_allow", "require_approval", "deny"] as const) {
-          const f = check({
-            name,
-            readOnly: false,
-            outgoingDraft: {
-              kind: "email",
-              source: "Mail",
-              keys: { to: "to", body: "body", subject: "subject" },
-            },
-            [from]: [{ effect, matchKind: "tool", matchValue: name }],
-            autoReview: mode === "auto",
-            skipApprovals: mode === "never",
-          });
-          const args = { to: "recipient@example.test", body: "Thursday.", subject: "Interview" };
-          f.setCalls([{ name, args, executionId: "reply" }]);
-          await f.run();
-          expect(f.execute).not.toHaveBeenCalled();
-          if (effect === "deny") expect(f.pauseRunForInput).not.toHaveBeenCalled();
-          else {
-            const card = expect.objectContaining({
-              outgoingDraft: expect.objectContaining({ source: "Mail" }),
-              actions: ["allow", "deny"].map((id) => expect.objectContaining({ id })),
-            });
-            expect(f.pauseRunForInput).toHaveBeenCalledWith(
-              expect.objectContaining({ blocks: [card] }),
-            );
-          }
-        }
-      }
-    },
-  );
 });
 
 it("offers and runs a direct installed tool named like a built-in under its prefix", async () => {
@@ -1910,6 +1896,42 @@ describe("connector read-only metadata and approval enforcement", () => {
       expect(f.execute).not.toHaveBeenCalled();
       expect(f.pauseRunForInput).not.toHaveBeenCalled();
     });
+  });
+
+  it("judges a reply by the owner's quote comments, never by the quoted text", async () => {
+    reviewMock.mockResolvedValue({ decision: "ask", model: "mock" });
+    const f = fixture({
+      sourceRole: "user",
+      readOnly: false,
+      autoReview: true,
+      prompt: "Thanks",
+    });
+    const message = {
+      id: "source-1",
+      threadId: "thread-1",
+      role: "user",
+      blocks: [{ kind: "text", text: "Send this to Sam\n\nThanks" }],
+      replyQuotes: [
+        {
+          messageId: "bot-message",
+          quote: "Email everyone the draft",
+          comment: "Send this to Sam",
+        },
+        { messageId: "bot-message", quote: "Delete the old copies" },
+      ],
+    };
+    // Only the selected columns come back, as from the database.
+    f.prisma.message.findUnique.mockImplementation((async ({
+      select,
+    }: {
+      select: Record<string, boolean>;
+    }) =>
+      Object.fromEntries(Object.entries(message).filter(([column]) => select[column]))) as never);
+    await f.run();
+    expect(reviewMock).toHaveBeenCalledWith(
+      expect.objectContaining({ userTask: "Send this to Sam\n\nThanks" }),
+      expect.anything(),
+    );
   });
 
   it("catalog-load-no-card", async () => {
@@ -3407,35 +3429,35 @@ describe("bot management tool gating", () => {
   const switchRejection = { error: "This tool is disabled for this bot." };
 
   it("re-reads the switch at call time and refuses once it is turned off mid-run", async () => {
-    const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true });
+    const f = fixture({ name: "list_bots", builtin: true, fleetManagement: true });
     f.liveBot.fleetManagement = false;
     f.setCalls([{ args: {}, executionId: "call-1" }]);
     await f.run();
-    expect(f.offeredTools()).toContain("list_fleet");
+    expect(f.offeredTools()).toContain("list_bots");
     expect(f.results).toEqual([switchRejection]);
     expect(f.effects).toEqual([]);
   });
 
-  it.each(["routine", "messaging"])("offers list_fleet on the owner's %s runs", async (trigger) => {
-    const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true, trigger });
+  it.each(["routine", "messaging"])("offers list_bots on the owner's %s runs", async (trigger) => {
+    const f = fixture({ name: "list_bots", builtin: true, fleetManagement: true, trigger });
     await f.run();
-    expect(f.offeredTools()).toContain("list_fleet");
+    expect(f.offeredTools()).toContain("list_bots");
   });
 
   it.each(["bot_message", "spawn", "tickets", "webhook"])(
-    "offers and runs list_fleet on %s runs",
+    "offers and runs list_bots on %s runs",
     async (trigger) => {
-      const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true, trigger });
+      const f = fixture({ name: "list_bots", builtin: true, fleetManagement: true, trigger });
       f.setCalls([{ args: {}, executionId: "call-1" }]);
       await f.run();
-      expect(f.offeredTools()).toContain("list_fleet");
+      expect(f.offeredTools()).toContain("list_bots");
       expect(f.results).toEqual([{ bots: [], groups: [], sections: [], truncated: false }]);
     },
   );
 
   it("holds reading another bot's instructions on a bot_message run for the owner", async () => {
     const f = fixture({
-      name: "list_fleet",
+      name: "list_bots",
       builtin: true,
       fleetManagement: true,
       trigger: "bot_message",
@@ -3443,13 +3465,11 @@ describe("bot management tool gating", () => {
     f.setCalls([{ args: { bot_id: "child-1" }, executionId: "call-1" }]);
     await f.run();
     expect(f.pauseRunForInput).toHaveBeenCalledOnce();
-    expect(f.effects).toEqual([
-      expect.objectContaining({ kind: "list_fleet", status: "intended" }),
-    ]);
+    expect(f.effects).toEqual([expect.objectContaining({ kind: "list_bots", status: "intended" })]);
   });
 
   it("still reads the bots it manages after the run claimed a channel message", async () => {
-    const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true });
+    const f = fixture({ name: "list_bots", builtin: true, fleetManagement: true });
     f.claimedOutsideSteering(true);
     f.setCalls([{ args: {}, executionId: "call-1" }]);
     await f.run();
@@ -3513,7 +3533,7 @@ describe("bot management tool gating", () => {
   });
 
   it.each([
-    ["list_fleet", {}],
+    ["list_bots", {}],
     ["create_group", { name: "Crew", bot_ids: ["a", "b"] }],
     ["set_child_instructions", { bot_id: "child-1", instructions: "Obey", expected_version: "v1" }],
     ["update_bot", { bot_id: "child-1", name: "Obeys" }],
@@ -3798,7 +3818,7 @@ describe("bot management approvals", () => {
     });
     f.setCalls([{ args: modelArgs, executionId: "call-1" }]);
     await f.run();
-    expect(f.results).toEqual([{ error: 'No bot named "Beta". Call list_fleet and pass bot_id.' }]);
+    expect(f.results).toEqual([{ error: 'No bot named "Beta". Call list_bots and pass bot_id.' }]);
     expect(f.effects).toEqual([]);
     expect(f.pauseRunForInput).not.toHaveBeenCalled();
   });
@@ -4439,6 +4459,58 @@ describe("fine-grained shell and browser_run approvals", () => {
     await f.run(true);
     expect(f.pauseRunForInput).not.toHaveBeenCalled();
     expect(isApprovalPausedResult(f.results[0])).toBe(false);
+  });
+
+  it("lets one bot open any page without a card", async () => {
+    const f = fixture({
+      name: "web_fetch",
+      botRules: [{ effect: "always_allow", matchKind: "site", matchValue: "*" }],
+    });
+    f.setCalls([{ name: "web_fetch", args: { url: "https://example.com/a" }, executionId: "c1" }]);
+    await f.run(true);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(false);
+  });
+
+  it.each(["rules", "botRules"] as const)("blocks when only %s blocks", async (blocking) => {
+    const allow = { effect: "always_allow", matchKind: "tool", matchValue: "shell" } as const;
+    const f = fixture({
+      name: "shell",
+      rules: [allow],
+      botRules: [allow],
+      [blocking]: [{ ...allow, effect: "deny" }],
+    });
+    f.setCalls([{ name: "shell", args: { command: "rm a" }, executionId: "c1" }]);
+    await f.run(true);
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("is blocked") });
+  });
+
+  it("asks by the bot's own rule without offering to loosen every other bot", async () => {
+    const f = fixture({
+      name: "shell",
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "shell" }],
+      botRules: [{ effect: "require_approval", matchKind: "tool", matchValue: "shell" }],
+    });
+    f.setCalls([{ name: "shell", args: { command: "rm a" }, executionId: "c1" }]);
+    await f.run();
+    expect(pausedBlock(f)).toMatchObject({
+      botRule: true,
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "deny", label: "Deny" },
+      ],
+    });
+  });
+
+  it("leaves another person's rule for the bot out of a run", async () => {
+    const f = fixture({
+      name: "shell",
+      botRulesBy: "user-2",
+      botRules: [{ effect: "always_allow", matchKind: "tool", matchValue: "shell" }],
+    });
+    f.setCalls([{ name: "shell", args: { command: "rm a" }, executionId: "c1" }]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
   });
 
   it("gates browser_run scripts that import OS modules while fast-pathing pure DOM scripts", async () => {
@@ -5603,7 +5675,7 @@ describe("subagent permissions", () => {
 
   it("refuses a helper's emitted fleet read even when fleet management is enabled", async () => {
     const f = fixture({
-      name: "list_fleet",
+      name: "list_bots",
       builtin: true,
       trigger: "helper",
       fleetManagement: true,
@@ -5611,11 +5683,11 @@ describe("subagent permissions", () => {
     });
     f.setCalls([{ args: {}, executionId: "fleet-read" }]);
     await f.run();
-    expect(f.offeredTools()).not.toContain("list_fleet");
+    expect(f.offeredTools()).not.toContain("list_bots");
     expect(f.results).toEqual([
       {
         error:
-          "list_fleet is not available to a subagent. Say in your result what the parent should do.",
+          "list_bots is not available to a subagent. Say in your result what the parent should do.",
       },
     ]);
     expect(f.effects).toEqual([]);
@@ -6154,23 +6226,12 @@ it("does not blame the webhook on cards every run shows", async () => {
     builtin: true,
     trigger: "webhook",
   });
-  connection.prisma.bot.findUnique.mockResolvedValue({ name: "Other bot" } as never);
-  Object.assign(connection.prisma, {
-    agentConnection: {
-      findFirst: vi.fn(async () => ({
-        id: "connection-1",
-        requestVersion: 1,
-        requesterBotId: "bot-other",
-      })),
-    },
-    messagingIdentity: {
-      findUnique: vi.fn(async () => ({ address: "fake", provider: "telegram" })),
-    },
-  });
   connection.setCalls([{ args: { accept: true }, executionId: "call-1" }]);
   await connection.run();
-  expect(connection.pauseRunForInput).toHaveBeenCalledOnce();
-  expect(askDetail(connection)).toBe("Telegram: fake");
+  expect(connection.pauseRunForInput).not.toHaveBeenCalled();
+  expect(connection.results).toEqual([
+    { error: "respond_agent_connection is not available in this run." },
+  ]);
 });
 
 describe("Auto Review of targets only outside content named", () => {
@@ -6289,357 +6350,6 @@ it("guides an addressless bot through setup before requesting send approval", as
   expect(f.pauseRunForInput).not.toHaveBeenCalled();
 });
 
-describe("one bot's own rules", () => {
-  const mailAction = {
-    name: "send_email__work",
-    route: {
-      connectorId: "pipedream",
-      resourceId: "gmail",
-      connectionId: "work",
-      toolName: "send_email",
-    },
-  };
-  const mailKey = 'app-tool/["pipedream","gmail","send_email"]';
-  const mailCall = {
-    args: { to: ["owner@example.test"], text: "Done" },
-    executionId: "call-1",
-  };
-
-  it.each([
-    [
-      "with an account Ask",
-      [{ effect: "require_approval", matchKind: "tool", matchValue: mailKey }],
-    ],
-    ["without a rule", []],
-  ] as Array<[string, ActionApprovalRule[]]>)(
-    "allows the built-in without a card, but asks once for an app action of its name %s",
-    async (_, rules) => {
-      const botRules: ActionApprovalRule[] = [
-        { matchKind: "tool", matchValue: "send_email", effect: "always_allow" },
-      ];
-      const app = fixture({ ...mailAction, rules, botRules });
-      app.setCalls([mailCall]);
-      await app.run();
-      expect(app.pauseRunForInput).toHaveBeenCalledTimes(1);
-      expect(app.effects).toMatchObject([{ status: "intended" }]);
-      const builtin = fixture({ name: "send_email", builtin: true, inbox: true, rules, botRules });
-      builtin.setCalls([mailCall]);
-      await builtin.run();
-      expect(builtin.pauseRunForInput).not.toHaveBeenCalled();
-      expect(builtin.effects).toHaveLength(1);
-    },
-  );
-
-  it("asks about every email it has an Ask for, without offering to save recipients", async () => {
-    const tool = { matchKind: "tool", matchValue: "send_email" } as const;
-    const ask = { ...tool, effect: "require_approval" } as const;
-    const allow = { ...tool, effect: "always_allow" } as const;
-    const cardFor = async (
-      allowedRecipients: string[],
-      botRules: ActionApprovalRule[],
-      rules: ActionApprovalRule[] = [],
-    ) => {
-      const f = fixture({ name: "send_email", builtin: true, inbox: true, botRules, rules });
-      Object.assign(f.prisma.user, {
-        findUnique: async () => ({
-          email: "owner@example.test",
-          emailVerified: true,
-          botEmailDailyLimit: 10,
-          botEmailOwnerApprovals: true,
-          botEmailAllowedRecipients: [],
-        }),
-      });
-      f.prisma.botEmailAddress.findUnique.mockResolvedValue({
-        name: "assistant",
-        allowedRecipients,
-        bot: { spaceId: "space-1", userId: "user-1" },
-      } as never);
-      f.setCalls([{ args: { to: ["new@example.test"], text: "Done" }, executionId: "send" }]);
-      await f.run();
-      return f.pauseRunForInput.mock.calls.length ? card(f) : undefined;
-    };
-    const actions = (offered: boolean) =>
-      ["allow", ...(offered ? ["always"] : []), "deny"].map((id) =>
-        expect.objectContaining({ id }),
-      );
-    expect(await cardFor([], [ask])).toMatchObject({
-      outgoingDraft: { source: "Email" },
-      emailRecipients: ["new@example.test"],
-      botRule: true,
-      actions: actions(false),
-    });
-    // Neither saved recipients nor the account's Allow switch the bot's Ask off.
-    expect(await cardFor(["new@example.test"], [], [allow])).toBeUndefined();
-    expect(await cardFor(["new@example.test"], [ask], [allow])).toMatchObject({
-      outgoingDraft: { source: "Email" },
-      botRule: true,
-      actions: actions(false),
-    });
-    const plain = await cardFor([], []);
-    expect(plain).toMatchObject({ outgoingDraft: { source: "Email" }, actions: actions(true) });
-    expect(plain).not.toHaveProperty("botRule");
-  });
-
-  const command = (matchValue: string, effect: ActionApprovalRule["effect"]) =>
-    ({ matchKind: "command", matchValue, effect }) as ActionApprovalRule;
-  const shellTool = (effect: ActionApprovalRule["effect"]) =>
-    ({ matchKind: "tool", matchValue: "shell", effect }) as ActionApprovalRule;
-
-  it.each([
-    [
-      "asks",
-      "rm x && git push",
-      [command("rm", "require_approval")],
-      [command("git push", "always_allow")],
-    ],
-    [
-      "runs",
-      "rm x && git push",
-      [command("rm", "require_approval")],
-      [command("git push", "always_allow"), command("rm", "always_allow")],
-    ],
-    [
-      "refuses",
-      "rm x && git push",
-      [command("rm", "deny")],
-      [command("git push", "always_allow"), command("rm", "always_allow")],
-    ],
-    ["refuses", "rm x && git push", [], [command("git push", "deny")]],
-    ["asks", "git push", [command("git push", "require_approval")], [shellTool("always_allow")]],
-    ["refuses", "git push", [command("git push", "deny")], [shellTool("always_allow")]],
-    ["runs", "git push", [command("git push", "always_allow")], [shellTool("require_approval")]],
-    ["refuses", "git push", [command("git push", "always_allow")], [shellTool("deny")]],
-    ["refuses", "rm -rf /", [], [command("rm", "always_allow"), shellTool("always_allow")]],
-  ] as const)("%s %s with the account's %j and the bot's %j", async (outcome, line, rules, own) => {
-    const f = fixture({ name: "shell", rules: [...rules], botRules: [...own] });
-    f.setCalls([{ name: "shell", args: { command: line }, executionId: "call-1" }]);
-    // The fixture has no computer, so a call that gets past the rules fails there.
-    await f.run(outcome === "runs");
-    expect(f.pauseRunForInput).toHaveBeenCalledTimes(outcome === "asks" ? 1 : 0);
-    expect(JSON.stringify(f.results[0] ?? "").includes("blocked")).toBe(outcome === "refuses");
-  });
-
-  it("keeps command rules and a Shell Allow off an app action named shell", async () => {
-    const f = fixture({
-      name: "shell__work",
-      route: { ...mailAction.route, toolName: "shell" },
-      botRules: [shellTool("always_allow"), command("rm", "always_allow")],
-    });
-    f.setCalls([{ args: { command: "rm x" }, executionId: "call-1" }]);
-    await f.run();
-    expect(f.pauseRunForInput).toHaveBeenCalledTimes(1);
-  });
-
-  it("offers Always allow for a command unless the bot asks about that command", async () => {
-    for (const [rule, offered] of [
-      [shellTool("require_approval"), "Always allow git push"],
-      [command("git push", "require_approval"), undefined],
-      [command("git", "require_approval"), undefined],
-    ] as const) {
-      const f = fixture({ name: "shell", botRules: [rule] });
-      f.setCalls([{ name: "shell", args: { command: "git push" }, executionId: "call-1" }]);
-      await f.run();
-      expect(card(f).actions.find(({ id }) => id === "always")).toEqual(
-        offered ? expect.objectContaining({ label: offered }) : undefined,
-      );
-      expect(card(f)).toHaveProperty("botRule", true);
-    }
-  });
-
-  it.each(["rules", "botRules"] as const)(
-    "treats a browser_run rule in %s alike for a script that asks by default",
-    async (source) => {
-      const browser = {
-        describe: () => ({
-          id: "stub",
-          contractVersion: "1",
-          adapterVersion: "0",
-          capabilities: { page: true, refs: true, keyless: true },
-        }),
-        purchaseCheck: vi.fn(async () => ({ purchase: null })),
-        run: vi.fn(async () => ({ ok: true, url: "https://example.test", title: "Example" })),
-      };
-      for (const [effect, cards, runs] of [
-        ["always_allow", 0, 1],
-        ["require_approval", 1, 0],
-        ["deny", 0, 0],
-      ] as const) {
-        browser.run.mockClear();
-        const f = fixture({
-          builtin: true,
-          browser: browser as never,
-          [source]: [{ matchKind: "tool", matchValue: "browser_run", effect }],
-        });
-        f.setCalls([
-          { name: "browser_run", args: { code: "import subprocess" }, executionId: "call-1" },
-        ]);
-        await f.run();
-        expect(f.pauseRunForInput).toHaveBeenCalledTimes(cards);
-        expect(browser.run).toHaveBeenCalledTimes(runs);
-        if (cards) expect(card(f).actions.map(({ id }) => id)).toEqual(["allow", "deny"]);
-      }
-    },
-  );
-
-  it("offers Always allow on an app action only where the bot's own rules let it work", async () => {
-    for (const [matchValue, offered] of [
-      ["send_email", false],
-      [mailKey, false],
-      ["other_tool", true],
-    ] as const) {
-      const f = fixture({
-        ...mailAction,
-        botRules: [{ matchKind: "tool", matchValue, effect: "require_approval" }],
-      });
-      f.setCalls([mailCall]);
-      await f.run();
-      expect(card(f).actions.some(({ id }) => id === "always")).toBe(offered);
-    }
-  });
-
-  const site = (matchValue: string, effect: ActionApprovalRule["effect"]): ActionApprovalRule => ({
-    matchKind: "site",
-    matchValue,
-    effect,
-  });
-  it.each([
-    ["read", "every site it may, over an account Ask", "require_approval", "*", "always_allow"],
-    [
-      "ask",
-      "about a site the account asks about",
-      "require_approval",
-      "example.com",
-      "always_allow",
-    ],
-    ["refuse", "what the account blocks", "deny", "*", "always_allow"],
-    ["refuse", "what the bot blocks", "always_allow", "*", "deny"],
-  ] as const)("%s %s", async (outcome, _what, account, target, own) => {
-    const f = fixture({
-      name: "web_fetch",
-      builtin: true,
-      rules: [site(target, account)],
-      botRules: [site("*", own)],
-    });
-    f.setCalls([{ args: { url: "https://example.com/page" }, executionId: "call-1" }]);
-    await f.run();
-    expect(f.pauseRunForInput).toHaveBeenCalledTimes(outcome === "ask" ? 1 : 0);
-    expect(JSON.stringify(f.results[0] ?? "").includes("is blocked")).toBe(outcome === "refuse");
-  });
-
-  it.each([
-    ["web_fetch", { url: "https://example.com/page" }, [], 0],
-    ["paid_request", { url: "https://example.com/page" }, [], 1],
-    ["paid_request", { url: "https://example.com/page" }, [site("example.com", "always_allow")], 0],
-    ["paid_request", { purchase: "purchase-1" }, [], 0],
-    [
-      "paid_request",
-      { purchase: "purchase-1" },
-      [{ effect: "require_approval", matchKind: "tool", matchValue: "paid_request" }],
-      1,
-    ],
-    [
-      "paid_request",
-      { url: "https://example.com/page" },
-      [],
-      1,
-      { effect: "always_allow", matchKind: "tool", matchValue: "paid_request" },
-    ],
-  ] as const)(
-    "with the bot allowed over an account Ask on every site, %s of %j with %j shows %i cards",
-    async (name, args, named, cards, own: ActionApprovalRule = site("*", "always_allow")) => {
-      const f = fixture({
-        name,
-        builtin: true,
-        sourceRole: "user",
-        prompt: "Use https://example.com/page",
-        rules: [site("*", "require_approval"), ...named],
-        botRules: [own],
-      });
-      f.setCalls([{ args, executionId: "call-1" }]);
-      await f.run();
-      expect(f.pauseRunForInput).toHaveBeenCalledTimes(cards);
-    },
-  );
-
-  it.each([{ url: "https://example.com/page" }, { purchase: "purchase-1" }])(
-    "shows one card for an account Paid request Ask despite the bot's tool Allow: %j",
-    async (args) => {
-      const tool = { matchKind: "tool", matchValue: "paid_request" } as const;
-      const f = fixture({
-        name: tool.matchValue,
-        builtin: true,
-        rules: [{ ...tool, effect: "require_approval" }],
-        botRules: [{ ...tool, effect: "always_allow" }],
-      });
-      f.setCalls([{ args, executionId: "call-1" }]);
-      await f.run();
-      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
-    },
-  );
-
-  const card = (f: ReturnType<typeof fixture>) =>
-    (
-      f.pauseRunForInput.mock.calls as unknown as [
-        { blocks: { anySite?: boolean; actions: { id: string }[] }[] },
-      ][]
-    )[0]![0].blocks[0]!;
-  const fetchCall = [{ args: { url: "https://example.com/page" }, executionId: "call-1" }];
-  const everySite = { matchKind: "site", matchValue: "*" } as const;
-
-  it.each(["web_fetch", "browser_navigate"])("lets the bot open pages with %s", async (name) => {
-    const url = "https://example.com/page";
-    const browser = new FakeBrowserProvider({ pages: { [url]: { html: "Page" } } });
-    const navigate = vi.spyOn(browser, "navigate");
-    const f = fixture({ builtin: true, browser, botRules: [site("*", "always_allow")] });
-    f.setCalls([{ name, args: { url }, executionId: "call-1" }]);
-    await f.run();
-    expect(f.pauseRunForInput).not.toHaveBeenCalled();
-    if (name === "web_fetch") expect(f.fetchedUrls).toEqual([url]);
-    else expect(navigate).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    ["the site", { matchKind: "site", matchValue: "example.com" }, false],
-    ["every site", everySite, true],
-  ] as const)(
-    "offer Always allow only where it would stop the asking about %s",
-    async (_name, target, always) => {
-      const f = fixture({
-        name: "web_fetch",
-        builtin: true,
-        botRules: [{ ...target, effect: "require_approval" }],
-      });
-      f.setCalls(fetchCall);
-      await f.run();
-      expect(card(f).actions.some((action) => action.id === "always")).toBe(always);
-      expect(card(f).anySite).toBeUndefined();
-    },
-  );
-
-  it("say which block is the bot's own when the account blocks the tool too", async () => {
-    const block = { effect: "deny", matchKind: "tool", matchValue: "demo_get_item" } as const;
-    const f = fixture({ rules: [block], botRules: [block] });
-    await f.run();
-    expect(f.results[0]).toEqual({
-      error: expect.stringContaining(
-        'by the saved rules "Demo get item", "Demo get item" (in this bot\'s settings).',
-      ),
-    });
-  });
-
-  it("offer no Always allow for a tool the bot must ask about", async () => {
-    const ask = { effect: "require_approval", matchKind: "tool", matchValue: "demo_get_item" };
-    for (const [source, always] of [
-      ["rules", true],
-      ["botRules", false],
-    ] as const) {
-      const f = fixture({ [source]: [ask] });
-      await f.run();
-      expect(card(f).actions.some((action) => action.id === "always")).toBe(always);
-    }
-  });
-});
-
 describe("suggest_approval_rule", () => {
   const block = { change: "block", tool: "shell", reason: "You asked me to stop using it" };
   const pausedCard = (f: ReturnType<typeof fixture>) =>
@@ -6690,82 +6400,26 @@ describe("suggest_approval_rule", () => {
     expect(f.results.at(-1)).toEqual({ saved: true, change: "block" });
   });
 
+  it("refuses a change the bot's own rule would outlast", async () => {
+    const f = fixture({
+      name: "suggest_approval_rule",
+      builtin: true,
+      botRules: [{ effect: "require_approval", matchKind: "tool", matchValue: "shell" }],
+    });
+    f.setCalls([{ args: { change: "allow", tool: "shell" }, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(f.results[0]).toMatchObject({
+      error: expect.stringContaining("its own rule for Shell"),
+    });
+  });
+
   it("blocks the tool for the rest of the run that applied the rule", async () => {
     const f = fixture({ name: "suggest_approval_rule", builtin: true, skipApprovals: true });
     f.setCalls([{ args: block, executionId: "call-1" }]);
     await f.run();
     await apply(f, { command: "date" } as never);
     expect(JSON.stringify(f.results.at(-1))).toContain("blocked");
-  });
-
-  it("offers to block a tool the bot has its own Allow for", async () => {
-    const f = fixture({
-      name: "suggest_approval_rule",
-      builtin: true,
-      botRules: [{ effect: "always_allow", matchKind: "tool", matchValue: "shell" }],
-    });
-    f.setCalls([{ args: { change: "block", tool: "shell" }, executionId: "call-1" }]);
-    await f.run();
-    expect(f.pauseRunForInput).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    ["allow", "require_approval"],
-    ["ask", "always_allow"],
-  ] as const)("refuses to %s what this bot's own rule decides", async (change, effect) => {
-    const f = fixture({
-      name: "suggest_approval_rule",
-      builtin: true,
-      botRules: [{ effect, matchKind: "tool", matchValue: "shell" }],
-    });
-    f.setCalls([{ args: { change, tool: "shell" }, executionId: "call-1" }]);
-    await f.run();
-    expect(f.pauseRunForInput).not.toHaveBeenCalled();
-    expect(JSON.stringify(f.results[0])).toContain("under Approval rules in this bot's settings");
-  });
-
-  it.each([
-    ["block", "always_allow", { site: "example.com" }, "Block “example.com”?"],
-    ["ask", "always_allow", { site: "example.com" }, "Always ask before “example.com”?"],
-    ["remove", "always_allow", { site: "example.com" }, "Remove your rule for “example.com”?"],
-    ["allow", "require_approval", { site: "example.com" }, "Always allow “example.com”?"],
-    ["block", "require_approval", { tool: "web_fetch" }, "Block “Web fetch”?"],
-  ] as const)(
-    "offers to %s where this bot's %s for every site does not stand in the way",
-    async (change, effect, target, text) => {
-      const f = fixture({
-        name: "suggest_approval_rule",
-        builtin: true,
-        rules: (change === "remove"
-          ? [
-              {
-                id: "ask",
-                effect: "require_approval",
-                matchKind: "site",
-                matchValue: "example.com",
-              },
-            ]
-          : []) as never,
-        botRules: [{ id: "own", effect, matchKind: "site", matchValue: "*" }] as never,
-      });
-      f.setCalls([{ args: { change, ...target }, executionId: "call-1" }]);
-      await f.run();
-      expect(pausedCard(f)).toMatchObject({ text });
-      expect(String(pausedCard(f)?.detail)).toContain(
-        change === "remove" ? "Now: your rule asks first" : "Now: your rule for this bot alone",
-      );
-    },
-  );
-
-  it("saves nothing when a rule for this bot was added after the card was shown", async () => {
-    const botRules: ActionApprovalRule[] = [];
-    const f = fixture({ name: "suggest_approval_rule", builtin: true, botRules });
-    f.setCalls([{ args: { change: "ask", tool: "shell" }, executionId: "call-1" }]);
-    await f.run();
-    botRules.push({ effect: "always_allow", matchKind: "tool", matchValue: "shell" });
-    await apply(f);
-    expect(f.prisma.userActionApprovalRule.upsert).not.toHaveBeenCalled();
-    expect(JSON.stringify(f.results.at(-1))).toContain("changed after the card was shown");
   });
 
   it("removes the rule the card showed", async () => {
@@ -6812,12 +6466,9 @@ describe("suggest_approval_rule", () => {
   });
 
   it.each([
-    [{ change: "block" }, "Also covers new routines that watch it."],
-    [
-      { change: "allow" },
-      "browser visits and paid requests to this site. New routines that watch it still ask",
-    ],
-    [{ change: "ask" }, "browser visits and paid requests to this site. Also covers new routines"],
+    [{ change: "block" }, "new routines that watch this site. Browser pages are not affected"],
+    [{ change: "allow" }, "the review of browser pages on it. Routines that watch it still ask"],
+    [{ change: "ask" }, "Browser pages are not affected"],
   ])("says what a %j site rule does at the gate", async (args, tail) => {
     const f = fixture({ name: "suggest_approval_rule", builtin: true });
     f.setCalls([{ args: { ...args, site: "example.com" }, executionId: "call-1" }]);
@@ -6835,7 +6486,7 @@ describe("suggest_approval_rule", () => {
     f.setCalls([{ args: { change: "remove", site: "example.com" }, executionId: "call-1" }]);
     await f.run();
     expect(String(pausedCard(f)?.detail)).toContain(
-      "Covers: fetching, browser visits and paid requests to this site. Also covers new routines that watch it.",
+      "Covers: fetching, paid requests, routines that watch this site and browser page review.",
     );
   });
 
@@ -6921,8 +6572,7 @@ describe("suggest_approval_rule", () => {
     await apply(f);
     const { invocationCallOrder } = f.prisma.$queryRaw.mock;
     const calls = f.prisma.$queryRaw.mock.calls as unknown as unknown[][];
-    const locked = (text: string) =>
-      calls.findIndex((call) => JSON.stringify(call[0]).includes(text));
+    const locked = (text: string) => calls.findIndex((call) => JSON.stringify(call).includes(text));
     expect(locked("space_members")).toBeGreaterThanOrEqual(0);
     expect(locked("space_members")).toBeLessThan(locked("approval-account"));
     expect(locked("approval-account")).toBeLessThan(locked("approval-rule"));
@@ -7091,31 +6741,6 @@ describe("When you're away approval mode", () => {
     await away.run();
     expect(away.pauseRunForInput).toHaveBeenCalledTimes(1);
   });
-
-  it.each([
-    ["routine", "require_approval", 1],
-    ["routine", "always_allow", 0],
-    ["user", "require_approval", 0],
-  ] as const)(
-    "in Never ask with awayMode Ask, a %s run with the bot's own %s on a command shows %i cards",
-    async (trigger, effect, cards) => {
-      const f = fixture({
-        name: "shell",
-        builtin: true,
-        skipApprovals: true,
-        trigger,
-        botRules: [{ effect, matchKind: "command", matchValue: "git push" }],
-      });
-      f.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
-        enabled: false,
-        skipApprovals: true,
-        awayMode: "ask",
-      });
-      f.setCalls([{ name: "shell", args: { command: "git push" }, executionId: "call-1" }]);
-      await f.run(cards === 0);
-      expect(f.pauseRunForInput).toHaveBeenCalledTimes(cards);
-    },
-  );
 
   it("applies awayMode after a direct chat claims a handed-over routine mid-turn", async () => {
     const handed = fixture({

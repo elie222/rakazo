@@ -11,31 +11,26 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import { openApprovalSettings } from "../../lib/cards/open-approval-settings";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { openExternalUrl } from "../../lib/platform/open-url";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { ErrorText } from "../ui/error-text";
 import { ThreadCard, ThreadCardActions } from "./ThreadCard";
-
-const APPROVAL_SETTINGS = "approval-settings";
 
 export function OutgoingDraftCard({
   block,
-  bot,
   messageId,
   runId,
   target,
   canAnswer,
 }: {
   block: Extract<MessageBlock, { kind: "ask" }>;
-  /** Whose card it is. */
-  bot: { id: string; name?: string };
   messageId: string;
   runId?: string | null;
-  target: MobileArtifactTarget;
+  target: MobileArtifactTarget & { sideThreadId?: string };
   canAnswer: boolean;
 }) {
   const draft = block.outgoingDraft!;
@@ -91,17 +86,13 @@ export function OutgoingDraftCard({
               color={tokens.mutedForeground}
             />
           </Pressable>
-        ) : open && runId && (hasAlways || block.botRule) ? (
+        ) : open && runId && hasAlways ? (
           <View style={styles.menuWrap}>
             <MenuView
-              actions={[
-                ...(hasAlways ? [{ id: "always", title: t`Allow recipients for this bot` }] : []),
-                ...(block.botRule ? [{ id: APPROVAL_SETTINGS, title: t`Approval settings…` }] : []),
-              ]}
+              actions={[{ id: "always", title: t`Allow recipients for this bot` }]}
               colorScheme={appearance}
               onPressAction={({ nativeEvent }) => {
-                if (nativeEvent.event === APPROVAL_SETTINGS) void openApprovalSettings(block, bot);
-                else if (nativeEvent.event === "always" && valid && !answer.pending) {
+                if (nativeEvent.event === "always" && valid && !answer.pending) {
                   answer.run({ runId, answer: outgoingDraftAnswer(values, { always: true }) });
                 }
               }}
@@ -149,7 +140,7 @@ export function OutgoingDraftCard({
         <View style={[styles.recipients, { borderBottomColor: tokens.border }]}>
           <View style={styles.recipientRow}>
             <Text style={caption}>{toLabel}</Text>
-            {open ? (
+            {open && !draft.fixedRecipient ? (
               <TextInput
                 accessibilityLabel={toLabel}
                 keyboardType={isEmail ? "email-address" : "default"}
@@ -249,9 +240,7 @@ export function OutgoingDraftCard({
         </Text>
       )}
       {answer.error ? (
-        <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-          {errorText(answer.error, t`Couldn’t submit the draft`)}
-        </Text>
+        <ErrorText>{errorText(answer.error, t`Couldn’t submit the draft`)}</ErrorText>
       ) : null}
     </ThreadCard>
   );

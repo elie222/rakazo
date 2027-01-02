@@ -1,14 +1,11 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import {
   BOT_SECRET_VALUE_MAX_LENGTH,
-  CATALOG_APPROVAL_TOOL,
   connectionToolRuleValue,
   encodeLoginSecret,
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@rakazo/contracts";
 import {
-  appToolApprovalKey,
-  boundDirectApprovalRequest,
   TAKEOVER_COMPUTER_DONE_STATE,
   TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
@@ -121,7 +118,7 @@ describe("finalizeRun", () => {
           updateMany: vi.fn(async () => ({ count: 1 })),
         },
         attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
-        task: { updateMany: vi.fn(async () => ({ count: 1 })) },
+
         thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
         event: { create: createEvent, deleteMany: vi.fn(async () => ({ count: 0 })) },
         secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
@@ -201,7 +198,7 @@ describe("finalizeRun", () => {
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
       attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
-      task: { updateMany: vi.fn(async () => ({ count: 1 })) },
+
       thread: { update: vi.fn(async () => ({ nextEventSeq: 1, nextMessageSeq: 5 })) },
       secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       event: {
@@ -277,7 +274,7 @@ describe("finalizeRun", () => {
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
       attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
-      task: { updateMany: vi.fn(async () => ({ count: 1 })) },
+
       thread: { update: vi.fn(async () => ({ nextEventSeq: 1, nextMessageSeq: 5 })) },
       secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       event: {
@@ -337,7 +334,7 @@ describe("finalizeRun", () => {
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
       attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
-      task: { updateMany: vi.fn(async () => ({ count: 1 })) },
+
       thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
       secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       event: {
@@ -383,10 +380,7 @@ describe("finalizeRun", () => {
         create: vi.fn(async () => ({ id: "run-reply" })),
       },
       attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
-      task: {
-        updateMany: vi.fn(async () => ({ count: 1 })),
-        create: vi.fn(async () => ({ id: "task-reply" })),
-      },
+
       thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
       event: {
         create: vi.fn(async () => ({ threadId: "thread-1", seq: 0 })),
@@ -452,10 +446,7 @@ describe("finalizeRun", () => {
         create: vi.fn(async () => ({ id: "run-reply" })),
       },
       attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
-      task: {
-        updateMany: vi.fn(async () => ({ count: 1 })),
-        create: vi.fn(async () => ({ id: "task-reply" })),
-      },
+
       thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
       event: {
         create: vi.fn(async () => ({ threadId: "thread-1", seq: 0 })),
@@ -533,10 +524,7 @@ describe("finalizeRun", () => {
         create: vi.fn(async () => ({ id: "run-reply" })),
       },
       attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
-      task: {
-        updateMany: vi.fn(async () => ({ count: 1 })),
-        create: vi.fn(async () => ({ id: "task-reply" })),
-      },
+
       thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
       event: {
         create: vi.fn(async () => ({ threadId: "thread-1", seq: 0 })),
@@ -847,7 +835,7 @@ describe("thread lock transaction budget", () => {
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
       attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
-      task: { updateMany: vi.fn(async () => ({ count: 1 })) },
+
       thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
       event: { create: createEvent, deleteMany: vi.fn(async () => ({ count: 0 })) },
       secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
@@ -1116,7 +1104,7 @@ describe("releaseUserControl", () => {
   function controlTx(cleared: number, recordings: string[] = []) {
     return {
       $queryRaw: vi.fn().mockResolvedValue(recordings.map((id) => ({ id }))),
-      $executeRaw: vi.fn().mockResolvedValue(0),
+      $executeRaw: vi.fn().mockResolvedValue(cleared),
       message: { create: vi.fn(async () => ({ id: "draft-message" })) },
       taughtSkill: {
         findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => ({
@@ -1165,16 +1153,12 @@ describe("releaseUserControl", () => {
 
     await expect(releaseUserControl(prisma, input, fanout)).resolves.toBe(true);
 
-    expect(tx.computer.updateMany).toHaveBeenCalledWith({
-      where: { id: "computer-1", spaceId: "workspace-1", controlLeaseId: "lease-1" },
-      data: {
-        controlHolder: "none",
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
-      },
-    });
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    const [sqlStrings, ...sqlParams] = tx.$executeRaw.mock.calls[0]!;
+    expect(sqlStrings.join("?")).toContain(
+      `CASE WHEN state = 'booting' THEN "updatedAt" ELSE NOW() END`,
+    );
+    expect(sqlParams).toEqual(["computer-1", "workspace-1", "lease-1"]);
     expect(tx.event.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -1350,7 +1334,7 @@ describe("pauseRunForInput", () => {
           }),
         },
         computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-        task: { create: vi.fn().mockResolvedValue({ id: "task-next" }) },
+
         steeringMessage: {
           findMany: vi.fn().mockResolvedValue(
             pending
@@ -1830,6 +1814,7 @@ describe("answerRunInput", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-2", userId: "user-1", taskId: "task-1" }),
@@ -1840,7 +1825,7 @@ describe("answerRunInput", () => {
           threadId: "thread-1",
         }),
       },
-      task: { update: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
       event: {
         create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
@@ -1892,8 +1877,8 @@ describe("answerRunInput", () => {
         ],
       },
     });
-    expect(tx.task.update).toHaveBeenCalledWith({
-      where: { id: "task-1" },
+    expect(tx.run.update).toHaveBeenCalledWith({
+      where: { taskId: "task-1" },
       data: { prompt: "Selected choice choice-2: Paris" },
       select: { id: true },
     });
@@ -1917,6 +1902,7 @@ describe("answerRunInput", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-2", userId: "user-1", taskId: "task-1" }),
@@ -1927,7 +1913,7 @@ describe("answerRunInput", () => {
           threadId: "thread-1",
         }),
       },
-      task: { update: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
       event: {
         create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
@@ -1990,12 +1976,13 @@ describe("answerRunInput", () => {
           update: vi.fn().mockResolvedValue({ id: "message-1" }),
         },
         run: {
+          update: vi.fn(),
           findFirst: vi.fn().mockResolvedValue({
             taskId: "task-1",
             botId: "bot-2",
             userId: "user-1",
             trigger: "routine",
-            task: { prompt },
+            prompt,
           }),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findUnique: vi.fn().mockResolvedValue({
@@ -2004,7 +1991,7 @@ describe("answerRunInput", () => {
             threadId: "thread-1",
           }),
         },
-        task: { update: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
         thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
         event: {
           create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
@@ -2027,7 +2014,7 @@ describe("answerRunInput", () => {
           answer,
         }),
       ).resolves.toBe(true);
-      return (tx.task.update.mock.calls[0]![0] as { data: { prompt: string } }).data.prompt;
+      return (tx.run.update.mock.calls[0]![0] as { data: { prompt: string } }).data.prompt;
     };
 
     const afterFirst = await answerChoice("Plan tonight's dinner.", "Who is eating?", "choice-1");
@@ -2073,12 +2060,13 @@ describe("answerRunInput", () => {
           update: vi.fn().mockResolvedValue({ id: "message-1" }),
         },
         run: {
+          update: vi.fn(),
           findFirst: vi.fn().mockResolvedValue({
             taskId: "task-1",
             botId: "bot-2",
             userId: "user-1",
             ...opener,
-            task: { prompt: "You were just created." },
+            prompt: "You were just created.",
           }),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findUnique: vi.fn().mockResolvedValue({
@@ -2087,7 +2075,7 @@ describe("answerRunInput", () => {
             threadId: "thread-1",
           }),
         },
-        task: { update: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
         thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
         event: {
           create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
@@ -2120,8 +2108,8 @@ describe("answerRunInput", () => {
         data: { status: "queued", trigger: "user", checkpoint: null },
       }),
     );
-    expect(chosen.task.update).toHaveBeenCalledWith({
-      where: { id: "task-1" },
+    expect(chosen.run.update).toHaveBeenCalledWith({
+      where: { taskId: "task-1" },
       data: { prompt: "Selected choice choice-2: Research and one-off tasks" },
       select: { id: true },
     });
@@ -2138,8 +2126,8 @@ describe("answerRunInput", () => {
     expect(typed.run.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ trigger: "user" }) }),
     );
-    expect(typed.task.update).toHaveBeenCalledWith({
-      where: { id: "task-1" },
+    expect(typed.run.update).toHaveBeenCalledWith({
+      where: { taskId: "task-1" },
       data: { prompt: "Track our competitors' launches" },
       select: { id: true },
     });
@@ -2160,6 +2148,7 @@ describe("answerRunInput", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-2", userId: "user-1", taskId: "task-1" }),
@@ -2170,7 +2159,7 @@ describe("answerRunInput", () => {
           threadId: "thread-1",
         }),
       },
-      task: { update: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
       thread: { update: vi.fn().mockResolvedValue({ nextMessageSeq: 3, nextEventSeq: 5 }) },
       event: {
         create: vi.fn(
@@ -2225,8 +2214,8 @@ describe("answerRunInput", () => {
         }),
       }),
     );
-    expect(tx.task.update).toHaveBeenCalledWith({
-      where: { id: "task-1" },
+    expect(tx.run.update).toHaveBeenCalledWith({
+      where: { taskId: "task-1" },
       data: { prompt: "Toronto" },
       select: { id: true },
     });
@@ -2260,6 +2249,7 @@ describe("answerRunInput", () => {
           update: vi.fn().mockResolvedValue({ id: "message-1" }),
         },
         run: {
+          update: vi.fn(),
           findFirst: vi.fn().mockResolvedValue({
             taskId: "task-1",
             botId: "bot-2",
@@ -2279,7 +2269,7 @@ describe("answerRunInput", () => {
             threadId: "thread-1",
           }),
         },
-        task: { update: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
         thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 11 }) },
         event: {
           create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
@@ -2309,8 +2299,8 @@ describe("answerRunInput", () => {
         ),
       ).resolves.toBe(true);
 
-      expect(tx.task.update).toHaveBeenCalledWith({
-        where: { id: "task-1" },
+      expect(tx.run.update).toHaveBeenCalledWith({
+        where: { taskId: "task-1" },
         data: { prompt: `Selected choice choice-1: use ${secret}` },
         select: { id: true },
       });
@@ -2361,6 +2351,7 @@ describe("answerRunInput", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-2", userId: "user-1", taskId: "task-1" }),
@@ -2371,7 +2362,7 @@ describe("answerRunInput", () => {
           threadId: "thread-1",
         }),
       },
-      task: { update: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 12 }) },
       event: {
         create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
@@ -2405,8 +2396,8 @@ describe("answerRunInput", () => {
         data: { status: "queued", checkpoint: null },
       }),
     );
-    expect(tx.task.update).toHaveBeenCalledWith({
-      where: { id: "task-1" },
+    expect(tx.run.update).toHaveBeenCalledWith({
+      where: { taskId: "task-1" },
       data: { prompt: "Toronto" },
       select: { id: true },
     });
@@ -2451,6 +2442,7 @@ describe("answerRunInput", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-2", userId: "user-1", taskId: "task-1" }),
@@ -2461,7 +2453,7 @@ describe("answerRunInput", () => {
           threadId: "thread-1",
         }),
       },
-      task: { update: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 13 }) },
       event: {
         create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
@@ -2490,8 +2482,8 @@ describe("answerRunInput", () => {
       ),
     ).resolves.toBe(true);
 
-    expect(tx.task.update).toHaveBeenCalledWith({
-      where: { id: "task-1" },
+    expect(tx.run.update).toHaveBeenCalledWith({
+      where: { taskId: "task-1" },
       data: { prompt: "Selected choice choice-2: Seoul" },
       select: { id: true },
     });
@@ -2546,13 +2538,14 @@ describe("answerWaitingRunWithTextInTransaction", () => {
           update: vi.fn().mockResolvedValue({ id: "message-1" }),
         },
         run: {
+          update: vi.fn(),
           findFirst: vi
             .fn()
             .mockResolvedValue({ botId: "bot-2", userId: "user-1", taskId: "task-1" }),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
         },
-        task: { update: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
         thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 4 }) },
         event: {
           create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
@@ -2592,8 +2585,8 @@ describe("answerWaitingRunWithTextInTransaction", () => {
           where: { id: "message-1", threadId: "thread-1", runId: "run-1", role: "bot" },
         });
       }
-      expect(tx.task.update).toHaveBeenCalledWith({
-        where: { id: "task-1" },
+      expect(tx.run.update).toHaveBeenCalledWith({
+        where: { taskId: "task-1" },
         data: { prompt: "Paris" },
         select: { id: true },
       });
@@ -2626,8 +2619,7 @@ describe("answerWaitingRunWithTextInTransaction", () => {
           },
         ]),
       },
-      run: { findFirst: vi.fn(), updateMany: vi.fn() },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+      run: { update: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
     };
 
     await expect(
@@ -2661,8 +2653,7 @@ describe("answerWaitingRunWithTextInTransaction", () => {
           })
           .mockResolvedValue(null),
       },
-      run: { findFirst: vi.fn(), updateMany: vi.fn() },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+      run: { update: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
     };
 
     await expect(
@@ -2710,7 +2701,7 @@ describe("eligibleWaitingTextAnswer in a shared group", () => {
       },
       run: {
         findUnique: async ({ where }: { where: { id: string } }) =>
-          where.id === "run-2" && newerRun ? { task: { prompt: "Say hello" } } : null,
+          where.id === "run-2" && newerRun ? { prompt: "Say hello" } : null,
         findFirst: vi.fn(
           async ({
             where,
@@ -2821,13 +2812,14 @@ describe("answerRunInput approvals", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-1", userId: "user-1", trigger: "routine" }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
       },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+
       externalEffect: {
         findFirst: vi
           .fn()
@@ -2903,13 +2895,14 @@ describe("answerRunInput approvals", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
       },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+
       externalEffect: {
         findFirst: vi
           .fn()
@@ -2961,7 +2954,7 @@ describe("answerRunInput approvals", () => {
       }),
     });
 
-    expect(tx.task.update).not.toHaveBeenCalled();
+    expect(tx.run.update).not.toHaveBeenCalled();
     expect(tx.externalEffect.findFirst).toHaveBeenCalledWith({
       where: {
         id: "effect-1",
@@ -3069,12 +3062,13 @@ describe("answerRunInput approvals", () => {
         update: vi.fn(),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-1", userId: "run-owner", taskId: "task-1" }),
         updateMany: vi.fn(),
       },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+
       externalEffect: {
         findFirst: vi.fn().mockResolvedValue(effect),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -3109,9 +3103,7 @@ describe("answerRunInput approvals", () => {
 
   it.each([
     ["destination.write", {}, "tool", "destination.write", false],
-    ["shell", { command: "git push origin main" }, "command", "git push", false],
     ["web_fetch", { url: "https://docs.example.com/a?b=c" }, "site", "example.com", true],
-    ["browser_navigate", { url: "https://docs.example.com/a?b=c" }, "site", "example.com", false],
     [
       "paid_request",
       { url: "https://api.example.com/quote", method: "GET" },
@@ -3160,13 +3152,14 @@ describe("answerRunInput approvals", () => {
           update: vi.fn().mockResolvedValue({ id: "message-1" }),
         },
         run: {
+          update: vi.fn(),
           findFirst: vi
             .fn()
             .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findUnique: vi.fn().mockResolvedValue({ userId: "user-1", status: "queued" }),
         },
-        task: { update: vi.fn(), updateMany: vi.fn() },
+
         externalEffect: {
           findFirst: vi.fn().mockResolvedValue({
             id: "effect-1",
@@ -3193,15 +3186,6 @@ describe("answerRunInput approvals", () => {
           ]),
           deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
           upsert: vi.fn().mockResolvedValue({ id: "rule-1" }),
-        },
-        botActionApprovalRule: {
-          findMany: async () =>
-            kind === "browser_navigate"
-              ? [{ effect: "deny", matchKind: "tool", matchValue: "web_fetch" }]
-              : // Broader than the command the answer allows, so it does not stand in the way.
-                kind === "shell"
-                ? [{ effect: "require_approval", matchKind: "tool", matchValue: "shell" }]
-                : [],
         },
         userActionApprovalRule: {
           findMany: vi
@@ -3237,7 +3221,7 @@ describe("answerRunInput approvals", () => {
         ),
       ).resolves.toBe(true);
 
-      expect(tx.task.update).not.toHaveBeenCalled();
+      expect(tx.run.update).not.toHaveBeenCalled();
       expect(tx.externalEffect.updateMany).toHaveBeenCalledWith({
         where: { id: "effect-1", status: { in: ["intended"] } },
         data: { status: "approved" },
@@ -3319,7 +3303,7 @@ describe("answerRunInput approvals", () => {
             : [{ id: "thread-1" }],
         ),
       ),
-      mcpServer: { findUnique: vi.fn().mockResolvedValue({ organizationId }) },
+      mcpServer: { findUnique: vi.fn().mockResolvedValue({ organizationId, revision: 2 }) },
       message: {
         findFirst: vi.fn().mockResolvedValue({
           id: "message-1",
@@ -3340,13 +3324,14 @@ describe("answerRunInput approvals", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUnique: vi.fn().mockResolvedValue({ userId: "user-1", status: "queued" }),
       },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+
       externalEffect: {
         findFirst: vi.fn().mockResolvedValue({
           id: "effect-1",
@@ -3362,7 +3347,6 @@ describe("answerRunInput approvals", () => {
         findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
       },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
-      botActionApprovalRule: { findMany: async () => [] },
       userActionApprovalRule: {
         findMany: vi.fn().mockResolvedValue([]),
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -3413,16 +3397,9 @@ describe("answerRunInput approvals", () => {
     );
   });
 
-  async function answerScopedApproval(
-    answer: string,
-    emailRecipients?: string[],
-    botAsk?: string,
-    effect?: { kind: string; request: unknown },
-    matchKind = "tool",
-  ) {
-    const queryRaw = vi.fn().mockResolvedValue([{ id: "thread-1" }]);
+  async function answerScopedApproval(answer: string, emailRecipients?: string[]) {
     const tx = {
-      $queryRaw: queryRaw,
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
       message: {
         findFirst: vi.fn().mockResolvedValue({
           id: "message-1",
@@ -3444,20 +3421,20 @@ describe("answerRunInput approvals", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUnique: vi.fn().mockResolvedValue({ userId: "user-1", status: "queued" }),
       },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+
       externalEffect: {
         findFirst: vi.fn().mockResolvedValue({
           id: "effect-1",
           status: "intended",
-          kind: botAsk ?? (emailRecipients ? "send_email" : "installed__install-1__resume"),
+          kind: emailRecipients ? "send_email" : "installed__install-1__resume",
           request: { executionId: "exec-1" },
-          ...effect,
           batchActions: null,
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -3469,13 +3446,6 @@ describe("answerRunInput approvals", () => {
         findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
       },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
-      botActionApprovalRule: {
-        // Seen only under the lock every rule write takes, so none can land after this read.
-        findMany: async () =>
-          botAsk && queryRaw.mock.calls.some(([sql]) => String(sql).includes("space_members"))
-            ? [{ effect: "require_approval", matchKind, matchValue: botAsk }]
-            : [],
-      },
       userActionApprovalRule: {
         findMany: vi.fn().mockResolvedValue([]),
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -3513,51 +3483,6 @@ describe("answerRunInput approvals", () => {
     expect(tx.actionApprovalRule.upsert).not.toHaveBeenCalled();
     return tx;
   }
-
-  it("records Allow once when the bot's own Ask names the app action the card was for", async () => {
-    const route = {
-      connectorId: "demo",
-      resourceId: "mail",
-      connectionId: "work",
-      toolName: "send_email",
-    };
-    const tx = await answerScopedApproval("always", undefined, appToolApprovalKey(route), {
-      kind: "send_email__work",
-      request: boundDirectApprovalRequest(route, {}, CATALOG_APPROVAL_TOOL),
-    });
-    expect(tx.message.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },
-      }),
-    );
-  });
-
-  it("records Allow once when the bot's own Ask names one command of the chain", async () => {
-    const tx = await answerScopedApproval(
-      "always",
-      undefined,
-      "rm",
-      { kind: "shell", request: { command: "rm x && git push" } },
-      "command",
-    );
-    expect(tx.message.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },
-      }),
-    );
-  });
-
-  it("records Allow once when the bot's own Ask rule was added after the card", async () => {
-    const tx = await answerScopedApproval("always", undefined, "shell");
-    expect(tx.externalEffect.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: "approved" } }),
-    );
-    expect(tx.message.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },
-      }),
-    );
-  });
 
   it.each(["allow", "always", "deny"])(
     "scopes a recipient decision to the send or mailbox (%s)",
@@ -3629,13 +3554,14 @@ describe("answerRunInput approvals", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUnique: vi.fn().mockResolvedValue({ userId: "user-1", status: "queued" }),
       },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+
       externalEffect: {
         findFirst: vi.fn().mockResolvedValue({
           id: "effect-1",
@@ -3777,12 +3703,12 @@ describe("answerRunInput approvals", () => {
         }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-1", userId: "run-owner", taskId: "task-1" }),
         updateMany: vi.fn(),
       },
-      task: { update: vi.fn(), updateMany: vi.fn() },
     };
     const prisma = {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
@@ -3800,7 +3726,7 @@ describe("answerRunInput approvals", () => {
     ).resolves.toBe(false);
 
     expect(tx.run.updateMany).not.toHaveBeenCalled();
-    expect(tx.task.update).not.toHaveBeenCalled();
+    expect(tx.run.update).not.toHaveBeenCalled();
   });
 
   it("does not queue a run when an approval card has no matching effect", async () => {
@@ -4075,13 +4001,14 @@ describe("answerRunInput approvals", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
         findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+
       externalEffect: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
       event: {
@@ -4121,7 +4048,7 @@ describe("answerRunInput approvals", () => {
         credential,
       }),
     );
-    expect(tx.task.update).not.toHaveBeenCalled();
+    expect(tx.run.update).not.toHaveBeenCalled();
     expect(JSON.stringify(tx.event.create.mock.calls)).not.toContain("123456");
     expect(tx.externalEffect.updateMany).toHaveBeenCalledWith({
       where: {
@@ -4184,13 +4111,14 @@ describe("answerRunInput approvals", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       run: {
+        update: vi.fn(),
         findFirst: vi
           .fn()
           .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
         findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+
       externalEffect: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
       event: {
@@ -4314,13 +4242,14 @@ describe("answerRunInput approvals", () => {
           update: vi.fn().mockResolvedValue({ id: "message-1" }),
         },
         run: {
+          update: vi.fn(),
           findFirst: vi
             .fn()
             .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
           findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
-        task: { update: vi.fn(), updateMany: vi.fn() },
+
         externalEffect: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
         thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
         event: {
@@ -4357,7 +4286,7 @@ describe("answerRunInput approvals", () => {
         expect.objectContaining({ plaintext: "123456", remember: true, userId: "user-1" }),
       );
       expect(store.mock.calls[0]![0].credential).toBeUndefined();
-      expect(tx.task.update).not.toHaveBeenCalled();
+      expect(tx.run.update).not.toHaveBeenCalled();
       const written = JSON.stringify([tx.message.update.mock.calls, tx.event.create.mock.calls]);
       expect(written).not.toContain("123456");
       const [block] = (tx.message.update.mock.calls[0]![0] as { data: { blocks: unknown[] } }).data
@@ -4408,17 +4337,18 @@ describe("answerRunInput approvals", () => {
           update: vi.fn().mockResolvedValue({ id: "message-1" }),
         },
         run: {
+          update: vi.fn(),
           findFirst: vi.fn().mockResolvedValue({
             taskId: "task-1",
             botId: "bot-1",
             userId: options.ownerId ?? "user-1",
             trigger: options.trigger ?? "message",
-            task: { prompt: "Sign in to the example site" },
+            prompt: "Sign in to the example site",
           }),
           findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
-        task: { update: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
         externalEffect: {
           findFirst: vi
             .fn()
@@ -4488,8 +4418,8 @@ describe("answerRunInput approvals", () => {
         where: request,
         data: { status: "completed", result: { ok: false, dismissed: true } },
       });
-      expect(h.tx.task.update).toHaveBeenCalledWith({
-        where: { id: "task-1" },
+      expect(h.tx.run.update).toHaveBeenCalledWith({
+        where: { taskId: "task-1" },
         data: { prompt: "The user dismissed this request." },
         select: { id: true },
       });
@@ -4502,8 +4432,8 @@ describe("answerRunInput approvals", () => {
     it("keeps a background run's instructions in the resumed prompt", async () => {
       const h = setup({ trigger: "routine" });
       await expect(h.dismiss()).resolves.toBe(true);
-      expect(h.tx.task.update).toHaveBeenCalledWith({
-        where: { id: "task-1" },
+      expect(h.tx.run.update).toHaveBeenCalledWith({
+        where: { taskId: "task-1" },
         data: {
           prompt:
             "Sign in to the example site\n\nExample sign-in\nAnswer: The user dismissed this request.",
@@ -4592,13 +4522,14 @@ describe("answerRunInput approvals", () => {
           update: vi.fn().mockResolvedValue({ id: "message-1" }),
         },
         run: {
+          update: vi.fn(),
           findFirst: vi
             .fn()
             .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
           findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
-        task: { update: vi.fn(), updateMany: vi.fn() },
+
         externalEffect: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
         thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
         event: {
@@ -4779,10 +4710,10 @@ describe("queue admission beside pending cards", () => {
             ? [{ id: "paused", taskId: "task-old", trigger: "user" }]
             : [],
         ),
-        create: vi.fn().mockResolvedValue({ id: "run-new" }),
+        create: vi.fn().mockResolvedValue({ id: "run-new", taskId: "task-new" }),
         findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
       },
-      task: { create: vi.fn().mockResolvedValue({ id: "task-new" }) },
+
       steeringMessage: { create: vi.fn() },
       event: { create: vi.fn().mockResolvedValue({ threadId: "thread-1", seq: 3 }) },
     };
@@ -4837,7 +4768,6 @@ describe("queue admission beside pending cards", () => {
           ]),
         updateMany: vi.fn(),
       },
-      task: { create: vi.fn().mockResolvedValue({ id: "task-new" }) },
     };
     await createPendingSteeringRun(tx as never, {
       spaceId: "space-1",
@@ -4886,7 +4816,6 @@ describe("queue admission beside pending cards", () => {
           create: vi.fn().mockResolvedValue({ id: "continuation" }),
         },
         steeringMessage: { findMany: vi.fn().mockResolvedValue(rows), updateMany: vi.fn() },
-        task: { create: vi.fn().mockResolvedValue({ id: "task-new" }) },
       };
       await createPendingSteeringRun(tx as never, {
         spaceId: "space-1",
@@ -4950,7 +4879,6 @@ describe("queue admission beside pending cards", () => {
         ]),
         updateMany: vi.fn(),
       },
-      task: { create: vi.fn().mockResolvedValue({ id: "task-new" }) },
     };
     await expect(
       createPendingSteeringRun(tx as never, {
@@ -4967,37 +4895,6 @@ describe("queue admission beside pending cards", () => {
 });
 
 describe("sendUserMessage", () => {
-  it("replays a message stored under an earlier nonce instead of sending it again", async () => {
-    const findUnique = vi.fn(
-      async ({ where }: { where: { threadId_clientNonce: { clientNonce: string } } }) =>
-        where.threadId_clientNonce.clientNonce === "old"
-          ? { id: "message-1", seq: 4, runId: null }
-          : null,
-    );
-    const $transaction = vi.fn();
-    const prisma = {
-      message: { findUnique },
-      prunedMessageNonce: { findUnique: vi.fn(async () => null) },
-      run: { findFirst: vi.fn(async () => ({ id: "run-1", taskId: null })) },
-      $transaction,
-    } as unknown as PrismaClient;
-
-    await expect(
-      sendUserMessage(prisma, {
-        spaceId: "workspace-1",
-        threadId: "thread-1",
-        botId: "bot-1",
-        userId: "user-1",
-        blocks: [{ kind: "text", text: "hello" }],
-        prompt: "hello",
-        trigger: "messaging",
-        clientNonce: "new",
-        replayClientNonces: ["old"],
-      }),
-    ).resolves.toEqual({ messageId: "message-1", seq: 4, taskId: null, runId: "run-1" });
-    expect($transaction).not.toHaveBeenCalled();
-  });
-
   it("creates the message, run, and event in one transaction and publishes once", async () => {
     const createdAt = new Date("2026-01-01T00:00:00Z");
     let committed = false;
@@ -5022,9 +4919,9 @@ describe("sendUserMessage", () => {
         create: vi.fn().mockResolvedValue({ id: "message-1", seq: 4, createdAt }),
         update: vi.fn(),
       },
-      task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
       run: {
-        create: vi.fn().mockResolvedValue({ id: "run-1" }),
+        create: vi.fn().mockResolvedValue({ id: "run-1", taskId: "task-1" }),
         findMany: vi.fn().mockResolvedValue([]),
         findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
       },
@@ -5165,9 +5062,9 @@ describe("sendUserMessage", () => {
         create: vi.fn().mockResolvedValue({ id: "message-1", seq: 4 }),
         update: vi.fn(),
       },
-      task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
       run: {
-        create: vi.fn().mockResolvedValue({ id: "run-1" }),
+        create: vi.fn().mockResolvedValue({ id: "run-1", taskId: "task-1" }),
         findMany: vi.fn().mockResolvedValue([]),
         findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
       },
@@ -5229,7 +5126,7 @@ describe("sendUserMessage", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       steeringMessage: { create: vi.fn() },
-      task: { create: vi.fn() },
+
       run: {
         findMany: vi
           .fn()
@@ -5262,7 +5159,6 @@ describe("sendUserMessage", () => {
       }),
     ).resolves.toEqual({ messageId: "message-1", seq: 4, taskId: null, runId: "run-0" });
 
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "message-1" },
@@ -5296,7 +5192,7 @@ describe("sendUserMessage", () => {
           update: vi.fn(),
         },
         steeringMessage: { create: vi.fn() },
-        task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
+
         run: {
           findMany: vi.fn().mockResolvedValue([
             {
@@ -5383,7 +5279,7 @@ describe("sendUserMessage", () => {
         update: vi.fn(),
       },
       steeringMessage: { create: vi.fn() },
-      task: { create: vi.fn() },
+
       run: {
         findMany: vi.fn().mockResolvedValue([
           {
@@ -5460,7 +5356,7 @@ describe("sendUserMessage", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       steeringMessage: { create: vi.fn() },
-      task: { create: vi.fn() },
+
       run: {
         findMany: vi
           .fn()
@@ -5525,7 +5421,7 @@ describe("sendUserMessage", () => {
         update: vi.fn(),
       },
       steeringMessage: { create: vi.fn() },
-      task: { create: vi.fn() },
+
       run: {
         findMany: vi
           .fn()
@@ -5559,7 +5455,6 @@ describe("sendUserMessage", () => {
     ).resolves.toEqual({ messageId: "message-1", seq: 4, taskId: null, runId: "intro-run" });
 
     expect(tx.run.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.steeringMessage.create).toHaveBeenCalledWith({
       data: { messageId: "message-1", botId: "bot-1", userId: "user-1", runId: null },
     });
@@ -5581,7 +5476,7 @@ describe("sendUserMessage", () => {
         update: vi.fn(),
       },
       steeringMessage: { create: vi.fn() },
-      task: { create: vi.fn() },
+
       run: {
         findMany: vi
           .fn()
@@ -5645,7 +5540,7 @@ describe("sendUserMessage", () => {
           update: vi.fn().mockResolvedValue({ id: "message-1" }),
         },
         steeringMessage: { create: vi.fn() },
-        task: { create: vi.fn() },
+
         run: {
           findMany: vi
             .fn()
@@ -5707,7 +5602,7 @@ describe("sendUserMessage", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       steeringMessage: { create: vi.fn() },
-      task: { create: vi.fn() },
+
       run: {
         findMany: vi
           .fn()
@@ -5761,7 +5656,7 @@ describe("sendUserMessage", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       steeringMessage: { create: vi.fn() },
-      task: { create: vi.fn() },
+
       run: {
         findMany: vi.fn().mockResolvedValue([
           { id: "run-webhook", taskId: "task-webhook", trigger: "webhook", userId: "user-1" },
@@ -5878,7 +5773,7 @@ describe("sendUserMessage", () => {
         update: vi.fn().mockResolvedValue({ id: "message-1" }),
       },
       steeringMessage: { create: vi.fn() },
-      task: { create: vi.fn() },
+
       run: {
         findMany: vi.fn().mockResolvedValue([
           ...(parallel
@@ -5981,7 +5876,7 @@ describe("claimSteering", () => {
     "marks a message from %s by its sender",
     async (_, originTrigger, userId, blocks, origin) => {
       const tx = {
-        $queryRaw: vi.fn(),
+        $queryRaw: vi.fn(async () => []),
         run: {
           findFirst: vi
             .fn()
@@ -6027,7 +5922,7 @@ describe("claimSteering", () => {
 
   it("claims pending messages for the fenced run in message order", async () => {
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
       run: {
         findFirst: vi.fn().mockResolvedValue({ id: "run-1", spaceId: "space-1", userId: "user-1" }),
         findUnique: vi.fn().mockResolvedValue({ status: "running", startedAt: null }),
@@ -6125,7 +6020,7 @@ describe("claimSteering", () => {
 
   it("does not claim steering into a tool-free creation intro", async () => {
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
       run: { findFirst: vi.fn().mockResolvedValue({ id: "intro-run", trigger: "created" }) },
       steeringMessage: {
         findMany: vi.fn(),
@@ -6154,7 +6049,7 @@ describe("claimSteering", () => {
     "leaves pending user messages alone while a %s turn is running",
     async (trigger) => {
       const tx = {
-        $queryRaw: vi.fn(),
+        $queryRaw: vi.fn(async () => []),
         run: { findFirst: vi.fn().mockResolvedValue({ id: "run-routine", trigger }) },
         steeringMessage: {
           findMany: vi.fn().mockResolvedValue([]),
@@ -6188,7 +6083,7 @@ describe("claimSteering", () => {
     "keeps held webhook deliveries out of a %s turn",
     async (trigger) => {
       const tx = {
-        $queryRaw: vi.fn(),
+        $queryRaw: vi.fn(async () => []),
         run: {
           findFirst: vi.fn(async () => ({
             id: "run-1",
@@ -6224,7 +6119,7 @@ describe("claimSteering", () => {
 
   it("leaves channel and in-app pending rows for a direct-message run", async () => {
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
       run: {
         findFirst: vi.fn().mockResolvedValue({
           id: "run-dm",
@@ -6265,7 +6160,7 @@ describe("claimSteering", () => {
 
   it("retries a claim whose transaction could not get a connection in time", async () => {
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
       run: { findFirst: vi.fn().mockResolvedValue(null) },
     };
     const $transaction = vi
@@ -6312,6 +6207,7 @@ describe("clearThread", () => {
           .mockResolvedValue({ nextEventSeq: 1 }),
       },
       run: {
+        update: vi.fn(),
         findMany: vi
           .fn()
           .mockResolvedValue([
@@ -6322,7 +6218,7 @@ describe("clearThread", () => {
         ),
       },
       attempt: { updateMany: vi.fn() },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+
       secret: { deleteMany: vi.fn() },
       computerExecutionLease: { updateMany: vi.fn() },
       computer: { updateMany: vi.fn() },
@@ -6402,6 +6298,7 @@ describe("clearThread", () => {
           .mockResolvedValue({ nextEventSeq: 1 }),
       },
       run: {
+        update: vi.fn(),
         findMany: vi.fn().mockResolvedValue([
           { id: "group-run-1", taskId: "task-1" },
           { id: "group-run-2", taskId: "task-2" },
@@ -6411,7 +6308,7 @@ describe("clearThread", () => {
         ),
       },
       attempt: { updateMany: vi.fn() },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+
       secret: { deleteMany: vi.fn() },
       computerExecutionLease: { updateMany: vi.fn() },
       computer: { updateMany: vi.fn() },
@@ -6678,6 +6575,7 @@ describe("held instruction answers", () => {
     const tx = {
       $queryRaw: vi.fn(async () => []),
       run: {
+        update: vi.fn(),
         findFirst: vi.fn(async () => ({ botId: "bot-1", userId: "owner" })),
         updateMany: vi.fn(async () => ({ count: 1 })),
         findUnique: vi.fn(async () => ({ status: "queued" })),
@@ -6696,7 +6594,7 @@ describe("held instruction answers", () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn(),
       },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+
       thread: { update: vi.fn(async () => ({ nextEventSeq: 10 })) },
       event: {
         create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
@@ -6740,7 +6638,7 @@ describe("held instruction answers", () => {
       where: { id: "effect-1", status: { in: ["intended"] } },
       data: { status: "approved" },
     });
-    expect(f.tx.task.update).not.toHaveBeenCalled();
+    expect(f.tx.run.update).not.toHaveBeenCalled();
     expect(f.tx.message.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: {
@@ -6830,7 +6728,7 @@ it("checks cross-space peer permission inside the message transaction before cre
     space: { findUnique: vi.fn() },
     thread: { update: vi.fn(async () => ({ nextMessageSeq: 1 })) },
     message: { create: vi.fn(async () => ({ id: "message-1", seq: 0 })) },
-    task: { create: vi.fn() },
+
     run: { create: vi.fn(), findMany: vi.fn() },
     $queryRaw: vi.fn(async () => [
       { id: "sender", spaceId: "a", crossSpaceCommunication: true, archivedAt: null },
@@ -6853,6 +6751,5 @@ it("checks cross-space peer permission inside the message transaction before cre
       crossSpaceSenderBotId: "sender",
     }),
   ).rejects.toBeInstanceOf(CrossSpaceCommunicationBlockedError);
-  expect(tx.task.create).not.toHaveBeenCalled();
   expect(tx.run.create).not.toHaveBeenCalled();
 });

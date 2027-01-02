@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Bot } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -20,8 +20,25 @@ vi.mock("../../../lib/query/rpc", () => {
       status: vi.fn(async () => ({ state: "stopped" })),
       homeVersions: vi.fn(async () => []),
     },
-    approvalRules: { list: vi.fn(async () => []) },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
+    agentSkills: {
+      list: vi.fn(async () => [
+        {
+          id: "builtin:Rakazo",
+          name: "Rakazo",
+          description: "Docs",
+          source: "builtin",
+          readOnly: true,
+        },
+        {
+          id: "skill-1",
+          name: "Weekly digest",
+          description: "Digest",
+          source: "user",
+          readOnly: false,
+        },
+      ]),
+    },
     voice: { voices: vi.fn(async () => []) },
     models: {
       credentials: vi.fn(async () => []),
@@ -88,6 +105,23 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
     variant: _variant,
     ...props
   }: ComponentProps<"button"> & { variant?: string }) => <button type="button" {...props} />,
+  DropdownMenuCheckboxItem: ({
+    checked,
+    onCheckedChange,
+    ...props
+  }: ComponentProps<"button"> & {
+    checked?: boolean;
+    onCheckedChange?: (checked: boolean) => void;
+  }) => (
+    <button
+      type="button"
+      role="menuitemcheckbox"
+      aria-checked={checked}
+      onClick={() => onCheckedChange?.(!checked)}
+      {...props}
+    />
+  ),
+  DropdownMenuSeparator: () => <hr />,
   Popover: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PopoverTrigger: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   PopoverContent: () => null,
@@ -104,9 +138,6 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
 vi.mock("./memory-suggestions-section", () => ({ MemorySuggestionsSection: () => null }));
 vi.mock("../../space/ScratchpadSection", () => ({ ScratchpadSection: () => null }));
 vi.mock("../../space/KnowledgeSection", () => ({ KnowledgeSection: () => null }));
-vi.mock("../../../components/settings/ApprovalRulesSettings", () => ({
-  ApprovalRulesSettings: () => null,
-}));
 vi.mock("./avatar-studio-popover", () => ({
   AvatarStudioPopover: ({ onGenerate }: { onGenerate?: () => void }) =>
     onGenerate ? (
@@ -116,6 +147,9 @@ vi.mock("./avatar-studio-popover", () => ({
     ) : null,
 }));
 vi.mock("../../../components/pages/PagesList", () => ({ PagesList: () => null }));
+vi.mock("../../../components/settings/ApprovalRulesSettings", () => ({
+  ApprovalRulesSettings: ({ botId }: { botId: string }) => <div data-rules-for={botId} />,
+}));
 
 import { BotSettings } from "./bot-panel";
 
@@ -175,6 +209,8 @@ afterEach(() => {
 
 type SavePatch = {
   disabledBuiltinTools?: string[];
+  allSkills?: boolean;
+  allowedSkillIds?: string[];
   name?: string;
   title?: string;
   fleetManagement?: boolean;
@@ -261,6 +297,9 @@ describe("BotSettings rarely changed settings", () => {
     await renderSettings(onSave, { ...bot, disabledBuiltinTools: [] });
     for (const row of rows) expect(container.querySelector(`[id$="${row}"]`)).toBeNull();
     expect(container.querySelector('[data-testid="bot-settings-tools"]')).toBeNull();
+    await vi.waitFor(() =>
+      expect(container.querySelector(`[data-rules-for="${bot.id}"]`)).not.toBeNull(),
+    );
     const toggle = container.querySelector<HTMLButtonElement>('button[id$="-fleet-management"]')!;
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     await act(async () => toggle.click());
@@ -630,4 +669,50 @@ it("offers Share as template only to the member who made the bot", async () => {
   );
   expect(offered()).toBe(true);
   rpc.me.mockResolvedValue({});
+});
+
+it("scopes skills per bot from Settings and defaults to All", async () => {
+  const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
+  await renderSettings(onSave, { ...bot, allSkills: true, allowedSkillIds: [] });
+
+  const checkbox = (label: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]')].find(
+      (item) => item.textContent?.trim() === label,
+    );
+
+  // Turning off "All skills" switches to an explicit list (initially empty = None).
+  await act(async () => checkbox("All skills")?.click());
+  await act(flush);
+  expect(onSave).toHaveBeenLastCalledWith({ allSkills: false, allowedSkillIds: [] });
+
+  // Selecting a specific skill adds it to allowedSkillIds.
+  await act(async () => checkbox("Weekly digest")?.click());
+  await act(flush);
+  expect(onSave).toHaveBeenLastCalledWith({ allSkills: false, allowedSkillIds: ["skill-1"] });
+
+  // Turning "All skills" back on preserves allowedSkillIds while enabling all skills.
+  await act(async () => checkbox("All skills")?.click());
+  await act(flush);
+  expect(onSave).toHaveBeenLastCalledWith({ allSkills: true, allowedSkillIds: ["skill-1"] });
+});
+
+it("goes back to the saved skills when the choice cannot be saved", async () => {
+  const save = deferred();
+  const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(() => save.promise);
+  await renderSettings(onSave, { ...bot, allSkills: true, allowedSkillIds: [] });
+
+  const allSkills = () =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]')].find(
+      (item) => item.textContent?.trim() === "All skills",
+    )!;
+  await act(async () => allSkills().click());
+  await act(flush);
+  // No second choice can start while this one is unsettled.
+  expect(allSkills().getAttribute("aria-checked")).toBe("false");
+  expect(allSkills().disabled).toBe(true);
+
+  await act(async () => save.reject(new Error("Network failed")));
+  await act(flush);
+  expect(allSkills().getAttribute("aria-checked")).toBe("true");
+  expect(container.textContent).toContain("Network failed");
 });

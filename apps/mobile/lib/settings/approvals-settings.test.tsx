@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -21,22 +21,9 @@ type Rule = {
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   spaceId: undefined as string | undefined,
-  botId: undefined as string | undefined,
-  name: undefined as string | undefined,
-  title: undefined as string | undefined,
+  bot: {} as { botId?: string; name?: string },
   selectedSpace: "space-selected",
-  settings: {
-    mode: "ask",
-    enabled: false,
-    skipApprovals: false,
-    checkerAvailable: false,
-  } as {
-    mode: string;
-    awayMode?: string;
-    enabled: boolean;
-    skipApprovals: boolean;
-    checkerAvailable: boolean;
-  },
+  settings: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: false },
   rules: [] as Rule[],
   headerItems: [] as { label: string; onPress: () => void }[],
   search: null as null | { onChangeText: (event: { nativeEvent: { text: string } }) => void },
@@ -72,14 +59,12 @@ vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
-  useLocalSearchParams: () => ({ spaceId: state.spaceId, botId: state.botId, name: state.name }),
+  useLocalSearchParams: () => ({ spaceId: state.spaceId, ...state.bot }),
   useNavigation: () => ({
     setOptions: (options: {
-      title?: string;
       unstable_headerRightItems?: () => typeof state.headerItems;
       headerSearchBarOptions?: typeof state.search;
     }) => {
-      if (options.title) state.title = options.title;
       if (options.unstable_headerRightItems)
         state.headerItems = options.unstable_headerRightItems();
       if (options.headerSearchBarOptions) state.search = options.headerSearchBarOptions;
@@ -233,9 +218,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   queryClient.clear();
   state.spaceId = undefined;
-  state.botId = undefined;
-  state.name = undefined;
-  state.title = undefined;
+  state.bot = {};
   state.selectedSpace = "space-selected";
   state.settings = { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: false };
   state.rules = [];
@@ -279,6 +262,38 @@ it("lists only the rules, grouped by what they do; the mode is a row in settings
     "approvalRules/list",
     "autoReview/get",
   ]);
+});
+
+it("edits and adds the rules for one bot, every site included", async () => {
+  state.bot = { botId: "bot-1", name: "Scout" };
+  state.settings = { ...state.settings, mode: "never" };
+  await render();
+  expect(container.textContent).toContain("No rules yet");
+  expect(container.textContent).toContain("Only Block rules apply in Never ask.");
+  await act(async () => state.headerItems[0]!.onPress());
+  expect(state.router.push).toHaveBeenCalledWith({
+    pathname: "/approval-rule-add",
+    params: { spaceId: undefined, botId: "bot-1" },
+  });
+  await renderPicker();
+  await press(tool("Every site"));
+  const target = { botId: "bot-1", matchKind: "site", matchValue: "*" };
+  expect(state.rpc).toHaveBeenCalledWith(
+    "approvalRules/set",
+    { ...target, effect: "require_approval" },
+    expect.anything(),
+  );
+  state.rules = [
+    rule({ id: "site", effect: "require_approval", matchKind: "site", matchValue: "*" }),
+  ];
+  queryClient.clear();
+  await render();
+  await press(menuButton("Every site", "Always allow"));
+  expect(state.rpc).toHaveBeenCalledWith(
+    "approvalRules/set",
+    { ...target, effect: "always_allow" },
+    expect.anything(),
+  );
 });
 
 it("moves and removes rules, keeping legacy category rules removable only", async () => {
@@ -354,62 +369,6 @@ it("edits a Space's own copy when opened with one", async () => {
     pathname: "/approval-rule-add",
     params: { spaceId: "space-1" },
   });
-});
-
-it("edits only one bot's rules when opened with one, and can add every site", async () => {
-  state.spaceId = "space-1";
-  state.botId = "bot-1";
-  const scope = { botId: "bot-1" };
-  await render();
-  const spaceContext = { signal: expect.any(AbortSignal), ...pinnedTo("space-1") };
-  expect(state.rpc.mock.calls).toEqual([
-    ["approvalRules/list", { scope }, spaceContext],
-    ["autoReview/get", {}, spaceContext],
-  ]);
-  await act(async () => state.headerItems.find((item) => item.label === "Add rule")!.onPress());
-  expect(state.router.push).toHaveBeenCalledWith({
-    pathname: "/approval-rule-add",
-    params: { spaceId: "space-1", botId: "bot-1" },
-  });
-  await renderPicker();
-  expect(tool("User computer shell")).toBeDefined();
-  await press(tool("Every site"));
-  expect(state.rpc).toHaveBeenCalledWith(
-    "approvalRules/set",
-    { scope, effect: "always_allow", matchKind: "site", matchValue: "*" },
-    pinnedTo("space-1"),
-  );
-});
-
-it("names the bot whose rules it lists, and says when there are none", async () => {
-  state.spaceId = "space-1";
-  state.botId = "bot-1";
-  state.name = "Milo";
-  await render();
-  expect(state.title).toBe("Rules for Milo");
-  expect(container.textContent).toContain("No rules yet");
-});
-
-it("says why one bot's Ask rule waits in Never ask", async () => {
-  state.spaceId = "space-1";
-  state.botId = "bot-1";
-  state.settings = { ...state.settings, mode: "never" };
-  await render();
-  expect(container.textContent).toContain("Only Block rules apply in Never ask.");
-});
-
-it("keeps one bot's Allow and Ask rules in use in Never ask while away runs still ask", async () => {
-  state.spaceId = "space-1";
-  state.botId = "bot-1";
-  state.settings = { ...state.settings, mode: "never", awayMode: "ask" };
-  state.rules = [
-    rule({ id: "allow", matchValue: "send_email" }),
-    rule({ id: "ask", effect: "require_approval", matchValue: "write_file" }),
-  ];
-  await render();
-  expect(rows()).toHaveLength(2);
-  expect(container.querySelector("span[data-dimmed]")).toBeNull();
-  expect(container.textContent).not.toContain("Only Block rules apply");
 });
 
 function retry() {

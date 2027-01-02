@@ -1,6 +1,6 @@
-import { BUILTIN_TOOL_NAMES, connectionToolRuleValue } from "@rakazo/contracts";
+import { connectionToolRuleValue } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import type { ActionApprovalRule, ApprovalCall, ApprovalMode } from "./approval/action-approval.js";
+import type { ActionApprovalRule, ApprovalMode } from "./approval/action-approval.js";
 import {
   applyJudgeDecision,
   approvalCardExpires,
@@ -9,11 +9,9 @@ import {
   approvalRuleApplies,
   approvalRuleChoices,
   approvalRuleEffectChoices,
-  appToolApprovalKey,
   awayModeChoices,
   batchActions,
   connectorKindFromToolName,
-  connectorToolApprovalIdentity,
   connectorToolRequiresApproval,
   decisiveActionApprovalRules,
   effectiveAwayMode,
@@ -29,8 +27,6 @@ import {
   resolveActionApproval,
   resolveActionApprovalDetail,
   resolveActionApprovalForTools,
-  shellCommandRuleInput,
-  shellCommandVerdict,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
   unattendedApprovalExpireAfterMs,
@@ -131,7 +127,7 @@ describe("toolRequiresApproval", () => {
   });
 
   it("never asks before reading the bots it manages or organizing the sidebar", () => {
-    for (const name of ["list_fleet", "organize_bot", "update_bot"]) {
+    for (const name of ["list_bots", "organize_bot", "update_bot"]) {
       expect(toolRequiresApproval(name, false)).toBe(false);
       expect(toolRequiresExplicitApproval(name)).toBe(false);
     }
@@ -938,6 +934,19 @@ describe("watchToolRefusal", () => {
 });
 
 describe("every-site rules", () => {
+  it("lets one bot open pages too, but nothing that pays or watches", () => {
+    const decide = (toolName: string, ownBot?: true) =>
+      resolveActionApprovalDetail({
+        toolName,
+        site: "example.com",
+        rules: [{ ...everySite("always_allow"), ...(ownBot && { ownBot }) }],
+      }).source;
+    expect(decide("web_fetch", true)).toBe("always_allow");
+    expect(decide("browser_navigate", true)).toBe("always_allow");
+    expect(decide("browser_navigate")).toBe("default");
+    expect(decide("paid_request", true)).toBe("default");
+  });
+
   const everySite = (effect: ActionApprovalRule["effect"]): ActionApprovalRule => ({
     effect,
     matchKind: "site",
@@ -968,282 +977,6 @@ describe("every-site rules", () => {
           }).decision,
       ),
     ).toEqual(["deny", "deny"]);
-  });
-});
-
-describe("one bot's rules", () => {
-  const everySite = { matchKind: "site", matchValue: "*" } as const;
-  const oneSite = { matchKind: "site", matchValue: "example.com" } as const;
-  const fetching = { matchKind: "tool", matchValue: "web_fetch" } as const;
-  const decide = (...rules: ActionApprovalRule[]) =>
-    resolveActionApprovalDetail({ toolName: "web_fetch", site: "example.com", rules }).decision;
-
-  const paidTool = { matchKind: "tool", matchValue: "paid_request" } as const;
-  it.each([oneSite.matchValue, undefined])(
-    "keeps a Paid request tool Ask against the bot's tool Allow (site %s)",
-    (site) => {
-      const ask = { ...paidTool, effect: "require_approval" } as const;
-      const allow = { ...paidTool, effect: "always_allow", forBot: true } as const;
-      const resolve = (...rules: ActionApprovalRule[]) =>
-        resolveActionApprovalDetail({ toolName: paidTool.matchValue, site, rules }).decision;
-      expect(resolve(ask, allow)).toBe("ask");
-      expect(resolve({ ...ask, forBot: true })).toBe("ask");
-      expect(resolve({ ...everySite, effect: "require_approval" })).toBe(site ? "ask" : "allow");
-    },
-  );
-
-  it("keeps explicit paid request rules for both the URL and the purchase id in Ask and Auto", () => {
-    const combinations = [everySite, oneSite, paidTool].reduce<ActionApprovalRule[][]>(
-      (sets, target) =>
-        sets.flatMap((set) => [
-          set,
-          ...(["always_allow", "require_approval", "deny"] as const).map((effect) => [
-            ...set,
-            { ...target, effect },
-          ]),
-        ]),
-      [[]],
-    );
-    for (const site of [oneSite.matchValue, undefined]) {
-      const resolve = (rules: ActionApprovalRule[]) =>
-        resolveActionApprovalDetail({ toolName: paidTool.matchValue, site, rules });
-      for (const mode of ["ask", "auto"] as const) {
-        const gate = (resolved: ReturnType<typeof resolve>) =>
-          planActionGate({ resolved, mode, consequential: Boolean(site), checkerConfigured: true });
-        for (const account of combinations) {
-          const base = resolve(account);
-          if (
-            !site &&
-            account.some((rule) => rule.matchKind === "tool" && rule.effect === "require_approval")
-          )
-            expect(gate(base)).toBe("ask");
-          for (const own of combinations) {
-            const rules = [...account, ...own.map((rule) => ({ ...rule, forBot: true }))];
-            const result = gate(resolve(rules));
-            if (!own.length) expect(result).toBe(gate(base));
-            if (base.source === "require_approval") expect(["ask", "deny"]).toContain(result);
-            if (base.source === "deny") expect(result).toBe("deny");
-          }
-        }
-      }
-    }
-  });
-
-  it("win over an equally specific account rule, whichever is stricter or listed first", () => {
-    for (const target of [everySite, oneSite, fetching]) {
-      const allow = { ...target, effect: "always_allow" } as const;
-      const ask = { ...target, effect: "require_approval" } as const;
-      expect(decide(ask, { ...allow, forBot: true })).toBe("allow");
-      expect(decide({ ...allow, forBot: true }, ask)).toBe("allow");
-      expect(decide(allow, { ...ask, forBot: true })).toBe("ask");
-    }
-    expect(
-      decide(
-        { ...fetching, effect: "require_approval" },
-        { ...everySite, effect: "always_allow", forBot: true },
-      ),
-    ).toBe("allow");
-  });
-
-  const shellCall = (command: string): ApprovalCall => ({
-    tools: [{ name: "shell" }],
-    ...shellCommandRuleInput(shellCommandVerdict("shell", { command })),
-  });
-  const MODES = ["ask", "auto", "never"] as const;
-  const EFFECTS = ["always_allow", "require_approval", "deny"] as const;
-  const strictness = (call: ApprovalCall, rules: ActionApprovalRule[], mode: ApprovalMode) =>
-    ["allow", "judge", "ask", "deny"].indexOf(
-      planActionGate({
-        resolved: resolveActionApprovalForTools({ ...call, rules }),
-        mode,
-        consequential: true,
-        checkerConfigured: true,
-      }),
-    );
-
-  it("tell a built-in, an app action, an MCP tool and a shell command of one name apart", () => {
-    const looser: string[] = [];
-    for (const name of BUILTIN_TOOL_NAMES) {
-      const route = {
-        connectorId: "demo",
-        resourceId: "mail",
-        connectionId: "work",
-        toolName: name,
-      };
-      const tool = (matchValue: string) => ({ matchKind: "tool", matchValue }) as const;
-      const app = tool(appToolApprovalKey(route)!);
-      const mcp = tool(`mcp__files__${name}`);
-      const command = { matchKind: "command", matchValue: name } as const;
-      const calls: Array<{ targets: object[]; call: ApprovalCall }> = [
-        { targets: [tool(name)], call: { tools: [{ name }] } },
-        {
-          targets: [app],
-          call: {
-            viaConnector: true,
-            tools: [connectorToolApprovalIdentity(`${name}__work`, route)],
-          },
-        },
-        { targets: [mcp], call: { viaConnector: true, tools: [{ name: mcp.matchValue }] } },
-        { targets: [command, tool("shell")], call: shellCall(`${name} --now`) },
-      ];
-      const rules = [tool(name), app, mcp, command].flatMap((target) =>
-        EFFECTS.map((effect): ActionApprovalRule => ({ ...target, effect })),
-      );
-      for (const { targets, call } of calls)
-        for (const mode of MODES)
-          for (const account of [[], ...rules.map((rule) => [rule])]) {
-            const alone = strictness(call, account, mode);
-            for (const own of rules) {
-              const allowed =
-                own.effect === "always_allow" &&
-                targets.some(
-                  (target) =>
-                    JSON.stringify(target) ===
-                    JSON.stringify({ matchKind: own.matchKind, matchValue: own.matchValue }),
-                );
-              if (
-                !allowed &&
-                strictness(call, [...account, { ...own, forBot: true }], mode) < alone
-              )
-                looser.push(JSON.stringify({ call, mode, account, own }));
-            }
-          }
-    }
-    expect(looser).toEqual([]);
-  });
-
-  it("ask less often than the same rules of the account only where an Allow replaces an Ask", () => {
-    const app = connectorToolApprovalIdentity("gmail_send_email__work", {
-      connectorId: "demo",
-      resourceId: "mail",
-      connectionId: "work",
-      toolName: "gmail_send_email",
-    });
-    const scoped = { connectionId: "server", connectionName: "Server", path: "mail.send" };
-    const calls: ApprovalCall[] = [
-      { tools: [{ name: "web_fetch" }], site: "example.com" },
-      { tools: [{ name: "paid_request" }], site: "example.com" },
-      { tools: [{ name: "schedule_create" }], site: "example.com" },
-      { viaConnector: true, tools: [{ ...app, connectorKind: "gmail" }] },
-      {
-        viaConnector: true,
-        tools: [{ name: scoped.path, connectionId: scoped.connectionId }],
-        wrapper: { name: "mcp__server__batch", forceAsk: true },
-      },
-      shellCall("cargo publish"),
-      shellCall("rm x && cargo publish"),
-    ];
-    const targets = [
-      ...["web_fetch", "paid_request", "schedule_create", "shell"],
-      ...[...app.aliases, app.name, "mcp__server__batch"],
-    ]
-      .map((matchValue): Omit<ActionApprovalRule, "effect"> => ({ matchKind: "tool", matchValue }))
-      .concat([
-        everySite,
-        oneSite,
-        { matchKind: "connector", matchValue: "gmail" },
-        { matchKind: "category", matchValue: "email" },
-        { matchKind: "connection_tool", matchValue: connectionToolRuleValue(scoped) },
-        ...["rm", "cargo", "cargo publish"].map(
-          (matchValue) => ({ matchKind: "command", matchValue }) as const,
-        ),
-      ]);
-    const rules = targets.flatMap((target) =>
-      EFFECTS.map((effect): ActionApprovalRule => ({ ...target, effect })),
-    );
-    const replaced = new Set<string>();
-    for (const call of calls)
-      for (const mode of MODES)
-        for (const account of rules)
-          for (const own of rules) {
-            const together = strictness(call, [account, own], mode);
-            const forBot = strictness(call, [account, { ...own, forBot: true }], mode);
-            if (forBot >= together) continue;
-            expect([account.effect, own.effect]).toEqual(["require_approval", "always_allow"]);
-            replaced.add(`${own.matchValue} over ${account.matchValue}`);
-          }
-    const different = [...replaced].filter((pair) => {
-      const [own, account] = pair.split(" over ");
-      return own !== account;
-    });
-    expect(different.sort()).toEqual(["* over web_fetch", "web_fetch over *"]);
-  });
-
-  it("weigh a shell command's rules by the command they name", () => {
-    const rule = (effect: ActionApprovalRule["effect"], matchValue: string, forBot = false) => ({
-      effect,
-      matchKind: matchValue === "shell" ? ("tool" as const) : ("command" as const),
-      matchValue,
-      forBot,
-    });
-    const allow = (value: string) => rule("always_allow", value, true);
-    const gate = (command: string, ...rules: ActionApprovalRule[]) =>
-      resolveActionApprovalForTools({ ...shellCall(command), rules }).source;
-    // The bot's Allow replaces the account's Ask on that very command, not on a longer or shorter one.
-    expect(gate("cargo publish", rule("require_approval", "cargo"), allow("cargo"))).toBe(
-      "always_allow",
-    );
-    expect(gate("cargo publish", rule("require_approval", "cargo publish"), allow("cargo"))).toBe(
-      "require_approval",
-    );
-    expect(gate("cargo publish", rule("require_approval", "cargo"), allow("cargo publish"))).toBe(
-      "require_approval",
-    );
-    // Every part of a chain counts.
-    const chain = "rm x && git push";
-    expect(gate(chain, rule("require_approval", "rm"), allow("git push"))).toBe("require_approval");
-    expect(gate(chain, rule("deny", "rm"), allow("git push"), allow("rm"))).toBe("deny");
-    expect(gate(chain, rule("require_approval", "rm"), allow("git push"), allow("rm"))).toBe(
-      "always_allow",
-    );
-    expect(gate(chain, allow("git push"))).toBe("default");
-    // A command is more specific than the Shell tool, whoever saved it.
-    expect(gate("git push", rule("require_approval", "git push"), allow("shell"))).toBe(
-      "require_approval",
-    );
-    expect(gate("git push", rule("deny", "git push"), allow("shell"))).toBe("deny");
-    expect(
-      gate("git push", rule("always_allow", "git push"), rule("require_approval", "shell", true)),
-    ).toBe("always_allow");
-    expect(gate("git push", rule("always_allow", "git push"), rule("deny", "shell", true))).toBe(
-      "deny",
-    );
-    // Nobody can always allow a wrapper, so a row saved elsewhere does nothing.
-    expect(gate("bash -c 'rm x'", allow("bash"), allow("rm"))).toBe("default");
-  });
-
-  it("let Every site cover the page tools although it is not a rule for them", () => {
-    // Without that, equally specific rules for two targets would leave the account's Ask standing.
-    const allow = { ...everySite, effect: "always_allow", forBot: true } as const;
-    for (const toolName of ["web_fetch", "browser_navigate"])
-      expect(
-        resolveActionApprovalDetail({
-          toolName,
-          site: oneSite.matchValue,
-          rules: [{ effect: "require_approval", matchKind: "tool", matchValue: toolName }, allow],
-        }).decision,
-      ).toBe("allow");
-    // A watch is no page visit: the bot may create routines, but the member asks about sites.
-    expect(
-      resolveActionApprovalDetail({
-        toolName: "schedule_create",
-        site: oneSite.matchValue,
-        rules: [
-          { ...everySite, effect: "require_approval" },
-          { ...allow, matchKind: "tool", matchValue: "schedule_create" },
-        ],
-      }).decision,
-    ).toBe("ask");
-  });
-
-  it("never pass a block, or an Ask for a more specific target", () => {
-    const allowAll = { ...everySite, effect: "always_allow", forBot: true } as const;
-    for (const target of [everySite, oneSite, fetching])
-      expect(decide({ ...target, effect: "deny" }, allowAll)).toBe("deny");
-    expect(decide({ ...oneSite, effect: "require_approval" }, allowAll)).toBe("ask");
-    expect(
-      decide({ ...oneSite, effect: "deny" }, { ...oneSite, effect: "always_allow", forBot: true }),
-    ).toBe("deny");
   });
 });
 

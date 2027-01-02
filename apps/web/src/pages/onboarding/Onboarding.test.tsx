@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { deferred } from "@rakazo/core/test-async";
@@ -22,6 +22,12 @@ vi.mock("../../lib/query/rpc", () => {
   const rpc = {
     analytics: { starterCreditRecovery: vi.fn(async () => ({ attempt: 2 })) },
     onboarding: { firstBot: vi.fn() },
+    connections: {
+      catalog: vi.fn(async () => []),
+      list: vi.fn(async () => []),
+      begin: vi.fn(),
+      complete: vi.fn(),
+    },
     billing: {
       selectFunding: vi.fn(async () => ({ ok: true })),
       purchaseCredits: vi.fn(async () => ({ url: "https://checkout.example.test/" })),
@@ -33,6 +39,7 @@ vi.mock("../../lib/query/rpc", () => {
     }),
     models: {
       connect: vi.fn(),
+      beginOAuth: vi.fn(() => new Promise(() => {})),
       list: vi.fn(async () => [
         {
           provider: "openai-compatible",
@@ -480,4 +487,97 @@ it("cleans up the account session before the browser globals are torn down", asy
     vi.stubGlobal("window", browserWindow);
   }
   expect(removeListener).toHaveBeenCalledWith("storage", expect.any(Function));
+});
+
+it("starts browser sign-in only when requested after choosing a subscription", async () => {
+  vi.mocked(rpc.models.list).mockResolvedValueOnce([
+    {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      id: "claude-haiku-5-5",
+      label: "Claude Haiku 5.5",
+      billing: "",
+      signIn: "auth-url",
+      subscriptionName: "Claude subscription",
+      oauthLabel: "Sign in with Claude",
+      recommended: true,
+    },
+  ] as never);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = mountRoot(host);
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+  );
+  const choice = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Claude subscription",
+  )!;
+  await act(async () => choice.click());
+  expect(rpc.models.beginOAuth).not.toHaveBeenCalled();
+  const signIn = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Sign in with Claude",
+  )!;
+  await act(async () => signIn.click());
+  expect(rpc.models.beginOAuth).toHaveBeenCalledTimes(1);
+});
+
+it("offers featured apps after model setup and advances to firstBot on Not now", async () => {
+  vi.mocked(rpc.connections.catalog).mockResolvedValueOnce([
+    {
+      connectorId: "composio",
+      slug: "gmail",
+      name: "Gmail",
+      connected: false,
+      noAuth: false,
+      logo: null,
+    },
+    {
+      connectorId: "composio",
+      slug: "googlecalendar",
+      name: "Google Calendar",
+      connected: false,
+      noAuth: false,
+      logo: null,
+    },
+  ] as never);
+  vi.mocked(rpc.onboarding.firstBot).mockResolvedValueOnce({ botId: "bot-1" } as never);
+
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = mountRoot(host);
+  let path = "";
+  function Probe() {
+    path = useLocation().pathname;
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+          <Route path="/app/:botId" element={<Probe />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: false, needsSignupSurvey: false, billingEnabled: false }),
+  );
+  expect(host.querySelector('[data-testid="onboarding-apps-step"]')).not.toBeNull();
+  expect(host.textContent).toContain("Connect Gmail");
+  expect(host.textContent).toContain("Not now");
+
+  const skip = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Not now",
+  )!;
+  await act(async () => skip.click());
+  expect(rpc.onboarding.firstBot).toHaveBeenCalledTimes(1);
+  expect(path).toBe("/app/bot-1");
 });

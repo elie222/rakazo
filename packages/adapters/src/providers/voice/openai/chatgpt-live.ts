@@ -5,14 +5,14 @@ import type {
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
-import { ClientError, deadlineSignal, retry } from "@rakazo/core";
+import { ClientError, cancelResponseBody, deadlineSignal, retry } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   CODEX_RESIDENCY_HEADER,
   codexComputeResidency,
   oauthCredentialAccountId,
 } from "../../../runtime/pi/models/model-auth-resolution.js";
-import { CHATGPT_LIVE_VOICES, openAIVoice } from "../../../voice/openai-voices.js";
+import { chatGptVoiceId } from "../../../voice/openai-voices.js";
 import type { RealtimeSocketHandle } from "../../../voice/realtime-ws.js";
 import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
 import { VoiceProviderUnavailableError } from "../../../voice/voice-http.js";
@@ -222,7 +222,7 @@ async function openSession(
         session: {
           model,
           instructions: delegation.instructions,
-          audio: { output: { voice: openAIVoice(request.voiceId, CHATGPT_LIVE_VOICES, "cove") } },
+          audio: { output: { voice: chatGptVoiceId(request.voiceId) } },
           delegation: { type: "client" },
         },
       }),
@@ -232,7 +232,7 @@ async function openSession(
       throw new VoiceProviderUnavailableError(undefined, { cause });
     });
     if (!response.ok) {
-      await bestEffort("cancel ChatGPT live refusal", response.body?.cancel());
+      cancelResponseBody(response);
       log.warn("ChatGPT refused a live call", { status: response.status });
       throw callRefusal(response.status);
     }
@@ -272,7 +272,9 @@ async function openSession(
         return {
           delegates: true,
           appendAudio: (payload) => {
-            audio.send(Buffer.from(payload, "base64"));
+            const pcm = Buffer.from(payload, "base64");
+            conversation.callerAudio(pcm);
+            audio.send(pcm);
             return true;
           },
           instruct: (text) => {

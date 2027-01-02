@@ -1,24 +1,9 @@
 import type { AgentToolExecutionResult } from "@rakazo/adapter-kit";
 import { ModelOutputError } from "@rakazo/adapter-kit";
-import { FLEET_WRITE_TOOL_NAMES } from "@rakazo/contracts";
-import type { BoundApprovalRoute } from "@rakazo/core";
-import {
-  APPROVED_ACTION_NOT_RUN_ERROR,
-  boundDirectApprovalDetails,
-  catalogApprovalDetails,
-} from "@rakazo/core";
+import { FLEET_WRITE_TOOL_NAMES, renamedBuiltinToolName } from "@rakazo/contracts";
+import { APPROVED_ACTION_NOT_RUN_ERROR } from "@rakazo/core";
 import { APPROVAL_EXPIRED_RESULT } from "@rakazo/db";
 import { argumentGiven } from "../bots/update-bot-patch.js";
-
-export type { BoundApprovalRoute } from "@rakazo/core";
-export {
-  approvalRequestRoute,
-  boundDirectApprovalDetails,
-  boundDirectApprovalRequest,
-  catalogApprovalDetails,
-  catalogApprovalRequest,
-  DIRECT_APPROVAL_TAG,
-} from "@rakazo/core";
 
 export type ApprovalPausedToolResult = AgentToolExecutionResult & { terminate: true };
 
@@ -76,7 +61,10 @@ export interface ApprovedEffectReplayQueue {
 export function createApprovedEffectReplayQueue(
   effects: readonly ApprovedEffectReplay[],
 ): ApprovedEffectReplayQueue {
-  const pending = [...effects];
+  const pending = effects.map((effect) => ({
+    ...effect,
+    kind: renamedBuiltinToolName(effect.kind),
+  }));
 
   return {
     nextToolName() {
@@ -148,6 +136,123 @@ export function approvedReplayArgs(
     throw new TypeError("Approved tool request is not a JSON object");
   }
   return approvedRequest as Record<string, unknown>;
+}
+
+export const DIRECT_APPROVAL_TAG = "direct";
+
+export type BoundApprovalRoute = {
+  connectorId: string;
+  resourceId: string;
+  toolName: string;
+  resourceRevision?: string | number;
+  connectionId?: string;
+};
+
+export function catalogApprovalRequest(
+  toolName: string,
+  args: Record<string, unknown>,
+  marker: string,
+  route?: BoundApprovalRoute,
+): unknown[] {
+  return route ? [marker, toolName, args, route] : [marker, toolName, args];
+}
+
+export function catalogApprovalDetails(
+  request: unknown,
+  marker: string,
+): { toolName: string; args: Record<string, unknown>; route?: BoundApprovalRoute } | undefined {
+  if (
+    !Array.isArray(request) ||
+    (request.length !== 3 && request.length !== 4) ||
+    request[0] !== marker ||
+    typeof request[1] !== "string" ||
+    !request[1].endsWith("_execute_tool") ||
+    !request[2] ||
+    typeof request[2] !== "object" ||
+    Array.isArray(request[2])
+  ) {
+    return undefined;
+  }
+  if (request.length === 3) {
+    return { toolName: request[1], args: request[2] as Record<string, unknown> };
+  }
+  const route = request[3];
+  if (
+    !route ||
+    typeof route !== "object" ||
+    Array.isArray(route) ||
+    typeof (route as BoundApprovalRoute).connectorId !== "string" ||
+    typeof (route as BoundApprovalRoute).resourceId !== "string" ||
+    typeof (route as BoundApprovalRoute).toolName !== "string" ||
+    ((route as BoundApprovalRoute).connectionId !== undefined &&
+      typeof (route as BoundApprovalRoute).connectionId !== "string") ||
+    ((route as BoundApprovalRoute).resourceRevision !== undefined &&
+      typeof (route as BoundApprovalRoute).resourceRevision !== "string" &&
+      typeof (route as BoundApprovalRoute).resourceRevision !== "number")
+  ) {
+    return undefined;
+  }
+  return {
+    toolName: request[1],
+    args: request[2] as Record<string, unknown>,
+    route: route as BoundApprovalRoute,
+  };
+}
+
+export function boundDirectApprovalRequest(
+  route: BoundApprovalRoute,
+  args: Record<string, unknown>,
+  marker: string,
+): unknown[] {
+  return [marker, DIRECT_APPROVAL_TAG, { route, args }];
+}
+
+export function boundDirectApprovalDetails(
+  request: unknown,
+  marker: string,
+): { route: BoundApprovalRoute; args: Record<string, unknown> } | undefined {
+  if (
+    !Array.isArray(request) ||
+    request.length !== 3 ||
+    request[0] !== marker ||
+    request[1] !== DIRECT_APPROVAL_TAG ||
+    !request[2] ||
+    typeof request[2] !== "object" ||
+    Array.isArray(request[2])
+  ) {
+    return undefined;
+  }
+  const payload = request[2] as { route?: unknown; args?: unknown };
+  const route = payload.route;
+  if (
+    !route ||
+    typeof route !== "object" ||
+    Array.isArray(route) ||
+    typeof (route as BoundApprovalRoute).connectorId !== "string" ||
+    typeof (route as BoundApprovalRoute).resourceId !== "string" ||
+    typeof (route as BoundApprovalRoute).toolName !== "string" ||
+    ((route as BoundApprovalRoute).connectionId !== undefined &&
+      typeof (route as BoundApprovalRoute).connectionId !== "string") ||
+    ((route as BoundApprovalRoute).resourceRevision !== undefined &&
+      typeof (route as BoundApprovalRoute).resourceRevision !== "string" &&
+      typeof (route as BoundApprovalRoute).resourceRevision !== "number") ||
+    !payload.args ||
+    typeof payload.args !== "object" ||
+    Array.isArray(payload.args)
+  ) {
+    return undefined;
+  }
+  return {
+    route: route as BoundApprovalRoute,
+    args: payload.args as Record<string, unknown>,
+  };
+}
+
+export function approvalRequestRoute(request: unknown, marker: string) {
+  return (
+    boundDirectApprovalDetails(request, marker)?.route ??
+    catalogApprovalDetails(request, marker)?.route
+  );
 }
 
 export function approvalRoutesMatch(
@@ -384,7 +489,7 @@ export function resolveDuplicateEffectGate(
 
 export type UncertainEffectResult = { error: string; uncertain: true };
 
-/** Fleet writes, including `update_bot` on a child, are checked with list_fleet. */
+/** Fleet writes, including `update_bot` on a child, are checked with list_bots. */
 function changesTheFleet(toolName: string, args: Record<string, unknown> | undefined): boolean {
   return (
     (FLEET_WRITE_TOOL_NAMES as readonly string[]).includes(toolName) ||
@@ -400,7 +505,7 @@ export function uncertainEffectResult(
     toolName === "set_child_bot_model" || toolName === "create_child_routine"
       ? "Ask the owner to verify the outcome before proposing another change; do not retry automatically."
       : changesTheFleet(toolName, args)
-        ? "Call list_fleet to check whether it happened before retrying."
+        ? "Call list_bots to check whether it happened before retrying."
         : "Verify the destination before proposing another action.";
   return {
     error: `The earlier ${toolName} execution was interrupted, so its outcome is unknown. It was not replayed to avoid a duplicate side effect. ${verify}`,

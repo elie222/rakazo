@@ -9,6 +9,8 @@ import { toast } from "@rakazo/ui-web";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { QueryClient, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
+import { resetOptimisticUnread } from "../chat/optimistic-unread";
+import { notifyQueryUserChange } from "./query-user";
 import type { RpcClient } from "./rpc";
 import { createSpaceRpc, rpcForSpace, selectedSpaceId } from "./rpc";
 import { useBoundSpaceId } from "./space-rpc";
@@ -37,6 +39,19 @@ export type SpaceQueries = RouterUtils<RpcClient>;
 
 function scopePath(userId: string | null, spaceId: string | null): string[] {
   return [`user:${userId ?? ""}`, `space:${spaceId ?? ""}`];
+}
+
+/** Extracts `{ userId, spaceId }` from a scoped query key created by `spaceQueries`. */
+export function scopeIdsFromQueryKey(queryKey: readonly unknown[]): {
+  userId: string | null;
+  spaceId: string | null;
+} {
+  const path = Array.isArray(queryKey[0]) ? queryKey[0] : [];
+  const rawUser =
+    typeof path[0] === "string" && path[0].startsWith("user:") ? path[0].slice(5) : "";
+  const rawSpace =
+    typeof path[1] === "string" && path[1].startsWith("space:") ? path[1].slice(6) : "";
+  return { userId: rawUser || null, spaceId: rawSpace || null };
 }
 
 const scopes = new Map<string, SpaceQueries>();
@@ -197,6 +212,14 @@ let cachedUserId: string | null | undefined;
 
 /** Forgets everything cached for another user, so sign-out or a switch never shows their data. */
 export function setQueryUser(userId: string | null): void {
-  if (cachedUserId !== undefined && cachedUserId !== userId) queryClient.clear();
+  const previous = cachedUserId;
+  if (previous !== undefined && previous !== userId) {
+    queryClient.clear();
+    resetOptimisticUnread();
+  }
   cachedUserId = userId;
+  const notified = notifyQueryUserChange(userId);
+  if (!userId && notified === 0) {
+    void import("../cache/local-cache").then(({ localCache }) => localCache.setUser(null));
+  }
 }

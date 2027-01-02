@@ -1,26 +1,29 @@
 import type {
+  ActionApprovalRule,
   ApprovalMode,
-  ApprovalRuleScope,
   EffectiveApprovalTarget,
   SettingsScope,
 } from "@rakazo/contracts";
-import { ANY_SITE_RULE_VALUE, APPROVAL_RULES_CHANGED, ScopedBatchAction } from "@rakazo/contracts";
-import type { ActionApprovalRule, StandingApproval } from "@rakazo/core";
+import {
+  ActionApprovalRuleSchema,
+  ANY_SITE_RULE_VALUE,
+  APPROVAL_RULES_CHANGED,
+  connectionToolRuleValue,
+  ScopedBatchAction,
+} from "@rakazo/contracts";
 import {
   approvalRuleTargetKey,
-  botRulesDecide,
   ClientError,
   commandAllowsStandingApproval,
   normalizeCommandRuleValue,
   parseStoredApprovalMode,
-  standingApprovalRules,
-  storedApprovalCall,
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import * as z from "zod";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import { advisoryLock, approvalAccountLock, approvalRuleLock } from "../database/advisory-locks.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
+import { lockRows } from "../database/row-locks.js";
 import { storedText } from "../database/text-sanitization.js";
 import { organizationPolicyForSpace } from "../spaces/organization-policy.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
@@ -30,11 +33,11 @@ type Scope = { userId: string; spaceId: string };
 type ConfirmationsTx = ConfirmationsClient & Pick<Prisma.TransactionClient, "$queryRaw">;
 type ConfirmationsClient = Pick<
   PrismaClient,
+  | "bot"
   | "space"
   | "spaceSettingOverride"
   | "actionApprovalRule"
   | "userActionApprovalRule"
-  | "botActionApprovalRule"
   | "actionAutoReviewPreference"
   | "userActionAutoReviewPreference"
 >;
@@ -55,6 +58,44 @@ export function storedBatchActions(
   );
 }
 
+/** Locks the MCP server referenced by a pending standing-approval card before the thread lock. */
+export async function lockStandingApprovalServer(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "message" | "externalEffect">,
+  input: { messageId: string; threadId: string; runId: string; spaceId: string },
+  readAsk: (message: { id: string; blocks: Prisma.JsonValue }) =>
+    | {
+        approvalEffectId?: string;
+        emailRecipients?: unknown;
+        actions?: Array<{ id: string }>;
+      }
+    | undefined,
+): Promise<void> {
+  const preview = await tx.message.findFirst({
+    where: { id: input.messageId, threadId: input.threadId, runId: input.runId, role: "bot" },
+  });
+  const ask = preview ? readAsk(preview) : undefined;
+  if (!ask?.approvalEffectId || ask.emailRecipients) return;
+  if (!ask.actions?.some((action) => action.id === "always")) return;
+  const effect = await tx.externalEffect.findFirst({
+    where: {
+      id: ask.approvalEffectId,
+      spaceId: input.spaceId,
+      runId: input.runId,
+      status: "intended",
+    },
+    select: { id: true, batchActions: true },
+  });
+  if (!effect) return;
+  try {
+    const scoped = storedBatchActions(effect.batchActions, effect.id)?.find(
+      (tool) => typeof tool !== "string",
+    );
+    await lockRows(tx, { mcp_servers: scoped?.connectionId }, { mode: "share" });
+  } catch {
+    // Invalid batch actions are reported during the locked approval check.
+  }
+}
+
 export async function currentBatchStandingApproval(
   tx: Pick<Prisma.TransactionClient, "$queryRaw" | "mcpServer">,
   tools: z.infer<typeof BatchActions>,
@@ -69,9 +110,11 @@ export async function currentBatchStandingApproval(
   let revision: number | undefined;
   if (server.organizationId) {
     // Keep the shared server revision stable until the answer and rule save commit together.
-    const [current] = await tx.$queryRaw<Array<{ revision: number }>>`
-      SELECT revision FROM mcp_servers WHERE id = ${scoped.connectionId} FOR SHARE
-    `;
+    await lockRows(tx, { mcp_servers: scoped.connectionId }, { mode: "share" });
+    const current = await tx.mcpServer.findUnique({
+      where: { id: scoped.connectionId },
+      select: { revision: true },
+    });
     if (!current) return [];
     revision = current.revision;
   }
@@ -113,17 +156,13 @@ export class ApprovalRulesChangedError extends ClientError {
 async function approvalWriteTarget(
   tx: ConfirmationsTx,
   scope: Scope,
-  requested?: ApprovalRuleScope,
+  requested?: SettingsScope,
   expected?: EffectiveApprovalTarget,
-): Promise<ApprovalRuleScope> {
+) {
   if (expected && requested !== undefined && requested !== expected.scope) {
     throw new ApprovalRulesChangedError();
   }
-  // The rule's foreign key takes this lock too. Bot settings lock the bot before their members.
-  if (typeof requested === "object")
-    await tx.$queryRaw`SELECT id FROM bots WHERE id = ${requested.botId} FOR KEY SHARE`;
   await lockSpaceSettings(tx, scope);
-  if (typeof requested === "object") return requested;
   const effective = await confirmationsTarget(tx, scope, expected ? undefined : requested);
   if (expected && (expected.spaceId !== scope.spaceId || expected.scope !== effective)) {
     throw new ApprovalRulesChangedError();
@@ -146,62 +185,69 @@ export function readEffectiveApprovalRules(prisma: PrismaClient, actor: Scope) {
   );
 }
 
+/** The person's rules, and with `botId` the ones they set for that bot too. */
 export async function listApprovalRules(
   prisma: ConfirmationsClient,
-  scope: Scope,
-  requested?: ApprovalRuleScope,
+  scope: Scope & { botId?: string },
+  requested?: SettingsScope,
 ) {
   const orderBy = { createdAt: "asc" } as const;
-  const target =
-    typeof requested === "object" ? requested : await confirmationsTarget(prisma, scope, requested);
-  const rows =
-    typeof target === "object"
-      ? await prisma.botActionApprovalRule.findMany({ where: botRules(scope, target), orderBy })
-      : target === "account"
-        ? await prisma.userActionApprovalRule.findMany({ where: { userId: scope.userId }, orderBy })
-        : await prisma.actionApprovalRule.findMany({
-            where: { spaceId: scope.spaceId, createdByUserId: scope.userId },
-            orderBy,
-          });
-  // Account rules can also apply outside this organization. Keep the stored copy intact.
-  if (!rows.some((rule) => rule.effect === "always_allow")) return rows;
-  return (await organizationPolicyForSpace(prisma, scope.spaceId)).allowPermanentApprovals
-    ? rows
-    : rows.filter((rule) => rule.effect !== "always_allow");
-}
-
-function botRules(scope: Scope, { botId }: { botId: string }) {
-  return { spaceId: scope.spaceId, botId, userId: scope.userId };
-}
-
-/** Every rule for a run: the copy that applies in the Space, then the member's rules for the bot. */
-export async function listRunApprovalRules(
-  prisma: ConfirmationsClient,
-  { botId, ...scope }: Scope & { botId: string | undefined },
-): Promise<Array<ActionApprovalRule & { id: string }>> {
-  const [rules, forBot] = await Promise.all([
-    listApprovalRules(prisma, scope),
-    botId === undefined ? [] : listApprovalRules(prisma, scope, { botId }),
+  const target = await confirmationsTarget(prisma, scope, requested);
+  const [rows, bot] = await Promise.all([
+    target === "account"
+      ? prisma.userActionApprovalRule.findMany({ where: { userId: scope.userId }, orderBy })
+      : prisma.actionApprovalRule.findMany({
+          where: { spaceId: scope.spaceId, createdByUserId: scope.userId },
+          orderBy,
+        }),
+    scope.botId
+      ? prisma.bot.findUnique({
+          where: { id: scope.botId, spaceId: scope.spaceId },
+          select: { id: true, approvalRules: true },
+        })
+      : null,
   ]);
-  return [...rules, ...forBot.map((rule) => ({ ...rule, forBot: true }))] as Array<
-    ActionApprovalRule & { id: string }
-  >;
+  const botRules = bot ? botApprovalRulesFor(bot, scope.userId) : [];
+  return withoutRevokedAllows(prisma, scope.spaceId, [
+    ...rows,
+    ...botRules.map((rule) => ({
+      ...rule,
+      createdAt: new Date(rule.createdAt),
+      ownBot: true as const,
+    })),
+  ]);
 }
 
-/** Gives a new bot the member's own rules for another, or only those with `effect`. */
-export async function copyBotRules(
-  tx: Pick<Prisma.TransactionClient, "botActionApprovalRule">,
-  scope: Scope,
-  from: string,
-  to: string,
-  effect?: Prisma.StringFilter,
+/** Account rules can also apply outside this organization. Keep the stored copy intact. */
+export async function withoutRevokedAllows<Rule extends { effect: string }>(
+  prisma: ConfirmationsClient,
+  spaceId: string,
+  rules: Rule[],
 ) {
-  const rules = await tx.botActionApprovalRule.findMany({
-    where: { ...botRules(scope, { botId: from }), effect },
-    select: { effect: true, matchKind: true, matchValue: true },
-  });
-  const owner = botRules(scope, { botId: to });
-  await tx.botActionApprovalRule.createMany({ data: rules.map((rule) => ({ ...rule, ...owner })) });
+  if (!rules.some((rule) => rule.effect === "always_allow")) return rules;
+  return (await organizationPolicyForSpace(prisma, spaceId)).allowPermanentApprovals
+    ? rules
+    : rules.filter((rule) => rule.effect !== "always_allow");
+}
+
+/** Each person's rules for the bot, in one list on it. */
+const StoredBotRulesSchema = z.array(ActionApprovalRuleSchema.extend({ userId: z.string() }));
+type StoredBotRules = { id: string; approvalRules: unknown };
+
+export function storedBotRules(bot: StoredBotRules) {
+  return readJsonColumn(
+    StoredBotRulesSchema,
+    bot.approvalRules,
+    { table: "bots", column: "approvalRules", id: bot.id },
+    "reject",
+  );
+}
+
+/** The rules this person set for the bot, which hold for their own runs alone. */
+export function botApprovalRulesFor(bot: StoredBotRules, userId: string): ActionApprovalRule[] {
+  return storedBotRules(bot).flatMap(({ userId: setBy, ...rule }) =>
+    setBy === userId ? [rule] : [],
+  );
 }
 
 /**
@@ -211,19 +257,13 @@ export async function copyBotRules(
 export async function lockApprovalRule(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   scope: Scope,
-  target: ApprovalRuleScope,
+  target: SettingsScope,
   rule: { matchKind: string; matchValue: string },
 ) {
   const owner =
-    typeof target === "object"
-      ? `bot:${target.botId}:${scope.userId}`
-      : target === "account"
-        ? `account:${scope.userId}`
-        : `${scope.spaceId}:${scope.userId}`;
+    target === "account" ? `account:${scope.userId}` : `${scope.spaceId}:${scope.userId}`;
   const value = approvalRuleTargetKey(rule.matchKind, rule.matchValue);
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-rule:${owner}:${rule.matchKind}:${value}`}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, approvalRuleLock(owner, rule.matchKind, value));
 }
 
 /**
@@ -235,24 +275,15 @@ export async function lockAccountApprovals(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   scope: Scope,
 ) {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-account:${scope.userId}`}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, approvalAccountLock(scope.userId));
 }
 
-/**
- * Saves a rule once and drops any other effect on the same match in the same copy, so a match
- * has one rule. Tool paths on a connection match exactly, other targets ignore case, and the lock
- * keeps concurrent saves of different effects from both landing. Runs in the caller's transaction.
- */
-export async function saveApprovalRule(
-  tx: ConfirmationsTx,
+/** The rule as it is stored, refused when nobody may save it. */
+export async function checkedApprovalRule<Input extends ApprovalRuleInput>(
+  tx: ConfirmationsClient,
   scope: Scope,
-  input: ApprovalRuleInput,
-  requested?: ApprovalRuleScope,
-  expected?: EffectiveApprovalTarget,
-  keepStricter = false,
-) {
+  input: Input,
+): Promise<Input> {
   // The row stores the match value repaired, so the lock, the comparison and the save go by that.
   const cleanedMatchValue = storedText(input.matchValue, "matchValue");
   const normalizedCommand =
@@ -289,7 +320,25 @@ export async function saveApprovalRule(
     !(await organizationPolicyForSpace(tx, scope.spaceId)).allowPermanentApprovals
   )
     throw new OrganizationApprovalError("permanent approvals");
+  return rule;
+}
+
+/**
+ * Saves a rule once and drops any other effect on the same match in the same copy, so a match
+ * has one rule. Tool paths on a connection match exactly, other targets ignore case, and the lock
+ * keeps concurrent saves of different effects from both landing. Runs in the caller's transaction.
+ */
+export async function saveApprovalRule(
+  tx: ConfirmationsTx,
+  scope: Scope,
+  input: ApprovalRuleInput,
+  requested?: SettingsScope,
+  expected?: EffectiveApprovalTarget,
+  keepStricter = false,
+) {
+  const rule = await checkedApprovalRule(tx, scope, input);
   const target = await approvalWriteTarget(tx, scope, requested, expected);
+  const account = target === "account";
   const value = approvalRuleTargetKey(rule.matchKind, rule.matchValue);
   await lockApprovalRule(tx, scope, target, rule);
   // One rule per match, whatever its effect or spelling. Compared here, not with Prisma's
@@ -308,18 +357,7 @@ export async function saveApprovalRule(
       .map((row) => row.id);
   };
   const select = { id: true, effect: true, matchValue: true } as const;
-  if (typeof target === "object") {
-    const where = { ...botRules(scope, target), matchKind: rule.matchKind };
-    const ids = replaced(await tx.botActionApprovalRule.findMany({ where, select }));
-    await tx.botActionApprovalRule.deleteMany({ where: { id: { in: ids } } });
-    const match = { botId: target.botId, userId: scope.userId, ...rule };
-    return tx.botActionApprovalRule.upsert({
-      where: { botId_userId_effect_matchKind_matchValue: match },
-      create: { spaceId: scope.spaceId, ...match },
-      update: {},
-    });
-  }
-  if (target === "account") {
+  if (account) {
     const where = { userId: scope.userId, matchKind: rule.matchKind };
     const ids = replaced(await tx.userActionApprovalRule.findMany({ where, select }));
     await tx.userActionApprovalRule.deleteMany({ where: { id: { in: ids } } });
@@ -369,18 +407,16 @@ export async function removeApprovalRule(
   prisma: ConfirmationsTx,
   scope: Scope,
   id: string,
-  requested?: ApprovalRuleScope,
+  requested?: SettingsScope,
   expected?: EffectiveApprovalTarget,
 ) {
   const target = await approvalWriteTarget(prisma, scope, requested, expected);
   const { count } =
-    typeof target === "object"
-      ? await prisma.botActionApprovalRule.deleteMany({ where: { id, ...botRules(scope, target) } })
-      : target === "account"
-        ? await prisma.userActionApprovalRule.deleteMany({ where: { id, userId: scope.userId } })
-        : await prisma.actionApprovalRule.deleteMany({
-            where: { id, spaceId: scope.spaceId, createdByUserId: scope.userId },
-          });
+    target === "account"
+      ? await prisma.userActionApprovalRule.deleteMany({ where: { id, userId: scope.userId } })
+      : await prisma.actionApprovalRule.deleteMany({
+          where: { id, spaceId: scope.spaceId, createdByUserId: scope.userId },
+        });
   if (expected && count === 0) throw new ApprovalRulesChangedError();
 }
 
@@ -455,28 +491,31 @@ export async function saveAutoReviewPreference(
   }
 }
 
-/** Whether the bot's own rules would still decide the call this Always allow answers. */
-export async function botRulesOutrank(
-  tx: ConfirmationsTx,
-  { botId, ...scope }: Scope & { botId: string },
-  effect: { kind: string; request: unknown },
-  approval: StandingApproval,
-) {
-  // Held until the answer commits, so a bot rule cannot be saved between this read and the write.
-  await lockSpaceSettings(tx, scope);
-  const rules = (await listApprovalRules(tx, scope, { botId })) as ActionApprovalRule[];
-  return botRulesDecide(
-    rules,
-    standingApprovalRules(approval),
-    storedApprovalCall(effect, approval),
-  );
-}
-
-/** Saved where the member's confirmations apply in this Space: the account or its override. */
 export async function saveStandingApprovals(
   tx: ConfirmationsTx,
   scope: Scope,
-  approval: StandingApproval,
+  standingApproval: {
+    site: string | undefined;
+    commands?: string[];
+    tools: NonNullable<ReturnType<typeof storedBatchActions>>;
+  },
 ) {
-  for (const rule of standingApprovalRules(approval)) await saveStandingApproval(tx, scope, rule);
+  const { site, commands, tools } = standingApproval;
+  if (commands?.length) {
+    for (const command of commands) {
+      await saveStandingApproval(tx, scope, { matchKind: "command", matchValue: command });
+    }
+    return;
+  }
+  // Saved where the member's confirmations apply in this Space: the account or its override.
+  for (const tool of site ? [site] : tools) {
+    const target =
+      typeof tool === "string"
+        ? { matchKind: site ? "site" : "tool", matchValue: tool }
+        : {
+            matchKind: "connection_tool",
+            matchValue: connectionToolRuleValue(tool),
+          };
+    await saveStandingApproval(tx, scope, target);
+  }
 }

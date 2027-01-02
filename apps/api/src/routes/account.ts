@@ -13,7 +13,7 @@ import {
   PushSessionEndedError,
   validateCreditOfferingChoice,
 } from "@rakazo/adapters";
-import type { Actor, ApprovalRuleScope, Me, SettingsScope } from "@rakazo/contracts";
+import type { Actor, Me, SettingsScope } from "@rakazo/contracts";
 import { SpaceChangeKind, toggleStoredLab } from "@rakazo/contracts";
 import {
   abortableDelay,
@@ -38,21 +38,25 @@ import {
   isRecordNotFound,
   listApprovalRules,
   listAuditEvents,
+  listBotApprovalRules,
   listVoicePreferences,
   newestVoiceCredentialOrder,
   pageChangesScope,
   personalModelIn,
   readEffectiveApprovalRules,
   removeApprovalRule,
+  removeBotApprovalRule,
   runAsSystem,
   runAsTenant,
   saveApprovalRule,
   saveAutoReviewPreference,
+  saveBotApprovalRule,
   vaultChangesScope,
   voicePreferenceTarget,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
+import { writeAiDecision } from "../account/ai-decisions.js";
 import { approvalRuleDto } from "../account/approval-rules.js";
 import { desktopPresence, registerDesktopPush } from "../account/desktop-push.js";
 import { submitFeedback } from "../account/feedback.js";
@@ -120,17 +124,13 @@ function catalogKey(
 }
 
 export function accountRoutes(ctx: RouterContext) {
-  const { deps, os, authed, repos } = ctx;
+  const { deps, os, authed } = ctx;
   const releaseFreshness = createReleaseFreshness({
     revision: deps.env?.releaseCheckEnabled ? deps.env.gitSha : undefined,
   });
   const voiceCatalogCache = createVoiceCatalogCache();
   const preferencesChanged = (userId: string) =>
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
-  // Any member who can use the bot may keep their own rules for it.
-  const requireRuleBot = async (actor: Actor, scope?: ApprovalRuleScope) => {
-    if (typeof scope === "object") await repos.getBot(actor, scope.botId);
-  };
 
   return {
     releaseFreshness: authed.releaseFreshness.handler(async ({ context }) => {
@@ -148,15 +148,9 @@ export function accountRoutes(ctx: RouterContext) {
         declineAiConsent(deps, context.actor, input),
       ),
       revoke: authed.aiConsent.revoke.handler(async ({ context, input }) => {
-        const where = {
-          userId: context.actor.userId,
-          spaceId: context.actor.spaceId,
-          recipientKey: input.key ?? undefined,
-        };
-        // Withdrawing starts over: every recipient is asked about again.
-        await deps.prisma.$transaction(async (tx) => {
-          await tx.aiDataConsent.deleteMany({ where });
-          await tx.aiDataDecline.deleteMany({ where });
+        await writeAiDecision(deps.prisma, context.actor, {
+          decision: "UNANSWERED",
+          key: input.key,
         });
         return aiConsentStatus(deps, context.actor);
       }),
@@ -471,23 +465,29 @@ export function accountRoutes(ctx: RouterContext) {
         };
       }),
       list: authed.approvalRules.list.handler(async ({ context, input }) => {
-        await requireRuleBot(context.actor, input?.scope);
+        if (input?.botId)
+          return listBotApprovalRules(deps.prisma, { ...context.actor, botId: input.botId });
         const rows = await listApprovalRules(deps.prisma, context.actor, input?.scope);
         return rows.map(approvalRuleDto);
       }),
       set: authed.approvalRules.set.handler(async ({ context, input }) => {
-        const { scope, expectedTarget, ...rule } = input;
-        await requireRuleBot(context.actor, scope);
-        const saved = await deps.prisma.$transaction((tx) =>
-          saveApprovalRule(tx, context.actor, rule, scope, expectedTarget),
+        const { scope, expectedTarget, botId, ...rule } = input;
+        const saved = await deps.prisma.$transaction(async (tx) =>
+          botId
+            ? saveBotApprovalRule(tx, { ...context.actor, botId }, rule)
+            : approvalRuleDto(
+                await saveApprovalRule(tx, context.actor, rule, scope, expectedTarget),
+              ),
         );
         await preferencesChanged(context.actor.userId);
-        return approvalRuleDto(saved);
+        return saved;
       }),
       remove: authed.approvalRules.remove.handler(async ({ context, input }) => {
-        await requireRuleBot(context.actor, input.scope);
+        const { id, botId, scope, expectedTarget } = input;
         await deps.prisma.$transaction((tx) =>
-          removeApprovalRule(tx, context.actor, input.id, input.scope, input.expectedTarget),
+          botId
+            ? removeBotApprovalRule(tx, { ...context.actor, botId }, id)
+            : removeApprovalRule(tx, context.actor, id, scope, expectedTarget),
         );
         await preferencesChanged(context.actor.userId);
         return { ok: true as const };
@@ -828,12 +828,21 @@ export function accountRoutes(ctx: RouterContext) {
         if (!row) return [];
         const { provider, speechModel, realtimeModel } = row.cred;
         const language = input.language?.trim().toLowerCase() || undefined;
+        const standardOnly = input.standardOnly === true;
         return withVoiceConnection(provider, row.linked, () =>
           voiceCatalogCache.get(
-            catalogKey(row, "voices", speechModel, realtimeModel, language),
+            catalogKey(
+              row,
+              "voices",
+              speechModel,
+              realtimeModel,
+              language,
+              standardOnly ? "standard" : undefined,
+            ),
             () =>
               listConnectionVoices(deps, context.actor, row, {
                 language: input.language,
+                standardOnly,
                 signal: AbortSignal.timeout(20_000),
               }),
           ),

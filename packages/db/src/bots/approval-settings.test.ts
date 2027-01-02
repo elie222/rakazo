@@ -4,7 +4,6 @@ import type { PrismaClient } from "../database/client.js";
 import {
   findAutoReviewPreference,
   listApprovalRules,
-  listRunApprovalRules,
   removeApprovalRule,
   saveApprovalRule,
   saveAutoReviewPreference,
@@ -24,7 +23,6 @@ function confirmationsClient({ overridden = false, restricted = false } = {}) {
   const tables = {
     actionApprovalRule: table(),
     userActionApprovalRule: table(),
-    botActionApprovalRule: table(),
     actionAutoReviewPreference: table(),
     userActionAutoReviewPreference: table(),
   };
@@ -73,34 +71,6 @@ describe("approval rules", () => {
       expect(preferences.upsert).not.toHaveBeenCalled();
     },
   );
-
-  it("add one bot's rules to the copy that applies, within the organization's limits", async () => {
-    const account = { id: "account", ...rule, effect: "deny" };
-    const forBot = [
-      { id: "allow", ...rule },
-      { id: "ask", ...rule, matchValue: "delete", effect: "require_approval" },
-    ];
-    for (const restricted of [false, true]) {
-      const client = confirmationsClient({ restricted });
-      client.userActionApprovalRule.findMany.mockResolvedValue([account]);
-      client.botActionApprovalRule.findMany.mockResolvedValue(forBot);
-      await expect(
-        listRunApprovalRules(client.prisma, { ...scope, botId: "bot" }),
-      ).resolves.toEqual([
-        account,
-        ...forBot.slice(restricted ? 1 : 0).map((row) => ({ ...row, forBot: true })),
-      ]);
-      expect(client.botActionApprovalRule.findMany).toHaveBeenCalledWith({
-        where: { ...scope, botId: "bot" },
-        orderBy: { createdAt: "asc" },
-      });
-    }
-    const client = confirmationsClient({ restricted: true });
-    await expect(
-      saveApprovalRule(client.prisma, scope, rule, { botId: "bot" }),
-    ).rejects.toMatchObject({ kind: "FORBIDDEN" });
-    expect(client.botActionApprovalRule.upsert).not.toHaveBeenCalled();
-  });
 
   it("follow the account when the Space has no override", async () => {
     const client = confirmationsClient();
@@ -168,42 +138,13 @@ describe("approval rules", () => {
     await saveApprovalRule(client.prisma, scope, { ...rule, matchValue: "a\u0000b" });
 
     // The member's settings row lock is the first raw query; the rule's own lock is the second.
-    const lock = vi.mocked(client.prisma.$queryRaw).mock.calls[1]?.[0] as { values: unknown[] };
-    expect(lock.values).toEqual(["approval-rule:account:user:tool:a\uFFFDb"]);
+    const lockValues = vi.mocked(client.prisma.$queryRaw).mock.calls[1]?.slice(1);
+    expect(lockValues).toEqual(["approval-rule:account:user:tool:a\uFFFDb"]);
     expect(client.userActionApprovalRule.upsert).toHaveBeenCalledWith({
       where: { userId_effect_matchKind_matchValue: { userId: "user", ...stored } },
       create: { userId: "user", ...stored },
       update: {},
     });
-  });
-
-  it("save a command for one bot as the account's is saved, never a wrapper it may always run", async () => {
-    const client = confirmationsClient();
-    const target = { botId: "bot" };
-    const command = { matchKind: "command", matchValue: "  Git   PUSH " };
-    await saveApprovalRule(client.prisma, scope, { ...command, effect: "always_allow" }, target);
-    const stored = {
-      botId: "bot",
-      userId: "user",
-      effect: "always_allow",
-      matchKind: "command",
-      matchValue: "git push",
-    };
-    expect(client.botActionApprovalRule.upsert).toHaveBeenCalledExactlyOnceWith({
-      where: { botId_userId_effect_matchKind_matchValue: stored },
-      create: { spaceId: "space", ...stored },
-      update: {},
-    });
-    for (const matchValue of ["bash", "git", "rm x; ls"])
-      await expect(
-        saveApprovalRule(
-          client.prisma,
-          scope,
-          { effect: "always_allow", matchKind: "command", matchValue },
-          target,
-        ),
-      ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
-    expect(client.userActionApprovalRule.upsert).not.toHaveBeenCalled();
   });
 
   it("use the Space's own copy when it overrides confirmations", async () => {
@@ -340,7 +281,7 @@ describe("auto review", () => {
 
     const locks = vi.mocked(client.prisma.$queryRaw).mock;
     const locked = (text: string) =>
-      locks.calls.findIndex((call) => JSON.stringify(call[0]).includes(text));
+      locks.calls.findIndex((call) => JSON.stringify(call).includes(text));
     expect(locked("space_members")).toBeGreaterThanOrEqual(0);
     expect(locked("space_members")).toBeLessThan(locked("approval-account"));
     expect(locks.invocationCallOrder[locked("approval-account")]).toBeLessThan(

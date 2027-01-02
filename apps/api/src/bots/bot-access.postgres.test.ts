@@ -3,9 +3,8 @@ import { createRouterClient } from "@orpc/server";
 import { readPublicTask } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { BOT_AVATAR_FILE_PATH } from "@rakazo/contracts";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
 import {
-  answerRunInput,
   asSystem,
   createDb,
   createGroupRepos,
@@ -15,8 +14,7 @@ import {
   crossSpaceCommunicationAllowed,
   getBotAccess,
   IsolationError,
-  listRunApprovalRules,
-  lockSpaceSettings,
+  listApprovalRules,
   removeSpaceMember,
   runAsTenant,
   setBotAccess,
@@ -276,16 +274,6 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       ],
       skipDuplicates: true,
     });
-    await system.botActionApprovalRule.create({
-      data: {
-        spaceId: spaceA,
-        botId,
-        userId: tempUser,
-        effect: "always_allow",
-        matchKind: "site",
-        matchValue: "*",
-      },
-    });
     await runAsTenant(actor(alice, spaceA), () =>
       setBotAccess(db, actor(alice, spaceA), {
         botId,
@@ -302,101 +290,7 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     );
     const remaining = await system.botMember.findMany({ where: { botId } });
     expect(remaining.map((r) => r.userId)).toEqual([carol]);
-    expect(await system.botActionApprovalRule.count({ where: { userId: tempUser } })).toBe(0);
     await system.user.deleteMany({ where: { id: tempUser } });
-  });
-
-  it("keeps each member's approval rules for a shared bot to that member and that bot", async () => {
-    const { botId } = await seedBot(`bot-rules-${suffix}`);
-    const { botId: otherBot } = await seedBot(`bot-rules-other-${suffix}`);
-    const { approvalRules: bobs } = as(bob);
-    const { approvalRules: carols } = as(carol);
-    const everySite = { matchKind: "site", matchValue: "*" } as const;
-    const runRules = (userId: string, id = botId) =>
-      runAsTenant(actor(userId), () =>
-        listRunApprovalRules(db, { userId, spaceId: spaceA, botId: id }),
-      );
-
-    // A double submit and a change of mind each leave one rule.
-    await runAsTenant(actor(bob), async () => {
-      await Promise.all(
-        [1, 2].map(() => bobs.set({ scope: { botId }, effect: "require_approval", ...everySite })),
-      );
-      await bobs.set({ scope: { botId }, effect: "always_allow", ...everySite });
-    });
-    const [rule, ...others] = await runRules(bob);
-    expect(rule).toMatchObject({ effect: "always_allow", forBot: true });
-    expect(others).toEqual([]);
-    expect(await runRules(bob, otherBot)).toEqual([]);
-    expect(await runRules(carol)).toEqual([]);
-    expect(await runAsTenant(actor(bob), () => bobs.list({ scope: "account" }))).toEqual([]);
-
-    // Another member neither sees nor removes it; nor does removing it through another bot work.
-    await runAsTenant(actor(carol), async () => {
-      expect(await carols.list({ scope: { botId } })).toEqual([]);
-      await carols.remove({ scope: { botId }, id: rule!.id });
-    });
-    await runAsTenant(actor(bob), () => bobs.remove({ scope: { botId: otherBot }, id: rule!.id }));
-    expect(await runRules(bob)).toHaveLength(1);
-
-    // Someone the bot is not shared with, or acting in another Space, cannot reach its rules.
-    await runAsTenant(actor(alice), () =>
-      setBotAccess(db, actor(alice), {
-        botId,
-        access: "selected",
-        members: [{ userId: bob, role: "user" }],
-      }),
-    );
-    for (const [userId, spaceId] of [
-      [carol, spaceA],
-      [bob, spaceB],
-    ] as const) {
-      const { approvalRules } = as(userId, spaceId);
-      await runAsTenant(actor(userId, spaceId), async () => {
-        await expect(approvalRules.list({ scope: { botId } })).rejects.toThrow();
-        await expect(
-          approvalRules.set({ scope: { botId }, effect: "always_allow", ...everySite }),
-        ).rejects.toThrow();
-      });
-    }
-
-    await system.bot.delete({ where: { id: botId } });
-    expect(await system.botActionApprovalRule.count({ where: { botId } })).toBe(0);
-  });
-
-  it("copies the member's rules to a duplicate, and only those that ask or block to a bot's own bot", async () => {
-    const { botId } = await seedBot(`bot-copy-rules-${suffix}`);
-    const row = { spaceId: spaceA, botId, matchKind: "tool" };
-    await system.botActionApprovalRule.createMany({
-      data: [
-        { ...row, userId: alice, effect: "deny", matchValue: "shell" },
-        { ...row, userId: alice, effect: "always_allow", matchValue: "send_email" },
-        { ...row, userId: bob, effect: "deny", matchValue: "write_file" },
-      ],
-    });
-    const child = await runAsTenant(actor(alice), () =>
-      createRepos(db).createBot(actor(alice), {
-        name: "Child",
-        description: "",
-        instructions: "",
-        notifyOnFinish: false,
-        parentBotId: botId,
-      }),
-    );
-    expect(
-      await system.botActionApprovalRule.findMany({ where: { botId: child.id } }),
-    ).toMatchObject([{ userId: alice, effect: "deny", matchValue: "shell" }]);
-
-    const copy = await runAsTenant(actor(alice), () => as(alice).bots.duplicate({ botId }));
-    expect(
-      await system.botActionApprovalRule.findMany({
-        where: { botId: copy.id },
-        orderBy: { effect: "asc" },
-      }),
-    ).toMatchObject([
-      { userId: alice, effect: "always_allow", matchValue: "send_email" },
-      { userId: alice, effect: "deny", matchValue: "shell" },
-    ]);
   });
 
   it("enforces group-chat (including archived), Team Computer, and bot-to-bot rules", async () => {
@@ -486,6 +380,79 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     await expect(
       runAsTenant(actor(carol), () => getBotAccess(db, actor(carol), botId)),
     ).rejects.toBeInstanceOf(IsolationError);
+  });
+
+  it("keeps each person's approval rules for one bot their own", async () => {
+    const { botId } = await seedBot(`bot-rules-${suffix}`);
+    const { updatedAt } = await system.bot.findUniqueOrThrow({ where: { id: botId } });
+    const set = (userId: string, effect: "always_allow" | "deny", matchValue: string) =>
+      as(userId).approvalRules.set({ botId, effect, matchKind: "tool", matchValue });
+    const rulesFor = async (userId: string, id?: string) =>
+      (
+        await runAsTenant(actor(userId), () =>
+          listApprovalRules(db, { ...actor(userId), botId: id }),
+        )
+      )
+        .map((rule) => `${rule.effect} ${rule.matchValue}`)
+        .sort();
+
+    // Saves that land together are all kept, and a target has one rule.
+    await Promise.all([
+      set(alice, "always_allow", "web_fetch"),
+      set(alice, "deny", "shell"),
+      set(alice, "deny", "send_email"),
+      set(bob, "always_allow", "shell"),
+    ]);
+    const email = await set(alice, "always_allow", "send_email");
+    const own = ["always_allow send_email", "always_allow web_fetch", "deny shell"];
+    expect(await rulesFor(alice, botId)).toEqual(own);
+    expect(await rulesFor(bob, botId)).toEqual(["always_allow shell"]);
+    expect(await rulesFor(alice)).toEqual([]);
+    expect(await as(alice).approvalRules.list({ scope: "account" })).toEqual([]);
+    const shared = await system.bot.findUniqueOrThrow({ where: { id: botId } });
+    expect(shared.updatedAt).toEqual(updatedAt);
+
+    // No one removes another person's rule, sees one, or allows what always asks.
+    await as(bob).approvalRules.remove({ botId, id: email.id });
+    expect(await rulesFor(alice, botId)).toEqual(own);
+    expect(await as(bob).approvalRules.list({ botId })).toEqual([
+      expect.objectContaining({ effect: "always_allow", matchValue: "shell" }),
+    ]);
+    await expect(set(alice, "always_allow", "suggest_approval_rule")).rejects.toThrow();
+
+    // A copy keeps the person's own rules; a bot this bot makes, only what asks or blocks.
+    const copy = await as(alice).bots.duplicate({ botId });
+    expect(await rulesFor(alice, copy.id)).toEqual(own);
+    expect(await rulesFor(bob, copy.id)).toEqual([]);
+    const child = await runAsTenant(actor(alice), () =>
+      createRepos(db).createBot(actor(alice), {
+        name: "Helper",
+        description: "",
+        instructions: "",
+        notifyOnFinish: false,
+        parentBotId: botId,
+      }),
+    );
+    expect(await rulesFor(alice, child.id)).toEqual(["deny shell"]);
+
+    await as(alice).approvalRules.remove({ botId, id: email.id });
+    await system.organization.update({
+      where: { id: orgId },
+      data: { allowPermanentApprovals: false },
+    });
+    expect(await rulesFor(alice, botId)).toEqual(["deny shell"]);
+    await expect(set(alice, "always_allow", "send_email")).rejects.toThrow("permanent approvals");
+    await system.organization.update({
+      where: { id: orgId },
+      data: { allowPermanentApprovals: true },
+    });
+
+    // Someone who cannot reach the bot can neither read nor set rules for it.
+    await runAsTenant(actor(alice), () =>
+      setBotAccess(db, actor(alice), { botId, access: "selected", members: [] }),
+    );
+    await expect(as(carol).approvalRules.list({ botId })).rejects.toThrow();
+    await expect(set(carol, "deny", "shell")).rejects.toThrow();
   });
 
   it("enforces visibility across multi-Space nav, avatars, search, artifacts, and revocation", async () => {
@@ -632,17 +599,16 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     expect(await system.artifact.findUnique({ where: { id: botlessArtifact.id } })).toBeNull();
 
     // Revocation: create a task owned by bob on restrictedA, verify bob can read it, then revoke bob -> null.
-    const task = await system.task.create({
-      data: {
-        id: `task-${suffix}`,
-        spaceId: spaceA,
-        botId: restrictedA,
-        threadId: threadA,
-        userId: bob,
-        prompt: "hi",
-        status: "completed",
-      },
-    });
+    const task = {
+      id: `task-${suffix}`,
+      spaceId: spaceA,
+      botId: restrictedA,
+      threadId: threadA,
+      userId: bob,
+      prompt: "hi",
+      status: "completed",
+    };
+    await system.run.create({ data: { ...task, taskId: task.id, trigger: "user" } });
     const beforeRevoke = await runAsTenant(actor(bob), () =>
       readPublicTask(db, { taskId: task.id, userId: bob, spaceId: spaceA }),
     );
@@ -653,131 +619,6 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       readPublicTask(db, { taskId: task.id, userId: bob, spaceId: spaceA }),
     );
     expect(afterRevoke).toBeNull();
-  });
-
-  describe("a bot's rules beside other writers", () => {
-    const command = { matchKind: "command", matchValue: "git push" } as const;
-
-    /** Waits until a session waits for a lock `pid` holds, and names that session. */
-    const blockedBy = (pid: number) =>
-      vi.waitFor(async () => {
-        const { rows } = await ownerDb.pool.query<{ pid: number }>(
-          "SELECT pid FROM pg_stat_activity WHERE pg_blocking_pids(pid) @> ARRAY[$1::int]",
-          [pid],
-        );
-        if (!rows[0]) throw new Error(`Nothing waits for ${pid}`);
-        return rows[0].pid;
-      }, 4000);
-
-    /** Another writer's transaction, which commits once `work` is through. */
-    const writer = (work: (tx: Prisma.TransactionClient, pid: number) => Promise<void>) =>
-      system.$transaction(
-        async (tx) => {
-          const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
-          await work(tx, pid);
-        },
-        { timeout: 15_000 },
-      );
-
-    it("locks the bot before the member, as sharing it does", async () => {
-      const { botId } = await seedBot(`lock-share-${suffix}`);
-      let saved: Promise<unknown> | undefined;
-      let shared: Promise<unknown> | undefined;
-      await writer(async (tx, pid) => {
-        await lockSpaceSettings(tx, { spaceId: spaceA, userId: carol });
-        saved = runAsTenant(actor(carol), () =>
-          as(carol).approvalRules.set({ scope: { botId }, effect: "deny", ...command }),
-        );
-        const saving = await blockedBy(pid);
-        shared = as(alice).bots.setAccess({
-          botId,
-          access: "selected",
-          members: [{ userId: carol, role: "user" }],
-        });
-        await blockedBy(saving);
-      });
-      await Promise.all([saved, shared]);
-      expect(await system.botActionApprovalRule.count({ where: { botId, userId: carol } })).toBe(1);
-      expect(await system.botMember.count({ where: { botId, userId: carol } })).toBe(1);
-    });
-
-    it("copies them without waiting for a member's settings, which lock the user next", async () => {
-      const { botId } = await seedBot(`lock-copy-${suffix}`);
-      await system.botActionApprovalRule.create({
-        data: { spaceId: spaceA, botId, userId: alice, effect: "deny", ...command },
-      });
-      let copied: Promise<{ id: string }> | undefined;
-      await writer(async (tx, pid) => {
-        await lockSpaceSettings(tx, { spaceId: spaceA, userId: alice });
-        copied = runAsTenant(actor(alice), () => as(alice).bots.duplicate({ botId }));
-        await Promise.race([copied, blockedBy(pid)]);
-        await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${alice} FOR UPDATE`;
-      });
-      const { id } = await copied!;
-      expect(await system.botActionApprovalRule.count({ where: { botId: id } })).toBe(1);
-    });
-
-    it("answers a card after the run is free, before it locks the member", async () => {
-      const { botId, threadId } = await seedBot(`lock-answer-${suffix}`);
-      const scope = { spaceId: spaceA, botId, threadId, userId: alice };
-      const task = await system.task.create({
-        data: { ...scope, prompt: "Push it", status: "waiting_input" },
-      });
-      const run = await system.run.create({
-        data: { ...scope, taskId: task.id, status: "waiting_input", trigger: "user" },
-      });
-      const effect = await system.externalEffect.create({
-        data: {
-          spaceId: spaceA,
-          runId: run.id,
-          kind: "shell",
-          request: { command: "git push" },
-          status: "intended",
-          idempotencyKey: `lock-answer-${suffix}`,
-        },
-      });
-      const { id: messageId } = await system.$transaction((tx) =>
-        createThreadMessageInTransaction(tx, {
-          threadId,
-          botId,
-          runId: run.id,
-          role: "bot",
-          blocks: [
-            {
-              kind: "ask",
-              text: "Allow git push?",
-              status: "pending",
-              approvalEffectId: effect.id,
-              actions: [
-                { id: "allow", label: "Allow once" },
-                { id: "always", label: "Always allow git push" },
-                { id: "deny", label: "Deny" },
-              ],
-            },
-          ],
-        }),
-      );
-      let answered: ReturnType<typeof answerRunInput> | undefined;
-      await writer(async (tx, pid) => {
-        await tx.$queryRaw`SELECT id FROM runs WHERE id = ${run.id} FOR UPDATE`;
-        answered = runAsTenant(actor(alice), () =>
-          answerRunInput(db, {
-            spaceId: spaceA,
-            threadId,
-            runId: run.id,
-            messageId,
-            answer: "always",
-            answeredByUserId: alice,
-          }),
-        );
-        await blockedBy(pid);
-        await lockSpaceSettings(tx, { spaceId: spaceA, userId: alice });
-      });
-      expect(await answered).not.toBeNull();
-      expect(
-        await system.userActionApprovalRule.count({ where: { userId: alice, ...command } }),
-      ).toBe(1);
-    });
   });
 
   it("requires organization management as well as ownership of the Space", async () => {

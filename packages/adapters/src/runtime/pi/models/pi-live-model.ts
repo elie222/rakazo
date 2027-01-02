@@ -3,11 +3,12 @@ import { DEFAULT_MODEL_CONTEXT_WINDOW } from "@rakazo/contracts";
 import { decisionModel } from "../../../approvals/decision-models.js";
 import { REASONING_MODEL_MAX_TOKENS } from "../pi-runtime-limits.js";
 
-/** Models endpoints often mix chat models with tools and media endpoints. */
+/** Models endpoints often mix chat models with tools, batch, voice, guard, and media endpoints. */
 export function isChatModelId(id: string): boolean {
   return (
     /^[\x21-\x7e]{1,1024}$/.test(id) &&
-    !/(embed|(?:^|[-/_])tts(?:[-/_]|$)|prompt[-_]guard|llama[-_]guard|\borpheus\b|whisper|transcrib|audio|realtime|dall-e|gpt-image|imagen|moderation|rerank|stable-diffusion|\bflux\b|image|text-to-speech|speech-to-text|\bsora\b|\bveo\b|video|\bocr\b|davinci|babbage|turbo-instruct|computer-use)/i.test(
+    !/(?:[:/-])batch$/i.test(id) &&
+    !/(embed|(?:^|[-/_])tts(?:[-/_]|$)|prompt[-_]guard|llama[-_]guard|safeguard|\borpheus\b|whisper|transcrib|audio|\bvoice\b|voxtral|realtime|dall-e|gpt-image|imagen|nano-banana|moderation|rerank|stable-diffusion|\bflux\b|image|text-to-speech|speech-to-text|\bsora\b|\bveo\b|video|\bocr\b|davinci|babbage|turbo-instruct|computer-use)/i.test(
       id,
     )
   );

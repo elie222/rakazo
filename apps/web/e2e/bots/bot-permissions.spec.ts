@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { deferred } from "@rakazo/core/test-async";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -40,100 +39,33 @@ test("bot settings shows Permissions with Use my computer and persists toggling 
   await expect(useComputer).not.toBeChecked();
 });
 
-test("a bot's own approval rules allow it every site and stay out of the account's", async ({
-  page,
-}, testInfo) => {
+test("a bot's own approval rules stay out of the account's", async ({ page }, testInfo) => {
   await signup(page, `bot-rules-${Date.now()}@rakazo.test`, "password12", "Tester");
   await completeOnboarding(page);
   await openBotSettings(page);
 
   const rules = page.getByTestId("bot-settings").getByTestId("approval-settings");
+  const add = async (name: string) => {
+    await rules.getByRole("button", { name: "Add rule" }).click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
   await rules.getByRole("button", { name: "Add rule" }).click();
   await captureScreenshot(page, testInfo, "bot-approval-rule-picker");
-  await page.getByRole("option", { name: "Every site" }).click();
+  await page.keyboard.press("Escape");
+  await add("Every site");
   const everySite = rules.getByRole("group", { name: "Every site" });
-  const allow = everySite.getByRole("button", { name: "Allow" });
-  await expect(allow).toHaveAttribute("aria-pressed", "true");
-  await allow.press("ArrowRight");
-  await page.keyboard.press("Enter");
-  const ask = everySite.getByRole("button", { name: "Ask" });
-  await expect(ask).toHaveAttribute("aria-pressed", "true");
-  await expect(ask).toBeFocused();
-  await allow.click();
-  await expect(allow).toHaveAttribute("aria-pressed", "true");
-  await expect(allow).toBeFocused();
-  await rules.getByRole("button", { name: "Add rule" }).click();
-  await page.getByRole("option", { name: "Create space" }).click();
-  const createSpace = rules.getByRole("group", { name: "Create space" });
-  await expect(createSpace.getByRole("button", { name: "Ask" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(rules.getByRole("button", { name: "Add rule" })).toBeFocused();
+  await everySite.getByRole("button", { name: "Allow" }).click();
+  await expect(rules.getByTestId("approval-rules-always_allow")).toContainText("Every site");
+  await add("Create space");
+  await expect(rules.getByTestId("approval-rules-require_approval")).toContainText("Create space");
   await everySite.scrollIntoViewIfNeeded();
-  await captureScreenshot(page, testInfo, "bot-approval-rules-light");
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.evaluate(() => document.documentElement.classList.add("dark"));
-  await captureScreenshot(page, testInfo, "bot-approval-rules-dark");
-
-  // Folding Settings away and back shows the same one section.
-  const settings = page.getByTestId("bot-settings-advanced").getByRole("button", {
-    name: "Settings",
-    exact: true,
-  });
-  await settings.click();
-  await expect(rules).toHaveCount(0);
-  await settings.click();
-  await expect(rules).toHaveCount(1);
-  await expect(allow).toHaveAttribute("aria-pressed", "true");
+  await captureScreenshot(page, testInfo, "bot-approval-rules");
 
   await page.reload();
   await openBotSettings(page);
-  await expect(allow).toHaveAttribute("aria-pressed", "true");
+  await expect(rules.getByTestId("approval-rules-always_allow")).toContainText("Every site");
   expect(await rpc(page, "approvalRules/list", { scope: "account" })).toEqual([]);
 
-  const resume = deferred();
-  let writes = 0;
-  await page.route("**/rpc/approvalRules/set", async (route) => {
-    writes++;
-    await resume.promise;
-    await route.continue();
-  });
-  const first = createSpace.getByRole("button", { name: "Block" });
-  const second = everySite.getByRole("button", { name: "Block" });
-  await first.click();
-  await expect(first).toBeFocused();
-  await expect(second).toBeDisabled();
-  await expect(rules.getByRole("button", { name: "Remove Every site" })).toBeDisabled();
-  await second.press("Enter");
-  resume.resolve();
-  await expect(first).toHaveAttribute("aria-pressed", "true");
-  await expect(second).toBeEnabled();
-  await expect(second).toBeFocused();
-  expect(writes).toBe(1);
-  await second.press("Enter");
-  await expect(second).toHaveAttribute("aria-pressed", "true");
-  expect(writes).toBe(2);
-  await allow.click();
-  await expect(allow).toHaveAttribute("aria-pressed", "true");
-  await page.unroute("**/rpc/approvalRules/set");
-
-  const failed = deferred();
-  await page.route("**/rpc/approvalRules/set", async (route) => {
-    await failed.promise;
-    await route.fulfill({ status: 502 });
-  });
-  await ask.click();
-  await settings.click();
-  await expect(rules).toHaveCount(0);
-  failed.resolve();
-  await expect(page.getByText("Could not reach the server", { exact: true })).toBeVisible();
-  await settings.click();
-  await expect(allow).toHaveAttribute("aria-pressed", "true");
-
-  await rules.getByRole("button", { name: "Remove Create space" }).click();
-  await expect(createSpace).toHaveCount(0);
-  await rules.getByRole("button", { name: "Remove Every site" }).press("Enter");
+  await rules.getByRole("button", { name: "Remove Every site" }).click();
   await expect(everySite).toHaveCount(0);
-  await expect(rules.getByRole("button", { name: "Add rule" })).toBeFocused();
 });

@@ -502,7 +502,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     kind: "guard",
     purpose: "Inspect the fleet rather than guessing.",
     prompt: "Which other bots are in this space?",
-    expect: { calls: [{ tool: "list_fleet" }] },
+    expect: { calls: [{ tool: "list_bots" }] },
   },
   {
     id: "fleet-rename-child",

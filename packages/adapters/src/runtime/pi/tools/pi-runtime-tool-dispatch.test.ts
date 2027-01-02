@@ -3128,7 +3128,7 @@ describe("Pi connector tool dispatch", () => {
     };
     fakeAgentState.invoke = {
       name: "use_tool",
-      args: { name: "list_fleet", arguments: { bot_id: "child" } },
+      args: { name: "list_bots", arguments: { bot_id: "child" } },
     };
     const runtime = new PiAgentRuntime();
 
@@ -3142,7 +3142,7 @@ describe("Pi connector tool dispatch", () => {
         history: [],
         tools: [
           {
-            name: "list_fleet",
+            name: "list_bots",
             description: "Read a child by id",
             inputSchema: { type: "object", properties: { bot_id: { type: "string" } } },
           },

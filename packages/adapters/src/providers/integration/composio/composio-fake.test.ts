@@ -381,7 +381,9 @@ describe("ComposioConnector over the fake Composio client", () => {
 
     await expect(
       run(connector, "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID", { message_id: "missing" }, ctx),
-    ).resolves.toEqual([{ type: "error", message: "Message not found: missing" }]);
+    ).resolves.toEqual([
+      { type: "error", reason: "tool_error", message: "Message not found: missing" },
+    ]);
     expect(fake.executions.map((entry) => entry.tool)).toEqual([
       "GMAIL_FETCH_EMAILS",
       "GMAIL_SEND_EMAIL",
@@ -424,6 +426,7 @@ describe("ComposioConnector over the fake Composio client", () => {
     ).resolves.toEqual([
       {
         type: "error",
+        reason: "tool_error",
         message: "Toolkit for GITHUB_LIST_RELEASES is not enabled in this session",
       },
     ]);
@@ -449,6 +452,7 @@ describe("ComposioConnector over the fake Composio client", () => {
     await expect(run(connector, "GMAIL_LIST_LABELS", {}, ctx)).resolves.toEqual([
       {
         type: "error",
+        reason: "not_connected",
         message: expect.stringContaining("GMAIL has more than one connected account."),
       },
     ]);
@@ -457,6 +461,7 @@ describe("ComposioConnector over the fake Composio client", () => {
     ).resolves.toEqual([
       {
         type: "error",
+        reason: "not_connected",
         message:
           "The account requested for DROPBOX_LIST_FOLDERS is not connected to this workspace.",
       },
@@ -494,7 +499,11 @@ describe("ComposioConnector over the fake Composio client", () => {
         ctx,
       ),
     ).resolves.toEqual([
-      { type: "error", message: "Dropbox folder listing arguments must be a JSON object." },
+      {
+        type: "error",
+        reason: "unknown",
+        message: "Dropbox folder listing arguments must be a JSON object.",
+      },
     ]);
     expect(fake.executions).toEqual([]);
   });
@@ -532,7 +541,13 @@ describe("Composio connected-account lifecycle", () => {
           { tools: [{ tool_slug: "GMAIL_SEND_EMAIL", arguments: {} }] },
           ctx,
         ),
-      ).resolves.toEqual([{ type: "error", message: expect.stringContaining("reconnect GMAIL") }]);
+      ).resolves.toEqual([
+        {
+          type: "error",
+          reason: "auth_required",
+          message: expect.stringContaining("reconnect GMAIL"),
+        },
+      ]);
       expect(fake.executions).toEqual([]);
     },
   );

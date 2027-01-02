@@ -26,7 +26,11 @@ import {
   withLease,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { pageCollectionBindings, pageLiveBindings } from "@rakazo/page-kit/compile";
+import {
+  authoredViewerCode,
+  pageCollectionBindings,
+  pageLiveBindings,
+} from "@rakazo/page-kit/compile";
 import { checkPageSource, pageAbilities } from "@rakazo/page-kit/validate";
 import { aiRecipient } from "../models/ai-consent.js";
 import { stableStringify } from "../routines/routine-watch-reading.js";
@@ -188,12 +192,13 @@ export function createPageRevisions(deps: Dependencies) {
                         if (!recipient) return true;
                         if (!fresh.consentSpaceId) return false;
                         return Boolean(
-                          await prisma.aiDataConsent.findFirst({
+                          await prisma.aiDataDecision.findFirst({
                             where: {
                               userId: fresh.requesterId,
                               spaceId: fresh.consentSpaceId,
                               recipientKey: recipient.key,
                               version: AI_DISCLOSURE_VERSION,
+                              decision: "ALLOWED",
                             },
                             select: { recipientKey: true },
                           }),
@@ -321,7 +326,7 @@ async function generateDraft(
   if (
     !checked.ok ||
     containsSecret(
-      [draftSource, checked.code],
+      [draftSource, authoredViewerCode(checked.code)],
       [model.apiKey ?? "", ...Object.values(model.headers ?? {})].filter(Boolean),
     )
   )

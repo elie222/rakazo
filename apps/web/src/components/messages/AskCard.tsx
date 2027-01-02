@@ -183,7 +183,7 @@ export type AskCardProps = {
   rpc?: RpcClient;
   /** Opens the agent import, for the option a first bot's opening question offers. */
   onOpenAgentImport?: () => void;
-  /** Opens the approval settings the card's rule is in, offered in an approval card's menu. */
+  /** Opens the approval settings, offered in an approval card's menu. */
   onOpenApprovalSettings?: () => void;
 };
 
