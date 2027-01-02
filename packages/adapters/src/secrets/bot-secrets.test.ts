@@ -1552,6 +1552,8 @@ describe("saved website logins", () => {
     expect(await resolveLoginFill({ runId: "run-1", ...input, field: "password" })).toEqual({
       text: "fake-password-1",
       hidden: true,
+      label: "Password",
+      labels: ["Username", "Password"],
       origin: "https://login.example.test",
       sites: ["https://login.example.test"],
       redactions: expect.arrayContaining(["fake-password-1", "fake-user@example.test"]),
@@ -1779,6 +1781,8 @@ describe("logins kept for one run", () => {
     expect(await resolveLoginFill({ ...input, runId: "run-1", field: "Password" })).toEqual({
       text: "run pass!word+1",
       hidden: true,
+      label: "Password",
+      labels: ["Username", "Password"],
       origin: "https://login.example.test",
       sites: ["https://login.example.test"],
       redactions: expect.arrayContaining(["run pass!word+1", "run-user@example.test"]),

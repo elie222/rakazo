@@ -69,8 +69,8 @@ import {
   protectedComputerLifecycleRefusal,
 } from "../../providers/computer/desktop/desktop-command-guard.js";
 import {
-  findSiteLogins,
   LOGIN_CODE_CHANGED,
+  listSiteLogins,
   loginCodeClaim,
   resolveCodeFill,
   resolveLoginFill,
@@ -247,6 +247,47 @@ function releaseUnpressedPayment(ctx: RunContext, call: ToolCall): Promise<void>
     : Promise.resolve();
 }
 
+/** One saved-login step of a browser_act call; a code has no field label. */
+type LoginFill = {
+  name: string;
+  origin: string;
+  sites: string[];
+  index: number;
+  label?: string;
+  labels?: string[];
+};
+
+/**
+ * Which fields of each login a call filled, and which it left. A snapshot never shows a filled
+ * field's value, so without this the bot can't tell one it filled from one it missed. Said from
+ * what was sent, never from the page, and only of fills that surely went through.
+ */
+function loginFillNote(
+  fills: readonly LoginFill[],
+  result: { completed?: unknown; uncertain?: unknown },
+): string {
+  const { completed } = result;
+  if (result.uncertain === true || typeof completed !== "number") return "";
+  const logins = new Map<string, { filled: Set<string>; labels: string[] }>();
+  for (const { name, index, label, labels } of fills) {
+    if (index >= completed || !label || !labels) continue;
+    const login = logins.get(name) ?? { filled: new Set(), labels };
+    login.filled.add(label);
+    logins.set(name, login);
+  }
+  return [...logins]
+    .map(([name, { filled, labels }]) => {
+      const left = labels.filter((label) => !filled.has(label));
+      return (
+        `Filled ${[...filled].join(", ")} of ${name}; snapshots show filled login fields without a value.` +
+        (left.length
+          ? ` Not filled by this call: ${left.join(", ")}. Fill any the page still needs.`
+          : "")
+      );
+    })
+    .join(" ");
+}
+
 export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
   const { name, args } = call;
@@ -301,7 +342,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     // A call that presses an approved purchase spends it: a card it types leaves no pass for the next one.
     const paying = purchaseApprovalOf(args.purchaseApproval);
     // The sites of the saved logins this call fills, and the one each was sent for.
-    const loginFills: { origin: string; sites: string[]; index: number }[] = [];
+    const loginFills: LoginFill[] = [];
     const result = tool
       ? redactBrowserResult(
           await tool(pageUrlTrackingBrowser, computerRef, context, args, {
@@ -341,7 +382,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
             });
             if ("error" in resolved) return resolved;
             addRunSecrets(ctx, resolved.redactions);
-            loginFills.push({ ...resolved, index });
+            loginFills.push({ ...resolved, index, name: step.secret });
             const { used } = resolved;
             return {
               text: resolved.text,
@@ -414,7 +455,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
                     "This login has no authenticator key. Use request_secret with oneTimeCode.",
                 };
               addRunSecrets(ctx, resolved.redactions);
-              loginFills.push({ ...resolved, index });
+              loginFills.push({ ...resolved, index, name: step.secret });
               const { used, codeEnds } = resolved;
               // Counted and taken just before the page is asked, as one step.
               const code = loginCodeClaim({
@@ -494,6 +535,11 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
       Object.assign(result as object, {
         note: "The page moved to another of this login's sites. Call browser_act again to fill it there.",
       });
+    const filled = loginFillNote(loginFills, stopped);
+    if (filled)
+      Object.assign(result as object, {
+        note: [stopped.note, redactSecrets(filled, ctx.secrets)].filter(Boolean).join(" "),
+      });
     // A snapshot saves the PDF its tab shows, which is a new file on the computer.
     if ((result as { downloads?: unknown } | null)?.downloads) ctx.computer.checkpoint.markDirty();
     ctx.state.screen.unchangedVisualStreak = unchangedVisualStreakAfterPageBrowser(
@@ -516,12 +562,15 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     ) {
       const logins = await bestEffort(
         "look up saved site logins",
-        findSiteLogins(deps.prisma, run, now),
+        listSiteLogins(deps.prisma, deps.secretStore, run, now),
       );
       if (logins?.length)
         return browserResultForModel({
           ...result,
-          savedLogins: logins.map((login) => redactSecrets(login.name, ctx.secrets)),
+          savedLogins: logins.map(({ name, fields }) => ({
+            name: redactSecrets(name, ctx.secrets),
+            ...(fields && { fields: fields.map((label) => redactSecrets(label, ctx.secrets)) }),
+          })),
         });
     }
     return browserResultForModel(result);

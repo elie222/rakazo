@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AdapterContext, ComputerRef, PageBrowserCommand } from "@rakazo/adapter-kit";
-import { authenticatorKey, encodeLoginSecret } from "@rakazo/contracts";
+import { authenticatorKey, decodeLoginSecret, encodeLoginSecret } from "@rakazo/contracts";
 import { createStreamingRedactor } from "@rakazo/core";
 import { installAuditEventStore, runLoginKind } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
@@ -704,6 +704,23 @@ describe("browser_act signs in with a login that asks first only as the user app
     expect(used()).toHaveLength(1);
   });
 
+  it("says which of the login's fields the call filled and which it left, never a value", async () => {
+    const one = await signIn();
+    const part = await one.act(["Password"], one.approval());
+    expect(part).toContain("Filled Password of work; ");
+    expect(part).toContain("Not filled by this call: Email. Fill any the page still needs.");
+    const both = await signIn();
+    // Nothing typed, nothing reported.
+    expect(await both.act(["Password"], undefined)).not.toContain("Filled ");
+    const whole = await both.act(["Email", "Password"], both.approval());
+    expect(whole).toContain("Filled Email, Password of work; ");
+    expect(whole).not.toContain("Not filled by this call");
+    for (const seen of [part, whole]) {
+      expect(seen).not.toContain("saved-password-2");
+      expect(seen).not.toContain("alice@example.test");
+    }
+  });
+
   it("types nothing without an approval, or one for another field, site or version", async () => {
     const { db, secrets, used, approval, act, scope } = await signIn();
     for (const [fields, given] of [
@@ -857,6 +874,7 @@ describe("browser_act fill_code", () => {
 });
 
 describe("a login saved for more than one site", () => {
+  const LOGIN = "site_login";
   const sites = {
     own: "https://login.example.test",
     other: "https://www.example.test",
@@ -946,7 +964,7 @@ describe("a login saved for more than one site", () => {
     return { db, secretStore, scope, destination, plaintext, browser, ctx, tool, fill, signInOn };
   }
 
-  it("shows only permitted login names when entering a matching origin", async () => {
+  it("shows only permitted logins, with their field labels, when entering a matching origin", async () => {
     const { tool, db, scope, secretStore, destination, plaintext, ctx } = await savedLogin();
     await storeBotSecret({
       prisma: db.prisma,
@@ -959,12 +977,21 @@ describe("a login saved for more than one site", () => {
       const result = JSON.parse(await tool("browser_navigate", { url: `${origin}/sign-in` }));
       return result.savedLogins;
     };
-    expect((await visit(sites.own)).sort()).toEqual(["second_login", "site_login"]);
+    const fields = ["Workspace", "Password"];
+    const [first, second] = [
+      { name: "site_login", fields },
+      { name: "second_login", fields },
+    ];
+    const both = await visit(sites.own);
+    expect(both).toHaveLength(2);
+    expect(both).toEqual(expect.arrayContaining([first, second]));
+    for (const { value } of decodeLoginSecret(plaintext).fields)
+      expect(JSON.stringify(both)).not.toContain(value);
     expect(await tool("browser_snapshot", {})).not.toContain("savedLogins");
-    expect(await visit(sites.other)).toEqual(["site_login"]);
+    expect(await visit(sites.other)).toEqual([first]);
     expect(await visit(sites.lookalike)).toBeUndefined();
     await relabelVaultItem(db.prisma, scope, "second_login", { policy: "off" });
-    expect(await visit(sites.own)).toEqual(["site_login"]);
+    expect(await visit(sites.own)).toEqual([first]);
     ctx.tools.builtins = [];
     expect(await visit(sites.other)).toBeUndefined();
   });
@@ -1095,6 +1122,44 @@ describe("a login saved for more than one site", () => {
       if ("note" in own) expect(result).toContain(own.note);
       await tool("browser_navigate", { url: `${sites.own}/sign-in` });
     }
+  });
+
+  it("reports only fills that surely went through, next to the page's own note", async () => {
+    const { browser, tool } = await savedLogin();
+    await tool("browser_navigate", { url: `${sites.own}/sign-in` });
+    const page = (await browser.snapshot(computer, {}, context)) as {
+      elements: Array<{ ref: string; name: string }>;
+    };
+    const ref = (name: string) => page.elements.find((element) => element.name === name)!.ref;
+    const signIn = () =>
+      tool("browser_act", {
+        actions: ["Workspace", "password"].map((field) => ({
+          kind: "fill_secret",
+          ref: ref(field === "password" ? "Password" : field),
+          secret: LOGIN,
+          field,
+        })),
+      });
+    const outcome = (completed: number, uncertain: boolean, note?: string) =>
+      vi.spyOn(browser, "act").mockResolvedValueOnce({
+        ok: false,
+        completed,
+        uncertain,
+        url: `${sites.own}/sign-in`,
+        title: "Sign in",
+        error: "The element is gone.",
+        ...(note && { note }),
+      });
+    outcome(1, false, "Take a fresh snapshot.");
+    const stopped = await signIn();
+    expect(stopped).toContain("Take a fresh snapshot. Filled Workspace of site_login; ");
+    expect(stopped).toContain("Not filled by this call: Password.");
+    outcome(0, false);
+    expect(await signIn()).not.toContain("Filled ");
+    outcome(1, true);
+    expect(await signIn()).not.toContain("Filled ");
+    // "password" names the first hidden field; the report uses its label.
+    expect(await signIn()).toContain("Filled Workspace, Password of site_login; ");
   });
 
   it("is found for its other sites, and only its owner sets them", async () => {

@@ -21,6 +21,7 @@ import {
   listVaultItems,
   loadCommandVariables,
   loadLoginPasswordRedactions,
+  loginToolHints,
   newVaultItemName,
   prepareBotSecret,
   relabelVaultItem,
@@ -625,6 +626,26 @@ describe("an item bots may not use", () => {
       secretTools[name]!(ctx as never, { name, args, finish: async (r: unknown) => r } as never);
     return { db, row, uses, store, ctx, tool };
   }
+
+  it("answers a request for a login that is already saved with its fields and that no card was shown", async () => {
+    const { tool } = await vault();
+    // By its own name, and by its site under a name the bot made up.
+    for (const name of ["site", "my_portal"]) {
+      const answer = await tool("request_secret", {
+        label: "Sign in",
+        purpose: "password",
+        credential: { name, origin: site, auth: { type: "login" } },
+      });
+      expect(answer).toEqual({
+        saved: true,
+        name: "site",
+        origin: site,
+        auth: { type: "login" },
+        fields: ["Email", "Password"],
+        note: "Already saved, so the user was not asked and no card was shown. Sign in with browser_act fill_secret.",
+      });
+    }
+  });
 
   it("hides an item turned off, or not for this bot, from it everywhere, and still redacts it", async () => {
     const { db, row, uses, store, tool } = await vault();
@@ -1395,7 +1416,7 @@ describe("what a save leaves of a login's key, its stop, its other sites and its
 });
 
 describe("what a bot sees of a login with a key and other sites", () => {
-  it("says it can type its code and where else it fills, never the key", async () => {
+  it("says its field labels, that it can type its code and where else it fills, never the key", async () => {
     const secretStore = new EncryptedSecretStore("test-only-encryption-key");
     const scope = { userId: "user-1", spaceId: "space-1" };
     const db = fakeDatabase();
@@ -1419,9 +1440,17 @@ describe("what a bot sees of a login with a key and other sites", () => {
         auth: { type: "login" },
         alsoOn: ["https://www.bank.example.test"],
         authenticatorCode: true,
+        fields: ["Password"],
       },
     ]);
     expect(JSON.stringify(listed)).not.toContain(otp);
+    expect(JSON.stringify(listed)).not.toContain("fake-bank-pass");
+    // The same hints answer a request for a login that is already saved.
+    expect(await loginToolHints(db.prisma, secretStore, scope, "bank")).toEqual({
+      alsoOn: ["https://www.bank.example.test"],
+      authenticatorCode: true,
+      fields: ["Password"],
+    });
   });
 });
 

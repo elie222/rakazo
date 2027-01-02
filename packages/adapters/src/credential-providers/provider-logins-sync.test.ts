@@ -6,9 +6,9 @@ import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InfisicalSecretStore } from "../providers/secret-store/infisical/infisical-secret-store.js";
 import {
-  findSiteLogins,
   forgetBotSecret,
   listBotSecrets,
+  listSiteLogins,
   listVaultItems,
   storeBotSecret,
 } from "../secrets/bot-secrets.js";
@@ -189,11 +189,14 @@ describe("provider logins mirrored from the provider's items", () => {
       { name: "retained", allBots: false, botIds: [allowed.botId] },
     ]);
     expect(await listBotSecrets(deps.prisma, deps.secretStore, other)).toEqual([]);
-    expect(await findSiteLogins(deps.prisma, other, SITE)).toEqual([]);
+    expect(await listSiteLogins(deps.prisma, deps.secretStore, other, SITE)).toEqual([]);
     expect(await forgetBotSecret(deps.prisma, other, "bank")).toEqual({ removed: false });
     expect(await forgetBotSecret(deps.prisma, other, "mine")).toEqual({ removed: false });
     expect(await forgetBotSecret(deps.prisma, other, "retained")).toEqual({ removed: false });
-    expect(await findSiteLogins(deps.prisma, allowed, SITE)).toHaveLength(3);
+    // A provider login shows its labels here too.
+    const seen = await listSiteLogins(deps.prisma, deps.secretStore, allowed, SITE);
+    expect(seen).toHaveLength(3);
+    expect(seen.every((login) => login.fields?.length)).toBe(true);
     db.useOwnVault(scope.spaceId);
     await mirrorProviderLogins(deps, scope);
     expect(await listVaultItems(deps.prisma, deps.secretStore, scope)).toEqual([]);
