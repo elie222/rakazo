@@ -4,6 +4,7 @@ import { sandboxAllowanceHours } from "@rakazo/contracts";
 import {
   captureScreenshot,
   completeOnboarding,
+  dismissOnboardingAppsIfShown,
   openEmailSignIn,
   openUserSettings,
   rpc,
@@ -78,6 +79,7 @@ test("an own-key trial can start a bot with starter credits", async ({ page }, t
   await page.getByRole("button", { name: "Rakazo credits", exact: true }).click();
   await captureScreenshot(page, testInfo, "onboarding-starter-credits");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await dismissOnboardingAppsIfShown(page);
   await expect(page).toHaveURL(/\/app\//, { timeout: 20_000 });
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
