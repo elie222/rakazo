@@ -557,6 +557,41 @@ export async function captureBotScreen(
   });
 }
 
+const MIN_SHELL_TIMEOUT_SECONDS = 5;
+const MAX_SHELL_TIMEOUT_SECONDS = 600;
+const BACKGROUND_LAUNCHER_TIMEOUT_MS = 15_000;
+
+// Opens the same run-scoped marker as BACKGROUND_WORK_LAUNCH on fd 9 before detaching, so the
+// detached job inherits it and stays tied to its run: the idle probe sees it, and
+// CANCEL_COMPUTER_RUN_WORK finds and kills it by that marker when the run is cancelled.
+// $1 command, $2 log, $3 computer id, $4 run id, $5 launch id.
+const DETACHED_BACKGROUND_LAUNCH = [
+  'marker="/tmp/rakazo-background-$3-$4-$5"',
+  'log="$2"',
+  "set -o noclobber",
+  'exec 9>"$marker" || exit 1',
+  "set +o noclobber",
+  "if command -v setsid >/dev/null 2>&1; then",
+  '  setsid bash -lc "$1" </dev/null >"$log" 2>&1 &',
+  "else",
+  '  nohup bash -lc "$1" </dev/null >"$log" 2>&1 &',
+  "fi",
+  "echo $!",
+].join("\n");
+
+function resolveShellTimeoutMs(raw: unknown): number {
+  if (raw === undefined || raw === null || raw === "") {
+    return sandboxCommandTimeoutMs();
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return sandboxCommandTimeoutMs();
+  const clamped = Math.min(
+    MAX_SHELL_TIMEOUT_SECONDS,
+    Math.max(MIN_SHELL_TIMEOUT_SECONDS, Math.trunc(parsed)),
+  );
+  return clamped * 1000;
+}
+
 /** Tools that drive the bot's computer: screen, page browser and shell. */
 export const computerTools: ToolHandlers = {
   async computer_observe(ctx, call) {
@@ -603,6 +638,8 @@ export const computerTools: ToolHandlers = {
     const { deps, run, runId, bot, context } = ctx;
     const { name, args, executionId, observer } = call;
     const command = shellCommandArg(args) ?? "";
+    const background = args.background === true;
+    const timeoutMs = resolveShellTimeoutMs(args.timeout_seconds);
     const refusal = protectedComputerLifecycleRefusal(command);
     if (desktopGuardApplies(ctx.computer) && refusal) {
       return call.finish({ error: desktopGuardRefusalMessage() });
@@ -698,6 +735,84 @@ export const computerTools: ToolHandlers = {
         : await credentialProxyEnvironment(ctx, computer, env, commandEnvironment.unsetEnv);
       // The computer is sent the command with its variables here, so each is a use from then on,
       // recorded once the command answers, fails or runs on. One stopped before this got none.
+      const shellCommand =
+        proxied.prelude === undefined ? command : `${proxied.prelude}\n${command}`;
+      if (background) {
+        if (shellEnvironment?.platform === "win32") {
+          clearPublishTimer();
+          await appendComputerCommand(ctx, {
+            ...commandEvent,
+            status: "done",
+            exitCode: 1,
+            output: "background: true is only supported on POSIX shells.",
+          });
+          return call.finish({
+            error: "background: true is only supported on POSIX shells.",
+          });
+        }
+        const logPath = `/tmp/rakazo-bg-${Date.now()}-${randomUUID().slice(0, 8)}.log`;
+        const launched = await observeShellCommand(
+          deps.sandbox.execute(
+            computer,
+            {
+              argv: [
+                "bash",
+                "-c",
+                DETACHED_BACKGROUND_LAUNCH,
+                "rakazo-background-launch",
+                shellCommand,
+                logPath,
+                // Marker id must match sleepComputerIfIdle's probe (DB id), not ComputerRef.id.
+                // Scope the detached job to this run for cancel teardown.
+                ctx.computer.stored.id,
+                runId,
+                randomUUID(),
+              ],
+              cwd,
+              env: Object.keys(proxied.env).length > 0 ? proxied.env : undefined,
+              unsetEnv: commandEnvironment.unsetEnv,
+              timeoutMs: BACKGROUND_LAUNCHER_TIMEOUT_MS,
+            },
+            context,
+          ),
+          { secrets: ctx.secrets },
+        ).finally(async () => {
+          for (const item of commandEnvironment.used) await recordVaultUse(ctx, name, item);
+        });
+        clearPublishTimer();
+        const launchedResult = launched.result;
+        const pid = Number(launchedResult.stdout.trim().split(/\s+/).at(-1));
+        if (launchedResult.code !== 0 || !Number.isSafeInteger(pid) || pid <= 0) {
+          await appendComputerCommand(ctx, {
+            ...commandEvent,
+            status: "done",
+            exitCode: launchedResult.code ?? 1,
+            output: commandOutput(launchedResult, false).slice(-COMPUTER_COMMAND_OUTPUT_MAX_CHARS),
+          });
+          return call.finish({
+            ...launchedResult,
+            error: "Failed to launch detached background command",
+          });
+        }
+        await appendComputerCommand(ctx, {
+          ...commandEvent,
+          status: "done",
+          exitCode: 0,
+          output: `background pid=${pid} log=${logPath}`,
+        });
+        const notice = [
+          `Background process started (pid ${pid}, log ${logPath}). Check with \`kill -0 ${pid}\` and \`tail -n 40 ${logPath}\`.`,
+          proxied.notice,
+        ]
+          .filter(Boolean)
+          .join(" ");
+        return call.finish({
+          pid,
+          logPath,
+          running: true,
+          notice,
+        });
+      }
       const observed = await observeShellCommand(
         deps.sandbox.execute(
           computer,
@@ -715,12 +830,12 @@ export const computerTools: ToolHandlers = {
                   runId,
                   randomUUID(),
                   // The login shell runs the proxy's prelude after its startup files.
-                  proxied.prelude === undefined ? command : `${proxied.prelude}\n${command}`,
+                  shellCommand,
                 ],
             cwd,
             env: Object.keys(proxied.env).length > 0 ? proxied.env : undefined,
             unsetEnv: commandEnvironment.unsetEnv,
-            timeoutMs: sandboxCommandTimeoutMs(),
+            timeoutMs,
           },
           context,
         ),
