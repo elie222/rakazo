@@ -50,6 +50,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Zoom In": "Увеличить",
   "Zoom Out": "Уменьшить",
   "Toggle Full Screen": "Полноэкранный режим",
+  "Press Esc to exit full screen": "Нажмите Esc, чтобы выйти из полноэкранного режима",
   Window: "Окно",
   Minimize: "Свернуть",
   Zoom: "Изменить масштаб",

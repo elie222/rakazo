@@ -14,11 +14,23 @@ import {
   pageSourceRequest,
   pageStateRequest,
 } from "@rakazo/core";
+import { leaveFullscreen } from "@rakazo/ui-web";
 import type { CSSProperties } from "react";
 import { useCallback, useRef, useState } from "react";
 import { writeClipboard } from "../../lib/copy-text";
 import { pageFrameHeight } from "../../lib/pages/page-cards";
+import { desktopBridge } from "../../lib/platform/desktop";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
+import { FullscreenNotice } from "./FullscreenNotice";
+
+/**
+ * For actions that go on in the app, which a page in fullscreen or holding the pointer blocks.
+ * Resolves once the page has left, so that what comes next is seen and takes the focus.
+ */
+async function handOver(answer: (message: object) => void) {
+  answer({ type: "rakazo-page:release-pointer" });
+  await leaveFullscreen();
+}
 
 /**
  * A page document in the sandboxed viewer. Only an `interactive` frame acts for its page (copy,
@@ -52,8 +64,11 @@ export function PageFrame({
   previewScrollTop?: number;
   /** Where a page's reply button puts its text; without it the page offers no replies. */
   onReply?: (text: unknown) => void;
-  /** Sends a page's question to its bot; without it the page asks nothing. */
-  onAsk?: (text: string) => Promise<string | null>;
+  /**
+   * Sends a page's question to its bot; without it the page asks nothing. `leavePage` is for a
+   * question that needs the person in the app first; otherwise the page keeps the screen.
+   */
+  onAsk?: (text: string, leavePage: () => Promise<void>) => Promise<string | null>;
   onRunRoutine?: (id: string) => void;
   /**
    * Reads a live source as the person viewing; without it the page keeps its snapshots. Only an
@@ -134,20 +149,22 @@ export function PageFrame({
           return;
         }
         usedGesture.current = gesture;
-        void onAsk(ask.text).then((text) => answer(pageAskAnswer(ask.id, text)));
+        void onAsk(ask.text, () => handOver(answer)).then((text) =>
+          answer(pageAskAnswer(ask.id, text)),
+        );
         return;
       }
       if (!fresh) return;
       const selection = pageSelectionRequest(data);
       if (selection && onComment) {
         usedGesture.current = gesture;
-        onComment(selection);
+        void handOver(answer).then(() => onComment(selection));
         return;
       }
       const routineId = pageRoutineActionRequest(data);
       if (routineId && onRunRoutine) {
         usedGesture.current = gesture;
-        onRunRoutine(routineId);
+        void handOver(answer).then(() => onRunRoutine(routineId));
         return;
       }
       const copy = pageCopyRequest(data);
@@ -155,9 +172,14 @@ export function PageFrame({
       const reply = !copy && !url && message.type === "rakazo-page:reply" && onReply;
       if (!copy && !url && !reply) return;
       usedGesture.current = gesture;
-      if (copy) void writeClipboard(copy.text).then((ok) => answer(pageCopyResult(copy.id, ok)));
-      else if (url) open(url);
-      else if (reply) reply(message.text);
+      if (copy) {
+        void writeClipboard(copy.text).then((ok) => answer(pageCopyResult(copy.id, ok)));
+        return;
+      }
+      // Leaving spends the click, which a new window needs. A dialog that asks first waits itself.
+      if (url) open(url);
+      const left = handOver(answer);
+      if (reply) void left.then(() => reply(message.text));
     },
     [
       interactive,
@@ -188,8 +210,10 @@ export function PageFrame({
           previewScrollTop={previewScrollTop}
           onFrameMessage={receive}
           onEscape={interactive ? onEscape : undefined}
+          screen={interactive}
         />
       </div>
+      {interactive && desktopBridge() ? <FullscreenNotice page={box} /> : null}
       {dialog}
     </>
   );

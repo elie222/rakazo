@@ -10,6 +10,7 @@
   "exclude": [
     "src/main/system/tray-quick-ask.test.ts",
     "src/main/windows/app-document-state.test.ts",
+    "src/page-app-renderer/page-app-shell.test.ts",
     "src/setup-renderer/setup.test.ts"
   ]
 }

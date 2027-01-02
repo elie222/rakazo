@@ -29,3 +29,16 @@ iframe {
   place-items: center;
   opacity: 0.6;
 }
+
+#exit-hint {
+  inset: 24px 0 auto;
+  margin: 0 auto;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, CanvasText 10%, transparent),
+    0 4px 12px rgb(0 0 0 / 0.2);
+}

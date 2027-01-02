@@ -50,6 +50,7 @@ export const TH_MESSAGES: Record<string, string> = {
   "Zoom In": "ซูมเข้า",
   "Zoom Out": "ซูมออก",
   "Toggle Full Screen": "สลับโหมดเต็มหน้าจอ",
+  "Press Esc to exit full screen": "กด Esc เพื่อออกจากโหมดเต็มหน้าจอ",
   Window: "หน้าต่าง",
   Minimize: "ย่อ",
   Zoom: "ย่อ/ขยาย",

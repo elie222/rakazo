@@ -50,6 +50,7 @@ export const NL_MESSAGES: Record<string, string> = {
   "Zoom In": "Zoom in",
   "Zoom Out": "Zoom uit",
   "Toggle Full Screen": "Schermvullende weergave",
+  "Press Esc to exit full screen": "Druk op Esc om de schermvullende weergave te sluiten",
   Window: "Venster",
   Minimize: "Minimaliseer",
   Zoom: "Zoom",

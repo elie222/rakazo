@@ -50,6 +50,7 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Zoom In": "Ampliar",
   "Zoom Out": "Reduzir",
   "Toggle Full Screen": "Tela Cheia",
+  "Press Esc to exit full screen": "Pressione Esc para sair da tela cheia",
   Window: "Janela",
   Minimize: "Minimizar",
   Zoom: "Zoom",

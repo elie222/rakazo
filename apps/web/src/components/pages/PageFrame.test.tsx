@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -26,7 +26,7 @@ it("copies what its own page asks from the app's frame and answers whether it wo
   await act(async () => root.render(<PageFrame document="<p>x</p>" title="Board" interactive />));
   const frame = container.querySelector("iframe")!;
   // The page itself gets no clipboard: every copy comes through here, one per click.
-  expect(frame.hasAttribute("allow")).toBe(false);
+  expect(frame.getAttribute("allow")).toBe("fullscreen *");
   frame.focus();
   const answers = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
   const send = (data: unknown, source: Window | null = frame.contentWindow) =>
@@ -174,6 +174,35 @@ it("acts for a page only in an interactive frame, right after the person used th
   await send({ type: "rakazo-page:reply", text: "Next", gesture: "k:again" });
   expect(replies).toEqual(["Ship it", "Next"]);
 
+  // An action that goes on in the app first leaves fullscreen and frees a captured pointer.
+  const toPage = vi.spyOn(container.querySelector("iframe")!.contentWindow!, "postMessage");
+  const release = { type: "rakazo-page:release-pointer" };
+  const left = deferred<void>();
+  const exitFullscreen = vi.fn(() => left.promise);
+  const html = document.documentElement;
+  Object.defineProperties(document, {
+    fullscreenElement: { value: container.querySelector("iframe"), configurable: true },
+    exitFullscreen: { value: exitFullscreen, configurable: true },
+  });
+  Object.defineProperty(html, "requestFullscreen", { value: async () => {}, configurable: true });
+  await send({ type: "rakazo-page:copy", id: "f", text: "full", gesture: "k:full-copy" });
+  await send({ type: "rakazo-page:reply", text: "Used", gesture: "k:full-copy" });
+  expect(exitFullscreen).not.toHaveBeenCalled();
+  expect(toPage).not.toHaveBeenCalledWith(release, "*");
+  await send({ type: "rakazo-page:reply", text: "Full", gesture: "k:full-reply" });
+  expect(exitFullscreen).toHaveBeenCalledOnce();
+  expect(toPage).toHaveBeenCalledWith(release, "*");
+  // The composer takes the focus only once the page no longer fills the screen.
+  expect(replies).not.toContain("Full");
+  await act(async () => {
+    Reflect.deleteProperty(document, "fullscreenElement");
+    left.resolve();
+    await flush();
+  });
+  expect(replies).toContain("Full");
+  Reflect.deleteProperty(html, "requestFullscreen");
+  Reflect.deleteProperty(document, "exitFullscreen");
+
   // A web link asks first, as a link in chat does.
   await send({ type: "rakazo-page:open-link", url: "https://example.com/x", gesture: "k:next" });
   expect(opened).toHaveBeenCalledTimes(1);
@@ -183,7 +212,9 @@ it("acts for a page only in an interactive frame, right after the person used th
 
 it("asks the bot once per click and answers every question the page waits on", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const onAsk = vi.fn(async (text: string) => (text === "Next?" ? "Step two" : null));
+  const onAsk = vi.fn(async (text: string, _leavePage: () => Promise<void>) =>
+    text === "Next?" ? "Step two" : null,
+  );
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   await act(async () =>
@@ -204,14 +235,62 @@ it("asks the bot once per click and answers every question the page waits on", a
   await send({ type: "rakazo-page:ask", id: "c", text: "On load?", gesture: null });
   await send({ type: "rakazo-page:ask", id: "d", text: "Unknown?", gesture: "k:2" });
 
-  expect(onAsk.mock.calls).toEqual([["Next?"], ["Unknown?"]]);
+  expect(onAsk.mock.calls).toEqual([
+    ["Next?", expect.any(Function)],
+    ["Unknown?", expect.any(Function)],
+  ]);
   expect(answers.mock.calls.map(([message]) => message)).toEqual([
     { type: "rakazo-page:answer", id: "a", ok: true, text: "Step two" },
     { type: "rakazo-page:answer", id: "b", ok: false },
     { type: "rakazo-page:answer", id: "c", ok: false },
     { type: "rakazo-page:answer", id: "d", ok: false },
   ]);
+  // Only a question that needs the person in the app frees the pointer.
+  await onAsk.mock.lastCall![1]();
+  expect(answers).toHaveBeenLastCalledWith({ type: "rakazo-page:release-pointer" }, "*");
   await act(async () => root.unmount());
+});
+
+it("says how to leave fullscreen in the desktop app, each time its page enters it", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  vi.stubGlobal("rakazoDesktop", {});
+  const shown = vi.fn();
+  Object.defineProperties(HTMLElement.prototype, {
+    showPopover: { value: shown, configurable: true },
+    hidePopover: { value: vi.fn(), configurable: true },
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  await act(async () => root.render(<PageFrame document="<p>x</p>" title="Board" interactive />));
+  const fill = (element: Element | null) =>
+    act(async () => {
+      Object.defineProperty(document, "fullscreenElement", { value: element, configurable: true });
+      document.dispatchEvent(new Event("fullscreenchange"));
+    });
+  const notice = () => container.querySelector("[role=status]")!.textContent;
+  const frame = container.querySelector("iframe")!;
+
+  await fill(document.body);
+  expect(notice()).toBe("");
+  await fill(frame);
+  expect(notice()).toContain("Esc");
+  await act(async () => vi.advanceTimersByTime(4_000));
+  // Back in at once: the notice starts over.
+  await fill(null);
+  expect(notice()).toBe("");
+  await fill(frame);
+  await act(async () => vi.advanceTimersByTime(4_000));
+  expect(notice()).toContain("Esc");
+  await act(async () => vi.advanceTimersByTime(1_000));
+  expect(notice()).toBe("");
+  expect(shown).toHaveBeenCalledTimes(2);
+
+  await act(async () => root.unmount());
+  vi.useRealTimers();
+  Reflect.deleteProperty(document, "fullscreenElement");
+  Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+  Reflect.deleteProperty(HTMLElement.prototype, "hidePopover");
 });
 
 it("reads a live source only for an interactive frame, and answers with rebuilt fields", async () => {

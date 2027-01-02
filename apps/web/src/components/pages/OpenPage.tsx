@@ -247,7 +247,9 @@ export default function OpenPage({
       }
       onReply={session.offerReply}
       onAsk={
-        data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined
+        data && askChat
+          ? (text, leavePage) => askPageBot(rpc, data, text, asking.current?.signal, leavePage)
+          : undefined
       }
       onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
       routineVersion={routineVersion}

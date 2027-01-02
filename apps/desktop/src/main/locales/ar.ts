@@ -51,6 +51,7 @@ export const AR_MESSAGES: Record<string, string> = {
   "Zoom In": "تكبير",
   "Zoom Out": "تصغير",
   "Toggle Full Screen": "ملء الشاشة",
+  "Press Esc to exit full screen": "اضغط على Esc للخروج من وضع ملء الشاشة",
   Window: "نافذة",
   Minimize: "تصغير إلى الشريط",
   Zoom: "تكبير/تصغير",

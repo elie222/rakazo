@@ -6,8 +6,9 @@
     <title></title>
   </head>
   <body>
-    <iframe id="page" title="Page" sandbox="allow-scripts" hidden></iframe>
+    <iframe id="page" title="Page" sandbox="allow-scripts allow-pointer-lock" allow="fullscreen *" hidden></iframe>
     <p id="notice" role="status" hidden></p>
+    <p id="exit-hint" role="status" popover="manual"></p>
     <script src="page-app-shell.js"></script>
   </body>
 </html>

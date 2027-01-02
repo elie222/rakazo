@@ -50,6 +50,7 @@ export const KO_MESSAGES: Record<string, string> = {
   "Zoom In": "확대",
   "Zoom Out": "축소",
   "Toggle Full Screen": "전체 화면 전환",
+  "Press Esc to exit full screen": "전체 화면을 종료하려면 Esc 키를 누르세요",
   Window: "윈도우",
   Minimize: "최소화",
   Zoom: "확대/축소",

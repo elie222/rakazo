@@ -50,6 +50,7 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Zoom In": "放大",
   "Zoom Out": "縮小",
   "Toggle Full Screen": "切換全螢幕",
+  "Press Esc to exit full screen": "按 Esc 離開全螢幕",
   Window: "視窗",
   Minimize: "縮到最小",
   Zoom: "縮放",

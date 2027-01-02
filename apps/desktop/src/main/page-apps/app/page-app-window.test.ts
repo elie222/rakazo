@@ -1,6 +1,6 @@
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { describe, expect, it, vi } from "vitest";
-import { pageAppMenu } from "./page-app-window.js";
+import { isPageScreenPermission, pageAppMenu } from "./page-app-window.js";
 
 vi.mock("electron", () => ({}));
 
@@ -34,5 +34,14 @@ describe("pageAppMenu", () => {
 
   it("keeps the whole menu on macOS", () => {
     expect(shape(pageAppMenu(input, "darwin"))[0]).toContain("hideOthers");
+  });
+
+  it("grants fullscreen and pointer lock to the page's frame only", () => {
+    const frame = "rakazo-page-app://frame/1";
+    expect(isPageScreenPermission("fullscreen", frame)).toBe(true);
+    expect(isPageScreenPermission("pointerLock", frame)).toBe(true);
+    const shell = "rakazo-page-app://shell/page-app-shell.html";
+    expect(isPageScreenPermission("pointerLock", shell)).toBe(false);
+    expect(isPageScreenPermission("media", frame)).toBe(false);
   });
 });

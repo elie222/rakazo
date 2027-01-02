@@ -50,6 +50,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Zoom In": "拡大",
   "Zoom Out": "縮小",
   "Toggle Full Screen": "フルスクリーンを切り替え",
+  "Press Esc to exit full screen": "Esc キーを押すと全画面表示を終了します",
   Window: "ウインドウ",
   Minimize: "しまう",
   Zoom: "拡大/縮小",

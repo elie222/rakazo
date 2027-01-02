@@ -168,7 +168,7 @@ function PageApp({
           onSaveState={savedState ? readerState.save : undefined}
           onAsk={
             data && askChat
-              ? (text) => askPageBot(rpc, data, text, asking.current?.signal)
+              ? (text, leavePage) => askPageBot(rpc, data, text, asking.current?.signal, leavePage)
               : undefined
           }
         />

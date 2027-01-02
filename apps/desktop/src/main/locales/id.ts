@@ -51,6 +51,7 @@ export const ID_MESSAGES: Record<string, string> = {
   "Zoom In": "Perbesar",
   "Zoom Out": "Perkecil",
   "Toggle Full Screen": "Layar Penuh",
+  "Press Esc to exit full screen": "Tekan Esc untuk keluar dari layar penuh",
   Window: "Jendela",
   Minimize: "Perkecil",
   Zoom: "Zoom",

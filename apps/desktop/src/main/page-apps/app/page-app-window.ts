@@ -10,7 +10,7 @@ import { FRAME_ORIGIN, PAGE_APP_SCHEME, SHELL_ORIGIN, SHELL_URL } from "./page-a
 
 /** The shell runs only its own files and frames only the page; the page keeps the sandbox policy. */
 const SHELL_CSP = `default-src 'none'; script-src ${SHELL_ORIGIN}; style-src ${SHELL_ORIGIN}; frame-src ${FRAME_ORIGIN}; base-uri 'none'; form-action 'none'`;
-const FRAME_CSP = `${SANDBOXED_ARTIFACT_CSP}; sandbox allow-scripts`;
+const FRAME_CSP = `${SANDBOXED_ARTIFACT_CSP}; sandbox allow-scripts allow-pointer-lock`;
 const SHELL_FILES: Record<string, string> = {
   "/page-app-shell.html": "text/html; charset=utf-8",
   "/page-app-shell.css": "text/css; charset=utf-8",
@@ -46,6 +46,13 @@ export function servePageApp(frameDocument: (id: number) => string | null) {
       },
     });
   });
+}
+
+export function isPageScreenPermission(permission: string, requestingUrl: string) {
+  return (
+    (permission === "fullscreen" || permission === "pointerLock") &&
+    requestingUrl.startsWith(`${FRAME_ORIGIN}/`)
+  );
 }
 
 type WindowState = { bounds?: Rectangle; onTop?: boolean };
@@ -104,8 +111,8 @@ export async function createPageAppWindow(title: string, icon?: string) {
     if (event.isMainFrame || !event.url.startsWith(`${FRAME_ORIGIN}/`)) event.preventDefault();
   });
   contents.on("will-attach-webview", (event) => event.preventDefault());
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) =>
-    callback(false),
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) =>
+    callback(isPageScreenPermission(permission, details.requestingUrl)),
   );
   session.defaultSession.setPermissionCheckHandler(() => false);
   win.on("page-title-updated", (event) => event.preventDefault());

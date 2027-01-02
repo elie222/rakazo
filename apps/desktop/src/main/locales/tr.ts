@@ -50,6 +50,7 @@ export const TR_MESSAGES: Record<string, string> = {
   "Zoom In": "Yakınlaştır",
   "Zoom Out": "Uzaklaştır",
   "Toggle Full Screen": "Tam Ekranı Aç/Kapat",
+  "Press Esc to exit full screen": "Tam ekrandan çıkmak için Esc tuşuna basın",
   Window: "Pencere",
   Minimize: "Küçült",
   Zoom: "Büyüt/Küçült",
