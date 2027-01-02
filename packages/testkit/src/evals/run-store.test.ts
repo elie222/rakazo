@@ -338,6 +338,18 @@ describe("run store", () => {
     expect(s.read(first).trials).toHaveLength(2);
   });
 
+  it("refuses to read a report whose indexed path leaves the store", () => {
+    const s = store();
+    const entry = s.save(report([trial(1)]));
+    for (const escapedPath of ["../../outside.json.gz", path.join(dir, "..", "outside.json.gz")]) {
+      writeFileSync(
+        path.join(dir, "index.jsonl"),
+        `${JSON.stringify({ ...entry, path: escapedPath })}\n`,
+      );
+      expect(() => s.read(s.entries()[0]!)).toThrow(/escapes the store/);
+    }
+  });
+
   it("leaves new spend unknown when the judge's cost is unknown", () => {
     const run = report([trial(1)], { judge: { ...judgeOf(), costUsd: null } });
     expect(store().save(run).costUsd.new).toBeNull();
