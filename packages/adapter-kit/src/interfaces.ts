@@ -59,12 +59,9 @@ import type {
   MemoryCapabilities,
   MemoryCommitRequest,
   MemoryEditContext,
-  MemoryExportRequest,
   MemoryReadRequest,
   MemoryRemoveRequest,
   MemoryRevision,
-  MemorySearchRequest,
-  MemorySearchResult,
   MemorySnapshot,
 } from "./memory/memory.js";
 import type {
@@ -408,18 +405,9 @@ export interface MemoryStore {
   ): Promise<{ bot: MemorySnapshot; user: MemorySnapshot }>;
   describe(): AdapterDescriptor<MemoryCapabilities>;
   read(request: MemoryReadRequest, context: AdapterContext): Promise<MemorySnapshot>;
-  search(request: MemorySearchRequest, context: AdapterContext): Promise<MemorySearchResult[]>;
   commit(request: MemoryCommitRequest, context: MemoryEditContext): Promise<MemoryRevision>;
   /** Delete one document and its history; `removed` is false when nothing matched. */
   remove(request: MemoryRemoveRequest, context: MemoryEditContext): Promise<{ removed: boolean }>;
-  exportMarkdown(
-    request: MemoryExportRequest,
-    context: AdapterContext,
-  ): AsyncIterable<PortableFile>;
-  importMarkdown(
-    files: AsyncIterable<PortableFile>,
-    context: AdapterContext,
-  ): Promise<MemoryRevision>;
 }
 
 export interface AgentRuntime {
