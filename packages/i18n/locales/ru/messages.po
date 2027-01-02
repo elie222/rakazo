@@ -109,6 +109,12 @@ msgstr "{0, plural, one {{callCount} вызов} few {{callCount} вызова} 
 msgid "{0, plural, one {{runCount} run} other {{runCount} runs}}"
 msgstr "{0, plural, one {{runCount} запуск} few {{runCount} запуска} many {{runCount} запусков} other {{runCount} запуска}}"
 
+#. placeholder {0}: edit.hiddenChanges
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "{0, plural, one {# changed line not shown} other {# changed lines not shown}}"
+msgstr "{0, plural, one {# изменённая строка не показана} few {# изменённые строки не показаны} many {# изменённых строк не показано} other {# изменённой строки не показано}}"
+
 #. placeholder {0}: item.claims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0, plural, one {# claimed} other {# claimed}}"
@@ -2955,6 +2961,7 @@ msgstr "Вне дома"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Back"
 msgstr "Назад"
 
@@ -3913,6 +3920,11 @@ msgstr "Сменить сервер"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Changelog"
 msgstr "Список изменений"
+
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Changes"
+msgstr "Изменения"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Changes apply the next time the computer starts. Optional browsers download on first use and have separate sign-ins."
@@ -5518,6 +5530,11 @@ msgstr "Не удалось изменить модель"
 msgid "Could not change the model. Try again."
 msgstr "Не удалось сменить модель. Попробуйте ещё раз."
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not change this skill"
+msgstr "Не удалось изменить этот навык"
+
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "Could not change where this is available"
@@ -6074,6 +6091,11 @@ msgstr "Сейчас не удалось загрузить карточки."
 #: apps/mobile/app/dashboard/index.tsx
 msgid "Could not load cards."
 msgstr "Не удалось загрузить карточки."
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not load changes"
+msgstr "Не удалось загрузить изменения"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
@@ -8685,6 +8707,11 @@ msgstr "Изменить задачу"
 msgid "Edit suggestion"
 msgstr "Изменить предложение"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Edited by {editor}"
+msgstr "Изменил(а): {editor}"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -8761,6 +8788,11 @@ msgstr "Адреса почты через запятую"
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "Встроенная"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Empty file"
+msgstr "Пустой файл"
 
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enable"
@@ -10719,6 +10751,11 @@ msgstr "Оставить в тексте"
 msgid "Keep memories"
 msgstr "Сохранить память"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Keep my text"
+msgstr "Оставить мой текст"
+
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Keep recording"
 msgstr "Продолжить запись"
@@ -11197,6 +11234,7 @@ msgstr "Загрузка поставщиков голосовой связи…
 #: apps/mobile/app/(settings)/memory.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/skill.tsx
+#: apps/mobile/app/(settings)/skill/changes.tsx
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/paywall.tsx
@@ -11603,6 +11641,7 @@ msgid "Meetings"
 msgstr "Встречи"
 
 #: packages/i18n/src/account/member-usage.ts
+#: packages/i18n/src/bots/skill-editor.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Участник"
@@ -12562,6 +12601,11 @@ msgstr "Нет доступных ботов"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "Ни один бот не подходит"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "No changes yet"
+msgstr "Изменений пока нет"
 
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "No chat app connected"
@@ -14990,6 +15034,11 @@ msgstr "Активировать код"
 msgid "Redirect URI"
 msgstr "URI перенаправления"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Redo"
+msgstr "Повторить"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/App.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
@@ -15764,6 +15813,7 @@ msgstr "Возобновить уведомления"
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Retry"
 msgstr "Повторить"
 
@@ -15868,6 +15918,16 @@ msgstr "Ракета"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Role for {0}"
 msgstr "Роль для {0}"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Roll back"
+msgstr "Откатить"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Rolled back"
+msgstr "Откат выполнен"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Root filesystem"
@@ -16532,6 +16592,11 @@ msgstr "Безопасность и эксплуатация"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Security code"
 msgstr "Код безопасности"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "See edit history"
+msgstr "Посмотреть историю изменений"
 
 #: apps/web/src/pages/onboarding/apps-step.tsx
 msgid "See the full list"
@@ -19083,6 +19148,16 @@ msgstr "Эта ссылка для настройки недействитель
 msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
 msgstr "Этот способ входа не привязан. Продолжите с электронной почтой и оставьте поле пароля пустым, чтобы получить код."
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "This skill has a newer version. Saving your text replaces it."
+msgstr "У этого навыка есть более новая версия. Если сохранить ваш текст, она будет заменена."
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "This skill no longer exists"
+msgstr "Этого навыка больше не существует"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -20019,6 +20094,11 @@ msgstr "Использовать мой компьютер"
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Use my subscription or API key"
 msgstr "Использовать мою подписку или API-ключ"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Use newer version"
+msgstr "Использовать новую версию"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx

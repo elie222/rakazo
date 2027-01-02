@@ -109,6 +109,12 @@ msgstr "{0, plural, one {{callCount} çağrı} other {{callCount} çağrı}}"
 msgid "{0, plural, one {{runCount} run} other {{runCount} runs}}"
 msgstr "{0, plural, one {{runCount} çalıştırma} other {{runCount} çalıştırma}}"
 
+#. placeholder {0}: edit.hiddenChanges
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "{0, plural, one {# changed line not shown} other {# changed lines not shown}}"
+msgstr "{0, plural, one {# değişen satır gösterilmiyor} other {# değişen satır gösterilmiyor}}"
+
 #. placeholder {0}: item.claims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0, plural, one {# claimed} other {# claimed}}"
@@ -2955,6 +2961,7 @@ msgstr "Ev dışından"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Back"
 msgstr "Geri"
 
@@ -3913,6 +3920,11 @@ msgstr "Sunucuyu değiştir"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Changelog"
 msgstr "Değişiklik günlüğü"
+
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Changes"
+msgstr "Değişiklikler"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Changes apply the next time the computer starts. Optional browsers download on first use and have separate sign-ins."
@@ -5518,6 +5530,11 @@ msgstr "Model değiştirilemedi"
 msgid "Could not change the model. Try again."
 msgstr "Model değiştirilemedi. Tekrar dene."
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not change this skill"
+msgstr "Bu beceri değiştirilemedi"
+
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "Could not change where this is available"
@@ -6074,6 +6091,11 @@ msgstr "Kartlar şu anda yüklenemedi."
 #: apps/mobile/app/dashboard/index.tsx
 msgid "Could not load cards."
 msgstr "Kartlar yüklenemedi."
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not load changes"
+msgstr "Değişiklikler yüklenemedi"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
@@ -8685,6 +8707,11 @@ msgstr "Rutini düzenle"
 msgid "Edit suggestion"
 msgstr "Öneriyi düzenle"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Edited by {editor}"
+msgstr "Düzenleyen: {editor}"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -8761,6 +8788,11 @@ msgstr "Virgülle ayrılmış e-postalar"
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "Gömülü"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Empty file"
+msgstr "Boş dosya"
 
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enable"
@@ -10719,6 +10751,11 @@ msgstr "Metin olarak bırak"
 msgid "Keep memories"
 msgstr "Hafızayı koru"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Keep my text"
+msgstr "Metnimi koru"
+
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Keep recording"
 msgstr "Kayda devam et"
@@ -11197,6 +11234,7 @@ msgstr "Ses sağlayıcıları yükleniyor…"
 #: apps/mobile/app/(settings)/memory.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/skill.tsx
+#: apps/mobile/app/(settings)/skill/changes.tsx
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/paywall.tsx
@@ -11603,6 +11641,7 @@ msgid "Meetings"
 msgstr "Toplantılar"
 
 #: packages/i18n/src/account/member-usage.ts
+#: packages/i18n/src/bots/skill-editor.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Üye"
@@ -12562,6 +12601,11 @@ msgstr "Kullanılabilir bot yok"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "Eşleşen bot yok"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "No changes yet"
+msgstr "Henüz değişiklik yok"
 
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "No chat app connected"
@@ -14990,6 +15034,11 @@ msgstr "Kod kullan"
 msgid "Redirect URI"
 msgstr "Yönlendirme URI'si"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Redo"
+msgstr "Yinele"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/App.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
@@ -15764,6 +15813,7 @@ msgstr "Bildirimleri sürdür"
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Retry"
 msgstr "Yeniden dene"
 
@@ -15868,6 +15918,16 @@ msgstr "Roket"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Role for {0}"
 msgstr "{0} için rol"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Roll back"
+msgstr "Geri döndür"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Rolled back"
+msgstr "Geri döndürüldü"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Root filesystem"
@@ -16532,6 +16592,11 @@ msgstr "Güvenlik ve Operasyon"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Security code"
 msgstr "Güvenlik kodu"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "See edit history"
+msgstr "Düzenleme geçmişini gör"
 
 #: apps/web/src/pages/onboarding/apps-step.tsx
 msgid "See the full list"
@@ -19083,6 +19148,16 @@ msgstr "Bu kurulum bağlantısı geçersiz veya süresi dolmuş."
 msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
 msgstr "Bu oturum açma yöntemi bağlı değil. E-postayla devam et ve kod almak için parolayı boş bırak."
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "This skill has a newer version. Saving your text replaces it."
+msgstr "Bu becerinin daha yeni bir sürümü var. Metnini kaydedersen onun yerine geçer."
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "This skill no longer exists"
+msgstr "Bu beceri artık yok"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -20019,6 +20094,11 @@ msgstr "Bilgisayarımı kullan"
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Use my subscription or API key"
 msgstr "Aboneliğimi veya API anahtarımı kullan"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Use newer version"
+msgstr "Yeni sürümü kullan"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
