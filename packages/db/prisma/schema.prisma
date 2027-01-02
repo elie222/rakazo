@@ -109,6 +109,10 @@ model User {
   /// The size this person's bots' computers start at, unless a Space sets its own. Null is
   /// Standard.
   computerSize                String?
+  /// Memory (GiB) and CPUs this person's bots' VMs on the server's own Mac start with. Null is
+  /// that machine's default.
+  localComputerMemoryGb       Int?
+  localComputerCpus           Int?
   /// Operator-set recorded hosted model usage ceiling, including pending reservations.
   modelCreditCapMicros        BigInt?
   botEmailOwnerApprovals Boolean @default(true)
@@ -1429,6 +1433,9 @@ model Bot {
   helperThreads     Thread[]          @relation("BotHelperThreads")
   computerId        String?
   computer          Computer?         @relation(fields: [computerId], references: [id], onDelete: SetNull)
+  /// Memory (GiB) and CPUs this bot's own computer starts with; null follows its owner's account.
+  localComputerMemoryGb Int?
+  localComputerCpus Int?
   computerSwitching Boolean           @default(false)
   browserEgress     Json?
   voiceId           String?

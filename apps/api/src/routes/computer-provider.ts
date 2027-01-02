@@ -6,11 +6,22 @@ import {
   updateAccountComputerSettings,
   updateComputerProviderSettings,
 } from "../computers/computer-provider-config.js";
+import { getLocalComputerSize, saveLocalComputerSize } from "../computers/local-computer-size.js";
 import type { RouterContext } from "./context.js";
 
 export function computerProviderRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
   return {
+    localComputers: {
+      size: {
+        get: authed.localComputers.size.get.handler(({ context }) =>
+          getLocalComputerSize(deps, context.actor),
+        ),
+        set: authed.localComputers.size.set.handler(({ context, input }) =>
+          saveLocalComputerSize(deps, context.actor, input),
+        ),
+      },
+    },
     computerProvider: {
       get: authed.computerProvider.get.handler(({ context }) =>
         getComputerProviderSettings(deps, context.actor),

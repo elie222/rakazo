@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { totalmem } from "node:os";
+import { availableParallelism, totalmem } from "node:os";
 import type { Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import type {
@@ -11,6 +11,7 @@ import type {
   SandboxStopOptions,
 } from "@rakazo/adapter-kit";
 import { SandboxMemoryFullError, SandboxUnavailableError } from "@rakazo/adapter-kit";
+import type { LocalComputerSize, LocalComputerSizeOptions } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -30,6 +31,7 @@ import {
 } from "../../../computers/sandbox/sandbox-errors.js";
 import { vmMemoryBytes } from "./local-vm-memory.js";
 
+const GIB = 1024 ** 3;
 const DEFAULT_COMPUTER_IMAGE = "ghcr.io/elie222/rakazo/computer:edge";
 const DEFAULT_CPUS = "2";
 const DEFAULT_MEMORY = "2g";
@@ -60,7 +62,7 @@ export interface AppleContainerSandboxOptions {
   memory?: string;
   readyTimeoutMs?: number;
   /** Tests only: what this Mac has. */
-  host?: { memoryBytes: number };
+  host?: { memoryBytes?: number; cpus?: number };
 }
 
 interface ContainerRecord {
@@ -119,7 +121,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
   private readonly cpus: string;
   private readonly memory: string;
   private readonly readyTimeoutMs: number;
-  private readonly host: { memoryBytes: number };
+  private readonly host: { memoryBytes: number; cpus: number };
   /** Memory of the VMs this process is starting, by VM name. */
   private readonly starting = new Map<string, number>();
 
@@ -130,7 +132,27 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     this.cpus = options.cpus?.trim() || DEFAULT_CPUS;
     this.memory = options.memory?.trim() || DEFAULT_MEMORY;
     this.readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
-    this.host = options.host ?? { memoryBytes: totalmem() };
+    this.host = { memoryBytes: totalmem(), cpus: availableParallelism(), ...options.host };
+  }
+
+  override describe() {
+    const base = super.describe();
+    return {
+      ...base,
+      capabilities: { ...base.capabilities, localSizes: this.localSizes() },
+    };
+  }
+
+  private localSizes(): LocalComputerSizeOptions {
+    const defaultGb = (vmMemoryBytes(this.memory) ?? 0) / GIB;
+    return {
+      memoryGb: [2, 4, 6, 8, 12, 16].filter((gb) => gb * GIB < this.host.memoryBytes),
+      cpus: [1, 2, 4, 6, 8].filter((cpus) => cpus <= this.host.cpus),
+      defaults: {
+        memoryGb: Math.round(defaultGb * 10) / 10 || null,
+        cpus: Number.parseInt(this.cpus, 10) || null,
+      },
+    };
   }
 
   async provision(
@@ -140,6 +162,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
       resumeOnly?: boolean;
+      localSize?: LocalComputerSize;
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
@@ -173,7 +196,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     }
     if (request.resumeOnly) throw computerGoneError("VM", request.providerRef ?? request.botId);
     const name = `rakazo-${randomUUID()}`;
-    const runArgs = this.runArgs(name, request.botId);
+    const runArgs = this.runArgs(name, request.botId, request.localSize);
     const memory = vmMemoryBytes(runArgs[runArgs.indexOf("--memory") + 1]!) ?? 0;
     const release = await this.reserveMemory(request.botId, name, memory, signal);
     try {
@@ -216,7 +239,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
   }
 
   /** The `container run` argv: a VM of its own on its own network, running as the image user. */
-  runArgs(name: string, botId: string): string[] {
+  runArgs(name: string, botId: string, size?: LocalComputerSize): string[] {
     const environment = { ...COMPUTER_CACHE_ENV, VNC_RESOLUTION: "1280x800" };
     return [
       "run",
@@ -228,9 +251,9 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       "--label",
       `${BOT_ID_LABEL}=${botId}`,
       "--cpus",
-      this.cpus,
+      String(size?.cpus ?? this.cpus),
       "--memory",
-      this.memory,
+      size?.memoryGb ? `${size.memoryGb}g` : this.memory,
       "--shm-size",
       "1g",
       "--uid",

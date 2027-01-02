@@ -15,6 +15,8 @@ import {
   ComputerSizeSettingSchema,
   ComputerStatusSchema,
   ComputerUpdateSchema,
+  LocalComputerSizeSchema,
+  LocalComputerSizeSettingSchema,
 } from "./computer.js";
 import { ComputerCommandSchema } from "./computer-command.js";
 
@@ -56,12 +58,26 @@ export const computersRpc = {
         .output(z.object({ ok: z.literal(true) })),
     },
   },
+  /** The size of the account's bots' VMs on this machine; null where it has none. */
+  localComputers: {
+    size: {
+      get: oc.output(LocalComputerSizeSettingSchema.nullable()),
+      /** Changes only the values it is given. */
+      set: oc.input(LocalComputerSizeSchema.partial()).output(z.object({ ok: z.literal(true) })),
+    },
+  },
   computer: {
     status: oc.input(botId).output(ComputerStatusSchema),
     boot: oc.input(botId).output(ComputerStatusSchema),
     keepAwake: oc
       .input(botId.extend({ computerId: Id, hours: z.literal(AWAKE_HOURS) }))
       .output(ComputerStatusSchema),
+    localSize: {
+      get: oc.input(botId).output(LocalComputerSizeSettingSchema.nullable()),
+      set: oc
+        .input(botId.extend(LocalComputerSizeSchema.partial().shape))
+        .output(z.object({ ok: z.literal(true) })),
+    },
     stop: oc.input(botId).output(ComputerStatusSchema),
     recover: oc.input(repairTarget).output(ComputerUpdateSchema),
     reset: oc.input(repairTarget).output(ComputerStatusSchema),

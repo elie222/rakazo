@@ -287,6 +287,7 @@ function watchLeaseHarness(
     spaceId: "space-1",
     userId: "user-1",
     size: "standard",
+    bots: [],
     space: {
       computerSize: "standard",
       computerBrowser: null,

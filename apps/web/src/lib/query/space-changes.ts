@@ -171,6 +171,8 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
       if (
         kind === "preferences" &&
         (path[2] === "me" ||
+          path[2] === "localComputers" ||
+          path.slice(-3).join(".") === "computer.localSize.get" ||
           path.slice(-3).join(".") === "models.organizationConnections.available")
       )
         return true;

@@ -127,6 +127,7 @@ async function harness(
       // The row plus the space relation the real plan lookup reads beside it.
       findUnique: vi.fn(async () => ({
         ...row,
+        bots: [],
         size: "standard",
         userId: "user",
         space: { computerSize: null, computerBrowser: null, organization: null },

@@ -19,6 +19,7 @@ vi.mock("../../../lib/query/rpc", () => {
     computer: {
       status: vi.fn(async () => ({ state: "stopped" })),
       homeVersions: vi.fn(async () => []),
+      localSize: { get: vi.fn(async () => null) },
     },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     agentSkills: {
@@ -58,6 +59,7 @@ vi.mock("../../../lib/query/rpc", () => {
       browserEgress: vi.fn(async () => ({ available: false, setting: null })),
       emailAddress: vi.fn(async () => null),
       get: vi.fn(async () => bot),
+      getAccess: vi.fn(async () => null),
       update: (input: unknown) => updateSpeech(input),
     },
   };
