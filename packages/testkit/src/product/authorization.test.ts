@@ -824,6 +824,7 @@ describeAuthorization("API authorization and resource isolation", () => {
       ["collections/update", { collectionId: "missing-collection", name: "Test" }],
       ["collections/archive", { collectionId: "missing-collection" }],
       ["collections/records/list", { collectionId: "missing-collection" }],
+      ["collections/records/page", { collectionId: "missing-collection" }],
       ["collections/records/save", { collectionId: "missing-collection", values: {} }],
       [
         "collections/records/archive",

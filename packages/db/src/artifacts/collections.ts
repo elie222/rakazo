@@ -3,12 +3,15 @@ import type {
   CollectionField,
   CollectionRecord,
   CollectionRecordActivity,
+  CollectionRecordCursor,
   CollectionRecordKeyInput,
   CollectionRecordKeyKind,
+  CollectionRecordPage,
   CollectionRecordRelationLink,
   CollectionView,
   CreateCollectionInput,
   ListCollectionRecordsInput,
+  PageCollectionRecordsInput,
   SaveCollectionRecordInput,
   UpdateCollectionInput,
 } from "@rakazo/contracts";
@@ -28,7 +31,13 @@ import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import { removeArchivedCollectionPins } from "../pages/sidebar-pins.js";
 import type { ThreadEvents } from "../threads/events.js";
-import { matchingChoices, recordMatchesQuery } from "./collection-search.js";
+import {
+  matchingChoices,
+  recordCursor,
+  recordMatchesQuery,
+  recordsAfter,
+  scanRecords,
+} from "./collection-search.js";
 
 const CollectionFieldsArraySchema = z.array(CollectionFieldSchema);
 const CollectionViewsArraySchema = z.array(CollectionViewSchema);
@@ -489,16 +498,38 @@ export async function ensureSystemCollection(
   }
 }
 
-const MAX_RECORD_SEARCH_SCAN = 2000;
-const RECORD_SEARCH_BATCH_SIZE = 200;
-
 export async function listCollectionRecords(
   prisma: PrismaClient,
   actor: CollectionActor,
   input: ListCollectionRecordsInput,
 ): Promise<CollectionRecord[]> {
+  const { searches, limit, scan } = await collectionRecordReader(prisma, actor, input);
+  const pages = await Promise.all(searches.map((where) => scan(where)));
+  if (pages.length === 1) return pages[0]!.items;
+  return [
+    ...new Map(pages.flatMap((page) => page.items).map((record) => [record.id, record])).values(),
+  ]
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || (a.id < b.id ? 1 : -1))
+    .slice(0, limit);
+}
+
+export async function pageCollectionRecords(
+  prisma: PrismaClient,
+  actor: CollectionActor,
+  input: PageCollectionRecordsInput,
+): Promise<CollectionRecordPage> {
+  const { baseWhere, searches, scan } = await collectionRecordReader(prisma, actor, input);
+  // One scan for all searches keeps one order for the cursor, which also continues past the cap.
+  return scan(searches.length === 1 ? searches[0]! : { ...baseWhere, OR: searches }, input.cursor);
+}
+
+async function collectionRecordReader(
+  prisma: PrismaClient,
+  actor: CollectionActor,
+  input: PageCollectionRecordsInput,
+) {
   const collection = await requireVisibleCollection(prisma, actor, input.collectionId);
-  const limit = input.limit ?? 200;
+  const limit = input.limit ?? (input.cursor ? 500 : 200);
   const rawQuery = input.query?.trim();
   const baseWhere: Prisma.CollectionRecordWhereInput = {
     spaceId: actor.spaceId,
@@ -506,10 +537,13 @@ export async function listCollectionRecords(
     ...(input.recordId === undefined ? {} : { id: input.recordId }),
     ...(input.includeArchived ? {} : { archivedAt: null }),
   };
-
-  if (!rawQuery) {
+  const readAfter = async (
+    where: Prisma.CollectionRecordWhereInput,
+    cursor: CollectionRecordCursor | undefined,
+    take: number,
+  ) => {
     const rows = await prisma.collectionRecord.findMany({
-      where: baseWhere,
+      where: cursor ? { ...where, AND: recordsAfter(cursor) } : where,
       include: {
         keys: {
           select: { kind: true, value: true },
@@ -517,9 +551,21 @@ export async function listCollectionRecords(
         },
       },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      take: limit,
+      take,
     });
     return rows.map(toCollectionRecordDto);
+  };
+
+  if (!rawQuery) {
+    const scan = async (
+      where: Prisma.CollectionRecordWhereInput,
+      cursor?: CollectionRecordCursor,
+    ): Promise<CollectionRecordPage> => {
+      const records = await readAfter(where, cursor, limit + 1);
+      const items = records.slice(0, limit);
+      return { items, nextCursor: records.length > limit ? recordCursor(items[limit - 1]!) : null };
+    };
+    return { baseWhere, searches: [baseWhere], limit, scan };
   }
 
   const choices = matchingChoices(readCollectionFields(collection.id, collection.fields), rawQuery);
@@ -558,45 +604,14 @@ export async function listCollectionRecords(
     );
   }
 
-  const scan = async (where: Prisma.CollectionRecordWhereInput) => {
-    const matched: CollectionRecord[] = [];
-    let cursorId: string | undefined;
-    let scanned = 0;
-
-    while (matched.length < limit && scanned < MAX_RECORD_SEARCH_SCAN) {
-      const batchSize = Math.min(RECORD_SEARCH_BATCH_SIZE, MAX_RECORD_SEARCH_SCAN - scanned);
-      const rows = await prisma.collectionRecord.findMany({
-        where,
-        include: {
-          keys: {
-            select: { kind: true, value: true },
-            orderBy: [{ kind: "asc" }, { value: "asc" }],
-          },
-        },
-        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-        ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
-        take: batchSize,
-      });
-      if (rows.length === 0) break;
-      scanned += rows.length;
-      cursorId = rows[rows.length - 1]!.id;
-
-      for (const row of rows) {
-        const record = toCollectionRecordDto(row);
-        if (recordMatchesQuery(record, rawQuery, choices)) {
-          matched.push(record);
-          if (matched.length >= limit) break;
-        }
-      }
-      if (rows.length < batchSize) break;
-    }
-    return matched;
-  };
-
-  const found = (await Promise.all(searches.map(scan))).flat();
-  return [...new Map(found.map((record) => [record.id, record])).values()]
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || (a.id < b.id ? 1 : -1))
-    .slice(0, limit);
+  const scan = (where: Prisma.CollectionRecordWhereInput, after?: CollectionRecordCursor) =>
+    scanRecords(
+      (cursor, take) => readAfter(where, cursor, take),
+      (record) => recordMatchesQuery(record, rawQuery, choices),
+      limit,
+      after,
+    );
+  return { baseWhere, searches, limit, scan };
 }
 
 export type CollectionRecordChange = {

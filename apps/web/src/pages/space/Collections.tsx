@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Collection, CollectionViewType } from "@rakazo/contracts";
+import type { Collection, CollectionRecordCursor, CollectionViewType } from "@rakazo/contracts";
 import { CALENDAR_COLLECTION_KIND } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
 import {
@@ -25,7 +25,7 @@ import {
   toast,
   WorkspaceAppIllustration,
 } from "@rakazo/ui-web";
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Calendar as CalendarIcon,
   ChevronDown,
@@ -55,6 +55,7 @@ import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query"
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { useAppRail } from "../shell/app-rail";
+import { LoadMoreButton } from "./artifact-list";
 import {
   CreateCollectionDialog,
   CreateRecordDialog,
@@ -131,13 +132,16 @@ export function CollectionsPage() {
   }, [activeCollection, collectionId, userId]);
 
   const recordsSearch = useDeferredValue(search.trim());
-  const recordsQueryOptions = queries.collections.records.list.queryOptions({
+  const recordsQueryOptions = queries.collections.records.page.infiniteOptions({
     input: activeCollection
-      ? { collectionId: activeCollection.id, query: recordsSearch || undefined }
+      ? (cursor: CollectionRecordCursor | null) => ({
+          collectionId: activeCollection.id,
+          query: recordsSearch || undefined,
+          ...(cursor ? { cursor } : {}),
+        })
       : skipToken,
-  });
-  const recordsQuery = useQuery({
-    ...recordsQueryOptions,
+    initialPageParam: null as CollectionRecordCursor | null,
+    getNextPageParam: (page) => page.nextCursor,
     refetchOnWindowFocus: "always",
     // A search keeps showing this collection's last results until its own arrive.
     placeholderData: (previous, previousQuery) =>
@@ -145,6 +149,35 @@ export function CollectionsPage() {
         ?.collectionId === activeCollection?.id
         ? previous
         : undefined,
+  });
+  const recordsQuery = useInfiniteQuery(recordsQueryOptions);
+  const records = useMemo(
+    () => recordsQuery.data?.pages.flatMap((page) => page.items) ?? [],
+    [recordsQuery.data],
+  );
+  const { hasNextPage, fetchNextPage } = recordsQuery;
+  // The board and calendar place records by value, so they need every page.
+  const showsAllPages = viewType === "board" || viewType === "calendar";
+  const loadsNextPage =
+    hasNextPage &&
+    (showsAllPages || records.length === 0) &&
+    !recordsQuery.isFetching &&
+    !recordsQuery.isError;
+  useEffect(() => {
+    if (loadsNextPage) void fetchNextPage({ cancelRefetch: false });
+  }, [loadsNextPage, fetchNextPage, recordsQuery.data]);
+
+  // The open record read by id, as it may be past the loaded pages. Nothing is kept once it closes,
+  // so a record deleted since cannot show again.
+  const selectedRecordQuery = useQuery({
+    ...queries.collections.records.list.queryOptions({
+      input:
+        activeCollection && selectedRecordId
+          ? { collectionId: activeCollection.id, recordId: selectedRecordId }
+          : skipToken,
+    }),
+    refetchOnWindowFocus: "always",
+    gcTime: 0,
   });
 
   const moveRecord = useSave({
@@ -155,7 +188,8 @@ export function CollectionsPage() {
       const queryKey = recordsQueryOptions.queryKey;
       const before = queryClient
         .getQueryData(queryKey)
-        ?.find((record) => record.id === input.recordId);
+        ?.pages.flatMap((page) => page.items)
+        .find((record) => record.id === input.recordId);
       const saved = await client.collections.records.save({
         collectionId: input.collectionId,
         recordId: input.recordId,
@@ -163,20 +197,25 @@ export function CollectionsPage() {
       });
       if (!before) return;
       queryClient.setQueryData(queryKey, (current) => {
-        if (!current?.includes(before)) return undefined;
-        return current.map((record) => (record === before ? saved : record));
+        if (!current?.pages.some((page) => page.items.includes(before))) return undefined;
+        return {
+          ...current,
+          pages: current.pages.map((page) => ({
+            ...page,
+            items: page.items.map((record) => (record === before ? saved : record)),
+          })),
+        };
       });
     },
-    stale: [queries.collections.records.list.key()],
+    stale: [queries.collections.records.page.key(), queries.collections.records.list.key()],
     onFailed: (error) => toast.error(errorText(error)),
   });
 
-  const records = recordsQuery.data ?? [];
   const hasSearch = Boolean(search.trim());
   const showingEmptyRecords =
     Boolean(activeCollection) &&
-    !recordsQuery.error &&
-    !recordsQuery.isPending &&
+    Boolean(recordsQuery.data) &&
+    !hasNextPage &&
     records.length === 0 &&
     !hasSearch &&
     (viewType === "table" || viewType === "list");
@@ -216,8 +255,34 @@ export function CollectionsPage() {
   const selectedRecord = useMemo(
     () =>
       shownRecords.find((r) => r.id === selectedRecordId) ??
+      selectedRecordQuery.data?.[0] ??
       (hasSearch && openedRecord?.id === selectedRecordId ? openedRecord : null),
-    [shownRecords, selectedRecordId, hasSearch, openedRecord],
+    [shownRecords, selectedRecordId, selectedRecordQuery.data, hasSearch, openedRecord],
+  );
+  const pageStatus = !recordsQuery.data ? null : recordsQuery.isError ? (
+    <Notice tone="error">
+      <Trans>Could not load records.</Trans>
+      <Button
+        variant="secondary"
+        size="xs"
+        className="ms-2"
+        disabled={recordsQuery.isFetching}
+        onClick={() =>
+          void (recordsQuery.isFetchNextPageError ? fetchNextPage() : recordsQuery.refetch())
+        }
+      >
+        <Trans>Try again</Trans>
+      </Button>
+    </Notice>
+  ) : !hasNextPage ? null : showsAllPages || records.length === 0 ? (
+    <div className="flex justify-center">
+      <Spinner aria-label={t`Loading…`} />
+    </div>
+  ) : (
+    <LoadMoreButton
+      loading={recordsQuery.isFetching}
+      onClick={() => void fetchNextPage({ cancelRefetch: false })}
+    />
   );
 
   function openRecord(record: (typeof records)[number]) {
@@ -487,13 +552,14 @@ export function CollectionsPage() {
               />
             </div>
 
-            {recordsQuery.error ? (
+            {showsAllPages ? pageStatus : null}
+            {recordsQuery.error && !recordsQuery.data ? (
               <Notice tone="error">{errorText(recordsQuery.error)}</Notice>
             ) : recordsQuery.isPending ? (
               <div className="flex justify-center py-12">
                 <Spinner />
               </div>
-            ) : viewType === "table" ? (
+            ) : hasNextPage && records.length === 0 ? null : viewType === "table" ? (
               <CollectionTableView
                 fields={activeCollection.fields}
                 records={records}
@@ -534,6 +600,7 @@ export function CollectionsPage() {
                 emptyAction={emptyRecordAction}
               />
             )}
+            {showsAllPages ? null : pageStatus}
           </div>
         )}
       </main>
@@ -579,6 +646,7 @@ export function CollectionsPage() {
           onChanged={() => {
             setOpenedRecord(null);
             void recordsQuery.refetch();
+            void selectedRecordQuery.refetch();
             void listQuery.refetch();
           }}
           onNavigateRecord={(targetCollectionId, targetRecordId) => {
