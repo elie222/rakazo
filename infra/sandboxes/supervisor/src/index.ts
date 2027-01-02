@@ -3,11 +3,14 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { SERVICE_NAMES } from "@rakazo/logging";
 import { createRootLogger } from "@rakazo/logging/axiom";
+import { mountBrowserEgressRoute } from "./browser-egress-route.js";
 import { computerResourceLimits } from "./computer-spec.js";
 import { computerEgressSetting, screenNetworkMode } from "./context.js";
 import { ensureComputerEgress } from "./egress.js";
 import { reclaimIdleComputerNetworks, watchWebPeerStarts } from "./networks.js";
 import { supervisorApp } from "./routes.js";
+
+mountBrowserEgressRoute(supervisorApp);
 
 export { supervisorApp };
 
