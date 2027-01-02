@@ -14,6 +14,8 @@ export function execComputerShell() {
   function run(command: string[], input: Buffer = Buffer.alloc(0)): ExecOutput {
     const write = command.indexOf("rakazo-write");
     if (write >= 0) {
+      // The adapter writes with `head -c "$3"` and holds the stdin stream open (see
+      // RawExec), so the transport delivers exactly the promised bytes.
       files.set(command[write + 1]!, { content: input, executable: command[write + 2] === "700" });
       return {};
     }

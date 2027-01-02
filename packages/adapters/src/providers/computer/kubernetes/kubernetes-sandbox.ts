@@ -118,6 +118,13 @@ function isStdinChunk(chunk: unknown): chunk is string | Uint8Array {
  * to client-node, which frames each chunk and, when that stream ends, sends the v5 CloseStream
  * instead of closing the socket. Pausing `source` stops the producer; abort, timeout and failure
  * destroy it so a paused import does not wait out the bulk-transfer deadline.
+ *
+ * With `holdStdinOpen`, the pump leaves `sink` open after `source` ends: some exec proxies
+ * (v4-only WebSocket servers) cannot carry a stdin close-frame, and there ending the stream
+ * closes the whole socket, so the command's exit status never arrives. Every such command
+ * terminates on its own (exact-length read or tar's end-of-archive marker) and reports status
+ * on the normal channel. The pump still stops pulling from `source` once it ends, so the
+ * producer's `finally` runs as before.
  */
 function pumpExecStdin(
   source: Readable,
@@ -125,6 +132,7 @@ function pumpExecStdin(
   socket: ExecSocket,
   done: () => boolean,
   fail: (error: unknown) => void,
+  holdStdinOpen?: boolean,
 ): () => void {
   let stopped = false;
   let poll: ReturnType<typeof setInterval> | undefined;
@@ -210,7 +218,9 @@ function pumpExecStdin(
     source.off("end", onEnd);
     source.off("error", onError);
     sink.off("drain", onSinkDrain);
-    if (!sink.destroyed && !sink.writableEnded) sink.end();
+    // Held-open stdin never signals end-of-stream: the command terminates on its own and
+    // reports status, and the socket closes with the exec (see pumpExecStdin).
+    if (!holdStdinOpen && !sink.destroyed && !sink.writableEnded) sink.end();
   };
 
   const onError = () => {
@@ -742,6 +752,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     timeoutMs: number,
     stdin?: Readable,
     tty = false,
+    holdStdinOpen?: boolean,
   ): AsyncIterable<RawExecEvent> {
     let socket: ExecSocket | undefined;
     const stdout = new PassThrough();
@@ -831,7 +842,14 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
               };
               connected.onerror = (event) => fail(execSocketError(event));
               if (stdin && stdinSink) {
-                releaseStdin = pumpExecStdin(stdin, stdinSink, connected, () => channel.done, fail);
+                releaseStdin = pumpExecStdin(
+                  stdin,
+                  stdinSink,
+                  connected,
+                  () => channel.done,
+                  fail,
+                  holdStdinOpen,
+                );
               }
             },
             async (event) => {

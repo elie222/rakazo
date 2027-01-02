@@ -1165,7 +1165,15 @@ describe("KubernetesSandboxProvider", () => {
       if (!Array.isArray(command)) throw new Error("expected argv");
       commands.push(command);
       if (args[6]) {
-        args[6].on("data", (chunk: Buffer) => staged.push(Buffer.from(chunk)));
+        // The staging write is an exact-length read with held-open stdin (see RawExec):
+        // this fake reports status once it has consumed the promised byte count.
+        const bytes = Number(command.at(-1));
+        let consumed = 0;
+        args[6].on("data", (chunk: Buffer) => {
+          staged.push(Buffer.from(chunk));
+          consumed += chunk.length;
+          if (Number.isFinite(bytes) && consumed >= bytes) args[8]?.({ status: "Success" });
+        });
         args[6].on("end", () => args[8]?.({ status: "Success" }));
       } else
         queueMicrotask(() => {
@@ -1210,12 +1218,18 @@ describe("KubernetesSandboxProvider", () => {
     const stdinChunks: Buffer[] = [];
     const large = Buffer.alloc(64 * 1024 * 1024, 0xa5);
     let largestChunk = 0;
+    // Held-open stdin never signals end-of-stream; like the real `tar -x`, this fake reports
+    // status once it has consumed the archive through its end-of-archive marker.
+    const archiveBytes = 512 + 64 * 1024 * 1024 + 1024;
+    let consumed = 0;
     const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
       const stdin = args[6];
       if (stdin) {
         stdin.on("data", (data: Buffer) => {
           largestChunk = Math.max(largestChunk, data.length);
           stdinChunks.push(data);
+          consumed += data.length;
+          if (consumed >= archiveBytes) args[8]?.({ status: "Success" });
         });
         stdin.on("end", () => args[8]?.({ status: "Success" }));
       } else {

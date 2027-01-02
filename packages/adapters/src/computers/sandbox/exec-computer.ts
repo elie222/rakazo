@@ -56,6 +56,14 @@ export type RawExecEvent =
 /**
  * Runs an argv in the computer as its image user and streams raw output. A provider's transport
  * finishes with exit 130 after cancellation and 124 when `timeoutMs` (plus a grace) passes.
+ *
+ * `holdStdinOpen`, when true, asks the transport to keep the stdin stream open after `stdin`
+ * ends instead of signalling end-of-stream. Every caller pairs this with a command that
+ * terminates on its own (an exact-length read or a tar archive's end-of-archive marker), so
+ * the command's exit status arrives on the normal channel. Transports that can carry an EOF
+ * may ignore this flag; transports whose exec proxy has no stdin close-frame (v4-only
+ * WebSocket servers) must honour it, because there an end-of-stream closes the whole
+ * connection and the exit status is lost.
  */
 export type RawExec = (
   computer: ComputerRef,
@@ -64,6 +72,7 @@ export type RawExec = (
   timeoutMs: number,
   stdin?: Readable,
   tty?: boolean,
+  holdStdinOpen?: boolean,
 ) => AsyncIterable<RawExecEvent>;
 
 /** How long past its own timeout a command's transport waits before giving up on it. */
@@ -361,6 +370,7 @@ export class ExecComputer {
     context: AdapterContext,
   ): Promise<void> {
     const target = workspacePath(WORKSPACE, file.path);
+    const content = Buffer.from(file.content);
     const command = [
       "bash",
       "-c",
@@ -368,11 +378,13 @@ export class ExecComputer {
         "set -eu",
         'target="$1"',
         'mode="$2"',
+        'bytes="$3"',
         'directory=$(dirname -- "$target")',
         'mkdir -p -- "$directory"',
         'temporary=$(mktemp "$directory/.rakazo-write.XXXXXX")',
         "trap 'rm -f -- \"$temporary\"' EXIT",
-        'cat >"$temporary"',
+        // Exact-length read: the stdin stream is held open (see RawExec).
+        'head -c "$bytes" >"$temporary"',
         'chmod "$mode" -- "$temporary"',
         'mv -f -- "$temporary" "$target"',
         "trap - EXIT",
@@ -380,13 +392,16 @@ export class ExecComputer {
       "rakazo-write",
       target,
       file.executable ? "700" : "600",
+      String(content.byteLength),
     ];
     const result = await this.collect(
       computer,
       command,
       context,
       1024 * 1024,
-      Readable.from(Buffer.from(file.content)),
+      Readable.from(content),
+      undefined,
+      true,
     );
     if (result.code !== 0) {
       throw new Error(result.stderr.toString("utf8") || "could not write computer file");
@@ -426,11 +441,20 @@ export class ExecComputer {
     try {
       const staged = await this.collect(
         computer,
-        ["bash", "-c", 'umask 077; cat > "$1"', "rakazo-export-list", listPath],
+        [
+          "bash",
+          "-c",
+          // Exact-length read: the stdin stream is held open (see RawExec).
+          'umask 077; head -c "$2" > "$1"',
+          "rakazo-export-list",
+          listPath,
+          String(list.byteLength),
+        ],
         context,
         1024 * 1024,
         Readable.from([list]),
         BULK_TRANSFER_TIMEOUT_MS,
+        true,
       );
       if (staged.code !== 0)
         throw new Error(staged.stderr.toString("utf8") || "could not stage workspace file list");
@@ -485,7 +509,10 @@ export class ExecComputer {
     files: AsyncIterable<PortableFile>,
     context: AdapterContext,
   ): Promise<void> {
-    // One exec extracts a tar stream; see exportWorkspace.
+    // One exec extracts a tar stream; see exportWorkspace. The stdin stream is held open
+    // after the archive ends (see RawExec): the command is `tar -x`, which terminates on the
+    // archive's own end-of-archive marker, so no end-of-stream signal is needed and v4-only
+    // exec proxies (no stdin close-frame) keep reporting the exit status.
     const signal = context.signal;
     async function* archive(): AsyncIterable<Buffer> {
       for await (const file of files) {
@@ -503,6 +530,7 @@ export class ExecComputer {
       1024 * 1024,
       Readable.from(archive()),
       BULK_TRANSFER_TIMEOUT_MS,
+      true,
     );
     if (result.code !== 0) {
       throw new Error(result.stderr.toString("utf8") || "could not import computer workspace");
@@ -537,6 +565,7 @@ export class ExecComputer {
     maxOutputBytes: number,
     stdin?: Readable,
     timeoutMs = boundedSandboxCommandTimeoutMs(undefined),
+    holdStdinOpen?: boolean,
   ): Promise<{ code: number; stdout: Buffer; stderr: Buffer }> {
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
@@ -548,6 +577,8 @@ export class ExecComputer {
       context.signal,
       timeoutMs,
       stdin,
+      undefined,
+      holdStdinOpen,
     )) {
       if (event.type === "exit") {
         code = event.code;
