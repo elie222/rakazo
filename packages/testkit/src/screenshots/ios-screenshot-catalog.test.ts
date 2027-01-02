@@ -30,6 +30,7 @@ const UNCOVERED: Record<string, string> = {
     "opens after the signup survey only when a managed connector catalog is configured; the catalog fixtures run without one",
   pair: "requires a desktop This computer pairing code; the catalog fixtures run without a desktop host",
   share: "Android only: iOS has no share extension yet",
+  "skill/changes": "opens from a skill of your own; the catalog fixtures create none",
   "bot-templates/share":
     "opens from a bot's own menu with its id; the catalog flow does not open one yet",
   "this-phone": "Android only: iOS has no app usage action yet",
