@@ -3287,6 +3287,8 @@ model McpServer {
   enabled       Boolean           @default(true)
   /// Tool results from this server stay whole. A result that cannot fit fails the turn.
   verbatimResults Boolean         @default(false)
+  /// Use MCP_LOOPBACK_REDIRECT_URI for OAuth sign-in instead of the web callback URL.
+  loopbackOAuthRedirect Boolean   @default(false)
   revision      Int               @default(1)
   healthStatus    String          @default("unknown")
   healthMessage   String?

@@ -304,8 +304,11 @@ export class McpOAuthBroker {
       throw new McpOAuthRefusedError(TOO_MANY_PENDING);
     }
     const sessionId = `${mcpOAuthStatePrefix(input.client)}${randomUUID()}`;
+    const redirectUri = server.loopbackOAuthRedirect
+      ? MCP_LOOPBACK_REDIRECT_URI
+      : input.redirectUri;
     let authorizationUrl: URL | undefined;
-    const incompatibleDcrClient = dropIncompatibleDcrClient(loaded.material, input.redirectUri);
+    const incompatibleDcrClient = dropIncompatibleDcrClient(loaded.material, redirectUri);
     // A registration shared across services must use metadata from the issuer itself.
     const atIssuerOnly =
       (loaded.material.oauthClient?.authorization_server === "https://accounts.google.com/" &&
@@ -319,7 +322,7 @@ export class McpOAuthBroker {
     if (atIssuerOnly && loaded.material.oauth) delete loaded.material.oauth.discoveryState;
     const provider = this.createProvider(server, context, loaded, {
       defaultClients,
-      redirectUri: input.redirectUri,
+      redirectUri,
       state: sessionId,
       additionalAccount: Boolean(server.accountOfId && !loaded.material.oauth?.tokens),
       deferPersist: incompatibleDcrClient ? "all" : undefined,
@@ -377,7 +380,7 @@ export class McpOAuthBroker {
       retryOnLoopback =
         !authorizationUrl &&
         input.capturesLoopback === true &&
-        input.redirectUri !== MCP_LOOPBACK_REDIRECT_URI &&
+        redirectUri !== MCP_LOOPBACK_REDIRECT_URI &&
         !loaded.material.oauthClient &&
         !provider.usesDefaultClient() &&
         networkFetch.refusedRedirect();
@@ -413,7 +416,7 @@ export class McpOAuthBroker {
         spaceId: input.spaceId,
         userId: input.userId,
         endpoint: target,
-        redirectUri: input.redirectUri,
+        redirectUri,
         oauthCiphertext: sessionMaterial.ciphertext,
         botId: input.botId ?? null,
       },

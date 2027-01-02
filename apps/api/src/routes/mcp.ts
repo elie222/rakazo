@@ -272,6 +272,7 @@ export function mcpRoutes(ctx: RouterContext) {
               description: existing.description,
               enabled: existing.enabled,
               verbatimResults: existing.verbatimResults,
+              loopbackOAuthRedirect: existing.loopbackOAuthRedirect,
               transport: existing.transport as "streamable_http" | "sse",
               endpoint: existing.endpoint!,
               headers: (existingMaterial.headers ?? {}) as Record<string, string>,
@@ -444,6 +445,7 @@ export function mcpRoutes(ctx: RouterContext) {
                 : {}) as Prisma.InputJsonValue,
               enabled: config.enabled,
               verbatimResults: config.verbatimResults,
+              loopbackOAuthRedirect: config.loopbackOAuthRedirect,
               // An organization's server is for every agent.
               ...(access && !current.organizationId ? { allBots: access.allBots } : {}),
               revision: { increment: 1 },

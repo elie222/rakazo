@@ -214,6 +214,8 @@ const McpServerBaseInput = z.object({
   enabled: z.boolean().default(true),
   /** Keep this server's tool results whole instead of cutting them to fit context. Omitted keeps the stored value. */
   verbatimResults: z.boolean().optional(),
+  /** Opt this server in to the loopback OAuth redirect URI (RFC 8252) even for web sign-ins. Omitted keeps the stored value. */
+  loopbackOAuthRedirect: z.boolean().optional(),
   /** Update-only: drop the stored static credential (secret/env/headers).
    * OAuth state survives so a connected server stays connected. */
   clearCredential: z.boolean().optional(),
@@ -382,6 +384,8 @@ export const McpServerSchema = z.object({
   enabled: z.boolean(),
   /** Keep this server's tool results whole instead of cutting them to fit context. */
   verbatimResults: z.boolean().default(false),
+  /** Use the loopback OAuth redirect URI (RFC 8252) even for web sign-ins. */
+  loopbackOAuthRedirect: z.boolean().default(false),
   revision: z.number().int().positive(),
   availability: SpaceAvailabilitySchema.optional(),
   /** Every agent can use it; when false, only the agents assigned to it. */
