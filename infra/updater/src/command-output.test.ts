@@ -2,6 +2,7 @@ import type { ExecFileException } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { OFFICIAL_REPO_URL } from "@rakazo/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createUpdaterApp, runHostCommand } from "./index.js";
 import { resolveUpdaterConfig, truncateOutput } from "./updater-logic.js";
@@ -48,7 +49,7 @@ async function plan(route = "/plan", currentTag = "v1.0.0") {
   return app.request(route, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ repoUrl: "https://github.com/elie222/rakazo", branch: "main" }),
+    body: JSON.stringify({ repoUrl: OFFICIAL_REPO_URL, branch: "main" }),
   });
 }
 
