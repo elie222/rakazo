@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { deferred } from "@rakazo/core/test-async";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -20,6 +21,24 @@ test("server admins can open the admin tools from one page", async ({ page }, te
   await page.route("**/rpc/releaseFreshness", (route) =>
     route.fulfill({ json: { json: { latestRelease: "v0.18.0", daysBehind: 21 } } }),
   );
+  let environmentModel: { provider: string; modelId: string } | null = null;
+  await page.route(/\/rpc\/models\/deployment\/get(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          provider: null,
+          modelId: null,
+          keySaved: false,
+          providers: [{ id: "example-provider", name: "Example Provider", models: [] }],
+        },
+      },
+    }),
+  );
+  await page.route(/\/rpc\/models\/role(\?|$)/, (route) =>
+    route.fulfill({
+      json: { json: { primary: null, backups: [], deploymentPrimary: environmentModel } },
+    }),
+  );
   await page.goto("/admin");
 
   await expect(page.getByText("This server is 21 days behind v0.18.0.")).toBeVisible();
@@ -31,18 +50,47 @@ test("server admins can open the admin tools from one page", async ({ page }, te
   const pluginSubmissions = page.getByRole("link", { name: "Plugin submissions" });
   await expect(freeAccess).toHaveAttribute("href", "/admin/access");
   await expect(pluginSubmissions).toHaveAttribute("href", "/admin/plugins");
-  await expect(page.getByRole("link", { name: "Server defaults" })).toHaveAttribute(
-    "href",
-    "/admin/defaults",
-  );
+  await expect(
+    page.getByRole("navigation").getByRole("link", { name: "Server defaults" }),
+  ).toHaveAttribute("href", "/admin/defaults");
+  const noDefaultModel = page.getByRole("status").filter({ hasText: "no default model" });
 
   for (const theme of ["dark", "light"]) {
     await page.evaluate((theme) => localStorage.setItem("rakazo.uiAppearance", theme), theme);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Admin" })).toBeVisible();
     await expect(page.getByText("This server is 21 days behind v0.18.0.")).toBeVisible();
+    await expect(noDefaultModel).toBeVisible();
     await captureScreenshot(page, testInfo, `admin-home-${theme}`);
   }
+
+  await expect(noDefaultModel.getByRole("link", { name: "Server defaults" })).toHaveAttribute(
+    "href",
+    "/admin/defaults",
+  );
+
+  // Another admin's change reaches the open page by signal, or when its tab is focused again.
+  const modelChange = deferred<void>();
+  let signalling = true;
+  await page.route("**/rpc/notifications/subscribe", async (route) => {
+    await modelChange.promise;
+    // Left open afterwards, so nothing but focus can refresh the page.
+    if (!signalling) return;
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: 'event: message\ndata: {"json":{"type":"deploymentModel"}}\n\n',
+    });
+  });
+  await page.reload();
+  await expect(noDefaultModel).toBeVisible();
+  // The deployment settings leave out a model from the environment, so only the role read has it.
+  environmentModel = { provider: "example-provider", modelId: "example-model" };
+  modelChange.resolve();
+  await expect(noDefaultModel).toHaveCount(0);
+  signalling = false;
+  environmentModel = null;
+  await refocus(page);
+  await expect(noDefaultModel).toBeVisible();
 });
 
 test("admins see why the updater cannot update the server", async ({ page }, testInfo) => {
