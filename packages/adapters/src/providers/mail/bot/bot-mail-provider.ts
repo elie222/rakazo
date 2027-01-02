@@ -178,7 +178,8 @@ export function groupRowsIntoThreadSummaries(
       lastMessageId: latest.id,
       lastMessageAt: latest.receivedAt.toISOString(),
       messageCount: group.length,
-      unread: hasUnread,
+      // An archived conversation can be marked unread; only the Unread folder leaves it out.
+      unread: isArchived ? group.some((m) => !m.sent && m.readAt === null) : hasUnread,
       archived: isArchived,
       hasSent,
       hasAttachments: group.some((m) => storedEmailAttachments(m).length > 0),
