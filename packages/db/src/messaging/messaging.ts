@@ -535,7 +535,12 @@ function teamChatBatchMessageIds(batchContext: string | null): string[] | null {
  */
 export async function teamChatRunAccess(
   prisma: PrismaClient,
-  input: { externalConversationId: string; sourceClientNonce: string | null | undefined },
+  input: {
+    externalConversationId: string;
+    sourceClientNonce: string | null | undefined;
+    /** Personal model use also requires the event claimed by this exact run. */
+    run?: { id: string; userId: string; botId: string; spaceId: string };
+  },
 ): Promise<{ fromOwner: boolean; access: TeamChatAccess }> {
   const conversation = await prisma.externalConversation.findUnique({
     where: { id: input.externalConversationId },
@@ -544,11 +549,20 @@ export async function teamChatRunAccess(
       workspaceId: true,
       userId: true,
       botId: true,
+      spaceId: true,
       teamChatAccess: true,
     },
   });
   if (!conversation) return { fromOwner: false, access: "channel" };
   const access = TeamChatAccessSchema.catch("channel").parse(conversation.teamChatAccess);
+  const { run } = input;
+  if (
+    run &&
+    (run.userId !== conversation.userId ||
+      run.botId !== conversation.botId ||
+      run.spaceId !== conversation.spaceId)
+  )
+    return { fromOwner: false, access: "channel" };
   const prefix = teamChatRunClientNonce(conversation.provider, "");
   if (!input.sourceClientNonce?.startsWith(prefix)) return { fromOwner: false, access };
   const waking = await prisma.externalMessage.findUnique({
@@ -558,9 +572,9 @@ export async function teamChatRunAccess(
         providerEventId: input.sourceClientNonce.slice(prefix.length),
       },
     },
-    select: { id: true, senderId: true, senderIsBot: true, batchContext: true },
+    select: { id: true, runId: true, senderId: true, senderIsBot: true, batchContext: true },
   });
-  if (!waking) return { fromOwner: false, access };
+  if (!waking || (run && run.id !== waking.runId)) return { fromOwner: false, access };
   const batchIds = teamChatBatchMessageIds(waking.batchContext)?.filter((id) => id !== waking.id);
   if (!batchIds) return { fromOwner: false, access };
   const batch = batchIds.length
@@ -609,7 +623,7 @@ export async function teamChatRunAccess(
  */
 export async function teamChatRunFromOwner(
   prisma: PrismaClient,
-  input: { externalConversationId: string; sourceClientNonce: string | null | undefined },
+  input: Parameters<typeof teamChatRunAccess>[1],
 ): Promise<boolean> {
   return (await teamChatRunAccess(prisma, input)).fromOwner;
 }

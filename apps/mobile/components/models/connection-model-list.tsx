@@ -6,7 +6,7 @@ import { AccessibilityInfo } from "react-native";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 import { ListSearchInput } from "../ui/list-search-input";
 
-/** Every model a connection runs; each opens its own settings. */
+/** Show the catalog and open settings only where the connection supports them. */
 export function ConnectionModelList({
   models,
   onOpen,
@@ -32,15 +32,19 @@ export function ConnectionModelList({
         <ListSearchInput query={search.query} setQuery={search.setQuery} />
       ) : null}
       <SettingsGroup accessibilityLabel={t`Models`} label={t`Models`}>
-        {search.visible.map((model) => (
-          <SettingsRow
-            key={model.id}
-            accessibilityRole="button"
-            title={model.label}
-            chevron="right"
-            onPress={() => onOpen(model.id)}
-          />
-        ))}
+        {search.visible.map((model) =>
+          model.readOnly ? (
+            <SettingsRow key={model.id} title={model.label} />
+          ) : (
+            <SettingsRow
+              key={model.id}
+              accessibilityRole="button"
+              title={model.label}
+              chevron="right"
+              onPress={() => onOpen(model.id)}
+            />
+          ),
+        )}
         {noMatches ? <SettingsRow title={noMatchesMessage} dimmed /> : null}
       </SettingsGroup>
     </>

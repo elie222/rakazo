@@ -45,6 +45,7 @@ it("finds a write that lands in git config/hooks or shell startup files through 
   for (const path of [
     ".git/config",
     "alias/config",
+    "alias/config.worktree",
     "alias/hooks/pre-commit",
     "notes.txt",
     "./alias/config",

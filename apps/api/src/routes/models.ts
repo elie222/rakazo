@@ -1,42 +1,35 @@
 import { ORPCError } from "@orpc/server";
-import {
-  isSignInRetryRequest,
-  isTransientModelError,
-  SecretStoreUnavailableError,
-} from "@rakazo/adapter-kit";
+import { isSignInRetryRequest, isTransientModelError } from "@rakazo/adapter-kit";
 import type { CatalogReads, PiOAuthPersist } from "@rakazo/adapters";
 import {
+  assertInboundDisconnect,
+  assertInboundMainModel,
   assertModelProviderAllowed,
   assertPersonalCliAvailable,
-  compatibleEndpointPreset,
   connectablePersonalCli,
-  enabledOpenAiCompatibleModelIds,
+  finishOwnerCliCleanup,
+  hasOwnerCliProfiles,
   listModelCredentials,
   listPiCatalog,
-  loadModelSecret,
   ModelSignInError,
   mediaModelsView,
   oauthCredentialEmail,
   oauthSignInExpiresAt,
+  ownerCliCleanupJob,
   prepareStoredModelAuth,
   probeCatalogProviderModels,
-  probeOpenAiCompatibleModels,
   probePersonalCliModels,
   providerCatalogCache,
-  readModelCredential,
   selectDefaultCredentialId,
   serializeModelSecret,
   setMediaModel,
-  storedOpenAiCompatibleProbeHeaders,
-  storedOpenAiCompatibleProbeKey,
+  signInOwnerCli,
   subscriptionSignInChoice,
-  testCompatibleModel,
   UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE,
 } from "@rakazo/adapters";
 import type { Actor, ModelCredential, ThinkingLevel } from "@rakazo/contracts";
 import {
   backupChoiceKey,
-  ConnectionSetupError,
   canonicalPiProviderId,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   usableModelId,
@@ -49,8 +42,7 @@ import {
   defaultModelCredentialCandidates,
   deleteUnreferencedCredentialSecret,
   deploymentModelChangesScope,
-  findModelCredential,
-  findModelCredentialById,
+  lockValidatedCliConnection,
   modelCredentialProviderFilter,
   modelRoleTarget,
   runAsSystemInTransaction,
@@ -68,7 +60,6 @@ import {
   disconnectedModelChoices,
   modelDisconnectPreview,
 } from "../bots/model-pins.js";
-import { mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import {
   getDeploymentModelSettings,
   updateDeploymentModelSettings,
@@ -90,40 +81,23 @@ import {
   ModelSettingsUserMismatchError,
   ModelSignInFailedError,
   ModelSignInPendingError,
-  UnknownConnectionModelError,
+  probeRefusal,
+  secretStoreOutage,
 } from "../models/model-connection-errors.js";
 import {
-  modelConnectionErrorMessage,
   modelConnectionTarget,
   persistModelCredential,
   prepareAllowedThinkingLevels,
+  prepareCliDisconnect,
   prepareModelReconnectSettings,
   requirePersonalModels,
   saveConnectionModelSettings,
   throwIfAborted,
 } from "../models/model-credentials.js";
+import { cliCatalog, refreshCliModels } from "../models/refresh-cli-models.js";
+import { compatibleModelRoutes } from "./compatible-models.js";
 import type { RouterContext } from "./context.js";
 import { organizationModelConnectionRoutes } from "./organization-model-connections.js";
-
-/** A secret store outage is answered as one the member waits out; any other failure is unchanged. */
-function secretStoreOutage(error: unknown): unknown {
-  return error instanceof SecretStoreUnavailableError
-    ? new ClientError("SERVICE_UNAVAILABLE", "Service Unavailable", undefined, { cause: error })
-    : error;
-}
-
-/** What a probe found wrong with the server or its details is the member's to fix. */
-function probeRefusal(
-  error: unknown,
-  attempted: { apiKey?: string; headers?: Record<string, string> },
-): unknown {
-  return error instanceof ConnectionSetupError
-    ? new ClientError(
-        "BAD_REQUEST",
-        modelConnectionErrorMessage(error, "Could not list models", attempted),
-      )
-    : error;
-}
 
 export function modelsRoutes(ctx: RouterContext) {
   const {
@@ -138,13 +112,17 @@ export function modelsRoutes(ctx: RouterContext) {
     modelRoleCatalog,
     authed,
   } = ctx;
-  const validateRoleChoices: RouterContext["validateRoleChoices"] = async (...args) => {
-    try {
-      await ctx.validateRoleChoices(...args);
-    } catch (error) {
+  const publishPreferences = (userId: string) =>
+    deps.events?.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
+  const signalConnectionChange = (userId: string) =>
+    bestEffort(
+      "signal a model connection change",
+      Promise.resolve().then(() => publishPreferences(userId)),
+    );
+  const validateRoleChoices: RouterContext["validateRoleChoices"] = (...args) =>
+    ctx.validateRoleChoices(...args).catch((error: unknown) => {
       throw secretStoreOutage(error);
-    }
-  };
+    });
   const saveSignIn =
     (actor: Actor): PiOAuthPersist<ModelCredential> =>
     async (login) => {
@@ -188,13 +166,7 @@ export function modelsRoutes(ctx: RouterContext) {
           ...(login.startedAt ? { durationMs: signInDurationMs(login.startedAt) } : {}),
         });
         // The app that began the sign-in may have left; its screens read the connection again.
-        await bestEffort(
-          "signal a saved model sign-in",
-          deps.events?.publishSpaceChange?.(
-            accountPreferencesChangesScope(actor.userId),
-            "preferences",
-          ),
-        );
+        await signalConnectionChange(actor.userId);
         return saved;
       } catch (error) {
         // The member is told why a save was refused; anything else is reported generically.
@@ -243,7 +215,8 @@ export function modelsRoutes(ctx: RouterContext) {
           throw new ModelSettingsUserMismatchError();
         const { role, primary, backups, scope } = input;
         const reads: CatalogReads = new Map();
-        if (primary) await validateRoleChoices(context.actor, role, [primary], reads);
+        const validatedCli =
+          primary && (await validateRoleChoices(context.actor, role, [primary], reads));
         if (backups?.length) {
           await validateRoleChoices(context.actor, role, backups, reads, { allowCli: false });
         }
@@ -258,13 +231,14 @@ export function modelsRoutes(ctx: RouterContext) {
           },
           role,
           { primary, backups },
+          async (tx, target, choice) => {
+            await assertInboundMainModel(tx, target, choice, true);
+            if (validatedCli) await lockValidatedCliConnection(tx, validatedCli);
+          },
         );
         // The save may have replaced this Space's organization model.
         if (role === "main" && primary !== undefined)
-          await deps.events?.publishSpaceChange?.(
-            accountPreferencesChangesScope(context.actor.userId),
-            "preferences",
-          );
+          await publishPreferences(context.actor.userId);
         return withImageInput(context.actor, role, { ...settings, ...deployment }, reads);
       }),
       replaceFallback: authed.models.replaceFallback.handler(async ({ context, input }) => {
@@ -284,10 +258,7 @@ export function modelsRoutes(ctx: RouterContext) {
           role,
           { replaceFallback: { key, choice } },
         );
-        await deps.events?.publishSpaceChange?.(
-          accountPreferencesChangesScope(actor.userId),
-          "preferences",
-        );
+        await publishPreferences(actor.userId);
         return { ok: true as const };
       }),
       media: authed.models.media.handler(async ({ context, input }) => {
@@ -351,10 +322,7 @@ export function modelsRoutes(ctx: RouterContext) {
           "main",
           { backups },
         );
-        await deps.events?.publishSpaceChange?.(
-          accountPreferencesChangesScope(context.actor.userId),
-          "preferences",
-        );
+        await publishPreferences(context.actor.userId);
         return { ok: true as const };
       }),
       connect: authed.models.connect.handler(async ({ context, input }) => {
@@ -368,10 +336,7 @@ export function modelsRoutes(ctx: RouterContext) {
           record(input.provider, { name: "model_connected" });
           await bestEffort(
             "signal a saved model connection",
-            deps.events?.publishSpaceChange?.(
-              accountPreferencesChangesScope(context.actor.userId),
-              "preferences",
-            ),
+            publishPreferences(context.actor.userId),
           );
           return saved;
         } catch (error) {
@@ -379,92 +344,7 @@ export function modelsRoutes(ctx: RouterContext) {
           throw error;
         }
       }),
-      probeOpenAiCompatible: authed.models.probeOpenAiCompatible.handler(
-        async ({ context, input }) => {
-          await requirePersonalModels(deps, context.actor);
-          await enforceModelProbeRateLimit(
-            deps.prisma,
-            context.actor.userId,
-            "models/probeOpenAiCompatible",
-          );
-          assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
-          const preset = compatibleEndpointPreset(input.baseUrl);
-          let apiKey = input.apiKey;
-          let headers = input.headers;
-          if (!preset?.publicModels && (!apiKey?.trim() || headers === undefined)) {
-            try {
-              const preferred = await findModelCredential(
-                deps.prisma,
-                context.actor,
-                OPENAI_COMPATIBLE_PROVIDER_ID,
-              );
-              const credentials = await deps.prisma.userModelCredential.findMany({
-                where: { userId: context.actor.userId, provider: OPENAI_COMPATIBLE_PROVIDER_ID },
-                orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-              });
-              const candidates = input.credentialId
-                ? credentials.filter((credential) => credential.id === input.credentialId)
-                : preferred
-                  ? [
-                      preferred,
-                      ...credentials.filter((credential) => credential.id !== preferred.id),
-                    ]
-                  : credentials;
-              const secrets = await deps.prisma.secret.findMany({
-                where: {
-                  id: { in: candidates.map((credential) => credential.secretId) },
-                  userId: context.actor.userId,
-                  spaceId: null,
-                },
-                select: { id: true, ciphertext: true },
-              });
-              const ciphertexts = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
-              for (const credential of candidates) {
-                const ciphertext = ciphertexts.get(credential.secretId);
-                if (!ciphertext) continue;
-                try {
-                  const plaintext = await readModelCredential(
-                    deps.secrets,
-                    ciphertext,
-                    credential.secretId,
-                    "probe",
-                  );
-                  const savedKey = storedOpenAiCompatibleProbeKey(input.baseUrl, plaintext);
-                  const savedHeaders = storedOpenAiCompatibleProbeHeaders(input.baseUrl, plaintext);
-                  if (!savedKey && savedHeaders === undefined) continue;
-                  // A saved key and its routing headers are one credential. Explicit
-                  // replacements may override either field, but never borrow from another row.
-                  if (!apiKey?.trim()) apiKey = savedKey;
-                  headers ??= savedHeaders;
-                  break;
-                } catch {
-                  // An unreadable secret must not prevent trying the remaining credentials.
-                }
-              }
-            } catch {
-              // An unavailable saved key must not prevent a keyless probe.
-            }
-          }
-          try {
-            const modelLabels: Record<string, string> = Object.create(null);
-            const models = await probeOpenAiCompatibleModels(
-              { ...input, apiKey, headers },
-              preset ? deps.modelConnectionFetch : undefined,
-              context.signal,
-              {
-                allowPrivate: mayUsePrivateEndpoint(deps),
-                catalogProbe: preset !== undefined,
-                onLabel: (id, name) => {
-                  modelLabels[id] = name;
-                },
-              },
-            );
-            return Object.keys(modelLabels).length ? { models, modelLabels } : { models };
-          } catch (error) {
-            throw probeRefusal(error, { apiKey, headers });
-          }
-        },
-      ),
+      ...compatibleModelRoutes(ctx),
       probeCatalog: authed.models.probeCatalog.handler(async ({ context, input }) => {
         await requirePersonalModels(deps, context.actor);
         assertModelProviderAllowed(input.provider);
@@ -477,6 +357,13 @@ export function modelsRoutes(ctx: RouterContext) {
           return { models };
         } catch (error) {
           throw probeRefusal(error, input);
+        }
+      }),
+      refreshCliModels: authed.models.refreshCliModels.handler(async ({ context, input }) => {
+        try {
+          return await refreshCliModels(deps, context.actor, input, context.signal);
+        } catch (error) {
+          throw secretStoreOutage(error);
         }
       }),
       probeCli: authed.models.probeCli.handler(async ({ context, input }) => {
@@ -527,6 +414,123 @@ export function modelsRoutes(ctx: RouterContext) {
             codePage: input.codePage,
             measure,
             signal: context.signal,
+            ...(hasOwnerCliProfiles(input.provider)
+              ? {
+                  cliLogin: async (
+                    authorize: (url: string) => Promise<string>,
+                    signal: AbortSignal,
+                  ) => {
+                    const actor = context.actor;
+                    const login = await signInOwnerCli(
+                      input.provider,
+                      actor.userId,
+                      {
+                        prisma: deps.prisma,
+                        jobs: deps.jobs,
+                        billingEnabled: deps.billing?.modelCreditsEnabled,
+                      },
+                      authorize,
+                      signal,
+                    );
+                    signal.throwIfAborted();
+                    const catalog = cliCatalog(login);
+                    const ids = catalog.enabledModelIds;
+                    return async (completeCliSignIn) => {
+                      login.claim();
+                      let saved: ModelCredential;
+                      let oldProfileId: string | undefined;
+                      try {
+                        assertModelProviderAllowed(input.provider);
+                        const current = await modelConnectionTarget(
+                          deps,
+                          actor,
+                          input.provider,
+                          target?.id ?? null,
+                        );
+                        // A sign-in in another Space replaces the connection's secret ID.
+                        if (current?.secretId !== target?.secretId)
+                          throw new ModelSignInError("Model credentials changed; retry.");
+                        const retained = await prepareModelReconnectSettings(deps, actor, current);
+                        const preference =
+                          current &&
+                          (await deps.prisma.userModelPreference.findUnique({
+                            where: {
+                              userId_credentialId: {
+                                userId: actor.userId,
+                                credentialId: current.id,
+                              },
+                            },
+                            select: { modelId: true },
+                          }));
+                        const modelId =
+                          [input.modelId, preference?.modelId, login.defaultModelId].find(
+                            (id): id is string => !!id && ids.includes(id),
+                          ) ?? ids[0];
+                        const cli = connectablePersonalCli(input.provider);
+                        const secret = {
+                          kind: "cli" as const,
+                          profileId: login.profileId,
+                          ...catalog,
+                          ...retained.settings,
+                        };
+                        oldProfileId = retained.oldProfileId;
+                        await login.verifyProfile();
+                        saved = await persistModelCredential(
+                          deps,
+                          actor,
+                          {
+                            provider: input.provider,
+                            credentialId: target?.id ?? null,
+                            expectedSecret: retained.expectedSecret,
+                            retireCliProfileId: oldProfileId,
+                            plaintext: serializeModelSecret(secret),
+                            claimCliProfileId: login.profileId,
+                            completeCliSignIn,
+                            modelId,
+                            thinkingLevel: input.thinkingLevel,
+                            label: input.label ?? cli?.connection.displayName,
+                            supportsImages: cli?.descriptor.acceptsImages,
+                            makeDefault: input.makeDefault,
+                            scope: input.scope,
+                            signal,
+                          },
+                          codexCatalog,
+                        );
+                      } catch (error) {
+                        await login.discard();
+                        if (
+                          (error instanceof ORPCError || error instanceof ClientError) &&
+                          (error.code === "BAD_REQUEST" || error.code === "CONFLICT")
+                        )
+                          throw new ModelSignInError(error.message);
+                        throw error;
+                      }
+                      // Only a failed save can discard the new profile. Notifications and
+                      // retiring the previous generation cannot undo a connected outcome.
+                      await signalConnectionChange(actor.userId);
+                      if (oldProfileId)
+                        await bestEffort(
+                          "remove replaced CLI profile",
+                          finishOwnerCliCleanup(
+                            deps.jobs,
+                            ownerCliCleanupJob(input.provider, actor.userId, oldProfileId),
+                          ),
+                        );
+                      await bestEffort(
+                        "record a saved CLI connection",
+                        Promise.resolve().then(() =>
+                          record(input.provider, {
+                            name: "model_connected",
+                            flow: signInFlow("auth-url"),
+                            durationMs: signInDurationMs(startedAt),
+                          }),
+                        ),
+                      );
+                      return saved;
+                    };
+                  },
+                }
+              : {}),
             persist: saveSignIn(context.actor),
           })
           .then((started) => {
@@ -598,14 +602,14 @@ export function modelsRoutes(ctx: RouterContext) {
         assertModelProviderAllowed(input.provider);
         const modelId = usableModelId(input.modelId);
         if (!modelId) throw new ModelConnectionRefusedError("Choose a model");
+        const ownerProfiles = hasOwnerCliProfiles(input.provider);
         const isPersonalCli = connectablePersonalCli(input.provider) !== undefined;
-        if (isPersonalCli) {
-          await assertPersonalCliAvailable(input.provider, {
-            prisma: deps.prisma,
-            billingEnabled: deps.billing?.modelCreditsEnabled,
-            ...deps.personalCli,
-          });
-        }
+        const cliDeps = {
+          prisma: deps.prisma,
+          billingEnabled: deps.billing?.modelCreditsEnabled,
+          ...deps.personalCli,
+        };
+        if (isPersonalCli) await assertPersonalCliAvailable(input.provider, cliDeps, "selection");
         // An omitted level keeps the one this model already has in the main list: on the
         // chosen connection first, then on another, as writeModelRole does.
         const savedChoices = async (
@@ -641,6 +645,8 @@ export function modelsRoutes(ctx: RouterContext) {
           return {
             preferences,
             candidates: defaultModelCredentialCandidates({
+              // A refresh can remove a model from the profile that used to offer it.
+              includeAlternatives: ownerProfiles,
               provider: input.provider,
               modelId: input.modelId,
               preferences,
@@ -649,10 +655,10 @@ export function modelsRoutes(ctx: RouterContext) {
           };
         };
         await withTransactionRetry(async () => {
-          const preparedState = await loadModelState(deps.prisma);
+          const { candidates: choices } = await loadModelState(deps.prisma);
           const preparedAuth = new Map(
             await Promise.all(
-              preparedState.candidates.map(
+              choices.map(
                 async (candidate) =>
                   [
                     candidate.secretId,
@@ -677,6 +683,11 @@ export function modelsRoutes(ctx: RouterContext) {
               ),
             ),
           );
+          // Older clients omit the credential ID. Recheck a sole host login in full.
+          const sole = choices.length === 1 ? choices[0] : undefined;
+          const auth = sole && preparedAuth.get(sole.secretId)?.auth;
+          const hostOnly = ownerProfiles && auth?.status === "ready" && auth.ownerProfile === false;
+          if (hostOnly) await assertPersonalCliAvailable(input.provider, cliDeps);
           const needsThinking =
             input.thinkingLevel === undefined
               ? (await savedChoices(deps.prisma)).some((choice) => Boolean(choice.thinkingLevel))
@@ -733,6 +744,9 @@ export function modelsRoutes(ctx: RouterContext) {
                   authFailure ??= auth.message;
                   continue;
                 }
+                // A newly added profile must also rule out switching to the server account.
+                const sameHost = hostOnly && candidates.length === 1 && candidate.id === sole?.id;
+                if (ownerProfiles && !auth.ownerProfile && !sameHost) continue;
                 // The enabled-list check and execution must use the same connection.
                 if (compatible && thinking.secret && candidate.secretId !== thinking.secret.id)
                   continue;
@@ -764,14 +778,15 @@ export function modelsRoutes(ctx: RouterContext) {
                 }
                 thinkingLevel = clampCatalogThinkingLevel(thinkingLevel, thinking.allowed);
               }
-              await writeModelRole(tx, await modelRoleTarget(tx, context.actor), "main", {
-                primary: {
-                  provider: input.provider,
-                  modelId,
-                  thinkingLevel: thinkingLevel as ThinkingLevel | null,
-                  credentialId,
-                },
-              });
+              const target = await modelRoleTarget(tx, context.actor);
+              const primary = {
+                provider: input.provider,
+                modelId,
+                thinkingLevel: thinkingLevel as ThinkingLevel | null,
+                credentialId,
+              };
+              await assertInboundMainModel(tx, target, primary);
+              await writeModelRole(tx, target, "main", { primary });
               // Older apps edit one model per connection here, so it becomes the connection's own.
               await saveModelPreference(tx, context.actor, credentialId, modelId, thinkingLevel);
             },
@@ -780,56 +795,15 @@ export function modelsRoutes(ctx: RouterContext) {
         }).catch((error: unknown) => {
           throw secretStoreOutage(error);
         });
-        await deps.events?.publishSpaceChange?.(
-          accountPreferencesChangesScope(context.actor.userId),
-          "preferences",
-        );
+        await publishPreferences(context.actor.userId);
         return { ok: true as const };
-      }),
-      testCompatibleModel: authed.models.testCompatibleModel.handler(async ({ context, input }) => {
-        await requirePersonalModels(deps, context.actor);
-        await enforceModelProbeRateLimit(
-          deps.prisma,
-          context.actor.userId,
-          "models/testCompatibleModel",
-        );
-        assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
-        const credential = await findModelCredentialById(
-          deps.prisma,
-          context.actor,
-          input.credentialId,
-          OPENAI_COMPATIBLE_PROVIDER_ID,
-        );
-        if (!credential) throw new ModelConnectionNotFoundError();
-        const secret = await loadModelSecret(
-          deps.prisma,
-          deps.secrets,
-          context.actor.userId,
-          credential.secretId,
-        ).catch((error: unknown) => {
-          throw secretStoreOutage(error);
-        });
-        if (
-          secret?.kind !== "openai_compatible" ||
-          !enabledOpenAiCompatibleModelIds(secret, credential.defaultModel).includes(input.modelId)
-        )
-          throw new UnknownConnectionModelError();
-        return testCompatibleModel(secret, input.modelId, {
-          preference: { modelId: credential.defaultModel, thinkingLevel: credential.thinkingLevel },
-          allowPrivateEndpoint: mayUsePrivateEndpoint(deps),
-          signal: context.signal,
-          fetch: deps.modelConnectionFetch,
-        });
       }),
       saveModelSettings: authed.models.saveModelSettings.handler(async ({ context, input }) => {
         await requirePersonalModels(deps, context.actor);
         await saveConnectionModelSettings(deps, context.actor, input).catch((error: unknown) => {
           throw secretStoreOutage(error);
         });
-        await deps.events?.publishSpaceChange?.(
-          accountPreferencesChangesScope(context.actor.userId),
-          "preferences",
-        );
+        await publishPreferences(context.actor.userId);
         return { ok: true as const };
       }),
       rename: authed.models.rename.handler(async ({ context, input }) => {
@@ -838,10 +812,7 @@ export function modelsRoutes(ctx: RouterContext) {
           data: { label: input.label },
         });
         if (renamed.count === 0) throw new ModelConnectionNotFoundError();
-        await deps.events?.publishSpaceChange?.(
-          accountPreferencesChangesScope(context.actor.userId),
-          "preferences",
-        );
+        await publishPreferences(context.actor.userId);
         return { ok: true as const };
       }),
       disconnectPreview: authed.models.disconnectPreview.handler(async ({ context, input }) =>
@@ -857,12 +828,13 @@ export function modelsRoutes(ctx: RouterContext) {
           provider: input.provider,
           credentialId: input.credentialId,
         });
-        await transaction(
+        const cleanup = await transaction(
           deps.prisma,
           async (tx) => {
+            const { userId } = context.actor;
             const provider = modelCredentialProviderFilter(input.provider);
             const connections = await tx.userModelCredential.findMany({
-              where: { userId: context.actor.userId, provider },
+              where: { userId, provider },
             });
             // Older apps disconnect every connection of the provider.
             const existing = input.credentialId
@@ -871,12 +843,7 @@ export function modelsRoutes(ctx: RouterContext) {
             if (input.credentialId && existing.length === 0) return;
             const ids = existing.map((row) => row.id);
             const lastConnection = existing.length === connections.length;
-            const roleRows = disconnectedModelChoices(
-              context.actor.userId,
-              provider,
-              ids,
-              lastConnection,
-            );
+            const roleRows = disconnectedModelChoices(userId, provider, ids, lastConnection);
             // Its models leave every purpose in the account's models and every Space's,
             // like the connection itself; the tenant scope would otherwise limit the
             // Space deletes to the active Space.
@@ -889,9 +856,31 @@ export function modelsRoutes(ctx: RouterContext) {
               },
             );
             if (existing.length === 0) return;
+            const checkPins = () =>
+              assertInboundDisconnect(
+                tx,
+                userId,
+                input.provider,
+                deps.billing?.modelCreditsEnabled,
+                lastConnection ? undefined : deps.secrets,
+              );
+            if (lastConnection) await checkPins();
+            const { jobs, retained } = await prepareCliDisconnect(
+              deps,
+              tx,
+              context.actor,
+              input.provider,
+              existing,
+            );
             await tx.userModelCredential.deleteMany({
-              where: { userId: context.actor.userId, id: { in: ids } },
+              where: {
+                userId,
+                id: { in: ids.filter((id) => !retained.has(id)) },
+              },
             });
+            // Resolve each pin against the remaining endpoints before the transaction commits.
+            if (!lastConnection && input.provider === OPENAI_COMPATIBLE_PROVIDER_ID)
+              await checkPins();
             for (const row of existing) {
               await deleteUnreferencedCredentialSecret(tx, {
                 credentialKind: "model",
@@ -899,16 +888,19 @@ export function modelsRoutes(ctx: RouterContext) {
                 secretId: row.secretId,
               });
             }
+            return jobs;
           },
           { serializable: true },
         );
         (deps.providerCatalog ?? providerCatalogCache).invalidate(
           canonicalPiProviderId(input.provider),
         );
-        await deps.events?.publishSpaceChange?.(
-          accountPreferencesChangesScope(context.actor.userId),
-          "preferences",
-        );
+        await signalConnectionChange(context.actor.userId);
+        for (const job of cleanup ?? [])
+          await bestEffort(
+            "remove disconnected CLI profile",
+            finishOwnerCliCleanup(deps.jobs, job),
+          );
         return { ok: true as const };
       }),
       deployment: {

@@ -1,7 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import type { ModelCatalogEntry, ThinkingLevel } from "@rakazo/contracts";
+import { lstat, rm } from "node:fs/promises";
+import type { JobPublisher } from "@rakazo/adapter-kit";
+import type { ModelCatalogEntry } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import { resolveDeploymentModel } from "../models/deployment-model.js";
 import {
   assertModelProviderAllowed,
@@ -10,7 +16,6 @@ import {
 } from "../models/model-provider-allowlist.js";
 import type { ModelProviderDefinition } from "../models/model-provider-registry.js";
 import { modelProviderDefinition } from "../models/model-provider-registry.js";
-import type { StoredModelSecret } from "../models/model-secret.js";
 import {
   CLAUDE_CODE_PROVIDER_ID,
   claudeCodeCatalogEntries,
@@ -18,15 +23,27 @@ import {
 } from "../providers/cli-model/claude-code/provider.js";
 import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 import type { ProbedCliModels } from "../runtime/acp/acp-probe.js";
-import { probeAcpAgent, raceAbort } from "../runtime/acp/acp-probe.js";
-import { agentCli, connectableAgentClis } from "./agent-clis.js";
-import { personalCliAccessCheck } from "./personal-access.js";
+import { AcpSignInRequiredError, probeAcpAgent, raceAbort } from "../runtime/acp/acp-probe.js";
 
-type PersonalCliDescriptor = {
-  id: string;
-  label: string;
-  acceptsImages?: boolean;
-};
+import { agentCli, connectableAgentClis, hasOwnerCliProfiles } from "./agent-clis.js";
+import {
+  checkOwnerSignInVolume,
+  existingOwnerCliHome,
+  ownerCliHome,
+  ownerCliProfileRoot,
+  ownerProfileDirectory,
+  removeOwnerCliAccounts,
+  removeProfileDirectory,
+} from "./owner-cli-profile.js";
+import { PERSONAL_CLI_BILLING_REFUSAL, personalCliAccessCheck } from "./personal-access.js";
+
+export { inboundModelRefusal } from "./agent-clis.js";
+export { hasOwnerCliProfiles, ownerCliProfileRoot, removeOwnerCliAccounts };
+
+type PersonalCliDescriptor = Pick<
+  AcpAgentDescriptor,
+  "id" | "label" | "acceptsImages" | "signInOwner" | "forOwnerHome"
+>;
 
 const claudeCodeCliDescriptor: PersonalCliDescriptor = {
   id: CLAUDE_CODE_PROVIDER_ID,
@@ -79,6 +96,148 @@ function connectablePersonalClis(): readonly PersonalCliDescriptor[] {
   return list;
 }
 
+/** Remove only the retired generation. Reconnecting creates a new profile id. */
+export async function removeOwnerCliProfile(provider: string, ownerId: string, profileId: string) {
+  const root = ownerCliProfileRoot();
+  if (!root)
+    throw new ConnectionSetupError("Mount the personal CLI volume to retire this profile.");
+  await removeProfileDirectory(root, (volume) =>
+    ownerProfileDirectory(volume, provider, ownerId, profileId),
+  );
+}
+
+export function ownerCliCleanupJob(provider: string, userId: string, profileId: string) {
+  return {
+    name: "cli.profile.cleanup" as const,
+    payload: { provider, userId, profileId },
+    replaceKey: "cli.profile.cleanup:" + profileId,
+    availableAt: new Date(Date.now() + 60_000),
+  };
+}
+
+export function ownerCliAccountCleanupJob(userId: string) {
+  return {
+    name: "cli.profile.cleanup" as const,
+    payload: { deletedUserId: userId },
+    replaceKey: `cli.owner.cleanup:${userId}`,
+    availableAt: new Date(Date.now() + 60_000),
+  };
+}
+
+export async function finishOwnerCliCleanup(
+  jobs: JobPublisher,
+  job: ReturnType<typeof ownerCliCleanupJob | typeof ownerCliAccountCleanupJob>,
+) {
+  const { payload } = job;
+  try {
+    if ("deletedUserId" in payload) await removeOwnerCliAccounts(payload.deletedUserId);
+    else await removeOwnerCliProfile(payload.provider, payload.userId, payload.profileId);
+    await jobs.cancel(job.replaceKey);
+  } catch {
+    // Keep the durable backup if either the volume or the queue is unavailable.
+    await jobs.enqueue({ ...job, availableAt: new Date() });
+  }
+}
+
+export async function probeOwnerCliModels(
+  provider: string,
+  ownerId: string,
+  profileId: string,
+  deps: { prisma: PrismaClient; billingEnabled?: boolean; probe?: typeof probeAcpAgent },
+  signal?: AbortSignal,
+) {
+  const root = ownerCliProfileRoot();
+  assertModelProviderAllowed(provider);
+  const descriptor = connectablePersonalCli(provider)?.descriptor;
+  if (
+    !root ||
+    !hasOwnerCliProfiles(provider) ||
+    !descriptor?.forOwnerHome ||
+    (await modelCreditBillingEnabled(deps))
+  ) {
+    throw new ConnectionSetupError("Personal CLI refresh is unavailable.");
+  }
+  // Only reopen the profile bound to this connection. A retired profile stays retired.
+  const reconnect = () =>
+    new ClientError("BAD_REQUEST", "Sign in again to refresh the models on your CLI account.");
+  await using profile = await existingOwnerCliHome(root, provider, ownerId, profileId);
+  if (!profile) throw reconnect();
+  try {
+    return await (deps.probe ?? probeAcpAgent)(descriptor.forOwnerHome(profile.home), { signal });
+  } catch (error) {
+    if (error instanceof AcpSignInRequiredError) throw reconnect();
+    throw error;
+  }
+}
+
+export async function signInOwnerCli(
+  provider: string,
+  ownerId: string,
+  deps: { prisma: PrismaClient; billingEnabled?: boolean; jobs: JobPublisher },
+  authorize: (url: string) => Promise<string>,
+  signal: AbortSignal,
+) {
+  assertModelProviderAllowed(provider);
+  const info = connectablePersonalCli(provider);
+  const root = ownerCliProfileRoot();
+  if (
+    !root ||
+    !info?.descriptor.signInOwner ||
+    !info.descriptor.forOwnerHome ||
+    (await modelCreditBillingEnabled(deps))
+  ) {
+    throw new ConnectionSetupError("Personal CLI sign-in is unavailable.");
+  }
+  await checkOwnerSignInVolume(root);
+  const profileId = randomUUID();
+  const cleanup = ownerCliCleanupJob(provider, ownerId, profileId);
+  // Longer than the login session. Saving the credential cancels this in the same transaction.
+  await deps.jobs.enqueue({ ...cleanup, availableAt: new Date(Date.now() + 24 * 60 * 60_000) });
+  const discard = () =>
+    bestEffort("remove unused personal CLI profile", finishOwnerCliCleanup(deps.jobs, cleanup));
+  try {
+    await using profile = await ownerCliHome(root, provider, ownerId, profileId);
+    try {
+      await info.descriptor.signInOwner(profile.home, authorize, signal);
+      const catalog = await probeAcpAgent(info.descriptor.forOwnerHome(profile.home), { signal });
+      signal.throwIfAborted();
+      requireCliModels(catalog);
+      // Authorization can outlive a mount swap. The probe used the original descriptor,
+      // but the next turn will open the configured volume again.
+      const signedIn = await lstat(profile.home, { bigint: true });
+      const verifyProfile = async () => {
+        await using current = await existingOwnerCliHome(root, provider, ownerId, profileId);
+        const info = current && (await lstat(current.home, { bigint: true }));
+        if (!info || info.dev !== signedIn.dev || info.ino !== signedIn.ino)
+          throw new ConnectionSetupError("The personal CLI volume changed. Sign in again.");
+      };
+      await verifyProfile();
+      signal.throwIfAborted();
+      const cancel = () => {
+        void discard();
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      return {
+        profileId,
+        ...catalog,
+        discard,
+        verifyProfile,
+        claim: () => signal.removeEventListener("abort", cancel),
+      };
+    } catch (error) {
+      // Only this descriptor can still reach the abandoned login after a swap.
+      await bestEffort(
+        "remove abandoned CLI login",
+        rm(profile.home, { recursive: true, force: true }),
+      );
+      throw error;
+    }
+  } catch (error) {
+    await discard();
+    throw error;
+  }
+}
+
 /**
  * Personal local CLI connections run on the user's own host OS (desktop native stack or source
  * checkout), never inside Docker containers that lack the host CLI binary and OS keychain.
@@ -108,7 +267,7 @@ export async function personalCliCatalogEntries(deps: {
   if (deps.billingEnabled) return [];
   if (typeof deps.prisma.user?.count !== "function") return [];
   const refusal = await personalCliAccessCheck(deps)();
-  if (refusal) return [];
+  if (refusal && !ownerCliProfileRoot()) return [];
   const allowlist = modelProviderAllowlist();
   const hostEligible = deps.hostEligible ?? isPersonalCliHostEligible;
   const entries: ModelCatalogEntry[] = [];
@@ -116,21 +275,33 @@ export async function personalCliCatalogEntries(deps: {
     const info = connectablePersonalCli(descriptor.id);
     if (!info) continue;
     if (!modelProviderAllowed(allowlist, descriptor.id)) continue;
-    if (!hostEligible()) continue;
+    const personal = hasOwnerCliProfiles(descriptor.id);
+    if (personal) {
+      const root = ownerCliProfileRoot();
+      if (!root || (await modelCreditBillingEnabled(deps))) continue;
+      try {
+        await checkOwnerSignInVolume(root);
+      } catch {
+        // Do not fall back to the machine's own login for a broken owner volume.
+        continue;
+      }
+    }
+    if (!personal && (refusal || !hostEligible())) continue;
     entries.push({
       provider: descriptor.id,
       providerName: info.connection.displayName,
       id: descriptor.id,
       label: info.connection.displayName,
       billing: info.connection.billing,
-      auth: "cli",
+      auth: personal ? "oauth" : "cli",
+      cliRuntime: true,
       authHint: info.connection.hint,
       subscription: true,
       placeholder: true,
       images: descriptor.acceptsImages === true,
-      cliSetup: {
-        signInCommand: info.connection.signInCommand,
-      },
+      ...(personal
+        ? { signIn: "auth-url" as const, oauthLabel: info.connection.displayName }
+        : { cliSetup: { signInCommand: info.connection.signInCommand } }),
     });
   }
   return entries;
@@ -192,22 +363,6 @@ export async function validateDeploymentClaudeCodeModel(
   };
 }
 
-/**
- * Thinking levels probed for `modelId` on a personal CLI connection: the model's own levels when
- * probed, `"off"` when the model was probed and offered none, and undefined when the model was
- * not probed (or the connection predates probing).
- */
-export function cliThinkingLevels(
-  secret: StoredModelSecret | undefined,
-  modelId: string,
-): ThinkingLevel[] | undefined {
-  if (secret?.kind !== "cli" || !secret.modelThinkingLevels) return undefined;
-  const key = modelId.trim();
-  if (!Object.hasOwn(secret.modelThinkingLevels, key)) return undefined;
-  const levels = secret.modelThinkingLevels[key] ?? [];
-  return levels.length > 0 ? [...levels] : ["off"];
-}
-
 /** Allowed thinking levels for a model when no personal credential is stored. */
 export function missingCredentialThinkingLevels(
   provider: string,
@@ -232,10 +387,11 @@ export function missingCredentialThinkingLevels(
 /** Returns a user-facing refusal message if a personal CLI provider is unavailable, else undefined. */
 export async function personalCliAvailabilityError(
   provider: string,
-  deps: { prisma: PrismaClient; billingEnabled?: boolean; hostEligible?: PersonalCliHostCheck },
+  deps: Parameters<typeof assertPersonalCliAvailable>[1],
+  use: "host" | "selection" = "host",
 ): Promise<string | undefined> {
   try {
-    await assertPersonalCliAvailable(provider, deps);
+    await assertPersonalCliAvailable(provider, deps, use);
     return undefined;
   } catch (error) {
     if (error instanceof ConnectionSetupError) return error.message;
@@ -250,15 +406,21 @@ export async function personalCliAvailabilityError(
 export async function assertPersonalCliAvailable(
   provider: string,
   deps: {
-    prisma: PrismaClient;
+    prisma: Pick<PrismaClient, "deploymentSettings" | "user">;
     billingEnabled?: boolean;
     hostEligible?: PersonalCliHostCheck;
   },
+  use: "host" | "selection" = "host",
 ): Promise<PersonalCliConnectionInfo> {
   assertModelProviderAllowed(provider);
   const info = connectablePersonalCli(provider);
   if (!info) {
     throw new ConnectionSetupError("This provider does not support local CLI connections.");
+  }
+  if (use === "selection" && hasOwnerCliProfiles(provider)) {
+    if (await modelCreditBillingEnabled(deps))
+      throw new ConnectionSetupError(PERSONAL_CLI_BILLING_REFUSAL);
+    return info;
   }
   const refusal = await personalCliAccessCheck(deps)();
   if (refusal) throw new ConnectionSetupError(refusal);
@@ -267,6 +429,13 @@ export async function assertPersonalCliAvailable(
     throw new ConnectionSetupError(personalCliHostRefusal(info.descriptor));
   }
   return info;
+}
+
+// A refresh can withdraw all models. A new connection needs at least one.
+function requireCliModels(catalog: ProbedCliModels) {
+  if (!catalog.models.length)
+    throw new ClientError("BAD_REQUEST", "This CLI account returned no models.");
+  return catalog;
 }
 
 /**
@@ -285,7 +454,7 @@ export async function probePersonalCliModels(
 ): Promise<ProbedCliModels> {
   const info = await assertPersonalCliAvailable(provider, deps);
   if (deps.probe) {
-    return deps.probe(info.descriptor, { signal });
+    return requireCliModels(await deps.probe(info.descriptor, { signal }));
   }
   if (signal?.aborted) {
     throw new ConnectionSetupError(`Cancelled checking ${info.descriptor.label}.`);
@@ -307,12 +476,14 @@ export async function probePersonalCliModels(
   entry.waiters += 1;
   const active = entry;
   try {
-    if (!signal) return await active.promise;
-    return await raceAbort(
-      active.promise,
-      signal,
-      () => new ConnectionSetupError(`Cancelled checking ${info.descriptor.label}.`),
-    );
+    const catalog = signal
+      ? await raceAbort(
+          active.promise,
+          signal,
+          () => new ConnectionSetupError(`Cancelled checking ${info.descriptor.label}.`),
+        )
+      : await active.promise;
+    return requireCliModels(catalog);
   } finally {
     active.waiters -= 1;
     if (active.waiters === 0) {

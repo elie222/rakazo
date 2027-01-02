@@ -5,6 +5,7 @@ import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
+  commitBotUpdate,
   createDb,
   createOrganizationForUser,
   runAsSystem,
@@ -12,7 +13,10 @@ import {
 } from "@rakazo/db";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { validateBotModelUpdate } from "../bots/bot-model-update.js";
+import { assertNoDanglingModelPins } from "../bots/model-pins.js";
 import { queueMcpConnectedRun } from "../integrations/mcp-approval.js";
+import { refreshCliModels } from "../models/refresh-cli-models.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { assertThreadImageInput } from "../threads/thread-image-admission.js";
@@ -101,6 +105,313 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     system.secret.create({
       data: { userId, spaceId, kind: spaceId ? "mcp" : "model", ciphertext: randomUUID() },
     });
+
+  it.skipIf(process.platform !== "linux")(
+    "rejects a bot pin validated before a CLI catalog replacement",
+    async () => {
+      const { defaultSpaceId: spaceId } = await createOrganizationForUser(system, {
+        userId: userA,
+        name: "Pins",
+      });
+      const actor = { ...actorA, spaceId };
+      const provider = "antigravity-cli";
+      const original = await secret(userA, null);
+      const replacement = await secret(userA, null);
+      const login = await system.userModelCredential.create({
+        data: { userId: userA, provider, label: "Fixture", secretId: original.id },
+      });
+      const existing = await bot(spaceId, userA);
+      const prisma = runtime.prisma;
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture/profiles");
+      try {
+        await runAsTenant(actor, async () => {
+          const validated = await validateBotModelUpdate(
+            prisma,
+            {
+              prisma,
+              secretStore: {
+                load: async (ciphertext) =>
+                  JSON.stringify({
+                    kind: "cli",
+                    profileId: "fixture",
+                    enabledModelIds: [ciphertext === original.ciphertext ? "old" : "new"],
+                  }),
+              },
+              refreshExpiredCredential: vi.fn(),
+              defaultModel: vi.fn(),
+            },
+            actor,
+            existing,
+            { modelProvider: provider, modelId: "old", modelCredentialId: login.id },
+          );
+          await system.userModelCredential.update({
+            where: { id: login.id },
+            data: { secretId: replacement.id },
+          });
+          const save = () =>
+            commitBotUpdate({
+              prisma,
+              actor,
+              spaceId,
+              botId: existing.id,
+              threadId: randomUUID(),
+              emitBotUpdated: false,
+              notify: async () => undefined,
+              data: validated.modelPatch!,
+              validatedCli: validated.validatedCli,
+            });
+          await expect(save()).rejects.toMatchObject({ code: "CONFLICT" });
+          expect(
+            (await system.bot.findUniqueOrThrow({ where: { id: existing.id } })).modelCredentialId,
+          ).toBeNull();
+          const restored = await system.userModelCredential.update({
+            where: { id: login.id },
+            data: { secretId: original.id },
+          });
+          await system.secret.update({
+            where: { id: original.id },
+            data: { ciphertext: replacement.ciphertext },
+          });
+          await expect(save()).rejects.toMatchObject({ code: "CONFLICT" });
+          await system.secret.update({
+            where: { id: original.id },
+            data: { ciphertext: original.ciphertext },
+          });
+          await save();
+          expect(
+            (await system.userModelCredential.findUniqueOrThrow({ where: { id: login.id } }))
+              .updatedAt,
+          ).toEqual(restored.updatedAt);
+        });
+        expect(
+          (await system.bot.findUniqueOrThrow({ where: { id: existing.id } })).modelCredentialId,
+        ).toBe(login.id);
+      } finally {
+        vi.unstubAllEnvs();
+        await system.userModelCredential.delete({ where: { id: login.id } });
+        await system.organization.delete({ where: { id: spaceId } });
+      }
+    },
+  );
+
+  it("holds the Space policy stable while checking inbound routines on pin removal", async () => {
+    const { defaultSpaceId: spaceId } = await createOrganizationForUser(system, {
+      userId: userA,
+      name: "Triggers",
+    });
+    const existing = await bot(spaceId, userA, TEXT_ONLY);
+    let canUnlock: boolean | undefined;
+    await commitBotUpdate({
+      prisma: system,
+      spaceId,
+      botId: existing.id,
+      threadId: randomUUID(),
+      emitBotUpdated: false,
+      notify: async () => undefined,
+      data: { modelProvider: null, modelId: null, modelCredentialId: null },
+      checkInboundModel: async () => {
+        const result = await owner.pool.query(
+          "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired",
+          [`space-policy:${spaceId}`],
+        );
+        canUnlock = result.rows[0].acquired;
+      },
+    });
+    await system.organization.delete({ where: { id: spaceId } });
+    expect(canUnlock).toBe(false);
+  });
+
+  it("reports visible bots and the member's routines inheriting a lost main model across Spaces", async () => {
+    const { defaultSpaceId: spaceId } = await createOrganizationForUser(system, {
+      userId: userA,
+      name: "Plans",
+    });
+    const { defaultSpaceId } = await createOrganizationForUser(system, {
+      userId: userA,
+      name: "Refresh origin",
+    });
+    const actor = { ...actorA, spaceId: defaultSpaceId };
+    const member = { spaceId, userId: userA };
+    const provider = "fixture-cli";
+    const { id: credentialId } = await system.userModelCredential.create({
+      data: { userId: userA, provider, label: "Fixture", secretId: (await secret(userA, null)).id },
+    });
+    const primary = {
+      userId: userA,
+      role: "main",
+      position: 0,
+      provider,
+      credentialId,
+      modelId: "old",
+    };
+    await system.userModelRoleChoice.create({ data: primary });
+    await system.spaceMember.update({
+      where: { spaceId_userId: member },
+      data: { role: "member" },
+    });
+    const sharedBot = await bot(spaceId, userB, { name: "Shared" });
+    await bot(spaceId, userB, { name: "Restricted", access: "selected" });
+    await bot(spaceId, userA, { name: "Archived", archivedAt: new Date() });
+    await bot(spaceId, userA, {
+      name: "Pinned",
+      modelProvider: provider,
+      modelId: "kept",
+      modelCredentialId: credentialId,
+    });
+    const routine = { ...member, botId: sharedBot.id, prompt: "fixture", crons: [] };
+    await system.routine.createMany({
+      data: [
+        { ...routine, name: "Daily" },
+        { ...routine, name: "Other member", userId: userB },
+        { ...routine, name: "Independent", ...TEXT_ONLY },
+      ],
+    });
+    const deps = {
+      prisma: runtime.prisma,
+      secrets: {
+        put: async (ciphertext: string) => ({ ciphertext }),
+        load: async () =>
+          JSON.stringify({ kind: "cli", profileId: "fixture", enabledModelIds: ["old", "kept"] }),
+      },
+    } as unknown as RouterDeps;
+    const refresh = () =>
+      runAsTenant(
+        actor,
+        async () =>
+          (
+            await refreshCliModels(
+              deps,
+              actor,
+              { provider, credentialId },
+              undefined,
+              async () => ({ models: [{ id: "kept", label: "Kept", thinkingLevels: [] }] }),
+            )
+          ).affectedNames,
+      );
+    const account = "Account · main model";
+    expect.soft(await refresh()).toEqual([account, "Daily", "Shared"]);
+    await system.spacePolicy.create({ data: { spaceId, ...TEXT_ONLY } });
+    expect.soft(await refresh()).toEqual([account]);
+    await system.spacePolicy.delete({ where: { spaceId } });
+    await system.spaceSettingOverride.create({ data: { ...member, setting: "models" } });
+    expect.soft(await refresh()).toEqual([account]);
+    await system.spaceModelRoleChoice.create({ data: { ...primary, spaceId } });
+    const local = "Plans · main model";
+    expect.soft(await refresh()).toEqual([account, "Daily", local, "Shared"]);
+    await system.spaceMember.update({
+      where: { spaceId_userId: member },
+      data: {
+        organizationModelConnectionId: "team",
+        organizationModelProvider: "other",
+        organizationModelId: "kept",
+      },
+    });
+    expect.soft(await refresh()).toEqual([account, local]);
+    await system.organization.delete({ where: { id: defaultSpaceId } });
+    await system.userModelCredential.delete({ where: { id: credentialId } });
+    await system.organization.delete({ where: { id: spaceId } });
+  });
+
+  it("checks unbound and teammate-preferred bots against the member's remaining CLI profiles", async () => {
+    const { defaultSpaceId } = await createOrganizationForUser(system, {
+      userId: userA,
+      name: "Models",
+    });
+    const actor = { ...actorA, spaceId: defaultSpaceId };
+    const provider = "antigravity-cli";
+    const login = async (userId = userA) =>
+      system.userModelCredential.create({
+        data: {
+          userId,
+          provider,
+          label: "Fixture",
+          secretId: (await secret(userId, null)).id,
+        },
+      });
+    const current = await login();
+    const deps = {
+      prisma: runtime.prisma,
+      secrets: {
+        put: async (ciphertext: string) => ({ ciphertext }),
+        load: async () =>
+          JSON.stringify({ kind: "cli", profileId: "fixture", enabledModelIds: ["old"] }),
+      },
+    } as unknown as RouterDeps;
+    const reconnect = () =>
+      runAsTenant(actor, () =>
+        assertNoDanglingModelPins(
+          deps,
+          actor,
+          current,
+          { kind: "cli", profileId: "replacement", enabledModelIds: ["new"] },
+          "new",
+        ),
+      );
+    const pin = { modelProvider: provider, modelId: "old" };
+    await bot(other, userB, pin);
+    const teammate = await bot(defaultSpaceId, userB, { ...pin, archivedAt: new Date() });
+    await expect(reconnect()).resolves.toBeUndefined();
+    await system.bot.update({
+      where: { id: teammate.id },
+      data: { archivedAt: null, access: "selected" },
+    });
+    // Space owners can see a restricted bot. Other members need the bot shared with them.
+    await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await system.spaceMember.update({
+      where: { spaceId_userId: { spaceId: defaultSpaceId, userId: userA } },
+      data: { role: "member" },
+    });
+    const refresh = () =>
+      runAsTenant(actor, () =>
+        refreshCliModels(
+          deps,
+          actor,
+          { provider, credentialId: current.id },
+          undefined,
+          async () => ({ models: [{ id: "new", label: "New" }] }),
+        ),
+      );
+    expect.soft((await refresh()).affectedNames).toEqual([]);
+    await expect.soft(reconnect()).resolves.toBeUndefined();
+    await system.botMember.create({
+      data: { spaceId: defaultSpaceId, userId: userA, botId: teammate.id },
+    });
+    expect((await refresh()).affectedNames).toEqual([teammate.name]);
+    await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // A teammate's preferred login cannot run this member's turn either.
+    const teammateLogin = await login(userB);
+    const setPin = (modelCredentialId: string | null) =>
+      system.bot.update({ where: { id: teammate.id }, data: { modelCredentialId } });
+    await setPin(teammateLogin.id);
+    await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // The Space overrides both an unbound model and a teammate's preferred login.
+    const where = { spaceId: defaultSpaceId };
+    await system.spacePolicy.upsert({
+      where,
+      create: { ...where, ...TEXT_ONLY },
+      update: TEXT_ONLY,
+    });
+    await expect(reconnect()).resolves.toBeUndefined();
+    await setPin(null);
+    await expect(reconnect()).resolves.toBeUndefined();
+    await setPin(current.id);
+    await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await setPin(teammateLogin.id);
+    await system.spacePolicy.delete({ where });
+    await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await login();
+    await expect(reconnect()).resolves.toBeUndefined();
+    await setPin(null);
+    await expect(reconnect()).resolves.toBeUndefined();
+    // A named connection cannot be replaced by the other login, even after archiving.
+    for (const archivedAt of [null, new Date()]) {
+      await system.bot.update({
+        where: { id: teammate.id },
+        data: { modelCredentialId: current.id, archivedAt },
+      });
+      await expect(reconnect()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+  });
 
   describe.each([
     ["the runtime login", () => runtime.prisma],

@@ -1,5 +1,10 @@
 import type { PrismaPushTokenStore, WorkActivities } from "@rakazo/adapters";
-import { removePiUserSessions } from "@rakazo/adapters";
+import {
+  finishOwnerCliCleanup,
+  ownerCliAccountCleanupJob,
+  ownerCliProfileRoot,
+  removePiUserSessions,
+} from "@rakazo/adapters";
 import type { AuthEnv } from "@rakazo/auth";
 import type { ThreadEvents } from "@rakazo/db";
 import { fullMembershipOrganizationIds } from "@rakazo/db";
@@ -44,6 +49,12 @@ export function accountDeletionHooks(
     },
     // Its memberships went with it, including its seat in an organization it co-owned.
     afterDeleteUser: async (userId) => {
+      if (ownerCliProfileRoot()) {
+        await logged(
+          "personal CLI cleanup deferred to worker",
+          finishOwnerCliCleanup(spaceDeletion.jobs, ownerCliAccountCleanupJob(userId)),
+        );
+      }
       const organizationIds = seatsAfterDeletion.get(userId) ?? [];
       seatsAfterDeletion.delete(userId);
       for (const organizationId of organizationIds)

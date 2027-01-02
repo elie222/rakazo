@@ -46,12 +46,17 @@ function fixture(rows: Row[], archivedBots: string[] = []) {
     row.resumeOnRestore === where.resumeOnRestore &&
     !archivedBots.includes(row.botId) &&
     (where.id === undefined || row.id === where.id);
-  const lock = vi.fn(async () => []);
+  const lock = vi.fn(async (_query: TemplateStringsArray, _rows: { sql: string }) => []);
   const tx = {
     $queryRaw: lock,
     routine: {
       findFirst: vi.fn(
-        async ({ where }: { where: Where }) => rows.find((row) => matches(row, where)) ?? null,
+        async ({ where, select }: { where: Where; select: Record<string, unknown> }) => {
+          const row = rows.find((row) => matches(row, where));
+          return row
+            ? Object.fromEntries(Object.entries(row).filter(([key]) => select[key]))
+            : null;
+        },
       ),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Partial<Row> }) =>
         Object.assign(rows.find((row) => row.id === where.id)!, data),
@@ -64,7 +69,7 @@ function fixture(rows: Row[], archivedBots: string[] = []) {
         rows.filter((row) => matches(row, where)),
       ),
     },
-    $transaction: vi.fn(async (work: (client: unknown) => Promise<unknown>) => work(tx)),
+    $transaction: vi.fn(async (work: (client: unknown) => Promise<unknown>) => work({ ...tx })),
   } as unknown as PrismaClient;
   const enqueueIn = vi.fn(async () => undefined);
   const publishSpaceChange = vi.fn(async () => undefined);
@@ -85,6 +90,65 @@ describe("resumeRoutinesAfterRestore", () => {
     vi.useRealTimers();
   });
 
+  it.skipIf(process.platform !== "linux")(
+    "leaves inbound routines with an invalid inherited model paused without suppressing a timer on restore",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const inbound = {
+        ...routine("inbound"),
+        subscriptions: [{ kind: "webhook" }],
+        modelProvider: null,
+        bot: { modelProvider: null },
+      };
+      const botEvent = {
+        ...inbound,
+        id: "bot-event",
+        crons: [],
+        subscriptions: [{ kind: "event", botId: "bot-2", topic: "server.disk.measured" }],
+      };
+      const appEvent = {
+        ...inbound,
+        id: "app-event",
+        crons: [],
+        subscriptions: [
+          {
+            kind: "app",
+            provider: "fake",
+            app: "mail",
+            event: "message.received",
+            accountId: "acc-1",
+          },
+        ],
+      };
+      const timer = routine("timer");
+      const { deps, tx, lock, enqueueIn } = fixture([inbound, botEvent, appEvent, timer]);
+      Object.assign(tx, {
+        spacePolicy: { findUnique: async () => null },
+        spaceMember: { findUnique: async () => null },
+        spaceSettingOverride: { findUnique: async () => null },
+        userModelRoleChoice: {
+          findMany: async () => [
+            { role: "main", provider: "antigravity-cli", modelId: "chosen", position: 0 },
+          ],
+        },
+      });
+      try {
+        await resumeRoutinesAfterRestore(deps, "user-1", ["bot-1"]);
+        expect(lock).toHaveBeenCalledBefore(tx.routine.findFirst);
+        expect(lock.mock.calls[0]?.[1].sql).toContain('FROM "bots"');
+        expect(lock.mock.calls[1]?.[1].sql).toContain('FROM "routines"');
+        for (const [query] of lock.mock.calls) expect(query.join("")).toContain("FOR UPDATE");
+        expect(inbound).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
+        expect(botEvent).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
+        expect(appEvent).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
+        expect(timer.active).toBe(true);
+        expect(enqueueIn).toHaveBeenCalledOnce();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("turns a marked timer routine back on at its next occurrence, with its wakeup in the same transaction", async () => {
     const daily = routine("daily");
     const { deps, tx, lock, enqueueIn, publishSpaceChange } = fixture([daily]);
@@ -96,7 +160,7 @@ describe("resumeRoutinesAfterRestore", () => {
       nextRunAt: new Date("2026-03-01T09:00:00.000Z"),
       resumeOnRestore: false,
     });
-    expect(lock).toHaveBeenCalledOnce();
+    expect(lock).toHaveBeenCalledTimes(2);
     expect(enqueueIn).toHaveBeenCalledExactlyOnceWith(tx, expect.anything());
     expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith("space-1", "routines");
   });

@@ -1181,13 +1181,19 @@ describe("BotSettings cached data", () => {
     expect(rpc.voice.voices).toHaveBeenCalledTimes(1);
   });
 
-  it("follows a bot changed elsewhere in fields not edited and keeps the ones that were", async () => {
-    await render("Billing", { computerMode: "team" });
+  it("follows newer settings without a new message and keeps edited fields", async () => {
+    await render("Billing", {
+      computerMode: "team",
+      settingsUpdatedAt: "2026-09-01T00:00:00.000Z",
+    });
     await setDescription("Invoices");
     await render("Remote edit", {
       name: "Grace",
       computerMode: "dedicated",
+      settingsUpdatedAt: "2026-09-02T00:00:00.000Z",
     });
+    expect(container.querySelector('[aria-label="Edit name"]')?.textContent).toBe("Grace");
+    await render("Billing", { settingsUpdatedAt: "2026-09-01T00:00:00.000Z" });
     expect(container.querySelector('[aria-label="Edit name"]')?.textContent).toBe("Grace");
     expect(descriptionField().value).toBe("Invoices");
     expect(

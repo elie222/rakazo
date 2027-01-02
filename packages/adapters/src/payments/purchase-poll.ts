@@ -4,6 +4,7 @@ import type { Purchase } from "@rakazo/db";
 import { lockRows, ownerStillActive } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { releaseUnpaidPurchase } from "../billing/spending-gate.js";
+import { completionModelPin } from "../models/model-selection.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { purchaseWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import type { PurchaseDeps } from "./purchase-service.js";
@@ -124,6 +125,10 @@ async function settle(
     });
     if (prior) return { nextPollAt };
     // Provider text is untrusted. Wake with local identity and status only.
+    const effect = await tx.externalEffect.findUnique({
+      where: { idempotencyKey: purchase.operationKey, spaceId: purchase.spaceId },
+      select: { runId: true },
+    });
     const run = await tx.run.create({
       data: {
         spaceId: purchase.spaceId,
@@ -133,6 +138,8 @@ async function settle(
         prompt: purchaseWakePrompt(purchase.id, next.status),
         status: "queued",
         trigger: "purchase",
+        delegatedFromRunId: effect?.runId ?? null,
+        ...(await completionModelPin(tx, purchase, effect?.runId ?? null)),
         clientNonce,
       },
     });

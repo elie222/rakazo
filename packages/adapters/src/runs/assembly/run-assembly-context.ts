@@ -27,6 +27,7 @@ import {
   formatRecalledMemory,
 } from "../../runtime/context/history-compaction.prompt.js";
 import { inferScript } from "../../runtime/scripted-runtime.js";
+import { pdfTextInstruction } from "../../storage/thread-artifacts.prompt.js";
 import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
 import { runningHelpersPrompt } from "../../tasks/background-helpers.prompt.js";
 import { runningHelpers } from "../../tasks/running-helpers.js";
@@ -243,6 +244,8 @@ export async function createRunContext(
       senderUnverified: parts.records.unverifiedSenderRun,
       channelId,
       historySearchBeforeSeq,
+      inboundDelivery: parts.records.inboundDelivery,
+      firstSiblingSeq: parts.records.firstSiblingSeq,
       conversationThreadId: conversationThread.id,
       myChatsAllowed,
       voiceCall,
@@ -435,6 +438,7 @@ export async function buildTurnPrompt(
       : undefined,
     routinePrompt ?? task.prompt,
     attachedFilesPrompt,
+    pdfTextInstruction(parts.computer.currentTurnFiles, tools, parts.computer.maxFileBytes),
     missingImagesInstruction,
   ]
     .filter(Boolean)

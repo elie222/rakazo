@@ -4,7 +4,11 @@ import type { ConnectionModel } from "@rakazo/core";
 import { ListSearchInput, SectionHeading } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
-import { SettingsGroup, SettingsListRow } from "../../components/settings/SettingsRows";
+import {
+  SettingsGroup,
+  SettingsListRow,
+  SettingsRow,
+} from "../../components/settings/SettingsRows";
 
 type ProviderModel = ConnectionModel;
 
@@ -60,11 +64,15 @@ export function ProviderPage({
           <SettingsGroup as="ul">
             {matching.map((model) => (
               <li key={model.id}>
-                <SettingsListRow
-                  onClick={() => onOpenModel(model.id)}
-                  label={model.label}
-                  className="last:rounded-b-xl"
-                />
+                {model.readOnly ? (
+                  <SettingsRow label={model.label} />
+                ) : (
+                  <SettingsListRow
+                    onClick={() => onOpenModel(model.id)}
+                    label={model.label}
+                    className="last:rounded-b-xl"
+                  />
+                )}
               </li>
             ))}
             {matching.length ? null : (

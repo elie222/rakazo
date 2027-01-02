@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import { runAsTenant } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { agentCli } from "../../../cli-models/agent-clis.js";
 import { logModelSignIn } from "./model-sign-in-log.js";
 import type { PiOAuthEnd, PiOAuthPending } from "./pi-oauth-ended.js";
 import { PENDING_SIGN_IN_COLUMNS, pendingSignInOfRow, SIGN_IN_EXPIRED } from "./pi-oauth-ended.js";
@@ -17,22 +18,7 @@ export const SIGN_IN_INTERRUPTED = "Sign-in was interrupted. Start sign-in again
 
 /** Keep the measured attempt on failure until the reader consumes the stored outcome. */
 export async function readSignInOutcome(prisma: SignInRows, ref: RowRef) {
-  const row = await runAsTenant(ref, () =>
-    prisma.modelOAuthSession.findFirst({
-      where: rowOf(ref),
-      select: {
-        provider: true,
-        status: true,
-        error: true,
-        result: true,
-        leaseExpiresAt: true,
-        createdAt: true,
-        connectNumber: true,
-        surface: true,
-        leftAt: true,
-      },
-    }),
-  );
+  const row = await readSignInRow(prisma, ref);
   if (!row) return undefined;
   const { provider } = row;
   if (row.status === "connected")
@@ -40,10 +26,13 @@ export async function readSignInOutcome(prisma: SignInRows, ref: RowRef) {
   if (
     row.status !== "failed" &&
     (row.leaseExpiresAt
-      ? row.leaseExpiresAt.getTime() >= Date.now()
+      ? agentCli(provider)?.signInOwner || row.leaseExpiresAt.getTime() >= Date.now()
       : row.createdAt >= pastedCodeCutoff())
   )
-    return { status: "pending" } as const;
+    return {
+      status: "pending",
+      savingCli: row.status === "saving" && !!agentCli(provider)?.signInOwner,
+    } as const;
   const error =
     row.status === "failed"
       ? (row.error ?? "Subscription sign-in failed.")
@@ -59,6 +48,12 @@ export async function readSignInOutcome(prisma: SignInRows, ref: RowRef) {
 
 export function rowOf(ref: RowRef) {
   return { id: ref.id, userId: ref.userId, spaceId: ref.spaceId };
+}
+
+export function activeRow(ref: RowRef & { provider: string }) {
+  return agentCli(ref.provider)?.signInOwner
+    ? { ...rowOf(ref), leaseExpiresAt: { gt: new Date() } }
+    : rowOf(ref);
 }
 
 export function unclaimedRow(ref: RowRef) {
@@ -96,9 +91,15 @@ export function oauthProviderKey(userId: string, provider: string): string {
 
 /** Marks a device-code sign-in its app left, on the row the process exchanging with the
  *  provider holds; false when no such row is waiting. Logs the leave when `log` is set. */
-export async function markLeft(prisma: SignInRows, ref: RowRef, log: boolean): Promise<boolean> {
+export async function markLeft(
+  prisma: SignInRows,
+  ref: RowRef,
+  log: boolean,
+  deviceProviders: string[],
+): Promise<boolean> {
   const held = {
     ...rowOf(ref),
+    provider: { in: deviceProviders },
     status: { in: ["pending", "saving"] },
     ciphertext: null,
     leaseExpiresAt: { gt: new Date() },
@@ -138,4 +139,42 @@ export function endAfterLeaving(end: PiOAuthEnd): PiOAuthEnd {
   return end.reason === "provider_refused" || end.reason === "save_failed"
     ? end
     : { reason: "left" };
+}
+
+async function readSignInRow(prisma: SignInRows, ref: RowRef) {
+  const where = rowOf(ref);
+  return runAsTenant(ref, async () => {
+    const read = () =>
+      prisma.modelOAuthSession.findFirst({
+        where,
+        select: {
+          provider: true,
+          status: true,
+          error: true,
+          result: true,
+          leaseExpiresAt: true,
+          createdAt: true,
+          connectNumber: true,
+          surface: true,
+          leftAt: true,
+        },
+      });
+    const row = await read();
+    const now = new Date();
+    if (!row?.leaseExpiresAt || row.leaseExpiresAt > now || !agentCli(row.provider)?.signInOwner)
+      return row;
+
+    // Serialize interruption with an in-flight profile commit or renewal.
+    const failed = {
+      status: "failed",
+      error: SIGN_IN_INTERRUPTED,
+      ciphertext: null,
+      leaseExpiresAt: null,
+    };
+    const interrupted = await prisma.modelOAuthSession.updateMany({
+      where: { ...where, status: { in: ["pending", "saving"] }, leaseExpiresAt: { lte: now } },
+      data: failed,
+    });
+    return interrupted.count ? { ...row, ...failed } : read();
+  });
 }

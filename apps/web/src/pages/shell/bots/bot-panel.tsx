@@ -92,10 +92,7 @@ function advancedValues(bot: Bot) {
 /** The panel itself, or one of its whole lists. */
 export type BotPanelView = "settings" | "routines" | "pages";
 
-/**
- * A bot's panel: its profile, then its computer, routines and pages, then its settings, with the
- * rarely changed ones folded away.
- */
+/** Bot profile, computer, routines, pages and settings, with advanced options collapsed. */
 export function BotSettings({
   bot,
   view = "settings",
@@ -290,14 +287,16 @@ export function BotSettings({
       revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
     ) => Promise<void>
   >(async () => undefined);
-  // The panel can open on a cached bot, and the bot can change elsewhere while it is open. Every
-  // field not edited since follows. During a save the bot can still hold what that save replaces,
-  // so this waits for it to finish.
+  // Ignore older roster reads, but follow changes such as mute that share a revision.
+  const settingsRevision = bot.settingsUpdatedAt ?? bot.updatedAt;
+  const shownRevision = useRef(settingsRevision);
   const latest = advancedValues(bot);
   const botValues = JSON.stringify([bot.name, bot.description, bot.color, bot.avatarSet, latest]);
   const shownValuesRef = useRef(botValues);
   useEffect(() => {
-    if (saving || botValues === shownValuesRef.current) return;
+    if (saving || settingsRevision < shownRevision.current) return;
+    shownRevision.current = settingsRevision;
+    if (botValues === shownValuesRef.current) return;
     shownValuesRef.current = botValues;
     if (name.trim() === savedNameRef.current.trim()) setName(bot.name);
     savedNameRef.current = bot.name;
@@ -321,7 +320,7 @@ export function BotSettings({
     if (autoSpeak === saved[3]) setAutoSpeak(latest[3]);
     if (voiceId === saved[4]) setVoiceId(latest[4]);
     setSavedAdvanced(JSON.stringify(latest));
-  }, [botValues, saving]);
+  }, [botValues, saving, settingsRevision]);
   const { applyPending: applyPendingMemberNotify, reconcileRef: reconcileMemberNotifyRef } =
     useMemberNotify({
       bot,

@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import type { ModelChoice } from "./model-choice.js";
 import {
@@ -248,6 +249,41 @@ const secret = JSON.stringify({
   baseUrl: "http://models.example.test/v1",
   enabledModelIds: ["local-llama", "local-qwen"],
   listedModels: { "local-llama": { displayName: "Untrusted server label" } },
+});
+
+it("reads a personal main once and keeps its login out of display metadata", async () => {
+  const provider = ANTIGRAVITY_CLI_PROVIDER_ID;
+  const stored = { id: "secret-custom", ciphertext: "v2:fixture", modelDisplay: null };
+  const profileId = "00000000-0000-4000-8000-000000000001";
+  const load = vi.fn(async () =>
+    serializeModelSecret({
+      kind: "cli",
+      profileId,
+      enabledModelIds: ["chosen"],
+      modelLabels: { chosen: "Chosen" },
+    }),
+  );
+  const deps = customServer(load, provider, stored);
+  Object.assign(deps.prisma, {
+    spaceMember: { findUnique: async () => null },
+    spaceSettingOverride: { findUnique: async () => null },
+    userModelRoleChoice: { findMany: async () => [{ provider, modelId: "chosen", position: 0 }] },
+    userModelPreference: { findMany: async () => [] },
+  });
+  const rows = await listModelCredentials(deps, scope, { showMainModel: true });
+  expect(rows).toMatchObject([
+    {
+      isDefault: true,
+      modelId: "chosen",
+      enabledModelIds: ["chosen"],
+      canRefreshModels: true,
+      modelSettingsReadOnly: true,
+      modelLabels: { chosen: "Chosen" },
+    },
+  ]);
+  expect(load).toHaveBeenCalledOnce();
+  expect(stored.modelDisplay).toBeNull();
+  expect(JSON.stringify(rows)).not.toContain(profileId);
 });
 
 it("upgrades old API keys once, without trusting display settings for runs or after replacement", async () => {

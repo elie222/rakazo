@@ -169,33 +169,43 @@ describe("account preferences", () => {
     });
   });
 
-  it("reports model credential store outages as service unavailable", async () => {
-    const { deps, actor } = preferencesDeps("robot");
-    Object.assign(deps.prisma, {
-      userModelCredential: {
-        findMany: vi.fn(async () => [{ secretId: "secret", userPreferences: [] }]),
-      },
-      secret: { findMany: vi.fn(async () => [{ id: "secret", ciphertext: "ref" }]) },
-    });
-    deps.secrets = {
-      load: vi.fn(async () => {
-        throw new SecretStoreUnavailableError();
-      }),
-    } as never;
-    const response = await handle(
-      appHandler(deps),
-      new Request("http://127.0.0.1/rpc/models/credentials", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      }),
-      { prefix: "/rpc", context: { actor } as never },
-    );
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({
-      json: { code: "SERVICE_UNAVAILABLE", status: 503, message: "Service Unavailable" },
-    });
-  });
+  it.each(["credentials", "refreshCliModels"])(
+    "reports secret store outages during %s as service unavailable",
+    async (method) => {
+      const { deps, actor } = preferencesDeps("robot");
+      Object.assign(deps.prisma, {
+        userModelCredential: {
+          findMany: vi.fn(async () => [{ secretId: "secret", userPreferences: [] }]),
+          findFirst: async () => ({ secretId: "secret" }),
+        },
+        secret: {
+          findMany: vi.fn(async () => [{ id: "secret", ciphertext: "ref" }]),
+          findFirst: async () => ({ ciphertext: "ref" }),
+        },
+      });
+      deps.secrets = {
+        load: vi.fn(async () => {
+          throw new SecretStoreUnavailableError();
+        }),
+      } as never;
+      const response = await handle(
+        appHandler(deps),
+        new Request(`http://127.0.0.1/rpc/models/${method}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body:
+            method === "credentials"
+              ? "{}"
+              : JSON.stringify({ json: { provider: "fixture", credentialId: "connection" } }),
+        }),
+        { prefix: "/rpc", context: { actor } as never },
+      );
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        json: { code: "SERVICE_UNAVAILABLE", status: 503, message: "Service Unavailable" },
+      });
+    },
+  );
 
   it("marks the connection running the main role as the default", async () => {
     const { deps, actor } = preferencesDeps("robot");

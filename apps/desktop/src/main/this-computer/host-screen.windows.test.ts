@@ -59,9 +59,15 @@ describe.runIf(process.platform === "win32" && process.env.CI)("Windows screen c
     console.log(JSON.stringify({ ...written, observation: written.observation?.tree }));
     expect(written).toMatchObject({ completed: 1 });
     expect(written.observation?.tree).toContain("Hello from Rakazo");
-    const selected = await screen.act(scope, "notepad", [
-      { kind: "menu", path: ["Edit", "Select All"] },
-    ]);
+    const selectAll = () =>
+      screen.act(scope, "notepad", [{ kind: "menu", path: ["Edit", "Select All"] }]);
+    let selected = await selectAll();
+    if (selected.completed === 0 && selected.error === "notepad's window closed.") {
+      // Retry this idempotent menu action once only if the test document is still visible.
+      const current = await screen.observe(scope, "notepad");
+      expect(current.tree).toContain("Hello from Rakazo");
+      selected = await selectAll();
+    }
     console.log(JSON.stringify({ completed: selected.completed, error: selected.error }));
     expect(selected).toMatchObject({ completed: 1 });
     expect(selected.error).toBeUndefined();

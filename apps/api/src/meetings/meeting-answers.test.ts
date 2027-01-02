@@ -73,6 +73,11 @@ describe("meeting answers", () => {
     );
     expect(run).toHaveBeenCalledOnce();
     const [request, context] = run.mock.calls[0]!;
+    expect(request.auxiliaryResource).toEqual({
+      kind: "meeting",
+      requesterId: actor.userId,
+      spaceId: actor.spaceId,
+    });
     expect(JSON.parse(request.prompt)).toEqual({ question, transcript: shortTranscript });
     expect(request).toMatchObject({
       botId: "meeting-bot",

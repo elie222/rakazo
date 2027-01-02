@@ -72,6 +72,16 @@ import { createCallWake } from "./phone-call-wakes.js";
 import { userPhoneLine } from "./phone-lines.js";
 
 const NO_PENDING_HANGUP = { endReason: null, userHangupPending: false } as const;
+const CALL_WAKE_SELECT = {
+  id: true,
+  spaceId: true,
+  botId: true,
+  threadId: true,
+  userId: true,
+  runId: true,
+  toLabel: true,
+  endReason: true,
+} as const;
 
 export const PHONE_CALL_ROUTES = {
   media: "/api/phone-calls/media",
@@ -541,15 +551,9 @@ export class PhoneCallService {
         const call = await tx.phoneCall.findUnique({
           where: { id: callId },
           select: {
-            id: true,
-            spaceId: true,
-            userId: true,
-            botId: true,
-            threadId: true,
-            toLabel: true,
+            ...CALL_WAKE_SELECT,
             externalId: true,
             status: true,
-            endReason: true,
             userHangupPending: true,
             outcome: true,
             connectedAt: true,
@@ -641,15 +645,7 @@ export class PhoneCallService {
         await lockRows(tx, { threads: threadId });
         const call = await tx.phoneCall.findUnique({
           where: { id: callId, threadId, wakePending: true },
-          select: {
-            id: true,
-            spaceId: true,
-            botId: true,
-            threadId: true,
-            userId: true,
-            toLabel: true,
-            endReason: true,
-          },
+          select: CALL_WAKE_SELECT,
         });
         if (!call?.endReason) return;
         if (await mediaPending(tx, callId)) {

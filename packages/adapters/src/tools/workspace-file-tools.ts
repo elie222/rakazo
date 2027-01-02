@@ -266,6 +266,12 @@ export async function readFileFromTool(
     return { error: tooLarge(maxBytes), path: filePath, size: bytes.byteLength };
   }
   if (isToolImage(bytes)) return imageToolResult(bytes, { path: filePath }, modelSeesImages);
+  if (new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-") {
+    return {
+      error: "PDF document. Extract text with pdftotext if available, or open it in a PDF viewer.",
+      path: filePath,
+    };
+  }
   let decoded: string;
   try {
     decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);

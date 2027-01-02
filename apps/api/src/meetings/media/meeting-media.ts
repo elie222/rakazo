@@ -157,6 +157,7 @@ Bot: ${answer}`,
       {
         botId: scope.botId,
         runId: id,
+        auxiliaryResource: { kind: "meeting", requesterId: scope.userId, spaceId: scope.spaceId },
         threadId: id,
         ...meetingReplyPrompt({
           participantName: session.botName,

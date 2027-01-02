@@ -1,4 +1,10 @@
-import type { AgentRunRequest, AgentRuntimeEvent, BackgroundJob } from "@rakazo/adapter-kit";
+import type {
+  AgentRunRequest,
+  AgentRuntimeEvent,
+  BackgroundJob,
+  BackgroundJobHandlers,
+} from "@rakazo/adapter-kit";
+import { historyCompactJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import { reduceLiveMessageBlocks, speechFromBlocks } from "@rakazo/core";
@@ -30,6 +36,7 @@ import { PEER_NOTHING_NEW_REPLY } from "../assembly/silent-reply.js";
 import type * as RunNotificationsModule from "../lifecycle/run-notifications.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { userProgressClientNonce } from "../lifecycle/user-progress.js";
+import { InMemoryJobQueue } from "../wakeups/in-memory-job-queue.js";
 import { createJobReconciler } from "../wakeups/job-reconciler.js";
 import { createRunExecutor } from "./executor.js";
 import { executorDeps, fakeRuntime } from "./executor.test-support.js";
@@ -73,6 +80,8 @@ async function runTurn(
   intent: "fyi" | "request" | "question" | "status" | "result" = "fyi",
   options: {
     trigger?: string;
+    contextStrategy?: "current";
+    nextMessageSeq?: number;
     /** The run's bot is the one a new account starts with. */
     firstBot?: boolean;
     doneText?: string;
@@ -209,6 +218,15 @@ async function runTurn(
     }),
   };
   let failMessage = options.failMessageOnce;
+  const readThread = async () => ({
+    id: run.threadId,
+    externalConversationId: teamChatConversation?.id ?? null,
+    botId: options.ownThread ? run.botId : null,
+    groupId: options.group ? "group-1" : null,
+    historyCompactionSummary: null,
+    historyCompactedUpToSeq: null,
+    nextMessageSeq: options.nextMessageSeq ?? 3,
+  });
   const prisma = {
     space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
@@ -266,16 +284,8 @@ async function runTurn(
         nextMessageSeq: messages.length + 1,
         nextEventSeq: savedEvents.length + 1,
       })),
-      findUnique: vi.fn(async () => ({ externalConversationId: teamChatConversation?.id ?? null })),
-      findUniqueOrThrow: vi.fn(async () => ({
-        id: run.threadId,
-        externalConversationId: teamChatConversation?.id ?? null,
-        botId: options.ownThread ? run.botId : null,
-        groupId: options.group ? "group-1" : null,
-        historyCompactionSummary: null,
-        historyCompactedUpToSeq: null,
-        nextMessageSeq: 3,
-      })),
+      findUnique: vi.fn(readThread),
+      findUniqueOrThrow: vi.fn(readThread),
     },
     event: {
       create: vi.fn(async ({ data }: { data: AppendEventInput }) => {
@@ -447,6 +457,7 @@ async function runTurn(
   const executor = createRunExecutor(
     executorDeps({
       deploymentModelKey: "fixture-model-key",
+      contextStrategy: options.contextStrategy,
       prisma,
       runtime: fakeRuntime(runtimeRun),
       sandbox: {
@@ -510,6 +521,44 @@ async function runTurn(
     teamChatSurface,
   };
 }
+
+it.each([false, true])(
+  "replaces pending summary work with the completing webhook run (split: %s)",
+  async (split) => {
+    const { jobs, finalizeRun } = await runTurn("Done.", false, [], [], "fyi", {
+      trigger: "webhook",
+      contextStrategy: "current",
+      nextMessageSeq: 101,
+      ownThread: true,
+      history: [
+        { id: "root", seq: 99, role: "user", text: "Earlier", clientNonce: "webhook:event" },
+        {
+          id: "source-1",
+          seq: 100,
+          role: "user",
+          text: "Current",
+          clientNonce: split ? "delivery-group:root:0" : "webhook:next",
+        },
+      ],
+    });
+    expect(finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "completed" }));
+    const queue = new InMemoryJobQueue();
+    const compact = vi.fn(async (_payload: unknown) => undefined);
+    await queue.start({ "history.compact": compact } as unknown as BackgroundJobHandlers);
+    await queue.enqueue(historyCompactJob("thread-1", "earlier-member", "earlier-run"));
+    for (const [job] of jobs.enqueue.mock.calls) {
+      if (job.name === "history.compact") await queue.enqueue(job);
+    }
+    await queue.awaitIdle();
+    await queue.close();
+    expect(compact).toHaveBeenCalledOnce();
+    expect(compact.mock.calls[0]?.[0]).toEqual({
+      threadId: "thread-1",
+      userId: "user-1",
+      sourceRunId: "run-1",
+    });
+  },
+);
 
 /** Notes saved on the final reply's steps, in order. */
 function stepNotes(finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) {

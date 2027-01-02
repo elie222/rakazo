@@ -1,3 +1,5 @@
+import { ClientError } from "@rakazo/core";
+import { inboundRoutineModelRefusal } from "../../models/model-roles.js";
 import type { RoutineEvents } from "../../routines/routine-triggers.js";
 import {
   hasRoutineEvents,
@@ -13,13 +15,25 @@ import {
 } from "../../routines/routine-triggers.prompt.js";
 import type { ScheduleToolDeps } from "../schedule-tools.js";
 
+export function triggerSaveError(error: unknown) {
+  if (error instanceof ClientError) return { error: error.message };
+  throw error;
+}
+
 /**
  * The events a schedule tool's `on` asks for on `botId`'s routine, checked as the routine
  * editor checks them. A one-time schedule takes none: it is done once it ran.
  */
 export async function routineEventsFor(
   deps: Pick<ScheduleToolDeps, "prisma" | "inboundEmailDomain" | "appTriggers">,
-  input: { spaceId: string; botId: string; userId: string; on: unknown; oneShot: boolean },
+  input: {
+    spaceId: string;
+    botId: string;
+    userId: string;
+    on: unknown;
+    oneShot: boolean;
+    modelProvider?: string | null;
+  },
 ): Promise<{ ok: true; events: RoutineEvents } | { error: string }> {
   if (input.on === undefined) return { ok: true, events: NO_ROUTINE_EVENTS };
   const parsed = toolEventsFromArg(input.on);
@@ -31,10 +45,22 @@ export async function routineEventsFor(
   if (input.oneShot) return { error: "A one-time schedule takes no events (on)." };
   const bot = await deps.prisma.bot.findFirst({
     where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, modelProvider: true },
   });
   if (!bot) return { error: "Bot not found." };
-  return resolveRoutineEvents(deps, { ...bot, spaceId: input.spaceId }, input.userId, parsed.on);
+  const resolved = await resolveRoutineEvents(
+    deps,
+    { ...bot, spaceId: input.spaceId },
+    input.userId,
+    parsed.on,
+  );
+  if ("error" in resolved) return resolved;
+  const refusal = await inboundRoutineModelRefusal(
+    deps.prisma,
+    input,
+    input.modelProvider ?? bot.modelProvider,
+  );
+  return refusal ? { error: refusal } : resolved;
 }
 
 /**

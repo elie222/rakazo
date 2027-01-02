@@ -95,6 +95,7 @@ export async function setSpaceSettingOverride(
   scope: Scope,
   setting: SpaceSetting,
   enabled: boolean,
+  onModelsReset?: (tx: Prisma.TransactionClient, scope: Scope) => Promise<void>,
 ): Promise<SpaceSetting[]> {
   return transaction(
     prisma,
@@ -113,6 +114,7 @@ export async function setSpaceSettingOverride(
         });
       } else {
         await tx.spaceSettingOverride.delete({ where: key });
+        if (setting === "models") await onModelsReset?.(tx, scope);
       }
       return spaceSettingOverrides(tx, scope);
     },

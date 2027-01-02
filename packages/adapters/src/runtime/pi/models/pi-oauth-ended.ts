@@ -2,7 +2,8 @@ import type {
   AnalyticsModelSignInEndReason,
   AnalyticsModelSignInErrorClass,
 } from "@rakazo/contracts";
-import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/contracts";
+import { ConnectionSetupError, MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 
 /** Kept with a sign-in whose steps are measured: the app it began in and which try it is. */
 export type PiOAuthMeasure = { surface?: string; attempt: number };
@@ -93,7 +94,12 @@ function refusalClass(message: string): AnalyticsModelSignInErrorClass {
 export const SIGN_IN_EXPIRED = MODEL_SIGN_IN_EXPIRED_ERROR;
 
 /** What the person reads for a sign-in that ended: never the provider's own words. */
-export function signInFailureText({ reason, errorClass }: PiOAuthEnd): string {
+export function signInFailureText({ reason, errorClass }: PiOAuthEnd, cliError?: unknown): string {
+  if (
+    cliError instanceof ConnectionSetupError ||
+    (cliError instanceof ClientError && cliError.kind === "BAD_REQUEST")
+  )
+    return cliError.message;
   if (reason === "expired") return SIGN_IN_EXPIRED;
   if (errorClass === "denied") return "Sign-in was declined. Start again.";
   if (errorClass === "invalid_code") return "That code did not work. Start again.";

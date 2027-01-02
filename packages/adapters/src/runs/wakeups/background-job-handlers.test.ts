@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type {
   AgentHomeStore,
   AgentRuntime,
@@ -5,6 +8,7 @@ import type {
   BackgroundJob,
   JobPublisher,
   JobQueueOrder,
+  JobTransaction,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { memoryRetainTurnJob, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
@@ -13,6 +17,12 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { currentDbContext } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
+import { ownerProfileDirectory } from "../../cli-models/owner-cli-profile.js";
+import {
+  finishOwnerCliCleanup,
+  ownerCliAccountCleanupJob,
+  ownerCliCleanupJob,
+} from "../../cli-models/personal-cli-connections.js";
 import type * as ComputerControl from "../../computers/screens/computer-control.js";
 import { expireComputerControl } from "../../computers/screens/computer-control.js";
 import {
@@ -25,6 +35,7 @@ import type { EncryptedSecretStore } from "../../secrets/secrets.js";
 import { workspaceSaveTarget } from "../assembly/run-computer.js";
 import { createRunExecutor } from "../executor/executor.js";
 import { createBackgroundJobHandlers } from "./background-job-handlers.js";
+import { InMemoryJobQueue } from "./in-memory-job-queue.js";
 
 vi.mock("../../memory/conversation-memory.js", () => ({
   abandonRetainedConversation: vi.fn(async () => undefined),
@@ -43,6 +54,162 @@ const owner = { spaceId: "space-1", userId: "user-1" };
 const owned = () => ({ findUnique: vi.fn(async () => owner) });
 const unpaused = () => ({ findUnique: vi.fn(async () => ({ pausedAt: null })) });
 const missing = () => ({ findUnique: vi.fn(async () => null) });
+
+it.skipIf(process.platform !== "linux")(
+  "keeps current and legacy logins when cancelled cleanup jobs fire",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "cli-backup-"));
+    const queue = new InMemoryJobQueue();
+    const provider = "test-cli";
+    const userId = "test-owner";
+    const profileId = "00000000-0000-4000-8000-000000000001";
+    const saved = ownerProfileDirectory(root, provider, userId, profileId);
+    const other = ownerProfileDirectory(root, provider, "other-owner", profileId);
+    const backup = ownerCliCleanupJob(provider, userId, profileId);
+    const credential = { userId, provider, secretId: `cli-profile-${profileId}` };
+    const userModelCredential = {
+      findMany: async ({ where }: { where: typeof credential }) =>
+        where.userId === userId && where.provider === provider ? [credential] : [],
+    };
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const id = "00000000-0000-4000-8000-000000000001";
+      vi.stubEnv("RAKAZO_CLI_VOLUME_ID", id);
+      await mkdir(join(root, ".rakazo-cli-volume", id), { recursive: true, mode: 0o700 });
+      await mkdir(saved, { recursive: true });
+      await mkdir(other, { recursive: true });
+      const handlers = createBackgroundJobHandlers({
+        prisma: {
+          userModelCredential,
+          secret: { findMany: async () => [{ id: "legacy", ciphertext: "fixture" }] },
+        },
+        secretStore: { load: async () => JSON.stringify({ kind: "cli", profileId }) },
+      } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
+      await queue.start(handlers);
+      const tomorrow = new Date(Date.now() + 24 * 60 * 60_000);
+      await queue.enqueue({ ...backup, availableAt: tomorrow });
+      await queue.cancelIn({} as JobTransaction, backup.replaceKey);
+      vi.setSystemTime(tomorrow);
+      await queue.awaitIdle();
+      expect(queue.failureCounts()).toEqual([]);
+      await handlers["cli.profile.cleanup"]({ ...backup.payload, userId: "other-owner" });
+      await expect(stat(other)).rejects.toMatchObject({ code: "ENOENT" });
+      expect((await stat(saved)).isDirectory()).toBe(true);
+      // A rolled-back disconnect leaves the old catalog as the only profile locator.
+      credential.secretId = "legacy";
+      await handlers["cli.profile.cleanup"](backup.payload);
+      expect((await stat(saved)).isDirectory()).toBe(true);
+    } finally {
+      await queue.close();
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.skipIf(process.platform !== "linux")(
+  "keeps a retired profile queued while its volume is unavailable and removes it after recovery",
+  async () => {
+    const work = await mkdtemp(join(tmpdir(), "cli-cleanup-"));
+    const root = join(work, "profiles");
+    const offline = join(work, "offline");
+    const profile = {
+      provider: "test-cli",
+      userId: "test-owner",
+      profileId: "00000000-0000-4000-8000-000000000002",
+    };
+    const retired = ownerProfileDirectory(
+      root,
+      profile.provider,
+      profile.userId,
+      profile.profileId,
+    );
+    const current = ownerProfileDirectory(root, profile.provider, profile.userId, "current");
+    const user = { findUnique: vi.fn().mockResolvedValue(null) };
+    const handlers = createBackgroundJobHandlers({
+      prisma: { user, userModelCredential: { findMany: async () => [] } },
+    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
+    const cleanup = handlers["cli.profile.cleanup"];
+    const queue = new InMemoryJobQueue();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const account = { deletedUserId: profile.userId };
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+    try {
+      await mkdir(root, { mode: 0o700 });
+      const id = "00000000-0000-4000-8000-000000000001";
+      vi.stubEnv("RAKAZO_CLI_VOLUME_ID", id);
+      await mkdir(join(root, ".rakazo-cli-volume", id), { recursive: true, mode: 0o700 });
+      await mkdir(retired, { recursive: true });
+      await mkdir(current, { recursive: true });
+      await writeFile(join(retired, "login"), "fake login");
+      user.findUnique.mockRejectedValueOnce(new Error("offline"));
+      await expect(cleanup(account)).rejects.toMatchObject({ held: true });
+      expect((await stat(current)).isDirectory()).toBe(true);
+      await rename(root, offline);
+      await queue.start(handlers);
+      const job = ownerCliCleanupJob(profile.provider, profile.userId, profile.profileId);
+      await queue.enqueue(job);
+      await finishOwnerCliCleanup(queue, job);
+      await queue.awaitIdle();
+      await expect(cleanup(profile, undefined, { number: 25, max: 25 })).rejects.toMatchObject({
+        held: true,
+      });
+      await expect(cleanup(account)).rejects.toMatchObject({ held: true });
+      // The unmounted path can contain stale files. A cleanup must never mark it as trusted.
+      await mkdir(root, { mode: 0o700 });
+      await mkdir(retired, { recursive: true });
+      await expect(cleanup(profile)).rejects.toMatchObject({ held: true });
+      await expect(cleanup(account)).rejects.toMatchObject({ held: true });
+      expect((await stat(retired)).isDirectory()).toBe(true);
+      await rename(root, join(work, "stale"));
+      // A second initialized volume cannot acknowledge either deletion.
+      await mkdir(root, { mode: 0o700 });
+      await mkdir(join(root, ".rakazo-cli-volume", "00000000-0000-4000-8000-000000000002"), {
+        recursive: true,
+        mode: 0o700,
+      });
+      await expect(cleanup(profile)).rejects.toMatchObject({ held: true });
+      await expect(cleanup(account)).rejects.toMatchObject({ held: true });
+      await rename(root, join(work, "replacement"));
+      await rename(offline, root);
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      await queue.awaitIdle();
+      await expect(stat(retired)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(queue.failureCounts()).toEqual([]);
+      expect(queue.keyedJob(job.replaceKey)).toBeUndefined();
+      // A retry after removal but before job acknowledgement is idempotent.
+      await expect(cleanup(profile)).resolves.toBeUndefined();
+      user.findUnique.mockResolvedValue({ id: profile.userId });
+      await expect(cleanup(account)).rejects.toMatchObject({ held: false });
+      expect((await stat(current)).isDirectory()).toBe(true);
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", undefined);
+      const deletion = ownerCliAccountCleanupJob(profile.userId);
+      await queue.enqueue(deletion);
+      vi.setSystemTime(deletion.availableAt);
+      await queue.awaitIdle();
+      expect(queue.failureCounts()).toEqual([]);
+      expect(queue.keyedJob(deletion.replaceKey)?.attempts).toBe(1);
+      expect((await stat(current)).isDirectory()).toBe(true);
+      user.findUnique.mockResolvedValue(null);
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      await queue.awaitIdle();
+      expect(queue.keyedJob(deletion.replaceKey)?.attempts).toBe(1);
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      await queue.awaitIdle();
+      expect(queue.keyedJob(deletion.replaceKey)).toBeUndefined();
+      await expect(stat(current)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(cleanup(account)).resolves.toBeUndefined();
+    } finally {
+      await queue.close();
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      await rm(work, { recursive: true, force: true });
+    }
+  },
+);
 
 it("runs post-clear memory purge as its captured tenant after source rows are deleted", async () => {
   const purgeHistory = vi.fn(async () => {
@@ -185,7 +352,11 @@ describe("createBackgroundJobHandlers", () => {
       deploymentModelConfigured: true,
     });
 
-    await handlers["history.compact"]({ threadId: "thread-1", userId: "user-1" });
+    await handlers["history.compact"]({
+      threadId: "thread-1",
+      userId: "user-1",
+      sourceRunId: "source",
+    });
 
     expect(compactHistory).toHaveBeenCalledWith(
       {
@@ -199,6 +370,7 @@ describe("createBackgroundJobHandlers", () => {
       },
       "thread-1",
       "user-1",
+      "source",
     );
   });
 

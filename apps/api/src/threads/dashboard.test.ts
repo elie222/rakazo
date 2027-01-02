@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractDashboardCardsFromMessage } from "./dashboard.js";
+import { dismissDashboardCard, extractDashboardCardsFromMessage } from "./dashboard.js";
 
 function makeMessage(
   overrides: Partial<Parameters<typeof extractDashboardCardsFromMessage>[0]> = {},
@@ -21,6 +21,57 @@ function makeMessage(
     ...overrides,
   };
 }
+
+describe("run-bound app connection cards", () => {
+  const message = makeMessage({
+    blocks: [
+      {
+        kind: "app_connect",
+        provider: "files",
+        name: "Files",
+        description: "Read files",
+        logo: null,
+        status: "pending",
+      },
+    ],
+  });
+
+  it("keeps the pending card in the run owner's queue only", () => {
+    expect(extractDashboardCardsFromMessage(message, "user-1")).toHaveLength(1);
+    expect(extractDashboardCardsFromMessage(message, "user-2")).toEqual([]);
+  });
+
+  it.each(["initial", "locked"])(
+    "checks ownership on the %s read before dismissal",
+    async (read) => {
+      const tx = {
+        $queryRaw: async () => [],
+        message: { findUnique: async () => message },
+        run: { findFirst: async () => message.run },
+      };
+      const prisma = {
+        message: { findFirst: async () => message },
+        run: {
+          findFirst: async () =>
+            read === "initial" ? message.run : { ...message.run, userId: "user-2" },
+        },
+        $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+      };
+      await expect(
+        dismissDashboardCard(
+          { prisma, events: {} } as unknown as Parameters<typeof dismissDashboardCard>[0],
+          {
+            userId: "user-2",
+            spaceId: "space-1",
+            email: "member@example.test",
+            isDeploymentOwner: false,
+          },
+          { messageId: message.id, blockIndex: 0 },
+        ),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    },
+  );
+});
 
 describe("extractDashboardCardsFromMessage", () => {
   it("classifies pending and answered ask blocks and sets canAnswer by run owner and status", () => {

@@ -12,7 +12,7 @@ test.afterEach(async ({ page }) => {
 async function openWithLongModel(page: Page) {
   await signup(
     page,
-    `composer-layout-${Date.now()}-${randomUUID().slice(0, 8)}@rakazo.test`,
+    `composer-layout-${randomUUID()}@rakazo.test`,
     "password12",
     "Composer Layout",
   );

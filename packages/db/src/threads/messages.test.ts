@@ -3,7 +3,9 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import {
   createThreadMessage,
   createThreadMessageInTransaction,
+  inboundHistorySources,
   loadCurrentRunImageMessages,
+  loadRunHistory,
   loadRunHistoryMessages,
   loadRunSourceAttachmentMessages,
   RunHistoryWriteError,
@@ -270,6 +272,178 @@ describe("loadRunSourceAttachmentMessages", () => {
 });
 
 describe("loadRunHistoryMessages", () => {
+  it("excludes siblings of every queued webhook in the turn while keeping summary coverage", async () => {
+    const recent = [
+      { id: "b2", seq: 4, clientNonce: "delivery-group:b1:0" },
+      { id: "b1", seq: 3, clientNonce: "webhook:b" },
+      { id: "a2", seq: 2, clientNonce: "delivery-group:a1:0" },
+      { id: "a1", seq: 1, clientNonce: "webhook:a" },
+    ];
+    const steering = vi.fn().mockResolvedValue([{ message: recent[0] }, { message: recent[2] }]);
+    const prisma = {
+      message: { findMany: async () => recent },
+      steeringMessage: { findMany: steering },
+      $queryRaw: async () => [],
+    } as unknown as PrismaClient;
+    const {
+      messages: history,
+      firstSiblingSeq,
+      inboundDelivery,
+    } = await loadRunHistory(
+      prisma,
+      { id: "run", threadId: "thread", botId: "bot", userId: "owner" },
+      10,
+      undefined,
+      undefined,
+      { includeToolHistory: false, inboundSources: [{ runId: "source-run", messageId: "b2" }] },
+    );
+    expect(steering).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { runId: "source-run", botId: "bot", userId: "owner", originTrigger: "webhook" },
+      }),
+    );
+    expect(firstSiblingSeq).toBe(1);
+    expect(inboundDelivery).toEqual({ roots: ["b1", "a1"], sources: ["b2", "a2"] });
+    expect(history.map((m) => m.seq)).toEqual([4, 3, 2, 1]);
+    expect(history.filter((m) => !m.siblingDelivery).map((m) => m.id)).toEqual(["b2", "a2"]);
+  });
+
+  it("scopes a media helper to the parent delivery while replaying only private messages", async () => {
+    const media = {
+      id: "media",
+      trigger: "media",
+      sourceMessageId: null,
+      threadId: "parent",
+      spaceId: "space",
+      userId: "owner",
+      botId: "bot",
+    };
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: "launch", trigger: "webhook", sourceMessageId: "later" }])
+      .mockResolvedValue([]);
+    const prisma = {
+      $queryRaw: query,
+      steeringMessage: { findMany: async () => [] },
+      message: {
+        findMany: async ({ where }: { where: { threadId: string } }) =>
+          where.threadId === "private" ? [{ id: "private-input", seq: 1 }] : [],
+        findUnique: async ({ where }: { where: { threadId: string; id: string } }) =>
+          where.threadId === "parent" && where.id === "later"
+            ? { clientNonce: "delivery-group:first:0" }
+            : null,
+        findFirst: async ({ where }: { where: { threadId: string } }) =>
+          where.threadId === "parent" ? { seq: 7 } : null,
+      },
+    } as unknown as PrismaClient;
+    const history = await loadRunHistory(
+      prisma,
+      { ...media, id: "helper", threadId: "private" },
+      10,
+      undefined,
+      undefined,
+      {
+        includeToolHistory: false,
+        inboundSources: await inboundHistorySources(prisma, media),
+        inboundThreadId: media.threadId,
+      },
+    );
+    expect(history.inboundDelivery).toEqual({ roots: ["first"], sources: ["later"] });
+    expect(query.mock.calls[1]).toContain("parent");
+    expect(history.firstSiblingSeq).toBe(7);
+    expect(history.messages.map((row) => row.id)).toEqual(["private-input"]);
+  });
+
+  it("uses the older sibling sequence and fails closed if the root is missing", async () => {
+    const findFirst = vi
+      .fn()
+      .mockResolvedValueOnce({ id: "root", seq: 7 })
+      .mockResolvedValueOnce(null);
+    const prisma = {
+      message: { findMany: async () => [], findFirst },
+      steeringMessage: {
+        findMany: async () => [{ message: { id: "group", clientNonce: "delivery-group:root:0" } }],
+      },
+    } as unknown as PrismaClient;
+    const delayed = () =>
+      loadRunHistory(
+        prisma,
+        { id: "run", threadId: "thread", botId: "bot", userId: "owner" },
+        1,
+        undefined,
+        undefined,
+        { includeToolHistory: false, inboundSources: [{ runId: "run", messageId: "group" }] },
+      );
+    expect((await delayed()).firstSiblingSeq).toBe(7);
+    expect((await delayed()).firstSiblingSeq).toBe(-1);
+  });
+
+  it("keeps member input even when its caller-supplied key resembles a delivery group", async () => {
+    const member = {
+      id: "chat",
+      seq: 3,
+      role: "user",
+      authorUserId: "member",
+      clientNonce: "delivery-group:first:1",
+      blocks: [{ kind: "text", text: "Member input" }],
+    };
+    const recent = [
+      member,
+      {
+        id: "second",
+        seq: 2,
+        role: "user",
+        authorUserId: null,
+        clientNonce: "delivery-group:first:0",
+      },
+      { id: "first", seq: 1, role: "user", authorUserId: null, clientNonce: "webhook:event" },
+    ];
+    const prisma = {
+      message: { findMany: async () => recent },
+      steeringMessage: { findMany: async () => [] },
+    } as unknown as PrismaClient;
+    const history = await loadRunHistoryMessages(
+      prisma,
+      { id: "run", threadId: "thread", botId: "bot", userId: "owner" },
+      10,
+      undefined,
+      undefined,
+      { includeToolHistory: false, inboundSources: [{ runId: "run", messageId: "first" }] },
+    );
+    expect(history[0]).toMatchObject(member);
+    expect(history[0]?.siblingDelivery).toBeFalsy();
+    expect(history[1]?.siblingDelivery).toBe(true);
+  });
+
+  it.each(["first", "second", "third"])(
+    "isolates %s from sibling delivery prompts",
+    async (source) => {
+      const recent = [
+        { id: "third", seq: 4, clientNonce: "delivery-group:first:1" },
+        { id: "second", seq: 3, clientNonce: "delivery-group:first:0" },
+        { id: "first", seq: 2, clientNonce: "webhook:delivery" },
+        { id: "older", seq: 1, clientNonce: "delivery-group:earlier:0" },
+        { id: "chat", seq: 0, clientNonce: null },
+      ];
+      const prisma = {
+        message: { findMany: async () => recent },
+        steeringMessage: { findMany: async () => [] },
+      } as unknown as PrismaClient;
+      const history = await loadRunHistoryMessages(
+        prisma,
+        { id: "run", threadId: "thread", botId: "bot", userId: "owner" },
+        10,
+        undefined,
+        undefined,
+        { includeToolHistory: false, inboundSources: [{ runId: "run", messageId: source }] },
+      );
+      expect(history.map((message) => message.seq)).toEqual([4, 3, 2, 1, 0]);
+      expect(
+        history.filter((message) => !message.siblingDelivery).map((message) => message.id),
+      ).toEqual([source, "older", "chat"]);
+    },
+  );
+
   it("omits toolHistory selection and skips run-owner lookup when includeToolHistory is false", async () => {
     const findMany = vi
       .fn()

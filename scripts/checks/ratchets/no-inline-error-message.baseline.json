@@ -30,7 +30,7 @@
   "packages/adapters/src/runs/tools/run-tools-user-computer.ts": 2,
   "packages/adapters/src/runs/turn/run-model-start.ts": 1,
   "packages/adapters/src/runtime/pi/models/model-auth-resolution.ts": 1,
-  "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 3,
+  "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 2,
   "packages/adapters/src/secrets/secrets.ts": 1,
   "packages/adapters/src/secrets/vault/vault-save.ts": 1,
   "packages/adapters/src/tools/schedule-tools.ts": 1,

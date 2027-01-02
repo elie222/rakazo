@@ -230,3 +230,40 @@ it("runs decision-model selection asynchronously in parallel, passes already_in_
   // Never injects the same note twice.
   expect(live.take()).toBeUndefined();
 });
+
+it("redacts secrets learned while a live memory decision is queued", async () => {
+  const secrets: string[] = [];
+  const signal = new AbortController().signal;
+  const requests: unknown[] = [];
+  const live = nativeLiveMemory(documents, visible, secrets, signal, shippingPrompt, {
+    provider: {
+      async decide(request) {
+        requests.push(request);
+        return { model: "test", answers: {} };
+      },
+    },
+    model: "test",
+    minConfidence: 0.5,
+    context: {
+      operationId: "op",
+      runId: "run",
+      traceId: "trace",
+      userId: "user",
+      spaceId: "space",
+      signal,
+    },
+  })!;
+
+  live.afterTools([
+    {
+      ...result,
+      text: () =>
+        "Atlas Orchard order is ready for shipping and awaiting carrier pickup at the warehouse.",
+    },
+  ]);
+  secrets.push("River Freight", "west dock", "order #123", "read_order", "Atlas Orchard");
+  await Promise.resolve();
+
+  expect(requests).toHaveLength(1);
+  for (const secret of secrets) expect(JSON.stringify(requests[0])).not.toContain(secret);
+});

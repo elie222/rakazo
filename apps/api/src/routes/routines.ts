@@ -18,6 +18,7 @@ import {
   routineEndInZone,
   routineNoticeTarget,
   runBeforeEnd,
+  saveInboundTrigger,
   stableStringify,
   stopThreadRuns,
   storedRoutineEvents,
@@ -59,6 +60,7 @@ import {
   IsolationError,
   isPrivateBot,
   isRecordNotFound,
+  lockValidatedCliConnection,
   memberVisibleWhere,
   Prisma,
   routineActorVisibleWhere,
@@ -78,6 +80,7 @@ import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
 import {
   assertRoutineSchedule,
+  assertRoutineTriggers,
   createRoutineTestRun,
   findRoutineTestRun,
   findWorkingTestRun,
@@ -395,7 +398,14 @@ export function routinesRoutes(ctx: RouterContext) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
         await assertAppTriggerSubscriptions(deps, context.actor, events.subscriptions);
-        await assertRoutineModel(deps, context.actor, input, codexCatalog);
+        if (input.active)
+          await assertRoutineTriggers(
+            deps.prisma,
+            context.actor,
+            input.modelProvider ?? bot.modelProvider,
+            events,
+          );
+        const validatedCli = await assertRoutineModel(deps, context.actor, input, codexCatalog);
         const data = routineRowData(
           context.actor,
           input,
@@ -417,7 +427,17 @@ export function routinesRoutes(ctx: RouterContext) {
             ...binding,
             filter: events.eventFilters.watch ?? null,
           } as Prisma.InputJsonValue;
-        const row = await deps.prisma.routine.create({ data });
+        const row = await saveInboundTrigger(
+          deps.prisma,
+          input.active && events.subscriptions.length > 0
+            ? { ...context.actor, botId: bot.id, modelProvider: input.modelProvider }
+            : null,
+          async (tx) => {
+            if (validatedCli) await lockValidatedCliConnection(tx, validatedCli);
+            return tx.routine.create({ data });
+          },
+          Boolean(validatedCli),
+        );
         if (events.subscriptions?.some((sub) => sub.kind === "app") && deps.appTriggers) {
           await bestEffort(
             "reconcile app triggers after routine create",
@@ -563,9 +583,26 @@ export function routinesRoutes(ctx: RouterContext) {
               ? null
               : existing.thinkingLevel
             : input.thinkingLevel;
-        if (modelChanged) {
-          await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog);
-        }
+        if (
+          active &&
+          (modelChanged ||
+            input.active === true ||
+            input.subscriptions !== undefined ||
+            input.messageProvider !== undefined ||
+            input.webhookEnabled !== undefined ||
+            input.githubEnabled !== undefined ||
+            input.emailSenders !== undefined)
+        )
+          await assertRoutineTriggers(deps.prisma, existing, modelProvider ?? bot.modelProvider, {
+            subscriptions,
+            webhookEnabled,
+            githubEnabled,
+            messageProvider,
+            emailSenders,
+          });
+        const validatedCli = modelChanged
+          ? await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog)
+          : undefined;
         // A stored watch that no longer reads is still the routine's trigger until it is replaced.
         const keepsUnreadableWatch = input.watch === undefined && existing.watch != null && !watch;
         let binding =
@@ -767,21 +804,25 @@ export function routinesRoutes(ctx: RouterContext) {
               ...(endChanged ? { endsAt } : {}),
             },
           });
-        const write =
-          typeof computerPromptHash === "string"
-            ? deps.prisma.$transaction(async (tx) => {
-                // Pairing checked again under the lock a device change takes, so a computer
-                // paired or unpaired since the check above can't leave this approval standing.
-                await lockOwnerComputerApproval(tx, existing.userId);
-                if (!(await deps.userDevices?.pairedSince(existing.userId))) {
-                  throw new ClientError("BAD_REQUEST", "This routine can't use your computer.");
-                }
-                // The table's trigger clears an approval left unchanged by a rename; this
-                // update approves the routine afresh, so it starts from none.
-                await tx.$executeRaw`UPDATE "routines" SET "computerPromptHash" = NULL WHERE "id" = ${existing.id}`;
-                return writeRoutine(tx);
-              })
-            : writeRoutine(deps.prisma);
+        const approvingComputer = typeof computerPromptHash === "string";
+        const write = saveInboundTrigger(
+          deps.prisma,
+          active && subscriptions.length > 0 ? { ...existing, modelProvider } : null,
+          async (tx) => {
+            if (validatedCli) await lockValidatedCliConnection(tx, validatedCli);
+            if (approvingComputer) {
+              // Recheck pairing under the device-change lock before recording approval.
+              await lockOwnerComputerApproval(tx, existing.userId);
+              if (!(await deps.userDevices?.pairedSince(existing.userId))) {
+                throw new ClientError("BAD_REQUEST", "This routine can't use your computer.");
+              }
+              // The rename trigger clears unchanged approvals, so approve afresh from none.
+              await tx.$executeRaw`UPDATE "routines" SET "computerPromptHash" = NULL WHERE "id" = ${existing.id}`;
+            }
+            return writeRoutine(tx);
+          },
+          approvingComputer || Boolean(validatedCli),
+        );
         const row = await write.catch(async (error: unknown) => {
           if (isRecordNotFound(error)) {
             if (

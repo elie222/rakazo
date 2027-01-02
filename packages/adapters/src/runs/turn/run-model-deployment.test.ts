@@ -1,7 +1,7 @@
-import { MISSING_MODEL_RUN_ERROR } from "@rakazo/core";
+import { ClientError, MISSING_MODEL_RUN_ERROR } from "@rakazo/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { resolveConnectedModelKey, resolveModelKey } from "./run-model.js";
+import { resolveConnectedModelKey, resolveModelKey, resolveRunModel } from "./run-model.js";
 
 const scope = { userId: "member-example", spaceId: "space-example" };
 const saved = {
@@ -94,6 +94,29 @@ describe("the model an admin set for everyone", () => {
     expect(result.credential).toBeNull();
     expect(result.resolved.apiKey).toBe("fake-admin-key");
     expect(load).toHaveBeenCalledOnce();
+  });
+
+  it("never borrows the matching admin key for a disconnected event summary", async () => {
+    const { deps, load } = setup(false);
+    Object.assign(deps.prisma, {
+      spacePolicy: { findUnique: async () => null },
+      run: {
+        findFirst: async () => ({
+          modelPinned: true,
+          modelProvider: saved.deploymentModelProvider,
+          modelId: saved.deploymentModelId,
+          trigger: "webhook",
+        }),
+      },
+    });
+    await expect(
+      resolveRunModel(deps, {
+        ...scope,
+        botId: "bot",
+        summaryOf: { threadId: "thread", runId: "event" },
+      }),
+    ).rejects.toBeInstanceOf(ClientError);
+    expect(load).not.toHaveBeenCalled();
   });
 
   it("serves only the model it was saved for", async () => {

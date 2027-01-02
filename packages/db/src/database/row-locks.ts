@@ -15,7 +15,9 @@ const LOCK_ORDER = [
   ["threads", "id"],
   ["runs", "id"],
   ["bots", "id"],
+  ["user_model_credentials", "id"],
   ["routines", "id"],
+  ["page_revision_requests", "id"],
   ["pages", "id"],
   ["taught_skills", "id"],
   ["agent_skills", "id"],
@@ -93,6 +95,25 @@ export async function lockRows(
     locked.push(...found.map((row) => row.id));
   }
   return locked;
+}
+
+/** The membership is keyed by the locked bot's Space and the acting user. */
+export async function lockBotMember(
+  tx: Prisma.TransactionClient,
+  botId: string,
+  userId: string,
+  spaceId?: string,
+  related: Pick<RowLocks, "secrets" | "runs"> = {},
+) {
+  await lockRows(tx, { ...related, bots: botId, user: userId }, { mode: "share" });
+  const [member] = await tx.$queryRaw<Array<{ role: string; modelProvider: string | null }>>`
+    SELECT sm.role, b."modelProvider" FROM space_members sm
+    JOIN bots b ON b."spaceId" = sm."spaceId"
+    JOIN "user" u ON u.id = sm."userId"
+    WHERE b.id = ${botId} AND b."archivedAt" IS NULL AND sm."userId" = ${userId}
+      AND (${spaceId ?? null}::text IS NULL OR sm."spaceId" = ${spaceId ?? null})
+    FOR SHARE OF sm`;
+  return member;
 }
 
 /** Under test, a lock that sorts before one this transaction already took fails the test. */

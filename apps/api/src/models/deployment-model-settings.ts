@@ -26,7 +26,7 @@ import type { Prisma } from "@rakazo/db";
 import { recordSecurityEvent, runAsSystem, transaction } from "@rakazo/db";
 import { requireAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
-import { modelConnectionRefusal } from "./model-credentials.js";
+import { modelConnectionRefusal } from "./model-connection-errors.js";
 
 export type DeploymentModelSettingsDeps = Pick<
   RouterDeps,

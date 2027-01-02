@@ -31,7 +31,14 @@ import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
 } from "@rakazo/core/node/approval-effect-key";
-import type { Bot, Computer, effectiveMemoryScope, Run, Thread } from "@rakazo/db";
+import type {
+  Bot,
+  Computer,
+  effectiveMemoryScope,
+  InboundDeliveryScope,
+  Run,
+  Thread,
+} from "@rakazo/db";
 import { businessChatOfRun, dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
@@ -331,6 +338,8 @@ export interface RunSource {
   senderUnverified?: boolean;
   channelId: string | undefined;
   historySearchBeforeSeq: number;
+  inboundDelivery?: InboundDeliveryScope;
+  firstSiblingSeq?: number;
   /** See historyMyChatsAllowed; claimed outside steering still revokes it per call. */
   myChatsAllowed: boolean;
   conversationThreadId?: string;

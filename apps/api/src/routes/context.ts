@@ -14,6 +14,7 @@ import {
   CLAUDE_CODE_PROVIDER_ID,
   CodexCatalogCache,
   claudeCodeCatalogEntries,
+  cliConnectionVersion,
   codexLiveCatalogsForSpace,
   connectablePersonalCli,
   connectedModelSeesImages,
@@ -24,6 +25,7 @@ import {
   deploymentPaysForReview,
   findConnectedModelCredential,
   hasHostedModelCredits,
+  hasOwnerCliProfiles,
   hasReadyModelCredential,
   hiddenCatalogModel,
   isAcpPersonalCli,
@@ -47,8 +49,8 @@ import {
   savedCatalogSelections,
   scriptedCatalogEntry,
   spaceCanRunCatalogModel,
-  validateConnectedModelChoice,
   validateCreditOfferingChoice,
+  validateSelectedModelChoice,
   withLiveModelSettings,
 } from "@rakazo/adapters";
 import type {
@@ -67,6 +69,7 @@ import {
 } from "@rakazo/contracts";
 import { appContract } from "@rakazo/contracts/app-contract";
 import { ClientError } from "@rakazo/core";
+import type { ValidatedCliConnection } from "@rakazo/db";
 import {
   createGroupRepos,
   createRepos,
@@ -84,6 +87,7 @@ import { createBotRemoval } from "../bots/bot-removal.js";
 import { rosterChangeFor } from "../bots/roster-procedures.js";
 import { createTaughtSkillsService } from "../bots/taught-skills.js";
 import { createMcpServers } from "../integrations/mcp-servers.js";
+import { ModelConnectionRefusedError } from "../models/model-connection-errors.js";
 import { createModelConnector, prepareAllowedThinkingLevels } from "../models/model-credentials.js";
 import type { RouterDeps } from "../router.js";
 import { createRoutineAnnouncer } from "../routines/routines.js";
@@ -268,7 +272,7 @@ export function createRouterContext(deps: RouterDeps) {
         ? (
             await personalCliCatalogEntries({
               prisma: deps.prisma,
-              billingEnabled: deps.billing?.modelCreditsEnabled === true,
+              billingEnabled: deps.billing?.modelCreditsEnabled,
               hostEligible: deps.personalCli?.hostEligible,
             })
           ).filter((entry) => !(deploymentClaudeCode && entry.provider === CLAUDE_CODE_PROVIDER_ID))
@@ -594,8 +598,9 @@ export function createRouterContext(deps: RouterDeps) {
     choices: ModelRoleChoice[],
     reads: CatalogReads = new Map(),
     options: { allowCli?: boolean } = {},
-  ): Promise<void> => {
+  ): Promise<ValidatedCliConnection | undefined> => {
     if (choices.length === 0) return;
+    let validatedCli: ValidatedCliConnection | undefined;
     const catalog = await modelRoleCatalog(actor, role, "runnable", reads);
     for (const choice of choices) {
       assertModelProviderAllowed(choice.provider);
@@ -615,11 +620,15 @@ export function createRouterContext(deps: RouterDeps) {
         deps.env.deploymentModelConfigured &&
         deps.env.defaultProvider === CLAUDE_CODE_PROVIDER_ID;
       if (isPersonalCli && !deploymentClaudeCode) {
-        await assertPersonalCliAvailable(choice.provider, {
-          prisma: deps.prisma,
-          billingEnabled: deps.billing?.modelCreditsEnabled,
-          ...deps.personalCli,
-        });
+        await assertPersonalCliAvailable(
+          choice.provider,
+          {
+            prisma: deps.prisma,
+            billingEnabled: deps.billing?.modelCreditsEnabled,
+            ...deps.personalCli,
+          },
+          "selection",
+        );
       }
       const entry = catalog.find(
         (entry) =>
@@ -651,7 +660,7 @@ export function createRouterContext(deps: RouterDeps) {
         continue;
       }
       // A row pinned to a connection runs only there, never on the deployment's.
-      const resolution = { credentialId: choice.credentialId };
+      const resolution = { credentialId: choice.credentialId, reads };
       const credential = await findConnectedModelCredential(
         deps.prisma,
         deps.secrets,
@@ -704,14 +713,25 @@ export function createRouterContext(deps: RouterDeps) {
             message: `Thinking level must be one of: ${allowed.join(", ")}`,
           });
       }
-      if (entry && !entry.placeholder && choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID)
+      if (credential && hasOwnerCliProfiles(choice.provider)) {
+        validatedCli = await cliConnectionVersion(
+          deps.prisma,
+          deps.secrets,
+          actor.userId,
+          credential,
+          reads,
+        );
+        if (!validatedCli)
+          throw new ModelConnectionRefusedError("Connect that model provider first");
+      } else if (entry && !entry.placeholder && choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID)
         continue;
-      const error = await validateConnectedModelChoice(
+      const error = await validateSelectedModelChoice(
         deps.prisma,
         deps.secrets,
         actor,
         choice.provider,
         choice.modelId,
+        credential,
         resolution,
       );
       if (error || (choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID && !isPersonalCli))
@@ -719,6 +739,7 @@ export function createRouterContext(deps: RouterDeps) {
           message: error ?? "That model is not available for this connection",
         });
     }
+    return validatedCli;
   };
   const taughtSkills = createTaughtSkillsService({
     prisma: deps.prisma,

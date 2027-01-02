@@ -156,6 +156,11 @@ describe("live meeting voice", () => {
       expect.objectContaining({ mimeType: "audio/wav", callId: "joined-session" }),
     );
     const [request, context] = run.mock.calls[0]!;
+    expect(request.auxiliaryResource).toEqual({
+      kind: "meeting",
+      requesterId: actor.userId,
+      spaceId: actor.spaceId,
+    });
     expect(context).toMatchObject(actorForRun());
     expect(request).toMatchObject({ tools: [], history: [], usageOperationKind: "answer" });
     expect(JSON.parse(request.prompt)).toEqual({

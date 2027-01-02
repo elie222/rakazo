@@ -1,7 +1,6 @@
 {
   "apps/api/src/account/account-deletion.ts": 1,
   "apps/api/src/account/account-import.ts": 1,
-  "apps/api/src/routines/routines.ts": 1,
   "apps/api/src/spaces/space-deletion.ts": 1,
   "packages/adapter-kit/src/background-jobs.ts": 5,
   "packages/adapters/src/computers/computer-lifecycle.ts": 2,
@@ -11,6 +10,7 @@
   "packages/adapters/src/messaging/team-chat/team-chat.ts": 3,
   "packages/adapters/src/phone-calls/phone-call-service.ts": 1,
   "packages/adapters/src/providers/computer/local-vm/apple-container-sandbox.ts": 1,
+  "packages/adapters/src/routines/routine-coalescing.ts": 1,
   "packages/adapters/src/runs/wakeups/background-job-handlers.ts": 1,
   "packages/adapters/src/secrets/secret-migration.ts": 1,
   "packages/adapters/src/secrets/vault/vault-access.ts": 1,

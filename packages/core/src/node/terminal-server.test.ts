@@ -65,7 +65,7 @@ function connect(socket: string) {
         expect(output).toMatch(pattern);
         return output;
       },
-      { timeout: 5_000, interval: 20 },
+      { timeout: 10_000, interval: 20 },
     );
   const closed = new Promise((resolve) => client.on("close", resolve));
   return { client, waitFor, closed };

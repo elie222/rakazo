@@ -194,6 +194,10 @@ export function fakePurchasePrisma(fixture: {
     },
     spaceMember: { findUnique: async () => (live.member ? { id: "member" } : null) },
     bot: { findFirst: async () => (live.bot ? { id: fixture.botId } : null) },
+    externalEffect: {
+      findUnique: async ({ where }: { where: { idempotencyKey: string } }) =>
+        where.idempotencyKey === "op-1" ? { runId: "launch" } : null,
+    },
     run: {
       findFirst: async ({ where }: { where: Row }) =>
         runs.find((row) => matches(row, where)) ?? null,

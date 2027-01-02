@@ -12,10 +12,10 @@ while [ ! -e "$p" ] && [ ! -L "$p" ] && [ "$p" != . ] && [ "$p" != / ]; do
   rest=/$(basename -- "$p")$rest
   p=$(dirname -- "$p")
 done
-if [ -L "$p" ]; then
-  real=$(readlink -f -- "$p")
-elif [ -d "$p" ]; then
+if [ -d "$p" ]; then
   real=$(cd -- "$p" && pwd -P)
+elif [ -L "$p" ]; then
+  real=$(readlink -f -- "$p")
 else
   real=$(cd -- "$(dirname -- "$p")" && pwd -P)/$(basename -- "$p")
 fi
