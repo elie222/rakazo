@@ -3,6 +3,7 @@ import type { ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import { isAttachmentImageMimeType, visibleTranscriptBlock } from "@rakazo/contracts";
 import {
   activeThreadRuns,
+  answerableAskMessageIds,
   channelMessageSender,
   isComposingProgress,
   isDurableMessage,
@@ -19,15 +20,18 @@ import {
 } from "@rakazo/core";
 import { eventLine } from "@rakazo/core/thread-cards";
 import { t } from "../i18n.js";
-import type { MiniChatUpdate } from "./protocol.js";
+import type { MiniChatUpdate, MiniRequest } from "./protocol.js";
 import { miniImageMaxCount, miniTranscriptBytes, miniTranscriptRows } from "./protocol.js";
+import type { AskState } from "./request.js";
+import { askText, miniRequest } from "./request.js";
 
 type Row = Extract<MiniChatUpdate, { type: "thread" }>["messages"][number];
-export type RowCache = WeakMap<ThreadMessage, { row: Row; bytes: number }>;
+export type RowCache = WeakMap<ThreadMessage, { row: Row; bytes: number; ask: AskState }>;
 
-function miniRow(message: ThreadMessage, userId: string): Row | undefined {
+function miniRow(message: ThreadMessage, userId: string, ask: AskState): Row | undefined {
   const images = new Set<string>();
   const lines: string[] = [];
+  let request: MiniRequest | undefined;
   for (const raw of message.blocks) {
     const block = visibleTranscriptBlock(raw);
     // Keep entire user-visible bubbles. Reply excerpts are intentionally shorter
@@ -36,10 +40,13 @@ function miniRow(message: ThreadMessage, userId: string): Row | undefined {
       block.kind === "text" ||
       block.kind === "channel_message" ||
       block.kind === "meta" ||
-      (block.kind === "progress" && !block.activity) ||
-      (block.kind === "ask" && isQuestionAskBlock(block))
+      (block.kind === "progress" && !block.activity)
     ) {
       if (block.text) lines.push(block.text);
+    } else if (block.kind === "ask") {
+      const card = request ? undefined : miniRequest(block, message.id, ask);
+      if (card) request = card;
+      else lines.push(askText(block) ?? "");
     } else if (block.kind === "feedback_receipt") {
       lines.push(block.description);
     } else if (block.kind === "products") {
@@ -63,7 +70,7 @@ function miniRow(message: ThreadMessage, userId: string): Row | undefined {
   let body = lines.join("\n").trim();
   if (!body) {
     if (!isDurableMessage(message)) return;
-    if (!images.size) {
+    if (!images.size && !request) {
       const attachment = replyAttachment(message.blocks);
       body = (attachment?.kind === "file" && attachment.name) || t("Open in Rakazo");
     }
@@ -81,6 +88,7 @@ function miniRow(message: ThreadMessage, userId: string): Row | undefined {
     outgoing,
     ...(outgoing && !isLiveMessage(message) && { seq: message.seq }),
     ...(images.size && { images: [...images] }),
+    ...(request && { request }),
   };
 }
 
@@ -100,15 +108,25 @@ export function miniTranscript(
   const capacity = (neighbor ? 64 * 1024 : miniTranscriptBytes) - 8192;
   let budget = capacity;
   let hasMore = snapshot.olderCursor !== null;
+  const answerableIds = answerableAskMessageIds(snapshot, userId);
+  const runs = activeThreadRuns(snapshot);
+  const working = new Set(
+    runs.filter((run) => !isRunWaitingOnUser(run.status)).map((run) => run.id),
+  );
   for (let i = visible.length - 1; i >= 0; i--) {
     const message = visible[i]!;
+    const ask = answerableIds.has(message.id)
+      ? "open"
+      : message.runId && working.has(message.runId)
+        ? "between"
+        : "closed";
     let item = cache?.get(message);
-    if (!item) {
-      const row = miniRow(message, userId);
+    if (item?.ask !== ask) {
+      const row = miniRow(message, userId, ask);
       if (!row) continue;
       const bytes =
         row.text.length > capacity ? capacity + 1 : Buffer.byteLength(JSON.stringify(row)) + 1;
-      item = { row, bytes };
+      item = { row, bytes, ask };
       cache?.set(message, item);
     }
     budget -= item.bytes;
@@ -131,13 +149,24 @@ export function miniTranscript(
       break;
     }
   }
-  const runs = activeThreadRuns(snapshot);
   return {
     messages: messages.reverse(),
     displayedSeq: newestMessageSeq(displayed),
     hasMore,
     running: runs.some((run) => isRunWorking(run.status)) && !displayed.some(isComposingProgress),
-    // Approval cards, login prompts and computer takeover require the full chat.
-    canSend: !runs.some((run) => isRunWaitingOnUser(run.status)),
+    // Text answers a question. Approvals, passwords and computer takeover wait for something else.
+    canSend: runs.every(
+      (run) =>
+        !isRunWaitingOnUser(run.status) ||
+        displayed.some(
+          (message) =>
+            message.runId === run.id &&
+            answerableIds.has(message.id) &&
+            message.blocks.some(
+              (block) =>
+                block.kind === "ask" && block.status !== "answered" && isQuestionAskBlock(block),
+            ),
+        ),
+    ),
   };
 }

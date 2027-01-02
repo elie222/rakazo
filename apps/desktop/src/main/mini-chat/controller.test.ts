@@ -58,6 +58,7 @@ async function connect({ spaceId = "design", streamReplies = false, paused = fal
   let notifications!: ReadableStreamDefaultController<Uint8Array>;
   let threadEvents!: ReadableStreamDefaultController<Uint8Array>;
   const send = vi.fn<() => Promise<number>>();
+  const answer = vi.fn(async () => ({ ok: true }));
   const chat = createMiniChat({
     origin: "https://chat.example.test",
     spaceId,
@@ -132,6 +133,7 @@ async function connect({ spaceId = "design", streamReplies = false, paused = fal
         );
       }
       if (path === "threads/send") return reply({ seq: await send() });
+      if (path === "threads/answer") return reply(await answer());
       return reply({ ok: true });
     },
   });
@@ -161,6 +163,7 @@ async function connect({ spaceId = "design", streamReplies = false, paused = fal
     history,
     head,
     send,
+    answer,
     ready: () => receive({ type: "ready" }),
     coverTray,
     crash: () => crash(),
@@ -281,6 +284,67 @@ it("uses the signed-in Space without a web client and pins reads and sends to th
   expect(f.reveal).toHaveBeenCalledWith("a");
   f.action({ type: "close" });
   expect(f.calls("threads/subscribe")[0]?.signal.aborted).toBe(true);
+});
+
+it("submits only an offered answer to the request on screen, even before the first page", async () => {
+  const f = await readyPanel();
+  const ask = (seq: number, block: object) => ({
+    ...textMessage(seq, ""),
+    runId: `run-${seq}`,
+    blocks: [{ kind: "ask", text: "Ask?", status: "pending", ...block }],
+  });
+  const load = f.hold(first.id);
+  f.action({ type: "select", ...studio });
+  const answer = (requestId: string, ...optionIds: string[]) =>
+    f.action({ type: "answer", ...studio, requestId, optionIds });
+  answer("effect", "allow");
+  await flush();
+  expect(f.answer).not.toHaveBeenCalled();
+  const actions = ["x", "y"].map((id) => ({ id, label: id }));
+  const page = {
+    messages: [
+      ask(1, {
+        approvalEffectId: "effect",
+        actions: [
+          { id: "allow", label: "Allow once" },
+          { id: "always", label: "Always allow this tool" },
+          { id: "deny", label: "Deny" },
+        ],
+      }),
+      ask(2, { actions }),
+      ask(3, { actions, multiple: true }),
+    ],
+    activeRuns: [1, 2, 3].map((n) => ({
+      id: `run-${n}`,
+      status: "waiting_input",
+      userId: "viewer",
+    })),
+  };
+  load(snapshot(studio, { cursor: 4, ...page }));
+  await flush();
+  answer("m2", "x");
+  answer("m3", "x", "y");
+  await flush();
+  const target = { botId: "a", expectedThreadId: "one" };
+  const sent = [
+    { ...target, runId: "run-1", messageId: "m1", approvalEffectId: "effect", answer: "allow" },
+    { ...target, runId: "run-2", messageId: "m2", answer: "x" },
+    { ...target, runId: "run-3", messageId: "m3", answer: { selectedIds: ["x", "y"] } },
+  ];
+  expect(f.calls("threads/answer").map((r) => r.input)).toEqual(sent);
+  expect(f.updates("error")).toEqual([]);
+
+  // A standing permission, an unknown option, two picks of one and an unknown request.
+  answer("effect", "always");
+  answer("m2", "z");
+  answer("m2", "x", "y");
+  answer("gone", "x");
+  await flush();
+  expect(f.calls("threads/answer")).toHaveLength(3);
+  f.answer.mockRejectedValueOnce(new Error("offline"));
+  answer("m2", "y");
+  await flush();
+  expect(f.updates("error").map((e) => e.requestId)).toEqual(["effect", "m2", "m2", "gone", "m2"]);
 });
 
 it("delivers a retry receipt to the original bot after switching chats", async () => {

@@ -135,8 +135,12 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       chat.receiveImage(key, data: data)
     case .sent(let id, let nonce, let seq):
       chat.sent(botId: id, nonce: nonce, seq: seq)
-    case .error(let id, let nonce, let message, let older):
-      chat.failed(botId: id, nonce: nonce, message: message, older: older)
+    case .error(let id, let nonce, let message, let older, let request):
+      if let request {
+        chat.failedAnswer(to: request, botId: id, message: message)
+      } else {
+        chat.failed(botId: id, nonce: nonce, message: message, older: older)
+      }
     }
   }
 

@@ -32,6 +32,20 @@ const bot = z.object({
   photo: z.literal(true).optional(),
   logo: z.boolean().optional(),
 });
+const request = z.object({
+  /** The approval or message it answers, so a tap only counts for what was on screen. */
+  id,
+  title: z.string().max(miniTranscriptBytes),
+  detail: z.string().max(miniTranscriptBytes).optional(),
+  code: z.literal(true).optional(),
+  approval: z.literal(true).optional(),
+  multiple: z.literal(true).optional(),
+  options: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+  outcome: z
+    .object({ text: z.string().max(miniTranscriptBytes), accepted: z.boolean() })
+    .optional(),
+});
+export type MiniRequest = z.infer<typeof request>;
 const message = z.object({
   id,
   seq: seq.optional(),
@@ -39,6 +53,7 @@ const message = z.object({
   outgoing: z.boolean(),
   images: z.array(id).max(miniImageMaxCount).optional(),
   overflow: z.literal(true).optional(),
+  request: request.optional(),
 });
 const image = { type: z.literal("image"), ...thread, messageId: id, artifactId: id };
 const label = z.string().min(1).max(512);
@@ -53,6 +68,7 @@ const labels = z.object({
   retry: label,
   unread: label,
   typing: label,
+  more: label,
 });
 
 const transcript = {
@@ -100,6 +116,7 @@ export const miniChatUpdate = z.discriminatedUnion("type", [
     message: z.string().min(1).max(1024),
     nonce: id.max(200).optional(),
     older: z.literal(true).optional(),
+    requestId: id.optional(),
   }),
   z.object({
     type: z.literal("alert"),
@@ -120,6 +137,12 @@ export const miniChatAction = z.discriminatedUnion("type", [
     ...thread,
     text: z.string().trim().min(1).max(32000),
     nonce: id.max(200),
+  }),
+  z.object({
+    type: z.literal("answer"),
+    ...thread,
+    requestId: id,
+    optionIds: z.array(z.string()).min(1),
   }),
   z.object({ type: z.literal("older"), ...thread }),
   z.object({ type: z.literal("read"), ...thread, displayedSeq: seq }),

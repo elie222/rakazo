@@ -1,9 +1,10 @@
-// Compile with Composer.swift, Conversation.swift, MenuFlight.swift, PanelSwipe.swift and Protocol.swift on macOS 26+.
+// Compile with Composer.swift, Conversation.swift, MenuFlight.swift, PanelSwipe.swift, Protocol.swift and Requests.swift on macOS 26+.
 import SwiftUI
 
 let labels = Labels(
   expand: "Expand", empty: "Empty", reply: "Reply", send: "Send", loading: "Loading",
-  older: "Older", open: "Open", retry: "Retry", unread: "Unread", typing: "Working")
+  older: "Older", open: "Open", retry: "Retry", unread: "Unread", typing: "Working",
+  more: "More")
 let bots = ["First", "Second", "Last"].map {
   Bot(id: $0, name: $0, unread: false, icon: nil, threadId: $0.lowercased() + "-chat")
 }
@@ -732,3 +733,74 @@ do {
   let earlier = rows.start(before: latest)
   precondition(earlier < latest && latest - earlier < 40 && rows.start(before: 3) == 0)
 }
+
+// Requests: nothing is approved unread, by accident, twice, or after it changed.
+@MainActor final class Desk {
+  var now = Date(timeIntervalSinceReferenceDate: 0)
+  var answers: [Action] = []
+  let key = bots[0].key
+  private(set) var chat: Conversation!
+
+  init() {
+    chat = Conversation(session: "test", bots: bots, labels: labels) { [unowned self] action in
+      if action.type == .answer { answers.append(action) }
+    }
+    chat.clock = { [unowned self] in now }
+    chat.present(.chat)
+  }
+
+  func show(_ request: Request) {
+    chat.receive(
+      Transcript(
+        botId: key.bot, threadId: key.thread,
+        messages: [Message(id: "m", text: "", outgoing: false, request: request)],
+        displayedSeq: 1, running: false, canSend: false, hasMore: false))
+  }
+
+  func read(_ request: Request) { chat.changeRequest(request, in: key) { $0.detailShown = true } }
+  func tap(_ request: Request, _ ids: String...) { chat.answer(request, in: key, with: ids) }
+}
+
+func approval(_ command: String) -> Request {
+  Request(
+    id: "effect", title: "Run?", detail: command, approval: true,
+    options: [.init(id: "deny", label: "Deny"), .init(id: "allow", label: "Allow")])
+}
+
+let desk = Desk()
+let command = approval("rm -r build")
+desk.show(command)
+desk.read(command)
+desk.tap(command, "deny")
+precondition(desk.answers.isEmpty)  // It arrived under the pointer.
+desk.now += 1
+let swapped = approval("rm -r ~")
+desk.show(swapped)
+desk.now += 1
+desk.tap(command, "allow")
+desk.tap(swapped, "allow")
+precondition(desk.answers.isEmpty)  // Its new detail has not been on screen.
+desk.read(swapped)
+desk.tap(swapped, "allow")
+desk.tap(swapped, "deny")
+precondition(desk.answers.map(\.optionIds) == [["allow"]] && desk.answers[0].requestId == "effect")
+desk.chat.failedAnswer(to: "effect", botId: desk.key.bot, message: "Offline")
+precondition(desk.chat.progress(swapped, in: desk.key)?.error == "Offline")
+desk.tap(swapped, "deny")
+precondition(desk.answers.count == 2)
+desk.show(Request(id: "effect", title: "Run?", outcome: .init(text: "Denied", accepted: false)))
+precondition(desk.chat.requests.isEmpty)
+desk.tap(swapped, "allow")
+precondition(desk.answers.count == 2)
+
+let choices = ["x", "y", "z"].map { Request.Option(id: $0, label: $0) }
+let several = Request(id: "m", title: "Which?", multiple: true, options: choices)
+desk.show(several)
+desk.now += 1
+for option in [choices[2], choices[0], choices[1], choices[1]] {
+  desk.chat.pick(option, of: several, in: desk.key)
+}
+precondition(desk.answers.count == 2)
+desk.chat.answer(
+  several, in: desk.key, with: desk.chat.progress(several, in: desk.key)?.picks ?? [])
+precondition(desk.answers.last?.optionIds == ["x", "z"])
