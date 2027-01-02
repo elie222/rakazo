@@ -61,6 +61,29 @@ CREATE POLICY "content_revisions_organization_manage" ON "content_revisions"
 CREATE POLICY "content_revisions_system" ON "content_revisions"
     USING ((SELECT app_rls_bypass()));
 
+-- Clean up polymorphic revisions automatically whenever a parent bot or skill is deleted
+-- (including deletes from a previous release during rolling deploys).
+CREATE FUNCTION delete_content_revisions_for_target() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = public, pg_catalog, pg_temp
+    AS $$
+    BEGIN
+        DELETE FROM "content_revisions"
+        WHERE "targetKind" = TG_ARGV[0] AND "targetId" = OLD."id";
+        RETURN OLD;
+    END;
+    $$;
+
+CREATE TRIGGER "bots_delete_content_revisions"
+    AFTER DELETE ON "bots"
+    FOR EACH ROW
+    EXECUTE FUNCTION delete_content_revisions_for_target('bot_instructions');
+
+CREATE TRIGGER "agent_skills_delete_content_revisions"
+    AFTER DELETE ON "agent_skills"
+    FOR EACH ROW
+    EXECUTE FUNCTION delete_content_revisions_for_target('skill');
+
 -- Backfill existing bot instruction history without losing any entries or changing IDs.
 INSERT INTO "content_revisions" (
     "id",

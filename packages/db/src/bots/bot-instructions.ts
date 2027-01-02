@@ -10,16 +10,30 @@ type InstructionVersion = { id: string; instructions: string; reason: string; cr
 /** Reads unlimited bot instruction history from content_revisions for a set of bots. */
 export async function loadBotInstructionHistories(
   prisma: Partial<Pick<PrismaClient, "contentRevision">>,
-  botIds: string[],
+  bots: Array<{ id: string; spaceId: string; userId: string }>,
 ): Promise<Map<string, InstructionVersion[]>> {
   const byBot = new Map<string, InstructionVersion[]>();
-  if (!botIds.length || !prisma.contentRevision?.findMany) return byBot;
+  if (!bots.length || !prisma.contentRevision?.findMany) return byBot;
+  const botMeta = new Map(bots.map((bot) => [bot.id, bot]));
   const rows = await prisma.contentRevision.findMany({
-    where: { targetKind: "bot_instructions", targetId: { in: botIds } },
+    where: {
+      targetKind: "bot_instructions",
+      targetId: { in: bots.map((bot) => bot.id) },
+    },
     orderBy: { revision: "desc" },
-    select: { id: true, targetId: true, content: true, reason: true, createdAt: true },
+    select: {
+      id: true,
+      targetId: true,
+      spaceId: true,
+      userId: true,
+      content: true,
+      reason: true,
+      createdAt: true,
+    },
   });
   for (const row of rows) {
+    const meta = botMeta.get(row.targetId);
+    if (!meta || row.spaceId !== meta.spaceId || row.userId !== meta.userId) continue;
     const list = byBot.get(row.targetId) ?? [];
     list.push({
       id: row.id,
@@ -66,7 +80,12 @@ export async function writeBotInstructions(
     .contentRevision;
   const latestRevision = revisionRepo
     ? await revisionRepo.findFirst({
-        where: { targetKind: "bot_instructions", targetId: bot.id },
+        where: {
+          targetKind: "bot_instructions",
+          targetId: bot.id,
+          spaceId: bot.spaceId,
+          userId: bot.userId,
+        },
         orderBy: { revision: "desc" },
         select: { id: true },
       })
@@ -83,7 +102,13 @@ export async function writeBotInstructions(
   if (input.versionId) {
     const stored = revisionRepo
       ? await revisionRepo.findFirst({
-          where: { id: input.versionId, targetKind: "bot_instructions", targetId: bot.id },
+          where: {
+            id: input.versionId,
+            targetKind: "bot_instructions",
+            targetId: bot.id,
+            spaceId: bot.spaceId,
+            userId: bot.userId,
+          },
           select: { content: true },
         })
       : null;

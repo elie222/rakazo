@@ -395,7 +395,7 @@ export function createRepos(
         options.detail
           ? loadBotInstructionHistories(
               prisma,
-              rows.map((bot) => bot.id),
+              rows.map((bot) => ({ id: bot.id, spaceId: bot.spaceId, userId: bot.userId })),
             )
           : Promise.resolve(new Map()),
       ]);
