@@ -348,6 +348,30 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         expect(await recentChatMeetings(prisma, theirs)).toEqual([]);
         expect((await listChatTranscripts(prisma, theirs)).meetings).toEqual([]);
         expect(await readChatMeeting(prisma, theirs, own.id, 0)).toBeNull();
+
+        // Subscribed routines wake on meeting.transcript.ready for shared transcripts only.
+        await setBot({ conversationMode: "shared" });
+        const routine = await prisma.routine.create({
+          data: {
+            spaceId,
+            userId,
+            botId,
+            name: "Post-meeting CRM sync",
+            prompt: "Sync meeting outcomes to CRM",
+            subscriptions: [{ kind: "event", topic: "meeting.transcript.ready" }],
+            active: true,
+          },
+        });
+        const sharedEvent = await attend(true);
+        const eventRuns = await prisma.run.findMany({
+          where: { routineId: routine.id, trigger: "routine" },
+        });
+        expect(eventRuns).toHaveLength(1);
+        expect(eventRuns[0]!.prompt).toContain(sharedEvent.id);
+        await attend(false);
+        expect(
+          await prisma.run.count({ where: { routineId: routine.id, trigger: "routine" } }),
+        ).toBe(1);
       });
     } finally {
       await jobs.close();

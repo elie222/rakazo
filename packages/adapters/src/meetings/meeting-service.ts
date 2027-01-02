@@ -40,7 +40,7 @@ import {
   keepDeletedBotMeetingsCounted,
   MEETING_DAILY_LIMIT,
 } from "./meeting-quota.js";
-import { sendMeetingRecap } from "./meeting-recap.js";
+import { onSharedMeetingTranscriptReady } from "./meeting-recap.js";
 import {
   meetingTranscriptArtifact,
   readMeetingAttendance,
@@ -782,8 +782,8 @@ export class MeetingService {
       await jobs.enqueueIn(tx, cleanup);
       return savedArtifact;
     });
-    if (transcriptArtifact && turns.some(({ text }) => text.trim()))
-      await bestEffort("send meeting recap", sendMeetingRecap(this.deps, row, transcriptArtifact));
+    if (transcriptArtifact)
+      await onSharedMeetingTranscriptReady(this.deps, row, transcriptArtifact, turns, bot?.name);
     await this.notify(row.spaceId, Boolean(transcriptArtifact));
     await this.cleanupRecording({ ...row, recordingId: row.recordingId }, signal);
     await jobs.cancel(workKey(row.id, "cleanup"));
