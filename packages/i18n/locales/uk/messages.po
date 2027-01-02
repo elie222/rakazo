@@ -1942,6 +1942,7 @@ msgstr "Використання AI цього місяця"
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
@@ -3285,6 +3286,7 @@ msgstr "Обидва"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/app/search.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -4426,6 +4428,7 @@ msgstr "Секрет клієнта (необов'язково)"
 #: apps/mobile/components/media/table-preview.tsx
 #: apps/mobile/components/native/sheet-close-button.ios.tsx
 #: apps/mobile/components/native/sheet-close-button.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -6332,6 +6335,7 @@ msgstr "Не вдалося відкрити файл"
 msgid "Could not open image"
 msgstr "Не вдалося відкрити зображення"
 
+#: apps/mobile/lib/thread/thread-find.ts
 #: apps/mobile/lib/thread/thread-paging.ts
 #: apps/mobile/lib/thread/thread-sync.ts
 msgid "Could not open message"
@@ -9327,6 +9331,10 @@ msgstr "Поля для порівняння (необов'язково)"
 msgid "File"
 msgstr "Файл"
 
+#: apps/mobile/app/search.tsx
+msgid "Files"
+msgstr "Файли"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Files or folders on the computer"
 msgstr "Файли або теки на комп'ютері"
@@ -9387,6 +9395,8 @@ msgstr "Фінанси"
 msgid "Find a page"
 msgstr "Знайти сторінку"
 
+#: apps/mobile/components/thread/header/thread-header-right.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Find in chat"
@@ -9793,6 +9803,10 @@ msgstr "Grok Bot"
 #: packages/i18n/src/search.ts
 msgid "Group"
 msgstr "Група"
+
+#: apps/mobile/app/search.tsx
+msgid "Group Chats"
+msgstr "Групові чати"
 
 #: apps/mobile/app/group-settings.tsx
 msgid "Group name"
@@ -11737,6 +11751,10 @@ msgstr "Повідомлення…"
 msgid "Messaged {peer}"
 msgstr "Написав {peer}"
 
+#: apps/mobile/app/search.tsx
+msgid "Messages"
+msgstr "Повідомлення"
+
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
 msgid "Messages can be up to {limit} characters."
@@ -12405,6 +12423,7 @@ msgstr "Далі"
 msgid "Next image"
 msgstr "Наступне зображення"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Next match"
 msgstr "Наступний збіг"
@@ -12608,6 +12627,7 @@ msgstr "Більше не активний"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -14420,6 +14440,7 @@ msgstr "Попереднє зображення"
 msgid "Previous instructions"
 msgstr "Попередні інструкції"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Previous match"
 msgstr "Попередній збіг"
@@ -15887,6 +15908,7 @@ msgstr "Рутину запущено"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/bot-profile.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Routines"

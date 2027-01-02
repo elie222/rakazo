@@ -1941,6 +1941,7 @@ msgstr "Utilizzo IA questo mese"
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
@@ -3284,6 +3285,7 @@ msgstr "Entrambi"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/app/search.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -4425,6 +4427,7 @@ msgstr "Segreto client (facoltativo)"
 #: apps/mobile/components/media/table-preview.tsx
 #: apps/mobile/components/native/sheet-close-button.ios.tsx
 #: apps/mobile/components/native/sheet-close-button.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -6331,6 +6334,7 @@ msgstr "Impossibile aprire il file"
 msgid "Could not open image"
 msgstr "Impossibile aprire l'immagine"
 
+#: apps/mobile/lib/thread/thread-find.ts
 #: apps/mobile/lib/thread/thread-paging.ts
 #: apps/mobile/lib/thread/thread-sync.ts
 msgid "Could not open message"
@@ -9326,6 +9330,10 @@ msgstr "Campi da confrontare (opzionale)"
 msgid "File"
 msgstr "File"
 
+#: apps/mobile/app/search.tsx
+msgid "Files"
+msgstr "File"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Files or folders on the computer"
 msgstr "File o cartelle sul computer"
@@ -9386,6 +9394,8 @@ msgstr "Finanza"
 msgid "Find a page"
 msgstr "Trova una pagina"
 
+#: apps/mobile/components/thread/header/thread-header-right.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Find in chat"
@@ -9792,6 +9802,10 @@ msgstr "Grok Bot"
 #: packages/i18n/src/search.ts
 msgid "Group"
 msgstr "Gruppo"
+
+#: apps/mobile/app/search.tsx
+msgid "Group Chats"
+msgstr "Chat di gruppo"
 
 #: apps/mobile/app/group-settings.tsx
 msgid "Group name"
@@ -11736,6 +11750,10 @@ msgstr "Scrivi un messaggio…"
 msgid "Messaged {peer}"
 msgstr "Messaggio inviato a {peer}"
 
+#: apps/mobile/app/search.tsx
+msgid "Messages"
+msgstr "Messaggi"
+
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
 msgid "Messages can be up to {limit} characters."
@@ -12404,6 +12422,7 @@ msgstr "Avanti"
 msgid "Next image"
 msgstr "Immagine successiva"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Next match"
 msgstr "Corrispondenza successiva"
@@ -12607,6 +12626,7 @@ msgstr "Non più attivo"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -14419,6 +14439,7 @@ msgstr "Immagine precedente"
 msgid "Previous instructions"
 msgstr "Istruzioni precedenti"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Previous match"
 msgstr "Corrispondenza precedente"
@@ -15886,6 +15907,7 @@ msgstr "Routine avviata"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/bot-profile.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Routines"
