@@ -300,7 +300,11 @@ export async function holdSharedPageSave(
       title: true,
       visibility: true,
       currentVersion: true,
-      versions: { orderBy: { version: "desc" }, take: 1, select: { source: true } },
+      versions: {
+        orderBy: { version: "desc" },
+        take: 1,
+        select: { id: true, source: true, images: true },
+      },
     },
   });
   if (!page || !["link", "people"].includes(page.visibility)) return undefined;
@@ -324,6 +328,13 @@ export async function holdSharedPageSave(
     )
   )
     return undefined;
+  const sent = pageImagesNamedIn(sources, proposed.source);
+  // A restore brings its own pictures, which can differ while the source stays the same.
+  const shown = restored && page.versions[0] ? pageVersionImages(page.versions[0]) : {};
+  const back = restored ? pageVersionImages(restored) : {};
+  const restoredPictures = Object.keys({ ...shown, ...back }).filter(
+    (name) => !sent[name] && shown[name] !== back[name],
+  );
   const lines = [
     ...(restored ? [`Restore version ${restored.version}`] : []),
     // The title as it would be stored.
@@ -335,9 +346,12 @@ export async function holdSharedPageSave(
       : []),
     ...(await listAccessLines(ctx, current, proposed.source)),
     ...changedLines(current, proposed.source),
-    ...Object.entries(
-      await pageImageSourceLabels(ctx, pageImagesNamedIn(sources, proposed.source)),
-    ).map(([name, source]) => `+ Image ${name}: ${source.replace(/[\p{Cc}\u2028\u2029]+/gu, " ")}`),
+    ...restoredPictures.map((name) =>
+      back[name] ? `+ Image ${name}: from version ${restored?.version}` : `- Image ${name}`,
+    ),
+    ...Object.entries(await pageImageSourceLabels(ctx, sent)).map(
+      ([name, source]) => `+ Image ${name}: ${source.replace(/[\p{Cc}\u2028\u2029]+/gu, " ")}`,
+    ),
   ];
   // Measured as the card shows it, redacted, so nothing an approval covers is cut off.
   if (redactSecrets(lines.join("\n"), ctx.secrets).length > MAX_APPROVAL_DETAIL_LENGTH)
