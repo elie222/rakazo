@@ -366,6 +366,7 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         const sharedEvent = await attend(true);
         const eventRuns = await prisma.run.findMany({
           where: { botId, trigger: "webhook" },
+          omit: { prompt: false },
         });
         expect(eventRuns).toHaveLength(1);
         expect(eventRuns[0]!.prompt).toContain("meeting.transcript.ready");
