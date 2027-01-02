@@ -1,7 +1,14 @@
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { connectedModelChoices } from "../models/model-providers.js";
-import { botModelPick, botModelSelection, botModelState, fallbackModelOffer } from "./bot-model.js";
+import {
+  botModelPick,
+  botModelSelection,
+  botModelState,
+  fallbackModelOffer,
+  hasWarmPromptCache,
+  promptCacheReplyAt,
+} from "./bot-model.js";
 
 const credentials = [{ provider: "acme", label: "Acme" }] as unknown as ModelCredential[];
 const catalog = [
@@ -686,5 +693,84 @@ describe("botModelState", () => {
       label: "Fast (Credits)",
       key: "acme@credits:offer-fast::fast",
     });
+  });
+
+  it("detects warm prompt caches only after the user participates in a substantial chat", () => {
+    const now = Date.parse("2027-01-01T12:00:00.000Z");
+    const recent = "2027-01-01T11:57:00.000Z";
+    const twelveMinAgo = "2027-01-01T11:48:00.000Z";
+    const longText = "a".repeat(40_000);
+
+    // No user messages yet (e.g. a bot greeting or autonomous run) never triggers a cache warning.
+    expect(
+      promptCacheReplyAt({
+        messages: [
+          {
+            id: "m1",
+            role: "bot",
+            runId: "run-1",
+            createdAt: recent,
+            blocks: [{ kind: "text", text: longText }],
+          },
+        ],
+      }),
+    ).toBeNull();
+
+    // Early chat below the ~10k token threshold stays quiet.
+    expect(
+      promptCacheReplyAt({
+        messages: [
+          {
+            id: "m1",
+            role: "user",
+            createdAt: "2027-01-01T11:55:00.000Z",
+            blocks: [{ kind: "text", text: "Hello" }],
+          },
+          {
+            id: "m2",
+            role: "bot",
+            runId: "run-1",
+            createdAt: recent,
+            blocks: [{ kind: "text", text: "Hi there!" }],
+          },
+        ],
+      }),
+    ).toBeNull();
+
+    // Substantial chat returns the latest durable bot reply, ignoring greetings and progress.
+    expect(
+      promptCacheReplyAt({
+        messages: [
+          {
+            id: "m1",
+            role: "user",
+            createdAt: "2027-01-01T11:55:00.000Z",
+            blocks: [{ kind: "text", text: longText }],
+          },
+          { id: "m2", role: "bot", runId: "run-1", createdAt: recent, blocks: [] },
+          { id: "m3", role: "bot", createdAt: "2027-01-01T11:59:40.000Z", blocks: [] },
+          {
+            id: "progress:1",
+            role: "bot",
+            runId: "run-1",
+            createdAt: "2027-01-01T11:59:50.000Z",
+            blocks: [],
+          },
+        ],
+      }),
+    ).toBe(recent);
+
+    // Paginated threads already have older history beyond the loaded page.
+    expect(
+      promptCacheReplyAt({
+        olderCursor: 40,
+        messages: [{ id: "m2", role: "bot", runId: "run-1", createdAt: recent, blocks: [] }],
+      }),
+    ).toBe(recent);
+
+    expect(hasWarmPromptCache(recent, "anthropic", now)).toBe(true);
+    expect(hasWarmPromptCache(twelveMinAgo, "anthropic", now)).toBe(false);
+    expect(hasWarmPromptCache(twelveMinAgo, "openai-codex", now)).toBe(true);
+    expect(hasWarmPromptCache(null, "openai", now)).toBe(false);
   });
 });

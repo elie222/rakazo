@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { PageSectionAnchor } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
@@ -25,11 +25,6 @@ const host = vi.hoisted(() => ({
   theme: "light",
   readError: null as unknown,
   headerAction: undefined as { label: string; onPress: () => void } | undefined,
-  headerMenu: undefined as
-    | { label: string; items: { id: string; label: string }[]; onSelect: (id: string) => void }
-    | undefined,
-  currentVersion: 1,
-  versionsFail: false,
   reviewQuote: undefined as string | undefined,
   reviewSections: [] as PageSectionAnchor[],
   documentReady: undefined as Promise<void> | undefined,
@@ -176,18 +171,11 @@ vi.mock("../api/api", () => ({
           id: "page-1",
           title: "Plan",
           code: "review",
-          version: host.currentVersion,
-          currentVersion: host.currentVersion,
+          version: 1,
+          currentVersion: 1,
           owner: true,
           canRequestRevision: true,
         };
-      if (proc === "pages/versions") {
-        if (host.versionsFail) throw new Error("Versions could not load");
-        return {
-          items: [{ version: 1, title: "Plan", createdAt: "2026-01-01T00:00:00.000Z" }],
-          nextCursor: null,
-        };
-      }
       if (proc === "pageReviews/draft") return { code: input.requestId };
       if (proc === "pageReviews/publish") throw new Error("Draft could not publish");
       if (proc === "pageReviews/list") {
@@ -204,15 +192,8 @@ vi.mock("../api/session", () => ({
 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../navigation/screen-header", () => ({
-  useScreenHeader: ({
-    action,
-    actions,
-  }: {
-    action?: typeof host.headerAction;
-    actions?: [NonNullable<typeof host.headerMenu>, typeof host.headerAction];
-  }) => {
-    host.headerMenu = actions?.[0];
-    host.headerAction = actions ? actions[1] : action;
+  useScreenHeader: ({ action }: { action: typeof host.headerAction }) => {
+    host.headerAction = action;
   },
 }));
 vi.mock("./page-review-reads", () => ({ usePageReviewSignals: () => {} }));
@@ -840,29 +821,6 @@ it("retries a failed shared Pages list without leaving the screen", async () => 
     expect(container.textContent).toBe("Shared plan");
   } finally {
     host.sharedListFails = false;
-    await act(async () => root.unmount());
-  }
-});
-
-it("says when the versions of a page could not be read, and reads them again", async () => {
-  queryClient.clear();
-  host.currentVersion = 2;
-  host.versionsFail = true;
-  const root = createRoot(document.createElement("div"));
-  try {
-    await act(async () => root.render(createElement(PageReviewScreen)));
-    await act(flush);
-    await act(flush);
-    expect(host.headerMenu?.items).toEqual([
-      { id: "retry", label: "Could not load earlier versions. Try again." },
-    ]);
-    host.versionsFail = false;
-    await act(async () => host.headerMenu!.onSelect("retry"));
-    await act(flush);
-    expect(host.headerMenu?.items).toMatchObject([{ id: "1" }]);
-  } finally {
-    host.currentVersion = 1;
-    host.versionsFail = false;
     await act(async () => root.unmount());
   }
 });

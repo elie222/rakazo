@@ -44,7 +44,7 @@ import { previewMessageText } from "../thread-message-text";
 import type { useThreadAttachments } from "./thread-attachments";
 import type { SendAttempt, useThreadFeedback } from "./thread-feedback";
 import { subscribeDelivered } from "./thread-feedback";
-import { prepareUnsentSends } from "./unsent-sends";
+import { prepareUnsentSends, tryPrepareUnsentSendsSync } from "./unsent-sends";
 
 /** A passage picked to quote in the next reply, with the comment written on it. */
 export type ArmedQuote = { message: MobileMessage; text: string; comment?: string };
@@ -57,6 +57,7 @@ const NO_QUOTES: readonly ArmedQuote[] = [];
 export function useThreadSend({
   botId,
   sideThreadId,
+  chainReplyId,
   startSideChat,
   groupId,
   readOnly,
@@ -77,6 +78,7 @@ export function useThreadSend({
 }: {
   botId?: string;
   sideThreadId?: string;
+  chainReplyId?: string;
   startSideChat?: (question: string, onSent?: () => void) => void;
   groupId?: string;
   readOnly: boolean;
@@ -328,22 +330,24 @@ export function useThreadSend({
       openBotChat(typedSwitch, false);
       return;
     }
-    preparingSend.current = true;
     hapticImpact();
-    try {
-      await prepareUnsentSends();
-    } catch (error) {
-      Alert.alert(t`Failed to send message`, errorText(error));
-      return;
-    } finally {
-      preparingSend.current = false;
+    if (!tryPrepareUnsentSendsSync()) {
+      preparingSend.current = true;
+      try {
+        await prepareUnsentSends();
+      } catch (error) {
+        Alert.alert(t`Failed to send message`, errorText(error));
+        return;
+      } finally {
+        preparingSend.current = false;
+      }
+      if (
+        !isCurrentTarget(initialBotTarget, initialGroupTarget) ||
+        shownThreadId() !== initialThreadId ||
+        JSON.stringify(submitted) !== JSON.stringify(composerRef.current?.snapshot())
+      )
+        return;
     }
-    if (
-      !isCurrentTarget(initialBotTarget, initialGroupTarget) ||
-      shownThreadId() !== initialThreadId ||
-      JSON.stringify(submitted) !== JSON.stringify(composerRef.current?.snapshot())
-    )
-      return;
     const { reroutedToGroup, groupTarget, botTarget } = sendDestination(
       initialBotTarget,
       initialGroupTarget,
@@ -360,6 +364,7 @@ export function useThreadSend({
       text: fromPage.text,
       reroutedToGroup,
       pageCardId: pageCard?.id,
+      chainReplyId,
       target: replyTarget,
       quotes: replyQuotes,
     });

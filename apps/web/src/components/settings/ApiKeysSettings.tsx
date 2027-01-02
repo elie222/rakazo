@@ -48,7 +48,10 @@ function ApiKeysList() {
   const revoke = useSave({
     save: (id: string, rpc) => rpc.apiKeys.revoke({ id }),
     stale,
-    onSaved: () => setDeleting(null),
+    onSaved: (_, id) => {
+      setDeleting(null);
+      setCreated((shown) => (shown?.id === id ? null : shown));
+    },
   });
   const revokeError = revoke.error ? errorText(revoke.error, t`Could not continue`) : null;
 

@@ -629,7 +629,11 @@ describe("a Rakazo bot's export", () => {
           prompt: "Plan the watering.",
           crons: ["0 7 * * 1-5", "0 9 * * 0,6"],
           timezone: "Europe/Lisbon",
+          // Already passed: kept, so the routine cannot be turned on to run for ever.
+          endsAt: "2026-01-31T23:59:59.999Z",
         },
+        // As exported before end dates were.
+        { name: "Feeding", prompt: "Plan the feeding.", crons: ["0 8 * * 1"], timezone: "UTC" },
       ],
       leftOut: [],
     });
@@ -658,7 +662,9 @@ describe("a Rakazo bot's export", () => {
         active: false,
         crons: ["0 7 * * 1-5", "0 9 * * 0,6"],
         timezone: "Europe/Lisbon",
+        endsAt: "2026-01-31T23:59:59.999Z",
       },
+      { name: "Feeding", endsAt: null },
     ]);
   });
 });

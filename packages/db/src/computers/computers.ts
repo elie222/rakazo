@@ -4,8 +4,8 @@ import { memberComputerCleanupJob } from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
 import { ComputerModeSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import { advisoryLock, computerQuotaLock } from "../database/advisory-locks.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 
@@ -319,9 +319,7 @@ async function lockUserForComputerQuota(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   userId: string,
 ): Promise<void> {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 1))::text AS "lock"
-  `);
+  await advisoryLock(tx, computerQuotaLock(userId));
 }
 
 /**
@@ -380,6 +378,22 @@ export async function restoreBotUnderComputerQuota(
     return withTransactionRetry(() => prisma.$transaction!((tx) => restore(tx)));
   }
   throw new Error("Computer quota enforcement requires a Prisma transaction");
+}
+
+/** Unarchives a bot inside an active transaction, enforcing computer quota when it owns one. */
+export async function restoreArchivedBotInTransaction(
+  tx: RestoreTx,
+  bot: { id: string; computer: { id: string; userId: string } | null },
+): Promise<void> {
+  if (bot.computer) {
+    await restoreBotUnderComputerQuota(tx, {
+      userId: bot.computer.userId,
+      botId: bot.id,
+      computerId: bot.computer.id,
+    });
+  } else {
+    await tx.bot.update({ where: { id: bot.id }, data: { archivedAt: null } });
+  }
 }
 
 /** Expire leases as fencing tombstones so the next acquire increments fence. */

@@ -53,7 +53,7 @@ SMTP ยังเปิดการลงชื่อเข้าใช้ด้
 
 ```bash
 read -r -p "Account email: " OWNER_EMAIL
-read -r -s -p "Account password (at least 16 characters): " OWNER_PASSWORD
+read -r -s -p "Account password (at least 12 characters): " OWNER_PASSWORD
 export OWNER_EMAIL OWNER_PASSWORD
 docker compose --env-file .env -f docker-compose.images.yml exec -e OWNER_EMAIL -e OWNER_PASSWORD api node dist/cli/bootstrap-owner.js
 unset OWNER_EMAIL OWNER_PASSWORD

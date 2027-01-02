@@ -7,6 +7,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { openAILiveModel, openOpenAILiveSession } from "./openai-live.js";
 
+/** How long the start of a speech is kept at most. */
+const RESERVE_MS = 300;
+
 const context = { signal: new AbortController().signal } as AdapterContext;
 
 let http: Server;
@@ -164,6 +167,13 @@ it("calls GPT Live 1.1 when chosen, without the voices that came with 1.2", asyn
   });
 });
 
+it("forwards a custom gpt-live model id", async () => {
+  await open({ voiceId: "tanyang" }, "gpt-live-1.3");
+  expect(received[0]).toMatchObject({
+    session: { model: "gpt-live-1.3", audio: { output: { voice: "tanyang" } } },
+  });
+});
+
 it("refuses a call that cannot take delegations", async () => {
   await expect(open({ delegation: undefined })).rejects.toThrow("only available for calls");
   expect(provider).toBeUndefined();
@@ -224,33 +234,92 @@ it("drops silence while the socket is backed up and resumes when it drains", asy
   expect(sent("session.input_audio.append")).toHaveLength(1);
 });
 
+it("emits speech_started and holds bot audio when the caller interrupts, then resumes once the bot goes quiet or no words follow", async () => {
+  const session = await open();
+  // Alternating ±4000 PCM16 at 24 kHz is strong mid-band speech well above the 300 Hz rumble filter.
+  const speechChunk = (() => {
+    const buffer = Buffer.alloc(480); // 10 ms at 24 kHz PCM16
+    for (let i = 0; i < buffer.length / 2; i++) {
+      buffer.writeInt16LE(i % 2 === 0 ? 4_000 : -4_000, i * 2);
+    }
+    return buffer.toString("base64");
+  })();
+  const quiet = pcm(0);
+  const loud = pcm(4_000);
+  const audio = (delta: string) => ({ type: "session.output_audio.delta", delta });
+
+  // Bot is speaking audibly.
+  await deliver(audio(loud));
+  vi.advanceTimersByTime(RESERVE_MS);
+  expect(events.filter((event) => event.type === "audio")).toHaveLength(1);
+  events.length = 0;
+
+  // Sustained caller speech (~130 ms) triggers speech_started once and holds subsequent bot audio.
+  for (let i = 0; i < 15; i++) session.appendAudio(speechChunk);
+  expect(events).toEqual([{ type: "speech_started" }]);
+  events.length = 0;
+
+  await deliver(audio(loud));
+  expect(events).toEqual([]);
+
+  // If no caller words arrive for 1.5 s, resume playback. A muted caller sends no audio meanwhile.
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1_500);
+  await deliver(audio(loud));
+  now.mockRestore();
+  expect(events).toHaveLength(1);
+  expect(events[0]?.type).toBe("audio");
+  events.length = 0;
+
+  // Interrupt again, confirm words arrived, and verify playback resumes once the model goes quiet.
+  for (let i = 0; i < 15; i++) session.appendAudio(speechChunk);
+  expect(events).toEqual([{ type: "speech_started" }]);
+  events.length = 0;
+  await deliver(heard("Wait"));
+  for (let i = 0; i < 200; i++) session.appendAudio(quiet);
+  await deliver(audio(loud));
+  expect(events).toEqual([]);
+
+  const silence = Array.from({ length: 45 }, () => audio(quiet));
+  await deliver(...silence, audio(loud));
+  vi.advanceTimersByTime(RESERVE_MS);
+  expect(events.some((event) => event.type === "audio")).toBe(true);
+});
+
 it("plays speech with its soft start and inner pauses, but not the silence around it", async () => {
   await open();
   const [quiet, soft, loud, pause] = [pcm(0), pcm(90), pcm(4_000), pcm(1)];
   const audio = (delta: string) => ({ type: "session.output_audio.delta", delta });
   const silence = (chunks: number) => Array.from({ length: chunks }, () => audio(quiet));
-  const played = () =>
-    events.splice(0).map((event) => {
-      if (event.type !== "audio") return event;
-      const { payload, pauseMs } = event;
-      const name = { [quiet]: "quiet", [soft]: "soft", [loud]: "loud", [pause]: "pause" }[payload];
-      return pauseMs === undefined ? name : `${name} after ${pauseMs} ms`;
+  const names = { [quiet]: "quiet", [soft]: "soft", [loud]: "loud", [pause]: "pause" };
+  /** Each 10 ms the player was given, once it has played them all. */
+  const played = () => {
+    vi.advanceTimersByTime(1_000);
+    return events.splice(0).flatMap((event) => {
+      if (event.type !== "audio") return [event.type];
+      const pcm = Buffer.from(event.payload, "base64");
+      return Array.from({ length: pcm.length / 480 }, (_, i) => {
+        const name = names[pcm.toString("base64", i * 480, (i + 1) * 480)];
+        return i || event.pauseMs === undefined ? name : `${name} after ${event.pauseMs} ms`;
+      });
     });
+  };
   await deliver(audio(quiet), audio(soft), audio(loud), audio(pause), audio(loud));
   expect(played()).toEqual(["soft after 1000 ms", "loud", "pause", "loud"]);
 
-  // A chunk is 10 ms, and the first 400 ms of silence are played.
+  // The first 400 ms of silence are played, with 200 more for a player that has little left. What
+  // is left out of the rest counts as a pause, and so does the wait for the reserve.
   await deliver(...silence(70), audio(loud));
-  expect(played().slice(40)).toEqual(["quiet after 290 ms", "loud"]);
+  expect(played().slice(60)).toEqual(["quiet after 590 ms", "loud"]);
   await deliver(...silence(41), audio(loud));
-  expect(played().slice(40)).toEqual(["quiet after 0 ms", "loud"]);
+  expect(played().slice(60)).toEqual(["quiet after 300 ms", "loud"]);
   await deliver(...silence(500), audio(loud));
-  expect(played().slice(40)).toEqual(["quiet after 1000 ms", "loud"]);
+  expect(played().slice(60)).toEqual(["quiet after 1000 ms", "loud"]);
 
   // Speech that stalled and goes on with a quiet chunk was late, and says no pause of itself.
   vi.advanceTimersByTime(1_000);
   await deliver(audio(quiet), audio(loud));
-  expect(played()).toEqual(["quiet", "loud"]);
+  expect(events).toHaveLength(2);
+  for (const event of events) expect(event).not.toHaveProperty("pauseMs");
 });
 
 it("reports the caller's words before the delegation they caused, late ones included", async () => {

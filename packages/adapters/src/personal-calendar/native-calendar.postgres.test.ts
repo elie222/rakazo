@@ -95,14 +95,11 @@ describe.skipIf(!url)("native device execution", () => {
       nativeCalendarSessionId: nativeCalendarSessionId ?? undefined,
       nativeCalendarDeviceDigest: nativeCalendarSessionId ? digest : undefined,
     });
-    const task = await system.task.create({
-      data: { ...identity, prompt: "Calendar fixture", status: "running" },
-    });
     return system.run.create({
       data: {
         ...identity,
         sourceMessageId: source.id,
-        taskId: task.id,
+        prompt: "Calendar fixture",
         trigger,
         status: "running",
         leaseOwner: lease.owner,

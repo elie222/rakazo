@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { MarkdownLinkPromptProvider } from "@rakazo/chat-ui/web";
+import { MarkdownLinkPromptProvider } from "@rakazo/chat-ui/web-context";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useMemo } from "react";

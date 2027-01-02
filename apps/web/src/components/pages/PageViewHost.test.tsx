@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -13,7 +13,6 @@ import PageReviewHost from "./PageReviewHost";
 import { PageViewHost } from "./PageViewHost";
 
 vi.mock("../../lib/query/query", () => ({
-  queryClient: { setQueryData: vi.fn() },
   useSave: () => ({ pending: false, error: null, run: vi.fn() }),
   useSpaceQueries: () => ({
     notifications: { subscribe: { call: () => new Promise(() => {}) } },

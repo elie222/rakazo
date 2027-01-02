@@ -42,7 +42,7 @@ export type ScreenHeaderMenuProps = {
   onSelect: (id: string) => void;
 };
 
-export type ScreenHeaderMenu = ScreenHeaderMenuProps & {
+type ScreenHeaderMenu = ScreenHeaderMenuProps & {
   kind: "menu";
   symbol: SFSymbol;
   Fallback: ComponentType<ScreenHeaderMenuProps>;

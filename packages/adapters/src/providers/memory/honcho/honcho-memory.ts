@@ -8,11 +8,11 @@ import {
 } from "../../../memory/memory-provider-descriptor.js";
 import {
   classifyLocalServiceSettings,
+  localServiceRequiresPrivateEndpoint,
   revalidateLocalServiceSettings,
 } from "../../../network/local-service-endpoint.js";
 import {
   createHonchoProvider,
-  honchoRequiresPrivateEndpoint,
   prepareHonchoConnection,
   UNRESERVED_HONCHO_PEER_PATTERN,
 } from "./honcho-memory-provider.js";
@@ -83,7 +83,7 @@ export const honchoMemory: MemoryProviderDefinition = {
       return workspaceId ? `Honcho Cloud (${workspaceId})` : "Honcho Cloud";
     },
   },
-  requiresPrivateEndpoint: honchoRequiresPrivateEndpoint,
+  requiresPrivateEndpoint: localServiceRequiresPrivateEndpoint,
   classifySettings: classifyLocalServiceSettings,
   revalidate: revalidateLocalServiceSettings,
   prepare: prepareHonchoConnection,

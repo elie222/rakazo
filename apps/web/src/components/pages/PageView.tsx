@@ -84,8 +84,20 @@ export function PageView({
   // its top row starts below them, as the main window's rows do.
   const { macChrome, height, topOffsetClass } = pageHeader(compact);
   // The browser close control sits 11px in. On macOS that inset starts after the traffic-light
-  // strip.
-  const leadingInsetPx = compact ? 6 : 11 + (macChrome ? DARWIN_WINDOW_CONTROLS_WIDTH_PX : 0);
+  // strip. The sum is a style because Tailwind only emits `left-[…]` from a complete literal.
+  const closeLeadingInsetPx = 11;
+  const closeButtonClass = cn(
+    "app-no-drag absolute z-10 print:hidden",
+    topOffsetClass,
+    compact && "left-[6px]",
+  );
+  const closeButtonStyle = compact
+    ? undefined
+    : {
+        left: macChrome
+          ? DARWIN_WINDOW_CONTROLS_WIDTH_PX + closeLeadingInsetPx
+          : closeLeadingInsetPx,
+      };
   return (
     <Dialog
       open={open}
@@ -118,7 +130,7 @@ export function PageView({
         finalFocus={returnFocus}
         data-testid="page-view"
         data-page-print
-        className={`app-no-drag print:static print:h-auto print:overflow-visible print:bg-transparent print:animate-none top-0 left-0 block h-dvh w-screen max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none bg-card p-0 ring-0 sm:max-w-none ease-[cubic-bezier(0.16,1,0.3,1)] data-open:duration-[260ms] data-open:zoom-in-[0.98] data-open:slide-in-from-bottom-3 data-closed:duration-150 data-closed:zoom-out-100 data-closed:fill-mode-forwards motion-reduce:data-open:zoom-in-100 motion-reduce:data-open:slide-in-from-bottom-0 ${
+        className={`app-no-drag print:static print:h-auto print:overflow-visible print:bg-transparent print:animate-none top-0 left-0 block h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none bg-card p-0 ring-0 sm:max-w-none ease-[cubic-bezier(0.16,1,0.3,1)] data-open:duration-[260ms] data-open:zoom-in-[0.98] data-open:slide-in-from-bottom-3 data-closed:duration-150 data-closed:zoom-out-100 data-closed:fill-mode-forwards motion-reduce:data-open:zoom-in-100 motion-reduce:data-open:slide-in-from-bottom-0 ${
           compact ? "min-[900px]:bg-transparent" : ""
         }`}
       >
@@ -148,61 +160,52 @@ export function PageView({
               )}
               style={{ height: height + 32 }}
             />
-            {/* One row: the title is centred while it fits and gets what the controls leave it in any
-                language. Controls too wide for the window push into the leading inset. Touch controls
-                sit 6px in from the sheet's 28px corners: 22px round plus 6 is 28. */}
+            <IconTooltip label={t`Close page`} openOnFocus={false}>
+              <DialogClose
+                ref={closeButton}
+                aria-label={t`Close page`}
+                render={
+                  <Button
+                    variant="floating"
+                    size="icon-lg"
+                    className={closeButtonClass}
+                    style={closeButtonStyle}
+                  />
+                }
+              >
+                <X className="size-4" strokeWidth={1.75} />
+              </DialogClose>
+            </IconTooltip>
             <div
-              className={cn(
-                "pointer-events-none absolute inset-x-0 z-10 grid grid-cols-[1fr_minmax(0,auto)_1fr] justify-end gap-x-2 gap-y-1 print:hidden",
-                topOffsetClass,
-                compact ? "pr-[6px]" : "pr-3",
-              )}
-              style={{ paddingLeft: leadingInsetPx }}
+              className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center print:hidden ${topOffsetClass} ${compact ? "pl-[50px] pr-[224px] sm:pr-[268px]" : macChrome ? "pl-[128px] pr-[264px] sm:pr-[308px]" : "pl-[56px] pr-[264px] sm:pr-[308px]"}`}
             >
-              <IconTooltip label={t`Close page`} openOnFocus={false}>
-                <DialogClose
-                  ref={closeButton}
-                  aria-label={t`Close page`}
-                  render={
-                    <Button
-                      variant="floating"
-                      size="icon-lg"
-                      className="app-no-drag pointer-events-auto"
-                    />
-                  }
-                >
-                  <X className="size-4" strokeWidth={1.75} />
-                </DialogClose>
-              </IconTooltip>
-              <div className="flex justify-center">
+              <div className="flex min-w-0 flex-col items-center gap-1">
                 {title ? (
                   <TitlePill title={title} onRename={onRename} />
                 ) : (
                   <DialogTitle className="sr-only">{t`Page`}</DialogTitle>
                 )}
+                {titleError ? (
+                  <p role="alert" className="text-label text-destructive">
+                    {titleError}
+                  </p>
+                ) : null}
               </div>
-              <div className="app-no-drag pointer-events-auto flex items-center justify-end gap-2">
-                {/* Keeps its place until the page is drawn, so the title does not move. */}
+            </div>
+            {/* Touch controls sit 6px in from the sheet's 28px corners: 22px round plus 6 is 28. */}
+            <div
+              className={`app-no-drag absolute z-10 flex items-center gap-2 print:hidden ${topOffsetClass} ${compact ? "right-[6px]" : "right-3"}`}
+            >
+              {drawing.drawn && !drawing.stalled && notice === null ? (
                 <DownloadPdfButton
                   variant="floating"
                   size="icon-lg"
-                  className={
-                    drawing.drawn && !drawing.stalled && notice === null ? undefined : "invisible"
-                  }
                   iconClassName="size-4"
                   labelClassName="sr-only"
                   tooltip={t`Download PDF`}
                 />
-                {share}
-              </div>
-              {titleError ? (
-                <p
-                  role="alert"
-                  className="col-span-full text-center text-label text-destructive sm:col-span-1 sm:col-start-2"
-                >
-                  {titleError}
-                </p>
               ) : null}
+              {share}
             </div>
             {/* After the controls, so Tab reaches Close, Download PDF and Share before the page's stops. */}
             <section aria-label={title || undefined} className="absolute inset-0 print:static">
@@ -251,7 +254,7 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
   if (draft !== null) {
     return (
       <div className={`${pill} ring-1 ring-ring`}>
-        <PageIcon className="h-5 w-4 shrink-0 max-sm:hidden" />
+        <PageIcon className="h-5 w-4 shrink-0" />
         <input
           ref={input}
           // biome-ignore lint/a11y/noAutofocus: the field appears because the title was clicked.
@@ -289,7 +292,7 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
         />
       }
     >
-      <PageIcon className="h-5 w-4 shrink-0 max-sm:hidden" />
+      <PageIcon className="h-5 w-4 shrink-0" />
       <span className="truncate">{title}</span>
       {onRename ? (
         <Pencil

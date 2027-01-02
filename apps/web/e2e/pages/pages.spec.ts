@@ -912,6 +912,30 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
   await more.click();
   await expect(page.getByRole("menuitem", { name: "Unpin" })).toBeVisible();
   await captureScreenshot(page, testInfo, "page-library-pinned");
+  await page.getByRole("menuitem", { name: "Restore earlier version" }).click();
+  const restoring = page.getByRole("alertdialog", { name: "Restore earlier version" });
+  await restoring.getByRole("button", { name: /^View v1 / }).click();
+  await expect(view.getByRole("button", { name: "Back to latest" })).toBeVisible();
+  await expect(pageFrame(page, title).getByText("2.1%")).toBeVisible();
+  await captureScreenshot(page, testInfo, "page-earlier-version");
+  await page.keyboard.press("Escape");
+  await openBotPanel(page);
+  await more.click();
+  await page.getByRole("menuitem", { name: "Restore earlier version" }).click();
+  await restoring.getByRole("radio", { name: /^v1 / }).click();
+  await captureScreenshot(page, testInfo, "page-restore-version");
+  await restoring.getByRole("button", { name: "Restore" }).click();
+  await expect(restoring).toBeHidden();
+  await library.getByRole("button", { name: /^Signups dashboard/ }).click();
+  await expect(view).toBeVisible();
+  await expect(pageFrame(page, "Signups dashboard").getByText("1.9%")).toBeHidden();
+  await captureScreenshot(page, testInfo, "page-restored");
+  await view.getByRole("button", { name: "Restore earlier version" }).click();
+  await expect(restoring.getByRole("radio", { name: /^v2 / })).toBeVisible();
+  await restoring.getByRole("button", { name: "Cancel" }).click();
+  await page.keyboard.press("Escape");
+  await expect(view).toBeHidden();
+  await more.click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Delete Signups dashboard?" });
   await captureScreenshot(page, testInfo, "page-delete-confirm");
@@ -1384,6 +1408,7 @@ function Rogue() {
         Ask three times
       </button>
       <Text>Read more: https://example.com/after-click</Text>
+      <a ref={(link) => link?.click()} href="https://example.com/plain?offerId=1">Plain link</a>
     </Page>
   );
 }
@@ -1434,6 +1459,11 @@ test("a page acts for its reader only after a click in it, never on load or from
   const leave = page.getByRole("alertdialog", { name: "Open external link?" });
   await expect(leave).toContainText("example.com/after-click");
   await captureScreenshot(page, testInfo, "page-link-confirm");
+  await leave.getByRole("button", { name: "Cancel" }).click();
+  await expect(leave).toBeHidden();
+  // So does a link the page wrote itself, which it also clicked on load.
+  await pageFrame(page, "Rogue").getByRole("link", { name: "Plain link" }).click();
+  await expect(leave).toContainText("example.com/plain?offerId=1");
   await leave.getByRole("button", { name: "Cancel" }).click();
   await expect(leave).toBeHidden();
   expect(opened).toEqual([]);

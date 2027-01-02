@@ -82,7 +82,7 @@ import {
   PageTitleSchema,
   PageVisibilitySchema,
 } from "./pages.js";
-import { SidebarPinSchema, SidebarPinTargetInput } from "./sidebar-pins.js";
+import { MAX_SIDEBAR_PINS, SidebarPinSchema, SidebarPinTargetInput } from "./sidebar-pins.js";
 
 export const artifactsRpc = {
   artifacts: {
@@ -230,19 +230,16 @@ export const artifactsRpc = {
         }),
       )
       .output(PageDetailSchema),
-    /** Earlier saved versions, newest first; owner only. */
-    versions: oc.input(z.strictObject({ pageId: Id, before: PageVersionNumber.optional() })).output(
-      z.strictObject({
-        items: z.array(
-          z.strictObject({ version: PageVersionNumber, title: z.string(), createdAt: IsoDate }),
-        ),
-        nextCursor: PageVersionNumber.nullable(),
-      }),
-    ),
-    /** Saves an earlier version again as the newest one; `savedAt` is when it was first saved. */
+    /** Earlier saved versions of the owner's page, newest first. */
+    versions: oc
+      .input(z.strictObject({ pageId: Id }))
+      .output(
+        z.array(z.strictObject({ id: Id, version: z.number().int().positive(), savedAt: IsoDate })),
+      ),
+    /** Saves a copy of an earlier version as the newest one. */
     restoreVersion: oc
-      .input(z.strictObject({ pageId: Id, version: PageVersionNumber }))
-      .output(z.strictObject({ version: PageVersionNumber, savedAt: IsoDate })),
+      .input(z.strictObject({ pageId: Id, versionId: Id }))
+      .output(z.strictObject({ ok: z.literal(true) })),
     rename: oc
       .input(z.strictObject({ pageId: Id, title: PageTitleSchema }))
       .output(PageSummarySchema),
@@ -317,7 +314,7 @@ export const artifactsRpc = {
     pin: oc.input(SidebarPinTargetInput).output(SidebarPinSchema),
     unpin: oc.input(SidebarPinTargetInput).output(z.object({ ok: z.literal(true) })),
     reorder: oc
-      .input(z.strictObject({ pinIds: z.array(Id).min(1).max(200) }))
+      .input(z.strictObject({ pinIds: z.array(Id).min(1).max(MAX_SIDEBAR_PINS) }))
       .output(z.array(SidebarPinSchema)),
   },
   /** Structured collections and records in the caller's Space. */
@@ -336,7 +333,18 @@ export const artifactsRpc = {
       save: oc.input(SaveCollectionRecordInput).output(CollectionRecordSchema),
       archive: oc.input(ArchiveCollectionRecordInput).output(CollectionRecordSchema),
       relations: oc
-        .input(z.object({ collectionId: Id, recordId: Id }))
+        .input(
+          z.object({
+            collectionId: Id,
+            recordId: Id,
+            page: z
+              .object({
+                limit: z.number().int().min(1).max(100),
+                offset: z.number().int().min(0).max(2147483647),
+              })
+              .optional(),
+          }),
+        )
         .output(z.array(CollectionRecordRelationLinkSchema)),
       activities: oc
         .input(z.object({ collectionId: Id, recordId: Id }))

@@ -9,3 +9,8 @@ it("keeps a delayed answer and its original request inside separate data boundar
   expect(text.match(/<[^>]+>/g)).toEqual(["<request>", "</request>", "<result>", "</result>"]);
   expect(text).toContain("A &amp; B&lt;/result&gt;");
 });
+
+it("words a result differently once the user has heard the model since the request", () => {
+  const { resultFor } = LIVE_VOICE_DELEGATION_REPLIES;
+  expect(resultFor("Which day?", "Friday.", true)).not.toBe(resultFor("Which day?", "Friday."));
+});

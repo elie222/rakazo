@@ -167,6 +167,15 @@ export function renamePage(pageId: string, title: string) {
   return rpc("pages/rename", { pageId, title }).finally(() => pageReads.delete(pageId));
 }
 
+/** The page's earlier saved versions, newest first. */
+export function readPageVersions(pageId: string) {
+  return rpc("pages/versions", { pageId });
+}
+
+export function restorePageVersion(pageId: string, versionId: string) {
+  return rpc("pages/restoreVersion", { pageId, versionId }).finally(() => pageReads.delete(pageId));
+}
+
 export function removePage(pageId: string) {
   return rpc("pages/remove", { pageId })
     .catch((error: unknown) => {

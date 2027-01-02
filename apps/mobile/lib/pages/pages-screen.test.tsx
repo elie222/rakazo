@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { PageVisibility } from "@rakazo/contracts";
 import type { ReactNode } from "react";
@@ -12,6 +12,7 @@ type Summary = {
   title: string;
   pinned: boolean;
   visibility: PageVisibility;
+  currentVersion?: number;
   updatedAt: string;
 };
 
@@ -26,6 +27,7 @@ const host = vi.hoisted(() => ({
   menus: new Map<string, { actions: { id: string }[]; press: (id: string) => void }>(),
   prompt: null as Button[] | null,
   pushed: [] as unknown[],
+  sheet: null as Button[] | null,
 }));
 
 vi.mock("react-native", () => ({
@@ -65,6 +67,11 @@ vi.mock("@expo/ui/community/menu", () => ({
       press: (id) => onPressAction({ nativeEvent: { event: id } }),
     });
     return createElement("div", {}, children);
+  },
+}));
+vi.mock("../messages/message-action-sheet", () => ({
+  presentMessageActionSheet: ({ actions }: { actions: Button[] }) => {
+    host.sheet = actions;
   },
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
@@ -120,6 +127,8 @@ vi.mock("../api/api", () => ({
       if (host.loseAnswer) throw new TypeError("Network request failed");
       return { ...page };
     }
+    if (proc === "pages/versions") return [{ id: "v-1", version: 1, savedAt: "2026-01-01" }];
+    if (proc === "pages/restoreVersion") return { ok: true };
     throw new Error(`unexpected ${proc}`);
   }),
 }));
@@ -226,5 +235,23 @@ it("says a list that could not load in the user's words, and Try again reads it 
   host.listFails = false;
   await act(async () => container.querySelector("button")!.click());
   expect(rows(container)).toEqual(["Plan | now"]);
+  await act(async () => root.unmount());
+});
+
+it("restores the picked version once confirmed, offered only when there is one", async () => {
+  const { root } = await library();
+  expect(actions("Plan")).not.toContain("restore");
+  host.server[0]!.currentVersion = 2;
+  await act(async () => host.focus?.());
+  await act(async () => host.menus.get("Plan")!.press("restore"));
+  await act(async () => host.sheet!.find((each) => each.text === "v1 (now)")!.onPress?.());
+  expect(rpc).not.toHaveBeenCalledWith("pages/restoreVersion", expect.anything());
+  await act(async () => host.alert!.find((each) => each.text === "View")!.onPress?.());
+  expect(host.pushed.at(-1)).toEqual({
+    pathname: "/page-review",
+    params: { pageId: "p1", version: 1 },
+  });
+  await act(async () => host.alert!.find((each) => each.text === "Restore")!.onPress?.());
+  expect(rpc).toHaveBeenCalledWith("pages/restoreVersion", { pageId: "p1", versionId: "v-1" });
   await act(async () => root.unmount());
 });

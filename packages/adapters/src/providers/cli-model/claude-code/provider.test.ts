@@ -84,16 +84,28 @@ function configureProvider(accessCheck: (() => Promise<string | undefined>) | un
   model = models.getModel(CLAUDE_CODE_PROVIDER_ID, MODEL_ID)!;
 }
 
+const PROBE_SCENARIOS = new Set(["signed-out", "old-version", "hang-version", "hang-auth"]);
+let sharedBinDir: string | undefined;
+
 /** Puts a fake `claude` first on PATH; it records what it was started with. */
 function fakeClaude(scenario: string) {
-  const dir = mkdtempSync(join(tmpdir(), "rakazo-fake-claude-"));
-  const record = join(dir, "record.json");
+  const recordDir = mkdtempSync(join(tmpdir(), "rakazo-fake-claude-"));
+  const record = join(recordDir, "record.json");
+  // Probe scenarios need a fresh PATH so checkClaudeCode's readiness cache misses.
+  // Chat scenarios reuse one bin directory so --version and auth probes stay cached.
+  let binDir: string;
+  if (PROBE_SCENARIOS.has(scenario)) {
+    binDir = recordDir;
+  } else {
+    if (!sharedBinDir) sharedBinDir = mkdtempSync(join(tmpdir(), "rakazo-fake-claude-bin-"));
+    binDir = sharedBinDir;
+  }
   writeFileSync(
-    join(dir, "claude"),
+    join(binDir, "claude"),
     `#!/bin/sh\nexec "${process.execPath}" "${FAKE_CLI}" "${scenario}" "${record}" "$@"\n`,
     { mode: 0o755 },
   );
-  vi.stubEnv("PATH", `${dir}${delimiter}${process.env.PATH ?? ""}`);
+  vi.stubEnv("PATH", `${binDir}${delimiter}${process.env.PATH ?? ""}`);
   return {
     started: () => existsSync(record),
     spawned: () => existsSync(`${record}.spawned`),
@@ -111,6 +123,26 @@ function fakeClaude(scenario: string) {
       },
     /** Whether the fake was still running well after the reply ended. */
     survived: async () => {
+      const pidFile = `${record}.pid`;
+      if (existsSync(pidFile)) {
+        const pid = Number(readFileSync(pidFile, "utf8"));
+        try {
+          await vi.waitUntil(
+            () => {
+              try {
+                process.kill(pid, 0);
+                return false;
+              } catch (error) {
+                return (error as NodeJS.ErrnoException).code === "ESRCH";
+              }
+            },
+            { timeout: 1_200, interval: 20 },
+          );
+          return existsSync(`${record}.survived`);
+        } catch {
+          return true;
+        }
+      }
       await new Promise((resolve) => setTimeout(resolve, 1_200));
       return existsSync(`${record}.survived`);
     },
@@ -702,7 +734,7 @@ describe.skipIf(process.platform === "win32")("Claude Code CLI provider", () => 
 
   it("gives up on a CLI that stops reading its input", async () => {
     const previousIdle = process.env.MODEL_STREAM_IDLE_TIMEOUT_MS;
-    vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "500");
+    vi.stubEnv("MODEL_STREAM_IDLE_TIMEOUT_MS", "100");
     fakeClaude("deaf");
     const long: Context = {
       systemPrompt: "You are a helpful bot.",
@@ -808,13 +840,14 @@ describe("Claude Code deployment", () => {
     expect(hostCredentialSource(CLAUDE_CODE_PROVIDER_ID)).toBe("CLI");
   });
 
-  it("registers the explicitly supplied model without rereading process settings", () => {
+  it("registers all Anthropic catalog models plus an explicit custom model without rereading process settings", () => {
     vi.stubEnv("PI_DEFAULT_PROVIDER", "openrouter");
-    expect(
-      claudeCodeProvider(builtinModels(), { modelId: MODEL_ID })
-        .getModels()
-        .map((card) => card.id),
-    ).toEqual([MODEL_ID]);
+    const ids = claudeCodeProvider(builtinModels(), { modelId: "claude-custom-preview" })
+      .getModels()
+      .map((card) => card.id);
+    expect(ids[0]).toBe("claude-custom-preview");
+    expect(ids).toContain(MODEL_ID);
+    expect(ids.length).toBeGreaterThan(2);
   });
 
   it("is never offered in the model catalog", () => {

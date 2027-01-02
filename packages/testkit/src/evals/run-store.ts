@@ -8,6 +8,7 @@ import { gradedAsStored, regradable } from "./grading.js";
 import type { RecordedJudge } from "./judge-identity.js";
 import { judgeDifferences } from "./judge-identity.js";
 import type { TrialResult } from "./report.js";
+import { isScored } from "./report.js";
 
 /** The parts of an eval report the store reads; the rest is kept as written. */
 export type StoredReport = {
@@ -58,12 +59,6 @@ export type RunIndexEntry = {
 export type CasePlan =
   | { kind: "run" }
   | { kind: "reuse" | "regrade"; from: RunIndexEntry; trials: TrialResult[] };
-
-/** Trials whose outcome is the bot's, not the harness's, provider's or clock's. */
-const usable = (trial: TrialResult) =>
-  !trial.cleanupFailed &&
-  (trial.status === "passed" ||
-    (trial.status === "failed" && (trial.category === "agent" || trial.category === "product")));
 
 /**
  * Finished eval runs kept by fingerprint: `index.jsonl` with one line per run, and each report
@@ -206,7 +201,7 @@ export class RunStore {
               t.caseId === input.scenario.id &&
               t.trial <= input.trials &&
               (t.strategy ?? "current") === input.strategy &&
-              usable(t) &&
+              isScored(t) &&
               regradable(input.scenario, t),
           )
           .sort((a, b) => a.trial - b.trial);

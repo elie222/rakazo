@@ -1,13 +1,14 @@
 import type { Actor } from "@rakazo/contracts";
-import { displayName } from "@rakazo/core";
+import { ClientError, displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { personalOrganizationSlug } from "../account/bootstrap-user.js";
+import { advisoryLock, botSettingsLock, primaryBotLock } from "../database/advisory-locks.js";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
 import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { upsertReadStateIn } from "../threads/thread-reads.js";
 import { writeBotInstructions } from "./bot-instructions.js";
-import { botSettingsLock } from "./bot-locks.js";
 import {
   assertBotIdleForModeSwitch,
   assertCanChangeLockedBot,
@@ -30,6 +31,8 @@ export async function commitBotUpdate(
     threadId: string;
     botId: string;
     data: Omit<Prisma.BotUncheckedUpdateInput, "instructions"> & { instructions?: string };
+    isPrimary?: boolean;
+    proactiveEnabled?: boolean;
     emitBotUpdated: boolean;
     expectedInstructions?: string;
     expectedDisabledBuiltinTools?: string[];
@@ -108,6 +111,8 @@ export async function commitBotUpdate(
       : {}),
   };
   if (
+    options.isPrimary === undefined &&
+    options.proactiveEnabled === undefined &&
     !options.emitBotUpdated &&
     options.data.conversationMode === undefined &&
     options.data.instructions === undefined &&
@@ -141,8 +146,7 @@ export async function commitBotUpdate(
   const committed = await options.prisma.$transaction(async (tx) => {
     // A member's mute write takes the same lock, so neither can move a choice onto a chat the
     // other is about to hide.
-    await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(hashtextextended(${botSettingsLock(options.botId)}, 0))::text AS "lock"`;
+    await advisoryLock(tx, botSettingsLock(options.botId));
     // The owner's share lock comes first: a timezone save holds the user row while it
     // moves routines, and a routine wake inserts a task whose foreign key waits for the
     // thread, so thread → user closes a cycle user → routines → thread around this write.
@@ -171,6 +175,16 @@ export async function commitBotUpdate(
       Array.isArray(lockedThreads) && lockedThreads.length > 0
         ? [...new Set(lockedThreads.map((row) => row.id))]
         : [options.threadId];
+    if (options.isPrimary !== undefined || options.proactiveEnabled !== undefined) {
+      const userId = options.actor?.userId;
+      if (
+        !userId ||
+        data.conversationMode !== undefined ||
+        (options.isPrimary !== undefined && options.proactiveEnabled !== undefined)
+      )
+        throw new ClientError("BAD_REQUEST", "Change one assistant setting at a time.");
+      await advisoryLock(tx, primaryBotLock(userId));
+    }
     if (options.actor)
       await assertCanChangeLockedBot(
         tx,
@@ -178,6 +192,49 @@ export async function commitBotUpdate(
         options.botId,
         data.conversationMode !== undefined,
       );
+    if (options.isPrimary !== undefined || options.proactiveEnabled !== undefined) {
+      const userId = options.actor!.userId;
+      const primary = await tx.bot.findFirst({
+        where: {
+          id: options.botId,
+          spaceId: options.spaceId,
+          userId,
+          archivedAt: null,
+          space: {
+            isDefault: true,
+            createdByUserId: userId,
+            organization: { slug: personalOrganizationSlug(userId) },
+          },
+          OR: [
+            { conversationMode: "private" },
+            { space: { memberships: { none: { userId: { not: userId } } } } },
+          ],
+        },
+        select: { primaryForUserId: true },
+      });
+      if (!primary || (!options.isPrimary && primary.primaryForUserId !== userId))
+        throw new ClientError(
+          "CONFLICT",
+          "Choose a private primary bot in your personal space first.",
+        );
+      if (options.isPrimary !== undefined) {
+        if (options.isPrimary)
+          await tx.bot.updateMany({
+            where: {
+              primaryForUserId: userId,
+              spaceId: options.spaceId,
+              id: { not: options.botId },
+            },
+            data: clearedPrimaryBot,
+          });
+        data.primaryForUserId = options.isPrimary ? userId : null;
+        if (!options.isPrimary || primary.primaryForUserId !== userId)
+          data.proactiveEnabled = false;
+      } else data.proactiveEnabled = options.proactiveEnabled;
+    }
+    if (data.conversationMode === "shared") {
+      Object.assign(data, clearedPrimaryBot);
+    }
     let afterModeSwitch: (() => Promise<void>) | undefined;
     if (data.conversationMode !== undefined) {
       await assertBotIdleForModeSwitch(tx, options.botId);
@@ -346,3 +403,5 @@ export function botProfileLabelsChanged(input: {
     input.avatarSet !== undefined
   );
 }
+
+export const clearedPrimaryBot = { primaryForUserId: null, proactiveEnabled: false } as const;

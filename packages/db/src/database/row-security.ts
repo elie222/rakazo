@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHmac } from "node:crypto";
+import { deriveKey } from "@rakazo/core/node/signed-token";
 import { getLogger } from "@rakazo/logging";
 import type { Pool, PoolClient } from "pg";
 import type { PrismaClient } from "../generated/prisma/client.js";
@@ -115,7 +115,6 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "BrowserSyncConnection",
   "BrowserSyncSite",
   "BillingAuditEvent",
-  "ComputerAllowanceGrant",
   "MediaCharge",
   "PushRegistration",
   "CallPushDevice",
@@ -123,6 +122,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "DesktopPushDevice",
   "WorkActivityStartToken",
   "EmailSend",
+  "ExternalEffect",
   "Thread",
   "ThreadRead",
   "Message",
@@ -146,6 +146,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "MemberMemoryRevision",
   "MemorySuggestion",
   "Artifact",
+  "ArtifactUploadPart",
   "Secret",
   "BotSecret",
   "OrganizationLogin",
@@ -172,7 +173,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "Bot",
   "BotMember",
   "Run",
-  "Task",
+  "Attempt",
   "TaskCallback",
   "Routine",
   "Connection",
@@ -233,8 +234,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "BrowserProfile",
   "NotificationPreference",
   "ActionAutoReviewPreference",
-  "AiDataConsent",
-  "AiDataDecline",
+  "AiDataDecision",
   "SpaceMemoryConfig",
   "BotSection",
   "ChatGroup",
@@ -250,7 +250,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
  */
 export function rlsBypassKey(connectionString: string | undefined): string {
   const { password } = credentials(connectionString);
-  return password ? createHmac("sha256", password).update("rakazo rls bypass").digest("hex") : "";
+  return password ? deriveKey(password, "rakazo rls bypass").toString("hex") : "";
 }
 
 // As pg-connection-string reads them: query parameters win over the URL's userinfo, and a

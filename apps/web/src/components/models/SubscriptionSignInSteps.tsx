@@ -3,7 +3,9 @@ import type { ModelCatalogEntry, ModelOAuthBegin } from "@rakazo/contracts";
 import type { StepperStep } from "@rakazo/ui-web";
 import { Button, buttonVariants, FormActions, Input, Stepper } from "@rakazo/ui-web";
 import { ArrowUpRight, Check } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
+
+type ButtonProps = ComponentProps<typeof Button>;
 
 /**
  * Signing in with a subscription, one step at a time: any setting the provider needs turned on,
@@ -14,6 +16,8 @@ export function SubscriptionSignInSteps({
   oauth,
   setup,
   startLabel,
+  startVariant,
+  startSize,
   starting,
   disabled = starting,
   onStart,
@@ -21,6 +25,7 @@ export function SubscriptionSignInSteps({
   codeCopied,
   onCopyCode,
   pasteCode,
+  submittingCode = false,
   onPasteCodeChange,
   onSubmitCode,
   onPageOpened,
@@ -29,6 +34,8 @@ export function SubscriptionSignInSteps({
   oauth: ModelOAuthBegin | null;
   setup: ModelCatalogEntry["signInSetup"];
   startLabel: ReactNode;
+  startVariant?: ButtonProps["variant"];
+  startSize?: ButtonProps["size"];
   starting: boolean;
   /** Also while other work on the connection is saving. */
   disabled?: boolean;
@@ -38,6 +45,7 @@ export function SubscriptionSignInSteps({
   codeCopied: boolean;
   onCopyCode: (code: string) => void;
   pasteCode: string;
+  submittingCode?: boolean;
   onPasteCodeChange: (code: string) => void;
   onSubmitCode: () => void;
   onPageOpened: () => void;
@@ -46,7 +54,13 @@ export function SubscriptionSignInSteps({
 }) {
   const { t } = useLingui();
   const start = (
-    <Button className="mt-2" disabled={disabled} onClick={onStart}>
+    <Button
+      className="mt-2"
+      variant={startVariant}
+      size={startSize}
+      disabled={disabled}
+      onClick={onStart}
+    >
       {starting ? <Trans>Starting…</Trans> : startLabel}
     </Button>
   );
@@ -136,7 +150,7 @@ export function SubscriptionSignInSteps({
       ...setupStep,
       {
         id: "open",
-        status: "current",
+        status: submittingCode ? "complete" : "current",
         title: <Trans>Sign in at {host}</Trans>,
         description: (
           <a
@@ -153,21 +167,27 @@ export function SubscriptionSignInSteps({
       },
       {
         id: "paste",
-        status: "upcoming",
+        status: submittingCode ? "current" : "upcoming",
+        busy: submittingCode,
         title: t`Paste the code it shows you`,
         description: (
           <>
             <span className="mt-2 flex items-center gap-2">
               <Input
                 value={pasteCode}
+                disabled={submittingCode}
                 onChange={(e) => onPasteCodeChange(e.target.value)}
                 aria-label={t`Code from ${host}`}
                 placeholder={t`Paste code`}
                 autoComplete="off"
                 spellCheck={false}
               />
-              <Button variant="secondary" disabled={!pasteCode.trim()} onClick={onSubmitCode}>
-                <Trans>Submit</Trans>
+              <Button
+                variant="secondary"
+                disabled={submittingCode || !pasteCode.trim()}
+                onClick={onSubmitCode}
+              >
+                {submittingCode ? <Trans>Connecting…</Trans> : <Trans>Submit</Trans>}
               </Button>
             </span>
             <Button variant="text" size="sm" className="mt-2" onClick={onRestart}>

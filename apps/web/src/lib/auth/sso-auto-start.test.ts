@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { afterEach, expect, it, vi } from "vitest";
 import { holdSsoAutoStart, releaseSsoAutoStart, ssoAutoStartAllowed } from "./sso-auto-start";
 

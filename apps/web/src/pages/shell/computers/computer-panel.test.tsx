@@ -1,8 +1,8 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { Bot, ComputerStatus } from "@rakazo/contracts";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -16,6 +16,12 @@ vi.mock("@rakazo/ui-web", () => ({
     ...props
   }: ComponentProps<"button"> & { variant?: string; size?: string }) => (
     <button type="button" {...props} />
+  ),
+  Disclosure: ({ summary, children }: { summary: ReactNode; children: ReactNode }) => (
+    <div>
+      <button type="button">{summary}</button>
+      <div>{children}</div>
+    </div>
   ),
 }));
 vi.mock("../../../components/computers/ComputersUnavailableHint", () => ({
@@ -51,7 +57,13 @@ function computer(state: ComputerStatus["state"]): ComputerStatus {
 async function render(
   status: ComputerStatus | null,
   onOpen = vi.fn(),
-  disk?: { cleaningUpDisk?: boolean; onCleanUpDisk: () => void; onDismissDiskWarning: () => void },
+  disk?: {
+    cleaningUpBackup?: boolean;
+    onCleanUpBackup?: (prompt: string) => void;
+    cleaningUpDisk?: boolean;
+    onCleanUpDisk?: () => void;
+    onDismissDiskWarning?: () => void;
+  },
   embeddedScreenUrl: string | null = null,
 ) {
   await act(async () => {
@@ -177,4 +189,33 @@ it("shows no disk warning while the disk has room", async () => {
     onDismissDiskWarning: vi.fn(),
   });
   expect(container.querySelector('[data-testid="computer-disk-warning"]')).toBeNull();
+});
+
+it("shows workspace usage and limit on backup skipped and lets the user ask the bot to clean up", async () => {
+  const onCleanUpBackup = vi.fn();
+  await render(
+    {
+      ...computer("suspended"),
+      backupLimit: {
+        unit: "bytes",
+        selected: 5 * 1024 ** 3 + Math.round(344.87 * 1024 ** 2),
+        maximum: 5 * 1024 ** 3,
+        groups: [{ kind: "archives", files: 2, bytes: 400 * 1024 ** 2 }],
+      },
+    },
+    vi.fn(),
+    { onCleanUpBackup },
+  );
+  const warning = container.querySelector('[data-testid="computer-backup-warning"]');
+  expect(warning?.textContent).toContain("Backup skipped · 5.34\u00a0GB / 5\u00a0GB");
+  expect(warning?.textContent).toContain(
+    "Free at least 344.87\u00a0MB, starting with old archives.",
+  );
+  const buttons = Array.from(warning?.querySelectorAll("button") ?? []);
+  const cleanUp = buttons.find((b) => b.textContent?.includes("Ask bot to clean up"));
+  expect(cleanUp).toBeDefined();
+  await act(async () => cleanUp?.click());
+  expect(onCleanUpBackup).toHaveBeenCalledOnce();
+  expect(onCleanUpBackup.mock.calls[0]?.[0]).toContain("5.34\u00a0GB of 5\u00a0GB limit");
+  expect(onCleanUpBackup.mock.calls[0]?.[0]).toContain("old archives");
 });

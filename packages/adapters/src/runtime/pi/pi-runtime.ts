@@ -12,7 +12,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
-import { MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
+import { errorMessage, MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
@@ -46,11 +46,12 @@ import {
   resizeRuntimeTarget,
   resolveRuntimeModel,
   sameModelTarget,
+  targetAcceptsImages,
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
 import { createTurnOutput } from "./pi-runtime-output.js";
 import { captureTurnTranscript, captureVisibleHistoryPrefix } from "./pi-runtime-transcript.js";
-import { preparePiTurn } from "./pi-runtime-turn.js";
+import { appendLiveMemory, preparePiTurn } from "./pi-runtime-turn.js";
 import type { PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
 import { conversationSessionId, reliableModelStream } from "./stream/pi-runtime-stream.js";
@@ -125,6 +126,7 @@ export class PiAgentRuntime implements AgentRuntime {
       contractVersion: "1",
       adapterVersion: "0.1.0",
       capabilities: {
+        liveMemory: true,
         streaming: true,
         compaction: true,
         tools: true,
@@ -290,6 +292,7 @@ export class PiAgentRuntime implements AgentRuntime {
           toolCallBudget: trackedBudget,
           toolCallSeq: { value: 0 },
           providerToolCallIds: new Map(),
+          liveToolNames: request.liveMemory ? new Map() : undefined,
           abortTurn: () => undefined,
           signal,
           pausePending: false,
@@ -425,7 +428,7 @@ export class PiAgentRuntime implements AgentRuntime {
           requiresImageInput: () => prepared.hasCurrentImages,
           stream: (target, ctx, options) => {
             let accepted = false;
-            if (prepared.hasCurrentImages && !target.model.input.includes("image")) {
+            if (prepared.hasCurrentImages && !targetAcceptsImages(target)) {
               throw new Error(MODEL_IMAGE_INPUT_ERROR);
             }
             // Scope the session after fallback selects the connection, independently of history.
@@ -718,6 +721,7 @@ export class PiAgentRuntime implements AgentRuntime {
             if (turn.toolResults.length > 0 && !signal.aborted) {
               const next = budget.afterTools();
               if (next?.action === "end") return next;
+              appendLiveMemory(host, turn.toolResults);
               if (next) agent.steer({ role: "user", content: next.content, timestamp: Date.now() });
             }
             // Steered, so the output reaches the next model request like a tool result. A
@@ -946,7 +950,7 @@ export class PiAgentRuntime implements AgentRuntime {
         queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {
         span?.setStatus({ status: "error" });
-        const message = sanitizeError(error instanceof Error ? error.message : String(error));
+        const message = sanitizeError(errorMessage(error));
         queue.fail(
           error instanceof TransientModelError
             ? new TransientModelError(message)
@@ -957,6 +961,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 : attachRejectedRequests(new Error(message), rejectedRequestsOf(error) ?? []),
         );
       } finally {
+        request.liveMemory?.close();
         stopThinking();
         signal.removeEventListener("abort", stopThinking);
         queue.close();

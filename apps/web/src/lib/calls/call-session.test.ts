@@ -142,10 +142,12 @@ describe("call session", () => {
 
   it("goes on turn by turn, saying why, when a live call is refused", async () => {
     const live = await liveCall();
+    live.onUpdate({ endsAt: new Date(Date.now() + 60_000).toISOString() });
     live.onFallback("No access to this model.");
     expect(getSnapshot()).toMatchObject({
       phase: "listening",
       caption: "No access to this model.",
+      endsAt: undefined,
     });
     expect(listen).toHaveBeenCalledOnce();
   });
@@ -244,6 +246,84 @@ describe("call session", () => {
     live.onEnd("The voice service ended the call.");
     expect(getSnapshot()).toBeNull();
     expect(toastError.mock.calls).toEqual([["The voice service ended the call."]]);
+  });
+
+  it("tells the caller to enter a pending secret code on screen during a live call", async () => {
+    getThread.mockResolvedValueOnce(secretAskSnapshot() as never);
+
+    const live = await liveCall();
+    const client = vi.mocked(startLiveVoiceSession).mock.results[0]!.value as {
+      setMuted: ReturnType<typeof vi.fn>;
+    };
+    const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+
+    // Thread loads before live audio is ready: still ringing, mic held muted.
+    await feed.refresh();
+    expect(live.isMuted()).toBe(true);
+    expect(client.setMuted).toHaveBeenLastCalledWith(true);
+
+    // Once live voice connects, the prompt appears instead of blank Listening.
+    live.onUpdate({ phase: "listening", connectedAt: Date.now(), caption: "" });
+    expect(getSnapshot()).toMatchObject({
+      phase: "listening",
+      caption: "Hang up, then enter the code on screen.",
+    });
+
+    // Toggling mute does not unmute the live mic while the secret ask is pending.
+    toggleMute();
+    toggleMute();
+    expect(live.isMuted()).toBe(true);
+    expect(client.setMuted).toHaveBeenLastCalledWith(true);
+
+    // Once the secret ask is resolved, the prompt clears and the mic unmutes.
+    getThread.mockResolvedValueOnce({
+      ...snapshot([], { id: "run-secret", status: "running" } as ThreadSnapshot["run"]),
+      cursor: 4,
+    } as never);
+    await feed.refresh();
+    expect(live.isMuted()).toBe(false);
+    expect(client.setMuted).toHaveBeenLastCalledWith(false);
+    expect(getSnapshot()?.caption).toBe("");
+  });
+
+  it("shows the secret code prompt if the thread loads after live voice connects", async () => {
+    getThread.mockResolvedValueOnce(secretAskSnapshot() as never);
+
+    const live = await liveCall();
+    const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+
+    live.onUpdate({ phase: "listening", connectedAt: Date.now(), caption: "" });
+    expect(getSnapshot()?.caption).toBe("");
+
+    await feed.refresh();
+    expect(live.isMuted()).toBe(true);
+    expect(getSnapshot()).toMatchObject({
+      phase: "listening",
+      caption: "Hang up, then enter the code on screen.",
+    });
+  });
+
+  it("tells the caller to enter a pending secret code on screen in a turn-based call and resumes once cleared", async () => {
+    getThread.mockResolvedValueOnce(secretAskSnapshot() as never);
+
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+    expect(listen).toHaveBeenCalledTimes(1);
+
+    await feed.refresh();
+    expect(dictation.stop).toHaveBeenCalledWith("cancel");
+    expect(getSnapshot()).toMatchObject({
+      phase: "listening",
+      caption: "Hang up, then enter the code on screen.",
+    });
+
+    getThread.mockResolvedValueOnce({
+      ...snapshot([], { id: "run-secret", status: "running" } as ThreadSnapshot["run"]),
+      cursor: 4,
+    } as never);
+    await feed.refresh();
+    expect(getSnapshot()?.caption).toBe("");
+    expect(listen).toHaveBeenCalledTimes(2);
   });
 
   it("ends the call once the bot has moved this person to another chat", async () => {
@@ -2433,6 +2513,20 @@ function snapshot(messages: ThreadMessage[], run: ThreadSnapshot["run"] = null):
     olderCursor: null,
     run,
   };
+}
+
+function secretAskSnapshot(): ThreadSnapshot {
+  return snapshot(
+    [
+      {
+        id: "ask-secret",
+        role: "bot",
+        runId: "run-secret",
+        blocks: [{ kind: "ask", text: "Enter code", input: "secret", status: "pending" }],
+      } as ThreadMessage,
+    ],
+    { id: "run-secret", status: "waiting_input" } as ThreadSnapshot["run"],
+  );
 }
 
 describe("call pickup", () => {

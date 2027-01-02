@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { beforeEach, expect, it } from "vitest";
 import { clearSpaceSelection, selectSpace } from "../query/rpc";
 import { rememberLastChat, reopenLastChat } from "./last-chat";

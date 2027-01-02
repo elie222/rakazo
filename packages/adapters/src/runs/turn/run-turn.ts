@@ -387,7 +387,7 @@ async function streamText(ctx: RunContext, event: RuntimeEvent<"text">, held: He
   }
   reply.assembled += event.text;
   reply.currentTextSegment += event.text;
-  ctx.state.toolCallStreak = { key: undefined, count: 0 };
+  if (event.text.trim()) ctx.state.toolCallStreak = { key: undefined, count: 0 };
   tryFlushPendingTools(reply);
   if (held.active) {
     held.separator += separator;

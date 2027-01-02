@@ -1,4 +1,8 @@
-import { ClientError } from "@rakazo/core";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { ClientError, jitterMs, retry } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
+import type { PrismaClient } from "../generated/prisma/client.js";
+import { Prisma } from "../generated/prisma/client.js";
 
 // Transactions that lock the thread row before writing run state share the body budget: the
 // lock is held up to 15s by snapshot reads, Prisma's 5s default counts that wait, and expiring
@@ -8,8 +12,31 @@ import { ClientError } from "@rakazo/core";
 // a connection late would fail the checkout instead of waiting.
 export const THREAD_LOCK_TRANSACTION_OPTIONS = { timeout: 20_000 };
 
+// Transactions that lock an organization's `model_credit_accounts` row wait in turn behind
+// concurrent reservations, settlements, and grants on the same wallet. Prisma's 5s default counts
+// that lock wait and expires mid-transaction. Omit `maxWait` so the client's longer pool-checkout
+// wait stays intact.
+export const CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS = { timeout: 20_000 };
+
 const MAX_TRANSACTION_ATTEMPTS = 3;
+const CONTENDED_BACKOFF_MS = 10;
 const RETRYABLE_DATABASE_CODES = new Set(["40001", "40P01"]);
+const inRetryLoop = new AsyncLocalStorage<boolean>();
+
+type TransactionOptions = {
+  /** Run at PostgreSQL `Serializable` isolation, always wrapped in conflict retry. */
+  serializable?: boolean;
+  isolationLevel?: Exclude<Prisma.TransactionIsolationLevel, "Serializable">;
+  maxWait?: number;
+  timeout?: number;
+  /**
+   * Tries in total for a write that many callers make at once. Each retry then waits a jittered,
+   * doubling pause, so the callers that conflicted do not collide again.
+   */
+  contendedAttempts?: number;
+};
+
+type TransactionClient = Pick<PrismaClient, "$transaction">;
 
 /**
  * A transaction found what it read changed under it. It is run again, and when that keeps
@@ -28,31 +55,91 @@ export class TransactionConflictError extends ClientError {
  */
 const UNSTARTED_TRANSACTION = /Unable to start a transaction in the given time/;
 
-function isRetryableTransactionConflict(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  if (error instanceof TransactionConflictError) return true;
-  if (error instanceof Error && UNSTARTED_TRANSACTION.test(error.message)) return true;
+/** The Postgres or Prisma code of a deadlock or serialization failure, when the error is one. */
+function conflictCodeOf(error: object): string | undefined {
   // A conflict at commit reaches the caller as the driver adapter's own error, unwrapped.
   const driverCode = (error as { cause?: { originalCode?: unknown } }).cause?.originalCode;
-  if (typeof driverCode === "string" && RETRYABLE_DATABASE_CODES.has(driverCode)) return true;
-  if (!("code" in error)) return false;
+  if (typeof driverCode === "string" && RETRYABLE_DATABASE_CODES.has(driverCode)) return driverCode;
   const prismaError = error as {
     code?: unknown;
     meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
   };
-  if (prismaError.code === "P2034") return true;
   const databaseCode = prismaError.meta?.driverAdapterError?.cause?.originalCode;
-  return typeof databaseCode === "string" && RETRYABLE_DATABASE_CODES.has(databaseCode);
+  if (typeof databaseCode === "string" && RETRYABLE_DATABASE_CODES.has(databaseCode))
+    return databaseCode;
+  return prismaError.code === "P2034" ? "P2034" : undefined;
+}
+
+/** The frame that called the transaction helper, so a logged conflict names its transaction. */
+function operationOf(site: Error): string | undefined {
+  return site.stack?.split("\n")[2]?.trim().replace(/^at /, "");
+}
+
+function isRetryableTransactionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  return (
+    conflictCodeOf(error) !== undefined ||
+    error instanceof TransactionConflictError ||
+    (error instanceof Error && UNSTARTED_TRANSACTION.test(error.message))
+  );
+}
+
+async function retryTransaction<T>(
+  site: Error,
+  operation: () => Promise<T>,
+  contendedAttempts?: number,
+): Promise<T> {
+  return inRetryLoop.run(true, () =>
+    retry(operation, {
+      attempts: contendedAttempts ?? MAX_TRANSACTION_ATTEMPTS,
+      delayMs: (attempt) => (contendedAttempts ? jitterMs(CONTENDED_BACKOFF_MS * 2 ** attempt) : 0),
+      retryable: isRetryableTransactionError,
+      onRetry: (error, attempt) => {
+        const code = conflictCodeOf(error as object);
+        if (code)
+          getLogger().warn("db.transaction.conflict_retried", {
+            operation: operationOf(site),
+            code,
+            attempt: attempt + 1,
+          });
+      },
+    }),
+  );
+}
+
+function toPrismaTransactionOptions(options?: TransactionOptions) {
+  if (!options) return undefined;
+  const { serializable, isolationLevel, maxWait, timeout } = options;
+  const resolvedIsolation = serializable
+    ? Prisma.TransactionIsolationLevel.Serializable
+    : isolationLevel;
+  const resolved = {
+    ...(resolvedIsolation !== undefined ? { isolationLevel: resolvedIsolation } : {}),
+    ...(maxWait !== undefined ? { maxWait } : {}),
+    ...(timeout !== undefined ? { timeout } : {}),
+  };
+  return Object.keys(resolved).length > 0 ? resolved : undefined;
+}
+
+/**
+ * Run an interactive Prisma transaction with automatic retry on serialization failures,
+ * deadlocks, and unstarted-transaction checkout timeouts.
+ *
+ * When already inside an enclosing `withTransactionRetry`, runs one attempt directly so
+ * pre-transaction preparation and the transaction retry together without multiplying attempts.
+ */
+export async function transaction<T>(
+  prisma: TransactionClient,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  options?: TransactionOptions,
+): Promise<T> {
+  const prismaOptions = toPrismaTransactionOptions(options);
+  const run = () =>
+    prismaOptions ? prisma.$transaction(fn, prismaOptions) : prisma.$transaction(fn);
+  if (inRetryLoop.getStore()) return run();
+  return retryTransaction(new Error(), run, options?.contendedAttempts);
 }
 
 export async function withTransactionRetry<T>(operation: () => Promise<T>): Promise<T> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await operation();
-    } catch (error) {
-      if (!isRetryableTransactionConflict(error) || attempt >= MAX_TRANSACTION_ATTEMPTS) {
-        throw error;
-      }
-    }
-  }
+  return retryTransaction(new Error(), operation);
 }

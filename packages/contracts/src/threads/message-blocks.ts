@@ -7,7 +7,7 @@ import {
   OneTimeCodeTarget,
 } from "../bots/bot-secrets.js";
 import { FEEDBACK_KINDS } from "../bots/builtin-tools.js";
-import { Id, IsoDate, ThinkingLevelSchema } from "../ids.js";
+import { Id, ThinkingLevelSchema } from "../ids.js";
 import { AgentImportSetupItemSchema } from "../integrations/agent-import-setup.js";
 import { McpTransportSchema } from "../integrations/mcp.js";
 import { McpAppCspSchema } from "../integrations/mcp-app.js";
@@ -253,7 +253,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     name: z.string(),
     description: z.string(),
     logo: z.string().nullable(),
-    status: z.enum(["pending", "connected"]),
+    status: z.enum(["pending", "connected", "dismissed"]),
   }),
   z.object({
     kind: z.literal("connect"),
@@ -314,6 +314,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     question: z.string().optional(),
     lines: z.number().int().nonnegative(),
     durationSeconds: z.number().int().nonnegative().optional(),
+    /** How long the credits allow when placed; only when that is less than the call's own limit. */
+    availableSeconds: z.number().int().nonnegative().optional(),
+    /** Where a credit-charged call stops unless more credit is held; it moves as holds renew. */
+    endsAt: z.string().optional(),
   }),
   z.object({ kind: z.literal("meta"), text: z.string() }),
   z.object({
@@ -507,8 +511,6 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     pageId: Id,
     version: z.number().int().positive(),
     title: z.string().max(PAGE_TITLE_MAX_LENGTH),
-    /** Set when this save brought back an earlier version: when that one was saved. */
-    restoredFrom: IsoDate.optional(),
   }),
   z.object({
     kind: z.literal("handoff"),

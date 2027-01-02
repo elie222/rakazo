@@ -15,15 +15,16 @@ import { useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import { ErrorText } from "../components/ui/error-text";
 import { currentApiBase } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
+import { useScreenHeader } from "../lib/navigation/screen-header";
 import { usePageLists } from "../lib/pages/page-lists";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { PageReviewComments } from "../lib/pages/page-review-comments";
 import { usePageReviewSignals } from "../lib/pages/page-review-reads";
 import { usePageStateSaver } from "../lib/pages/page-state";
-import { useHistoryHeader, usePageVersionHistory } from "../lib/pages/page-version-history";
 import { pageActionAllowed, pageDocument, pageMessage, takePageComment } from "../lib/pages/pages";
 import { usePageTap } from "../lib/pages/use-page-tap";
 import { targetRpcQuery, useSave } from "../lib/query/query";
@@ -31,15 +32,17 @@ import { useScreenQuery } from "../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../lib/query/settings-target";
 
 export default function PageReviewScreen() {
-  const { pageId } = useLocalSearchParams<{ pageId: string }>();
-  return <Review key={pageId} pageId={pageId} />;
+  const { pageId, version } = useLocalSearchParams<{ pageId: string; version?: string }>();
+  return <Review key={pageId} pageId={pageId} initialVersion={version} />;
 }
 
-function Review({ pageId }: { pageId: string }) {
+function Review({ pageId, initialVersion }: { pageId: string; initialVersion?: string }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const theme = useResolvedAppearance();
-  const [revision, setRevision] = useState<{ version: number; anchor?: PageSectionAnchor }>();
+  const [revision, setRevision] = useState<
+    { version: number; anchor?: PageSectionAnchor } | undefined
+  >(initialVersion ? { version: Number(initialVersion) } : undefined);
   const version = revision?.version;
   const { tappedAt, touchHandlers } = usePageTap();
   const [comment, setComment] = useState(() => takePageComment(pageId));
@@ -120,15 +123,7 @@ function Review({ pageId }: { pageId: string }) {
     setDraftId(undefined);
     setShowComments(true);
   };
-  const history = usePageVersionHistory({
-    page: draftId ? undefined : page,
-    onSelect: (version) => {
-      setShowComments(false);
-      setRevision({ version });
-    },
-    onRestored: () => setRevision(undefined),
-  });
-  useHistoryHeader(history.menu, {
+  useScreenHeader({
     title: draftId ? t`Draft revision` : showComments ? t`Comments` : page?.title,
     action: !page
       ? revision
@@ -193,40 +188,16 @@ function Review({ pageId }: { pageId: string }) {
             />
           </SettingsGroup>
         ) : null}
-        {problem ? (
-          <Text accessibilityRole="alert" style={[styles.banner, { color: tokens.destructive }]}>
-            {errorText(problem)}
-          </Text>
-        ) : null}
+        {problem ? <ErrorText style={styles.banner}>{errorText(problem)}</ErrorText> : null}
         {!problem && stateSaver.failed && readerState ? (
-          <Text accessibilityRole="alert" style={[styles.banner, { color: tokens.destructive }]}>
+          <ErrorText style={styles.banner}>
             {t`Your changes aren't saved. Check your connection.`}
-          </Text>
-        ) : null}
-        {history.notice ? (
-          <Text
-            accessibilityLiveRegion="polite"
-            style={[styles.banner, { color: tokens.mutedForeground }]}
-          >
-            {history.notice}
-          </Text>
+          </ErrorText>
         ) : null}
         {page.version !== page.currentVersion && !draftId ? (
-          <>
-            <Text
-              style={[styles.banner, { color: tokens.mutedForeground }]}
-            >{t`Revision ${ph({ version: page.version })}`}</Text>
-            {page.owner ? (
-              <SettingsGroup>
-                <SettingsRow
-                  title={t`Restore`}
-                  disabled={history.restoring}
-                  onPress={history.confirmRestore}
-                />
-                <SettingsRow title={t`Back to latest`} onPress={backToLatest} />
-              </SettingsGroup>
-            ) : null}
-          </>
+          <Text
+            style={[styles.banner, { color: tokens.mutedForeground }]}
+          >{t`Revision ${ph({ version: page.version })}`}</Text>
         ) : null}
         {document.data && shown !== undefined ? (
           <SandboxedHtmlPreview

@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type {
   BillingByokCheckoutRequest,
   BillingByokPlan,
@@ -21,13 +21,15 @@ import {
 import type { BillingCancellationReason, ByokTier } from "@rakazo/contracts";
 import {
   BILLING_CANCELLATION_REASONS,
-  BYOK_TIERS,
   ByokTierSchema,
   HeldCreditAmountSchema,
   ModelCreditAmountSchema,
 } from "@rakazo/contracts";
 import { parseRetryAfter, readBoundedJsonResponse } from "@rakazo/core";
+import { verifyHexHmac } from "@rakazo/core/node/secret-equals";
 import { z } from "zod";
+import { cardSnapshotFields, stripeCardSchema } from "./stripe-card.js";
+import { encodeStripeForm } from "./stripe-form.js";
 import { stripeInvoiceRefund } from "./stripe-invoice-refund.js";
 
 const STRIPE_API_VERSION = "2026-09-30.endive";
@@ -73,10 +75,7 @@ const subscriptionSchema = z.object({
     .object({ feedback: z.string().nullish(), comment: z.string().nullish() })
     .nullish(),
   default_payment_method: z
-    .union([
-      z.string(),
-      z.object({ card: z.object({ fingerprint: z.string().nullish() }).nullish() }),
-    ])
+    .union([z.string(), z.object({ card: stripeCardSchema.nullish() })])
     .nullish(),
   latest_invoice: z
     .union([
@@ -106,10 +105,6 @@ const subscriptionSchema = z.object({
       }),
     ),
   }),
-});
-const subscriptionListSchema = z.object({
-  data: z.array(subscriptionSchema),
-  has_more: z.boolean(),
 });
 const checkoutListSchema = z.object({
   data: z.array(z.object({ id: z.string().min(1) })),
@@ -402,7 +397,8 @@ export class StripeBillingProvider implements BillingProvider {
       amountCents,
       tier === "standard"
         ? "Rakazo own-key plan"
-        : `Rakazo own-key plan (${BYOK_TIERS[tier].name})`,
+        : // The tier id, not the deployment's plan name, so a renamed plan keeps its invoice line.
+          `Rakazo own-key plan (${tier.charAt(0).toUpperCase()}${tier.slice(1)})`,
       interval,
     );
   }
@@ -820,17 +816,27 @@ export class StripeBillingProvider implements BillingProvider {
     }).catch(rethrowUncharged);
   }
 
+  async cancelTrial(customerId: string, subscriptionId: string) {
+    const trial = await this.getCustomerSubscription(customerId);
+    if (trial?.subscriptionId === subscriptionId && trial.status === "trialing" && !trial.paidAt)
+      await this.cancelSubscription(customerId, subscriptionId);
+  }
+
+  private async cancelSubscription(customerId: string, subscriptionId: string) {
+    try {
+      await this.request("DELETE", `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`);
+    } catch (error) {
+      await this.rethrowUnlessEnded(error, customerId, subscriptionId);
+    }
+  }
+
   async cancelCustomerSubscriptions(customerId: string) {
     // First, so an abandoned checkout cannot start a subscription after the cancel.
     await this.expireOpenCheckouts(customerId).catch(ignoreDeletedCustomer);
     for (const subscription of await this.listLiveSubscriptions(customerId)) {
       // Only terminal states; unpaid and paused subscriptions can still resume and charge.
       if (mapStripeSubscriptionStatus(subscription.status) === "canceled") continue;
-      try {
-        await this.request("DELETE", `/v1/subscriptions/${encodeURIComponent(subscription.id)}`);
-      } catch (error) {
-        await this.rethrowUnlessEnded(error, customerId, subscription.id);
-      }
+      await this.cancelSubscription(customerId, subscription.id);
     }
   }
 
@@ -914,25 +920,28 @@ export class StripeBillingProvider implements BillingProvider {
     });
   }
 
-  private async listSubscriptions(customerId: string): Promise<StripeSubscription[]> {
-    const all: StripeSubscription[] = [];
-    let startingAfter: string | undefined;
-    for (;;) {
-      const query = encodeStripeForm({
-        customer: customerId,
-        status: "all",
-        limit: 100,
-        starting_after: startingAfter,
-        expand: ["data.default_payment_method", "data.latest_invoice"],
-      });
-      const page = subscriptionListSchema.parse(
-        await this.request("GET", `/v1/subscriptions?${query}`),
-      );
-      all.push(...page.data);
-      const last = page.data.at(-1);
-      if (!page.has_more || !last) return all;
-      startingAfter = last.id;
-    }
+  private listSubscriptions(customerId: string) {
+    const query = encodeStripeForm({
+      customer: customerId,
+      status: "all",
+      expand: ["data.default_payment_method", "data.latest_invoice"],
+    });
+    return this.listPages(`/v1/subscriptions?${query}`, subscriptionSchema);
+  }
+
+  async listTrialCards() {
+    const query = encodeStripeForm({ status: "all", expand: ["data.default_payment_method"] });
+    const schema = subscriptionSchema
+      .pick({ id: true, default_payment_method: true })
+      .extend({ customer: z.string(), trial_start: z.number().nullish() });
+    const rows = await this.listPages(`/v1/subscriptions?${query}`, schema);
+    return rows
+      .filter((s) => s.trial_start != null)
+      .map((s) => ({
+        customerId: s.customer,
+        subscriptionId: s.id,
+        fingerprint: cardSnapshotFields(s.default_payment_method).cardFingerprint,
+      }));
   }
 
   private async request(
@@ -1059,8 +1068,6 @@ function toSnapshot(
 ): BillingSubscriptionSnapshot {
   const item = subscription.items.data[0];
   if (!item) throw new Error("Stripe subscription has no items");
-  const method = subscription.default_payment_method;
-  const fingerprint = typeof method === "object" ? method?.card?.fingerprint : undefined;
   const reason = cancellationReason(subscription.cancellation_details?.feedback);
   const comment = subscription.cancellation_details?.comment?.trim();
   const invoice = subscription.latest_invoice;
@@ -1094,7 +1101,7 @@ function toSnapshot(
             : {}),
         }
       : {}),
-    ...(fingerprint ? { cardFingerprint: fingerprint } : {}),
+    ...cardSnapshotFields(subscription.default_payment_method),
     ...(reason ? { cancellationReason: reason } : {}),
     ...(comment ? { cancellationComment: comment } : {}),
   };
@@ -1109,21 +1116,6 @@ function cancellationReason(
 
 function fromSeconds(value: number | null | undefined) {
   return value == null ? null : new Date(value * 1000);
-}
-
-/** Stripe's bracketed form encoding: `line_items[0][price]=...`. Undefined values are omitted. */
-export function encodeStripeForm(params: Record<string, unknown>): string {
-  const form = new URLSearchParams();
-  const append = (key: string, value: unknown) => {
-    if (value === undefined || value === null) return;
-    if (Array.isArray(value)) {
-      for (const [i, entry] of value.entries()) append(`${key}[${i}]`, entry);
-    } else if (typeof value === "object")
-      for (const [k, v] of Object.entries(value)) append(`${key}[${k}]`, v);
-    else form.append(key, String(value));
-  };
-  for (const [key, value] of Object.entries(params)) append(key, value);
-  return form.toString();
 }
 
 /** `stripe-signature` header value for `body` at `timestamp` (seconds). */
@@ -1173,14 +1165,9 @@ export function parseStripeWebhook(
   const timestamp = Number(parts.find(([key]) => key === "t")?.[1]);
   if (!Number.isFinite(timestamp)) return null;
   if (Math.abs(nowMs / 1000 - timestamp) > WEBHOOK_TOLERANCE_SECONDS) return null;
-  const expected = Buffer.from(
-    createHmac("sha256", secret).update(`${timestamp}.${rawBody}`).digest("hex"),
+  const valid = parts.some(
+    ([key, value]) => key === "v1" && verifyHexHmac(value, secret, `${timestamp}.${rawBody}`),
   );
-  const valid = parts.some(([key, value]) => {
-    if (key !== "v1" || !value) return false;
-    const candidate = Buffer.from(value);
-    return candidate.length === expected.length && timingSafeEqual(candidate, expected);
-  });
   if (!valid) return null;
 
   let event: { type?: unknown; data?: { object?: Record<string, unknown> } };

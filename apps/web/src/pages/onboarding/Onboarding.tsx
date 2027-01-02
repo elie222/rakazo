@@ -1,4 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
+import type { Connection, ConnectionCatalogItem } from "@rakazo/contracts";
+import { pickOnboardingApps } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AccountMenu } from "../../components/account/AccountMenu";
@@ -9,9 +12,12 @@ import { linkedPlanSearch } from "../../lib/billing/plan-selection";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
+import { AppsStep } from "./apps-step";
 import { FirstBotRetry } from "./first-bot";
 import { ModelStep } from "./model-step";
 import { useOnboardingModel } from "./use-onboarding-model";
+
+type OnboardingStep = "survey" | "model" | "apps" | "bot";
 
 export function OnboardingPage() {
   const { t } = useLingui();
@@ -24,21 +30,26 @@ export function OnboardingPage() {
   }, [search]);
   const fieldId = useId();
   const { step: routeStep } = useParams();
-  const linkedStep = routeStep === "survey" || routeStep === "model" ? routeStep : undefined;
+  const linkedStep: Exclude<OnboardingStep, "bot"> | undefined =
+    routeStep === "survey" || routeStep === "model" || routeStep === "apps" ? routeStep : undefined;
   const [creatingBot, setCreatingBot] = useState(false);
   const [surveyDone, setSurveyDone] = useState(false);
   const step = creatingBot ? "bot" : surveyDone ? "loading" : (linkedStep ?? "loading");
   const [starterCredits, setStarterCredits] = useState(false);
   const [billingEnabled, setBillingEnabled] = useState(false);
-  const [afterSurvey, setAfterSurvey] = useState<"model" | "bot" | null>(null);
+  const [afterSurvey, setAfterSurvey] = useState<"model" | "apps" | "bot" | null>(null);
   const [catalog, setCatalog] = useState<ModelCatalogEntry[]>([]);
   const [catalogFailed, setCatalogFailed] = useState(false);
+  const [appsCatalog, setAppsCatalog] = useState<ConnectionCatalogItem[]>([]);
+  const [appConnections, setAppConnections] = useState<Connection[]>([]);
+  const [appsLoaded, setAppsLoaded] = useState(false);
   const catalogRead = useRef<AbortController | null>(null);
+  const appsAvailableRef = useRef(false);
   const model = useOnboardingModel({
     catalog,
     billingEnabled,
     starterCredits,
-    onConnected: () => goTo("bot"),
+    onConnected: () => goTo(appsAvailableRef.current ? "apps" : "bot"),
   });
   const { error, modelProbe, setError } = model;
   const createStartedRef = useRef(false);
@@ -47,18 +58,40 @@ export function OnboardingPage() {
   useEffect(() => {
     const leaving = new AbortController();
     const { signal } = leaving;
-    void Promise.all([rpc.me(undefined, { signal }), loadCatalog()])
-      .then(([me]) => {
+    const loadApps = async () => {
+      if (!rpc.connections?.catalog || !rpc.connections?.list)
+        return { catalog: [], rows: [], firstBotDue: true };
+      const [items, rows, nav] = await Promise.all([
+        bestEffort("load onboarding app catalog", rpc.connections.catalog({}, { signal })),
+        bestEffort("load onboarding connections", rpc.connections.list(undefined, { signal })),
+        rpc.spaces?.list
+          ? bestEffort("load onboarding space navigation", rpc.spaces.list(undefined, { signal }))
+          : Promise.resolve(null),
+      ]);
+      return { catalog: items ?? [], rows: rows ?? [], firstBotDue: nav ? nav.firstBotDue : true };
+    };
+    void Promise.all([rpc.me(undefined, { signal }), loadCatalog(), loadApps()])
+      .then(([me, , apps]) => {
         if (signal.aborted) return;
         setBillingEnabled(me.billingEnabled);
         setStarterCredits(Boolean(me.starterCredits));
-        const next = me.needsModel || me.starterCredits ? "model" : "bot";
+        setAppsCatalog(apps.catalog);
+        setAppConnections(apps.rows);
+        setAppsLoaded(true);
+        const hasFeaturedApps =
+          apps.firstBotDue && pickOnboardingApps(apps.catalog, apps.rows).length > 0;
+        appsAvailableRef.current = hasFeaturedApps;
+        const afterModel: "apps" | "bot" = hasFeaturedApps ? "apps" : "bot";
+        const next: "model" | "apps" | "bot" =
+          me.needsModel || me.starterCredits ? "model" : afterModel;
         setAfterSurvey(next);
         if (!linkedStep) goTo(me.needsSignupSurvey ? "survey" : next);
         else if (linkedStep === "survey" && !me.needsSignupSurvey) goTo(next);
+        else if (linkedStep === "apps" && !hasFeaturedApps) goTo("bot");
       })
       .catch(() => {
         if (signal.aborted) return;
+        setAppsLoaded(true);
         setAfterSurvey("bot");
         if (!linkedStep) goTo("bot");
       });
@@ -94,7 +127,7 @@ export function OnboardingPage() {
     }
   }
 
-  function goTo(next: "survey" | "model" | "bot") {
+  function goTo(next: OnboardingStep) {
     if (next === "bot") setCreatingBot(true);
     navigate(
       {
@@ -128,11 +161,19 @@ export function OnboardingPage() {
     void createFirstBot();
   }, [step]);
 
-  if ((step === "model" && !afterSurvey) || step === "loading" || (step === "bot" && !error))
+  if (
+    (step === "model" && !afterSurvey) ||
+    (step === "apps" && !appsLoaded) ||
+    step === "loading" ||
+    (step === "bot" && !error)
+  )
     return <PageLoading />;
 
   return (
-    <div className="min-h-full bg-background px-6 py-12" data-rakazo-surface="onboarding">
+    <div
+      className="flex min-h-full items-center justify-center bg-background px-6 py-12"
+      data-rakazo-surface="onboarding"
+    >
       <AccountMenu signingOut={signingOut} onLogOut={() => void logOut()} />
       <div className="mx-auto w-full max-w-[560px]">
         {step === "survey" ? <SignupSurvey onDone={() => setSurveyDone(true)} /> : null}
@@ -141,6 +182,16 @@ export function OnboardingPage() {
             model={model}
             fieldId={fieldId}
             onRetryCatalog={catalogFailed ? () => void loadCatalog() : undefined}
+          />
+        ) : null}
+        {step === "apps" ? (
+          <AppsStep
+            catalog={appsCatalog}
+            connections={appConnections}
+            onConnectionAdded={(row) =>
+              setAppConnections((rows) => [...rows.filter((entry) => entry.id !== row.id), row])
+            }
+            onContinue={() => goTo("bot")}
           />
         ) : null}
         {step === "bot" ? (

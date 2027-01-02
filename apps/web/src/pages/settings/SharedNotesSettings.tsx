@@ -49,6 +49,23 @@ export function memoryDocumentLabel(
   return collides ? path : base;
 }
 
+/** A note's label in a list row. A long folder is cut before the note's own name is. */
+export function MemoryDocumentName({ label, className }: { label: string; className: string }) {
+  const cut = label.lastIndexOf("/");
+  const inFolder = cut > 0;
+  return (
+    <span className={`flex w-fit max-w-full ${className}`} dir={inFolder ? "ltr" : "auto"}>
+      {inFolder ? (
+        <span className="truncate text-muted-foreground">{label.slice(0, cut)}</span>
+      ) : null}
+      <span className="max-w-full shrink-0 truncate">
+        {inFolder ? "/" : null}
+        <bdi>{inFolder ? label.slice(cut + 1) : label}</bdi>
+      </span>
+    </span>
+  );
+}
+
 /** One-line plain preview of a note, skipping leading markdown headings within a bounded prefix. */
 function memoryPreviewLine(content: string): string | null {
   const scanLimit = Math.min(content.length, PREVIEW_SCAN_LIMIT);
@@ -215,13 +232,19 @@ function SharedNotesSpaceRow({
     <SettingsListRow
       label={
         <div className="min-w-0">
-          <div className="truncate text-body font-medium text-foreground" dir="auto">
+          <div
+            className="w-fit max-w-full truncate text-body font-medium text-foreground"
+            dir="auto"
+          >
             {label}
           </div>
           {listQuery.isPending ? (
             <Skeleton className="mt-1.5 h-4 w-48" />
           ) : (
-            <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
+            <p
+              className="mt-0.5 w-fit max-w-full truncate text-body-sm text-muted-foreground"
+              dir="auto"
+            >
               {listQuery.isError && docs.length === 0 ? (
                 <Trans>Could not load</Trans>
               ) : (
@@ -426,10 +449,14 @@ function SpaceSharedNotesPageContent({
                 className="min-h-14 gap-4 px-4 py-3 last:rounded-b-xl disabled:pointer-events-none disabled:opacity-50"
                 label={
                   <div className="min-w-0">
-                    <div className="truncate text-body font-medium text-foreground" dir="auto">
-                      {memoryDocumentLabel(doc.path, labels, allPaths)}
-                    </div>
-                    <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
+                    <MemoryDocumentName
+                      label={memoryDocumentLabel(doc.path, labels, allPaths)}
+                      className="text-body font-medium text-foreground"
+                    />
+                    <p
+                      className="mt-0.5 w-fit max-w-full truncate text-body-sm text-muted-foreground"
+                      dir="auto"
+                    >
                       {preview ?? <Trans>Nothing remembered yet</Trans>}
                     </p>
                   </div>

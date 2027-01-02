@@ -1,4 +1,4 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { InboxItem } from "./inbox-spaces";
 
@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   space: "space-a",
   scope: true,
   rpc: vi.fn(),
+  readSavedThread: vi.fn(),
 }));
 vi.mock("../api/api", () => ({ selectedSpaceId: () => state.space }));
 vi.mock("./chat-rpc", () => ({
@@ -22,8 +23,10 @@ vi.mock("./saved-chats", () => ({
     state.scope ? { namespace: state.space, selectionId: state.space, spaceId: state.space } : null,
   savedChatTarget: ({ botId, groupId }: { botId?: string; groupId?: string }) =>
     groupId ? `group:${groupId}` : `bot:${botId}`,
-  readSavedThread: (scope: { spaceId: string }, target: string) =>
-    state.saved.get(`${scope.spaceId}/${target}`) ?? null,
+  readSavedThread: (scope: { spaceId: string }, target: string) => {
+    state.readSavedThread(scope.spaceId, target);
+    return state.saved.get(`${scope.spaceId}/${target}`) ?? null;
+  },
   writeSavedThread: (scope: { spaceId: string }, target: string, snapshot: unknown) => {
     state.saved.set(`${scope.spaceId}/${target}`, snapshot);
   },
@@ -36,6 +39,7 @@ function preloadChats(
   chats: (({ botId: string; groupId?: undefined } | { groupId: string; botId?: undefined }) & {
     spaceId?: string;
     revision?: string;
+    updatedAt?: string;
   })[],
 ) {
   return preload(chats.map((chat) => ({ revision: "v1", ...chat })));
@@ -48,6 +52,7 @@ beforeEach(() => {
   state.space = `space-${Math.random()}`;
   state.rpc.mockReset();
   state.rpc.mockImplementation(async (_path: string, input: object) => snapshotOf(input));
+  state.readSavedThread.mockReset();
 });
 
 it("refreshes all chats including previously cached ones, one request at a time", async () => {
@@ -188,6 +193,18 @@ it("refreshes only changed conversations, including changes while fetching", asy
     { groupId: "g" },
   ]);
 });
+it("keeps unchanged chats when another Space is selected, but not one that changed who sees it", async () => {
+  // Only the selected Space's bots list their thread ID.
+  const rows = (bot: object) =>
+    inboxChats([
+      { type: "bot", bot: { id: "b", updatedAt: "1", preview: "same", ...bot } },
+    ] as unknown as InboxItem[]);
+  await preload(rows({ conversationMode: "shared", threadId: "shared-chat" }));
+  await preload(rows({ conversationMode: "shared" }));
+  expect(state.rpc).toHaveBeenCalledTimes(1);
+  await preload(rows({ conversationMode: "private" }));
+  expect(state.rpc).toHaveBeenCalledTimes(2);
+});
 it("never replaces a newer saved message with a stale response", async () => {
   const key = `${state.space}/bot:b`;
   state.saved.set(key, { threadId: "t", cursor: 9 });
@@ -220,4 +237,56 @@ it("reports a failed fetch even when a newer inbox replaces the remaining queue"
   await expect(first).rejects.toBe(error);
   await next;
   expect(state.rpc.mock.calls.map(([, input]) => input.botId)).toEqual(["gone", "new"]);
+});
+
+it("caps cold preloads to the 8 most recently updated chats and still fetches later updates", async () => {
+  const chats = Array.from({ length: 12 }, (_, index) => ({
+    botId: `b${index + 1}`,
+    updatedAt: `2026-01-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`,
+    revision: "v1",
+  }));
+  await preload(chats);
+  expect(state.rpc.mock.calls.map(([, input]) => input.botId)).toEqual([
+    "b12",
+    "b11",
+    "b10",
+    "b9",
+    "b8",
+    "b7",
+    "b6",
+    "b5",
+  ]);
+  // An unchanged inbox does not trickle-fetch the remaining cold chats.
+  await preload(chats);
+  expect(state.rpc).toHaveBeenCalledTimes(8);
+  // Once an older skipped chat receives a new revision, it is preloaded.
+  await preload(chats.map((chat) => (chat.botId === "b2" ? { ...chat, revision: "v2" } : chat)));
+  expect(state.rpc.mock.calls.slice(8).map(([, input]) => input.botId)).toEqual(["b2"]);
+});
+
+it("defers preloading until InteractionManager finishes active interactions", async () => {
+  const pending: Array<() => void> = [];
+  const pass = preload([{ botId: "b1", revision: "v1" }], (task) => {
+    pending.push(task);
+  });
+  await flush();
+  expect(state.rpc).not.toHaveBeenCalled();
+  while (pending.length > 0) {
+    pending.shift()!();
+    await flush();
+  }
+  await pass;
+  expect(state.rpc).toHaveBeenCalledTimes(1);
+});
+
+it("reuses the in-memory watermark to skip the pre-RPC saved-thread read on warm refreshes", async () => {
+  state.rpc.mockResolvedValueOnce({ threadId: "t1", cursor: 1 });
+  await preloadChats([{ botId: "b1", revision: "v1" }]);
+  expect(state.readSavedThread).toHaveBeenCalledTimes(2);
+
+  state.readSavedThread.mockClear();
+  state.rpc.mockResolvedValueOnce({ threadId: "t1", cursor: 2 });
+  await preloadChats([{ botId: "b1", revision: "v2" }]);
+  expect(state.readSavedThread).toHaveBeenCalledTimes(1);
+  expect(state.saved.get(`${state.space}/bot:b1`)).toEqual({ threadId: "t1", cursor: 2 });
 });

@@ -15,11 +15,19 @@ export function webUrl(value: unknown): string | undefined {
 }
 
 export function openViaHost(event: MouseEvent<HTMLAnchorElement>) {
+  openLinkViaHost(event, event.currentTarget, event.currentTarget.href);
+}
+
+export function openLinkViaHost(
+  event: Pick<Event, "preventDefault" | "target">,
+  link: Element,
+  url: string,
+) {
   event.preventDefault();
   const control =
     event.target instanceof Element ? event.target.closest("button, [role=dialog]") : null;
-  if (control && event.currentTarget.contains(control)) return;
-  window.parent?.postMessage({ type: OPEN_LINK_MESSAGE, url: event.currentTarget.href }, "*");
+  if (control && link.contains(control)) return;
+  window.parent?.postMessage({ type: OPEN_LINK_MESSAGE, url }, "*");
 }
 
 export function Link({ href, children }: { href: string; children?: ReactNode }) {

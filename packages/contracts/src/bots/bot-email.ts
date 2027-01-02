@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+export const BOT_EMAIL_SEND_RECIPIENTS_MAX = 10;
+
 /** Preserve mailbox casing; only the domain is case-insensitive. */
 export const BotEmailRecipientSchema = z.email().transform((address) => {
   const at = address.lastIndexOf("@");

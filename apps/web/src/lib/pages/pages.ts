@@ -22,7 +22,7 @@ import {
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { QueryKey } from "@tanstack/react-query";
-import { skipToken, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   useCallback,
@@ -37,7 +37,7 @@ import {
 import { useSearchParams } from "react-router-dom";
 import { promptDataConsent } from "../calls/voice-consent";
 import { appVisible } from "../platform/app-visible";
-import { queryClient, useSpaceQueries } from "../query/query";
+import { useSpaceQueries } from "../query/query";
 import type { RpcClient } from "../query/rpc";
 import { errorCode } from "../query/user-error";
 import { useEventListener } from "../use-event-listener";
@@ -53,9 +53,6 @@ function readSurface(on: "card" | "background"): string {
   return getComputedStyle(document.documentElement).getPropertyValue(`--${on}`).trim();
 }
 
-/** Too narrow for a page's title beside every control in words. */
-export const NARROW = "(max-width: 639px)";
-
 export function useMedia(query: string) {
   const media = useMemo(() => window.matchMedia(query), [query]);
   const [, rerender] = useReducer((count: number) => count + 1, 0);
@@ -63,10 +60,27 @@ export function useMedia(query: string) {
   return media.matches;
 }
 
+const themeListeners = new Set<() => void>();
+let themeObserver: MutationObserver | null = null;
+
 function subscribeTheme(onChange: () => void) {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  return () => observer.disconnect();
+  if (themeListeners.size === 0) {
+    themeObserver = new MutationObserver(() => {
+      for (const listener of themeListeners) listener();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+  }
+  themeListeners.add(onChange);
+  return () => {
+    themeListeners.delete(onChange);
+    if (themeListeners.size === 0) {
+      themeObserver?.disconnect();
+      themeObserver = null;
+    }
+  };
 }
 
 /** The app's light or dark theme, following changes. */
@@ -380,28 +394,6 @@ export async function askPageBot(
     })(),
   );
   return answer ?? null;
-}
-
-type Restored = { pageId: string; savedAt: string } | null;
-// In the query cache because opening an earlier version unmounts the chat and its page session.
-const RESTORED_KEY = ["page-restored"];
-export const setRestored = (next: Restored | ((current?: Restored) => Restored)) =>
-  queryClient.setQueryData<Restored>(RESTORED_KEY, next);
-
-/** When the version restored onto this page was saved; null when there is nothing to say. */
-export function useRestoredAt(pageId: string | null) {
-  const select = (restored: Restored) => (restored?.pageId === pageId ? restored.savedAt : null);
-  return useQuery({ queryKey: RESTORED_KEY, queryFn: skipToken, select }, queryClient).data ?? null;
-}
-
-/** A live message's restore of the open page; the person's next message clears it. */
-export function noteRestore({ role, blocks }: Record<string, unknown>) {
-  if (role === "user") setRestored(null);
-  const openPageId = new URLSearchParams(window.location.search).get(PAGE_PARAM);
-  for (const block of (blocks as MessageBlock[] | undefined) ?? []) {
-    if (block.kind === "page" && block.restoredFrom && block.pageId === openPageId)
-      setRestored({ pageId: block.pageId, savedAt: block.restoredFrom });
-  }
 }
 
 type Dock = { node: HTMLElement | null; page: { id: string; title: string } | null };

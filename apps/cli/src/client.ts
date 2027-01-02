@@ -95,20 +95,31 @@ export function createClient(config: CliConfig, fetchImpl: typeof fetch = fetch)
         { model: bot, stream: true, messages: [{ role: "user", content: message }] },
         true,
       );
-      if (!response.body) throw new ApiError(502, "The reply stopped before it finished");
-      for await (const event of readEvents(response.body)) {
-        if (event.data === "[DONE]") return;
-        const chunk = JSON.parse(event.data) as {
-          choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
-          error?: { message?: string };
-        };
-        if (chunk.error) throw new ApiError(500, chunk.error.message ?? "The stream stopped");
-        const content = chunk.choices?.[0]?.delta?.content;
-        if (content) yield content;
-        if (chunk.choices?.[0]?.finish_reason === "length")
-          throw new ApiError(504, "The bot is still working; follow the task for the rest");
+      const taskId = response.headers.get("x-rakazo-task-id");
+      const next = taskId && `run \`rakazo task wait ${taskId}\` for the rest`;
+      const stopped = `The reply stopped before it finished${next ? `; ${next}` : ""}`;
+      if (!response.body) throw new ApiError(502, stopped);
+      try {
+        for await (const event of readEvents(response.body)) {
+          if (event.data === "[DONE]") return;
+          const chunk = JSON.parse(event.data) as {
+            choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
+            error?: { message?: string };
+          };
+          if (chunk.error) throw new ApiError(500, chunk.error.message ?? "The stream stopped");
+          const content = chunk.choices?.[0]?.delta?.content;
+          if (content) yield content;
+          if (chunk.choices?.[0]?.finish_reason === "length")
+            throw new ApiError(
+              504,
+              `The bot is still working; ${next || "follow the task for the rest"}`,
+            );
+        }
+      } catch (error) {
+        // A dropped connection, as when the server restarts, is a TypeError from fetch.
+        if (!(error instanceof TypeError)) throw error;
       }
-      throw new ApiError(502, "The reply stopped before it finished");
+      throw new ApiError(502, stopped);
     },
   };
 }

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { DesktopUpdateState, WorkspaceAppDescriptor } from "@rakazo/contracts";
 import { CHANGELOG_URL, WORKSPACE_APPS } from "@rakazo/contracts";
 import { Toaster } from "@rakazo/ui-web";
@@ -171,6 +171,7 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Settings",
     "Skills",
     "Artifacts",
+    "Dashboard",
     "Mail",
     "Calendar",
     "Lists",

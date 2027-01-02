@@ -5,7 +5,7 @@ import {
   pageRevisionRequestSelect,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { ClientError, restoredPageTitle } from "@rakazo/core";
+import { ClientError, DAY_MS } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   canPageRequestRevision,
@@ -28,79 +28,61 @@ type Services = { prisma: PrismaClient; events: ThreadEvents };
 const MAX_OWNER_REQUESTS_PER_DAY = 10;
 const MAX_SHARED_REQUESTS_PER_DAY = 5;
 const MAX_REQUESTS_PER_REVIEWER_PER_DAY = 3;
-const DAY_MS = 86_400_000;
-const VERSION_LIST_SIZE = 50;
+const VERSION_LIST_SIZE = 20;
 
-export function listPageVersions(
-  prisma: PrismaClient,
-  actor: Actor,
-  { pageId, before }: { pageId: string; before?: number },
-) {
+export function listPageVersions(prisma: PrismaClient, actor: Actor, pageId: string) {
   return readPageReview(
     prisma,
     actor,
     pageId,
     async (tx, { page }) => {
-      const rows = await tx.pageVersion.findMany({
-        where: { pageId, version: { lt: before ?? page.currentVersion } },
+      const versions = await tx.pageVersion.findMany({
+        where: { pageId, version: { lt: page.currentVersion } },
         orderBy: { version: "desc" },
-        take: VERSION_LIST_SIZE + 1,
-        select: { version: true, title: true, createdAt: true },
+        take: VERSION_LIST_SIZE,
+        select: { id: true, version: true, createdAt: true },
       });
-      const items = rows
-        .slice(0, VERSION_LIST_SIZE)
-        .map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
-      return { items, nextCursor: rows.length > VERSION_LIST_SIZE ? items.at(-1)!.version : null };
+      return versions.map(({ id, version, createdAt }) => ({
+        id,
+        version,
+        savedAt: createdAt.toISOString(),
+      }));
     },
     true,
   );
 }
 
+/** The page keeps its current name, as when a draft is published. */
 export async function restorePageVersion(
   { prisma, events }: Services,
   actor: Actor,
-  { pageId, version }: { pageId: string; version: number },
+  { pageId, versionId }: { pageId: string; versionId: string },
 ) {
-  const restored = await writePageReview(
+  await writePageReview(
     prisma,
     actor,
     pageId,
     async (tx, { page }) => {
-      const chosen = await tx.pageVersion.findUnique({
-        where: { pageId_version: { pageId, version } },
-        select: {
-          title: true,
-          source: true,
-          code: true,
-          images: true,
-          abilities: true,
-          createdAt: true,
-        },
+      const chosen = await tx.pageVersion.findFirst({
+        where: { id: versionId, pageId },
+        select: { source: true, code: true, images: true, abilities: true },
       });
       if (!chosen) throw new IsolationError();
-      const latest = await tx.pageVersion.findUniqueOrThrow({
-        where: { pageId_version: { pageId, version: page.currentVersion } },
-        select: { title: true },
-      });
-      const { createdAt, images, ...copy } = chosen;
-      const title = restoredPageTitle(page.title, latest.title, chosen.title);
-      const savedAt = createdAt.toISOString();
-      if (page.visibility === "link" && connectsToCollections(copy.source))
+      if (page.visibility === "link" && connectsToCollections(chosen.source))
         throw new PageListsLinkError();
-      const next = page.currentVersion + 1;
+      const version = page.currentVersion + 1;
       await tx.pageVersion.create({
-        data: { ...copy, title, images: images ?? undefined, pageId, version: next },
+        data: { ...chosen, images: chosen.images ?? undefined, pageId, version, title: page.title },
       });
       await tx.page.update({
         where: { id: pageId },
-        data: { currentVersion: next, title, updatedAt: new Date() },
+        data: { currentVersion: version, updatedAt: new Date() },
       });
-      return { version: next, savedAt };
     },
     true,
   );
   await signalPage(prisma, events, pageId);
-  return restored;
+  return { ok: true as const };
 }
 
 export async function getPageRevisionRecipient(deps: RouterDeps, actor: Actor, pageId: string) {

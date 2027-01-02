@@ -37,7 +37,7 @@ import {
   readComposerDraft,
   readComposerDraftBindings,
   readComposerRetryNonce,
-  replaceComposerDraft,
+  recoverLeftComposerDraft,
   settleComposerDraftSubmission,
   subscribeComposerDraftAccepted,
   subscribeComposerDraftReplaced,
@@ -46,8 +46,9 @@ import {
 } from "../../../lib/composer/composer-draft";
 import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
-import { usePageSession, useRestoredAt } from "../../../lib/pages/pages";
+import { usePageSession } from "../../../lib/pages/pages";
 import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
+import { shortcutLetter } from "../../../lib/platform/shortcut-letter";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { ComposerReplyPreview } from "../chat/chat-context";
 import type { PendingAttachment } from "../chat/chat-shared";
@@ -64,7 +65,6 @@ import {
   handleComposerEscape,
   MentionPicker,
   PendingAttachmentChips,
-  RestoredPill,
   SlashPicker,
 } from "./composer-parts";
 import type { QuoteActions } from "./composer-quotes";
@@ -97,6 +97,7 @@ const ComposerBody = memo(function Composer({
   runError,
   runErrorId,
   modelSignIn,
+  modelConnection,
   modelFallback,
   onSwitchModel,
   onRunErrorPresented,
@@ -120,6 +121,7 @@ const ComposerBody = memo(function Composer({
   onClearReply,
   mentionTargets,
   agentSkills,
+  onMentionOpen,
   onSlashOpen,
   onSlashAction,
   hiddenSlashActions,
@@ -165,6 +167,7 @@ const ComposerBody = memo(function Composer({
   onClearReply?: () => void;
   mentionTargets?: ComposerMention[];
   agentSkills?: AgentSkillCatalogEntry[];
+  onMentionOpen?: () => void;
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
   hiddenSlashActions?: readonly SlashActionId[];
@@ -214,7 +217,9 @@ const ComposerBody = memo(function Composer({
     compositionRef.current = next;
     setComposition(next);
     editSelections.current = [];
-    if (persist) writeComposerDraft(draftKey, next.text, undefined, next.bindings, previous);
+    if (!persist) return;
+    writeComposerDraft(draftKey, next.text, undefined, next.bindings, previous);
+    keepSkills(selectedSkills);
   }
   /** False when the words went to this chat's saved draft because it is no longer shown. */
   function appendDictation(text: string): boolean {
@@ -237,6 +242,8 @@ const ComposerBody = memo(function Composer({
     setSlashQuery,
     selectedSkills,
     setSelectedSkills,
+    keepSkills,
+    forgetSentSkills,
     updatePickers,
     updateSlashQuery,
     insertMention,
@@ -257,6 +264,7 @@ const ComposerBody = memo(function Composer({
     activeOptionId,
     pickSlashOption,
   } = useComposerTriggers({
+    draftKey,
     draft,
     mentionBindings,
     selectedMentions,
@@ -266,6 +274,7 @@ const ComposerBody = memo(function Composer({
     pendingCaret,
     markEdited,
     commitComposition,
+    onMentionOpen,
     onSlashOpen,
     onSlashAction,
     hiddenSlashActions,
@@ -368,7 +377,6 @@ const ComposerBody = memo(function Composer({
     queuedDictation.current = null;
     if (editRevision.current === dictationSendDue) void send();
   }, [dictationSendDue, sending]);
-  const restoredAt = useRestoredAt(openPageId);
   const {
     textareaRef,
     onTextareaScroll,
@@ -378,7 +386,7 @@ const ComposerBody = memo(function Composer({
     composerBarRef,
     composerFieldRef,
     expanded,
-  } = useComposerLayout(draft, selectedSkills.length > 0 || restoredAt !== null);
+  } = useComposerLayout(draft, selectedSkills.length > 0);
   const grid = composerGrid(expanded, docked, Boolean(modelPicker));
   // Cmd/Ctrl+D in the message field dictates hands-free, like a keyboard press on the mic button,
   // and sends once pressed again. The field hides while recording, so the key is heard window-wide.
@@ -388,7 +396,7 @@ const ComposerBody = memo(function Composer({
     available: Boolean(phoneCallsEnabled) && !disabled && !onCall,
   };
   useEventListener(window, "keydown", (event) => {
-    if (event.repeat || event.altKey || event.shiftKey || event.key?.toLowerCase() !== "d") return;
+    if (event.repeat || event.altKey || event.shiftKey || shortcutLetter(event) !== "d") return;
     if (!primaryModifier(event, isApplePlatform())) return;
     const { talk, available } = dictateKey.current;
     if (talk.recording) {
@@ -529,6 +537,7 @@ const ComposerBody = memo(function Composer({
       settleComposerDraftSubmission(draftKey, submission, accepted);
       if (accepted) {
         citations.accepted();
+        forgetSentSkills(selectedSkills);
         recordMessageSent();
         return;
       }
@@ -552,17 +561,9 @@ const ComposerBody = memo(function Composer({
       const restored = { text: `${submitted.text} ${words}`, bindings: submitted.bindings };
       if (mountedRef.current && draftKeyRef.current === draftKey) {
         commitComposition(restored);
-        setSelectedSkills(selectedSkills);
         return;
       }
-      // Once the chat was left, a composer reopened for it owns the saved draft; only a draft
-      // still holding just these words, mentions included, is this send's to restore, and the
-      // reopened field follows it. The same spelling bound to a mention there is a newer edit.
-      if (
-        readComposerDraft(draftKey) === words &&
-        JSON.stringify(readComposerDraftBindings(draftKey)) === JSON.stringify(queued.bindings)
-      )
-        replaceComposerDraft(draftKey, restored.text, restored.bindings);
+      recoverLeftComposerDraft(draftKey, queued, restored, selectedSkills);
       return;
     }
     // Restore only an untouched draft, retaining its nonce for an unchanged retry.
@@ -671,6 +672,7 @@ const ComposerBody = memo(function Composer({
         runError={runError}
         runErrorId={runErrorId}
         modelSignIn={modelSignIn}
+        modelConnection={modelConnection}
         modelFallback={modelFallback}
         onSwitchModel={onSwitchModel}
         onRunErrorPresented={onRunErrorPresented}
@@ -815,7 +817,6 @@ const ComposerBody = memo(function Composer({
           data-testid="composer-field"
           className={`flex min-w-0 flex-wrap items-end gap-1.5 ${grid.field}`}
         >
-          {restoredAt ? <RestoredPill savedAt={restoredAt} /> : null}
           {selectedSkills.map((selectedSkill) => (
             <ComposerChip
               key={selectedSkill.id}
@@ -940,13 +941,11 @@ const ComposerBody = memo(function Composer({
               }}
               disabled={disabled}
               placeholder={
-                !showComposerPlaceholder
-                  ? undefined
-                  : docked && openPageId
-                    ? t`Ask about this page`
-                    : activeName
-                      ? t`Message ${activeName}`
-                      : t`Message…`
+                showComposerPlaceholder
+                  ? activeName
+                    ? t`Message ${activeName}`
+                    : t`Message…`
+                  : undefined
               }
               aria-label={activeName ? t`Message ${activeName}` : t`Message`}
               role="combobox"

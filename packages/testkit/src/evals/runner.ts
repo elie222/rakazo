@@ -490,25 +490,6 @@ export async function runTrial(
       if (scenario.computerFiles.some((file) => file.owner === "peer") && !peer)
         throw new EvalFailure("harness", "Peer computer files need the case's peer bot");
     }
-    if (scenario.routine) {
-      await rpc(app, cookie, "routines/create", {
-        botId,
-        name: scenario.routine.name ?? "Release watch",
-        prompt: scenario.routine.prompt,
-        crons: scenario.routine.webhook ? [] : ["0 9 * * *"],
-        ...(scenario.routine.webhook ? { webhookEnabled: true } : {}),
-        timezone: "UTC",
-        active: true,
-        notify: true,
-      });
-      if (scenario.routine.webhook)
-        ({ secret: webhookSecret } = await rpc<{ secret: string }>(
-          app,
-          cookie,
-          "bots/rotateWebhookSecret",
-          { botId },
-        ));
-    }
     const botAuthor = (author: string | undefined) => {
       if (!author) return botId;
       const id = group?.memberIds.get(author);
@@ -618,23 +599,13 @@ export async function runTrial(
           where: { threadId_seq: { threadId: thread.id, seq: 12 } },
           select: { id: true },
         });
-        const task = await prisma.task.create({
-          data: {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            botId,
-            threadId: thread.id,
-            prompt: "Synthetic prior Aurora investigation",
-            status: "completed",
-          },
-        });
         const linkedRun = await prisma.run.create({
           data: {
             spaceId: actor.spaceId,
             userId: actor.userId,
             botId,
             threadId: thread.id,
-            taskId: task.id,
+            prompt: "Synthetic prior Aurora investigation",
             status: "completed",
             trigger: "user",
             sourceMessageId: source.id,
@@ -686,6 +657,33 @@ export async function runTrial(
             "Seeded history was not compacted; only the current context strategy compacts",
           );
       }
+    }
+    // After the history, so the seeded messages keep their own sequence numbers.
+    if (scenario.routine) {
+      const routine = await rpc<{ id: string }>(app, cookie, "routines/create", {
+        botId,
+        name: scenario.routine.name ?? "Release watch",
+        prompt: scenario.routine.prompt,
+        crons: scenario.routine.webhook ? [] : [scenario.routine.cron ?? "0 9 * * *"],
+        ...(scenario.routine.webhook ? { webhookEnabled: true } : {}),
+        timezone: "UTC",
+        active: true,
+        notify: true,
+      });
+      if (scenario.history && seededThreadId)
+        await linkSeededTurns(prisma, scenario.history.messages, {
+          ...actors[actors.length - 1]!,
+          threadId: seededThreadId,
+          botId,
+          routineId: routine.id,
+        });
+      if (scenario.routine.webhook)
+        ({ secret: webhookSecret } = await rpc<{ secret: string }>(
+          app,
+          cookie,
+          "bots/rotateWebhookSecret",
+          { botId },
+        ));
     }
     if (scenario.taughtSkill) {
       // Human-authored fixture setup via the same API as the teaching UI; no model work is prefilled.
@@ -891,13 +889,37 @@ export async function runTrial(
       } else if ("slack" in step) {
         if (!messagingLinked) {
           const link = await rpc<{ code: string }>(app, cookie, "messaging/link/start", { botId });
-          await messaging.emitInbound({
+          const codeMessage = await messaging.emitInbound({
             isDirect: true,
             from: messagingAddress,
             fromLabel: "Teammate",
             content: link.code,
           });
-          await poll(async () => (messaging.sent.length > 0 ? true : undefined), deadline);
+          // A new chat confirms the account the code names before it is linked.
+          await poll(
+            async () =>
+              (await prisma.messagingOutbound.findFirst({
+                where: {
+                  threadId: codeMessage.threadId,
+                  kind: "link",
+                  status: "sent",
+                  providerHandle: { not: null },
+                },
+                select: { id: true },
+              })) ?? undefined,
+            deadline,
+          );
+          const sentBeforeYes = messaging.sent.length;
+          await messaging.emitInbound({
+            isDirect: true,
+            from: messagingAddress,
+            fromLabel: "Teammate",
+            content: "YES",
+          });
+          await poll(
+            async () => (messaging.sent.length > sentBeforeYes ? true : undefined),
+            deadline,
+          );
           messaging.resetWitnesses();
           messagingLinked = true;
         }
@@ -971,7 +993,13 @@ export async function runTrial(
           async () =>
             (
               await prisma.run.findFirst({
-                where: { botId, routineId: routine.id, id: { notIn: runIds } },
+                // Seeded history can hold earlier runs of this routine.
+                where: {
+                  botId,
+                  routineId: routine.id,
+                  id: { notIn: runIds },
+                  createdAt: { gt: scheduledFor },
+                },
                 orderBy: { createdAt: "desc" },
               })
             )?.id,
@@ -1702,23 +1730,13 @@ async function deliverPeerMessage(
     select: { spaceId: true, userId: true, thread: { select: { id: true } } },
   });
   if (!thread) throw new EvalFailure("harness", "Peer bot has no chat");
-  const task = await prisma.task.create({
-    data: {
-      spaceId,
-      userId,
-      botId: peer.id,
-      threadId: thread.id,
-      prompt: "Synthetic peer turn",
-      status: "completed",
-    },
-  });
   const run = await prisma.run.create({
     data: {
       spaceId,
       userId,
       botId: peer.id,
       threadId: thread.id,
-      taskId: task.id,
+      prompt: "Synthetic peer turn",
       status: groupId ? "running" : "completed",
       trigger: "user",
       completedAt: groupId ? null : new Date(),
@@ -1972,4 +1990,42 @@ export async function cleanupActors(
   }
   if (!stable) failures.push(new Error("Trial scope did not become idle"));
   if (failures.length) throw new Error("Trial work could not be stopped", { cause: failures });
+}
+
+/**
+ * A routine reads only its owner's messages, the bot's replies in turns the owner started and its
+ * own latest results, so seeded history needs the authors and runs a real chat would have.
+ */
+async function linkSeededTurns(
+  prisma: EvalApp["prisma"],
+  messages: HistoryMessage[],
+  seeded: { threadId: string; botId: string; routineId: string; spaceId: string; userId: string },
+) {
+  const stored = await prisma.message.findMany({
+    where: { threadId: seeded.threadId, seq: { lt: messages.length } },
+    select: { id: true, seq: true },
+  });
+  const ids = new Map(stored.map((m) => [m.seq, m.id]));
+  for (const m of messages) {
+    const id = ids.get(m.seq)!;
+    if (m.role === "user") {
+      await prisma.message.update({ where: { id }, data: { authorUserId: seeded.userId } });
+      continue;
+    }
+    const run = await prisma.run.create({
+      data: {
+        spaceId: seeded.spaceId,
+        userId: seeded.userId,
+        botId: seeded.botId,
+        threadId: seeded.threadId,
+        prompt: "Synthetic earlier turn",
+        status: "completed",
+        trigger: m.turn === "routine" ? "routine" : m.turn === "peer" ? "bot_message" : "user",
+        ...(m.turn === "routine" ? { routineId: seeded.routineId } : {}),
+        createdAt: m.createdAt,
+        completedAt: m.createdAt,
+      },
+    });
+    await prisma.message.update({ where: { id }, data: { runId: run.id } });
+  }
 }

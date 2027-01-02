@@ -110,7 +110,7 @@ export function pagesRoutes(ctx: RouterContext) {
         getPage(pageDeps(), context.actor, input),
       ),
       versions: authed.pages.versions.handler(({ context, input }) =>
-        listPageVersions(deps.prisma, context.actor, input),
+        listPageVersions(deps.prisma, context.actor, input.pageId),
       ),
       restoreVersion: authed.pages.restoreVersion.handler(({ context, input }) =>
         restorePageVersion(deps, context.actor, input),

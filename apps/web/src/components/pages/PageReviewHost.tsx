@@ -6,15 +6,11 @@ import { followStream, pageReviewContent } from "@rakazo/core";
 import { unavailablePageReviewText } from "@rakazo/i18n/page-review";
 import { Button, Dialog, DialogContent, DialogTitle, Spinner } from "@rakazo/ui-web";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { pageHeader } from "../../lib/pages/page-header";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import {
-  NARROW,
-  PAGE_PARAM,
-  setRestored,
   useMedia,
   usePageDocument,
   usePageLists,
@@ -24,8 +20,6 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode, errorText } from "../../lib/query/user-error";
-import { ConfirmDialog } from "../ConfirmDialog";
-import { IconTooltip } from "../IconTooltip";
 import { PageNotice } from "./PageNotice";
 import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
@@ -154,14 +148,17 @@ function ReviewPage({
         page ? (
           draftId ? (
             <>
-              <BackButton
-                label={t`Back to comments`}
+              <Button
+                variant="floating"
+                size="lg"
                 onClick={() => {
                   setDraftId(undefined);
                   setCommentsOpen(true);
                 }}
                 disabled={publish.pending}
-              />
+              >
+                <Trans>Back to comments</Trans>
+              </Button>
               <Button
                 size="lg"
                 className="rounded-full"
@@ -243,14 +240,12 @@ function ReviewControls({
   onVersion: (next?: number, anchor?: PageSectionAnchor) => void;
   onDraft: (id: string) => void;
 }) {
-  const { t } = useLingui();
   return (
     <>
       {page.version !== page.currentVersion ? (
-        <>
-          <BackButton label={t`Back to latest`} onClick={() => onVersion()} />
-          {page.owner ? <RestoreVersion page={page} /> : null}
-        </>
+        <Button variant="floating" size="lg" onClick={() => onVersion()}>
+          <Trans>Back to latest</Trans>
+        </Button>
       ) : null}
       <PageCommentsPopover
         selection={selection}
@@ -266,79 +261,6 @@ function ReviewControls({
           setOpen(false);
           onDraft(id);
         }}
-      />
-    </>
-  );
-}
-
-/** Leaves an earlier version or a draft; an icon where the words would crowd out the title. */
-function BackButton({
-  label,
-  onClick,
-  disabled,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  if (!useMedia(NARROW))
-    return (
-      <Button variant="floating" size="lg" onClick={onClick} disabled={disabled}>
-        {label}
-      </Button>
-    );
-  return (
-    <IconTooltip label={label}>
-      <Button
-        variant="floating"
-        size="icon-lg"
-        aria-label={label}
-        onClick={onClick}
-        disabled={disabled}
-      >
-        <ArrowLeft className="size-4" strokeWidth={1.75} />
-      </Button>
-    </IconTooltip>
-  );
-}
-
-function RestoreVersion({ page }: { page: PageReview }) {
-  const queries = useSpaceQueries();
-  const navigate = useNavigate();
-  const { state } = useLocation();
-  const [confirming, setConfirming] = useState(false);
-  const restore = useSave({
-    save: (version: number, rpc) => rpc.pages.restoreVersion({ pageId: page.id, version }),
-    stale: [queries.pages.get.key()],
-    onSaved: ({ savedAt }) => {
-      setRestored({ pageId: page.id, savedAt });
-      // Back to the open page, or to it for the first time from a review link.
-      if (state?.returnToPrevious === true) void navigate(-1);
-      else void navigate(`/app?${PAGE_PARAM}=${encodeURIComponent(page.id)}`, { replace: true });
-    },
-  });
-  return (
-    <>
-      <Button
-        size="lg"
-        className="rounded-full"
-        onClick={() => {
-          restore.reset();
-          setConfirming(true);
-        }}
-      >
-        <Trans>Restore</Trans>
-      </Button>
-      <ConfirmDialog
-        open={confirming}
-        onCancel={() => setConfirming(false)}
-        busy={restore.pending}
-        variant="default"
-        title={<Trans>Restore this version?</Trans>}
-        description={<Trans>Newer versions stay in version history.</Trans>}
-        error={restore.error ? errorText(restore.error) : null}
-        confirmLabel={<Trans>Restore</Trans>}
-        onConfirm={() => restore.run(page.version)}
       />
     </>
   );

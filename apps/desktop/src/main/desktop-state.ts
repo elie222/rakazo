@@ -21,6 +21,7 @@ export const desktop = {
   currentTargetUrl: null,
   setupError: null,
   quitting: false,
+  installingUpdate: false,
   warmWindowTimer: undefined,
   // Number of short-lived hidden probe windows currently alive. On Windows/Linux,
   // destroying the last window fires "window-all-closed" -> app.quit(); a probe
@@ -48,6 +49,7 @@ export const desktop = {
   currentTargetUrl: string | null;
   setupError: string | null;
   quitting: boolean;
+  installingUpdate: boolean;
   warmWindowTimer: NodeJS.Timeout | undefined;
   liveProbeWindows: number;
   /** Created once the app's language is known, so its first message is in it. */

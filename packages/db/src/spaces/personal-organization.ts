@@ -2,6 +2,27 @@ import { personalOrganizationSlug } from "../account/bootstrap-user.js";
 import { GUEST_ROLE, LIVE_ORGANIZATION } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 
+/** True when `spaceId` is `userId`'s default personal space with no other members. */
+export async function isSoloPersonalSpace(
+  db: Pick<PrismaClient, "space">,
+  spaceId: string,
+  userId: string,
+): Promise<boolean> {
+  const space = await db.space.findFirst({
+    where: {
+      id: spaceId,
+      isDefault: true,
+      createdByUserId: userId,
+      deletingAt: null,
+      pausedAt: null,
+      organization: { slug: personalOrganizationSlug(userId) },
+      memberships: { some: { userId }, none: { userId: { not: userId } } },
+    },
+    select: { id: true },
+  });
+  return Boolean(space);
+}
+
 /**
  * The organization made for the user at sign-up while they have done nothing in it: nobody else
  * joined or was invited, nothing was paid, connected or installed, and its one Space holds no bots,

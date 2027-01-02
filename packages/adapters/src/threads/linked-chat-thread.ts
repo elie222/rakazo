@@ -1,5 +1,11 @@
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { ChatMovedError, ensureMemberThread, isOwnerRole, isPrivateBot } from "@rakazo/db";
+import {
+  ChatMovedError,
+  ensureMemberThread,
+  isOwnerRole,
+  isPrivateBot,
+  spaceMemberRole,
+} from "@rakazo/db";
 
 /**
  * The chat a person's own outside messages reach on their bot: its shared chat, or their own
@@ -82,16 +88,9 @@ async function matchesBotChat(
     (requireBotOwner && bot.userId !== target.userId)
   )
     return false;
-  const member = await tx.spaceMember.findFirst({
-    where: { spaceId: target.spaceId, userId: target.userId },
-    select: { id: true, role: true },
-  });
-  if (!member) return false;
-  if (
-    bot.access === "selected" &&
-    bot.userId !== target.userId &&
-    !isOwnerRole(member.role ?? "")
-  ) {
+  const role = await spaceMemberRole(tx, target);
+  if (!role) return false;
+  if (bot.access === "selected" && bot.userId !== target.userId && !isOwnerRole(role)) {
     const [allowed] = await tx.$queryRaw<Array<{ botId: string }>>`
       SELECT "botId" FROM "bot_members"
       WHERE "botId" = ${target.botId} AND "spaceId" = ${target.spaceId} AND "userId" = ${target.userId}

@@ -245,8 +245,7 @@ describe("charts", () => {
     const widths = [...root.querySelectorAll<HTMLElement>(".rk-stacked-bar")].map(
       (bar) => bar.style.width,
     );
-    expect(widths[0]).toContain("0.5 *");
-    expect(widths[1]).toContain("1 *");
+    expect(widths).toEqual(["calc(50% - 2.25rem)", "calc(100% - 4.5rem)"]);
     const parts = root.querySelectorAll<HTMLElement>(".rk-stacked-part");
     expect([...parts].map((part) => part.style.flexGrow)).toEqual(["6", "2", "12", "4"]);
     expect(root.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe(

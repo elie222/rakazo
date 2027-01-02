@@ -10,14 +10,15 @@ import {
   PAGE_TITLE_MAX_LENGTH,
   PageIconColorSchema,
   PageTitleSchema,
-  PageVersionNumber,
 } from "@rakazo/contracts";
 import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   containsSecret,
+  errorMessage,
   escapeSearchWildcards,
+  keysetPage,
+  keysetTake,
   redactSecrets,
-  restoredPageTitle,
   textEditsGiven,
   watchToolRefusal,
 } from "@rakazo/core";
@@ -29,11 +30,15 @@ import {
   pageVersionImages,
   readPageState,
   runAsSystem,
+  SidebarPinLimitError,
+  setSidebarPin,
   signalPage,
   signalPageUsers,
+  signalSidebarChange,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
+  authoredViewerCode,
   pageCollectionBindings,
   pageLiveBindings,
   replaceSourceData,
@@ -87,22 +92,32 @@ function reachablePage(ctx: RunContext, pageId: string) {
   return { id: pageId, ...reachablePages(ctx) };
 }
 
-/** How many earlier versions a page read names; any saved version can be read by its number. */
-const RECENT_VERSIONS = 20;
+/** As many as the review screen loads at once. */
+const OPEN_COMMENTS_MAX = 40;
 
-async function savedVersion(ctx: RunContext, pageId: string, value: unknown) {
-  const version = PageVersionNumber.safeParse(value);
-  if (!version.success) return null;
-  return ctx.deps.prisma.pageVersion.findFirst({
-    where: { version: version.data, page: reachablePage(ctx, pageId) },
-    select: { id: true, version: true, title: true, source: true, images: true, createdAt: true },
+/** What the page's owner sees open in its review on the current version, oldest first. */
+async function readOpenComments(
+  prisma: RunContext["deps"]["prisma"],
+  page: { id: string; currentVersion: number },
+  ownerId: string,
+) {
+  const rows = await prisma.pageComment.findMany({
+    where: { pageId: page.id, version: page.currentVersion, resolvedAt: null },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: keysetTake(OPEN_COMMENTS_MAX),
+    select: { authorId: true, section: true, sectionOccurrence: true, body: true },
   });
+  const { items: openCommentRows, hasMore: moreOpenComments } = keysetPage(rows, OPEN_COMMENTS_MAX);
+  return {
+    openComments: openCommentRows.map(({ authorId, section, sectionOccurrence, body }) => ({
+      section,
+      ...(sectionOccurrence === null ? {} : { sectionOccurrence: sectionOccurrence + 1 }),
+      text: body,
+      byOwner: authorId === ownerId,
+    })),
+    ...(moreOpenComments ? { moreOpenComments: true } : {}),
+  };
 }
-
-const noSavedVersion = {
-  error: "That page has no saved version with that number.",
-  unchanged: true,
-};
 
 const PageListCursor = z.object({ pageId: Id, updatedAt: IsoDate });
 
@@ -127,11 +142,12 @@ async function listPages(ctx: RunContext, args: Record<string, unknown>) {
     },
     select: { id: true, title: true, visibility: true, updatedAt: true },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    take: PAGE_LIST_MAX_LIMIT + 1,
+    take: keysetTake(PAGE_LIST_MAX_LIMIT),
   });
+  const { items: pageRows, hasMore } = keysetPage(rows, PAGE_LIST_MAX_LIMIT);
   const pages = [];
   let serializedPagesLength = 0;
-  for (const row of rows.slice(0, PAGE_LIST_MAX_LIMIT)) {
+  for (const row of pageRows) {
     const pageId = row.id;
     const updatedAt = row.updatedAt.toISOString();
     const page = { pageId, title: row.title, updatedAt, ...pageSharingHint(row.visibility) };
@@ -149,7 +165,7 @@ async function listPages(ctx: RunContext, args: Record<string, unknown>) {
       pages.map((page) => page.title),
     );
   return {
-    ...(rows.length > pages.length && last
+    ...((hasMore || pages.length < pageRows.length) && last
       ? { nextCursor: { pageId: last.pageId, updatedAt: last.updatedAt } }
       : {}),
     pages,
@@ -167,10 +183,27 @@ function mapGiven(value: unknown): boolean {
 
 /** How many of source, edits and data were sent; a save takes at most one. */
 function sourceChanges(args: Record<string, unknown>): number {
-  return [argumentGiven(args.source), editsGiven(args), mapGiven(args.data)].filter(Boolean).length;
+  return [
+    argumentGiven(args.source),
+    editsGiven(args),
+    mapGiven(args.data),
+    argumentGiven(args.restore),
+  ].filter(Boolean).length;
 }
 
-/** The page a save would store: the given source, or the current one with the edits or data applied. */
+/** How many earlier versions a page read names; any saved one can be read or restored. */
+const EARLIER_VERSIONS = 20;
+
+function savedVersion(ctx: RunContext, pageId: string, version: unknown) {
+  return ctx.deps.prisma.pageVersion.findFirst({
+    where: { version: Number(version) || 0, page: reachablePage(ctx, pageId) },
+    select: { id: true, version: true, title: true, source: true, images: true },
+  });
+}
+
+const noSavedVersion = { error: "That page has no saved version with that number." };
+
+/** The page a save would store: the given source, or the one it starts from with the edits or data applied. */
 function proposedSource(
   ctx: RunContext,
   current: string,
@@ -183,7 +216,7 @@ function proposedSource(
       const data = args.data as Record<string, unknown>;
       return { ok: true, source: replaceSourceData(current, data, asOf) };
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      return { ok: false, error: errorMessage(error) };
     }
   }
   if (!editsGiven(args))
@@ -259,10 +292,7 @@ export async function holdSharedPageSave(
   if (args.help === true || args.list === true || !argumentGiven(args.pageId)) return undefined;
   const hasTitle = argumentGiven(args.title);
   const changes = sourceChanges(args);
-  const hasChange = changes > 0 || hasTitle || mapGiven(args.images);
-  const restoring = argumentGiven(args.restore);
-  // A save that mixes them, or gives more than one of source, edits and data, fails as it is.
-  if (changes > 1 || (restoring ? hasChange : !hasChange)) return undefined;
+  if (changes > 1 || (!changes && !hasTitle && !mapGiven(args.images))) return undefined;
   if (await neverAsks(ctx)) return undefined;
   const page = await ctx.deps.prisma.page.findFirst({
     where: reachablePage(ctx, String(args.pageId)),
@@ -270,18 +300,14 @@ export async function holdSharedPageSave(
       title: true,
       visibility: true,
       currentVersion: true,
-      versions: {
-        orderBy: { version: "desc" },
-        take: 1,
-        select: { id: true, title: true, source: true, images: true },
-      },
+      versions: { orderBy: { version: "desc" }, take: 1, select: { source: true } },
     },
   });
   if (!page || !["link", "people"].includes(page.visibility)) return undefined;
   const parsedTitle = hasTitle ? PageTitleSchema.safeParse(args.title) : undefined;
   if (parsedTitle && !parsedTitle.success) return undefined;
   const current = page.versions[0]?.source ?? "";
-  const restored = restoring
+  const restored = argumentGiven(args.restore)
     ? await savedVersion(ctx, String(args.pageId), args.restore)
     : undefined;
   if (restored === null) return undefined;
@@ -292,31 +318,23 @@ export async function holdSharedPageSave(
   if (typeof sources === "string") return undefined;
   if (
     !check.ok ||
-    containsSecret([proposed.source, check.code, args.data, ...Object.values(sources)], ctx.secrets)
+    containsSecret(
+      [proposed.source, authoredViewerCode(check.code), args.data, ...Object.values(sources)],
+      ctx.secrets,
+    )
   )
     return undefined;
-  const newTitle =
-    restored && page.versions[0]
-      ? restoredPageTitle(page.title, page.versions[0].title, restored.title)
-      : parsedTitle?.data;
-  // A restore can add, drop or swap a picture while the source stays the same.
-  const shownImages = restored && page.versions[0] ? pageVersionImages(page.versions[0]) : {};
-  const restoredImages = restored ? pageVersionImages(restored) : {};
-  const changedPictures = Object.keys({ ...shownImages, ...restoredImages }).filter(
-    (name) => shownImages[name] !== restoredImages[name],
-  );
   const lines = [
     ...(restored ? [`Restore version ${restored.version}`] : []),
     // The title as it would be stored.
-    ...(newTitle !== undefined
-      ? [`Title: ${redactSecrets(newTitle, ctx.secrets).slice(0, PAGE_TITLE_MAX_LENGTH)}`]
+    ...(parsedTitle
+      ? [`Title: ${redactSecrets(parsedTitle.data, ctx.secrets).slice(0, PAGE_TITLE_MAX_LENGTH)}`]
       : []),
     ...(typeof args.pin === "boolean"
       ? [args.pin ? "Sidebar: pin page" : "Sidebar: unpin page"]
       : []),
     ...(await listAccessLines(ctx, current, proposed.source)),
     ...changedLines(current, proposed.source),
-    ...changedPictures.map((name) => `Image ${name}: as in that version`),
     ...Object.entries(
       await pageImageSourceLabels(ctx, pageImagesNamedIn(sources, proposed.source)),
     ).map(([name, source]) => `+ Image ${name}: ${source.replace(/[\p{Cc}\u2028\u2029]+/gu, " ")}`),
@@ -324,9 +342,8 @@ export async function holdSharedPageSave(
   // Measured as the card shows it, redacted, so nothing an approval covers is cut off.
   if (redactSecrets(lines.join("\n"), ctx.secrets).length > MAX_APPROVAL_DETAIL_LENGTH)
     return {
-      error: restored
-        ? "This page is shared, and this restore is too long to show the user for approval. Ask them to restore it from Version history on the page."
-        : "This page is shared, and this change is too long to show the user for approval. Save it as several smaller edits, not source or data.",
+      error:
+        "This page is shared, and this change is too long to show the user for approval. Save it as several smaller edits, not source or data.",
     };
   const title = page.title.replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&");
   // Stored approvals do not keep key order, so a refresh is approved as the text its card showed.
@@ -381,12 +398,9 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   if (args.list === true) return listPages(ctx, args);
   const pageId = argumentGiven(args.pageId) ? String(args.pageId) : undefined;
   const hasSource = argumentGiven(args.source);
-  const restore = argumentGiven(args.restore) ? args.restore : undefined;
   const changes = sourceChanges(args);
   const hasImages = mapGiven(args.images);
-  if (restore !== undefined && (!pageId || changes || hasImages || argumentGiven(args.title)))
-    return { error: "restore takes only a pageId, pin and icon." };
-  if (changes > 1) return { error: "Send only one of source, edits or data." };
+  if (changes > 1) return { error: "Send only one of source, edits, data or restore." };
   const sources: PageImageSources | string = hasImages ? parsePageImageSources(args.images) : {};
   if (typeof sources === "string") return { error: sources, unchanged: true };
   let title: string | undefined;
@@ -410,7 +424,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
           versions: {
             orderBy: { version: "desc" },
             take: 1,
-            select: { id: true, title: true, source: true, images: true },
+            select: { id: true, source: true, images: true },
           },
         },
       })
@@ -419,96 +433,62 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const currentVersion = page?.versions[0];
   const current = currentVersion?.source ?? "";
   const restored =
-    page && restore !== undefined ? await savedVersion(ctx, page.id, restore) : undefined;
-  if (restored === null) return noSavedVersion;
-  if (page && currentVersion && restored) {
-    recordOutsideText(ctx, restored.title);
-    title = redactSecrets(
-      restoredPageTitle(page.title, currentVersion.title, restored.title),
-      ctx.secrets,
-    ).slice(0, PAGE_TITLE_MAX_LENGTH);
-  }
-  // A restore keeps the chosen version's pictures, which later versions may have dropped.
-  const imagesFrom = restored ?? currentVersion;
-  const previousImages = imagesFrom ? pageVersionImages(imagesFrom, "reject") : {};
+    page && argumentGiven(args.restore)
+      ? await savedVersion(ctx, page.id, args.restore)
+      : undefined;
+  if (restored === null) return { ...noSavedVersion, unchanged: true };
+  const base = restored ?? currentVersion;
+  const previousImages = base ? pageVersionImages(base, "reject") : {};
 
-  if (
-    page &&
-    !changes &&
-    !title &&
-    !hasImages &&
-    (Object.keys(appIcon).length > 0 || pin !== undefined)
-  ) {
-    await deps.prisma.$transaction(async (tx) => {
-      await tx.page.update({
-        where: { id: page.id },
-        data: appIcon,
-      });
-      if (pin === true) {
-        const existingPin = await tx.sidebarPin.findUnique({
-          where: { userId_pageId: { userId: run.userId, pageId: page.id } },
-          select: { id: true },
-        });
-        if (!existingPin) {
-          const last = await tx.sidebarPin.findFirst({
-            where: { spaceId: run.spaceId, userId: run.userId },
-            orderBy: { position: "desc" },
-            select: { position: true },
-          });
-          await tx.sidebarPin.create({
-            data: {
-              spaceId: run.spaceId,
-              userId: run.userId,
-              pageId: page.id,
-              position: (last?.position ?? 0) + 1024,
-            },
-          });
-        }
-      } else if (pin === false) {
-        await tx.sidebarPin.deleteMany({
-          where: { spaceId: run.spaceId, userId: run.userId, pageId: page.id },
-        });
-      }
+  const hasIcon = Object.keys(appIcon).length > 0;
+  const isReadOnlyPageLookup =
+    Boolean(page) && !changes && !title && !hasImages && !hasIcon && pin === undefined;
+  if (ctx.source?.nonOwnerMessagingRun && !isReadOnlyPageLookup) {
+    return { error: "Only the owner can edit or create pages.", unchanged: true };
+  }
+  const syncPin = async (tx: Prisma.TransactionClient, targetPageId: string) =>
+    pin !== undefined && setSidebarPin(tx, run, { pageId: targetPageId }, pin);
+  if (page && !changes && !title && !hasImages && (hasIcon || pin !== undefined)) {
+    const pinsChanged = await deps.prisma.$transaction(async (tx) => {
+      if (hasIcon) await tx.page.update({ where: { id: page.id }, data: appIcon });
+      return syncPin(tx, page.id);
     });
     if (deps.events?.publishSpaceChange) {
-      await bestEffort("signal page update", signalPage(deps.prisma, deps.events, page.id));
-      if (pin !== undefined) {
-        await bestEffort(
-          "signal sidebar pins",
-          deps.events.publishSpaceChange(run.spaceId, "pins"),
-        );
-      }
+      if (hasIcon)
+        await bestEffort("signal page update", signalPage(deps.prisma, deps.events, page.id));
+      if (pinsChanged)
+        await bestEffort("signal sidebar pins", signalSidebarChange(deps.events, run, !hasIcon));
     }
     return { pageId: page.id, ...appIcon, ...(pin === undefined ? {} : { pinned: pin }) };
   }
-  if (page && !changes && !title && !hasImages) {
+  if (page && isReadOnlyPageLookup) {
+    const forOwner = !ctx.source?.nonOwnerMessagingRun;
     if (argumentGiven(args.version)) {
-      const saved = await savedVersion(ctx, page.id, args.version);
+      const saved = forOwner ? await savedVersion(ctx, page.id, args.version) : null;
       if (!saved) return noSavedVersion;
-      recordOutsideText(ctx, [saved.title, saved.source]);
-      return {
-        pageId: page.id,
-        version: saved.version,
-        title: saved.title,
-        source: saved.source,
-      };
+      recordOutsideText(ctx, saved.source);
+      const { version, title, source } = saved;
+      return { pageId: page.id, version, title, source };
     }
-    const versions = await deps.prisma.pageVersion.findMany({
-      where: { pageId: page.id, version: { lt: page.currentVersion } },
-      orderBy: { version: "desc" },
-      take: RECENT_VERSIONS,
-      select: { version: true, title: true, createdAt: true },
-    });
-    if (versions.length)
-      recordOutsideText(
-        ctx,
-        versions.map((version) => version.title),
-      );
-    const readerState = await runAsSystem("read the user's saved page values", () =>
-      readPageState(deps.prisma, page.id, ctx.run.userId),
-    );
+    const earlierVersions = forOwner
+      ? await deps.prisma.pageVersion.findMany({
+          where: { pageId: page.id, version: { lt: page.currentVersion } },
+          orderBy: { version: "desc" },
+          take: EARLIER_VERSIONS,
+          select: { version: true, createdAt: true },
+        })
+      : [];
+    const [readerState, review] = !forOwner
+      ? [{}, { openComments: [] }]
+      : await runAsSystem("read the user's saved page values and open comments", () =>
+          Promise.all([
+            readPageState(deps.prisma, page.id, run.userId),
+            readOpenComments(deps.prisma, page, run.userId),
+          ]),
+        );
     recordOutsideText(ctx, current);
     if (Object.keys(readerState).length) recordOutsideText(ctx, readerState);
+    recordOutsideText(ctx, review.openComments);
     return {
       pageId: page.id,
       version: page.currentVersion,
@@ -516,12 +496,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       ...pageSharingHint(page.visibility),
       source: current,
       ...(Object.keys(readerState).length ? { readerState } : {}),
+      ...(review.openComments.length ? review : {}),
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
-      ...(versions.length
+      ...(earlierVersions.length
         ? {
-            earlierVersions: versions.map(({ version, title, createdAt }) => ({
+            earlierVersions: earlierVersions.map(({ version, createdAt }) => ({
               version,
-              title,
               savedAt: createdAt.toISOString(),
             })),
           }
@@ -543,7 +523,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         ? "people"
         : "link"
       : undefined;
-  const proposed = proposedSource(ctx, restored?.source ?? current, args);
+  const proposed = proposedSource(ctx, base?.source ?? "", args);
   if (!proposed.ok) return { error: proposed.error, unchanged: true };
   const { source } = proposed;
   const check = checkPageSource(source);
@@ -551,7 +531,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     return { error: "The page has problems; nothing was saved.", problems: check.errors };
   }
   // A page can be shared by link, so it never stores a value this run keeps secret.
-  if (containsSecret([source, check.code, args.data, ...Object.values(sources)], ctx.secrets)) {
+  if (
+    containsSecret(
+      [source, authoredViewerCode(check.code), args.data, ...Object.values(sources)],
+      ctx.secrets,
+    )
+  ) {
     return {
       error: "The page contains a secret value; nothing was saved. Remove it and save again.",
       unchanged: true,
@@ -597,37 +582,10 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     !call.bypassApproval &&
     call.nextApprovedTool !== "save_page" &&
     !(await neverAsks(ctx));
+  let pinsChanged = false;
   let saved: { pageId: string; version: number; title: string };
   try {
     const { kept: keptFiles, ...committed } = await deps.prisma.$transaction(async (tx) => {
-      const syncPin = async (targetPageId: string) => {
-        if (pin === undefined) return;
-        if (pin) {
-          const existingPin = await tx.sidebarPin.findUnique({
-            where: { userId_pageId: { userId: run.userId, pageId: targetPageId } },
-            select: { id: true },
-          });
-          if (!existingPin) {
-            const last = await tx.sidebarPin.findFirst({
-              where: { spaceId: run.spaceId, userId: run.userId },
-              orderBy: { position: "desc" },
-              select: { position: true },
-            });
-            await tx.sidebarPin.create({
-              data: {
-                spaceId: run.spaceId,
-                userId: run.userId,
-                pageId: targetPageId,
-                position: (last?.position ?? 0) + 1024,
-              },
-            });
-          }
-        } else {
-          await tx.sidebarPin.deleteMany({
-            where: { spaceId: run.spaceId, userId: run.userId, pageId: targetPageId },
-          });
-        }
-      };
       if (!page) {
         const created = await tx.page.create({
           data: {
@@ -649,7 +607,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             },
           },
         });
-        await syncPin(created.id);
+        pinsChanged = await syncPin(tx, created.id);
         const stored = await storePageImages(tx, created, {}, staged, source);
         if (stored.kept.length)
           await tx.pageVersion.updateMany({
@@ -667,8 +625,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         where: {
           id: page.id,
           currentVersion: page.currentVersion,
-          // A restore sets the title from the one it read, so a rename since then stops it.
-          ...(restored ? { title: page.title } : {}),
           ...(unapproved
             ? { visibility: "private" }
             : approvedVisibility
@@ -684,7 +640,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         },
       });
       if (moved.count === 0) throw new PageChangedError();
-      await syncPin(page.id);
+      pinsChanged = await syncPin(tx, page.id);
       let nextTitle =
         title ??
         (await tx.page.findUniqueOrThrow({ where: { id: page.id }, select: { title: true } }))
@@ -729,12 +685,11 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       ? signalPage(deps.prisma, deps.events, page.id)
       : signalPageUsers(deps.events, [run.userId]);
     await bestEffort("signal page save", change);
-    if (pin !== undefined) {
-      await bestEffort("signal sidebar pins", deps.events.publishSpaceChange(run.spaceId, "pins"));
+    if (pinsChanged) {
+      await bestEffort("signal sidebar pins", signalSidebarChange(deps.events, run));
     }
   }
-  const restoredFrom = restored?.createdAt.toISOString();
-  const block: MessageBlock = { kind: "page", ...saved, restoredFrom };
+  const block: MessageBlock = { kind: "page", ...saved };
   const linkText = saved.title.replace(/[\\[\]]/g, "\\$&");
   try {
     // A routine speaks only through its final reply, which may be silence, so refreshing a
@@ -789,6 +744,12 @@ function parseAppIcon(
 
 export const pageTools: ToolHandlers = {
   async save_page(ctx, call) {
-    return call.finish(await savePage(ctx, call));
+    try {
+      return call.finish(await savePage(ctx, call));
+    } catch (error) {
+      if (error instanceof SidebarPinLimitError)
+        return call.finish({ error: error.message, unchanged: true });
+      throw error;
+    }
   },
 };

@@ -1,4 +1,21 @@
 import type { SecretChangeListener } from "@rakazo/adapter-kit";
+import { credentialDigest } from "./credential-digest.js";
+
+const SECRET_REF_DIGEST_PREFIX = "sha256:";
+
+/** Fixed-size identifier for a secret ref, safe to send in cross-process signals. */
+export function secretRefDigest(ref: string): string {
+  return ref.startsWith(SECRET_REF_DIGEST_PREFIX)
+    ? ref
+    : `${SECRET_REF_DIGEST_PREFIX}${credentialDigest(ref)}`;
+}
+
+/** Whether an `onChange` notification (raw ref or digest) refers to `ref`. */
+export function matchesSecretRef(changed: string, ref: string | null | undefined): boolean {
+  if (!ref) return false;
+  if (changed === ref) return true;
+  return changed.startsWith(SECRET_REF_DIGEST_PREFIX) && changed === secretRefDigest(ref);
+}
 
 /** Store-owned invalidation; listeners never need provider revisions. */
 export class SecretChanges {

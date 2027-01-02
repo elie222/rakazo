@@ -26,8 +26,7 @@ type ConnectionOrigin = Pick<db.Run, "id" | "botId" | "status" | "trigger"> & {
 function fixture(catalog: unknown[]) {
   posted.length = 0;
   const tx = {
-    $executeRaw: vi.fn(),
-    task: { create: vi.fn(async () => ({ id: "follow-up-task" })) },
+    $queryRaw: vi.fn(async () => []),
     run: {
       findMany: vi.fn(async (): Promise<ConnectionOrigin[]> => []),
       create: vi.fn(async () => ({ id: "follow-up-run" })),
@@ -417,7 +416,7 @@ it("starts one follow-up for the same user and chat when a bot's card connects",
       threadId: "thread",
       spaceId: actor.spaceId,
       userId: actor.userId,
-      taskId: "follow-up-task",
+      prompt: expect.any(String),
       trigger: "follow_up",
       status: "queued",
       clientNonce: "app-connected:requested-connection",

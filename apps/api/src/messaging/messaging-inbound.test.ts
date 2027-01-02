@@ -269,7 +269,16 @@ function createDeps(
     },
     routine: {
       findMany: vi.fn(async () =>
-        (overrides.routines ?? []).map((routine) => ({ eventFilters: {}, ...routine })),
+        (overrides.routines ?? []).map((routine) => ({
+          ...routine,
+          subscriptions: [
+            {
+              kind: "chat",
+              provider: "slack",
+              ...(routine.eventFilters as { chat?: object })?.chat,
+            },
+          ],
+        })),
       ),
     },
     thread: { findFirst: vi.fn(async () => ({ id: "thread-1" })) },
@@ -2070,7 +2079,7 @@ describe("createMessagingInboundHandler DM routing", () => {
           botId: "bot-1",
           userId: "user-1",
           active: true,
-          messageProvider: "slack",
+          subscriptions: { array_contains: [{ kind: "chat", provider: "slack" }] },
         }),
       }),
     );
@@ -2525,6 +2534,36 @@ describe("createMessagingInboundHandler owner commands", () => {
       }),
     );
     expect(deps.send).toHaveBeenCalledWith([{ identityId: "mi-1" }]);
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not let a LEAVE from a sender the transport cannot verify remove a group", async () => {
+    const approved = { id: "cm-2", channelId: "ch-1", status: "approved", identityId: "mi-1" };
+    const deps = createDeps({ approvedMember: approved });
+    const handle = createMessagingInboundHandler(deps);
+    await handle({ ...dmEvent, content: "LEAVE", senderUnverified: true });
+
+    expect(deps.prisma.messagingChannelMember.updateMany).not.toHaveBeenCalled();
+    expect(deps.outboundRows).toContainEqual(
+      expect.objectContaining({
+        idempotencyKey: "command:unverified:leave:cm-2",
+        body: UNVERIFIED_ANSWER_REPLY,
+      }),
+    );
+    expect(deps.send).toHaveBeenCalledWith([{ identityId: "mi-1" }]);
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("refuses link code redemption from a sender the transport cannot verify", async () => {
+    const deps = createDeps({ identity: null });
+    (deps as unknown as { openSignup: boolean }).openSignup = false;
+    const handle = createMessagingInboundHandler(deps);
+    await handle({ ...dmEvent, content: "ABCD1234", senderUnverified: true });
+    await handle({ ...dmEvent, handle: "handle-2", content: "YES", senderUnverified: true });
+
+    expect(deps.prisma.messagingLinkCode.findUnique).not.toHaveBeenCalled();
+    expect(deps.prisma.messagingLinkCode.findFirst).not.toHaveBeenCalled();
+    expect(deps.outboundRows).toEqual([]);
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
   });
 

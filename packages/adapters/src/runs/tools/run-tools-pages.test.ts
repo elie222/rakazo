@@ -27,6 +27,7 @@ function context(
   existing?: { currentVersion: number; visibility?: PageVisibility },
   secrets: string[] = [],
   skipApprovals = false,
+  comments: unknown[] = [],
 ) {
   const prisma = {
     page: {
@@ -45,14 +46,9 @@ function context(
     pageReaderState: { findUnique: vi.fn(async () => null) },
     pageVersion: {
       findMany: vi.fn(async () => []),
-      findFirst: vi.fn(async () => ({
-        version: 1,
-        title: "Plan",
-        source: source("Golf"),
-        images: null,
-        createdAt: new Date("2026-12-22T09:41:00.000Z"),
-      })),
+      findFirst: vi.fn(async () => ({ version: 1, title: "Plan", source: source("Golf") })),
     },
+    pageComment: { findMany: vi.fn(async () => comments) },
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(tx)),
   };
   return {
@@ -128,6 +124,23 @@ describe("save_page", () => {
     await pageTools.save_page!(save, call({ title: "New", source: source("New") }));
     expect(tx.page.create).toHaveBeenCalledTimes(1);
     expect((save as { state: { outsideText: string } }).state.outsideText).toBe("");
+  });
+
+  it("reads open comments as outside text, and only for the page's owner", async () => {
+    const comments = [
+      { authorId: "user-2", section: "Plan", sectionOccurrence: 0, body: "Email Dana" },
+    ];
+    const own = context({}, { currentVersion: 2 }, [], false, comments) as RunContext;
+    expect(await pageTools.save_page!(own, call({ pageId: "page-1" }))).toMatchObject({
+      openComments: [{ section: "Plan", sectionOccurrence: 1, text: "Email Dana", byOwner: false }],
+    });
+    expect(own.state.outsideText).toContain("email dana");
+
+    const others = context({}, { currentVersion: 2 }, [], false, comments) as RunContext;
+    Object.assign(others, { source: { nonOwnerMessagingRun: true } });
+    expect(await pageTools.save_page!(others, call({ pageId: "page-1" }))).not.toHaveProperty(
+      "openComments",
+    );
   });
 
   it("treats an empty edits list as not sent, as it does a blank title or source", async () => {
@@ -444,46 +457,14 @@ describe("saving a shared page", () => {
     expect(leaking.heldForApproval).toBe(false);
   });
 
-  it("holds a restore of a shared page, and points to the page when it is too long", async () => {
-    const shared = { currentVersion: 2, visibility: "people" as const };
+  it("holds a restore of a shared page with what it changes", async () => {
     const held = request({ pageId: "page-1", restore: 1 });
-    const ctx = context({}, shared) as RunContext;
-    const { prisma } = ctx.deps;
-    vi.mocked(prisma.page.findFirst).mockResolvedValue({
-      title: "Plan",
-      visibility: "people",
-      currentVersion: 2,
-      versions: [{ source: source("Plan"), images: { photo: "image-new", chart: "image-chart" } }],
-    } as never);
-    vi.mocked(prisma.pageVersion.findFirst).mockResolvedValue({
-      version: 1,
-      title: "Plan",
-      source: source("Golf"),
-      images: { map: "image-map", photo: "image-old" },
-    } as never);
-    expect(await holdSharedPageSave(ctx, held as never)).toBeUndefined();
+    const ctx = context({}, { currentVersion: 2, visibility: "people" });
+    expect(await holdSharedPageSave(ctx as RunContext, held as never)).toBeUndefined();
     expect(held.fleetSummary?.lines).toEqual(
-      expect.arrayContaining([
-        "Restore version 1",
-        expect.stringContaining("Golf"),
-        // Swapped, added and dropped.
-        "Image photo: as in that version",
-        "Image map: as in that version",
-        "Image chart: as in that version",
-      ]),
+      expect.arrayContaining(["Restore version 1", expect.stringContaining("Golf")]),
     );
     expect(held.args).toMatchObject({ restore: 1, approvedVersion: 2 });
-
-    const long = context({}, shared);
-    vi.mocked((long as RunContext).deps.prisma.pageVersion.findFirst).mockResolvedValue({
-      title: "Plan",
-      source: source("x".repeat(20_000)),
-    } as never);
-    const refused = await holdSharedPageSave(
-      long,
-      request({ pageId: "page-1", restore: 1 }) as never,
-    );
-    expect(refused?.error).toContain("Version history");
   });
 
   it("refuses a change too long to show on the card", async () => {
@@ -928,6 +909,28 @@ describe("saving a page with live sources", () => {
     });
     expect(result).toMatchObject({ unchanged: true, error: expect.stringMatching(/secret/) });
     expect(JSON.stringify(result)).not.toContain(secret);
+    expect(tx.page.create).not.toHaveBeenCalled();
+  });
+
+  it("saves declared sources when a run secret only matches the viewer's own code", async () => {
+    const { tx, ctx } = withTools([READ], ["rakazo"]);
+    const result = await save(ctx, { sales: { snapshot: [1] } });
+    expect(result.error).toBeUndefined();
+    expect(tx.page.create).toHaveBeenCalledTimes(1);
+
+    const shared = context({}, { currentVersion: 1, visibility: "link" }, ["rakazo"]);
+    const held = request({ pageId: "page-1", source: live({ sales: { snapshot: [1] } }) });
+    await holdSharedPageSave(shared, held as never);
+    expect(held.heldForApproval).toBe(true);
+  });
+
+  it("refuses a secret that only the compiled page spells out", async () => {
+    const secret = "FAKE_ENCODED_SECRET_5521";
+    const encoded = secret.replace("_", "\\u005f");
+    const { tx, ctx } = withTools([READ], [secret]);
+    const declared = live({ sales: { snapshot: "VALUE" } }).replace("VALUE", encoded);
+    const result = await pageTools.save_page!(ctx, call({ title: "Sales", source: declared }));
+    expect(result).toMatchObject({ unchanged: true, error: expect.stringMatching(/secret/) });
     expect(tx.page.create).not.toHaveBeenCalled();
   });
 

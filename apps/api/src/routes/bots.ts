@@ -32,7 +32,6 @@ import {
 import type {
   Actor,
   BotSecretMetadata,
-  SettingsScope,
   UpdateBotInput,
   VaultImportInput,
   VaultImportReason,
@@ -89,26 +88,23 @@ import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
 import { botUpdateAccess } from "../bots/bot-update-access.js";
-import { botUpdateData, expectedModelFor, ownMuteWrite } from "../bots/bot-update-data.js";
+import {
+  botUpdateData,
+  copyBotMcpAssignments,
+  expectedModelFor,
+  ownMuteWrite,
+  shouldEmitBotUpdated,
+} from "../bots/bot-update-data.js";
 import { botEmailRoutes } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
 import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
-import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
+import { changedBotSettings, proactiveSettingsChange } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
 import { botDetailsRoutes } from "./bot-details.js";
 import { botTemplateRoutes } from "./bot-templates.js";
 import type { RouterContext } from "./context.js";
-import { computerContext, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
-
-function vaultScope(actor: Actor, vault?: SettingsScope, everySpace?: boolean) {
-  return {
-    userId: actor.userId,
-    spaceId: actor.spaceId,
-    vault,
-    ...(everySpace ? { everySpace } : {}),
-  };
-}
+import { computerContext, THREAD_MESSAGE_PAGE_SIZE, vaultScope } from "./shared.js";
 
 /**
  * Save a vault item. One without a name is new and gets a free name from its title. One already
@@ -386,28 +382,12 @@ export function botsRoutes(ctx: RouterContext) {
           computerMode: source.computer?.scope === "dedicated" ? "dedicated" : "team",
           ...carriedBotModelPin(source),
           disabledBuiltinTools: source.disabledBuiltinTools,
+          allSkills: source.allSkills,
+          allowedSkillIds: source.allowedSkillIds,
           replyMode: source.replyMode,
           conversationMode: conversationModeOf(source),
         });
-        const assignments = await deps.prisma.botMcpServer.findMany({
-          where: {
-            botId: source.id,
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-          },
-        });
-        if (assignments.length) {
-          await deps.prisma.botMcpServer.createMany({
-            data: assignments.map((assignment) => ({
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-              botId: duplicate.id,
-              serverId: assignment.serverId,
-              allowAllTools: assignment.allowAllTools,
-              allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
-            })),
-          });
-        }
+        await copyBotMcpAssignments(deps.prisma, context.actor, source.id, duplicate.id);
         deps.analytics?.capture(context.actor.userId, { name: "bot_created", origin: "duplicate" });
         return duplicate;
       }),
@@ -492,6 +472,8 @@ export function botsRoutes(ctx: RouterContext) {
           input.notifyOnFinish,
         );
         const writesShared =
+          input.isPrimary !== undefined ||
+          input.proactiveEnabled !== undefined ||
           Object.values(data).some((value) => value !== undefined) ||
           input.expectedInstructions !== undefined ||
           input.expectedSettings !== undefined ||
@@ -507,14 +489,13 @@ export function botsRoutes(ctx: RouterContext) {
             spaceId: context.actor.spaceId,
             threadId: existing.thread.id,
             botId: input.botId,
-            emitBotUpdated:
-              botProfileLabelsChanged({ ...input, avatarSet }) ||
-              input.expectedSettings !== undefined ||
-              input.dailyCheckIns !== undefined ||
-              input.speakInInternalMeetings !== undefined ||
-              input.speakInExternalMeetings !== undefined ||
-              input.replyMode !== undefined ||
+            isPrimary: input.isPrimary,
+            proactiveEnabled: input.proactiveEnabled,
+            emitBotUpdated: shouldEmitBotUpdated(
+              input,
+              botProfileLabelsChanged({ ...input, avatarSet }),
               modeChange,
+            ),
             expectedInstructions: input.expectedInstructions,
             expectedModel,
             expectedSettings: {
@@ -552,10 +533,13 @@ export function botsRoutes(ctx: RouterContext) {
             { botId: input.botId, spaceId: context.actor.spaceId, userId: context.actor.userId },
             ownMute.notify,
           );
+        const view = await repos.getBotView(context.actor, input.botId);
+        const change = proactiveSettingsChange(existing, view, context.actor.userId, input);
+        if (change) deps.analytics?.capture(context.actor.userId, change);
         for (const setting of changedBotSettings(before, input)) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
         }
-        return repos.getBotView(context.actor, input.botId);
+        return view;
       }),
       getAccess: authed.bots.getAccess.handler(({ context, input }) =>
         getBotAccess(deps.prisma, context.actor, input.botId),

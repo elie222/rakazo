@@ -42,7 +42,8 @@ export function ArchivedChats({
     name: string,
     avatar: ReactNode,
     restore: () => Promise<unknown>,
-    remove: () => void,
+    /** Absent when the viewer may restore the chat but not delete it. */
+    remove: (() => void) | undefined,
     canManage = true,
   ) => {
     const onRestore = async () => {
@@ -67,8 +68,10 @@ export function ArchivedChats({
       <ContextMenu key={key}>
         <ContextMenuTrigger className="group/shelf flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-sidebar-accent">
           {avatar}
-          <span className="min-w-0 flex-1 truncate text-body text-foreground/75" dir="auto">
-            {name}
+          <span className="min-w-0 flex-1 text-body text-foreground/75">
+            <span className="block w-fit max-w-full truncate" dir="auto">
+              {name}
+            </span>
           </span>
           {canManage ? (
             <Button
@@ -88,10 +91,12 @@ export function ArchivedChats({
               <ArchiveRestore />
               <Trans>Restore</Trans>
             </ContextMenuItem>
-            <ContextMenuItem variant="destructive" onClick={remove}>
-              <Trash2 />
-              <Trans>Delete</Trans>
-            </ContextMenuItem>
+            {remove ? (
+              <ContextMenuItem variant="destructive" onClick={remove}>
+                <Trash2 />
+                <Trans>Delete</Trans>
+              </ContextMenuItem>
+            ) : null}
           </ContextMenuContent>
         ) : null}
       </ContextMenu>
@@ -107,6 +112,7 @@ export function ArchivedChats({
           `bot:${bot.id}`,
           bot.name,
           <BotAvatar
+            isPrimary={bot.isPrimary}
             avatarSet={bot.avatarSet}
             color={bot.color}
             identity={bot.id}
@@ -124,7 +130,7 @@ export function ArchivedChats({
           group.name,
           <GroupAvatar members={group.members} size={28} />,
           () => rpc.groups.restore({ groupId: group.id }),
-          () => setDeleteGroupTarget(group),
+          (group.canDelete ?? true) ? () => setDeleteGroupTarget(group) : undefined,
         ),
       )}
     </SidebarShelf>
