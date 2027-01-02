@@ -351,7 +351,7 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
 
         // Subscribed routines wake on meeting.transcript.ready for shared transcripts only.
         await setBot({ conversationMode: "shared" });
-        const routine = await prisma.routine.create({
+        await prisma.routine.create({
           data: {
             spaceId,
             userId,
@@ -364,14 +364,13 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         });
         const sharedEvent = await attend(true);
         const eventRuns = await prisma.run.findMany({
-          where: { routineId: routine.id, trigger: "routine" },
+          where: { botId, trigger: "webhook" },
         });
         expect(eventRuns).toHaveLength(1);
+        expect(eventRuns[0]!.prompt).toContain("meeting.transcript.ready");
         expect(eventRuns[0]!.prompt).toContain(sharedEvent.id);
         await attend(false);
-        expect(
-          await prisma.run.count({ where: { routineId: routine.id, trigger: "routine" } }),
-        ).toBe(1);
+        expect(await prisma.run.count({ where: { botId, trigger: "webhook" } })).toBe(1);
       });
     } finally {
       await jobs.close();
