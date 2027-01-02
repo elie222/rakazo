@@ -10,6 +10,9 @@ const ASK_MESSAGE = "rakazo-page:ask";
 const ANSWER_MESSAGE = "rakazo-page:answer";
 const NOTIFY_MESSAGE = "rakazo-page:notify";
 
+/** How long a question waits for its answer before the listener is removed and the ask refuses. */
+export const PAGE_ASK_TIMEOUT_MS = 30_000;
+
 // Unique to this document, so an answer meant for the page before a reload never resolves a
 // question this one asks.
 const DOCUMENT_KEY = Math.random().toString(36).slice(2, 10);
@@ -32,13 +35,26 @@ export function askBot(question: unknown): Promise<string> {
   asks += 1;
   const id = `ask-${DOCUMENT_KEY}-${asks}`;
   return new Promise((resolve, reject) => {
+    function finish(settle: () => void): void {
+      window.removeEventListener("message", answer);
+      clearTimeout(timer);
+      settle();
+    }
     function answer(event: MessageEvent) {
       const data = hostMessage(event);
       if (data?.type !== ANSWER_MESSAGE || data.id !== id) return;
-      window.removeEventListener("message", answer);
-      if (data.ok === true && typeof data.text === "string") resolve(data.text);
-      else reject(new Error("The bot couldn't answer."));
+      finish(() => {
+        if (data.ok === true && typeof data.text === "string") resolve(data.text);
+        else reject(new Error("The bot couldn't answer."));
+      });
     }
+    // A host without ask support never answers. Without a deadline the listener would stay
+    // registered for the page's lifetime, so a slow or absent answer refuses cleanly instead.
+    const timer = setTimeout(
+      () =>
+        finish(() => reject(new Error("The bot didn't answer in time. Ask again when ready."))),
+      PAGE_ASK_TIMEOUT_MS,
+    );
     window.addEventListener("message", answer);
     window.parent?.postMessage({ type: ASK_MESSAGE, id, text }, "*");
   });
