@@ -1,5 +1,6 @@
 // @vitest-environment ctrl-dom
 import type { PageDetail } from "@rakazo/contracts";
+import { PAGE_PRIVATE_ERROR_CODE } from "@rakazo/contracts";
 import { act, createElement, useEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -62,4 +63,15 @@ it("reads a card's page once, again only after the chat comes back on screen", a
   });
   expect(container.textContent).toBe("Renamed on desktopRenamed on desktop");
   expect(read).toHaveBeenCalledTimes(2);
+
+  // A transient refresh failure keeps the loaded card, while revocation replaces it.
+  read.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => screen.refocus());
+  expect(container.textContent).toBe("Renamed on desktopRenamed on desktop");
+
+  read.mockRejectedValueOnce(
+    Object.assign(new Error("Private"), { code: PAGE_PRIVATE_ERROR_CODE }),
+  );
+  await act(async () => screen.refocus());
+  expect(container.textContent).toBe("");
 });

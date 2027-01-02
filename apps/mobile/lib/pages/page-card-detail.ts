@@ -24,7 +24,7 @@ export function useChatOnScreen() {
 /** A page card's page: from the cache unless a newer version is known or the chat came back. */
 export function usePageCardDetail(block: { pageId: string; version: number }) {
   const onScreen = useSyncExternalStore(chatOnScreen.subscribe, chatOnScreen.get);
-  const [detail, setDetail] = useState<PageDetail | null | "failed" | "deleted">(null);
+  const [detail, setDetail] = useState<PageDetail | null | "failed" | "deleted" | "private">(null);
   useEffect(() => {
     let active = true;
     void getLatestPage(block.pageId, { atLeastVersion: block.version, since: onScreen }).then(
@@ -32,7 +32,13 @@ export function usePageCardDetail(block: { pageId: string; version: number }) {
         if (active) setDetail(page);
       },
       (error: unknown) => {
-        if (active) setDetail(pageReadFailure(error));
+        if (!active) return;
+        const failure = pageReadFailure(error);
+        setDetail((current) =>
+          failure === "failed" && current !== null && typeof current === "object"
+            ? current
+            : failure,
+        );
       },
     );
     return () => {

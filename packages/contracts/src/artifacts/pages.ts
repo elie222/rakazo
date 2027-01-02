@@ -5,6 +5,9 @@ import { PageStateSchema } from "./page-reader-state.js";
 
 export const PAGE_TITLE_MAX_LENGTH = 200;
 
+/** Error code when a Space member reads an unshared page from a shared chat. */
+export const PAGE_PRIVATE_ERROR_CODE = "PAGE_PRIVATE";
+
 /** What someone a page is shared with may do with the lists it shows. */
 export const PageAccessLevelSchema = z.enum(["view", "edit"]);
 export type PageAccessLevel = z.infer<typeof PageAccessLevelSchema>;
@@ -121,6 +124,8 @@ export type PageWidget = z.infer<typeof PageWidgetSchema>;
 
 export const PageDetailSchema = z.strictObject({
   ...PageSummarySchema.shape,
+  /** False when reading another Space member's shared page; omitted for the page's owner. */
+  isOwner: z.boolean().optional(),
   widget: PageWidgetSchema.optional(),
   /** Keep source reads in the Space where the signed-in viewer opened the page. */
   viewerSpaceId: Id.optional(),

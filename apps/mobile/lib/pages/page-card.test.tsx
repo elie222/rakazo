@@ -163,3 +163,15 @@ it("says a Page card is shared with the whole Space", async () => {
   expect(shown.container.textContent).toContain("Everyone in this Space");
   await shown.unmount();
 });
+
+it("shows Not shared without opening when a Space page has not been shared with this member", async () => {
+  host.runtimeFails = false;
+  host.pressed.length = 0;
+  host.detail = "private";
+  const hidden = await card();
+  expect(hidden.container.textContent).toContain("Not shared");
+  expect(hidden.container.textContent).not.toContain("Deleted");
+  expect(hidden.container.querySelector("iframe")).toBeNull();
+  expect(host.press).toBeUndefined();
+  await hidden.unmount();
+});

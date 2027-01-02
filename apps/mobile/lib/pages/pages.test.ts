@@ -1,4 +1,5 @@
 import type { PageDetail } from "@rakazo/contracts";
+import { PAGE_PRIVATE_ERROR_CODE } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../api/api", () => ({ rpc: vi.fn() }));
@@ -10,8 +11,15 @@ vi.mock("../api/session", () => ({
 vi.mock("./page-runtime", () => ({ loadPageRuntime: async () => "" }));
 vi.mock("../i18n/i18n", () => ({ getActiveUiLocale: () => "en" }));
 
-const { pageCardState, pageDocument, pageMessage, pageReadFailure, pagePreviewLayout } =
-  await import("./pages");
+const {
+  chatOnScreen,
+  pageCardState,
+  pageDocument,
+  pageMessage,
+  pageReadFailure,
+  pagePreviewLayout,
+  refreshPagesFromSignal,
+} = await import("./pages");
 const { rpc } = await import("../api/api");
 
 const detail = (overrides: Partial<PageDetail> = {}): PageDetail => ({
@@ -50,12 +58,18 @@ describe("pagePreviewLayout", () => {
 });
 
 describe("pageCardState", () => {
-  it("names the page by its current title and tells deleted from failed", () => {
+  it("names the page by its current title and tells deleted, private and failed apart", () => {
     expect(pageReadFailure({ code: "NOT_FOUND" })).toBe("deleted");
+    expect(pageReadFailure({ code: PAGE_PRIVATE_ERROR_CODE })).toBe("private");
+    expect(pageReadFailure({ code: "FORBIDDEN" })).toBe("failed");
     expect(pageReadFailure(new Error("offline"))).toBe("failed");
     expect(pageCardState({ version: 1, title: "Gone" }, "deleted")).toEqual({
       status: "deleted",
       title: "Gone",
+    });
+    expect(pageCardState({ version: 1, title: "Private" }, "private")).toEqual({
+      status: "private",
+      title: "Private",
     });
     expect(pageCardState({ version: 1, title: "Old title" }, null)).toEqual({
       status: "loading",
@@ -105,6 +119,18 @@ describe("getLatestPage", () => {
     read.mockResolvedValueOnce(at(2) as never);
     await getLatestPage("p1");
     expect(read).toHaveBeenCalledTimes(3);
+
+    const woken = vi.fn();
+    const unsubscribe = chatOnScreen.subscribe(woken);
+    try {
+      refreshPagesFromSignal();
+      expect(woken).toHaveBeenCalledOnce();
+      read.mockResolvedValueOnce(at(3) as never);
+      expect((await getLatestPage("p1")).currentVersion).toBe(3);
+      expect(read).toHaveBeenCalledTimes(4);
+    } finally {
+      unsubscribe();
+    }
   });
 });
 

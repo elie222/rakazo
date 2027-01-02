@@ -54,6 +54,7 @@ import { createPageSourceReader } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
 import { openWidgetSpace, usePageWidgetAction } from "../lib/pages/page-widget";
 import {
+  chatOnScreen,
   getLatestPage,
   offerPageComment,
   offerPageReply,
@@ -61,6 +62,7 @@ import {
   pageChat,
   pageDocument,
   pageMessage,
+  pageReadFailure,
 } from "../lib/pages/pages";
 import { usePageTap } from "../lib/pages/use-page-tap";
 import { rpcQuery, useSave } from "../lib/query/query";
@@ -188,6 +190,28 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
       controller.abort();
     };
   }, [pageId, widgetOpen, theme, t, attempt]);
+
+  // Recheck access on page signals without flashing a loading spinner; restart if loading or errored.
+  const statusRef = useRef(loaded.status);
+  statusRef.current = loaded.status;
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = chatOnScreen.subscribe(() => {
+      if (statusRef.current !== "ready") {
+        setAttempt((count) => count + 1);
+        return;
+      }
+      void getLatestPage(pageId, { refresh: true }).catch((error: unknown) => {
+        if (!active) return;
+        const failure = pageReadFailure(error);
+        if (failure === "deleted" || failure === "private") setLoaded({ status: "error", error });
+      });
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [pageId, attempt]);
 
   const lists = usePageLists(
     page?.id === pageId ? page : undefined,
@@ -329,7 +353,11 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
           <PageLoadFailure
             error={loaded.error}
             fallback={t`Could not load this page.`}
-            gone={t`This page isn't available`}
+            gone={
+              pageReadFailure(loaded.error) === "private"
+                ? t`This page isn't shared with you`
+                : t`This page isn't available`
+            }
             onRetry={() => setAttempt((count) => count + 1)}
           />
         </View>
@@ -444,7 +472,9 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
           />
           {loaded.status === "ready" ? (
             <View style={styles.actions}>
-              <PagePinMenu options={pinOptions} pending={pin.pending} />
+              {loaded.page.isOwner !== false ? (
+                <PagePinMenu options={pinOptions} pending={pin.pending} />
+              ) : null}
               <NativeActionButton
                 accessibilityLabel={t`Review page`}
                 icon={{ ios: "bubble", android: "chatbubble-outline", size: 20 }}
@@ -452,13 +482,15 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
                 style={round}
                 onPress={review}
               />
-              <NativeActionButton
-                accessibilityLabel={t`Share`}
-                icon={{ ios: "square.and.arrow.up", android: "share-outline", size: 20 }}
-                prominence="secondary"
-                style={round}
-                onPress={share}
-              />
+              {loaded.page.isOwner !== false ? (
+                <NativeActionButton
+                  accessibilityLabel={t`Share`}
+                  icon={{ ios: "square.and.arrow.up", android: "share-outline", size: 20 }}
+                  prominence="secondary"
+                  style={round}
+                  onPress={share}
+                />
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -481,19 +513,24 @@ function PageActions({
   share: () => void;
 }) {
   const { t } = useLingui();
+  const isOwner = page.isOwner !== false;
   const widget = usePageWidgetAction(page);
   return (
     <Stack.Toolbar placement="right">
-      {widget ? <Stack.Toolbar.Button icon="rectangle.grid.2x2" {...widget} /> : null}
-      <Stack.Toolbar.View>
-        <PagePinMenu options={pinOptions} pending={pinPending} />
-      </Stack.Toolbar.View>
+      {isOwner && widget ? <Stack.Toolbar.Button icon="rectangle.grid.2x2" {...widget} /> : null}
+      {isOwner ? (
+        <Stack.Toolbar.View>
+          <PagePinMenu options={pinOptions} pending={pinPending} />
+        </Stack.Toolbar.View>
+      ) : null}
       <Stack.Toolbar.Button icon="bubble" accessibilityLabel={t`Review page`} onPress={review} />
-      <Stack.Toolbar.Button
-        icon="square.and.arrow.up"
-        accessibilityLabel={t`Share`}
-        onPress={share}
-      />
+      {isOwner ? (
+        <Stack.Toolbar.Button
+          icon="square.and.arrow.up"
+          accessibilityLabel={t`Share`}
+          onPress={share}
+        />
+      ) : null}
     </Stack.Toolbar>
   );
 }

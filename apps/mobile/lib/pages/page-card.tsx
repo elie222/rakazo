@@ -135,14 +135,21 @@ export function PageCard({ block, messageId }: { block: PageBlock; messageId: st
     state.status === "ready"
       ? pageSharingLabel(state.detail.visibility, state.detail.spaceWide)
       : undefined;
-  const deleted = state.status === "deleted";
+  const unavailable = state.status === "deleted" || state.status === "private";
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t`Open ${ph({ title: state.title })}`}
+      accessibilityLabel={
+        state.status === "private"
+          ? t`${ph({ title: state.title })}, not shared`
+          : state.status === "deleted"
+            ? t`${ph({ title: state.title })}, deleted`
+            : t`Open ${ph({ title: state.title })}`
+      }
+      accessibilityState={{ disabled: unavailable }}
       testID="page-card"
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      disabled={deleted}
+      disabled={unavailable}
       onPress={() => router.push({ pathname: "/page", params: { pageId: block.pageId } })}
       style={({ pressed }) => [
         styles.card,
@@ -153,7 +160,7 @@ export function PageCard({ block, messageId }: { block: PageBlock; messageId: st
         },
       ]}
     >
-      {deleted ? null : (
+      {unavailable ? null : (
         <PagePreview
           detail={state.status === "ready" ? state.detail : null}
           failed={state.status === "failed"}
@@ -167,7 +174,13 @@ export function PageCard({ block, messageId }: { block: PageBlock; messageId: st
             {state.title}
           </Text>
           <Text numberOfLines={1} style={[styles.kind, { color: tokens.mutedForeground }]}>
-            {deleted ? t`Deleted` : updatedBelow ? t`Updated below` : (sharing ?? t`Page`)}
+            {state.status === "private"
+              ? t`Not shared`
+              : state.status === "deleted"
+                ? t`Deleted`
+                : updatedBelow
+                  ? t`Updated below`
+                  : (sharing ?? t`Page`)}
           </Text>
         </View>
       </View>

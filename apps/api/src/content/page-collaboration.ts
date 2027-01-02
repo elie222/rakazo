@@ -18,11 +18,13 @@ import {
   findPageVersionImage,
   IsolationError,
   lockPage,
+  pageGrantWhere,
   pageOwnerIsActive,
   pageOwnerWhere,
   pageRevisionBotSelect,
   pageRevisionPendingCutoff,
   pageVersionImages,
+  readerPageGrant,
   readPageState,
   runAsSystem,
   savePageState,
@@ -43,15 +45,10 @@ type Db = Prisma.TransactionClient;
 type Viewer = Pick<Actor, "userId" | "spaceId">;
 type Dependencies = { prisma: PrismaClient; events: ThreadEvents };
 
-const grantWhere = (userId: string): Prisma.PageGrantWhereInput => ({
-  userId,
-  user: verifiedPageAccount,
-});
-
 const reviewWhere = (userId: string): Prisma.PageWhereInput => ({
   visibility: "people",
   OR: [
-    { grants: { some: grantWhere(userId) } },
+    { grants: { some: pageGrantWhere(userId) } },
     {
       spaceAccess: { not: null },
       space: { memberships: { some: { userId, member: { user: activePageAccount } } } },
@@ -77,7 +74,7 @@ async function reviewAccess(db: Db, actor: Viewer, pageId: string, ownerOnly = f
       space: { select: { memberships: { where: { userId }, select: { userId: true } } } },
       currentVersion: true,
       grants: {
-        where: grantWhere(userId),
+        where: pageGrantWhere(userId),
         orderBy: [{ firstVersion: "asc" }, { id: "asc" }],
         take: 1,
         select: { id: true, firstVersion: true, access: true },
@@ -86,29 +83,10 @@ async function reviewAccess(db: Db, actor: Viewer, pageId: string, ownerOnly = f
   });
   if (!page) throw new IsolationError();
   const isOwner = page.userId === userId && page.spaceId === spaceId;
-  const grant = readerGrant(page);
+  const grant = readerPageGrant(page);
   if (!isOwner && (page.visibility !== "people" || !grant || !(await pageOwnerIsActive(db, page))))
     throw new IsolationError();
   return { page, owner: isOwner, grant: isOwner ? undefined : grant };
-}
-
-/** What a reader who does not own the page was given: by name, with the whole Space, or both. */
-function readerGrant(page: {
-  spaceAccess: string | null;
-  spaceFirstVersion: number | null;
-  space: { memberships: unknown[] };
-  grants: { id: string; firstVersion: number; access: string }[];
-}): { id: string | null; firstVersion: number; canEdit: boolean } | undefined {
-  const named = page.grants[0];
-  const namedCanEdit = named?.access === "edit";
-  if (!page.spaceAccess || page.space.memberships.length === 0)
-    return named && { id: named.id, firstVersion: named.firstVersion, canEdit: namedCanEdit };
-  const firstVersion = page.spaceFirstVersion ?? 1;
-  return {
-    id: named?.id ?? null,
-    firstVersion: Math.min(firstVersion, named?.firstVersion ?? firstVersion),
-    canEdit: page.spaceAccess === "edit" || namedCanEdit,
-  };
 }
 type Access = Awaited<ReturnType<typeof reviewAccess>>;
 

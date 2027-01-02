@@ -1,4 +1,5 @@
 import type { PageDetail, PageImages, PageState } from "@rakazo/contracts";
+import { PAGE_PRIVATE_ERROR_CODE } from "@rakazo/contracts";
 import type { PageSelection, PageShown } from "@rakazo/core";
 import { isServerUnreachable, pageViewerDocument } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -26,14 +27,16 @@ type PageCardState =
   | { status: "loading"; title: string }
   | { status: "failed"; title: string }
   | { status: "deleted"; title: string }
+  | { status: "private"; title: string }
   | { status: "ready"; title: string; detail: PageDetail };
 
 /** What a page block in the chat shows: the page's current title; the card opens the latest. */
 export function pageCardState(
   block: { version: number; title: string },
-  detail: PageDetail | null | "failed" | "deleted",
+  detail: PageDetail | null | "failed" | "deleted" | "private",
 ): PageCardState {
-  if (detail === "failed" || detail === "deleted") return { status: detail, title: block.title };
+  if (detail === "failed" || detail === "deleted" || detail === "private")
+    return { status: detail, title: block.title };
   if (!detail) return { status: "loading", title: block.title };
   return {
     status: "ready",
@@ -44,13 +47,16 @@ export function pageCardState(
 
 /** Why a page could not be read: it is gone, the server is out of reach, or anything else. */
 export function pageLoadProblem(error: unknown): "gone" | "offline" | "failed" {
-  if (pageReadFailure(error) === "deleted") return "gone";
+  const failure = pageReadFailure(error);
+  if (failure === "deleted" || failure === "private") return "gone";
   return isServerUnreachable(error) ? "offline" : "failed";
 }
 
-/** A card whose page is gone stays calm and opens nothing; any other failure may pass. */
-export function pageReadFailure(error: unknown): "deleted" | "failed" {
-  return (error as { code?: unknown } | null)?.code === "NOT_FOUND" ? "deleted" : "failed";
+/** A card whose page is deleted or private stays calm and opens nothing; any other failure may pass. */
+export function pageReadFailure(error: unknown): "deleted" | "private" | "failed" {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === PAGE_PRIVATE_ERROR_CODE) return "private";
+  return code === "NOT_FOUND" ? "deleted" : "failed";
 }
 
 /** How long after a tap on a page it may still copy or open a link, as a browser's activation. */
@@ -124,21 +130,27 @@ const pageReads = new Map<string, { read: Promise<PageDetail>; at: number }>();
 registerSessionDiskCache(() => pageReads.clear());
 
 // Module-level beside the read cache it governs: cards in any thread and the page screen share it.
-let lastOnScreen = 0;
+let onScreenGeneration = 0;
 const onScreenListeners = new Set<() => void>();
 
-/** When a chat last came back on screen; a page read before then is read again once. */
+/** Increments when a chat returns on screen or pages change; an earlier read refreshes once. */
 export const chatOnScreen = {
-  get: () => lastOnScreen,
+  get: () => onScreenGeneration,
   subscribe(listener: () => void) {
     onScreenListeners.add(listener);
     return () => onScreenListeners.delete(listener);
   },
   mark() {
-    lastOnScreen = Date.now();
+    onScreenGeneration += 1;
     for (const listener of onScreenListeners) listener();
   },
 };
+
+/** Drops cached page reads and wakes mounted chat cards when a server page signal arrives. */
+export function refreshPagesFromSignal() {
+  pageReads.clear();
+  chatOnScreen.mark();
+}
 
 /** The latest version: one read per page until a newer version is known or the chat refocuses. */
 export function getLatestPage(
@@ -146,7 +158,7 @@ export function getLatestPage(
   options: { refresh?: boolean; atLeastVersion?: number; since?: number; link?: boolean } = {},
 ): Promise<PageDetail> {
   const cached = options.refresh ? undefined : pageReads.get(pageId);
-  if (cached && cached.at >= (options.since ?? lastOnScreen)) {
+  if (cached && cached.at >= (options.since ?? onScreenGeneration)) {
     const wanted = options.atLeastVersion ?? 0;
     return cached.read.then((page) => {
       if (page.currentVersion >= wanted) return page;
@@ -155,7 +167,7 @@ export function getLatestPage(
     });
   }
   const read = rpc("pages/get", options.link ? { pageId, link: true } : { pageId });
-  const entry = { read, at: Date.now() };
+  const entry = { read, at: onScreenGeneration };
   pageReads.set(pageId, entry);
   read.catch(() => {
     if (pageReads.get(pageId) === entry) pageReads.delete(pageId);

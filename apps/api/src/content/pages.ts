@@ -12,6 +12,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   knownPageAbilities,
+  PAGE_PRIVATE_ERROR_CODE,
   PageAccessLevelSchema,
   PageIconColorSchema,
   pagePrintUrl,
@@ -36,16 +37,22 @@ import type {
   ThreadEvents,
 } from "@rakazo/db";
 import {
+  activePageAccount,
   cancelPageGrantRequests,
+  canViewBotRecord,
   findPageVersionImage,
   IsolationError,
+  isOwnerRole,
+  isPrivateBot,
   isRecordNotFound,
   lockPage,
+  pageGrantWhere,
   pageImageSource,
   pageImageStorageKeys,
   pageOwnerIsActive,
   pageReaderIds,
   pageVersionImages,
+  readerPageGrant,
   readPageState,
   runAsSystem,
   setSidebarPin,
@@ -125,8 +132,8 @@ async function stillThere<T>(write: Promise<T>): Promise<T> {
   }
 }
 
-async function requirePage(prisma: PrismaClient, actor: Actor, pageId: string) {
-  const row = await prisma.page.findFirst({
+function findOwnedPage(prisma: PrismaClient, actor: Actor, pageId: string) {
+  return prisma.page.findFirst({
     where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId },
     select: {
       ...summarySelect(actor.userId),
@@ -134,8 +141,18 @@ async function requirePage(prisma: PrismaClient, actor: Actor, pageId: string) {
       memberUserId: true,
     },
   });
+}
+
+async function requirePage(prisma: PrismaClient, actor: Actor, pageId: string) {
+  const row = await findOwnedPage(prisma, actor, pageId);
   if (!row) throw new IsolationError();
   return row;
+}
+
+export class PagePrivateError extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "This page isn't shared with you", PAGE_PRIVATE_ERROR_CODE);
+  }
 }
 
 /** Title, icon and color of the actor's own page, without its code. */
@@ -299,12 +316,122 @@ async function pageSharing(
   };
 }
 
+/**
+ * Reads another member's page inside the caller's Space when shared with them, or tells a shared
+ * chat card that the page is still unshared rather than deleted. Pages outside this Space, in
+ * member private chats, or on private or restricted bots stay opaque `NOT_FOUND`.
+ */
+async function getSharedSpacePage(
+  prisma: PrismaClient,
+  actor: Actor,
+  input: { pageId: string; version?: number },
+): Promise<PageDetail> {
+  return runAsSystem("read shared page in Space", () =>
+    prisma.$transaction(
+      async (tx) => {
+        const row = await tx.page.findFirst({
+          where: { id: input.pageId, spaceId: actor.spaceId },
+          select: {
+            id: true,
+            title: true,
+            groupId: true,
+            visibility: true,
+            spaceAccess: true,
+            spaceFirstVersion: true,
+            currentVersion: true,
+            icon: true,
+            iconColor: true,
+            createdAt: true,
+            updatedAt: true,
+            userId: true,
+            spaceId: true,
+            memberUserId: true,
+            bot: {
+              select: {
+                userId: true,
+                access: true,
+                conversationMode: true,
+                members: { where: { userId: actor.userId }, select: { userId: true } },
+              },
+            },
+            space: {
+              select: {
+                memberships: {
+                  where: { userId: actor.userId, member: { user: activePageAccount } },
+                  select: { userId: true, role: true },
+                },
+              },
+            },
+            grants: {
+              where: pageGrantWhere(actor.userId),
+              orderBy: [{ firstVersion: "asc" }, { id: "asc" }],
+              take: 1,
+              select: { id: true, firstVersion: true, access: true },
+            },
+          },
+        });
+        const viewer = row?.space.memberships[0];
+        if (!row || !viewer || !(await pageOwnerIsActive(tx, row))) throw new IsolationError();
+        const grant = readerPageGrant(row);
+        if (row.visibility !== "people" || !grant) {
+          const sharedChat =
+            row.memberUserId === null &&
+            (row.groupId !== null ||
+              (row.bot !== null &&
+                !isPrivateBot(row.bot) &&
+                canViewBotRecord(row.bot, actor.userId, isOwnerRole(viewer.role))));
+          if (sharedChat) throw new PagePrivateError();
+          throw new IsolationError();
+        }
+        const version = input.version ?? row.currentVersion;
+        if (version < grant.firstVersion) throw new IsolationError();
+        const latest = version === row.currentVersion;
+        const [stored, owner, readerState] = await Promise.all([
+          tx.pageVersion.findUnique({
+            where: { pageId_version: { pageId: row.id, version } },
+            select: { id: true, title: true, code: true, images: true, abilities: true },
+          }),
+          tx.user.findUnique({
+            where: { id: row.userId },
+            select: { name: true, image: true },
+          }),
+          latest ? readPageState(tx, row.id, actor.userId) : undefined,
+        ]);
+        if (!stored) throw new IsolationError();
+        return {
+          ...pageSummary({
+            ...row,
+            title: latest ? row.title : stored.title,
+            botId: null,
+            groupId: null,
+            chatPinnedAt: null,
+            sidebarPins: [],
+          }),
+          isOwner: false,
+          viewerSpaceId: actor.spaceId,
+          version,
+          code: stored.code,
+          images: pageVersionImages(stored),
+          abilities: knownPageAbilities(stored.abilities),
+          owner: { name: owner?.name ?? "", image: owner?.image ?? null },
+          shareUrl: null,
+          ...(readerState ? { readerState } : {}),
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    ),
+  );
+}
+
 export async function getPage(
   deps: PageDeps,
   actor: Actor,
   input: { pageId: string; version?: number; link?: boolean },
 ): Promise<PageDetail> {
-  const row = await requirePage(deps.prisma, actor, input.pageId);
+  const row = input.link
+    ? await requirePage(deps.prisma, actor, input.pageId)
+    : await findOwnedPage(deps.prisma, actor, input.pageId);
+  if (!row) return getSharedSpacePage(deps.prisma, actor, input);
   const version = input.version ?? row.currentVersion;
   const latest = version === row.currentVersion;
   const [stored, owner, readerState] = await Promise.all([
