@@ -917,33 +917,27 @@ const ComposerBody = memo(function Composer({
                   if (!mention) return;
                   event.preventDefault();
                   insertMention(mention);
-                  return;
-                }
-                if (action.type === "move") {
+                } else if (action.type === "move") {
                   event.preventDefault();
                   setMentionHighlightKey(mentionChipKey(mentionOptions[action.index]!));
-                  return;
-                }
-                if (action.type === "dismiss") {
+                } else if (action.type === "dismiss") {
                   event.preventDefault();
                   completedSelection.current = event.currentTarget.selectionStart;
                   setMentionQuery(null);
                   setMentionHighlightKey(null);
-                  return;
-                }
-                if (action.type === "send") {
+                } else if (action.type === "send") {
                   event.preventDefault();
                   void send();
-                  return;
+                } else {
+                  handleComposerEscape(event, {
+                    pickKeys,
+                    running,
+                    stopping,
+                    recordingLocked: Boolean(talk.recording?.locked),
+                    onStop,
+                    onDismissPanel,
+                  });
                 }
-                handleComposerEscape(event, {
-                  pickKeys,
-                  running,
-                  stopping,
-                  recordingLocked: Boolean(talk.recording?.locked),
-                  onStop,
-                  onDismissPanel,
-                });
               }}
               disabled={disabled}
               placeholder={composerPlaceholder}
