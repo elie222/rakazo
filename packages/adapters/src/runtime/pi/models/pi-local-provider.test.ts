@@ -1,12 +1,15 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   LOCAL_PROVIDER_ID,
   localBaseUrl,
+  localModelFetch,
   localProvider,
   registerLocalProvider,
 } from "./pi-local-provider.js";
-import { localModelIds } from "./pi-local-provider-id.js";
+import { localModelHeaders, localModelIds } from "./pi-local-provider-id.js";
 
 const ENV_KEYS = [
   "RAKAZO_LOCAL_MODELS",
@@ -16,6 +19,7 @@ const ENV_KEYS = [
   "RAKAZO_LOCAL_TOKENS_PER_MINUTE",
   "RAKAZO_LOCAL_REASONING_MODELS",
   "RAKAZO_LOCAL_VISION_MODELS",
+  "RAKAZO_LOCAL_MODELS_HEADERS",
 ] as const;
 
 const saved = new Map<string, string | undefined>();
@@ -188,5 +192,66 @@ describe("local model provider", () => {
     setModels("qwen3:4b");
     const withLocal = registerLocalProvider(builtinModels());
     expect(withLocal.getModel(LOCAL_PROVIDER_ID, "qwen3:4b")).toBeDefined();
+  });
+
+  it("reads extra local model headers and trims header names", () => {
+    delete process.env.RAKAZO_LOCAL_MODELS_HEADERS;
+    expect(localModelHeaders()).toBeUndefined();
+    process.env.RAKAZO_LOCAL_MODELS_HEADERS = "";
+    expect(localModelHeaders()).toBeUndefined();
+    process.env.RAKAZO_LOCAL_MODELS_HEADERS = '{" api-key ":"secret-value","x-tenant":"ops"}';
+    expect(localModelHeaders()).toEqual({ "api-key": "secret-value", "x-tenant": "ops" });
+  });
+
+  it("rejects invalid extra local model headers without echoing values", () => {
+    setModels("qwen3:4b");
+    for (const bad of [
+      "not-json",
+      '["api-key"]',
+      '{"api-key":""}',
+      '{"authorization":"Bearer secret-value"}',
+      '{"content-type":"text/plain"}',
+      '{"x-bad":"line\\nsecret-value"}',
+      '{"x-1":"a","x-2":"a","x-3":"a","x-4":"a","x-5":"a","x-6":"a","x-7":"a","x-8":"a","x-9":"a"}',
+    ]) {
+      process.env.RAKAZO_LOCAL_MODELS_HEADERS = bad;
+      let message = "";
+      try {
+        localModelHeaders();
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message, `headers ${bad}`).toContain("RAKAZO_LOCAL_MODELS_HEADERS");
+      expect(message, `headers ${bad}`).not.toContain("secret-value");
+      expect(() => localProvider(), `provider with headers ${bad}`).toThrow(
+        /RAKAZO_LOCAL_MODELS_HEADERS/,
+      );
+    }
+  });
+});
+
+describe("local model fetch", () => {
+  it("refuses redirects when extra headers are set, so they stay on the configured server", async () => {
+    process.env.RAKAZO_LOCAL_MODELS_HEADERS = '{"api-key":"local-header-key"}';
+    const server = createServer((_request, response) => {
+      response.writeHead(307, { location: "http://127.0.0.1:1/v1/other" });
+      response.end();
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Fixture endpoint unavailable");
+    try {
+      await expect(
+        localModelFetch()(`http://127.0.0.1:${address.port}/v1/chat/completions`, {
+          method: "POST",
+          body: "{}",
+        }),
+      ).rejects.toThrow();
+    } finally {
+      server.close();
+      server.closeAllConnections();
+      await once(server, "close");
+    }
   });
 });

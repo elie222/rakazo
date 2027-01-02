@@ -9,7 +9,12 @@ import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js"
 import { fetchPairedWithDispatcher } from "../../../network/undici-fetch.js";
 import { MODEL_STREAM_AGENT_TIMEOUTS } from "../pi-runtime-limits.js";
 import { splitLeadingThinkBlock } from "../stream/pi-think-tags.js";
-import { LOCAL_PROVIDER_ID, localModelEntries, localModelsApiKey } from "./pi-local-provider-id.js";
+import {
+  LOCAL_PROVIDER_ID,
+  localModelEntries,
+  localModelHeaders,
+  localModelsApiKey,
+} from "./pi-local-provider-id.js";
 
 /** Reasoning effort names for an OpenAI-style chat completions server that accepts them. */
 export const REASONING_THINKING_LEVELS: Model<"openai-completions">["thinkingLevelMap"] = {
@@ -98,8 +103,21 @@ export function localModelFetch(baseFetch?: typeof globalThis.fetch): typeof glo
   localDispatcher ??= createNodeFetchDispatcher(MODEL_STREAM_AGENT_TIMEOUTS);
   const dispatcher = localDispatcher;
   const transport = fetchPairedWithDispatcher(baseFetch);
-  return (input, init) =>
-    transport(input, { ...init, dispatcher } as RequestInit & { dispatcher: Dispatcher });
+  return (input, init) => {
+    const extra = localModelHeaders();
+    if (!extra) {
+      return transport(input, { ...init, dispatcher } as RequestInit & { dispatcher: Dispatcher });
+    }
+    // An explicit init.headers replaces the request's headers entirely, so start from the request's.
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    );
+    for (const [name, value] of Object.entries(extra)) headers.set(name, value);
+    // Never forward extra headers to another origin a redirect points at.
+    return transport(input, { ...init, headers, redirect: "error", dispatcher } as RequestInit & {
+      dispatcher: Dispatcher;
+    });
+  };
 }
 
 function localApi(): ProviderStreams {
@@ -121,6 +139,7 @@ export function localProvider(): Provider | undefined {
   if (!models.length) return undefined;
   // Fail on a bad pacing limit with the other token limits, not on the first model call.
   pacerTokensPerMinute(LOCAL_PROVIDER_ID);
+  localModelHeaders();
   return createProvider({
     id: LOCAL_PROVIDER_ID,
     name: "Local (Ollama / LM Studio)",
