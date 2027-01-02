@@ -298,7 +298,7 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   await page.getByTestId("user-menu-trigger").click();
   const usage = page.getByRole("button", { name: /^Usage/ });
   // ChatGPT is nearly out for this session, but Claude still has room.
-  await expect(usage).toContainText("36% left");
+  await expect(usage).toHaveAccessibleName(/Claude 36% left.*ChatGPT 7% left/);
   await captureScreenshot(page, testInfo, "usage-limits-account-menu");
 
   await usage.click();
