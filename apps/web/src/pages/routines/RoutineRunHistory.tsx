@@ -8,7 +8,7 @@ import {
   routineRunAt,
   runErrorDisplay,
 } from "@rakazo/core";
-import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
+import { routineRunLateLabel, routineScriptRows, runStatusLabel } from "@rakazo/i18n/activity";
 import { translateRunError } from "@rakazo/i18n/run-error";
 import { Button, Disclosure, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -18,7 +18,7 @@ import { useSpaceQueries } from "../../lib/query/query";
 import { statusTone } from "../space/ActivityList";
 
 export function RoutineRunHistory({ routineId }: { routineId: string }) {
-  const { t } = useLingui();
+  const { i18n, t } = useLingui();
   const queries = useSpaceQueries();
   const history = useInfiniteQuery(
     queries.routines.history.infiniteOptions({
@@ -29,6 +29,8 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
     }),
   );
   const runs = history.data ? mergeRoutineRunPages(history.data.pages) : null;
+  const script = history.data?.pages[0]?.script;
+  const scriptRows = script ? routineScriptRows(script, i18n.locale || "en") : [];
   // A routine that has never run has no history to show.
   if (runs?.length === 0 && !history.isError) return null;
 
@@ -76,6 +78,32 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
         >
           <Trans>Load older runs</Trans>
         </Button>
+      ) : null}
+      {script ? (
+        <Disclosure className="mt-4" summary={t`Saved script`}>
+          {scriptRows.length > 0 ? (
+            <dl className="mt-2">
+              {scriptRows.map(({ label, value }) => (
+                <div key={label} className="flex justify-between gap-4 py-1 text-body-sm">
+                  <dt>{label}</dt>
+                  <dd className="text-foreground tabular-nums">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+          {script.code === null ? (
+            <p className="mt-2">
+              <Trans>Source withheld for privacy.</Trans>
+            </p>
+          ) : (
+            <pre
+              dir="ltr"
+              className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-body-sm text-foreground"
+            >
+              <code>{script.code}</code>
+            </pre>
+          )}
+        </Disclosure>
       ) : null}
     </section>
   );

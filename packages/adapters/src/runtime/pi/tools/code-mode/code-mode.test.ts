@@ -85,6 +85,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
   it("runs a saved inbox script before the next model choice with fresh data and matching scope", async () => {
     const run = {
       trigger: "routine",
+      id: "first",
       userId: "one",
       spaceId: "space",
       botId: "bot",
@@ -112,6 +113,8 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     await script(first)!.execute("initial", { code });
     expect(state.routineScript).toBeDefined();
     expect(state.routineScript).not.toContain("Yesterday");
+    expect(JSON.parse(state.routineScript!).writtenBy).toBe("first");
+    run.id = "second";
     const today = hostFor(async () => ({ subject: "Today" }));
     vi.stubEnv("CODE_MODE_BOT_IDS", "other");
     expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
@@ -162,7 +165,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       { role: "assistant" },
       { role: "toolResult", content: [{ type: "text", text: '"Today"' }] },
     ]);
-    expect(state.routineScript).toBeDefined();
+    expect(JSON.parse(state.routineScript!)).toMatchObject({ code, writtenBy: "first" });
     expect(today.request.routineScript?.code).toBeUndefined();
   });
   it("saves deferred connector bindings after find_tool and replays them on the next tick", async () => {

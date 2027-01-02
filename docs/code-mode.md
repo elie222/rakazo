@@ -45,9 +45,11 @@ The model chooses the script and sees its return value. It can return raw data. 
 
 ## Reuse across scheduled runs
 
-On a recurring timer, a successful first-call `code_mode` script (after `find_tool` if needed) without literal `YYYY-MM-DD` dates or secrets is cached automatically for the next tick. For the inbox example, each morning starts with a new inbox query. On replay the model receives a saved-call marker and today's result. The source stays on the server. Nested calls remain visible in activity. Later chat turns can see a short activity note without replaying those calls and their data. A script can also perform writes, so avoid one-time actions in a first-call routine script.
+On a recurring timer, a successful first-call `code_mode` script (after `find_tool` if needed) without literal `YYYY-MM-DD` dates or secrets is cached automatically for the next tick. For the inbox example, each morning starts with a new inbox query. On replay the model receives a saved-call marker and today's result. The model does not see the source again. Nested calls remain visible in activity. Later chat turns can see a short activity note without replaying those calls and their data. A script can also perform writes, so avoid one-time actions in a first-call routine script.
 
 The completed task stores the script source and a fingerprint under the same content encryption settings as its prompt. The reuse record contains no tool results. Only the latest earlier tick for that routine, user, space, bot and thread is eligible. A change to the expanded task prompt, bot instructions, model identity or tool definitions discards the match. Manual runs, events, retries, resumed runs and turns with initial steering do not replay scripts.
+
+A routine's **Run history** shows its owner the script saved by the latest finished tick, except in group chats. After a replay it also shows when that was, the tokens of the run that wrote the script and the average of its replays. Runs with calls that report no token count are left out of the average, and scripts saved before the writing run was recorded show no comparison. Source is withheld when credential detection fires. Clearing the chat or pruning its history deletes the saved script.
 
 Each replay starts with an empty sandbox and uses the current run's tool permissions and budget. A pause stops execution. A failure leaves any completed actions in place and the model can check progress. Failed scripts are not carried forward. By default the model handles the final response, even for an empty list.
 

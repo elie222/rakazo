@@ -141,6 +141,22 @@ describePostgres("chat history retention (PostgreSQL)", () => {
     });
   });
 
+  it("deletes saved routine scripts once older messages are gone", async () => {
+    await seed([5, 1], null);
+    const { taskId } = await startRun("completed");
+    await system.run.update({ where: { taskId }, data: { routineScript: "script" } });
+    const saved = () =>
+      system.run.findUniqueOrThrow({
+        where: { taskId },
+        select: { routineScript: true, updatedAt: true },
+      });
+    await prune();
+    const { updatedAt } = await saved();
+    expect((await saved()).routineScript).toBe("script");
+    await prune(3);
+    expect(await saved()).toEqual({ routineScript: null, updatedAt });
+  });
+
   it("leaves the chat alone while a run is in progress", async () => {
     await seed([90, 60, 5], null);
     const run = await startRun("waiting_input");

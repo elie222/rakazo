@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, createDb, createThreadEvents } from "@rakazo/db";
+import { asSystem, clearThread, createDb, createThreadEvents, runAsTenant } from "@rakazo/db";
 import { MarkdownMemoryStore } from "@rakazo/memory";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
@@ -29,8 +29,8 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
   let threadId: string;
   let routineId: string;
 
-  const runNow = async (userId = ada, clientNonce?: string) => {
-    const { routines } = createRouterClient(
+  const routinesFor = (userId: string) =>
+    createRouterClient(
       createRouter({
         prisma: app.prisma,
         env: {},
@@ -48,9 +48,9 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
           } satisfies Actor,
         },
       },
-    );
-    return (await routines.testRun({ routineId, clientNonce })).runId;
-  };
+    ).routines;
+  const runNow = async (userId = ada, clientNonce?: string) =>
+    (await routinesFor(userId).testRun({ routineId, clientNonce })).runId;
   const runCount = () => system.run.count({ where: { routineId } });
 
   beforeAll(async () => {
@@ -161,5 +161,103 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
     const bobs = await runNow(bob);
     const mine = await runNow();
     expect(new Set([scheduled.id, bobs, mine]).size).toBe(3);
+  });
+
+  it("shows only the owner the script of the latest finished tick until the chat is cleared", async () => {
+    let day = 0;
+    const tick = (code: string | null, data = {}, writtenBy?: string) => {
+      const createdAt = new Date(Date.UTC(2026, 0, ++day));
+      return system.run.create({
+        data: {
+          spaceId,
+          botId,
+          threadId,
+          userId: ada,
+          prompt: PROMPT,
+          status: "completed",
+          trigger: "routine",
+          routineId,
+          clientNonce: `routine-timer:${routineId}:${createdAt.toISOString()}`,
+          routineScript: code && JSON.stringify({ key: "key", code, writtenBy }),
+          createdAt,
+          ...data,
+        },
+      });
+    };
+    const script = async (userId = ada, page = {}) =>
+      (await routinesFor(userId).history({ routineId, ...page })).script;
+
+    expect(await script()).toBeUndefined();
+    const { id, createdAt } = await tick("return 1");
+    await tick(null, { status: "running" });
+    await tick(null, { clientNonce: null });
+    expect(await script()).toEqual({ code: "return 1" });
+    expect(await script(bob)).toBeUndefined();
+    const before = { id, createdAt: createdAt.toISOString() };
+    expect(await script(ada, { before })).toBeUndefined();
+    await system.routine.update({ where: { id: routineId }, data: { userId: bob } });
+    expect(await script()).toBeUndefined();
+    expect(await script(bob)).toBeUndefined();
+    await system.routine.update({ where: { id: routineId }, data: { userId: ada } });
+
+    await tick(`return "ghp_${"a1B2".repeat(9)}"`);
+    expect(await script()).toEqual({ code: null });
+    await tick(null, { status: "failed" });
+    expect(await script()).toBeUndefined();
+    const group = await system.chatGroup.create({ data: { spaceId, userId: ada, name: "Group" } });
+    const groupThread = await system.thread.create({
+      data: { spaceId, userId: ada, groupId: group.id },
+    });
+    await tick("return 2", { threadId: groupThread.id });
+    expect(await script()).toBeUndefined();
+
+    await system.run.updateMany({
+      where: { routineId, status: "running" },
+      data: { status: "failed" },
+    });
+    await tick("return 3");
+    expect(await script()).toEqual({ code: "return 3" });
+
+    const usage = (runId: string, totalTokens: number | null, data = {}) => ({
+      spaceId,
+      userId: ada,
+      runId,
+      provider: "p",
+      model: "m",
+      totalTokens,
+      ...data,
+    });
+    const use = (...data: ReturnType<typeof usage>[]) => system.usageRecord.createMany({ data });
+    const writer = await tick("return 4", { id: "writer" }, "writer");
+    await use(usage("writer", 2_200), usage("writer", 50, { fundingSource: "operator" }));
+    expect(await script()).toEqual({ code: "return 4" });
+    const first = await tick("return 4", {}, writer.id);
+    await use(
+      usage(first.id, 350),
+      usage("helper", 100, { parentRunId: first.id }),
+      usage(first.id, null, { operationKind: "image" }),
+    );
+    const tokens = { writing: 2_200, replaying: 450 };
+    expect(await script()).toEqual({
+      code: "return 4",
+      replayedAt: first.createdAt.toISOString(),
+      tokens,
+    });
+    // While the bot was private the routine ran in another chat, without this script.
+    const elsewhere = await tick(null, { threadId: groupThread.id });
+    await use(usage(elsewhere.id, 5_000));
+    const unknown = await tick("return 4", {}, writer.id);
+    await use(usage(unknown.id, 900), usage(unknown.id, null));
+    const manual = await tick(null, { clientNonce: null });
+    await use(usage(manual.id, 5_000));
+    expect(await script()).toMatchObject({ tokens });
+    // A quiet replay calls no model.
+    await tick("return 4", {}, writer.id);
+    expect(await script()).toMatchObject({ tokens: { writing: 2_200, replaying: 225 } });
+
+    await runAsTenant({ spaceId, userId: ada }, () =>
+      clearThread(app.prisma, { spaceId, threadId, botId }),
+    );
+    expect(await script()).toBeUndefined();
   });
 });

@@ -374,6 +374,9 @@ export async function clearThread(
       where: { threadId: { in: [input.threadId, ...helperThreadIds] } },
     });
     await tx.event.deleteMany({ where: cleared });
+    // No later tick can replay a script written from the cleared chat.
+    await tx.$executeRaw`UPDATE runs SET "routineScript" = NULL
+      WHERE "threadId" = ${input.threadId} AND "routineScript" IS NOT NULL`;
     await tx.thread.updateMany({
       where: { id: { in: helperThreadIds }, historyCompactionSummary: { not: null } },
       data: { historyCompactionSummary: null, historyCompactionGeneration: { increment: 1 } },

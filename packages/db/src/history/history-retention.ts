@@ -126,6 +126,9 @@ async function pruneThreadChunk(
             historyCompactionGeneration: { increment: 1 },
           },
         });
+        // As when a chat is cleared: the moved generation retires its saved routine scripts.
+        await tx.$executeRaw`UPDATE runs SET "routineScript" = NULL
+          WHERE "threadId" = ${threadId} AND "routineScript" IS NOT NULL`;
       }
       if (oldEvents.length > 0)
         await tx.event.deleteMany({ where: { id: { in: oldEvents.map((event) => event.id) } } });
@@ -140,8 +143,8 @@ async function pruneThreadChunk(
 
 /**
  * Deletes chat messages, and the events that carry their content, older than `retentionDays`
- * from chats with no run in progress. Returns the number of rows deleted. Runs, task prompts,
- * stored files and semantic memory are not touched.
+ * from chats with no run in progress. Returns the number of rows deleted. Runs lose only their
+ * saved routine script; task prompts, stored files and semantic memory are not touched.
  */
 export async function pruneChatHistory(
   prisma: PrismaClient,

@@ -317,6 +317,7 @@ export {
 export { resumeCreditPausedRoutines } from "./routines/routine-failure-pause.js";
 export * from "./routines/routine-notice.js";
 export * from "./routines/routine-owner-computer.js";
+export { readRoutineScript } from "./routines/routine-script.js";
 export { routineGroupThreadId, routineHomeThreadId } from "./routines/routine-thread.js";
 export * from "./routines/routine-triggers.js";
 export * from "./routines/routine-watch.js";

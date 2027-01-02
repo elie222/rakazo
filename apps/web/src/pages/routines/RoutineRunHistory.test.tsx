@@ -134,6 +134,28 @@ it("shows loading, then the latest runs as rows that open their chat", async () 
   }
 });
 
+it.each([
+  [{ code: "return 123" }, "return 123"],
+  [
+    {
+      code: null,
+      replayedAt: new Date(2026, 0, 2, 9).toISOString(),
+      tokens: { writing: 2200, replaying: 500 },
+    },
+    "Last replayedJan 2, 2026, 9:00 AMWriting script2,200 tokensAverage replay500 tokensSource withheld for privacy.",
+  ],
+])("folds the saved script %j under the runs", async (script, shown) => {
+  routines.history.mockResolvedValue({ ...page([run]), script });
+  const view = await mounted();
+  try {
+    await view.settled(() => expect(view.rows()).toHaveLength(1));
+    const text = view.container.querySelector("details")?.textContent;
+    expect(text?.replace(/\s/g, " ")).toBe(`Saved script${shown}`);
+  } finally {
+    await view.close();
+  }
+});
+
 it("stays hidden until the first run and picks it up when runs change", async () => {
   routines.history
     .mockResolvedValueOnce(page([]))
