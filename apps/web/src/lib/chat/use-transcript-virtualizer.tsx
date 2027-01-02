@@ -35,12 +35,15 @@ export function useTranscriptVirtualizer({
   count,
   scrollRef,
   disabled,
+  following,
   hasHeader,
   getItemKey,
 }: {
   count: number;
   scrollRef: RefObject<HTMLDivElement | null>;
   disabled: boolean;
+  /** Whether the chat is following its latest message. */
+  following: RefObject<boolean>;
   hasHeader: boolean;
   getItemKey: (index: number) => string;
 }) {
@@ -95,6 +98,12 @@ export function useTranscriptVirtualizer({
       return [...indexes].sort((a, b) => a - b);
     },
     useFlushSync: false,
+  });
+  // The list holds the rows in view as others are measured, unless the chat is following its end
+  // and moves itself. Asked at each row: a reader can leave the end between two renders.
+  Object.defineProperty(virtualizer, "shouldAdjustScrollPositionOnItemSizeChange", {
+    configurable: true,
+    get: () => (following.current ? () => false : undefined),
   });
 
   const virtualItems: VirtualItem[] = enabled ? virtualizer.getVirtualItems() : [];

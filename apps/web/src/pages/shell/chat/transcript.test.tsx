@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { useShellShortcuts } from "../shell-shortcuts";
+import { ChatFindOpenContext } from "./chat-column";
 import { Transcript } from "./transcript";
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: {} }));
@@ -565,7 +566,7 @@ function measuredTranscript(rowTops: Record<string, number>) {
   const scrollTo = vi.mocked(transcript.scrollTo).mockImplementation(((
     options: ScrollToOptions,
   ) => {
-    transcript.scrollTop = options.top ?? 0;
+    transcript.scrollTop = Math.min(options.top ?? 0, size.content - transcript.clientHeight);
   }) as typeof transcript.scrollTo);
   return { transcript, size, scrollTo };
 }
@@ -614,21 +615,136 @@ it("follows later messages to the end once a reply that fit has finished", () =>
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 5_000, behavior: "auto" });
 });
 
-it("goes back to the end when the chat moves beside the computer, unless the reader scrolled up", () => {
-  const props = baseProps(history());
-  render(props);
-  const { transcript, size, scrollTo } = measuredTranscript({});
-  // The side panel the computer opens from has narrowed the chat by now.
-  size.content = 4_000;
-  Object.defineProperty(transcript, "clientWidth", { configurable: true, value: 580 });
-  act(() => transcript.dispatchEvent(new Event("scroll", { bubbles: true })));
-  render({ ...props, besideComputer: true });
-  expect(scrollTo).toHaveBeenLastCalledWith({ top: 4_000, behavior: "auto" });
+/** Resizes only when told to. A scrollbar appearing narrows the content box alone. */
+function stubResizes() {
+  const observed: { callback: ResizeObserverCallback; element: Element; box: string }[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(element: Element, options?: ResizeObserverOptions) {
+        observed.push({ callback: this.callback, element, box: options?.box ?? "content-box" });
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const report = (target: Element, onlyContentBox = false) =>
+    act(() => {
+      for (const { callback, element, box } of observed)
+        if (element === target && (!onlyContentBox || box === "content-box"))
+          callback([{ target } as ResizeObserverEntry], {} as ResizeObserver);
+    });
+  const setWidths = (target: Element, offsetWidth: number, clientWidth: number) => {
+    Object.defineProperty(target, "offsetWidth", { configurable: true, value: offsetWidth });
+    Object.defineProperty(target, "clientWidth", { configurable: true, value: clientWidth });
+  };
+  return { report, setWidths };
+}
 
+const scrolled = (transcript: HTMLElement) =>
+  act(() => transcript.dispatchEvent(new Event("scroll", { bubbles: true })));
+
+it("stays at the end when the chat is resized, unless the reader scrolled up", () => {
+  const { report, setWidths } = stubResizes();
+  render(baseProps(history()));
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  setWidths(transcript, 800, 800);
+  report(transcript);
+  // The text wraps taller and the browser reports a small move of its own before the resize.
+  setWidths(transcript, 600, 600);
+  size.content = 4_000;
+  transcript.scrollTop -= 20;
+  scrolled(transcript);
+  report(transcript);
+  expect(transcript.scrollTop).toBe(3_500);
+
+  // The message box grows before the browser reports the scroll to the end.
+  Object.defineProperty(transcript, "clientHeight", { configurable: true, value: 300 });
+  scrolled(transcript);
+  report(transcript);
+  expect(transcript.scrollTop).toBe(3_700);
+
+  // A keyboard scroll arrives only as a scroll event, here while the chat is still narrowing.
   scrollTo.mockClear();
-  act(() => transcript.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 })));
-  render(props);
+  setWidths(transcript, 560, 560);
+  size.content = 4_200;
+  transcript.scrollTop = 2_000;
+  scrolled(transcript);
+  report(transcript);
   expect(scrollTo).not.toHaveBeenCalled();
+});
+
+it("leaves a reader who opens something near the end and scrolls down through it", () => {
+  const { report, setWidths } = stubResizes();
+  const sent = history();
+  render(baseProps(sent));
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  setWidths(transcript, 800, 800);
+  report(transcript);
+  scrollTo.mockClear();
+  act(() => container.querySelector<HTMLElement>("[data-message-id]")!.click());
+  size.content = 4_000;
+  // It no longer fits, so a scrollbar appears.
+  setWidths(transcript, 800, 785);
+  report(transcript, true);
+  report(transcript.firstElementChild!);
+  transcript.scrollTop += 300;
+  scrolled(transcript);
+  render(baseProps([...sent, textMessage("m5", "bot", "A routine finished")]));
+  expect(scrollTo).not.toHaveBeenCalled();
+});
+
+it("leaves growth alone while a card's frame is in use", () => {
+  const { report } = stubResizes();
+  render(baseProps(history()));
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  const frame = transcript.firstElementChild!.appendChild(document.createElement("iframe"));
+  vi.spyOn(document, "activeElement", "get").mockReturnValue(frame);
+  report(transcript);
+  scrollTo.mockClear();
+  size.content = 1_200;
+  report(transcript.firstElementChild!);
+  expect(scrollTo).not.toHaveBeenCalled();
+});
+
+it("leaves the reader at a match Find opened a fold for", () => {
+  const { report } = stubResizes();
+  const sent = history();
+  const show = (messages: ThreadMessage[]) =>
+    act(() =>
+      root.render(
+        <ChatFindOpenContext value>
+          <Transcript {...baseProps(messages)} />
+        </ChatFindOpenContext>,
+      ),
+    );
+  show(sent);
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  report(transcript);
+  scrollTo.mockClear();
+  // One match was already in place, the next one needs a small scroll.
+  size.content = 1_200;
+  report(transcript.firstElementChild!);
+  size.content = 2_000;
+  transcript.scrollTop += 40;
+  scrolled(transcript);
+  report(transcript.firstElementChild!);
+  show([...sent, textMessage("m5", "bot", "A routine finished")]);
+  expect(scrollTo).not.toHaveBeenCalled();
+});
+
+// The browser can move the chat a little of its own before the resize is reported.
+it.each([20, -20])("follows a picture that loads late and moves the chat by %ipx", (moved) => {
+  const { report } = stubResizes();
+  render(baseProps(history()));
+  const { transcript, size } = measuredTranscript({});
+  report(transcript);
+  size.content = 1_200;
+  transcript.scrollTop += moved;
+  scrolled(transcript);
+  report(transcript.firstElementChild!);
+  expect(transcript.scrollTop).toBe(700);
 });
 
 it("keeps following until Page preview input scrolls the transcript", () => {

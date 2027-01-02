@@ -692,7 +692,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const transcriptProps: React.ComponentProps<typeof Transcript> = {
     sideChats: sideChats.receipts,
     scrollRef: thread.messageScroll,
-    besideComputer: computerChat.beside,
     scrollRequest,
     onScrollRequestHandled: clearScrollRequest,
     ...view.transcriptProps,

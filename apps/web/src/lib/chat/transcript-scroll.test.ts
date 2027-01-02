@@ -4,6 +4,7 @@ import {
   transcriptCanSnapAfterFrame,
   transcriptIsNearEnd,
   transcriptMovedDown,
+  transcriptReaderLeft,
 } from "./transcript-scroll.js";
 
 describe("transcriptIsNearEnd", () => {
@@ -55,5 +56,20 @@ describe("replyStartScrollTop", () => {
 
   it("stops with the reply's first line under the top padding once it would scroll away", () => {
     expect(replyStartScrollTop(view(1_037), row, 64)).toBe(536);
+  });
+});
+
+describe("transcriptReaderLeft", () => {
+  it("takes any move for the reader while the chat keeps its size", () => {
+    expect(transcriptReaderLeft(500, 500, false)).toBe(false);
+    expect(transcriptReaderLeft(500, 540, false)).toBe(true);
+    expect(transcriptReaderLeft(500, 480, false)).toBe(true);
+  });
+
+  it("takes only a real scroll up for the reader while the chat changes size", () => {
+    expect(transcriptReaderLeft(500, 1_200, true)).toBe(false);
+    expect(transcriptReaderLeft(500, 480, true)).toBe(false);
+    expect(transcriptReaderLeft(500, 100, true)).toBe(true);
+    expect(transcriptReaderLeft(null, 100, true)).toBe(false);
   });
 });
