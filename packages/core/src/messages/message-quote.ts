@@ -18,6 +18,23 @@ import {
 } from "./message-replies.js";
 import { isDeliveryMessage } from "./message-visibility.js";
 
+/** One-based source lines inside fenced code, including fences nested in lists or quotes. */
+export function markdownFencedLines(markdown: string): Set<number> {
+  const lines = new Set<number>();
+  if (!markdown.includes("```") && !markdown.includes("~~~")) return lines;
+  const nodes = [...chatParser.parse(markdown).children];
+  for (const node of nodes) {
+    if ("children" in node) nodes.push(...node.children);
+    if (node.type !== "code" || !node.position) continue;
+    const { start, end } = node.position;
+    if (start.offset === undefined) continue;
+    const marker = markdown.slice(start.offset, start.offset + 3);
+    if (marker !== "```" && marker !== "~~~") continue;
+    for (let line = start.line + 1; line <= end.line; line++) lines.add(line);
+  }
+  return lines;
+}
+
 export { MAX_QUOTABLE_SOURCE_LENGTH } from "./message-replies.js";
 
 type MdastNode = { type?: string; value?: string; url?: string; children?: MdastNode[] };
