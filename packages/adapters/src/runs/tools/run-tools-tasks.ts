@@ -51,7 +51,9 @@ import { installSkillOnComputer } from "./skill-install.js";
 function commandWatchGuardError(ctx: RunContext, watch: unknown): string | undefined {
   const command = commandWatchFromTool(watch);
   const refusal = command === undefined ? undefined : protectedComputerLifecycleRefusal(command);
-  return desktopGuardApplies(ctx.computer) && refusal ? desktopGuardRefusalMessage() : undefined;
+  return desktopGuardApplies(ctx.computer) && refusal
+    ? desktopGuardRefusalMessage(refusal)
+    : undefined;
 }
 
 /**

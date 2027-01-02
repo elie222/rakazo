@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { desktopGuardApplies, protectedComputerLifecycleRefusal } from "./desktop-command-guard.js";
+import {
+  desktopGuardApplies,
+  desktopGuardRefusalMessage,
+  protectedComputerLifecycleRefusal,
+} from "./desktop-command-guard.js";
 
 describe("desktop-protection guard", () => {
   it.each([
@@ -76,7 +80,9 @@ describe("desktop-protection guard", () => {
     "dash -c 'pkill chromium'",
     "eval 'systemctl restart display'",
     "source <(echo 'systemctl restart display')",
+    "bash <(echo 'systemctl restart display')",
     "bash -c $'systemctl restart app'",
+    "bash -c $'kill -9 -1'",
     "su -c 'systemctl restart display'",
     "watch 'systemctl restart display'",
     "tmux new-session 'systemctl restart display'",
@@ -115,11 +121,13 @@ describe("desktop-protection guard", () => {
     "> /dev/null pkill chromium",
     "2>/dev/null pkill chromium",
     "systemctl 2>/dev/null restart display",
+    "kill 2>/dev/null -9 -1",
     "kill </dev/null -9 -1",
     "rg --pre 'systemctl restart display' foo bar",
     "rg -n 'systemctl restart' docs > ~/.browser-profiles/chromium/Cookies",
     "echo hi &>/tmp/.X1-lock",
     "ACT=restart; systemctl $ACT display",
+    "TARGET=-1; kill -9 $TARGET",
   ])("refuses %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeDefined();
   });
@@ -151,6 +159,7 @@ describe("desktop-protection guard", () => {
     "gh issue create --title 'Guard blocks systemctl restart in quoted text'",
     "gh issue create --title 'pkill chromium' --body 'systemctl restart display'",
     "rg 'systemctl restart' docs",
+    "rg -n pkill src; git log -1",
     "grep -rn 'pkill chromium' docs",
     "systemctl status app; echo 'no restart needed'",
     "systemctl status app || echo 'no restart needed'",
@@ -158,6 +167,13 @@ describe("desktop-protection guard", () => {
     "rg -n 'foo > ~/.browser-profiles/chromium/Cookies' docs",
   ])("runs %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeUndefined();
+  });
+
+  it("includes the specific refusal reason in the shell error message", () => {
+    expect(desktopGuardRefusalMessage("systemctl stop or restart")).toContain(
+      "systemctl stop or restart",
+    );
+    expect(desktopGuardRefusalMessage()).toMatch(/^Not run:/);
   });
 });
 
