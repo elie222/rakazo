@@ -19,6 +19,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   delete window.rakazoDesktop;
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 async function render(
@@ -187,6 +188,17 @@ it("opens integrations and keeps the existing account actions and links", async 
   expect(host.querySelector('[data-testid="user-menu-trigger"]')?.getAttribute("aria-label")).toBe(
     "Account menu for Demo User",
   );
+});
+
+it.each([
+  ["v0.32.0", "Changelog (v0.32.0)", `${CHANGELOG_URL}#v0.32.0`],
+  ["edge", "Changelog", CHANGELOG_URL],
+])("links the account menu to the matching release for %s", async (tag, label, href) => {
+  vi.stubEnv("VITE_RAKAZO_RELEASE", tag);
+  await render();
+  const link = document.querySelector(`a[href^="${CHANGELOG_URL}"]`);
+  expect(link?.textContent).toBe(label);
+  expect(link?.getAttribute("href")).toBe(href);
 });
 
 it("triggers onFeedback when Send feedback is clicked", async () => {

@@ -54,7 +54,9 @@ runs:
           type=image,name=${{ steps.repo.outputs.image }}/${{ inputs.name }},push-by-digest=true,name-canonical=true,push=true${{ inputs.name == 'app' && ',oci-mediatypes=true,compression=zstd' || '' }}
           ${{ inputs.name == 'app' && 'type=tar,dest=/tmp/rootfs.tar' || '' }}
         # GET /health can report the exact source commit without a deployment-supplied override.
-        build-args: ${{ inputs.name == 'app' && format('GIT_SHA={0}', github.sha) || '' }}
+        build-args: |
+          ${{ inputs.name == 'app' && format('GIT_SHA={0}', github.sha) || '' }}
+          ${{ inputs.name == 'app' && github.ref_type == 'tag' && format('VITE_RAKAZO_RELEASE={0}', github.ref_name) || '' }}
         cache-from: type=gha,scope=${{ inputs.name }}-${{ inputs.arch }}
         cache-to: type=gha,mode=max,scope=${{ inputs.name }}-${{ inputs.arch }}
         provenance: mode=max

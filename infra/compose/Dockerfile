@@ -102,6 +102,7 @@ COPY --chmod=755 packages/ui-web packages/ui-web
 COPY --chmod=755 packages/adapters/src/providers/computer/wuying packages/adapters/src/providers/computer/wuying
 COPY --chmod=755 packages/adapters/src/models/model-provider-registry.ts packages/adapters/src/models/
 COPY --chmod=755 apps/web apps/web
+ARG VITE_RAKAZO_RELEASE
 RUN RAKAZO_ALLOW_DEV_SECRETS=1 pnpm --filter @rakazo/web build
 RUN rm -rf apps/web/node_modules
 
