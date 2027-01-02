@@ -304,10 +304,14 @@ class TelegramAdapterWithLinkAddresses extends TelegramAdapter {
       : super.renderPlainTextMessage(message, card);
   }
 
-  /** The SDK gives a video note, its message's only file, no type. The Bot API says it is MPEG4. */
+  /**
+   * The SDK gives a video note, its message's only file, no type. The Bot API says it is MPEG4.
+   * An animated or video sticker has no file type Rakazo accepts, so its emoji is the message.
+   */
   protected override extractAttachments(
     message: Parameters<TelegramAdapter["extractAttachments"]>[0],
   ): ReturnType<TelegramAdapter["extractAttachments"]> {
+    if (message.sticker?.is_animated || message.sticker?.is_video) return [];
     const attachments = super.extractAttachments(message);
     return message.video_note
       ? attachments.map((file) => ({ ...file, name: "video-note.mp4", mimeType: "video/mp4" }))

@@ -109,6 +109,12 @@ msgstr "{0, plural, one {{callCount} कॉल} other {{callCount} कॉल}}"
 msgid "{0, plural, one {{runCount} run} other {{runCount} runs}}"
 msgstr "{0, plural, one {{runCount} रन} other {{runCount} रन}}"
 
+#. placeholder {0}: edit.hiddenChanges
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "{0, plural, one {# changed line not shown} other {# changed lines not shown}}"
+msgstr "{0, plural, one {बदली हुई # पंक्ति नहीं दिखाई गई} other {बदली हुई # पंक्तियां नहीं दिखाई गईं}}"
+
 #. placeholder {0}: item.claims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0, plural, one {# claimed} other {# claimed}}"
@@ -1947,6 +1953,7 @@ msgstr "इस महीने AI उपयोग"
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
@@ -2954,6 +2961,7 @@ msgstr "घर से बाहर"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Back"
 msgstr "वापस"
 
@@ -3290,6 +3298,7 @@ msgstr "दोनों"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/app/search.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -3912,6 +3921,11 @@ msgstr "सर्वर बदलें"
 msgid "Changelog"
 msgstr "बदलावों की सूची"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Changes"
+msgstr "बदलाव"
+
 #: packages/i18n/src/computer-usage.ts
 msgid "Changes apply the next time the computer starts. Optional browsers download on first use and have separate sign-ins."
 msgstr "बदलाव अगली बार कंप्यूटर शुरू होने पर लागू होंगे। वैकल्पिक ब्राउज़र पहली बार उपयोग पर डाउनलोड होते हैं और उनके साइन-इन अलग होते हैं।"
@@ -4431,6 +4445,7 @@ msgstr "क्लाइंट सीक्रेट (वैकल्पिक)"
 #: apps/mobile/components/media/table-preview.tsx
 #: apps/mobile/components/native/sheet-close-button.ios.tsx
 #: apps/mobile/components/native/sheet-close-button.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -5515,6 +5530,11 @@ msgstr "मॉडल नहीं बदला जा सका"
 msgid "Could not change the model. Try again."
 msgstr "मॉडल नहीं बदला जा सका। फिर कोशिश करें।"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not change this skill"
+msgstr "इस स्किल में बदलाव नहीं किया जा सका"
+
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "Could not change where this is available"
@@ -6072,6 +6092,11 @@ msgstr "अभी कार्ड लोड नहीं हो सके।"
 msgid "Could not load cards."
 msgstr "कार्ड लोड नहीं हो सके।"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not load changes"
+msgstr "बदलाव लोड नहीं हो सके"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 msgid "Could not load chats"
@@ -6337,6 +6362,7 @@ msgstr "फ़ाइल नहीं खोली जा सकी"
 msgid "Could not open image"
 msgstr "इमेज नहीं खोली जा सकी"
 
+#: apps/mobile/lib/thread/thread-find.ts
 #: apps/mobile/lib/thread/thread-paging.ts
 #: apps/mobile/lib/thread/thread-sync.ts
 msgid "Could not open message"
@@ -8681,6 +8707,11 @@ msgstr "रूटीन संपादित करें"
 msgid "Edit suggestion"
 msgstr "सुझाव संपादित करें"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Edited by {editor}"
+msgstr "{editor} द्वारा संपादित"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -8757,6 +8788,11 @@ msgstr "ईमेल, कॉमा से अलग किए हुए"
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "एम्बेडेड"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Empty file"
+msgstr "खाली फ़ाइल"
 
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enable"
@@ -9332,6 +9368,10 @@ msgstr "तुलना के लिए फ़ील्ड (वैकल्प�
 msgid "File"
 msgstr "फ़ाइल"
 
+#: apps/mobile/app/search.tsx
+msgid "Files"
+msgstr "फ़ाइलें"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Files or folders on the computer"
 msgstr "कंप्यूटर पर फ़ाइलें या फ़ोल्डर"
@@ -9392,6 +9432,8 @@ msgstr "वित्त"
 msgid "Find a page"
 msgstr "पेज खोजें"
 
+#: apps/mobile/components/thread/header/thread-header-right.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Find in chat"
@@ -9798,6 +9840,10 @@ msgstr "Grok Bot"
 #: packages/i18n/src/search.ts
 msgid "Group"
 msgstr "समूह"
+
+#: apps/mobile/app/search.tsx
+msgid "Group Chats"
+msgstr "ग्रुप चैट"
 
 #: apps/mobile/app/group-settings.tsx
 msgid "Group name"
@@ -10705,6 +10751,11 @@ msgstr "इनलाइन रखें"
 msgid "Keep memories"
 msgstr "मेमोरी रखें"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Keep my text"
+msgstr "मेरा टेक्स्ट रखें"
+
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Keep recording"
 msgstr "रिकॉर्डिंग जारी रखें"
@@ -11183,6 +11234,7 @@ msgstr "आवाज़ प्रोवाइडर्स लोड हो र�
 #: apps/mobile/app/(settings)/memory.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/skill.tsx
+#: apps/mobile/app/(settings)/skill/changes.tsx
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/paywall.tsx
@@ -11589,6 +11641,7 @@ msgid "Meetings"
 msgstr "मीटिंग"
 
 #: packages/i18n/src/account/member-usage.ts
+#: packages/i18n/src/bots/skill-editor.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "सदस्य"
@@ -11741,6 +11794,10 @@ msgstr "संदेश…"
 #: apps/web/src/pages/shell/chat/message-view.tsx
 msgid "Messaged {peer}"
 msgstr "{peer} को संदेश भेजा"
+
+#: apps/mobile/app/search.tsx
+msgid "Messages"
+msgstr "संदेश"
 
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
@@ -12410,6 +12467,7 @@ msgstr "आगे"
 msgid "Next image"
 msgstr "अगली इमेज"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Next match"
 msgstr "अगला मिलान"
@@ -12544,6 +12602,11 @@ msgstr "कोई बॉट उपलब्ध नहीं है"
 msgid "No bots match"
 msgstr "कोई बॉट मेल नहीं खाता"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "No changes yet"
+msgstr "अभी तक कोई बदलाव नहीं"
+
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "No chat app connected"
 msgstr "कोई चैट ऐप कनेक्ट नहीं है"
@@ -12613,6 +12676,7 @@ msgstr "अब सक्रिय नहीं"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -14425,6 +14489,7 @@ msgstr "पिछली इमेज"
 msgid "Previous instructions"
 msgstr "पिछले निर्देश"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Previous match"
 msgstr "पिछला मिलान"
@@ -14968,6 +15033,11 @@ msgstr "कोड रिडीम करें"
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Redirect URI"
 msgstr "रीडायरेक्ट URI"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Redo"
+msgstr "फिर से करें"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/App.tsx
@@ -15743,6 +15813,7 @@ msgstr "सूचनाएँ फिर शुरू करें"
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Retry"
 msgstr "फिर कोशिश करें"
 
@@ -15848,6 +15919,16 @@ msgstr "रॉकेट"
 msgid "Role for {0}"
 msgstr "{0} की भूमिका"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Roll back"
+msgstr "पहले जैसा करें"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Rolled back"
+msgstr "पहले जैसा किया गया"
+
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Root filesystem"
 msgstr "रूट फ़ाइल सिस्टम"
@@ -15892,6 +15973,7 @@ msgstr "रूटीन शुरू हो गया"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/bot-profile.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Routines"
@@ -16510,6 +16592,11 @@ msgstr "सुरक्षा और ऑप्स"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Security code"
 msgstr "सुरक्षा कोड"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "See edit history"
+msgstr "संपादन इतिहास देखें"
 
 #: apps/web/src/pages/onboarding/apps-step.tsx
 msgid "See the full list"
@@ -19061,6 +19148,16 @@ msgstr "यह सेटअप लिंक अमान्य है या इ
 msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
 msgstr "यह साइन-इन तरीका लिंक नहीं है। ईमेल से जारी रखें और कोड पाने के लिए पासवर्ड खाली छोड़ दें।"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "This skill has a newer version. Saving your text replaces it."
+msgstr "इस स्किल का नया वर्शन मौजूद है। आपका टेक्स्ट सेव करने पर वह बदल जाएगा।"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "This skill no longer exists"
+msgstr "यह स्किल अब मौजूद नहीं है"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -19997,6 +20094,11 @@ msgstr "मेरे कंप्यूटर का उपयोग करे�
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Use my subscription or API key"
 msgstr "मेरा सब्सक्रिप्शन या API कुंजी उपयोग करें"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Use newer version"
+msgstr "नया वर्शन इस्तेमाल करें"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx

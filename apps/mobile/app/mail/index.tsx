@@ -1,7 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
-import { botsForMailboxClaim, formatMailTimestamp, selectedMailbox } from "@rakazo/core";
+import type { ReplyDraft } from "@rakazo/core";
+import {
+  afterReplySent,
+  botsForMailboxClaim,
+  formatMailTimestamp,
+  selectedMailbox,
+  typeReply,
+} from "@rakazo/core";
 import { Stack, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
@@ -28,8 +35,6 @@ import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
-import type { ReplyDraft } from "../../lib/mail/reply";
-import { afterReplySent, typeReply } from "../../lib/mail/reply";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";

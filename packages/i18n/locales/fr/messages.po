@@ -109,6 +109,12 @@ msgstr "{0, plural, one {{callCount} appel} other {{callCount} appels}}"
 msgid "{0, plural, one {{runCount} run} other {{runCount} runs}}"
 msgstr "{0, plural, one {{runCount} exécution} other {{runCount} exécutions}}"
 
+#. placeholder {0}: edit.hiddenChanges
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "{0, plural, one {# changed line not shown} other {# changed lines not shown}}"
+msgstr "{0, plural, one {# ligne modifiée non affichée} many {# lignes modifiées non affichées} other {# lignes modifiées non affichées}}"
+
 #. placeholder {0}: item.claims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0, plural, one {# claimed} other {# claimed}}"
@@ -1947,6 +1953,7 @@ msgstr "Utilisation de l’IA ce mois-ci"
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
@@ -2954,6 +2961,7 @@ msgstr "Hors de chez vous"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Back"
 msgstr "Retour"
 
@@ -3290,6 +3298,7 @@ msgstr "Les deux"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/app/search.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -3912,6 +3921,11 @@ msgstr "Changer de serveur"
 msgid "Changelog"
 msgstr "Notes de version"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Changes"
+msgstr "Modifications"
+
 #: packages/i18n/src/computer-usage.ts
 msgid "Changes apply the next time the computer starts. Optional browsers download on first use and have separate sign-ins."
 msgstr "Les modifications s’appliquent au prochain démarrage de l’ordinateur. Les navigateurs facultatifs se téléchargent à la première utilisation et ont leurs propres connexions."
@@ -4431,6 +4445,7 @@ msgstr "Secret client (optionnel)"
 #: apps/mobile/components/media/table-preview.tsx
 #: apps/mobile/components/native/sheet-close-button.ios.tsx
 #: apps/mobile/components/native/sheet-close-button.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -5515,6 +5530,11 @@ msgstr "Impossible de changer de modèle"
 msgid "Could not change the model. Try again."
 msgstr "Impossible de changer de modèle. Réessayez."
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not change this skill"
+msgstr "Impossible de modifier cette compétence"
+
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "Could not change where this is available"
@@ -6072,6 +6092,11 @@ msgstr "Impossible de charger les cartes pour le moment."
 msgid "Could not load cards."
 msgstr "Impossible de charger les cartes."
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not load changes"
+msgstr "Impossible de charger les modifications"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 msgid "Could not load chats"
@@ -6337,6 +6362,7 @@ msgstr "Impossible d'ouvrir le fichier"
 msgid "Could not open image"
 msgstr "Impossible d'ouvrir l'image"
 
+#: apps/mobile/lib/thread/thread-find.ts
 #: apps/mobile/lib/thread/thread-paging.ts
 #: apps/mobile/lib/thread/thread-sync.ts
 msgid "Could not open message"
@@ -8681,6 +8707,11 @@ msgstr "Modifier la routine"
 msgid "Edit suggestion"
 msgstr "Modifier la suggestion"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Edited by {editor}"
+msgstr "Modifié par {editor}"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -8757,6 +8788,11 @@ msgstr "E-mails séparés par des virgules"
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "Intégrée"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Empty file"
+msgstr "Fichier vide"
 
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enable"
@@ -9332,6 +9368,10 @@ msgstr "Champs à comparer (optionnel)"
 msgid "File"
 msgstr "Fichier"
 
+#: apps/mobile/app/search.tsx
+msgid "Files"
+msgstr "Fichiers"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Files or folders on the computer"
 msgstr "Fichiers ou dossiers de l’ordinateur"
@@ -9392,6 +9432,8 @@ msgstr "Finance"
 msgid "Find a page"
 msgstr "Trouver une page"
 
+#: apps/mobile/components/thread/header/thread-header-right.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Find in chat"
@@ -9798,6 +9840,10 @@ msgstr "Grok Bot"
 #: packages/i18n/src/search.ts
 msgid "Group"
 msgstr "Groupe"
+
+#: apps/mobile/app/search.tsx
+msgid "Group Chats"
+msgstr "Discussions de groupe"
 
 #: apps/mobile/app/group-settings.tsx
 msgid "Group name"
@@ -10705,6 +10751,11 @@ msgstr "Garder dans le message"
 msgid "Keep memories"
 msgstr "Conserver les mémoires"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Keep my text"
+msgstr "Conserver mon texte"
+
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Keep recording"
 msgstr "Continuer l’enregistrement"
@@ -11183,6 +11234,7 @@ msgstr "Chargement des fournisseurs vocaux…"
 #: apps/mobile/app/(settings)/memory.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/skill.tsx
+#: apps/mobile/app/(settings)/skill/changes.tsx
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/paywall.tsx
@@ -11589,6 +11641,7 @@ msgid "Meetings"
 msgstr "Réunions"
 
 #: packages/i18n/src/account/member-usage.ts
+#: packages/i18n/src/bots/skill-editor.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Membre"
@@ -11741,6 +11794,10 @@ msgstr "Message…"
 #: apps/web/src/pages/shell/chat/message-view.tsx
 msgid "Messaged {peer}"
 msgstr "A contacté {peer}"
+
+#: apps/mobile/app/search.tsx
+msgid "Messages"
+msgstr "Messages"
 
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
@@ -12410,6 +12467,7 @@ msgstr "Suivant"
 msgid "Next image"
 msgstr "Image suivante"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Next match"
 msgstr "Résultat suivant"
@@ -12544,6 +12602,11 @@ msgstr "Aucun bot disponible"
 msgid "No bots match"
 msgstr "Aucun bot ne correspond"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "No changes yet"
+msgstr "Aucune modification pour l'instant"
+
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "No chat app connected"
 msgstr "Aucune application de messagerie connectée"
@@ -12613,6 +12676,7 @@ msgstr "Plus actif"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -14425,6 +14489,7 @@ msgstr "Image précédente"
 msgid "Previous instructions"
 msgstr "Instructions précédentes"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Previous match"
 msgstr "Résultat précédent"
@@ -14968,6 +15033,11 @@ msgstr "Utiliser un code"
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Redirect URI"
 msgstr "URI de redirection"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Redo"
+msgstr "Rétablir"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/App.tsx
@@ -15743,6 +15813,7 @@ msgstr "Réactiver les notifications"
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Retry"
 msgstr "Réessayer"
 
@@ -15848,6 +15919,16 @@ msgstr "Fusée"
 msgid "Role for {0}"
 msgstr "Rôle de {0}"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Roll back"
+msgstr "Restaurer"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Rolled back"
+msgstr "Restauré"
+
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Root filesystem"
 msgstr "Système de fichiers racine"
@@ -15892,6 +15973,7 @@ msgstr "Routine démarrée"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/bot-profile.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Routines"
@@ -16510,6 +16592,11 @@ msgstr "Sécurité et opérations"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Security code"
 msgstr "Code de sécurité"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "See edit history"
+msgstr "Voir l'historique des modifications"
 
 #: apps/web/src/pages/onboarding/apps-step.tsx
 msgid "See the full list"
@@ -19061,6 +19148,16 @@ msgstr "Ce lien de configuration est invalide ou a expiré."
 msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
 msgstr "Cette méthode de connexion n’est pas associée. Continuez avec l’e-mail et laissez le mot de passe vide pour recevoir un code."
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "This skill has a newer version. Saving your text replaces it."
+msgstr "Cette compétence a une version plus récente. Enregistrer votre texte la remplacera."
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "This skill no longer exists"
+msgstr "Cette compétence n'existe plus"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -19997,6 +20094,11 @@ msgstr "Utiliser mon ordinateur"
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Use my subscription or API key"
 msgstr "Utiliser mon abonnement ou ma clé d'API"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Use newer version"
+msgstr "Utiliser la version plus récente"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx

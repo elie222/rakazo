@@ -103,6 +103,12 @@ msgstr "{0, plural, other {เรียก {callCount} ครั้ง}}"
 msgid "{0, plural, one {{runCount} run} other {{runCount} runs}}"
 msgstr "{0, plural, other {รัน {runCount} ครั้ง}}"
 
+#. placeholder {0}: edit.hiddenChanges
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "{0, plural, one {# changed line not shown} other {# changed lines not shown}}"
+msgstr "{0, plural, other {ไม่แสดง # บรรทัดที่เปลี่ยนแปลง}}"
+
 #. placeholder {0}: item.claims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0, plural, one {# claimed} other {# claimed}}"
@@ -1941,6 +1947,7 @@ msgstr "การใช้งาน AI เดือนนี้"
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
@@ -2948,6 +2955,7 @@ msgstr "นอกบ้าน"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Back"
 msgstr "ย้อนกลับ"
 
@@ -3284,6 +3292,7 @@ msgstr "ทั้งสอง"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/app/search.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -3906,6 +3915,11 @@ msgstr "เปลี่ยนเซิร์ฟเวอร์"
 msgid "Changelog"
 msgstr "บันทึกการเปลี่ยนแปลง"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Changes"
+msgstr "การเปลี่ยนแปลง"
+
 #: packages/i18n/src/computer-usage.ts
 msgid "Changes apply the next time the computer starts. Optional browsers download on first use and have separate sign-ins."
 msgstr "การเปลี่ยนแปลงจะมีผลเมื่อเริ่มคอมพิวเตอร์ครั้งถัดไป เบราว์เซอร์เสริมจะดาวน์โหลดเมื่อใช้งานครั้งแรกและเข้าสู่ระบบแยกกัน"
@@ -4425,6 +4439,7 @@ msgstr "Client secret (ไม่บังคับ)"
 #: apps/mobile/components/media/table-preview.tsx
 #: apps/mobile/components/native/sheet-close-button.ios.tsx
 #: apps/mobile/components/native/sheet-close-button.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -5509,6 +5524,11 @@ msgstr "เปลี่ยนโมเดลไม่สำเร็จ"
 msgid "Could not change the model. Try again."
 msgstr "เปลี่ยนโมเดลไม่สำเร็จ ลองอีกครั้ง"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not change this skill"
+msgstr "เปลี่ยนสกิลนี้ไม่สำเร็จ"
+
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "Could not change where this is available"
@@ -6066,6 +6086,11 @@ msgstr "ไม่สามารถโหลดการ์ดได้ในข
 msgid "Could not load cards."
 msgstr "ไม่สามารถโหลดการ์ดได้"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not load changes"
+msgstr "โหลดการเปลี่ยนแปลงไม่สำเร็จ"
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 msgid "Could not load chats"
@@ -6331,6 +6356,7 @@ msgstr "เปิดไฟล์ไม่สำเร็จ"
 msgid "Could not open image"
 msgstr "เปิดรูปภาพไม่สำเร็จ"
 
+#: apps/mobile/lib/thread/thread-find.ts
 #: apps/mobile/lib/thread/thread-paging.ts
 #: apps/mobile/lib/thread/thread-sync.ts
 msgid "Could not open message"
@@ -8675,6 +8701,11 @@ msgstr "แก้ไขรูทีน"
 msgid "Edit suggestion"
 msgstr "แก้ไขคำแนะนำ"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Edited by {editor}"
+msgstr "แก้ไขโดย {editor}"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -8751,6 +8782,11 @@ msgstr "อีเมลคั่นด้วยเครื่องหมาย
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "ฝังในตัว"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Empty file"
+msgstr "ไฟล์ว่างเปล่า"
 
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enable"
@@ -9326,6 +9362,10 @@ msgstr "ฟิลด์ที่จะเปรียบเทียบ (ไม�
 msgid "File"
 msgstr "ไฟล์"
 
+#: apps/mobile/app/search.tsx
+msgid "Files"
+msgstr "ไฟล์"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Files or folders on the computer"
 msgstr "ไฟล์หรือโฟลเดอร์ในคอมพิวเตอร์"
@@ -9386,6 +9426,8 @@ msgstr "การเงิน"
 msgid "Find a page"
 msgstr "ค้นหาหน้า"
 
+#: apps/mobile/components/thread/header/thread-header-right.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Find in chat"
@@ -9792,6 +9834,10 @@ msgstr "Grok Bot"
 #: packages/i18n/src/search.ts
 msgid "Group"
 msgstr "กลุ่ม"
+
+#: apps/mobile/app/search.tsx
+msgid "Group Chats"
+msgstr "แชทกลุ่ม"
 
 #: apps/mobile/app/group-settings.tsx
 msgid "Group name"
@@ -10699,6 +10745,11 @@ msgstr "คงเป็นข้อความ"
 msgid "Keep memories"
 msgstr "เก็บความจำไว้"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Keep my text"
+msgstr "ใช้ข้อความของฉัน"
+
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Keep recording"
 msgstr "บันทึกต่อ"
@@ -11177,6 +11228,7 @@ msgstr "กำลังโหลดผู้ให้บริการเสี
 #: apps/mobile/app/(settings)/memory.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/skill.tsx
+#: apps/mobile/app/(settings)/skill/changes.tsx
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/paywall.tsx
@@ -11583,6 +11635,7 @@ msgid "Meetings"
 msgstr "การประชุม"
 
 #: packages/i18n/src/account/member-usage.ts
+#: packages/i18n/src/bots/skill-editor.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "สมาชิก"
@@ -11735,6 +11788,10 @@ msgstr "ข้อความ…"
 #: apps/web/src/pages/shell/chat/message-view.tsx
 msgid "Messaged {peer}"
 msgstr "ส่งข้อความถึง {peer} แล้ว"
+
+#: apps/mobile/app/search.tsx
+msgid "Messages"
+msgstr "ข้อความ"
 
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
@@ -12404,6 +12461,7 @@ msgstr "ถัดไป"
 msgid "Next image"
 msgstr "รูปภาพถัดไป"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Next match"
 msgstr "รายการที่ตรงถัดไป"
@@ -12538,6 +12596,11 @@ msgstr "ไม่มีบอทให้ใช้งาน"
 msgid "No bots match"
 msgstr "ไม่มีบอทที่ตรงกัน"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "No changes yet"
+msgstr "ยังไม่มีการเปลี่ยนแปลง"
+
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "No chat app connected"
 msgstr "ยังไม่ได้เชื่อมต่อแอปแชท"
@@ -12607,6 +12670,7 @@ msgstr "ไม่มีผลแล้ว"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -14419,6 +14483,7 @@ msgstr "รูปภาพก่อนหน้า"
 msgid "Previous instructions"
 msgstr "คำสั่งก่อนหน้า"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Previous match"
 msgstr "รายการที่ตรงกันก่อนหน้า"
@@ -14962,6 +15027,11 @@ msgstr "ใช้รหัส"
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Redirect URI"
 msgstr "URI เปลี่ยนเส้นทาง"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Redo"
+msgstr "ทำซ้ำ"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/App.tsx
@@ -15737,6 +15807,7 @@ msgstr "เปิดการแจ้งเตือนอีกครั้ง
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Retry"
 msgstr "ลองอีกครั้ง"
 
@@ -15842,6 +15913,16 @@ msgstr "จรวด"
 msgid "Role for {0}"
 msgstr "บทบาทของ {0}"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Roll back"
+msgstr "ย้อนกลับ"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Rolled back"
+msgstr "ย้อนกลับแล้ว"
+
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Root filesystem"
 msgstr "ระบบไฟล์รูท"
@@ -15886,6 +15967,7 @@ msgstr "เริ่มรูทีนแล้ว"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/bot-profile.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Routines"
@@ -16504,6 +16586,11 @@ msgstr "ความปลอดภัยและการปฏิบัติ
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Security code"
 msgstr "รหัสความปลอดภัย"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "See edit history"
+msgstr "ดูประวัติการแก้ไข"
 
 #: apps/web/src/pages/onboarding/apps-step.tsx
 msgid "See the full list"
@@ -19055,6 +19142,16 @@ msgstr "ลิงก์ตั้งค่านี้ไม่ถูกต้อ
 msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
 msgstr "ยังไม่ได้เชื่อมต่อวิธีเข้าสู่ระบบนี้ ให้ดำเนินการต่อด้วยอีเมลและเว้นช่องรหัสผ่านไว้ เพื่อรับรหัส"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "This skill has a newer version. Saving your text replaces it."
+msgstr "สกิลนี้มีเวอร์ชันใหม่กว่า การบันทึกข้อความของคุณจะแทนที่เวอร์ชันนั้น"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "This skill no longer exists"
+msgstr "สกิลนี้ไม่มีอยู่แล้ว"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -19991,6 +20088,11 @@ msgstr "ใช้คอมพิวเตอร์ของฉัน"
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Use my subscription or API key"
 msgstr "ใช้การสมัครใช้งานหรือ API key ของฉัน"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Use newer version"
+msgstr "ใช้เวอร์ชันใหม่กว่า"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx

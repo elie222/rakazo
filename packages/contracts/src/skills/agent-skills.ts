@@ -105,6 +105,8 @@ export const UpdateAgentSkillInput = z
     name: z.string().min(1).max(80).optional(),
     description: z.string().min(1).max(2000).optional(),
     body: z.string().max(100_000).optional(),
+    /** The document the change started from; the update is refused once the skill holds another. */
+    expectedContent: z.string().optional(),
     /** Add or replace one reference file. Keep document edits in a separate request. */
     file: AgentSkillFileInput.optional(),
   })
@@ -130,3 +132,23 @@ export const UpdateAgentSkillInput = z
     }
   });
 export type UpdateAgentSkillInput = z.infer<typeof UpdateAgentSkillInput>;
+
+export const AgentSkillEditSchema = z.object({
+  id: Id,
+  /** The changed file, or null for the skill's own document. */
+  path: z.string().nullable(),
+  /** The bot or member who made it. Absent when the member is unknown. */
+  editorName: z.string().optional(),
+  createdAt: z.string(),
+  undone: z.boolean(),
+  /** The bot's latest change, while nothing has replaced its text since. */
+  canToggle: z.boolean(),
+  /** Changed lines left out of `lines` because the edit is long. */
+  hiddenChanges: z.number().int(),
+  /** Changed lines with a few around them; a gap stands for the lines left out. */
+  lines: z.array(z.object({ kind: z.enum(["same", "added", "removed", "gap"]), text: z.string() })),
+});
+export type AgentSkillEdit = z.infer<typeof AgentSkillEditSchema>;
+
+export const AgentSkillLastEditSchema = AgentSkillEditSchema.pick({ editorName: true }).nullable();
+export type AgentSkillLastEdit = z.infer<typeof AgentSkillLastEditSchema>;

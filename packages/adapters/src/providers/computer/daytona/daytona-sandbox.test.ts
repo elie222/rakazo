@@ -11,7 +11,6 @@ import {
   DISABLED,
   GoneError,
   NotFoundError,
-  ProcessExecutionTimeoutError,
   RateLimitError,
   RequestTimeoutError,
   SandboxTerminalStateError,
@@ -189,7 +188,7 @@ describe("DaytonaSandboxProvider", () => {
           command.includes("/usr/local/bin/rakazo-page-browser snapshot")
         ) {
           dispatched++;
-          if (failure === "timeout") throw new ProcessExecutionTimeoutError("timed out");
+          if (failure === "timeout") return { ...processResult(137, ""), reason: "timed_out" };
           throw new Error("fake-vault-password");
         }
         return original(command, opts);
@@ -304,7 +303,7 @@ describe("DaytonaSandboxProvider", () => {
       expect.objectContaining({
         region: "us",
         persistent: true,
-        lifecyclePolicy: { idleExpirySeconds: DISABLED },
+        lifecyclePolicy: { idleExpirySeconds: DISABLED, onTimeout: "pause" },
         waitSeconds: 120,
       }),
     );
@@ -419,6 +418,26 @@ describe("DaytonaSandboxProvider", () => {
     await expect(provider.observe(computer, context)).rejects.toThrow("could not start Xvfb");
   });
 
+  it("reports a command stopped at its time limit, after the output it wrote", async () => {
+    const fixture = daytonaFixture();
+    const provider = new DaytonaSandboxProvider({}, fixture.client);
+    const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    await provider.prepare(computer, context);
+    fixture.runCommand.mockResolvedValueOnce({
+      ...processResult(137, "half done\n"),
+      reason: "timed_out",
+    });
+
+    const events = [];
+    const request = { argv: ["sleep", "600"], timeoutMs: 1_000 };
+    for await (const event of provider.execute(computer, request, context)) events.push(event);
+    expect(events).toEqual([
+      { type: "stdout", data: "half done\n" },
+      { type: "stderr", data: "command timed out after 1000 ms\n" },
+      { type: "exit", code: 124 },
+    ]);
+  });
+
   it("implements the portable command, file, screen, and computer-use contract", async () => {
     const fixture = daytonaFixture();
     const provider = new DaytonaSandboxProvider({}, fixture.client);
@@ -438,7 +457,7 @@ describe("DaytonaSandboxProvider", () => {
         persistent: true,
         labels: { botId: "bot-a", rakazo: "computer" },
         env: { VNC_RESOLUTION: "1280x800" },
-        lifecyclePolicy: { idleExpirySeconds: DISABLED },
+        lifecyclePolicy: { idleExpirySeconds: DISABLED, onTimeout: "pause" },
         waitSeconds: 120,
       }),
     );
@@ -1175,6 +1194,76 @@ describe("DaytonaSandboxProvider", () => {
     );
     expect(reconnected).toMatchObject({ providerRef: "daytona-box", fresh: false, started: true });
     expect(fixture.start).toHaveBeenCalledOnce();
+  });
+
+  it("lengthens Daytona's time limit on new and known computers and renews it", async () => {
+    const fixture = daytonaFixture();
+    const provider = new DaytonaSandboxProvider({}, fixture.client);
+    const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    expect(fixture.updateLifecyclePolicy).toHaveBeenCalledExactlyOnceWith({
+      timeoutSeconds: 86_400,
+      onTimeout: "pause",
+    });
+
+    await provider.keepAlive(computer);
+    expect(fixture.updateLifecyclePolicy).toHaveBeenCalledTimes(2);
+
+    // Daytona paused it anyway: resuming it asks for the longer limit again.
+    fixture.remote.state = "paused";
+    const known = {
+      botId: "bot-a",
+      homePath: "/unused",
+      providerRef: "daytona-box",
+      providerKind: "daytona",
+    } as const;
+    await expect(provider.provision(known, context)).resolves.toMatchObject({ started: true });
+    expect(fixture.resume).toHaveBeenCalledOnce();
+    expect(fixture.updateLifecyclePolicy).toHaveBeenCalledTimes(3);
+
+    // A computer this process has not seen yet, such as one from before a restart.
+    await new DaytonaSandboxProvider({}, fixture.client).provision(known, context);
+    expect(fixture.updateLifecyclePolicy).toHaveBeenCalledTimes(4);
+  });
+
+  it("renews the longest time limit an organization allows", async () => {
+    const fixture = daytonaFixture();
+    let cap = 4 * 60 * 60;
+    fixture.updateLifecyclePolicy.mockImplementation(async ({ timeoutSeconds } = {}) => {
+      if (timeoutSeconds && timeoutSeconds > cap)
+        throw new DaytonaError("timeout is above the organization's cap", { statusCode: 400 });
+      return { wakeOnRequest: false };
+    });
+    const provider = new DaytonaSandboxProvider({}, fixture.client);
+    const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    expect(computer).toMatchObject({ fresh: true });
+    expect(fixture.updateLifecyclePolicy).toHaveBeenLastCalledWith({
+      timeoutSeconds: 3_600,
+      onTimeout: "pause",
+    });
+
+    // A limit Daytona gave the computer may end before the next renewal, so it comes last.
+    Object.assign(fixture.sandbox, { lifecyclePolicy: { timeoutSeconds: 300 } });
+    for (const [allowed, timeoutSeconds] of [
+      [1_800, 900],
+      [600, 300],
+    ] as const) {
+      cap = allowed;
+      await provider.keepAlive(computer);
+      expect(fixture.updateLifecyclePolicy).toHaveBeenLastCalledWith({
+        timeoutSeconds,
+        onTimeout: "pause",
+      });
+    }
+  });
+
+  it("lengthens the time limit of a snapshot's computer that cannot pause", async () => {
+    const fixture = daytonaFixture();
+    Object.assign(fixture.sandbox, { persistent: false });
+    const provider = new DaytonaSandboxProvider({ snapshot: "desktop" }, fixture.client);
+    await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    expect(fixture.updateLifecyclePolicy).toHaveBeenCalledExactlyOnceWith({
+      timeoutSeconds: 86_400,
+    });
   });
 
   it("coalesces concurrent reconnect and workspace preparation", async () => {

@@ -290,15 +290,18 @@ export async function primeSavedChatsScope(input: {
 }): Promise<SavedChatsScope | null> {
   if (!input.userId || !input.spaceId || input.apiBase !== currentApiBase()) return null;
   const generation = currentSessionGeneration();
-  const selectionId = selectedSpaceId();
-  const scope = await withSessionNamespace({
-    apiBase: input.apiBase,
-    userId: input.userId,
-    spaceId: input.spaceId,
-    sessionGeneration: generation,
-    selectionId,
-  });
-  if (scope) knownScopes.set(selectionId ?? "", scope);
+  // Filed under the tapped chat's Space, which opening the chat selects only after this.
+  const scope = await withSessionNamespace(
+    {
+      apiBase: input.apiBase,
+      userId: input.userId,
+      spaceId: input.spaceId,
+      sessionGeneration: generation,
+      selectionId: input.spaceId,
+    },
+    () => input.apiBase === currentApiBase() && generation === currentSessionGeneration(),
+  );
+  if (scope) knownScopes.set(input.spaceId, scope);
   return scope;
 }
 
@@ -321,10 +324,13 @@ export async function savedChatsScope(): Promise<SavedChatsScope | null> {
   return scope;
 }
 
-async function withSessionNamespace(scope: VerifiedScope): Promise<SavedChatsScope | null> {
+async function withSessionNamespace(
+  scope: VerifiedScope,
+  stillCurrent = () => isVerifiedScopeCurrent(scope),
+): Promise<SavedChatsScope | null> {
   try {
     const namespace = await artifactCacheSession(await loadSessionToken());
-    return isVerifiedScopeCurrent(scope) ? { ...scope, namespace } : null;
+    return stillCurrent() ? { ...scope, namespace } : null;
   } catch {
     return null;
   }

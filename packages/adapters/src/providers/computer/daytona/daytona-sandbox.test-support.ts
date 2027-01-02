@@ -2,6 +2,7 @@ import type {
   CreateSandboxFromSnapshotOptions,
   CreateSandboxOptions,
   FileInfo,
+  LifecyclePolicyOptions,
   ProcessCommand,
   ProcessResult,
   RunOptions,
@@ -171,6 +172,9 @@ export function daytonaFixture(
     remote.missing = true;
   });
   const expireSignedPreviewLinks = vi.fn(async () => undefined);
+  const updateLifecyclePolicy = vi.fn(async (_policy?: LifecyclePolicyOptions) => ({
+    wakeOnRequest: false,
+  }));
   const signedPreviewLink = vi.fn(async (port: number) => ({
     url: `https://${port}-preview.proxy.daytona.test`,
     token: "preview-token",
@@ -213,6 +217,9 @@ export function daytonaFixture(
       stop: vi.fn(async () => ({ status: {}, message: "stopped" })),
     },
     resetIdleTimer: vi.fn(async () => ({ wakeOnRequest: false })),
+    persistent: true,
+    lifecyclePolicy: undefined,
+    updateLifecyclePolicy,
     refreshData,
     start,
     resume,
@@ -271,6 +278,7 @@ export function daytonaFixture(
     deleteSandbox,
     signedPreviewLink,
     expireSignedPreviewLinks,
+    updateLifecyclePolicy,
   };
 }
 
@@ -286,11 +294,11 @@ export function fileInfo(
     isDir,
     modTime: "",
     modifiedAt: "2026-01-01T00:00:00Z",
-    mode,
+    mode: mode === "0755" ? "-rwxr-xr-x" : "-rw-r--r--",
     name,
     owner: "daytona",
     path: fullPath,
-    permissions: mode === "0755" ? "rwxr-xr-x" : "rw-r--r--",
+    permissions: mode,
     size,
   };
 }

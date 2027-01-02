@@ -156,13 +156,14 @@ export function retireToReconnectMarker(
   };
 }
 
-function oauthRefreshDue(plaintext: string, now: number): boolean {
+function oauthRefreshDue(plaintext: string, now: number, rejectedAccessToken?: string): boolean {
   try {
     const parsed = parseModelSecret(plaintext);
     return (
       parsed.kind === "oauth" &&
       !parsed.reconnectRequired &&
-      parsed.credential.expires - now < MIN_OAUTH_VALIDITY_MS
+      (parsed.credential.expires - now < MIN_OAUTH_VALIDITY_MS ||
+        (Boolean(rejectedAccessToken) && parsed.credential.access === rejectedAccessToken))
     );
   } catch {
     return false;
@@ -189,12 +190,12 @@ export async function resolveStoredModelAuth(
   credential: { id?: string; secretId: string },
   plaintext: string,
   provider: string,
-  opts: Pick<ResolveModelOpts, "oauth" | "signal" | "now"> = {},
+  opts: Pick<ResolveModelOpts, "oauth" | "signal" | "now" | "rejectedAccessToken"> = {},
 ): ReturnType<typeof resolveModelAuth> {
   // One clock reading, so the locked and unlocked paths agree on whether a refresh is due.
   const now = opts.now ?? Date.now();
   opts = { ...opts, now };
-  if (!oauthRefreshDue(plaintext, now)) {
+  if (!oauthRefreshDue(plaintext, now, opts.rejectedAccessToken)) {
     return resolveModelAuth(plaintext, provider, opts);
   }
   const { secretId } = credential;
@@ -280,6 +281,7 @@ export function refreshStoredModelCredential(
       stored: AgentModelOAuthCredential,
       signal: AbortSignal,
     ) => Promise<AgentModelOAuthCredential | undefined>,
+    refreshOpts?: { rejectedAccessToken?: string },
   ): Promise<AgentModelOAuthCredential> => {
     const toAuth = (opts?.oauth ?? loadProviderOAuth(provider))?.toAuth;
     const resolved = await withModelCredentialLock(credential.secretId, () =>
@@ -290,20 +292,25 @@ export function refreshStoredModelCredential(
         credential,
         serializeModelSecret({ kind: "oauth", credential: { ...held } }),
         provider,
-        toAuth
-          ? {
-              oauth: {
-                refresh: async (stored) => {
-                  const next = await refresh(
-                    stored,
-                    AbortSignal.timeout(RUNTIME_REFRESH_BACKSTOP_MS),
-                  );
-                  return next ? { ...next } : stored;
+        {
+          ...(refreshOpts?.rejectedAccessToken
+            ? { rejectedAccessToken: refreshOpts.rejectedAccessToken }
+            : {}),
+          ...(toAuth
+            ? {
+                oauth: {
+                  refresh: async (stored) => {
+                    const next = await refresh(
+                      stored,
+                      AbortSignal.timeout(RUNTIME_REFRESH_BACKSTOP_MS),
+                    );
+                    return next ? { ...next } : stored;
+                  },
+                  toAuth: (next) => toAuth(next),
                 },
-                toAuth: (next) => toAuth(next),
-              },
-            }
-          : {},
+              }
+            : {}),
+        },
       ),
     );
     if (resolved.secret.kind !== "oauth") throw new Error(OAUTH_RECONNECT_REQUIRED_ERROR);

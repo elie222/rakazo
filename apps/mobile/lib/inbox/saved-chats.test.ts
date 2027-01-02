@@ -3,6 +3,7 @@ import { displayIdentityResult, displayMessageBlock } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { MobileMe, MobileSnapshot, MobileSpaceNavigation } from "../api/mobile-types";
+import type { VerifiedScope } from "../api/verified-scope";
 import type { LocalDbConnection, LocalDbParam } from "../cache/local-db";
 import { localCacheDb } from "../cache/local-db";
 import { resetI18nForTests } from "../i18n/i18n";
@@ -40,13 +41,17 @@ vi.mock("../api/api", () => ({
   currentApiBase: () => "https://api.example.test",
   selectedSpaceId: () => state.selection,
 }));
-vi.mock("../api/verified-scope", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  isVerifiedScopeCurrent: () => state.current,
-  verifiedScope: async () => {
-    throw new Error("offline");
-  },
-}));
+vi.mock("../api/verified-scope", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../api/verified-scope")>();
+  return {
+    ...original,
+    isVerifiedScopeCurrent: (scope: VerifiedScope) =>
+      state.current && original.isVerifiedScopeCurrent(scope),
+    verifiedScope: async () => {
+      throw new Error("offline");
+    },
+  };
+});
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => 1,
   loadSessionToken: async () => "fake-token",
@@ -301,6 +306,24 @@ it("primes a Space's scope after switching servers before verifiedScope has been
       spaceId: "space-switched",
     }),
   ).toBeNull();
+});
+
+it("primes the tapped chat's Space without changing the selected Space's scope", async () => {
+  state.verified = null;
+  state.selection = "space-last-used";
+
+  await primeSavedChatsScope({
+    apiBase: "https://api.example.test",
+    userId: "user-1",
+    spaceId: "space-tapped",
+  });
+  expect(currentSavedChatsScope()).toBeNull();
+
+  state.selection = "space-tapped";
+  expect(currentSavedChatsScope()).toMatchObject({
+    spaceId: "space-tapped",
+    selectionId: "space-tapped",
+  });
 });
 
 it("never reads what an earlier session of the same account left behind", async () => {

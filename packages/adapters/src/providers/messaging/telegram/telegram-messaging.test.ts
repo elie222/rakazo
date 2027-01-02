@@ -1135,6 +1135,44 @@ describe("Telegram round video messages", () => {
   });
 });
 
+describe("Telegram stickers", () => {
+  it.each([
+    ["an animated sticker", { is_animated: true, emoji: "🎉" }, "🎉"],
+    ["a video sticker without an emoji", { is_video: true }, "sticker"],
+  ])("delivers %s as text, with no file", async (_label, sticker, content) => {
+    const { surface } = createSurface();
+    const inbound: MessagingInboundEvent[] = [];
+    surface.onInbound(async (event) => {
+      inbound.push(event);
+    });
+    await surface.initialize();
+    const response = await surface.handleWebhook(
+      "telegram",
+      new Request("https://rakazo.test/api/v1/messaging/webhook/telegram", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-telegram-bot-api-secret-token": "test-webhook-secret",
+        },
+        body: JSON.stringify({
+          update_id: 1,
+          message: {
+            message_id: 7,
+            date: 1_700_000_000,
+            chat: { id: 123, type: "private", first_name: "Ada" },
+            from: { id: 123, is_bot: false, first_name: "Ada" },
+            sticker: { file_id: "sticker-1", file_unique_id: "s1", file_size: 9, ...sticker },
+          },
+        }),
+      }),
+    );
+    expect(response?.status).toBe(200);
+    expect(inbound).toMatchObject([{ content }]);
+    expect(inbound[0]).not.toHaveProperty("attachments");
+    await surface.shutdown();
+  });
+});
+
 describe("Telegram redelivery", () => {
   it.each([
     [
