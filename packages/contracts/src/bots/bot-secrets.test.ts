@@ -8,6 +8,8 @@ import {
   botSecretDestinationSchema,
   commandVariableName,
   commandVariableProblem,
+  decodeCardSecret,
+  decodeContactSecret,
   decodeLoginSecret,
   encodeLoginSecret,
   LOGIN_FIELD_LIMIT,
@@ -16,6 +18,7 @@ import {
   normalizeOneTimeCode,
   OneTimeCodeTarget,
   SecretHttpRequest,
+  UnreadableSecretError,
 } from "./bot-secrets.js";
 
 const destination = {
@@ -760,5 +763,43 @@ describe("authenticatorKey", () => {
     const fields = [{ label: "Password", value: "fake-pass", hidden: true }];
     expect(() => decodeLoginSecret(JSON.stringify({ fields, otp: `${K}G` }))).toThrow();
     expect(decodeLoginSecret(JSON.stringify({ fields, otp: K }))).toEqual({ fields, otp: K });
+  });
+});
+
+describe("unreadable stored secrets", () => {
+  it("refuses malformed JSON with a domain error, not a raw SyntaxError", () => {
+    expect(() => decodeLoginSecret("{not json")).toThrowError(UnreadableSecretError);
+    expect(() => decodeLoginSecret("{not json")).not.toThrow(SyntaxError);
+    expect(() => decodeCardSecret("{not json")).toThrowError(UnreadableSecretError);
+    expect(() => decodeContactSecret("{not json")).toThrowError(UnreadableSecretError);
+  });
+
+  it("flags an invalid authenticator key without quoting validation issues", () => {
+    const fields = [{ label: "Password", value: "fake-pass", hidden: true }];
+    let caught: unknown;
+    try {
+      decodeLoginSecret(JSON.stringify({ fields, otp: "not-a-key" }));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(UnreadableSecretError);
+    expect((caught as UnreadableSecretError).authenticatorKeyInvalid).toBe(true);
+    let caughtFields: unknown;
+    try {
+      decodeLoginSecret(JSON.stringify({ fields: [{ label: "Password" }] }));
+    } catch (error) {
+      caughtFields = error;
+    }
+    expect(caughtFields).toBeInstanceOf(UnreadableSecretError);
+    expect((caughtFields as UnreadableSecretError).authenticatorKeyInvalid).toBe(false);
+  });
+
+  it("refuses valid JSON of the wrong shape with the same domain error", () => {
+    expect(() => decodeCardSecret(JSON.stringify({ nope: true }))).toThrowError(
+      UnreadableSecretError,
+    );
+    expect(() => decodeContactSecret(JSON.stringify([1, 2, 3]))).toThrowError(
+      UnreadableSecretError,
+    );
   });
 });
