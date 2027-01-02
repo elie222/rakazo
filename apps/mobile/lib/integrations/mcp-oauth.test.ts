@@ -1,4 +1,5 @@
-import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
+import { MCP_OAUTH_RESOURCE_REFUSED, MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
+import { errorCode } from "@rakazo/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SystemAuthBrowser } from "../platform/browser-auth";
 import type { SaveSend } from "../query/query";
@@ -119,6 +120,20 @@ it("reads a refusal at the provider as cancelled and reports its other errors", 
   returnWith({ error: "server_error", error_description: "Provider is down", state: SESSION });
   await expect(signIn()).rejects.toThrow("Provider is down");
   expect(send).not.toHaveBeenCalledWith("mcp/oauth/complete", expect.anything());
+});
+
+it.each([
+  ["?resource=https%3A%2F%2Fmcp.example.test", MCP_OAUTH_RESOURCE_REFUSED],
+  ["", undefined],
+])("blames the resource only when the sign-in link named one: %j", async (query, code) => {
+  send.mockResolvedValueOnce({
+    status: "authorization_required",
+    sessionId: SESSION,
+    authorizationUrl: `https://auth.example.test/authorize${query}`,
+  });
+  returnWith({ error: "invalid_target", error_description: "Wrong target", state: SESSION });
+  const failure = await signIn().catch((error: unknown) => error);
+  expect(errorCode(failure)).toBe(code);
 });
 
 it("refuses a code returned for another sign-in", async () => {

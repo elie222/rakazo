@@ -7,6 +7,9 @@ export const MCP_OAUTH_CLIENT_REQUIRED = "MCP_OAUTH_CLIENT_REQUIRED";
 
 export const MCP_OAUTH_REDIRECT_MISMATCH = "MCP_OAUTH_REDIRECT_MISMATCH";
 
+/** The authorization server refused the `resource` a sign-in named (RFC 8707 `invalid_target`). */
+export const MCP_OAUTH_RESOURCE_REFUSED = "MCP_OAUTH_RESOURCE_REFUSED";
+
 /** The organization already shares an MCP server at this address, so adding it again is refused. */
 export const MCP_SERVER_IN_ORGANIZATION = "MCP_SERVER_IN_ORGANIZATION";
 

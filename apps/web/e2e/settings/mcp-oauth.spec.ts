@@ -590,3 +590,72 @@ test("asks for a client ID when the MCP server cannot register one", async ({ pa
   await expect(page.getByTestId("mcp-health")).toContainText("Needs an OAuth client ID");
   await expect(page.getByRole("button", { name: "Connect OAuth", exact: true })).toBeHidden();
 });
+
+test("opens the OAuth client settings when the sign-in service refuses the server's address", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `mcp-oauth-resource-${Date.now()}@rakazo.test`, "password12", "MCP OAuth");
+  await completeOnboarding(page);
+
+  const server: McpServer = {
+    id: "mcp-oauth-resource-server",
+    spaceId: "mcp-oauth-workspace",
+    slug: "notes",
+    name: "Notes MCP",
+    description: "",
+    transport: "streamable_http",
+    endpoint: "https://mcp.notes.test/mcp",
+    command: null,
+    hasArgs: false,
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    hasSecret: true,
+    oauthStatus: "none",
+    oauthClientId: "client-1.apps.example.test",
+    oauthAuthorizationServer: null,
+    enabled: true,
+    verbatimResults: false,
+    revision: 1,
+    health: { status: "unknown", message: null, toolCount: null, checkedAt: null },
+    createdAt: "2026-08-24T00:00:00.000Z",
+    updatedAt: "2026-08-24T00:00:00.000Z",
+  };
+  const context = page.context();
+  await context.route("**/rpc/mcp/servers/list", (route) =>
+    route.fulfill({ json: { json: [server] } }),
+  );
+  await context.route("**/rpc/mcp/assignments/all", (route) =>
+    route.fulfill({ json: { json: [] } }),
+  );
+  const sessionId = "mcp-oauth-resource-session";
+  const refusal = new URL("/mcp/oauth/callback", page.url());
+  refusal.search = new URLSearchParams({
+    resource: "https://mcp.notes.test/mcp",
+    error: "invalid_target",
+    error_description: "The resource does not match the requested scopes.",
+    state: sessionId,
+  }).toString();
+  await context.route("**/rpc/mcp/oauth/begin", (route) =>
+    route.fulfill({
+      json: {
+        json: { status: "authorization_required", sessionId, authorizationUrl: refusal.href },
+      },
+    }),
+  );
+
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrationsAdd(page, "Manage MCP servers");
+  const dialog = page.getByRole("dialog", { name: "MCP servers", exact: true });
+  await dialog.getByRole("button", { name: "Connect OAuth", exact: true }).click();
+
+  await expect(dialog.getByRole("alert")).toContainText(
+    "add resource= to Authorization parameters.",
+  );
+  const params = dialog.getByLabel("Authorization parameters (optional)");
+  await expect(params).toBeFocused();
+  await expect(params).toBeInViewport({ ratio: 1 });
+  await captureScreenshot(page, testInfo, "mcp-oauth-resource-refused");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await captureScreenshot(page, testInfo, "mcp-oauth-resource-refused-dark");
+});
