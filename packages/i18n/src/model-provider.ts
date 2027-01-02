@@ -10,6 +10,11 @@ import type {
 import { connectionProviderName, organizationModelProviders } from "@rakazo/contracts";
 import { moreModelsSectionState, popularModelProvidersFirst } from "@rakazo/core";
 
+export function modelChangeLabel(name?: string | null) {
+  if (name === null) return t`Switched to the default model`;
+  return name ? t`Switched to ${name}` : t`Model changed`;
+}
+
 export function localizeModelEntry<
   T extends Pick<ModelCatalogEntry, "provider" | "subscriptionName" | "subscriptionNameId">,
 >(entry: T): T {

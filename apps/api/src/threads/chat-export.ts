@@ -153,6 +153,13 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   page: (block) => [titled("📄", block.title)],
   chart: (block) => [titled("📊", block.name)],
   skill_draft: (block) => [titled("📋", block.name, block.status), block.goal],
+  model_change: ({ name }) => [
+    name === null
+      ? "_Switched to the default model_"
+      : name
+        ? `_Switched to ${oneLine(name)}_`
+        : "_Model changed_",
+  ],
   routine_event: (block) => [`${titled("↻", block.name)} ${ROUTINE_CHANGE_MARK[block.change]}`],
   // An answered call opens with the bot's spoken first sentence, as the call card shows it.
   call_request: (block) => [

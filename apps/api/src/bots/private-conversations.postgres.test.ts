@@ -260,6 +260,77 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     ).resolves.toMatchObject({ instructions: "member edit" });
   });
 
+  it("records a model switch once in the editor's chat, not another member's", async () => {
+    const id = `model-${suffix}`;
+    await system.bot.create({
+      data: {
+        id,
+        spaceId,
+        userId: alice,
+        name: "Writer",
+        color: "#000",
+        conversationMode: "private",
+        modelProvider: "example",
+        modelId: "previous",
+      },
+    });
+    await system.thread.create({ data: { spaceId, botId: id, userId: alice } });
+    const read = async (userId: string) =>
+      (await as(userId).threads.messages({ botId: id })).messages;
+    expect(await read(bob)).toEqual([]);
+    const reset = { botId: id, modelProvider: null, modelId: null };
+    await as(alice).bots.update(reset);
+    await as(alice).bots.update(reset);
+    const messages = await read(alice);
+    const blocks = [{ kind: "model_change", name: null }];
+    expect(messages).toMatchObject([{ role: "system", blocks }]);
+    expect(await read(bob)).toEqual([]);
+    expect(
+      await system.event.findMany({
+        where: { botId: id, type: "thread.message.created" },
+        select: { threadId: true, payload: true },
+      }),
+    ).toMatchObject([
+      {
+        threadId: messages[0]!.threadId,
+        payload: { messageId: messages[0]!.id, role: "system", blocks },
+      },
+    ]);
+  });
+
+  it.each(["private", "shared"] as const)(
+    "records a model switch in the chat the editor sees after switching to %s",
+    async (conversationMode) => {
+      const id = `model-mode-${conversationMode}-${suffix}`;
+      await system.bot.create({
+        data: {
+          id,
+          spaceId,
+          userId: alice,
+          name: "Writer",
+          color: "#000",
+          conversationMode: conversationMode === "private" ? "shared" : "private",
+          modelProvider: "example",
+          modelId: "previous",
+        },
+      });
+      const shared = await system.thread.create({ data: { spaceId, botId: id, userId: alice } });
+      const before = (await as(alice).bots.list()).find((bot) => bot.id === id)?.threadId;
+      await as(alice).bots.update({
+        botId: id,
+        conversationMode,
+        modelProvider: null,
+        modelId: null,
+      });
+      const { messages } = await as(alice).threads.messages({ botId: id });
+      expect(messages).toMatchObject([
+        { role: "system", blocks: [{ kind: "model_change", name: null }] },
+      ]);
+      expect(messages[0]!.threadId).not.toBe(before);
+      if (conversationMode === "shared") expect(messages[0]!.threadId).toBe(shared.id);
+    },
+  );
+
   it("keeps a duplicated private bot private", async () => {
     const sourceId = `private-dup-source-${suffix}`;
     await system.bot.create({
