@@ -1,3 +1,4 @@
+export { AnswerMentionTargets, useAnswerMentions } from "./answer-mentions.js";
 export {
   mcpApprovalSetup,
   useAppConnectAccount,

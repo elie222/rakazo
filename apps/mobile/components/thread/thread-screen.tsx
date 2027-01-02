@@ -1,5 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { AnswerMentionTargets } from "@rakazo/chat-ui/hooks";
 import {
   activeThreadRuns,
   buildComposerMentionOptions,
@@ -888,25 +889,27 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           <ThreadColumnLayoutContext.Provider value={columnLayout}>
             <ComposerOfferContext value={composer.offerText}>
               <NewestPageCards.Provider value={newestPages}>
-                <ThreadMessageList
-                  scroll={scroll}
-                  pinnedListHandlers={paging.pinnedListHandlers}
-                  threadKey={threadKey}
-                  headerClearance={headerClearance}
-                  bottomInset={bottomInset}
-                  columnPadding={columnPadding}
-                  visibleMessages={visibleMessages}
-                  liveItems={liveItems}
-                  renderItem={renderItem}
-                  renderMessageRow={renderMessageRow}
-                  extraData={listExtraData}
-                  loadEarlierControl={loadEarlierControl}
-                  failedSendBubbles={failedSendBubbles}
-                  errorNotice={errorNotice}
-                  workingFooter={workingFooter}
-                  loadingNewer={paging.loadingNewer}
-                  showLatest={showLatest}
-                />
+                <AnswerMentionTargets value={composerMentionTargets}>
+                  <ThreadMessageList
+                    scroll={scroll}
+                    pinnedListHandlers={paging.pinnedListHandlers}
+                    threadKey={threadKey}
+                    headerClearance={headerClearance}
+                    bottomInset={bottomInset}
+                    columnPadding={columnPadding}
+                    visibleMessages={visibleMessages}
+                    liveItems={liveItems}
+                    renderItem={renderItem}
+                    renderMessageRow={renderMessageRow}
+                    extraData={listExtraData}
+                    loadEarlierControl={loadEarlierControl}
+                    failedSendBubbles={failedSendBubbles}
+                    errorNotice={errorNotice}
+                    workingFooter={workingFooter}
+                    loadingNewer={paging.loadingNewer}
+                    showLatest={showLatest}
+                  />
+                </AnswerMentionTargets>
               </NewestPageCards.Provider>
             </ComposerOfferContext>
           </ThreadColumnLayoutContext.Provider>

@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { useAnswerMentions } from "@rakazo/chat-ui/hooks";
 import type { CardAnswer } from "@rakazo/contracts";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
 import {
@@ -17,7 +18,9 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from
 import { errorText } from "../../lib/api/user-error";
 import type { AskAction } from "../../lib/cards/ask-action-label";
 import { askActionLabel } from "../../lib/cards/ask-action-label";
+import { nativeEditCaret } from "../../lib/composer/native-edit-caret";
 import { native, useMobileTokens } from "../../lib/native/native";
+import { ComposerMentionPicker } from "../composer/composer-mention-picker";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { AskOptionRow } from "./AskOptionRow";
@@ -267,51 +270,12 @@ export function AskActions({
           />
         ) : optionQuestion && !disabled && selectedAnswer === undefined ? (
           customOpen ? (
-            <AskOptionRow
+            <CustomAnswer
               letter={customLetter}
-              trailing={
-                submitting ? (
-                  <ActivityIndicator size="small" color={tokens.mutedForeground} />
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t`Send`}
-                    disabled={!customDraft.trim()}
-                    onPress={() => {
-                      const trimmed = customDraft.trim();
-                      if (trimmed) void submit(trimmed);
-                    }}
-                    style={{ opacity: customDraft.trim() ? 1 : 0.35 }}
-                  >
-                    <NativeSymbol
-                      ios="arrow.up.circle.fill"
-                      android="arrow-up-circle"
-                      size={24}
-                      color={tokens.foreground}
-                    />
-                  </Pressable>
-                )
-              }
-            >
-              <TextInput
-                autoFocus
-                accessibilityLabel={t`Something else`}
-                placeholder={t`Something else`}
-                placeholderTextColor={tokens.mutedForeground}
-                value={customDraft}
-                editable={!submitting}
-                returnKeyType="send"
-                onChangeText={setCustomDraft}
-                onSubmitEditing={() => {
-                  const trimmed = customDraft.trim();
-                  if (trimmed) void submit(trimmed);
-                }}
-                onBlur={() => {
-                  if (!customDraft.trim() && !submitting) setCustomOpen(false);
-                }}
-                style={[styles.optionLabel, { color: tokens.foreground, paddingVertical: 0 }]}
-              />
-            </AskOptionRow>
+              submitting={submitting}
+              onAnswer={submit}
+              onClose={() => setCustomOpen(false)}
+            />
           ) : (
             <AskOptionRow
               letter={customLetter}
@@ -324,5 +288,75 @@ export function AskActions({
         ) : null}
       </View>
     </View>
+  );
+}
+
+function CustomAnswer({
+  letter,
+  submitting,
+  onAnswer,
+  onClose,
+}: {
+  letter: string;
+  submitting: boolean;
+  onAnswer: (answer: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = useLingui();
+  const tokens = useMobileTokens();
+  const { text, change, select, options, pick, completion } = useAnswerMentions();
+  function send() {
+    if (text.trim()) onAnswer(text.trim());
+  }
+  return (
+    <>
+      {!submitting && options.length ? (
+        <ComposerMentionPicker mentions={options} highlightedIndex={null} onPick={pick} />
+      ) : null}
+      <AskOptionRow
+        letter={letter}
+        trailing={
+          submitting ? (
+            <ActivityIndicator size="small" color={tokens.mutedForeground} />
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t`Send`}
+              disabled={!text.trim()}
+              onPress={send}
+              style={{ opacity: text.trim() ? 1 : 0.35 }}
+            >
+              <NativeSymbol
+                ios="arrow.up.circle.fill"
+                android="arrow-up-circle"
+                size={24}
+                color={tokens.foreground}
+              />
+            </Pressable>
+          )
+        }
+      >
+        <TextInput
+          autoFocus
+          accessibilityLabel={t`Something else`}
+          placeholder={t`Something else`}
+          placeholderTextColor={tokens.mutedForeground}
+          value={text}
+          editable={!submitting}
+          returnKeyType="send"
+          onChangeText={(value) => {
+            if (value !== text) change(value, nativeEditCaret(text, value));
+          }}
+          selection={completion}
+          onSelectionChange={({ nativeEvent }) => select(nativeEvent.selection)}
+          onSubmitEditing={send}
+          onBlur={() => {
+            select(null);
+            if (!text.trim() && !submitting) onClose();
+          }}
+          style={[styles.optionLabel, { color: tokens.foreground, paddingVertical: 0 }]}
+        />
+      </AskOptionRow>
+    </>
   );
 }

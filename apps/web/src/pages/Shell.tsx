@@ -1,3 +1,4 @@
+import { AnswerMentionTargets } from "@rakazo/chat-ui/hooks";
 import type { Bot } from "@rakazo/contracts";
 import { filterSkillsForBot, shownBotThreadId } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -989,11 +990,11 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       )}
     </BotsSidebarLayout>
   );
-
+  const chat = <AnswerMentionTargets value={composerMentionTargets}>{shell}</AnswerMentionTargets>;
   return (
     <SpaceRpcProvider spaceId={openSpaceId}>
       <InboundOriginProvider value={bootstrapMe?.inboundOrigin}>
-        <PagesProvider value={pages}>{shell}</PagesProvider>
+        <PagesProvider value={pages}>{chat}</PagesProvider>
       </InboundOriginProvider>
     </SpaceRpcProvider>
   );
