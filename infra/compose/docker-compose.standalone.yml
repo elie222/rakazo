@@ -619,6 +619,8 @@ services:
       http_proxy: ${http_proxy:-${HTTP_PROXY:-}}
       https_proxy: ${https_proxy:-${HTTPS_PROXY:-}}
       no_proxy: ${no_proxy:-${NO_PROXY:-}}
+      NODE_EXTRA_CA_CERTS:
+      SSL_CERT_FILE:
       RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS:
       INGRESS_UPSTREAM_URL: http://api:${INGRESS_PORT:-3101}
       API_HOST: 0.0.0.0
@@ -1157,6 +1159,8 @@ services:
       http_proxy: ${http_proxy:-${HTTP_PROXY:-}}
       https_proxy: ${https_proxy:-${HTTPS_PROXY:-}}
       no_proxy: ${no_proxy:-${NO_PROXY:-}}
+      NODE_EXTRA_CA_CERTS:
+      SSL_CERT_FILE:
       RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS:
       WEB_ORIGIN: ${WEB_ORIGIN:-${RAKAZO_PUBLIC_URL:-http://127.0.0.1:5173}}
       GRAPHILE_WORKER_CONCURRENCY:

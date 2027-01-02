@@ -128,6 +128,9 @@ const INDIRECT = {
     "HTTP_PROXY",
     "HTTPS_PROXY",
     "NO_PROXY",
+    // Standard TLS CA bundle overrides read by Node.js, OpenSSL, curl, and git.
+    "NODE_EXTRA_CA_CERTS",
+    "SSL_CERT_FILE",
     "http_proxy",
     "https_proxy",
     "no_proxy",
