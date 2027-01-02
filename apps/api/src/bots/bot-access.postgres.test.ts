@@ -622,6 +622,9 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     await join(dave, "member");
     expect((await bots.get({ botId })).spaceShared).toBe(true);
     expect(await offered()).toEqual([dave]);
+    // A guest is never told who else is in the organization.
+    await system.member.update({ where: { id: `solo-${alice}` }, data: { role: "guest" } });
+    expect((await bots.get({ botId })).spaceShared).toBe(false);
     await system.organization.delete({ where: { id: organizationId } });
   });
 

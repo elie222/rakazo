@@ -395,7 +395,7 @@ export function createRepos(
         : Promise.resolve(undefined),
       // Sharing still matters to someone alone in a Space whose organization has people to add.
       space?.memberships.length === 0
-        ? hasAddableOrganizationMember(prisma, space.organizationId, actor.spaceId)
+        ? hasAddableOrganizationMember(prisma, space.organizationId, actor)
         : false,
     ]);
     const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));

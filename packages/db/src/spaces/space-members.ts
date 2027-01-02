@@ -288,17 +288,26 @@ export async function addableOrganizationMembers(
     .map(({ userId, user }) => ({ userId, ...user }));
 }
 
-/** Whether `addableOrganizationMembers` would return anyone, without reading them all. */
+/**
+ * Whether the actor would see anyone in `addableOrganizationMembers`, without reading them all.
+ * A guest never does.
+ */
 export async function hasAddableOrganizationMember(
   prisma: Pick<PrismaClient, "$queryRaw">,
   organizationId: string,
-  spaceId: string,
+  actor: { spaceId: string; userId: string },
 ) {
   const found = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT m.id FROM member m
     WHERE m."organizationId" = ${organizationId} AND m.role <> ${GUEST_ROLE}
       AND NOT EXISTS (
-        SELECT 1 FROM space_members s WHERE s."spaceId" = ${spaceId} AND s."userId" = m."userId"
+        SELECT 1 FROM space_members s
+        WHERE s."spaceId" = ${actor.spaceId} AND s."userId" = m."userId"
+      )
+      AND EXISTS (
+        SELECT 1 FROM member viewer
+        WHERE viewer."organizationId" = m."organizationId"
+          AND viewer."userId" = ${actor.userId} AND viewer.role <> ${GUEST_ROLE}
       )
       AND (
         SELECT COUNT(*) FROM space_members s
