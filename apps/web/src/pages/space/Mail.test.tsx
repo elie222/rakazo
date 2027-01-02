@@ -596,6 +596,32 @@ it("keeps the open mailbox through reorder and clears its label and reader on re
   expect(container.querySelector("main")?.textContent ?? "").not.toContain(first.subject);
 });
 
+it("says who a new email is from while a mailbox without an address is open", async () => {
+  const unlinked = {
+    id: "mailbox-1",
+    provider: "bot",
+    address: null,
+    displayName: "Reports",
+    unreadCount: 0,
+  };
+  const other = {
+    ...unlinked,
+    id: "mailbox-2",
+    displayName: "Other",
+    address: "other@example.com",
+  };
+  api.mail.mailboxes.mockResolvedValue([unlinked, other]);
+  await renderMail();
+  await click(() => container.querySelector('[data-testid="mail-compose-button"]'));
+  await onScreen(() => document.body.querySelector('[role="dialog"] form'));
+
+  const from = Array.from(document.body.querySelectorAll('[role="dialog"] label')).find(
+    (label) => label.textContent === "From",
+  ) as HTMLLabelElement | undefined;
+  expect(from).toBeDefined();
+  expect(document.getElementById(from!.htmlFor)?.textContent).toContain(other.address);
+});
+
 it("keeps an unlinked mailbox readable while hiding compose and reply", async () => {
   api.mail.mailboxes.mockResolvedValue([
     {

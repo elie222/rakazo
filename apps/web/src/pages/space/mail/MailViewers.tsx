@@ -309,12 +309,14 @@ export function ComposeMailDialog({
   onOpenChange,
   mailboxes,
   defaultMailboxId,
+  showFrom,
   onSent,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mailboxes: readonly MailMailboxDto[];
   defaultMailboxId: string;
+  showFrom: boolean;
   onSent: () => void;
 }) {
   const { t } = useLingui();
@@ -376,7 +378,7 @@ export function ComposeMailDialog({
           }}
         >
           <FieldGroup>
-            {mailboxes.length > 1 ? (
+            {showFrom ? (
               <Field>
                 <FieldLabel htmlFor={`${fieldId}-from`}>
                   <Trans>From</Trans>

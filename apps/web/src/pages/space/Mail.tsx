@@ -896,6 +896,7 @@ export function MailPage() {
           onOpenChange={setComposing}
           mailboxes={sendableMailboxes}
           defaultMailboxId={defaultComposeMailboxId}
+          showFrom={mailboxes.length > 1}
           onSent={() => {
             setComposing(false);
             invalidateMail();
