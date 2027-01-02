@@ -133,6 +133,17 @@ function deriveCustomMode(
   });
 }
 
+/** The picks saved for a mode. Either mode accepts any colour, so the background sets the tone. */
+function customPicks(
+  custom: CustomThemeDefinition | null | undefined,
+  appearance: ResolvedAppearance,
+): { input: CustomThemeModeInput; tone: ResolvedAppearance } {
+  const input = (custom ?? defaultCustomTheme())[appearance];
+  const darkBackground =
+    hexContrast("#FFFFFF", input.background) > hexContrast("#000000", input.background);
+  return { input, tone: darkBackground ? "dark" : "light" };
+}
+
 export function defaultCustomTheme(base: UiThemeId = "default"): CustomThemeDefinition {
   const preset = UI_THEME_PRESETS.find((item) => item.id === base) ?? UI_THEME_PRESETS[0]!;
   return {
@@ -182,9 +193,9 @@ export function tokensForThemeSelection(
   custom?: CustomThemeDefinition | null,
 ): ColorTokens {
   if (selection !== "custom") return tokensForTheme(selection, appearance);
-  const def = custom ?? defaultCustomTheme();
-  const derived = deriveCustomMode(appearance === "light" ? def.light : def.dark, appearance);
-  return { ...(appearance === "light" ? lightTokens : darkTokens), ...derived.mobile };
+  const { input, tone } = customPicks(custom, appearance);
+  const derived = deriveCustomMode(input, tone);
+  return { ...(tone === "light" ? lightTokens : darkTokens), ...derived.mobile };
 }
 
 export function webTokensForThemeSelection(
@@ -193,9 +204,9 @@ export function webTokensForThemeSelection(
   custom?: CustomThemeDefinition | null,
 ): WebColorTokens {
   if (selection !== "custom") return webTokensForTheme(selection, appearance);
-  const def = custom ?? defaultCustomTheme();
-  const derived = deriveCustomMode(appearance === "light" ? def.light : def.dark, appearance);
-  return { ...(appearance === "light" ? webLightTokens : webDarkTokens), ...derived.web };
+  const { input, tone } = customPicks(custom, appearance);
+  const derived = deriveCustomMode(input, tone);
+  return { ...(tone === "light" ? webLightTokens : webDarkTokens), ...derived.web };
 }
 
 export function customThemeCssVars(
