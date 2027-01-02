@@ -779,7 +779,7 @@ class PlainTextOnFailure extends Component<{ text: string; children: ReactNode }
 
 function userText(part: UserPart, renderText?: (text: string) => ReactNode) {
   if (part.literal) return part.value;
-  if (part.code) return <code>{part.value}</code>;
+  if (part.code) return <code dir="ltr">{part.value}</code>;
   let content =
     part.type === "link"
       ? linkLabel(part.value, part.href)

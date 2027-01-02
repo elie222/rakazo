@@ -109,7 +109,7 @@ export function everyoneWords(memberNames: readonly string[]): string[] {
 // as the chat shows it; mid-sentence, only a closed pair of ``` is code. Inline code sits between
 // equal runs of backticks on one line. Indented lines are code only after a blank line (or at the
 // start) and when they don't begin a nested list item.
-const CODE =
+export const MARKDOWN_CODE =
   /(?<=^[ \t]{0,3}|\n[ \t]{0,3})(```|~~~)[\s\S]*?(?:\n[ \t]{0,3}\1|(?![\s\S]))|```[\s\S]*?```|(?<!`)(?<ticks>`+)[^`\n](?:[^\n]*?[^`\n])??\k<ticks>(?!`)|(?:^|\n[ \t]*\n)(?: {4}|\t)(?![ \t]*(?:[-*+]|\d+[.)])\s).*(?:\n(?: {4}|\t).*)*/g;
 // A link, with or without its scheme ("x.com/path"), runs to the next space, full-width punctuation
 // ("x.com/a，@所有人"), closing bracket or quote ("[docs](https://x.com/a)@all"). Chinese text
@@ -124,7 +124,11 @@ const LABELED_LINK = /(?<!\\)\[(?:\\.|[^\\[\]\n])*\]\([^\s()]+\)/g;
 
 /** The code and links in `text`, merged and in order, found once however many mentions it has. */
 function quotedRanges(text: string): [number, number][] {
-  const found = [...text.matchAll(CODE), ...text.matchAll(LINK), ...text.matchAll(LABELED_LINK)]
+  const found = [
+    ...text.matchAll(MARKDOWN_CODE),
+    ...text.matchAll(LINK),
+    ...text.matchAll(LABELED_LINK),
+  ]
     .map((match): [number, number] => [match.index, match.index + match[0].length])
     .sort((a, b) => a[0] - b[0]);
   const merged: [number, number][] = [];

@@ -49,4 +49,6 @@ test("directs mixed Arabic-English text by its majority script", async ({ page }
   await bubble.scrollIntoViewIfNeeded();
   await expect(bubble).toBeInViewport({ ratio: 1 });
   await captureScreenshot(page, testInfo, "markdown-mixed-arabic");
+
+  await expect(page.getByTestId("message-user-bubble")).toHaveCSS("direction", "rtl");
 });

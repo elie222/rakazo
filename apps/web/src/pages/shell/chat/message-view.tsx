@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
+import { userTextDirection, useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
@@ -792,6 +792,7 @@ export const MessageView = memo(function MessageView({
                 {i === firstTextIndex ? pointMark : null}
                 <ChatBubble
                   speaker="user"
+                  dir={userTextDirection(block.text, targets)}
                   quoteMessageId={quoteMessageId}
                   tint={person?.bubble}
                   className={pointPanel ? "point-bubble" : undefined}
