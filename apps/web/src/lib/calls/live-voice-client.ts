@@ -112,13 +112,26 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
     onClosed: (reason) => {
       if (!host.isActive()) return;
       if (reason?.beforeReady && !host.screen) {
-        host.onFallback(reason.refusal);
+        host.onFallback(
+          reason.accessRefused
+            ? t`Using turn-based audio. Check realtime access and credits with your voice provider.`
+            : reason.refusal,
+        );
         return;
       }
       if (reason?.error) host.onUpdate({ caption: reason.error });
       host.onEnd(reason?.error);
     },
   });
+}
+
+interface CloseReason {
+  error?: string;
+  /** The server's explanation of a refused start. */
+  refusal?: string;
+  /** The provider refused the account, so turn-based audio takes over. */
+  accessRefused?: boolean;
+  farewell?: string;
 }
 
 interface LiveVoiceClientOptions {
@@ -139,12 +152,7 @@ interface LiveVoiceClientOptions {
   onTranscript: (speaker: "user" | "bot", text: string) => void;
   onReconnecting: (reconnecting: boolean) => void;
   onTimeLimit?: (endsAt: string | undefined) => void;
-  onClosed: (reason?: {
-    error?: string;
-    refusal?: string;
-    farewell?: string;
-    beforeReady: boolean;
-  }) => void;
+  onClosed: (reason?: CloseReason & { beforeReady: boolean }) => void;
   onMicReady: () => void;
   onMicError: (message: string) => void;
 }
@@ -275,7 +283,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     nextPlayAt = 0;
   };
 
-  const teardown = (reason?: { error?: string; refusal?: string; farewell?: string }) => {
+  const teardown = (reason?: CloseReason) => {
     if (closed) return;
     closed = true;
     timing?.finish(
@@ -584,7 +592,12 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
           drainTimer = setTimeout(() => teardown(drainingReason ?? {}), FAREWELL_DRAIN_MS);
           return;
         }
-        teardown({ error: msg.error, refusal: msg.error, farewell: msg.farewell });
+        teardown({
+          error: msg.error,
+          refusal: msg.error,
+          accessRefused: msg.accessRefused,
+          farewell: msg.farewell,
+        });
         return;
     }
   };

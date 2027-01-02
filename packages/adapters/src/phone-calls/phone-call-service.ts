@@ -39,7 +39,6 @@ import {
   sessionTimeLeft,
   settleSession,
   THREAD_LOCK_TRANSACTION_OPTIONS,
-  timedHoldEndsAt,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
@@ -51,6 +50,7 @@ import {
   appendPhoneCallLines,
   changePhoneCallCard,
   phoneCallCardNonce,
+  showPhoneCallTimeLimit,
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
 import { callIdFor } from "./phone-call-identity.js";
@@ -68,8 +68,10 @@ import {
   settleLateHangup,
 } from "./phone-call-recovery.js";
 import type { PlaceCallInput } from "./phone-call-request.js";
-import { createCallWake } from "./phone-call-wakes.js";
-import { userPhoneLine } from "./phone-lines.js";
+import { dailyCallRefusal } from "./phone-call-request.js";
+import { phoneVoiceRefusal } from "./phone-call-voice.js";
+import { callRunStopped, createCallWake } from "./phone-call-wakes.js";
+import { activeRun, runTakenOver, userPhoneLine } from "./phone-lines.js";
 
 const NO_PENDING_HANGUP = { endReason: null, userHangupPending: false } as const;
 
@@ -102,6 +104,7 @@ export interface TelephonyLimits {
 }
 
 export interface PhoneCallServiceDeps {
+  checkVoice(owner: PhoneCallActor, signal: AbortSignal): Promise<void>;
   prisma: PrismaClient;
   events: Pick<ThreadEvents, "notify">;
   jobs: JobPublisher;
@@ -187,6 +190,7 @@ export class PhoneCallService {
     input: PlaceCallInput,
     effectKey: string,
     executor: Pick<ExecutorDeps, "runLease">,
+    signal: AbortSignal,
   ): Promise<{ ok: true; callId: string; status: PhoneCallStatus } | { error: string }> {
     if (!this.enabled(run.spaceId)) return { error: "Phone calls are not available here." };
     const callId = callIdFor(effectKey);
@@ -196,7 +200,7 @@ export class PhoneCallService {
     if (existing) return { ok: true, callId, status: existing.status as PhoneCallStatus };
     // Checked again under the lock below; this keeps a refused call from buying a number.
     const refused = await runAsSystem("count a user's calls today", () =>
-      this.dailyLimitRefusal(this.deps.prisma, run.userId),
+      dailyCallRefusal(this.deps.prisma, run.userId, this.deps.limits.dailyCalls),
     );
     if (refused) return refused;
     const funded = await sessionFundedSeconds(
@@ -206,7 +210,10 @@ export class PhoneCallService {
       this.hourMicros(),
     );
     if (funded !== null && funded < START_MIN_SECONDS) return { error: CREDITS_REFUSAL };
-    const line = await userPhoneLine(this.deps, run, this.inboundUrl());
+    const voiceRefused = await phoneVoiceRefusal(this.deps.checkVoice, run, signal);
+    if (voiceRefused) return voiceRefused;
+    const lease = runLeaseFor(executor, run.id);
+    const line = await userPhoneLine(this.deps, run, lease, signal, this.inboundUrl());
     if ("error" in line) return line;
     const token = mintToken();
     const maxSeconds = this.deps.limits.maxCallMinutes * 60;
@@ -234,7 +241,7 @@ export class PhoneCallService {
             select: { status: true },
           });
           if (placed) return placed;
-          const refused = await this.dailyLimitRefusal(tx, run.userId);
+          const refused = await dailyCallRefusal(tx, run.userId, this.deps.limits.dailyCalls);
           if (refused) return refused;
           await tx.phoneCall.create({
             data: {
@@ -256,7 +263,7 @@ export class PhoneCallService {
               maxSeconds,
             },
           });
-          const lease = runLeaseFor(executor, run.id);
+          signal.throwIfAborted();
           const blocks: MessageBlock[] = [block];
           const message = await createThreadMessageInTransaction(tx, {
             threadId: run.threadId,
@@ -305,10 +312,14 @@ export class PhoneCallService {
     }
     if (time) {
       await this.deps.jobs.enqueue(phoneCallHoldJob(callId, time.checkAt));
-      await bestEffort("show a call's time limit", this.showTimeLimit(callId));
+      await bestEffort("show a call's time limit", showPhoneCallTimeLimit(this.deps, callId));
     }
     let placed: { externalId: string };
     try {
+      if (!(await activeRun(this.deps.prisma, run, lease)) || signal.aborted) {
+        await this.finish(callId, { reason: "ended_by_user", wake: false });
+        return { error: "The call is no longer active." };
+      }
       placed = await this.deps.telephony.placeCall(
         {
           from: line.number,
@@ -334,17 +345,15 @@ export class PhoneCallService {
       );
       throw error;
     });
+    const owned = await activeRun(this.deps.prisma, run, lease);
+    if (!owned || signal.aborted) {
+      // A worker that took the run over goes on with this call, so it stays up.
+      if (!owned && (await runTakenOver(this.deps.prisma, run)))
+        return { error: "The call is no longer active." };
+      await this.end(run, callId);
+      return { error: "The call is no longer active." };
+    }
     return { ok: true, callId, status: "dialing" };
-  }
-
-  private async dailyLimitRefusal(
-    client: Pick<PrismaClient, "phoneCall">,
-    userId: string,
-  ): Promise<{ error: string } | undefined> {
-    const since = new Date(Date.now() - 24 * 60 * 60_000);
-    const today = await client.phoneCall.count({ where: { userId, createdAt: { gt: since } } });
-    if (today < this.deps.limits.dailyCalls) return undefined;
-    return { error: `You can place at most ${this.deps.limits.dailyCalls} calls a day.` };
   }
 
   /**
@@ -532,10 +541,12 @@ export class PhoneCallService {
         // Thread before call, as a thread's deletion takes them, so the two never deadlock.
         const target = await tx.phoneCall.findUnique({
           where: { id: callId },
-          select: { threadId: true },
+          select: { threadId: true, runId: true },
         });
         if (!target) return null;
         await lockRows(tx, { threads: target.threadId });
+        // A wake reads the run under this share lock, which the lock order takes before the call.
+        await lockRows(tx, { runs: target.runId }, { mode: "share" });
         await lockRows(tx, { phone_calls: callId });
         // Read through the client: toLabel and outcome are sealed content.
         const call = await tx.phoneCall.findUnique({
@@ -546,6 +557,7 @@ export class PhoneCallService {
             userId: true,
             botId: true,
             threadId: true,
+            runId: true,
             toLabel: true,
             externalId: true,
             status: true,
@@ -633,6 +645,11 @@ export class PhoneCallService {
     if (result.wakeId) await this.wakeCallRun(call, result.wakeId);
   }
 
+  /** The run that placed the call was stopped, so the call must not go on. */
+  runStopped(callId: string): Promise<boolean> {
+    return callRunStopped(this.deps.prisma, callId);
+  }
+
   /** The media holder calls this after flushing and releasing its lease. Recovery covers a crash. */
   async wakeAfterMedia(callId: string, threadId: string): Promise<void> {
     const wake = await runAsSystem("wake after the call transcript is complete", () =>
@@ -647,11 +664,13 @@ export class PhoneCallService {
             botId: true,
             threadId: true,
             userId: true,
+            runId: true,
             toLabel: true,
             endReason: true,
           },
         });
         if (!call?.endReason) return;
+        await lockRows(tx, { runs: call.runId }, { mode: "share" });
         if (await mediaPending(tx, callId)) {
           await this.deps.jobs.enqueueIn(
             tx,
@@ -838,21 +857,6 @@ export class PhoneCallService {
     await this.signal(call.id);
   }
 
-  /** Puts where the call stops unless its hold renews on its card, which counts down to it. */
-  private async showTimeLimit(callId: string): Promise<void> {
-    const call = await runAsSystem("read a call's credit hold", () =>
-      this.deps.prisma.phoneCall.findUnique({
-        where: { id: callId },
-        select: { id: true, threadId: true, heldUntil: true },
-      }),
-    );
-    if (!call?.heldUntil) return;
-    const endsAt = timedHoldEndsAt(call.heldUntil).toISOString();
-    await updatePhoneCallCard(this.deps, call, (block) =>
-      block.endsAt === endsAt ? null : { ...block, endsAt },
-    );
-  }
-
   /**
    * Renews a live call's credit hold near its end, or ends the call at its time limit when nothing
    * more can be funded. An ended call is charged its exact answered time.
@@ -873,7 +877,7 @@ export class PhoneCallService {
     if (!time) return;
     if (!time.usedUp) {
       await this.deps.jobs.enqueue(phoneCallHoldJob(callId, time.checkAt));
-      await bestEffort("show a call's time limit", this.showTimeLimit(callId));
+      await bestEffort("show a call's time limit", showPhoneCallTimeLimit(this.deps, callId));
       return;
     }
     // Recorded first, so a status callback racing the hangup keeps the reason.

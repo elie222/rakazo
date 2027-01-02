@@ -219,6 +219,53 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(lines[0]?.atMs).toBeGreaterThanOrEqual(30_000);
   });
 
+  it("ends a stopped run's call before the call agent starts", async () => {
+    const { bridge, socket, sessions, start, run, callId, telephony, externalId } = await connect();
+    await db.fixture(() =>
+      db.prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } }),
+    );
+    start();
+    await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
+    await bridge.drain();
+    expect(sessions).toHaveLength(0);
+    expect(await db.row(callId)).toMatchObject({ status: "ended" });
+    expect(telephony.calls.get(externalId)?.status).toBe("completed");
+  });
+
+  it("keeps a voice failure when telephony reports completion", async () => {
+    const { bridge, socket, started, callId, calls, externalId } = await connect();
+    const session = await started();
+    session.emit({ type: "closed", error: "private details" });
+    await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
+    await calls.observe({ externalId, status: "completed", durationSeconds: 30 });
+    await bridge.drain();
+    expect(await db.row(callId)).toMatchObject({
+      status: "ended",
+      endReason: "failed",
+      outcome: expect.not.stringContaining("private details"),
+    });
+  });
+
+  it("keeps a voice failure when telephony completes while a tool call finishes", async () => {
+    const { bridge, started, callId, calls, externalId } = await connect();
+    const session = await started();
+    const release = deferred();
+    const setStatus = calls.setStatus.bind(calls);
+    vi.spyOn(calls, "setStatus").mockImplementationOnce(async (call, status, lease) => {
+      await release.promise;
+      return setStatus(call, status, lease);
+    });
+    session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
+    session.emit({ type: "closed", error: "private details" });
+    await vi.waitFor(async () =>
+      expect(await db.row(callId)).toMatchObject({ endReason: "failed" }),
+    );
+    await calls.observe({ externalId, status: "completed", durationSeconds: 30 });
+    release.resolve();
+    await bridge.drain();
+    expect(await db.row(callId)).toMatchObject({ status: "ended", endReason: "failed" });
+  });
+
   it("carries audio both ways until the stream stops", async () => {
     const { bridge, socket, started, callId } = await connect();
     const session = await started();

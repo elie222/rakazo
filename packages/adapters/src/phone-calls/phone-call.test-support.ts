@@ -10,8 +10,10 @@ import {
 import { vi } from "vitest";
 import { TelephonyEmulator } from "../providers/telephony/emulator/telephony-emulator.js";
 import { phoneCallBlock, phoneCallCardNonce } from "./phone-call-cards.js";
+
 import type { PlaceCallInput } from "./phone-call-request.js";
-import type { PlaceCallRun, TelephonyLimits } from "./phone-call-service.js";
+import type { PhoneCallServiceDeps, PlaceCallRun, TelephonyLimits } from "./phone-call-service.js";
+
 import { PhoneCallService } from "./phone-call-service.js";
 
 export const postgresOnly = Boolean(
@@ -101,12 +103,18 @@ export function phoneCallFixture() {
   }
 
   function service(
-    options: { limits?: Partial<TelephonyLimits>; realtime?: Pick<RealtimeFanout, "publish"> } = {},
+    options: {
+      checkVoice?: PhoneCallServiceDeps["checkVoice"];
+      limits?: Partial<TelephonyLimits>;
+      realtime?: Pick<RealtimeFanout, "publish">;
+    } = {},
   ) {
     const jobs = fakeJobs();
+    const events = createThreadEvents(prismaOf());
     const calls = new PhoneCallService({
       prisma: prismaOf(),
-      events: createThreadEvents(prismaOf()),
+      checkVoice: options.checkVoice ?? (async () => {}),
+      events,
       jobs,
       realtime: options.realtime,
       telephony,
@@ -114,12 +122,19 @@ export function phoneCallFixture() {
       publicOrigin: "http://127.0.0.1:3110",
       limits: { maxNumbers: 100, dailyCalls: 10, maxCallMinutes: 5, ...options.limits },
     });
-    return { calls, telephony, jobs };
+    return { calls, telephony, jobs, events };
   }
 
   // Agent run tools run in the executor's system context.
-  const place = (calls: PhoneCallService, run: PlaceCallRun, effectKey: string = randomUUID()) =>
-    runAsSystem("agent run tool call", () => calls.place(run, PHONE_CALL_INPUT, effectKey, {}));
+  const place = (
+    calls: PhoneCallService,
+    run: PlaceCallRun,
+    effectKey: string = randomUUID(),
+    signal = new AbortController().signal,
+  ) =>
+    runAsSystem("agent run tool call", () =>
+      calls.place(run, PHONE_CALL_INPUT, effectKey, {}, signal),
+    );
 
   async function placed(calls: PhoneCallService, run: PlaceCallRun) {
     const result = await place(calls, run);

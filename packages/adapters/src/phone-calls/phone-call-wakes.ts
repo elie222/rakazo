@@ -1,7 +1,7 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { phoneCallHangupJob, phoneCallWakeJob } from "@rakazo/adapter-kit";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { lockRows, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { phoneCallWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { phoneCallCardNonce } from "./phone-call-cards.js";
@@ -14,10 +14,13 @@ export async function createCallWake(
     botId: string;
     threadId: string;
     userId: string;
+    runId: string;
     toLabel: string;
   },
   reason: string,
 ) {
+  // A stop ends the work a wake would report to.
+  if (await placingRunStopped(tx, call.runId)) return;
   // Both paths hold the thread lock. A cleared chat must not regain a call follow-up.
   const card = await tx.message.findUnique({
     where: {
@@ -83,4 +86,32 @@ export function createPhoneCallWakeReconciler(prisma: PrismaClient, jobs: JobPub
       if (call.wakePending) await restore(phoneCallWakeJob(call.id, call.threadId, now));
     }
   };
+}
+
+/**
+ * The share lock holds off a stop until the caller commits, so a stop that lands meanwhile still
+ * sees the call settled.
+ */
+async function placingRunStopped(
+  tx: Pick<PrismaClient, "$queryRaw">,
+  runId: string,
+): Promise<boolean> {
+  await lockRows(tx, { runs: runId }, { mode: "share" });
+  const [run] = await tx.$queryRaw<
+    { status: string }[]
+  >`SELECT status FROM runs WHERE id = ${runId}`;
+  return run?.status === "cancelled";
+}
+
+/** Whether the run that placed a call was stopped, read under the same share lock. */
+export function callRunStopped(prisma: PrismaClient, callId: string): Promise<boolean> {
+  return runAsSystem("check the run that placed a call", () =>
+    prisma.$transaction(async (tx) => {
+      const call = await tx.phoneCall.findUnique({
+        where: { id: callId },
+        select: { runId: true },
+      });
+      return Boolean(call && (await placingRunStopped(tx, call.runId)));
+    }),
+  );
 }

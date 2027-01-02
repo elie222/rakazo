@@ -9,6 +9,7 @@ import {
   runAsSystem,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  timedHoldEndsAt,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { readPhoneCallLines } from "./phone-call-readers.js";
@@ -44,6 +45,24 @@ export async function updatePhoneCallCard(
   if (!result) return null;
   void bestEffort("notify a phone call card change", deps.events.notify(call.threadId, result.seq));
   return result.next;
+}
+
+/** Puts where the call stops unless its hold renews on its card, which counts down to it. */
+export async function showPhoneCallTimeLimit(
+  deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "notify"> },
+  callId: string,
+): Promise<void> {
+  const call = await runAsSystem("read a call's credit hold", () =>
+    deps.prisma.phoneCall.findUnique({
+      where: { id: callId },
+      select: { id: true, threadId: true, heldUntil: true },
+    }),
+  );
+  if (!call?.heldUntil) return;
+  const endsAt = timedHoldEndsAt(call.heldUntil).toISOString();
+  await updatePhoneCallCard(deps, call, (block) =>
+    block.endsAt === endsAt ? null : { ...block, endsAt },
+  );
 }
 
 /** Room only the user's messages may use, so a long call can still hear from them. */

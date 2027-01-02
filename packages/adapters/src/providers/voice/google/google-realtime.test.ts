@@ -62,6 +62,31 @@ describe("Google Gemini realtime session", () => {
     await new Promise<void>((resolve) => http.close(() => resolve()));
   });
 
+  it("keeps an open session through a minor error but ends it on a refused key", async () => {
+    await openGoogleRealtimeSession(
+      {
+        apiKey: "gemini-test",
+        instructions: "Be concise.",
+        tools: [],
+        onEvent: (event) => events.push(event),
+      },
+      context,
+      { url },
+    );
+    sockets[0]!.send(JSON.stringify({ error: { code: 400, status: "INVALID_ARGUMENT" } }));
+    sockets[0]!.send(JSON.stringify({ error: { status: 7 } }));
+    sockets[0]!.send(JSON.stringify({ serverContent: { inputTranscription: { text: "Hello" } } }));
+    sockets[0]!.send(JSON.stringify({ serverContent: { turnComplete: true } }));
+    await vi.waitFor(() =>
+      expect(events).toContainEqual({ type: "transcript", speaker: "party", text: "Hello" }),
+    );
+    expect(events.some((event) => event.type === "closed")).toBe(false);
+    sockets[0]!.send(JSON.stringify({ error: { status: "PERMISSION_DENIED" } }));
+    await vi.waitFor(() =>
+      expect(events).toContainEqual({ type: "closed", error: expect.any(String) }),
+    );
+  });
+
   it("routes duplex audio, overlapping captions and a tool result independently", async () => {
     const captions = vi.fn();
     const session = await openGoogleRealtimeSession(

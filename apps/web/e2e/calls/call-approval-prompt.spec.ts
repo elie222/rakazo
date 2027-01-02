@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
+import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
+import { say, startCall } from "./call-audio";
 
 test("a caller can review and deny an approval without leaving the call", async ({
   page,
@@ -31,63 +32,6 @@ test("a caller can review and deny an approval without leaving the call", async 
   await expect(deny).toHaveCount(0);
   await expect(call).toBeVisible();
 });
-
-/** Connects the scripted voice and calls the bot, with the caller's words and playback in the test's hands. */
-async function startCall(page: Page) {
-  await rpc(page, "voice/connect", { provider: "scripted", apiKey: "fake-call-voice-key" });
-  await page.addInitScript(() => {
-    // There is no microphone here: the caller's words go straight to the browser recognizer.
-    let current: { onresult: ((event: unknown) => void) | null } | null = null;
-    class Recognition {
-      continuous = false;
-      interimResults = false;
-      lang = "";
-      onresult: ((event: unknown) => void) | null = null;
-      onerror = null;
-      onend = null;
-      start() {
-        current = this;
-      }
-      stop() {
-        if (current === this) current = null;
-      }
-      abort() {
-        this.stop();
-      }
-    }
-    // Each clip plays until the test ends it, so the caption being read stays on the card. The
-    // scripted clip is not real audio, so its decode error must not end it early.
-    const clips: HTMLMediaElement[] = [];
-    HTMLMediaElement.prototype.play = function () {
-      this.onerror = null;
-      clips.push(this);
-      return new Promise<void>(() => undefined);
-    };
-    Object.assign(window, {
-      SpeechRecognition: Recognition,
-      say: (transcript: string) => {
-        if (!current) throw new Error("No recognizer is listening");
-        current.onresult?.({ resultIndex: 0, results: [[{ transcript }]] });
-      },
-      finishClip: () => clips.at(-1)?.dispatchEvent(new Event("ended")),
-    });
-  });
-  await page.reload();
-  const callButton = page.getByTestId("call-button");
-  // Until the voice status loads, the button opens Voice settings instead.
-  await expect(callButton).toHaveAttribute("data-voice-ready", "");
-  await callButton.click();
-  const call = page.getByTestId("call-view");
-  await expect(call.getByText("Listening", { exact: true })).toBeVisible();
-  return call;
-}
-
-async function say(page: Page, transcript: string) {
-  await page.evaluate(
-    (text) => (window as unknown as { say(text: string): void }).say(text),
-    transcript,
-  );
-}
 
 async function finishClip(page: Page) {
   await page.evaluate(() => (window as unknown as { finishClip(): void }).finishClip());

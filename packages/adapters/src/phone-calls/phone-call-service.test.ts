@@ -62,6 +62,7 @@ function makeService(txOverrides: Record<string, unknown> = {}) {
     providerId: "emulator",
     publicOrigin: "http://127.0.0.1:3110",
     limits: { maxNumbers: 100, dailyCalls: 10, maxCallMinutes: 5 },
+    checkVoice: vi.fn(async () => undefined),
   });
   return { service, jobs, wakeContexts };
 }

@@ -259,7 +259,14 @@ async function main() {
     meetings,
     calendar: meetingCalendar,
   } = await createMeetingServices({ prisma, jobs, events, env });
-  const phoneCalls = await configuredPhoneCalls({ prisma, events, jobs, realtime, notifications });
+  const phoneCalls = await configuredPhoneCalls({
+    prisma,
+    events,
+    jobs,
+    realtime,
+    notifications,
+    secrets,
+  });
   const appTriggerOrigin = messagingEnv.apiUrl || env.webOrigin;
   const appTriggerRegistry = configuredAppTriggerRegistry(
     {

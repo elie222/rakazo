@@ -1,5 +1,6 @@
 import { once } from "node:events";
 import type { LookupFunction } from "node:net";
+import { Readable } from "node:stream";
 import type {
   AdapterContext,
   RealtimeAudioFormat,
@@ -8,12 +9,18 @@ import type {
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { newClientId, settleWithTimeout } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import WebSocket from "ws";
-import { VoiceProviderUnavailableError, voiceRequestError } from "./voice-http.js";
+import {
+  readVoiceJson,
+  VoiceProviderUnavailableError,
+  voiceAccountIssue,
+  voiceRequestError,
+} from "./voice-http.js";
 
 const OPEN_TIMEOUT_MS = 15_000;
 const CLOSE_TIMEOUT_MS = 5_000;
+const REFUSAL_BODY_TIMEOUT_MS = 2_000;
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 /**
  * Drop audio writes beyond this to bound memory/CPU. It holds the half minute that a caller who
@@ -23,6 +30,26 @@ const MAX_BUFFERED_BYTES = 3 * 1024 * 1024;
 /** An image of the screen is out of date sooner, so it waits behind less. */
 const MAX_BUFFERED_IMAGE_BYTES = 1024 * 1024;
 
+const upgradeRefusal = Symbol("upgradeRefusal");
+type UpgradeRefusal = "rate_limited" | "refused";
+
+/**
+ * A rate limit refuses the upgrade too, but the caller can retry without changing settings. Any
+ * other answer that is not an upgrade, a redirect or a plain 200 included, opened no session.
+ */
+export function realtimeUpgradeError(status: number, provider: string): Error {
+  const error = voiceRequestError(status, provider, "starting a call", null);
+  if (status >= 500 || status === 408) return error;
+  const refusal: UpgradeRefusal = status === 429 ? "rate_limited" : "refused";
+  return Object.assign(error, { [upgradeRefusal]: refusal });
+}
+
+export function realtimeUpgradeRefusal(error: unknown): UpgradeRefusal | undefined {
+  return error instanceof Error && upgradeRefusal in error
+    ? (error[upgradeRefusal] as UpgradeRefusal)
+    : undefined;
+}
+
 export interface RealtimeSocketHandle {
   /** Sends a JSON frame; drops `dropIfBackedUp` frames when outbound backpressure is high. */
   send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean | "image" }): boolean;
@@ -30,6 +57,8 @@ export interface RealtimeSocketHandle {
   markOpened(): void;
   /** An `Error` reaches the caller as it is; a string stays in the cause, and `status` picks the error. */
   failBeforeOpen(reason: string | Error, status?: number): void;
+  /** Ends the session with `error`, whether or not it has opened. */
+  fail(error: Error): void;
   close(): Promise<void>;
 }
 
@@ -54,7 +83,7 @@ function rawDataToUtf8(data: WebSocket.RawData): string {
 }
 
 /**
- * Shared WebSocket lifecycle for realtime voice adapters (OpenAI, xAI, Google Gemini):
+ * Shared WebSocket lifecycle for realtime voice adapters:
  * handshake timeout, abort handling, outbound backpressure cap, and graceful close.
  */
 export function openRealtimeSocket<T>(
@@ -128,6 +157,12 @@ export function openRealtimeSocket<T>(
           ws.close(1000);
         }
       },
+      fail: (error) => {
+        if (!opened) return handle.failBeforeOpen(error);
+        if (ws.readyState !== WebSocket.OPEN) return;
+        lastError = error.message;
+        ws.terminate();
+      },
       close: async () => {
         closedOnPurpose = true;
         if (ws.readyState === WebSocket.CLOSED) return;
@@ -140,19 +175,38 @@ export function openRealtimeSocket<T>(
     };
     session = createSession(handle);
 
-    ws.on("unexpected-response", (req, res) => {
-      lastError = `handshake ${res.statusCode ?? 0}`;
-      log.warn(`${config.providerName} refused a realtime socket`, { status: res.statusCode });
+    ws.on("unexpected-response", async (req, res) => {
+      const status = res.statusCode ?? 0;
+      lastError = `handshake ${status}`;
+      log.warn(`${config.providerName} refused a realtime socket`, { status });
+      // The provider has answered, so the open deadline no longer applies: a refusal whose body
+      // stalls stays a refusal. Only the classification leaves this handler.
       clearTimeout(openTimer);
-      reject(voiceRequestError(res.statusCode ?? 0, config.providerName, "starting a call", null));
-      res.resume();
+      for (const signal of signals) signal.removeEventListener("abort", onAbort);
+      // A stop still ends the wait; the status alone then classifies the refusal.
+      const stopBody = () => res.destroy();
+      const bodyTimer = status === 429 ? setTimeout(stopBody, REFUSAL_BODY_TIMEOUT_MS) : undefined;
+      if (bodyTimer) for (const signal of signals) signal.addEventListener("abort", stopBody);
+      const body =
+        status === 429
+          ? await bestEffort(
+              "read a voice upgrade refusal",
+              readVoiceJson(new Response(Readable.toWeb(res) as ReadableStream<Uint8Array>)),
+            )
+          : null;
+      clearTimeout(bodyTimer);
+      for (const signal of signals) signal.removeEventListener("abort", stopBody);
+      const outOfCredit = voiceAccountIssue(status, body) === "VOICE_OUT_OF_CREDIT";
+      reject(realtimeUpgradeError(outOfCredit ? 402 : status, config.providerName));
+      res.destroy();
       req.destroy();
     });
 
     ws.on("open", () => config.onOpen(handle));
 
     ws.on("message", (data, isBinary) => {
-      if (setupError || (isBinary && !config.acceptBinaryJson)) return;
+      if (setupError || (isBinary && !config.acceptBinaryJson) || ws.readyState !== WebSocket.OPEN)
+        return;
       config.onMessage(rawDataToUtf8(data), handle);
     });
 
@@ -196,11 +250,12 @@ interface ServerEvent {
   type?: string;
   delta?: string;
   transcript?: string;
-  error?: { type?: string; code?: string; message?: string };
+  error?: { type?: string; code?: string | number; message?: string };
   response?: {
     usage?: unknown;
     id?: string;
     status?: string;
+    status_details?: { error?: ServerEvent["error"] };
     output?: ResponseItem[];
   };
 }
@@ -211,6 +266,37 @@ export function openAiErrorStatus(error: ServerEvent["error"]): number | undefin
   if (error?.code === "invalid_api_key") return 401;
   if (error?.code === "insufficient_quota") return 402;
   return error?.type === "invalid_request_error" ? 400 : undefined;
+}
+
+/** Only explicit fatal errors end an established session. Never forward provider text. */
+export function realtimeError(
+  provider: string,
+  reason: string | number | undefined,
+  reply = false,
+): Error | undefined {
+  switch (reason) {
+    case 401:
+    case 403:
+    case "401":
+    case "403":
+    case "invalid_api_key":
+    case "authentication_error":
+    case "permission_denied":
+    case "insufficient_permissions":
+      return voiceRequestError(403, provider, "starting a call", null);
+    case 402:
+    case "402":
+    case "insufficient_quota":
+    case "insufficient_credits":
+      return voiceRequestError(402, provider, "starting a call", null);
+    case "server_error":
+      return reply ? undefined : new VoiceProviderUnavailableError();
+    case "session_expired":
+    case "session_limit_exceeded":
+      return new VoiceProviderUnavailableError();
+    default:
+      return undefined;
+  }
 }
 
 interface OpenAiStyleRealtimeConfig {
@@ -239,7 +325,7 @@ export function realtimeAudioFormatSpec(
 }
 
 /**
- * Opens an OpenAI-protocol realtime WebSocket session (used by OpenAI and xAI).
+ * Opens an OpenAI-protocol realtime WebSocket session.
  * Resolves once the server acknowledges `session.update` with `session.updated`.
  */
 export function openOpenAiStyleRealtimeSession(
@@ -422,10 +508,20 @@ export function openOpenAiStyleRealtimeSession(
               return;
             responseActive = false;
             responseId = undefined;
-            if (
-              event.response?.status === "cancelled" ||
-              (config.screen && event.response?.status && event.response.status !== "completed")
-            ) {
+            const status = event.response?.status;
+            if (status === "failed") {
+              const { type, code } = event.response?.status_details?.error ?? {};
+              log.warn(`${config.providerName} realtime reply failed`, {
+                errorType: type,
+                errorCode: code,
+              });
+              const failure =
+                realtimeError(config.providerName, code, true) ??
+                realtimeError(config.providerName, type, true);
+              if (failure) handle.fail(failure);
+            }
+            // A reply cut short, by the caller talking over it for example, never finished its calls.
+            if (status && status !== "completed") {
               resetCalls();
               return;
             }
@@ -463,10 +559,15 @@ export function openOpenAiStyleRealtimeSession(
               });
               return;
             }
-            handle.failBeforeOpen(
-              message || code || "The voice service refused the call.",
-              openAiErrorStatus(event.error),
-            );
+            // A rejected item (for example after interruption) need not end an active session.
+            const failure =
+              realtimeError(config.providerName, code) ?? realtimeError(config.providerName, type);
+            if (failure) handle.fail(failure);
+            else
+              handle.failBeforeOpen(
+                message || String(code ?? "") || "The voice service refused the call.",
+                openAiErrorStatus(event.error),
+              );
             return;
           }
         }
