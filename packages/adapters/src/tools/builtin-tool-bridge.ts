@@ -61,7 +61,6 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "remember",
   "save_memory",
   "recall_memory",
-  "schedule_list",
   "task_catalog",
   "scratchpad_update",
   "search_history",
