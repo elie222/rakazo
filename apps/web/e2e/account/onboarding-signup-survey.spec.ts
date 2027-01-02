@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, chooseOption, signup } from "../helpers/helpers";
+import {
+  captureScreenshot,
+  chooseOption,
+  dismissOnboardingAppsIfShown,
+  signup,
+} from "../helpers/helpers";
 
 test("new users answer the signup survey before their first chat", async ({ page }, testInfo) => {
   // Local and CI servers do not bill, so stand in for a billing deployment's flag.
@@ -33,6 +38,7 @@ test("new users answer the signup survey before their first chat", async ({ page
   await captureScreenshot(page, testInfo, "02-signup-survey-filled");
 
   await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await dismissOnboardingAppsIfShown(page);
   await page.waitForURL(/\/app\//, { timeout: 20_000 });
   expect(submitted).toEqual([
     { reason: "Keep my inbox at zero", use: "both", teamSize: "11-50", source: "A podcast" },
