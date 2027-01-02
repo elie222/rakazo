@@ -92,6 +92,8 @@ function matches(row: object, where: Where = {}): boolean {
       return equal(value, condition);
     const operator = condition as Where;
     if ("in" in operator) return (operator.in as unknown[]).includes(value);
+    if ("startsWith" in operator)
+      return typeof value === "string" && value.startsWith(operator.startsWith as string);
     if ("not" in operator) return !equal(value, operator.not);
     return value !== null && typeof value === "object" && matches(value, operator);
   });
@@ -1152,6 +1154,94 @@ describe("TeamChatBridge voice notes", () => {
   );
 });
 
+describe("TeamChatBridge Slack DMs", () => {
+  const dm = (fields: Partial<TeamChatInboundMessage>) =>
+    inbound({ kind: "direct", replyThreadId: null, ...fields });
+
+  it("answers a Slack DM without a mention and without a linked identity, on its own thread", async () => {
+    const chat = setup();
+
+    const target = await chat.bridge.receive(
+      dm({
+        eventId: "1800.1",
+        conversationKey: "D-ALICE",
+        conversationId: "slack:D-ALICE:",
+        senderId: "U-ALICE",
+        senderName: "Alice",
+        content: "can you check the status",
+      }),
+    );
+
+    expect(target.threadId).toBe("thread-1");
+    expect(chat.row(target.externalMessageId)).toMatchObject({ status: "running", kind: "direct" });
+    expect(chat.runSends().map((input) => input.threadId)).toEqual(["thread-1"]);
+  });
+
+  it("gives two Slack users' DMs two distinct threads, apart from each other", async () => {
+    const chat = setup();
+
+    const alice = await chat.bridge.receive(
+      dm({
+        eventId: "1800.2",
+        conversationKey: "D-ALICE",
+        conversationId: "slack:D-ALICE:",
+        senderId: "U-ALICE",
+      }),
+    );
+    const bob = await chat.bridge.receive(
+      dm({
+        eventId: "1800.3",
+        conversationKey: "D-BOB",
+        conversationId: "slack:D-BOB:",
+        senderId: "U-BOB",
+      }),
+    );
+    const aliceAgain = await chat.bridge.receive(
+      dm({
+        eventId: "1800.4",
+        conversationKey: "D-ALICE",
+        conversationId: "slack:D-ALICE:1800.2",
+        replyThreadId: "1800.2",
+        senderId: "U-ALICE",
+      }),
+    );
+    const cara = await chat.bridge.receive(
+      dm({
+        eventId: "1800.5",
+        conversationKey: "D-CARA",
+        conversationId: "slack:D-CARA:",
+        senderId: "U-CARA",
+      }),
+    );
+
+    expect(alice.threadId).not.toBe(bob.threadId);
+    expect(aliceAgain.threadId).toBe(alice.threadId);
+    expect(new Set([alice.threadId, bob.threadId, cara.threadId]).size).toBe(3);
+    expect(chat.runSends().map((input) => input.threadId)).toEqual([
+      alice.threadId,
+      bob.threadId,
+      alice.threadId,
+      cara.threadId,
+    ]);
+  });
+
+  it("does not answer a channel message without a mention while ambient replies are off", async () => {
+    const chat = setup();
+
+    const target = await chat.bridge.receive(
+      inbound({
+        eventId: "1800.6",
+        kind: "ambient",
+        conversationKey: "C-TEAM",
+        content: "anyone around?",
+      }),
+    );
+
+    expect(chat.row(target.externalMessageId)).toMatchObject({ status: "observed" });
+    expect(chat.runSends()).toEqual([]);
+  });
+});
+
 describe("TeamChatBridge thread history", () => {
   const mention = inbound({
     eventId: "100.9",
@@ -1492,6 +1582,32 @@ describe("TeamChatBridge receipts", () => {
     expect(acknowledge.mock.invocationCallOrder[0]!).toBeLessThan(
       chat.sendUserMessage.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it("acknowledges a Slack DM and reports it handled once its reply is sent", async () => {
+    const acknowledge = vi.fn<Acknowledge>();
+    const chat = setup({ acknowledge });
+
+    const { externalMessageId: id } = await chat.bridge.receive(
+      inbound({
+        eventId: "1800.7",
+        kind: "direct",
+        conversationKey: "D-DANA",
+        conversationId: "slack:D-DANA:",
+        senderId: "U-DANA",
+      }),
+    );
+
+    expect(acknowledge.mock.calls).toEqual([["slack:D-DANA:", "1800.7", expect.any(Function)]]);
+    const handled = acknowledge.mock.calls[0]![2];
+    await expect(handled()).resolves.toBe(false);
+    chat.change(id, { status: "delivered" });
+    chat.outbound.push({
+      idempotencyKey: `external-message:${id}`,
+      status: "sent",
+      providerHandle: "1800.8",
+    });
+    await expect(handled()).resolves.toBe(true);
   });
 
   it("reports a message handled once nobody will answer it or its reply has been sent", async () => {

@@ -260,7 +260,11 @@ export async function startMessagingRuntime({
       await handleBusinessInbound(event);
       return;
     }
-    if (event.installationBotId && !event.isDirect) {
+    // Installed Slack workspaces carry their DMs on the team-chat path too, one thread per DM.
+    if (
+      event.installationBotId &&
+      (!event.isDirect || prefersTeamChatSurface(event, event.installationBotId))
+    ) {
       if (!event.installationId || !event.workspaceId) return;
       await handleTeamChatInbound(
         bridgeFor(
