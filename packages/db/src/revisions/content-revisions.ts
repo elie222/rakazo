@@ -114,10 +114,11 @@ export function markContentRevisionUndone(tx: ContentRevisionTx, id: string, und
 }
 
 export function deleteContentRevisions(
-  tx: ContentRevisionTx,
+  tx: Partial<ContentRevisionTx>,
   targetKind: ContentRevisionTargetKind,
   targetId: string,
 ) {
+  if (!tx.contentRevision) return Promise.resolve({ count: 0 });
   return tx.contentRevision.deleteMany({
     where: { targetKind, targetId },
   });
