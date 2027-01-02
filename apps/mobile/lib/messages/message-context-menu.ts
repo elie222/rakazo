@@ -10,6 +10,7 @@ export const messageMenuSymbols = [
   "unread",
   "pin",
   "unpin",
+  "placeReminder",
 ] as const;
 
 export type MessageMenuSymbol = (typeof messageMenuSymbols)[number];
@@ -37,8 +38,10 @@ export function buildMessageContextMenu({
   reactions,
   include,
   pin,
+  placeReminder,
 }: {
-  labels: Record<Exclude<MessageMenuSymbol, "pin" | "unpin">, string>;
+  labels: Record<Exclude<MessageMenuSymbol, "pin" | "unpin" | "placeReminder">, string>;
+  placeReminder?: string;
   pin?: { name: "pin" | "unpin"; text: string };
   reactions: readonly string[];
   include: {
@@ -54,6 +57,7 @@ export function buildMessageContextMenu({
 }): MessageMenuEntry[] {
   const secondary: MessageMenuEntry[] = [
     ...(include.quote ? [entry("quote", labels.quote)] : []),
+    ...(placeReminder ? [entry("placeReminder", placeReminder)] : []),
     ...(include.speak ? [entry("speak", labels.speak)] : []),
     ...(include.select ? [entry("select", labels.select)] : []),
     ...(include.selectMessages ? [entry("selectMessages", labels.selectMessages)] : []),

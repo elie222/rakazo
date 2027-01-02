@@ -117,6 +117,7 @@ export function useThreadRows({
   groupId,
   sideThreadId,
   inGroup,
+  sideChat,
   readOnly,
   onCall,
   displayName,
@@ -140,6 +141,8 @@ export function useThreadRows({
   groupId?: string;
   sideThreadId?: string;
   inGroup: boolean;
+  /** Rows sit in a /btw side chat, which notifications cannot open. */
+  sideChat: boolean;
   readOnly: boolean;
   onCall: boolean;
   displayName?: string;
@@ -286,6 +289,7 @@ export function useThreadRows({
           bots={mentionBots}
           members={snap?.members}
           readOnly={readOnly}
+          sideChat={sideChat}
           canSkipImage={Boolean(userId && message.author?.id === userId)}
           onCall={onCall}
           canAnswer={!readOnly && answerableAskIds.has(message.id)}
@@ -363,6 +367,7 @@ export function useThreadRows({
       userBubble,
       rowActions,
       readOnly,
+      sideChat,
       onCall,
       answerableAskIds,
       dismissableAskIds,
@@ -470,6 +475,7 @@ export function useThreadRows({
       userBubble,
       rowActions,
       readOnly,
+      sideChat,
       onCall,
       answerableAskIds,
       dismissableAskIds,
@@ -505,6 +511,7 @@ export function useThreadRows({
       userBubble,
       rowActions,
       readOnly,
+      sideChat,
       onCall,
       answerableAskIds,
       dismissableAskIds,
