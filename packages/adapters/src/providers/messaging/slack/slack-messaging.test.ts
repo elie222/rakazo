@@ -25,6 +25,7 @@ const slackResults: Record<string, () => Record<string, unknown>> = {
   "auth.test": () => ({ ok: true, user_id: "UBOT", bot_id: "BBOT" }),
   "users.info": () => ({ ok: true, user: { name: "test-user", real_name: "Test User" } }),
   "reactions.add": () => slack.reactionResult,
+  "reactions.remove": () => slack.results["reactions.remove"] ?? { ok: true },
   "conversations.info": () => ({ ok: true, channel: { id: "CTEST", name: "general" } }),
   "chat.postMessage": () => ({ ok: true, ts: "1700000000.000002", channel: "CTEST" }),
   "chat.getPermalink": () => ({
@@ -147,6 +148,7 @@ describe("Slack receipt", () => {
   beforeEach(() => {
     slack.requests.length = 0;
     slack.reactionResult = { ok: true };
+    slack.results = {};
   });
 
   it("reacts with eyes on the mention", async () => {
@@ -171,6 +173,39 @@ describe("Slack receipt", () => {
         surface.acknowledge(event.threadId, event.handle, context),
       ).resolves.toBeUndefined();
       expect(reactionRequests()).toHaveLength(1);
+    } finally {
+      await surface.shutdown();
+    }
+  });
+
+  it("swaps eyes for white_check_mark when the answer is done", async () => {
+    const { surface, event } = await receiveChannelMention();
+    try {
+      await surface.acknowledge(event.threadId, event.handle, context);
+      await surface.completeReceipt?.(event.threadId, event.handle, context);
+
+      expect(
+        slack.requests
+          .filter((request) => request.method.startsWith("reactions."))
+          .map((request) => [request.method, request.params.name]),
+      ).toEqual([
+        ["reactions.add", "eyes"],
+        ["reactions.remove", "eyes"],
+        ["reactions.add", "white_check_mark"],
+      ]);
+    } finally {
+      await surface.shutdown();
+    }
+  });
+
+  it("still marks done when the eyes were already gone or the check is already there", async () => {
+    const { surface, event } = await receiveChannelMention();
+    slack.results["reactions.remove"] = { ok: false, error: "no_reaction" };
+    slack.reactionResult = { ok: false, error: "already_reacted" };
+    try {
+      await expect(
+        surface.completeReceipt?.(event.threadId, event.handle, context),
+      ).resolves.toBeUndefined();
     } finally {
       await surface.shutdown();
     }

@@ -89,11 +89,17 @@ export const slackMessaging = defineMessagingPlatform({
       boundInboundMarkdown(slack);
       // Slack's reactions.add fails with already_reacted when a replayed inbound reacts twice.
       const addReaction = slack.addReaction.bind(slack);
+      const removeReaction = slack.removeReaction.bind(slack);
       const deleteMessage = slack.deleteMessage.bind(slack);
       Object.assign(slack, {
         addReaction: (threadId, messageId, emoji) =>
           addReaction(threadId, messageId, emoji).catch((error: unknown) => {
             if (slackPlatformError(error) !== "already_reacted") throw error;
+          }),
+        // Removing the busy reaction from a message that no longer carries it is already done.
+        removeReaction: (threadId, messageId, emoji) =>
+          removeReaction(threadId, messageId, emoji).catch((error: unknown) => {
+            if (slackPlatformError(error) !== "no_reaction") throw error;
           }),
         deleteMessage: async (threadId, messageId) => {
           if (!SLACK_MESSAGE_TS_RE.test(messageId))
@@ -103,7 +109,7 @@ export const slackMessaging = defineMessagingPlatform({
             if (slackPlatformError(error) !== "message_not_found") throw error;
           });
         },
-      } satisfies Pick<Adapter, "addReaction" | "deleteMessage">);
+      } satisfies Pick<Adapter, "addReaction" | "removeReaction" | "deleteMessage">);
       loaded = slack;
       return slack;
     });

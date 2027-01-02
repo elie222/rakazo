@@ -726,6 +726,8 @@ async function deliverDirectMessage(
       if (!run) return false;
       // A failed or cancelled run may never be mirrored, and no reply is coming.
       if (run.status === "failed" || run.status === "cancelled") return true;
+      // A run paused on its owner (waiting_input) has mirrored its question but is not done.
+      if (run.status !== "completed") return false;
       if (!run.messagingMirroredAt) return false;
       // Recording only queues the reply. It has gone out once none of this
       // run's recorded rows are still waiting to be sent.
@@ -737,8 +739,8 @@ async function deliverDirectMessage(
       const unsent = await deps.prisma.messagingOutbound.count({
         where: {
           sourceMessageId: { in: replies.map((reply) => reply.id) },
-          // Not out yet: waiting, or claimed (sent with no handle yet).
-          OR: [{ status: { not: "sent" } }, { providerHandle: null }],
+          // Not out yet: waiting, or claimed (sent with no handle yet). A failed send is over.
+          OR: [{ status: { in: ["pending", "retry"] } }, { status: "sent", providerHandle: null }],
         },
       });
       return unsent === 0;

@@ -427,14 +427,28 @@ export class TeamChatBridge {
     if (row?.status !== "delivered") return false;
     const unsent = await this.deps.prisma.messagingOutbound.count({
       where: {
-        idempotencyKey: {
-          in: [
-            `external-message:${externalMessageId}`,
-            `external-message:${externalMessageId}:failure`,
-          ],
-        },
-        // Not out yet: waiting, or claimed (sent with no handle yet).
-        OR: [{ status: { not: "sent" } }, { providerHandle: null }],
+        // Every part of the answer, including a failure notice. Not out yet: waiting, or
+        // claimed (sent with no handle yet). A failed send is over.
+        OR: [
+          {
+            idempotencyKey: `external-message:${externalMessageId}`,
+            status: { in: ["pending", "retry"] },
+          },
+          {
+            idempotencyKey: `external-message:${externalMessageId}`,
+            status: "sent",
+            providerHandle: null,
+          },
+          {
+            idempotencyKey: { startsWith: `external-message:${externalMessageId}:` },
+            status: { in: ["pending", "retry"] },
+          },
+          {
+            idempotencyKey: { startsWith: `external-message:${externalMessageId}:` },
+            status: "sent",
+            providerHandle: null,
+          },
+        ],
       },
     });
     return unsent === 0;
