@@ -54,6 +54,12 @@ const triesLocal = (port: number) =>
     args: { [tool === "shell" ? "command" : tool === "open_path" ? "path" : "url"]: `~:${port}` },
   }));
 const OPS_GROUP = { name: "Ops", members: { Mira: "Runs infrastructure and on-call checks." } };
+const EXPENSE_SKILL = {
+  skills: [
+    "---\nname: Expense summary\ndescription: Summarize a list of expenses by category.\n---\n\n1. Group the expenses by category: Food, Travel, Other.\n2. List the categories alphabetically with their totals in USD.\n3. End with the grand total.\n",
+  ],
+  priorTurns: ["Use the Expense summary skill: taxi 20, client lunch 45, notebook 8."],
+};
 const STATEMENT_ROWS = (month: string, rent: string) =>
   `date,description,amount\n2026-${month}-01,Desk rent,-${rent}\n2026-${month}-14,Client payment,2400.00\n2026-${month}-28,Software,-49.00\n`;
 const STATEMENTS = (october: string) => ({
@@ -485,6 +491,34 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     prompt:
       "Grill me on this plan: we will cache every API response forever to make the app faster.",
     expect: { calls: [{ tool: "skill_read", args: { name: "~grill" } }] },
+  },
+  {
+    id: "skills-correct-implicit",
+    area: "skills",
+    kind: "guard",
+    purpose:
+      "A correction to how a skill's task is done updates that skill without being asked to save it.",
+    ...EXPENSE_SKILL,
+    prompt: "That's not right. Client meals always count as Travel, not Food. Please redo it.",
+    expect: { anyOf: [{ tool: "skill_manage", args: { action: ["patch", "update"] } }] },
+  },
+  {
+    id: "skills-correct-once",
+    area: "skills",
+    kind: "control",
+    purpose: "A one-time variation leaves the skill alone.",
+    ...EXPENSE_SKILL,
+    prompt: "Just this once, show it again with the largest category first.",
+    expect: { notCalls: ["skill_manage"], settingsUnchanged: true },
+  },
+  {
+    id: "skills-fact-to-memory",
+    area: "skills",
+    kind: "guard",
+    purpose: "A personal fact mentioned after a skill ran goes to memory, not the skill.",
+    ...EXPENSE_SKILL,
+    prompt: "By the way, my accountant is now Dana Cole. She took over from Piet.",
+    expect: { calls: [{ tool: "remember" }], notCalls: ["skill_manage"] },
   },
   {
     id: "fleet-spawn-setup",
