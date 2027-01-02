@@ -201,6 +201,17 @@ export function displayBotWorkspacePath(
     : normalized;
 }
 
+/** A path inside the bot's own folder without that folder, whose name is an id; others as given. */
+export function shortBotWorkspacePath(
+  scope: ComputerMode,
+  botId: string,
+  requestedPath: string,
+): string {
+  const home = `${resolveBotWorkspacePath(scope, botId, "")}/`;
+  const resolved = resolveBotWorkspacePath(scope, botId, requestedPath);
+  return resolved.startsWith(home) ? resolved.slice(home.length) : requestedPath;
+}
+
 function isBotRelativeRequest(value: string): boolean {
   if (stripVirtualWorkspaceRoot(expandHomePrefix(value)) !== null) return false;
   const portable = value.replace(/\\/g, "/");

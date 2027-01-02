@@ -32,6 +32,7 @@ import {
   outgoingDraftForApproval,
 } from "../../approvals/approval-ask.js";
 import {
+  approvalRequestArgs,
   approvalRequestRoute,
   approvalRoutesMatch,
   boundDirectApprovalDetails,
@@ -49,6 +50,7 @@ import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { changedFilePaths, splitFileArguments } from "../../mcp/mcp-file-arguments.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { businessChatRecipient } from "../../messaging/team-chat/team-chat-messaging.js";
 import { REPLY_BUSINESS_CHAT } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
@@ -666,6 +668,7 @@ export async function gateToolCall(
       name === "shell" && shellVerdict?.allowsStandingCommandRule
         ? shellVerdict.consequentialCommandKeys
         : undefined,
+    route: connectorTool?.route,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       name === REPLY_BUSINESS_CHAT ||
@@ -861,6 +864,20 @@ function requestApproval(ctx: RunContext, call: ToolCall, card: ApprovalCardOpti
   return request;
 }
 
+/** The call's files that changed since this run last asked to send them. */
+async function changedCallFiles(ctx: RunContext, { args, applied }: ToolCall) {
+  if (!applied || splitFileArguments(args).files.length === 0) return [];
+  const earlier = await ctx.deps.prisma.externalEffect.findMany({
+    where: { runId: ctx.runId, kind: applied.effect.kind, id: { not: applied.effect.id } },
+    orderBy: { createdAt: "desc" },
+    select: { request: true },
+  });
+  return changedFilePaths(
+    args,
+    earlier.map(({ request }) => approvalRequestArgs(request, CATALOG_APPROVAL_TOOL)),
+  );
+}
+
 async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {
   const { deps, run, runId, bot, thread } = ctx;
   const { name, args, executionId, applied } = call;
@@ -904,6 +921,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
         ctx.secrets,
         {
           ...card,
+          changedFiles: await changedCallFiles(ctx, call),
           onceOnly:
             card.onceOnly ||
             !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals,

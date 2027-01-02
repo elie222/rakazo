@@ -1,4 +1,5 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
+import { isRecord } from "@rakazo/core";
 import type { McpServer } from "@rakazo/db";
 import { MAX_GROUP_LENGTH } from "../tools/lazy-tool-catalog.tool-definition.js";
 
@@ -60,6 +61,66 @@ export function unavailableTool(
       resourceRevision: server.revision,
       toolName: UNAVAILABLE_TOOL,
       catalogGroup,
+    },
+  };
+}
+
+/** Argument through which a bot marks text arguments it set to the path of a file. */
+export const FILE_ARGUMENTS = "rakazo_file_arguments";
+
+const alternatives = (schema: Record<string, unknown>) => [schema.anyOf, schema.oneOf].flat();
+
+/** Whether an argument takes text that is not one of fixed values. */
+function takesText(schema: unknown): boolean {
+  if (!isRecord(schema) || "enum" in schema || "const" in schema) return false;
+  return [schema.type].flat().includes("string") || alternatives(schema).some(takesText);
+}
+
+const isBase64 = (schema: unknown): boolean =>
+  isRecord(schema) && (schema.format === "base64" || alternatives(schema).some(isBase64));
+
+/**
+ * Lets a bot send files from its computer in a tool's text arguments. A batch tool's arguments
+ * name the actions to approve, so it takes none.
+ */
+export function withFileArguments(tool: ConnectorTool): ConnectorTool {
+  const { properties } = tool.inputSchema;
+  if (tool.batch || !isRecord(properties)) return tool;
+  const names = Object.keys(properties).filter((name) => takesText(properties[name]));
+  if (names.length === 0) return tool;
+  return {
+    ...tool,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: {
+        // A path is not base64, so an argument declared as base64 accepts one too.
+        ...Object.fromEntries(
+          Object.entries(properties).map(([name, schema]) => [
+            name,
+            isBase64(schema)
+              ? {
+                  anyOf: [
+                    schema,
+                    {
+                      type: "string",
+                      description: `Path of a file on your computer. Also name this argument in ${FILE_ARGUMENTS}.`,
+                    },
+                  ],
+                }
+              : schema,
+          ]),
+        ),
+        [FILE_ARGUMENTS]: {
+          type: "array",
+          description:
+            "To send a file from your computer, set an argument to its path and name that argument here. The file's base64 is sent in place of the path.",
+          items: {
+            type: "object",
+            properties: { argument: { type: "string", enum: names } },
+            required: ["argument"],
+          },
+        },
+      },
     },
   };
 }

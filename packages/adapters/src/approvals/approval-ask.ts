@@ -13,6 +13,7 @@ import {
   batchActions,
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
+  formatFileSize,
   instructionUpdateDiff,
   markHiddenCharacters,
   messagingProviderName,
@@ -24,6 +25,7 @@ import {
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
+import { splitFileArguments } from "../mcp/mcp-file-arguments.js";
 import {
   REPLY_BUSINESS_CHAT,
   REPLY_BUSINESS_CHAT_DRAFT,
@@ -84,6 +86,10 @@ export type ApprovalCardOptions = {
   shellCommands?: string[];
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
+  /** The app and tool a call with files goes to. */
+  route?: ConnectorTool["route"];
+  /** Paths of files this run last asked to send with other content. */
+  changedFiles?: string[];
 };
 
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
@@ -277,13 +283,15 @@ function approvalAskBlock(
   const scopedActions = batch && scope ? batchActions(batch, args).actions : [];
   const scopePreview = scope && [scope.connectionName, ...scopedActions].join("\n");
   const summary = describeApprovalAction(toolName, args, batch, secrets);
+  const sent = sentFiles(toolName, args, secrets, options);
   const detail = formatApprovalDetail(
     toolName,
-    args,
+    sent?.otherArgs ?? args,
     options?.reviewReason,
     batch,
     secrets,
     scopePreview,
+    sent?.lines,
   );
   const fullDetail = detail ? redactSecrets(detail, secrets) : undefined;
   const safeDetail = fullDetail && fitDetail(fullDetail, MAX_APPROVAL_DETAIL_LENGTH);
@@ -296,14 +304,16 @@ function approvalAskBlock(
     approvalEffectId: effectId,
     text: truncate(
       redactSecrets(
-        toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
-          ? `${summary}?`
-          : `Allow ${summary}?`,
+        sent?.title ??
+          (toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
+            ? `${summary}?`
+            : `Allow ${summary}?`),
         secrets,
       ),
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
     detail: safeDetail,
+    ...(sent ? { detailFormat: "text" as const } : {}),
     ...(fetchSite ? { site: fetchSite } : {}),
     // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
     // flag rather than an action, so apps that predate it keep showing the usual card.
@@ -336,6 +346,38 @@ function approvalAskBlock(
               },
               { id: "deny", label: "Deny" },
             ],
+  };
+}
+
+/** What a card says of the files a call sends: where they go, then each with its type and size. */
+function sentFiles(
+  toolName: string,
+  args: Record<string, unknown>,
+  secrets: string[],
+  { route, changedFiles }: ApprovalCardOptions = {},
+) {
+  const { files, rest } = splitFileArguments(args);
+  if (files.length === 0) return undefined;
+  const oneLine = (text: string) => redactSecrets(text, secrets).replace(/\s+/g, " ").trim();
+  const inTitle = (text: string) =>
+    oneLine(text).replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&");
+  const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+  const what =
+    files.length === 1 ? inTitle(name(oneLine(files[0]!.path))) : `${files.length} files`;
+  const tool = readableToolName(route?.toolName ?? toolName);
+  const app = route?.catalogGroup;
+  return {
+    title: `Send ${what} to ${inTitle(app ?? tool)}?`,
+    lines: [
+      ...files.map(({ argument, path, size }) => {
+        const label = files.length === 1 ? "File" : readableArgumentName(oneLine(argument));
+        const type = /\.([a-z0-9]{1,8})$/i.exec(path)?.[1]?.toUpperCase() ?? "unknown type";
+        const changed = changedFiles?.includes(path) ? ", changed since the last request" : "";
+        return `${label}: ${oneLine(path)} (${type}, ${formatFileSize(size)}${changed})`;
+      }),
+      ...(app ? [`Tool: ${oneLine(tool)}`] : []),
+    ],
+    otherArgs: rest,
   };
 }
 
@@ -413,6 +455,7 @@ function formatApprovalDetail(
   batch: ToolBatch | undefined,
   secrets: string[],
   scopePreview?: string,
+  fileLines: string[] = [],
 ): string | undefined {
   const lines: string[] = scopePreview ? [scopePreview] : [];
   if (reviewReason?.trim()) {
@@ -423,6 +466,7 @@ function formatApprovalDetail(
       "Bots, groups, chats, files, memory, and integrations in this space stay separate from other spaces.",
     );
   }
+  lines.push(...fileLines);
   // A fetch carries data in its path and query, so the card shows the whole URL.
   const shown = (values: Record<string, unknown>) =>
     argumentLines(

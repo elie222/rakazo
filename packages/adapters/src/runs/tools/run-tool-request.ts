@@ -16,16 +16,20 @@ import {
   catalogApprovalInnerArgs,
   catalogApprovalMatchesLiveRoute,
   catalogApprovalRequest,
+  withApprovalArgs,
 } from "../../approvals/approval-effect.js";
 import { prepareAgentConnectionResponse } from "../../bots/agent-connections.js";
 import { childSettingsGiven, prepareChildBotUpdate } from "../../bots/child-bot-settings.js";
 import { listDefaultVoices } from "../../bots/own-bot-settings.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
+import { shortBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
 import { preparePhoneUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
+import { FILE_ARGUMENTS } from "../../mcp/mcp-connector.tool-definition.js";
+import { pinFileArguments } from "../../mcp/mcp-file-arguments.js";
 import { McpServerUnavailableError } from "../../mcp/sessions/mcp-connection-errors.js";
 import { paidRequestEffect, restorePaidRequest } from "../../payments/paid-request.js";
 import type { PurchaseApproval, UncheckedPress } from "../../payments/purchase-gate.js";
@@ -73,6 +77,7 @@ import {
   prepareApprovalRuleSuggestion,
   SUGGEST_APPROVAL_RULE,
 } from "./run-tools-approval-rules.js";
+import { CONNECTOR_FILE_MAX_BYTES, connectorFileReader } from "./run-tools-files.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { preparePlaceCall } from "./run-tools-phone-calls.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
@@ -482,6 +487,30 @@ export async function prepareToolRequest(
       "shared_channel_tool_unavailable",
       "This tool is unavailable after a shared-channel message.",
     );
+  }
+  // An approved replay sends the files its card showed.
+  if (
+    args[FILE_ARGUMENTS] !== undefined &&
+    request.connectorCall.route?.connectorId === "mcp" &&
+    !nextApprovedTool
+  ) {
+    const files = args[FILE_ARGUMENTS];
+    const tool = request.resolvedTool ?? ctx.tools.connector.get(name);
+    const offered = FILE_ARGUMENTS in ((tool?.inputSchema.properties ?? {}) as object);
+    // Someone else's message cannot make the bot send files from its computer.
+    if (Array.isArray(files) && files.length > 0 && (!offered || ctx.source?.nonOwnerMessagingRun))
+      return refusal("file_arguments_unavailable", "This call cannot send files.");
+    try {
+      args = await pinFileArguments(
+        args,
+        connectorFileReader(ctx, { name }),
+        (path) => shortBotWorkspacePath(ctx.computer.mode, bot.id, path),
+        CONNECTOR_FILE_MAX_BYTES,
+      );
+    } catch (error) {
+      return refusal("file_arguments_invalid", sanitizeConnectorError(error));
+    }
+    request.effectRequest = withApprovalArgs(request.effectRequest, args, CATALOG_APPROVAL_TOOL);
   }
   // Before the gate, so a run that may never reach the user's computer shows no approval card.
   if (USER_COMPUTER_TOOLS.has(name) || name === "user_computer_list") {

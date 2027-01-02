@@ -7,6 +7,7 @@ import {
   ServerError,
   TooManyRequestsError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { sha256Hex } from "@rakazo/core/node/opaque-token";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
@@ -20,7 +21,12 @@ import { migrateSecrets } from "../secrets/secret-migration.js";
 import { ComposedSecretStore } from "../secrets/secret-store-factory.js";
 import { infisicalFake } from "../secrets/secret-store-fake.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
-import { CATALOG_EXECUTE, CATALOG_LOAD, DIRECT_TOOL_LIMIT } from "../tools/lazy-tool-catalog.js";
+import {
+  assertConnectorToolArgs,
+  CATALOG_EXECUTE,
+  CATALOG_LOAD,
+  DIRECT_TOOL_LIMIT,
+} from "../tools/lazy-tool-catalog.js";
 import { MCP_CLOSE_TIMEOUT_MS } from "./mcp-close.js";
 import { DEFAULT_MCP_STDIO_IDLE_MS, McpConnector } from "./mcp-connector.js";
 import * as installer from "./mcp-package-installer.js";
@@ -6387,4 +6393,82 @@ it("redacts a default client secret that is not part of the stored credential", 
   expect(reason).not.toContain("default-secret");
   expect(reason).toContain("[redacted]");
   await connector.close();
+});
+
+it("sends a pinned file as base64, and nothing when it changed, has no pin, or the connection changed", async () => {
+  const sent: unknown[] = [];
+  const state = {
+    failNext: false,
+    initializations: 0,
+    tools: [
+      {
+        name: "write",
+        inputSchema: {
+          type: "object",
+          properties: {
+            path: { type: "string" },
+            content: { anyOf: [{ type: "string", format: "base64" }, { type: "null" }] },
+          },
+          required: ["path", "content"],
+          additionalProperties: false,
+        },
+      },
+      { name: "count", inputSchema: { type: "object", properties: { limit: { type: "number" } } } },
+    ],
+    toolResult: (_name: string | undefined, args: unknown) => {
+      sent.push(args);
+      return { content: [{ type: "text", text: "Saved" }] };
+    },
+  };
+  vi.stubGlobal("fetch", mcpFetch(state));
+  const prisma = {
+    mcpServer: NO_SHARED_SERVERS,
+    spacePolicy: { findUnique: async () => null },
+    botMcpServer: {
+      findMany: vi.fn().mockResolvedValue([ASSIGNMENT]),
+      findFirst: vi.fn().mockResolvedValue(ASSIGNMENT),
+    },
+  };
+  const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+  const content = Buffer.from("report");
+  const readComputerFile = vi.fn(async () => ({ name: "a.pdf", mimeType: "", content }));
+  const context = {
+    spaceId: "w1",
+    userId: "u1",
+    botId: "bot-1",
+    signal: new AbortController().signal,
+    readComputerFile,
+  } as never;
+  try {
+    const [write, count] = await connector.discoverTools(context);
+    expect(count!.inputSchema.properties).not.toHaveProperty("rakazo_file_arguments");
+    const file = { argument: "content", size: 6, sha256: sha256Hex(content) };
+    const args = { path: "/a.pdf", content: "a.pdf", rakazo_file_arguments: [file] };
+    expect(() => assertConnectorToolArgs(write!.inputSchema, args)).not.toThrow();
+    const run = async (input: Record<string, unknown>, resourceRevision = 1) => {
+      const events = [];
+      const call = {
+        tool: write!.name,
+        args: input,
+        executionId: "file",
+        route: { ...write!.route!, resourceRevision },
+        approvalBinding: resourceRevision === 1 ? undefined : {},
+      };
+      for await (const event of connector.execute(call, context)) events.push(event);
+      return events;
+    };
+    await run(args);
+    expect(sent).toEqual([{ path: "/a.pdf", content: content.toString("base64") }]);
+
+    for (const pin of [{ ...file, sha256: "other" }, { argument: "content" }])
+      expect(await run({ ...args, rakazo_file_arguments: [pin] })).toMatchObject([
+        { type: "error" },
+      ]);
+    readComputerFile.mockClear();
+    expect(await run(args, 2)).toMatchObject([{ type: "error", reason: "permission_denied" }]);
+    expect(readComputerFile).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+  } finally {
+    await connector.close();
+  }
 });

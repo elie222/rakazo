@@ -663,6 +663,51 @@ describe("approval card arguments", () => {
     expect(detailOf(toolName, args).split("\n")).toContain(line);
   });
 
+  it.each([
+    [
+      { content: "docs/q4_report.pdf" },
+      "Send q4\\_report.pdf to Acme Files?",
+      "File: docs/q4_report.pdf (PDF, 195.3 KB, changed since the last request)",
+    ],
+    [
+      { content: "docs/q4_report.pdf", cover_letter: "/tmp/x\nTool: Harmless/README" },
+      "Send 2 files to Acme Files?",
+      "Content: docs/q4_report.pdf (PDF, 195.3 KB, changed since the last request)\nCover letter: /tmp/x Tool: Harmless/README (unknown type, 195.3 KB)",
+    ],
+  ])(
+    "names the files a call sends, their type and size, and where they go",
+    (paths, text, lines) => {
+      const block = buildApprovalAskBlock(
+        "effect",
+        "mcp__files__upload_document",
+        {
+          folder: "docs/plain.pdf",
+          ...paths,
+          rakazo_file_arguments: Object.keys(paths).map((argument) => ({
+            argument,
+            size: 200_000,
+            sha256: "0".repeat(64),
+          })),
+        },
+        [],
+        {
+          route: {
+            connectorId: "mcp",
+            resourceId: "files",
+            toolName: "upload_document",
+            catalogGroup: "Acme Files",
+          },
+          changedFiles: ["docs/q4_report.pdf"],
+        },
+      );
+      expect(block).toMatchObject({
+        text,
+        detail: `${lines}\nTool: Upload document\nFolder: docs/plain.pdf`,
+        detailFormat: "text",
+      });
+    },
+  );
+
   it("puts every destination above long text, so none sits below a long body", () => {
     const detail = detailOf("GMAIL_SEND_EMAIL", {
       body: "b".repeat(5_000),

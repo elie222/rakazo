@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import { isRecord } from "@rakazo/core";
 import { isDatabaseUnavailable } from "@rakazo/db";
 import { needsMcpOAuthClient } from "../mcp-server-health.js";
 import type { McpSession } from "../mcp-transport.js";
@@ -140,5 +141,19 @@ export class McpConnectFailure extends Error {
   ) {
     super(message);
     this.name = "McpConnectFailure";
+  }
+}
+
+/** Whether an error message carries a JSON-RPC result, as a gateway that refused a listing sends. */
+export function isJsonRpcResultBody(message: string): boolean {
+  const start = message.indexOf("{");
+  if (start === -1) return false;
+  try {
+    const parsed: unknown = JSON.parse(message.slice(start));
+    return (
+      isRecord(parsed) && parsed.jsonrpc === "2.0" && "result" in parsed && !("error" in parsed)
+    );
+  } catch {
+    return false;
   }
 }

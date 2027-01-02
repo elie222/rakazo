@@ -248,6 +248,35 @@ export function boundDirectApprovalDetails(
   };
 }
 
+/** The tool arguments a stored connector request carries. */
+export function approvalRequestArgs(request: unknown, marker: string): Record<string, unknown> {
+  const catalog = catalogApprovalDetails(request, marker);
+  return (
+    (catalog
+      ? catalogApprovalInnerArgs(catalog)
+      : boundDirectApprovalDetails(request, marker)?.args) ?? {}
+  );
+}
+
+/** The same connector request with other tool arguments. */
+export function withApprovalArgs(
+  request: unknown,
+  args: Record<string, unknown>,
+  marker: string,
+): unknown {
+  const bound = boundDirectApprovalDetails(request, marker);
+  if (bound) return boundDirectApprovalRequest(bound.route, args, marker);
+  const catalog = catalogApprovalDetails(request, marker);
+  return catalog
+    ? catalogApprovalRequest(
+        catalog.toolName,
+        { ...catalog.args, arguments: args },
+        marker,
+        catalog.route,
+      )
+    : args;
+}
+
 export function approvalRequestRoute(request: unknown, marker: string) {
   return (
     boundDirectApprovalDetails(request, marker)?.route ??

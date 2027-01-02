@@ -5,6 +5,7 @@ import {
   resolveBotUploadPath,
   resolveBotWorkspaceCwd,
   resolveBotWorkspacePath,
+  shortBotWorkspacePath,
   teamBotWorkspaceDirectory,
   workspaceCwd,
   workspacePath,
@@ -175,6 +176,20 @@ describe("Team Computer bot folders", () => {
     expect(displayBotWorkspacePath("team", "bot-1", "/home/rakazo/bots", "bots/bot-1")).toBe(
       "bots/bot-1",
     );
+  });
+
+  it.each([
+    ["team", "/home/rakazo/bots/bot-1/docs/a.pdf", "docs/a.pdf"],
+    ["team", "../bot-1/docs/a.pdf", "docs/a.pdf"],
+    ["team", "docs/a.pdf", "docs/a.pdf"],
+    ["team", "/home/rakazo/docs/a.pdf", "/home/rakazo/docs/a.pdf"],
+    ["team", "../bot-2/a.pdf", "../bot-2/a.pdf"],
+    ["dedicated", "/home/rakazo/docs/a.pdf", "docs/a.pdf"],
+  ] as const)("shortens a %s path only inside the bot's own folder: %s", (mode, path, short) => {
+    expect(shortBotWorkspacePath(mode, "bot-1", path)).toBe(short);
+    const read = (value: string) =>
+      workspacePath("/home", resolveBotWorkspacePath(mode, "bot-1", value));
+    expect(read(short)).toBe(read(path));
   });
 
   it("presents the current bot folder as its home without hiding Team paths", () => {

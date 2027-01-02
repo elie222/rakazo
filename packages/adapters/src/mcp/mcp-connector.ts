@@ -47,8 +47,10 @@ import {
   mcpCatalogGroups,
   UNAVAILABLE_TOOL,
   unavailableTool,
+  withFileArguments,
 } from "./mcp-connector.tool-definition.js";
 import { discoveryTiming } from "./mcp-discovery-timing.js";
+import { withFileContents } from "./mcp-file-arguments.js";
 import { DEFAULT_MCP_INSTALL_TIMEOUT_MS, defaultMcpPackagesRoot } from "./mcp-package-installer.js";
 import { needsMcpReauthorization, reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
@@ -67,6 +69,7 @@ import type { McpSession } from "./mcp-transport.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./oauth/mcp-oauth.js";
 import {
   expectedFailure,
+  isJsonRpcResultBody,
   isRejectedTokenError,
   keepsMcpSession,
   McpDiscoveryTimeoutError,
@@ -114,19 +117,6 @@ const DISCOVERY_BACKOFF_MAX_MS = 5 * 60_000;
 /** A server that needs new credentials or a new address waits longer: retrying rarely
  * helps, but a failure that was only brief still gets another try. */
 const RECONNECT_BACKOFF_MS = 60 * 60_000;
-
-function isJsonRpcResultBody(message: string): boolean {
-  const start = message.indexOf("{");
-  if (start === -1) return false;
-  try {
-    const parsed: unknown = JSON.parse(message.slice(start));
-    return (
-      isRecord(parsed) && parsed.jsonrpc === "2.0" && "result" in parsed && !("error" in parsed)
-    );
-  } catch {
-    return false;
-  }
-}
 
 const GOOGLE_MCP_SERVICE_APIS: Record<string, string> = {
   "gmailmcp.googleapis.com": "gmail.googleapis.com",
@@ -532,7 +522,8 @@ export class McpConnector implements ConnectorProvider {
                 catalogGroup,
                 appResourceUri: mcpToolAppResourceUri(tool),
               },
-            }));
+            }))
+            .map(withFileArguments);
         } catch (error) {
           const observedAt = new Date();
           timing.finish(
@@ -710,6 +701,13 @@ export class McpConnector implements ConnectorProvider {
       yield connectorError("permission_denied", new McpApprovalConnectionChanged().message);
       return;
     }
+    let args: Record<string, unknown>;
+    try {
+      args = await withFileContents(call.args, context.readComputerFile);
+    } catch (error) {
+      yield connectorError("invalid_request", sanitizeConnectorError(error));
+      return;
+    }
     const { server } = assignment;
     const { toolName, appResourceUri } = call.route;
     const { askPerson } = context;
@@ -719,7 +717,7 @@ export class McpConnector implements ConnectorProvider {
       server,
       context,
       (session) =>
-        session.callTool(toolName, call.args, {
+        session.callTool(toolName, args, {
           signal: context.signal,
           authorize: async () => {
             const current = await currentMcpAssignment(this.prisma, server.id, context);

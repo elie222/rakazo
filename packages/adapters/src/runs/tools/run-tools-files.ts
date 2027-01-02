@@ -760,10 +760,10 @@ export async function readWorkspaceFile(
   return { bytes };
 }
 
-const CONNECTOR_FILE_MAX_BYTES = 50 * 1024 * 1024;
+export const CONNECTOR_FILE_MAX_BYTES = 50 * 1024 * 1024;
 
 /** Reads a file from this bot's computer that a connector tool takes as a file input. */
-export function connectorFileReader(ctx: RunContext, call: ToolCall) {
+export function connectorFileReader(ctx: RunContext, call: Pick<ToolCall, "name">) {
   return async (filePath: string): Promise<ComputerFile> => {
     const { deps, bot, context } = ctx;
     if (ctx.computer.available === false) {
