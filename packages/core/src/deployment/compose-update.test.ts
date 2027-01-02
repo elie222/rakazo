@@ -5,7 +5,6 @@ import {
   chooseUpdateStrategy,
   commitImageTag,
   compareReleaseTags,
-  composePsArgv,
   composePullArgv,
   composeUpArgv,
   composeUpdatePlan,
@@ -23,15 +22,12 @@ import {
   OFFICIAL_SERVER_IMAGE,
   parseGitNameOnly,
   parseLsRemoteReleases,
-  parseLsRemoteTags,
   parseReleaseTag,
   RECREATED_SERVICES,
   resolveComposeProjectName,
-  resolveExecutionMode,
   resolveTrackedDirtyPaths,
   rollbackTarget,
   selectLatestRelease,
-  selectLatestReleaseTag,
   upsertEnvAssignments,
   validateUpdateRequest,
 } from "./compose-update.js";
@@ -118,7 +114,6 @@ describe("release tag resolution", () => {
       `${"c".repeat(40)}\trefs/tags/`,
       "",
     ].join("\n");
-    expect(parseLsRemoteTags(stdout)).toEqual(["v0.1.0", "v0.2.0"]);
     expect(parseLsRemoteReleases(stdout)).toEqual([
       { tag: "v0.1.0", commit: first },
       { tag: "v0.2.0", commit: second },
@@ -129,41 +124,22 @@ describe("release tag resolution", () => {
     });
   });
 
-  it("drops ls-remote tags that would not be usable as image tags", () => {
-    expect(parseLsRemoteTags("aa\trefs/tags/-dangerous\nbb\trefs/tags/v1.0.0")).toEqual(["v1.0.0"]);
-  });
-
   it("picks the newest stable release and never a pre-release", () => {
-    expect(selectLatestReleaseTag(["v0.1.0", "v0.10.2", "v0.9.9"])).toBe("v0.10.2");
-    expect(selectLatestReleaseTag(["v1.0.0", "v1.1.0-rc.3"])).toBe("v1.0.0");
-    expect(selectLatestReleaseTag(["v2.0.0-rc.1"])).toBeNull();
-    expect(selectLatestReleaseTag(["main", "latest"])).toBeNull();
-    expect(selectLatestReleaseTag([])).toBeNull();
+    const latest = (...tags: string[]) =>
+      selectLatestRelease(tags.map((tag) => ({ tag, commit: "1".repeat(40) })))?.tag ?? null;
+    expect(latest("v0.1.0", "v0.10.2", "v0.9.9")).toBe("v0.10.2");
+    expect(latest("v1.0.0", "v1.1.0-rc.3")).toBe("v1.0.0");
+    expect(latest("v2.0.0-rc.1")).toBeNull();
+    expect(latest("main", "latest")).toBeNull();
+    expect(latest()).toBeNull();
   });
 });
 
-describe("strategy and mode selection", () => {
+describe("update strategy", () => {
   it("pulls for the official repository and builds for a fork", () => {
     expect(chooseUpdateStrategy({ official: true }).strategy).toBe("pull");
     expect(chooseUpdateStrategy({ official: false }).strategy).toBe("build");
     expect(chooseUpdateStrategy({ official: false }).reason).toMatch(/minutes/);
-  });
-
-  it("prefers the sidecar, falls back to a checkout, and reports when neither exists", () => {
-    expect(resolveExecutionMode({ hasUpdater: true, hasCheckout: true })).toEqual({
-      mode: "sidecar",
-      reason: null,
-    });
-    expect(resolveExecutionMode({ hasUpdater: false, hasCheckout: true }).mode).toBe("checkout");
-    const none = resolveExecutionMode({ hasUpdater: false, hasCheckout: false });
-    expect(none.mode).toBe("unavailable");
-    expect(none.reason).toMatch(/updater/);
-  });
-
-  it("reports unavailable when self-update is switched off, whatever else is present", () => {
-    const off = resolveExecutionMode({ hasUpdater: true, disabled: true });
-    expect(off.mode).toBe("unavailable");
-    expect(off.reason).toMatch(/switched off/);
   });
 });
 
@@ -195,11 +171,7 @@ describe("compose argv construction", () => {
         "/srv/rakazo/ops/compose/docker-compose.sandbox.yml",
       ],
     };
-    for (const invocation of [
-      composePullArgv(overlaid),
-      composeUpArgv(overlaid),
-      composePsArgv(overlaid),
-    ]) {
+    for (const invocation of [composePullArgv(overlaid), composeUpArgv(overlaid)]) {
       const files = invocation.args.flatMap((arg, index) =>
         arg === "--file" ? [invocation.args[index + 1]] : [],
       );
@@ -257,7 +229,7 @@ describe("compose argv construction", () => {
 
   it("passes the project name as its own -p argument so a custom stack is the one updated", () => {
     const named = { ...target, projectName: "operator-stack" };
-    for (const invocation of [composePullArgv(named), composeUpArgv(named), composePsArgv(named)]) {
+    for (const invocation of [composePullArgv(named), composeUpArgv(named)]) {
       const projectFlag = invocation.args.indexOf("-p");
       expect(projectFlag).toBeGreaterThanOrEqual(0);
       expect(invocation.args[projectFlag + 1]).toBe("operator-stack");
@@ -268,7 +240,7 @@ describe("compose argv construction", () => {
   });
 
   it("defaults -p to the name pinned in the compose file", () => {
-    expect(composePsArgv(target).args.slice(0, 3)).toEqual(["compose", "-p", "rakazo-prod"]);
+    expect(composePullArgv(target).args.slice(0, 3)).toEqual(["compose", "-p", "rakazo-prod"]);
   });
 
   it("refuses a project name that could be parsed as another flag or a second argument", () => {

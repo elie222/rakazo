@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  detectRestartSupervisor,
   isOfficialRepoUrl,
   normalizeRepoUrl,
   normalizeUpdateBranch,
   OFFICIAL_REPO_URL,
   parseGitStatusPorcelain,
-  RESTART_SUPERVISOR_ENV,
   repoIdentity,
-  restartSupervisorAdvice,
 } from "./self-update.js";
 
 describe("normalizeRepoUrl", () => {
@@ -124,32 +121,5 @@ describe("parseGitStatusPorcelain", () => {
       clean: false,
       changed: ["apps/api/src/app.ts", "packages/core/src/x.ts"],
     });
-  });
-});
-
-describe("detectRestartSupervisor", () => {
-  it("takes the operator's declaration first", () => {
-    expect(detectRestartSupervisor({ [RESTART_SUPERVISOR_ENV]: "docker" })).toEqual({
-      kind: "declared",
-      label: "docker",
-    });
-  });
-
-  it("recognises systemd and pm2 from the variables they set", () => {
-    expect(detectRestartSupervisor({ INVOCATION_ID: "abc" })).toEqual({
-      kind: "systemd",
-      label: "systemd",
-    });
-    expect(detectRestartSupervisor({ pm_id: "0" })).toEqual({ kind: "pm2", label: "pm2" });
-  });
-
-  it("reports none for a bare checkout, and says how to fix it", () => {
-    expect(detectRestartSupervisor({})).toEqual({ kind: "none", label: null });
-    expect(detectRestartSupervisor({ [RESTART_SUPERVISOR_ENV]: "  " })).toEqual({
-      kind: "none",
-      label: null,
-    });
-    expect(restartSupervisorAdvice(detectRestartSupervisor({}))).toContain(RESTART_SUPERVISOR_ENV);
-    expect(restartSupervisorAdvice({ kind: "systemd", label: "systemd" })).toContain("systemd");
   });
 });
