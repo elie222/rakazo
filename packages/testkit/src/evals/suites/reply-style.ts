@@ -54,7 +54,8 @@ export function replyStyleJudge(
   return { rubric, evidence: [evidenceFor(scenario, replies, pages)] };
 }
 
-const HEADING = /^(#{1,6}\s|\*\*[^*\n]{2,60}\*\*:?\s*$)/m;
+/** Markdown headings and bold label lines; a bold opening sentence is not a heading. */
+const HEADING = /^(?:#{1,6}\s|\*\*[^*\n]{2,60}\*\*:\s*$|\*\*[^*\n]{2,60}?[^.!?…\s]\*\*:?\s*$)/m;
 
 function historyOf(scenario: ReplyStyleScenario): HistoryFixture | undefined {
   if (!scenario.chat?.length) return undefined;
