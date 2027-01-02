@@ -1,12 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
-import type { ChatModelChoice, ConnectableCliProvider, ModelMark } from "@rakazo/core";
+import type {
+  ChatModelChoice,
+  ConnectableCliProvider,
+  ModelMark,
+  ModelPickerPath,
+} from "@rakazo/core";
 import {
-  collapseOlderModels,
-  collapseVendorSections,
+  buildModelPickerView,
   connectableCliChoices,
   connectableCliProviderId,
-  groupModelChoices,
   modelChoiceSearchText,
   modelMark,
 } from "@rakazo/core";
@@ -24,7 +27,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@rakazo/ui-web";
-import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useId, useMemo, useState } from "react";
 import { ModelMarkIcon } from "../../../components/models/ModelMarkIcon";
@@ -115,33 +118,34 @@ export function ChatModelPicker({
   if (hadSearch !== (open && showSearch)) setHadSearch(open && showSearch);
 
   // Older versions and excess models wait behind Show more, one provider at a time;
-  // long-tail aggregator vendors wait behind More providers. Searching reveals all matches.
+  // multi-vendor routers sit behind drill-down rows. Searching reveals all matches in scope.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [showAllProviders, setShowAllProviders] = useState(false);
+  const [path, setPath] = useState<ModelPickerPath>({});
   const searching = Boolean(query.trim());
-  const { sections, hasMoreProviders } = useMemo(() => {
-    const grouped = groupModelChoices(
-      visible.flatMap((row) => (row.connect ? [] : [row.choice])),
-      "",
-    );
-    if (searching) {
-      return {
-        sections: grouped.map((section) => ({ ...section, collapsed: false })),
-        hasMoreProviders: false,
-      };
-    }
-    const vendorSections = collapseVendorSections(grouped, value, showAllProviders);
-    return {
-      sections: collapseOlderModels(vendorSections.sections, value, expanded),
-      hasMoreProviders: vendorSections.collapsed,
-    };
-  }, [visible, value, expanded, showAllProviders, searching]);
-  const recommendedChoices = searching
-    ? []
-    : (recommended ?? []).flatMap((key) => choices.find((choice) => choice.key === key) ?? []);
+  const view = useMemo(
+    () =>
+      buildModelPickerView(
+        visible.flatMap((row) => (row.connect ? [] : [row.choice])),
+        {
+          selectedKey: value,
+          path,
+          searching,
+          latestOnly: true,
+          expanded,
+          showAllProviders,
+        },
+      ),
+    [visible, value, path, searching, expanded, showAllProviders],
+  );
+  const isDrilledIn = Boolean(view.parentPath);
+  const recommendedChoices =
+    searching || isDrilledIn
+      ? []
+      : (recommended ?? []).flatMap((key) => choices.find((choice) => choice.key === key) ?? []);
   const visibleConnectProviders = useMemo(
-    () => visible.flatMap((row) => (row.connect ? [row.choice] : [])),
-    [visible],
+    () => (isDrilledIn ? [] : visible.flatMap((row) => (row.connect ? [row.choice] : []))),
+    [visible, isDrilledIn],
   );
   const selected = choices.find((choice) => choice.key === value);
   const textOnly = selected?.images === false;
@@ -151,6 +155,7 @@ export function ChatModelPicker({
   if (!open && query) setQuery("");
   if (!open && expanded.size) setExpanded(new Set());
   if (!open && showAllProviders) setShowAllProviders(false);
+  if (!open && (path.router || path.vendor)) setPath({});
 
   function openChange(next: boolean) {
     setOpen(next);
@@ -231,6 +236,25 @@ export function ChatModelPicker({
                 placeholder={t`Search`}
               />
             ) : null}
+            {view.parentPath ? (
+              <div className="shrink-0 border-b border-border p-1">
+                <button
+                  type="button"
+                  onClick={() => setPath(view.parentPath!)}
+                  // cmdk would take this Enter and pick the highlighted model instead.
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.stopPropagation();
+                  }}
+                  className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-start text-body-sm font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ChevronLeftIcon
+                    className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 truncate">{view.title}</span>
+                </button>
+              </div>
+            ) : null}
             <CommandList
               className={`min-h-0 flex-1 overflow-y-auto ${compact ? "max-h-[min(28rem,60vh)]" : "max-h-80"}`}
             >
@@ -255,7 +279,7 @@ export function ChatModelPicker({
                   ))}
                 </CommandGroup>
               ) : null}
-              {sections.map((section) => (
+              {view.sections.map((section) => (
                 <CommandGroup
                   key={section.key}
                   heading={
@@ -302,7 +326,40 @@ export function ChatModelPicker({
                   ) : null}
                 </CommandGroup>
               ))}
-              {hasMoreProviders ? (
+              {view.drillRows.length ? (
+                <CommandGroup>
+                  {view.drillRows.map((drill) => {
+                    const drillMark = modelMark(drill.markSource);
+                    return (
+                      <CommandItem
+                        key={drill.key}
+                        value={drill.key}
+                        aria-label={
+                          drill.selectedLabel
+                            ? `${drill.label}, ${drill.selectedLabel}`
+                            : drill.label
+                        }
+                        onSelect={() => setPath(drill.nextPath)}
+                      >
+                        {drillMark ? (
+                          <ModelMarkIcon mark={drillMark} className="size-3.5 shrink-0" />
+                        ) : null}
+                        <span className="min-w-0 flex-1 truncate">{drill.label}</span>
+                        {drill.selectedLabel ? (
+                          <span className="max-w-32 shrink-0 truncate text-body-xs text-muted-foreground">
+                            {drill.selectedLabel}
+                          </span>
+                        ) : null}
+                        <ChevronRightIcon
+                          className="size-3.5 shrink-0 text-muted-foreground rtl:rotate-180"
+                          aria-hidden="true"
+                        />
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              ) : null}
+              {view.hasMoreProviders ? (
                 <CommandGroup>
                   <CommandItem
                     value="more-providers"
@@ -364,6 +421,9 @@ export function ChatModelPicker({
                   onClick={() => {
                     openChange(false);
                     onConnect();
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.stopPropagation();
                   }}
                   className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body-sm text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 >

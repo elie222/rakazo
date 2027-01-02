@@ -467,6 +467,23 @@ it("paints a chat's latest rows first, then mounts its history", async () => {
   expect(container.querySelectorAll("[data-message-id]")).toHaveLength(30);
 });
 
+it("keeps the history a jump needed once the jump clears its request", () => {
+  const messages = Array.from({ length: 30 }, (_, index) =>
+    textMessage(`t${index}`, index % 2 ? "bot" : "user", `Message ${index}`),
+  );
+  const props = { ...baseProps(messages), running: false };
+  vi.stubGlobal("CSS", { ...globalThis.CSS, escape: (id: string) => id });
+  HTMLElement.prototype.animate = vi.fn();
+  // Outside act, so the first frame's transition is still waiting when the jump ends.
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+  for (const scrollRequest of [null, { messageId: "t2", nonce: 1 }, null])
+    flushSync(() => root.render(<Transcript {...props} scrollRequest={scrollRequest} />));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const row = container.querySelector('[data-message-id="t2"]');
+  expect(row).not.toBeNull();
+  expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toEqual([row]);
+});
+
 it("does not spend the first frame on rows hidden tool activity would leave blank", async () => {
   const shown = Array.from({ length: 3 }, (_, index) =>
     textMessage(`shown${index}`, "user", `Question ${index}`),

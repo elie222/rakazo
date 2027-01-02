@@ -193,6 +193,8 @@ export const CAPABILITY_READ_PATHS = [
   "capabilities/list",
   "agentSkills/list",
   "agentSkills/get",
+  "agentSkills/history",
+  "agentSkills/lastEdit",
   "mcp/servers/list",
   "mcp/servers/spaceAccess",
   "spacePolicy/get",

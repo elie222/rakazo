@@ -9,6 +9,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Integrations from "../../app/(settings)/integrations";
+import OnboardingApps from "../../app/(settings)/onboarding/apps";
 import { ConnectorIcon } from "../../components/integrations/connector-icon";
 // Preload the react-native wrapper before ctrl-dom's VirtualClock runs so the dynamic
 // import in browser-auth resolves on the next microtask instead of racing Vite's first transform.
@@ -80,6 +81,7 @@ vi.mock("../native/native", () => ({
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../native/announce", () => ({ announceToScreenReader: vi.fn() }));
+vi.mock("../native/haptics", () => ({ hapticSelection: () => undefined }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => state.headerMenu }));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({
@@ -113,6 +115,7 @@ vi.mock("../../components/native/native-symbol", () => ({
 vi.mock("../../components/ui/row-accessories", () => ({ Chevron: () => null }));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 vi.mock("../../components/ui/menu-picker", () => ({
   MenuPicker: ({
@@ -1586,6 +1589,52 @@ it("starts the next app at once when a waiting connection is replaced, without r
   expect(state.rpc.mock.calls.filter(([proc]) => proc === "connections/begin")).toHaveLength(2);
   expect(catalogReads()).toBe(before);
   expect(container.textContent).not.toContain("Could not connect");
+});
+
+it("starts the onboarding app tapped while another sign-in waits, but not after leaving", async () => {
+  const apps = ["Gmail", "GitHub"].map((name) => ({
+    ...item,
+    slug: name.toLowerCase(),
+    name,
+    logo: "",
+    connected: false,
+  }));
+  cached(apps, []);
+  const gmailRead = deferred<unknown>();
+  state.rpc.mockImplementation((proc: string, input?: Record<string, string>) => {
+    if (proc === "connections/begin")
+      return Promise.resolve({ connectionId: input?.provider, authorizationUrl: null });
+    if (proc !== "connections/complete") return new Promise(() => undefined);
+    if (input?.connectionId === "gmail") return gmailRead.promise;
+    return Promise.resolve({ ...account, status: "pending" });
+  });
+  await render(<OnboardingApps />);
+  const row = (name: string) =>
+    [...container.querySelectorAll("button")].find((entry) => entry.textContent.includes(name));
+  const spinning = () =>
+    container.querySelector('[role="progressbar"]')?.closest("button")?.textContent;
+  const begun = () =>
+    state.rpc.mock.calls
+      .filter(([proc]) => proc === "connections/begin")
+      .map(([, input]) => input.provider);
+  await act(async () => row("Gmail")?.click());
+  await settle();
+
+  await act(async () => row("GitHub")?.click());
+  await settle();
+  expect(begun()).toEqual(["gmail", "github"]);
+  // Gmail's last read answers late and changes nothing.
+  await act(async () => gmailRead.resolve({ ...account, status: "connected" }));
+  await settle();
+  expect(spinning()).toContain("GitHub");
+  expect(container.textContent).not.toContain("Could not connect");
+
+  await act(async () => {
+    row("Gmail")?.click();
+    button("Not now")?.click();
+  });
+  await settle();
+  expect(begun()).toEqual(["gmail", "github"]);
 });
 
 it("does not tell onboarding about an app once another Space is selected", async () => {

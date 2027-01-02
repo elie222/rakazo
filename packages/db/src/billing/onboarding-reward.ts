@@ -4,10 +4,13 @@ import { isUniqueViolation } from "../database/prisma-errors.js";
 import { lockRows } from "../database/row-locks.js";
 import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { hasBillingAccess } from "./billing.js";
-import { prepareCreditLots, syncLotBalance } from "./model-credit-lots.js";
+import {
+  createCreditGrantLot,
+  MICROS_PER_CENT,
+  prepareCreditLots,
+  syncLotBalance,
+} from "./model-credit-lots.js";
 import { creditAccount } from "./model-credits.js";
-
-const MICROS_PER_CENT = 10_000n;
 
 /**
  * One-time ledger source per user and onboarding step. Prefixed with `grant:` so the billing audit
@@ -61,16 +64,7 @@ export async function grantOnboardingReward(
       }
       const amountMicros = BigInt(rewardCents) * MICROS_PER_CENT;
       const withheldMicros = await prepareCreditLots(tx, organizationId, now);
-      await tx.billingEntry.create({
-        data: { id, source: id, organizationId, userId, amountMicros },
-      });
-      await tx.modelCreditAccount.update({
-        where: { organizationId },
-        data: { balanceMicros: { increment: amountMicros } },
-      });
-      await tx.modelCreditLot.create({
-        data: { id, organizationId, amountMicros, availableMicros: amountMicros },
-      });
+      await createCreditGrantLot(tx, { id, organizationId, userId, amountMicros });
       await syncLotBalance(tx, organizationId, withheldMicros);
       return "granted";
     }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);

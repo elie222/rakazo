@@ -24,6 +24,7 @@
     "./page-state": "./src/page-state.ts",
     "./product-art": "./src/product-art/index.ts",
     "./reply-swipe": "./src/reply-swipe.ts",
+    "./saved-draft": "./src/use-saved-draft.ts",
     "./text-direction": "./src/text-direction.ts",
     "./user-markdown": "./src/user-markdown.ts",
     "./web": "./src/markdown.web.tsx",

@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { isModelRequiredSendError } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Alert, AppState } from "react-native";
 import type { ApiRequestContext, RpcArgs } from "../../api/api";
 import {
@@ -22,6 +23,7 @@ import { errorText } from "../../api/user-error";
 import { verifiedScope } from "../../api/verified-scope";
 import { artifactCacheSession } from "../../artifacts/artifact-cache-session";
 import { uploadLargeAttachment } from "../../artifacts/artifact-upload";
+import type { SavedChatsScope } from "../../inbox/saved-chats";
 import { askToAddModel } from "../../models/model-settings";
 import { foregroundCalendarDeviceKey } from "../../personal-calendar/device-calendar-key";
 import { hasSavedUnsentSends, outboxDisk } from "./outbox-disk";
@@ -34,7 +36,15 @@ import {
   unsentSendsReadable,
 } from "./thread-feedback";
 
-let activeScope: (OutboxScope & { generation: number }) | null = null;
+let readCurrentSavedChatsScope: (() => SavedChatsScope | null) | undefined;
+void bestEffort(
+  "load saved chats scope",
+  import("../../inbox/saved-chats").then((mod) => {
+    readCurrentSavedChatsScope = mod.currentSavedChatsScope;
+  }),
+);
+
+let activeScope: (OutboxScope & { generation: number; selectionId: string | null }) | null = null;
 function scope() {
   return activeScope &&
     activeScope.generation === currentSessionGeneration() &&
@@ -42,51 +52,82 @@ function scope() {
     ? activeScope
     : null;
 }
+function adoptScope(next: OutboxScope & { generation: number; selectionId: string | null }) {
+  // The drain uses scope identity to reject stale receipts. Concurrent restores and
+  // default-space lookups can resolve to the same scope while a send is pending.
+  const current = scope();
+  if (
+    !current ||
+    current.spaceId !== next.spaceId ||
+    current.userId !== next.userId ||
+    current.cacheSession !== next.cacheSession
+  ) {
+    activeScope = next;
+  }
+}
+function prepareScopeSync(): boolean {
+  const generation = currentSessionGeneration();
+  const apiBase = currentApiBase();
+  const spaceId = selectedSpaceId();
+  const current = scope();
+  if (current && (spaceId ? current.spaceId === spaceId : current.selectionId === null)) {
+    restoreUnsentSends();
+    return true;
+  }
+  const known = readCurrentSavedChatsScope?.();
+  if (
+    known &&
+    known.apiBase === apiBase &&
+    known.sessionGeneration === generation &&
+    known.selectionId === spaceId
+  ) {
+    adoptScope({
+      apiBase: known.apiBase,
+      spaceId: known.spaceId,
+      userId: known.userId,
+      cacheSession: known.namespace,
+      generation: known.sessionGeneration,
+      selectionId: known.selectionId,
+    });
+    restoreUnsentSends();
+    return true;
+  }
+  return false;
+}
 async function loadUnsentSends(): Promise<void> {
   const generation = currentSessionGeneration();
   const apiBase = currentApiBase();
   for (;;) {
+    if (prepareScopeSync()) return;
     const spaceId = selectedSpaceId();
-    if (!scope() || activeScope?.spaceId !== spaceId) {
-      let verified: { userId: string; spaceId: string };
-      try {
-        const saved = await loadVerifiedScope();
-        verified =
-          saved?.apiBase === apiBase && (spaceId || saved.selectionId === null)
-            ? saved
-            : await verifiedScope();
-      } catch (error) {
-        if (
-          generation === currentSessionGeneration() &&
-          apiBase === currentApiBase() &&
-          spaceId !== selectedSpaceId()
-        )
-          continue;
-        throw error;
-      }
-      const cacheSession = await artifactCacheSession(await loadSessionToken());
-      if (generation !== currentSessionGeneration() || apiBase !== currentApiBase())
-        throw new Error(t`Failed to send message`);
-      if (spaceId !== selectedSpaceId()) continue;
-      // The drain uses scope identity to reject stale receipts. Concurrent restores and
-      // default-space lookups can resolve to the same scope while a send is pending.
-      const current = scope();
-      const resolvedSpaceId = spaceId ?? verified.spaceId;
+    let verified: { userId: string; spaceId: string };
+    try {
+      const saved = await loadVerifiedScope();
+      verified =
+        saved?.apiBase === apiBase && (spaceId || saved.selectionId === null)
+          ? saved
+          : await verifiedScope();
+    } catch (error) {
       if (
-        !current ||
-        current.spaceId !== resolvedSpaceId ||
-        current.userId !== verified.userId ||
-        current.cacheSession !== cacheSession
-      ) {
-        activeScope = {
-          apiBase,
-          spaceId: resolvedSpaceId,
-          userId: verified.userId,
-          cacheSession,
-          generation,
-        };
-      }
+        generation === currentSessionGeneration() &&
+        apiBase === currentApiBase() &&
+        spaceId !== selectedSpaceId()
+      )
+        continue;
+      throw error;
     }
+    const cacheSession = await artifactCacheSession(await loadSessionToken());
+    if (generation !== currentSessionGeneration() || apiBase !== currentApiBase())
+      throw new Error(t`Failed to send message`);
+    if (spaceId !== selectedSpaceId()) continue;
+    adoptScope({
+      apiBase,
+      spaceId: spaceId ?? verified.spaceId,
+      userId: verified.userId,
+      cacheSession,
+      generation,
+      selectionId: spaceId,
+    });
     restoreUnsentSends();
     return;
   }
@@ -123,7 +164,18 @@ function savedQueueOnDisk() {
   }
 }
 
+/**
+ * Prepares the outbox synchronously when the active Space and session scope are already verified
+ * in memory, avoiding Keychain reads or `rpc("me")` before painting an optimistic send.
+ */
+export function tryPrepareUnsentSendsSync(): boolean {
+  if (!prepareScopeSync()) return false;
+  restoreAttempt = Promise.resolve(true);
+  return true;
+}
+
 export function prepareUnsentSends(): Promise<void> {
+  if (tryPrepareUnsentSendsSync()) return Promise.resolve();
   const attempt = loadUnsentSends();
   restoreAttempt = attempt.then(
     () => true,

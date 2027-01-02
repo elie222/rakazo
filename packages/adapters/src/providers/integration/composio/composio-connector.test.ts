@@ -167,6 +167,7 @@ vi.mock("@composio/core", () => ({
                   offset + index === 0 ? "GMAIL_FETCH_EMAILS" : `GMAIL_ACTION_${offset + index}`,
                 description: "An action",
                 input_parameters: { type: "object", properties: { query: { type: "string" } } },
+                ...(offset + index === 0 ? { tags: ["readOnlyHint", "openWorldHint"] } : {}),
               })),
               next_cursor: composioSdkState.repeatToolCursor
                 ? "0"
@@ -872,6 +873,46 @@ describe("composio tool mapping", () => {
         expect((await registry.resolveCall(call, next))?.call.route?.connectionId).toBe(
           "mailbox-0",
         );
+      } finally {
+        restore();
+      }
+    });
+
+    it("resolves an account's tool by name when the catalog is too large to list", async () => {
+      const restore = setup(25);
+      try {
+        const registry = new ConnectorRegistry([new ComposioConnector()]);
+        const tools = await registry.discoverTools(context);
+        const search = tools.find(({ name }) => name === "composio_search_account_tools")!;
+        const pinned = (await registry.discoverTools({ ...context, pinnedWatch: true })).map(
+          ({ name }) => name,
+        );
+        for (const account of accounts) {
+          const group = `gmail (${account.displayName}; ${account.id})`;
+          const [hit] = await execute(registry, {
+            tool: search.name,
+            route: search.route,
+            args: { group, query: "GMAIL_FETCH_EMAILS" },
+          });
+          if (hit?.type !== "result") throw new Error("Expected a catalog search result");
+          const { name } = (hit.data as { tools: Array<{ name: string }> }).tools[0]!;
+          const resolved = await registry.resolveCall(
+            { tool: name, args: {}, executionId: "gmail-routing" },
+            context,
+          );
+          expect(resolved?.tool).toMatchObject({ name, readOnly: true });
+          expect(resolved?.call.route?.connectionId).toBe(account.id);
+          expect(pinned).toContain(name);
+          expect(await execute(registry, resolved!.call)).toEqual([
+            expect.objectContaining({ type: "result" }),
+          ]);
+        }
+        await expect(
+          registry.resolveCall(
+            { tool: "GMAIL_FETCH_EMAILS", args: {}, executionId: "gmail-routing" },
+            context,
+          ),
+        ).resolves.toBeUndefined();
       } finally {
         restore();
       }

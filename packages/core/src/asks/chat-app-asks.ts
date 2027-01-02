@@ -59,3 +59,11 @@ export function chatAppTakeoverText(block: {
 export function chatAppCardText(appUrl?: string): string {
   return `A connected app sent a card. ${appUrl ? `Open it in the app: ${appUrl}` : "(Open it in the app.)"}`;
 }
+
+/**
+ * A pending request to connect an app or approve a tool server in a 1:1 chat app. Like
+ * `chatAppCardText`, it leaves out the name, which a bot can set.
+ */
+export function chatAppConnectText(appUrl?: string): string {
+  return `Review the connection request in the app${appUrl ? `: ${appUrl}` : "."}`;
+}

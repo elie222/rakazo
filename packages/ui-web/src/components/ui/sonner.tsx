@@ -10,14 +10,16 @@ import type { ToasterProps } from "sonner";
 import { Toaster as Sonner, toast } from "sonner";
 
 // Colors follow the app's semantic tokens, so the toaster needs no theme provider.
-const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
+const Toaster = ({ closeButton = true, toastOptions, ...props }: ToasterProps) => {
   return (
     <Sonner
       className="toaster group"
+      closeButton={closeButton}
       toastOptions={{
         ...toastOptions,
         classNames: {
           description: "text-muted-foreground!",
+          closeButton: "hover:bg-accent! hover:border-border! hover:text-popover-foreground!",
           ...toastOptions?.classNames,
         },
       }}

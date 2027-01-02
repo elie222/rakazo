@@ -20,7 +20,7 @@ type SpendingTx = Pick<
   "spendingLimit" | "payment" | "user" | "$queryRaw"
 >;
 
-export type StoredSpendingLimit = SpendingLimit & { startsAt: Date };
+type StoredSpendingLimit = SpendingLimit & { startsAt: Date };
 
 /** A payment about to go through. `amount` and `currency` are null when the page's total could not be read. */
 export type PaymentInput = {
@@ -45,7 +45,7 @@ export type PaymentRefusal = {
   spent: number;
 };
 
-export async function loadSpendingLimit(
+async function loadSpendingLimit(
   prisma: Pick<PrismaClient, "spendingLimit"> | Pick<Prisma.TransactionClient, "spendingLimit">,
   userId: string,
 ): Promise<StoredSpendingLimit | null> {
@@ -234,6 +234,7 @@ export async function recentPayments(
     take,
     select: { id: true, site: true, amount: true, currency: true, botId: true, createdAt: true },
   });
+  if (rows.length === 0) return [];
   const bots = await runAsSystem("payment bot names in the user's Spaces", () =>
     prisma.bot.findMany({
       where: {

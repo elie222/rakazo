@@ -939,6 +939,59 @@ describe("storeInboundAttachment", () => {
     );
   });
 
+  it.each([
+    ["png", "image/png", [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
+    ["jpeg", "image/jpeg", [0xff, 0xd8, 0xff, 0xe0]],
+    ["gif", "image/gif", [0x47, 0x49, 0x46, 0x38, 0x39, 0x61]],
+    ["webp", "image/webp", [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]],
+  ] as const)(
+    "stores an image/* attachment from its %s bytes as %s",
+    async (_kind, mimeType, header) => {
+      const put = vi.fn().mockRejectedValue(reachedStorage);
+      const deps = {
+        prisma: {
+          artifact: { findFirst: vi.fn(async () => null) },
+          bot: sharedBotPrisma.bot,
+        } as unknown as PrismaClient,
+        artifacts: { put } as unknown as ArtifactStore,
+        maxUploadSizeBytes: 32,
+      };
+      const bytes = new Uint8Array(header);
+      await expect(
+        storeInboundAttachment(deps, actor, {
+          botId: "bot-1",
+          attachment: { name: "image", mimeType: "image/*", fetch: async () => bytes },
+          clientNonce: "nonce-image-star",
+        }),
+      ).rejects.toBe(reachedStorage);
+      expect(put).toHaveBeenCalledWith(expect.objectContaining({ mimeType }), expect.anything());
+    },
+  );
+
+  it("refuses image/* bytes that are not jpeg, png, webp or gif", async () => {
+    const { put, store } = setup();
+    const fetch = vi.fn(async () => new Uint8Array([1, 2, 3, 4]));
+    const failure = await store({ name: "image", mimeType: "image/*", fetch })
+      .then(() => null)
+      .catch((error: unknown) => error);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(failure).toBeInstanceOf(InboundAttachmentUnavailableError);
+    expect(failure).toMatchObject({ reason: "unsupported type" });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("still refuses an oversize image/* attachment by the size limit", async () => {
+    const { put, store } = setup();
+    const fetch = vi.fn(async () => new Uint8Array(4));
+    const failure = await store({ name: "image", mimeType: "image/*", size: 9, fetch })
+      .then(() => null)
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(InboundAttachmentUnavailableError);
+    expect(failure).toMatchObject({ reason: "too large" });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it("reuses the artifact an earlier delivery of the same file stored", async () => {
     const { put, store, findFirst } = setup({
       id: "artifact-1",

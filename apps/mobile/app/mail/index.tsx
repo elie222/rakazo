@@ -1,7 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
-import { botsForMailboxClaim, formatMailTimestamp, selectedMailbox } from "@rakazo/core";
+import type { ReplyDraft } from "@rakazo/core";
+import {
+  afterReplySent,
+  botsForMailboxClaim,
+  formatMailTimestamp,
+  selectedMailbox,
+  typeReply,
+} from "@rakazo/core";
 import { Stack, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
@@ -29,7 +36,6 @@ import { errorText } from "../../lib/api/user-error";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
-import { afterReplySent } from "../../lib/mail/reply";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
@@ -56,7 +62,7 @@ export default function MailScreen() {
     mailboxId: string;
     threadId: string;
   } | null>(null);
-  const [draft, setDraft] = useState({ text: "" });
+  const [draft, setDraft] = useState<ReplyDraft>({ text: "" });
   const replyText = draft.text;
   const [refreshing, setRefreshing] = useState(false);
 
@@ -362,7 +368,13 @@ export default function MailScreen() {
   // Thread reader view
   if (selectedThread) {
     const lastInbound = detail ? [...detail.messages].reverse().find((m) => !m.sent) : undefined;
-    const replyTo = lastInbound?.fromAddress ?? latest?.to[0] ?? "";
+    const newestTarget = {
+      address: lastInbound?.fromAddress ?? latest?.to[0] ?? "",
+      inReplyToMessageId: lastInbound?.id ?? latest?.id,
+    };
+    const target = draft.target ?? newestTarget;
+    const replyTo = target.address;
+    const canReply = Boolean(detail && mailboxes.find((m) => m.id === detail.mailboxId)?.address);
 
     return (
       <KeyboardAvoidingView behavior="padding" enabled={!call} style={[styles.screen, sideInsets]}>
@@ -403,12 +415,14 @@ export default function MailScreen() {
               ))}
             </ScrollView>
 
-            {replyTo ? (
+            {replyTo && canReply ? (
               <View style={[styles.replyBar, { paddingBottom: Math.max(12, insets.bottom) }]}>
                 <TextInput
                   style={styles.replyInput}
                   value={replyText}
-                  onChangeText={(text) => setDraft({ text })}
+                  onChangeText={(text) =>
+                    setDraft((current) => typeReply(current, text, newestTarget))
+                  }
                   placeholder={t`Reply to ${replyTo}…`}
                   multiline
                 />
@@ -422,7 +436,7 @@ export default function MailScreen() {
                       mailboxId: detail.mailboxId,
                       to: [replyTo],
                       text: trimmed,
-                      inReplyToMessageId: lastInbound?.id ?? latest?.id,
+                      inReplyToMessageId: target.inReplyToMessageId,
                     });
                   }}
                   style={[

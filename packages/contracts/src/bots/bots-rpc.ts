@@ -163,6 +163,9 @@ export const botsRpc = {
       .output(z.array(BotEmailRecipientSchema)),
     emailAddress: oc.input(botId).output(BotEmailAddressSchema),
     emailAddresses: oc.output(BotEmailAddressesSchema),
+    unlinkEmailAddress: oc
+      .input(botId.extend({ address: z.string().min(1).max(320) }))
+      .output(z.object({ ok: z.literal(true) })),
     claimEmailAddress: oc
       .input(z.object({ botId: Id, name: BotEmailNameSchema }))
       .output(z.object({ address: z.string() })),

@@ -1,5 +1,6 @@
 import { ClientError, redactSecrets, textEditsGiven } from "@rakazo/core";
 import { commitBotUpdate, IsolationError, isPrivateBot, routineVisibleWhere } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
 import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
@@ -38,6 +39,7 @@ import {
   updateScheduleFromTool,
 } from "../../tools/schedule-tools.js";
 import { routineApprovalChanges, routineApprovalLines } from "../../tools/schedule-update-view.js";
+import { signalSkillChange } from "../../tools/skill-edits.js";
 import {
   skillDeleteFromTool,
   skillManageFromTool,
@@ -315,6 +317,8 @@ export const taskTools: ToolHandlers = {
       {
         spaceId: run.spaceId,
         userId: run.userId,
+        botId: bot.id,
+        botName: bot.name,
       },
       {
         action: args.action ? String(args.action) : undefined,
@@ -352,6 +356,12 @@ export const taskTools: ToolHandlers = {
         // Someone who may not change this bot still keeps the skill they asked it to make.
         if (!(error instanceof ClientError || error instanceof IsolationError)) throw error;
       }
+    }
+    if (typeof result.id === "string") {
+      void bestEffort(
+        "publish skill change",
+        signalSkillChange(deps.prisma, deps.events, result.id),
+      );
     }
     return call.finish(result);
   },

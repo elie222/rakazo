@@ -297,7 +297,8 @@ export class McpConnector implements ConnectorProvider {
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
     if (!call.route && call.tool.startsWith("mcp__")) {
       const args = { id: call.tool, arguments: call.args };
-      return resolveCatalogCall({ ...call, args }, await this.catalogFor(context, args));
+      const entries = await this.catalogFor(context, args, true, call.tool);
+      return resolveCatalogCall({ ...call, args }, entries);
     }
     // Wrappers have no resourceId; real tools always do.
     if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
@@ -309,14 +310,16 @@ export class McpConnector implements ConnectorProvider {
 
   /** The bot's catalog. Tool lists are cached per session, so a tool the cached lists lack
    * (added or renamed on the server since) lists its server again once per run before failing.
-   * With `reportUnavailable`, a tool of a server that cannot be listed fails with the reason. */
+   * With `reportUnavailable`, a tool of a server that cannot be listed fails with the reason.
+   * A full `tool` name starts with its server's slug, so no other server is asked for it. */
   private async catalogFor(
     context: AdapterContext,
     lookup: Record<string, unknown>,
     reportUnavailable = true,
+    tool?: string,
   ): Promise<CatalogEntry[]> {
     const id = String(lookup.id ?? "");
-    const entries = catalogEntries(await this.authorizedTools(context, { id }));
+    const entries = catalogEntries(await this.authorizedTools(context, { id, tool }));
     try {
       loadCatalogEntry(entries, lookup);
       return entries;
@@ -327,7 +330,7 @@ export class McpConnector implements ConnectorProvider {
       const relisted = this.relistedInRun.get(context.signal) ?? new Set<string>();
       this.relistedInRun.set(context.signal, relisted);
       const fresh = catalogEntries(
-        await this.authorizedTools(context, { id }, (serverId, slug) => {
+        await this.authorizedTools(context, { id, tool }, (serverId, slug) => {
           if (relisted.has(serverId)) return false;
           if (!idNamesServer(id, { id: serverId, slug })) return false;
           relisted.add(serverId);
@@ -393,15 +396,16 @@ export class McpConnector implements ConnectorProvider {
 
   private async authorizedTools(
     context: AdapterContext,
-    { id, group }: { id?: string; group?: string } = {},
+    { id, tool, group }: { id?: string; tool?: string; group?: string } = {},
     refresh: (serverId: string, slug: string) => boolean = () => false,
   ): Promise<ConnectorTool[]> {
     const assignments = await this.assignments(context);
     const catalogGroups = mcpCatalogGroups(assignments.map(({ server }) => server));
     // A canonical id addresses one server. Unqualified names still need collision checks.
     const target = id && assignments.find(({ server }) => id.startsWith(`${server.id}:`));
+    const asked = assignments.filter(({ server }) => !tool || idNamesServer(tool, server));
     const groups = await Promise.all(
-      (target ? [target] : assignments).map(async (assignment): Promise<ConnectorTool[]> => {
+      (target ? [target] : asked).map(async (assignment): Promise<ConnectorTool[]> => {
         const startedAt = Date.now();
         const server = assignment.server;
         const catalogGroup = catalogGroups.get(server.id);

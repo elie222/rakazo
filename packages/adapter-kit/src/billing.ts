@@ -15,6 +15,12 @@ export type BillingSubscriptionStatus =
   | "paused"
   | "canceled";
 
+export interface BillingTrialCard {
+  customerId: string;
+  subscriptionId: string;
+  fingerprint?: string;
+}
+
 export interface BillingPrice {
   /** Minor currency units, e.g. cents. */
   amount: number;

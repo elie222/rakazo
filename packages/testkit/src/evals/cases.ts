@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { MeetingTurn } from "@rakazo/contracts";
 import type { AppEmulator } from "../apps/app-emulator.js";
 import type { SignInSiteOptions, SignInSiteState } from "../apps/sign-in-site.js";
 import { SHAPES_PICTURE, shapesPng } from "./fixtures/shapes-png.js";
@@ -44,7 +45,9 @@ export type Step =
   /** A member posts a handoff through the real group delivery path. */
   | { fromMember: string; text: string }
   /** Wait for the bot's real creation-intro run (`trigger: "created"`). */
-  | { createdIntro: true };
+  | { createdIntro: true }
+  /** A meeting the bot attended just ended with this transcript. */
+  | { meeting: MeetingTurn[] };
 export type Evidence = {
   text: string;
   /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */

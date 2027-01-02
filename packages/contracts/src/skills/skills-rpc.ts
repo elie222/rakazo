@@ -6,6 +6,8 @@ import { botId } from "../rpc/inputs.js";
 import {
   AccountItemSchema,
   AgentSkillCatalogEntrySchema,
+  AgentSkillEditSchema,
+  AgentSkillLastEditSchema,
   AgentSkillSchema,
   AvailabilityKindSchema,
   CreateAgentSkillInput,
@@ -67,6 +69,14 @@ export const skillsRpc = {
     create: oc.input(CreateAgentSkillInput).output(AgentSkillSchema),
     update: oc.input(UpdateAgentSkillInput).output(AgentSkillSchema),
     remove: oc.input(z.object({ skillId: Id })).output(z.object({ ok: z.literal(true) })),
+    /** Edits newest first. */
+    history: oc.input(z.object({ skillId: Id })).output(z.array(AgentSkillEditSchema)),
+    /** Who made the latest edit that is not rolled back, or null when there is none. */
+    lastEdit: oc.input(z.object({ skillId: Id })).output(AgentSkillLastEditSchema),
+    /** Rolls back (`undone: true`) or redoes the bot's latest change. */
+    setEditUndone: oc
+      .input(z.object({ skillId: Id, editId: Id, undone: z.boolean() }))
+      .output(AgentSkillSchema),
   },
   availability: {
     set: oc

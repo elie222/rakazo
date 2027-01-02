@@ -141,19 +141,23 @@ type TrafficLightWindow = {
   webContents: {
     getZoomFactor?(): number;
     on(event: "zoom-changed", listener: () => void): unknown;
+    on(event: "did-finish-load", listener: () => void): unknown;
   };
 };
+
+/** Centers macOS traffic lights vertically in the header bar at the page's current zoom. */
+export function syncMacosTrafficLights(win: TrafficLightWindow) {
+  if (win.isDestroyed() || win.isFullScreen()) return;
+  win.setWindowButtonPosition?.(macosTrafficLightPosition(win.webContents.getZoomFactor?.() ?? 1));
+}
 
 /** Keeps macOS traffic lights vertically centered in the header bar when zoom changes. */
 export function attachMacosTrafficLightSync(win: TrafficLightWindow) {
   if (typeof win.setWindowButtonPosition !== "function") return;
-  const sync = () => {
-    if (win.isDestroyed() || win.isFullScreen()) return;
-    win.setWindowButtonPosition?.(
-      macosTrafficLightPosition(win.webContents.getZoomFactor?.() ?? 1),
-    );
-  };
+  const sync = () => syncMacosTrafficLights(win);
   win.webContents.on("zoom-changed", sync);
+  // A zoom saved from last time applies as the page loads, with no zoom event.
+  win.webContents.on("did-finish-load", sync);
   win.on("leave-full-screen", sync);
 }
 

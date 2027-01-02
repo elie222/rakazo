@@ -4,6 +4,7 @@ import {
   APP_WINDOW_MIN_HEIGHT,
   APP_WINDOW_MIN_WIDTH,
   appWindowBackground,
+  attachMacosTrafficLightSync,
   attachWindowReveal,
   browserWindowOptions,
   DEFAULT_WARM_WINDOW_TTL_MS,
@@ -33,6 +34,19 @@ describe("desktop window chrome", () => {
     expect(macosTrafficLightPosition(1)).toEqual({ x: 16, y: 19 });
     expect(macosTrafficLightPosition(1.5)).toEqual({ x: 16, y: 32 });
     expect(macosTrafficLightPosition(0.5)).toEqual({ x: 16, y: 8 });
+  });
+
+  it("moves macOS traffic lights to the zoom a page loads with", () => {
+    const webContents = Object.assign(new EventEmitter(), { getZoomFactor: () => 1.5 });
+    const win = Object.assign(new EventEmitter(), {
+      webContents,
+      isDestroyed: () => false,
+      isFullScreen: () => false,
+      setWindowButtonPosition: vi.fn(),
+    });
+    attachMacosTrafficLightSync(win);
+    webContents.emit("did-finish-load");
+    expect(win.setWindowButtonPosition).toHaveBeenCalledExactlyOnceWith({ x: 16, y: 32 });
   });
 
   it.each(["win32", "linux"] as const)(

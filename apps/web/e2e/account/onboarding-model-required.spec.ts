@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { deferred } from "@rakazo/core/test-async";
-import { captureScreenshot, signup } from "../helpers/helpers";
+import { captureScreenshot, dismissOnboardingAppsIfShown, signup } from "../helpers/helpers";
 
 test.afterEach(async ({ page }) => {
   // Not "wait": a handler whose fulfill() lost a race to the route teardown never settles,
@@ -135,6 +135,7 @@ test("a rejected key can be skipped with starter credits", async ({ page }, test
   await expect(fallback).toBeVisible();
   await captureScreenshot(page, testInfo, "starter-credit-recovery");
   await fallback.click();
+  await dismissOnboardingAppsIfShown(page);
   await expect(page).toHaveURL(/\/app\//, { timeout: 20_000 });
 });
 
@@ -230,6 +231,7 @@ test("a device-code sign-in shows its setup before issuing the code", async ({
   await captureScreenshot(page, testInfo, "onboarding-device-code-sign-in");
   expect(codesIssued).toBe(1);
   authorize();
+  await dismissOnboardingAppsIfShown(page);
   await expect(page).toHaveURL(/\/app\//, { timeout: 20_000 });
 });
 
@@ -271,5 +273,6 @@ test("a pasted-code sign-in opens its page from a click and then takes the code"
   await captureScreenshot(page, testInfo, "onboarding-paste-code-sign-in");
   await code.fill("test-code");
   await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await dismissOnboardingAppsIfShown(page);
   await expect(page).toHaveURL(/\/app\//, { timeout: 20_000 });
 });

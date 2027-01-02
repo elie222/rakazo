@@ -28,9 +28,9 @@ On Rakazo's hosted service, participants see the Rakazo logo and the bot's name 
 
 ## Ask about the call and find the transcript
 
-When the call ends, the bot can acknowledge it in chat while it waits for the transcript. Once the transcript is ready, ask the bot in the same chat. For example, ask “What did we decide?” or “Who is following up on the demo?”
+When the call ends, the bot can acknowledge it in chat while it waits for the transcript. Once the transcript is ready, it is sent to the bot's chat and the bot posts a short recap with the decisions, the next steps and who owns each. Reply to have it act on a step, or ask about the call at any time. For example, ask “What did we decide?” or “Who is following up on the demo?” With **Private per member** conversations, the recap and the answers come only to the person who sent the bot.
 
-Everyone in the Space can open the shared text file in **Artifacts**, filtered by the bot. The person who sent the bot can also open **Meetings** → **View transcript** or delete the original transcript and its file there. To publish an older private transcript, open it and select **Share transcript with Space**.
+Everyone in the Space can open the shared text file in **Artifacts**, filtered by the bot. Routines can also subscribe to the `meeting.transcript.ready` Space event to react when a shared transcript is saved. The person who sent the bot can also open **Meetings** → **View transcript** or delete the original transcript and its file there. To publish an older private transcript, open it and select **Share transcript with Space**.
 
 ## Schedule a bot from your calendar
 

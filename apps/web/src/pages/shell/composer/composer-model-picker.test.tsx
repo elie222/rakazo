@@ -482,6 +482,7 @@ describe("ComposerModelPicker", () => {
       if (!button) throw new Error("no undo button");
       return button;
     });
+    expect(document.querySelector("[data-close-button]")).not.toBeNull();
     act(() => undo.click());
     await vi.waitFor(() =>
       expect(rpc.bots.update).toHaveBeenLastCalledWith({

@@ -1239,6 +1239,23 @@ describe("CreateOS sandbox lifecycle", () => {
     });
   });
 
+  it("redacts the key, endpoint and signed links echoed in error bodies", async () => {
+    const plane = createosControlPlane({
+      status: "running",
+      failExec: () =>
+        failResponse(
+          401,
+          "unauthorized",
+          "rejected test-key via https://api.sb.createos.sh/v1?token=private-value Bearer other-credential",
+        ),
+    });
+    const error = await rejection(runEcho(plane.provider()));
+    expect(error).toMatchObject({ name: "CreateOSHttpError", status: 401 });
+    expect(String((error as Error).message)).toContain("CreateOS request failed (401)");
+    for (const secret of ["test-key", "private-value", "other-credential", "api.sb.createos.sh"])
+      expect(String((error as Error).message)).not.toContain(secret);
+  });
+
   it("keeps a missing file inside a running sandbox separate from a gone sandbox", async () => {
     const plane = createosControlPlane({ status: "running" });
     const error = await rejection(plane.provider().readFile(computer, "missing.txt", context));

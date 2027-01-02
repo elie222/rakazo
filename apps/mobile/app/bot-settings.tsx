@@ -727,8 +727,9 @@ function BotSettings() {
               {computerMaintenanceRows}
               {computerHomeVersionRows}
             </SettingsGroup>
-            {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
-            {bot?.canChangeConversationMode || conversationMode.value === "private" ? (
+            {/* Multi-member conversation mode only matters once more than one person is in the space. */}
+            {(bot?.spaceShared ?? true) &&
+            (bot?.canChangeConversationMode || conversationMode.value === "private") ? (
               <SettingsGroup>
                 <MenuPicker
                   choices={[
@@ -762,7 +763,7 @@ function BotSettings() {
                 />
               </SettingsGroup>
             ) : null}
-            {bot?.canManageAccess ? (
+            {bot?.canManageAccess && ((bot?.spaceShared ?? true) || bot?.access === "selected") ? (
               <BotSharing
                 key={bot.conversationMode}
                 botId={botId}

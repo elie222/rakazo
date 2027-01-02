@@ -5,7 +5,7 @@
   "packages/adapters/src/bots/child-bots.ts": 23,
   "packages/adapters/src/integrations/installed-connectors.ts": 168,
   "packages/adapters/src/models/model-selection.ts": 353,
-  "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 252,
+  "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 247,
   "packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts": 13,
   "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 294,
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 233,

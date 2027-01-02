@@ -209,19 +209,24 @@ export function ModelSettingsOverlay({
       return;
     }
     if (loading || appliedInitialProvider.current === initialProvider) return;
-    if (credentialByProvider.has(initialProvider)) {
+    const direct = credentials.find((entry) => entry.id === initialProvider);
+    if (direct || credentialByProvider.has(initialProvider)) {
       if (!refreshed) return;
       appliedInitialProvider.current = initialProvider;
-      const matching = credentials.filter((entry) => entry.provider === initialProvider);
-      const attention =
+      const matching = direct
+        ? []
+        : credentials.filter((entry) => entry.provider === initialProvider);
+      const target =
+        direct ??
         matching.find((entry) => entry.reconnectRequired) ??
         matching
           .filter(
             (entry): entry is typeof entry & { signInExpiresAt: string } =>
               typeof entry.signInExpiresAt === "string",
           )
-          .sort((left, right) => left.signInExpiresAt.localeCompare(right.signInExpiresAt))[0];
-      if (attention) openProviderRef.current(attention.id);
+          .sort((left, right) => left.signInExpiresAt.localeCompare(right.signInExpiresAt))[0] ??
+        matching[0];
+      if (target) openProviderRef.current(target.id);
       onClearInitialProvider?.();
       return;
     }

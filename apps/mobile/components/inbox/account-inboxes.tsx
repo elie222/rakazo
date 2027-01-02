@@ -302,10 +302,16 @@ export function useAccountInboxes(
       void moveAccount(defaultKeys, key, direction);
     },
     refresh: () => Promise.all(results.map((result) => result.refetch())),
-    open(account: ParkedAccount, callback: () => void) {
+    open(account: ParkedAccount, callback: () => void, spaceId?: string) {
       if (switching.canAct()) {
-        void switching.switchToAccount(account, callback, () =>
-          waitForParkedAccountActions(account),
+        // A parked account whose inbox is already cached or live does not need a blocking /health
+        // probe before switching; the target thread still opens from local SQLite if offline.
+        const skipProbe = inboxCache.get(accountKey(account)).parked !== null;
+        void switching.switchToAccount(
+          account,
+          callback,
+          () => waitForParkedAccountActions(account),
+          { skipProbe, primeSpaceId: spaceId },
         );
       }
     },
@@ -364,9 +370,9 @@ export function AccountInboxRow({
       />
     );
   }
-  const open = (callback: () => void) => {
+  const open = (callback: () => void, spaceId?: string) => {
     if (!canOpen()) return;
-    accounts.open(item.account, callback);
+    accounts.open(item.account, callback, spaceId);
   };
   const onAction = (
     kind: InboxChatKind,
@@ -414,10 +420,14 @@ export function AccountInboxRow({
     return (
       <AccountPinnedRow
         item={item}
-        onOpenBot={(bot) => open(() => onOpenBot({ ...bot, spaceId: bot.spaceId ?? item.spaceId }))}
-        onOpenGroup={(group) =>
-          open(() => onOpenGroup({ ...group, spaceId: group.spaceId ?? item.spaceId }))
-        }
+        onOpenBot={(bot) => {
+          const spaceId = bot.spaceId ?? item.spaceId;
+          open(() => onOpenBot({ ...bot, spaceId }), spaceId);
+        }}
+        onOpenGroup={(group) => {
+          const spaceId = group.spaceId ?? item.spaceId;
+          open(() => onOpenGroup({ ...group, spaceId }), spaceId);
+        }}
         onAction={onAction}
         onOrganize={onOrganize}
         onEditSection={onEditSection}
@@ -436,7 +446,7 @@ export function AccountInboxRow({
         open(() => {
           if (chat.type === "bot") onOpenBot({ ...chat.bot, spaceId: item.spaceId });
           else onOpenGroup({ ...chat.group, spaceId: item.spaceId });
-        })
+        }, item.spaceId)
       }
       onAction={onAction}
       onOrganize={onOrganize}

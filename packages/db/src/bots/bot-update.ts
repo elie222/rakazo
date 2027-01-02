@@ -200,12 +200,15 @@ export async function commitBotUpdate(
           spaceId: options.spaceId,
           userId,
           archivedAt: null,
-          conversationMode: "private",
           space: {
             isDefault: true,
             createdByUserId: userId,
             organization: { slug: personalOrganizationSlug(userId) },
           },
+          OR: [
+            { conversationMode: "private" },
+            { space: { memberships: { none: { userId: { not: userId } } } } },
+          ],
         },
         select: { primaryForUserId: true },
       });

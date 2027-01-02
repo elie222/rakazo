@@ -190,7 +190,7 @@ export class StripeEmulator {
     const namesCustomer =
       path === "/v1/checkout/sessions" ||
       path === "/v1/billing_portal/sessions" ||
-      path === "/v1/subscriptions";
+      (path === "/v1/subscriptions" && !!customer);
     if (namesCustomer && this.customers.get(customer)?.deleted !== false) {
       return stripeError({
         status: 400,
@@ -246,7 +246,7 @@ export class StripeEmulator {
         url: `https://billing.stripe.com/p/session/${customer}`,
       });
     if (method === "GET" && path === "/v1/subscriptions") {
-      const matching = this.forCustomer(customer).filter(
+      const matching = (customer ? this.forCustomer(customer) : this.subscriptions).filter(
         (s) => form.status === "all" || s.status !== "canceled",
       );
       const start = form.starting_after
@@ -263,6 +263,7 @@ export class StripeEmulator {
         .slice(start, start + limit)
         .map(({ cardFingerprint, card, latestInvoice, ...subscription }) => ({
           ...subscription,
+          trial_start: subscription.trial_end == null ? null : subscription.created,
           latest_invoice: expandInvoice ? latestInvoice : latestInvoice.id,
           ...(expandCard && subscription.default_payment_method
             ? {

@@ -2635,7 +2635,7 @@ describe("watch tool guard", () => {
 
       // A newly visible installation qualifies the previously bare action in both catalogs.
       const notes = { ...routine, watch: { kind: "tool", tool: "list_notes", args: {} } };
-      prisma.capabilityInstall.findMany.mockResolvedValue([makeInstall(0)]);
+      await validateRoutineWatch(deps, RoutineWatchSchema.parse(notes.watch), notes);
       const { state } = await checkRoutineWatch(deps, notes);
       prisma.capabilityInstall.findMany.mockResolvedValue([{ ...install, id: "other" }, install]);
       await expect(checkRoutineWatch(deps, { ...notes, watchState: state })).resolves.toMatchObject(

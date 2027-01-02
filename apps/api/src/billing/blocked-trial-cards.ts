@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import type { BillingProvider, BillingSubscriptionSnapshot } from "@rakazo/adapter-kit";
+import type { BillingAccount, PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 const CARD_FUNDINGS = new Set(["credit", "debit", "prepaid", "unknown"]);
@@ -55,22 +57,61 @@ export function isBlockedTrialCard(
   );
 }
 
-/** Cancels an unpaid trial when its card matches `rules`, then returns the refreshed snapshot. */
-export async function loadAllowedSubscription(
-  provider: BillingProvider,
+export function trialCardClaim(fingerprint: string, customerId: string, subscriptionId: string) {
+  const cardDigest = createHash("sha256").update(fingerprint).digest("hex");
+  const trialDigest = createHash("sha256")
+    .update(JSON.stringify([customerId, subscriptionId]))
+    .digest("hex");
+  return { cardDigest, trialDigest };
+}
+
+// A unique insert arbitrates simultaneous checkouts. A replay belongs to the same trial.
+async function claimTrialCard(
+  prisma: PrismaClient,
+  fingerprint: string,
   customerId: string,
+  subscriptionId: string,
+) {
+  const { cardDigest, trialDigest } = trialCardClaim(fingerprint, customerId, subscriptionId);
+  const inserted = await prisma.trialCardClaim.createMany({
+    data: { cardDigest, trialDigest },
+    skipDuplicates: true,
+  });
+  if (inserted.count) return true;
+  const claim = await prisma.trialCardClaim.findUniqueOrThrow({ where: { cardDigest } });
+  return claim.trialDigest === trialDigest;
+}
+
+export async function loadAllowedSubscription(
+  prisma: PrismaClient,
+  provider: BillingProvider,
+  account: BillingAccount,
   rules: readonly BlockedTrialCardRule[] | undefined,
 ): Promise<{ snapshot: BillingSubscriptionSnapshot | null; trialCardBlocked: boolean }> {
+  const { customerId } = account;
   const live = await provider.getCustomerSubscription(customerId);
-  if (live && live.status === "trialing" && !live.paidAt && isBlockedTrialCard(live, rules)) {
+  if (live?.status !== "trialing" || live.paidAt)
+    return { snapshot: live, trialCardBlocked: false };
+
+  // A replacement payment method on an existing trial isn't a new trial start.
+  const continuing =
+    account.status === "trialing" && account.subscriptionId === live.subscriptionId;
+  if (
+    isBlockedTrialCard(live, rules) ||
+    (!continuing &&
+      live.cardFingerprint &&
+      !(await claimTrialCard(prisma, live.cardFingerprint, customerId, live.subscriptionId)))
+  ) {
     getLogger().warn("blocked trial card cancelled", {
       "billing.customer_id": customerId,
       ...(live.cardBrand ? { "billing.card_brand": live.cardBrand } : {}),
       ...(live.cardFunding ? { "billing.card_funding": live.cardFunding } : {}),
       ...(live.cardCountry ? { "billing.card_country": live.cardCountry } : {}),
     });
-    await provider.cancelCustomerSubscriptions(customerId);
-    return { snapshot: await provider.getCustomerSubscription(customerId), trialCardBlocked: true };
+    await provider.cancelTrial(customerId, live.subscriptionId);
+    const snapshot = await provider.getCustomerSubscription(customerId);
+    if (snapshot?.status === "trialing") throw new Error("Trial changed during card check");
+    return { snapshot, trialCardBlocked: true };
   }
   return { snapshot: live, trialCardBlocked: false };
 }

@@ -648,15 +648,13 @@ export default function ModelConnection() {
   ) : null;
 
   const signInHost = oauth?.mode === "auth-url" ? new URL(oauth.verificationUri).hostname : "";
-  const needsSignInControl =
-    credential?.authKind !== "oauth" ||
-    credential.reconnectRequired ||
-    Boolean(credential.signInExpiresAt);
+  const showSignInSetup =
+    Boolean(oauth) || credential?.authKind !== "oauth" || Boolean(credential.reconnectRequired);
   const deviceCodeInstructions = t`In your browser, sign in and paste this code when asked. Then return to Rakazo.`;
   const catalogConnectionControls =
     !isOpenAiCompatible && selected ? (
       <>
-        {subscriptionSignIn && signInSetup && (oauth || needsSignInControl) ? (
+        {subscriptionSignIn && signInSetup && showSignInSetup ? (
           <SettingsGroup>
             <SettingsRow
               accessibilityRole="link"
@@ -732,19 +730,19 @@ export default function ModelConnection() {
                 prominence="secondary"
               />
             </View>
-          ) : needsSignInControl ? (
+          ) : (
             <ModelSignInAction
               authKind={credential?.authKind}
               signInExpiresAt={credential?.signInExpiresAt}
               reconnectRequired={credential?.reconnectRequired}
               busy={busy}
               oauthPending={oauthPending}
-              hasSetup={Boolean(signInSetup)}
+              hasSetup={Boolean(signInSetup) && showSignInSetup}
               oauthLabel={selected.oauthLabel}
               onStart={() => void startSubscriptionSignIn()}
               secondaryStyle={styles.secondary}
             />
-          ) : null
+          )
         ) : null}
         {credential?.authKind === "oauth" && (credential.daybreakControl || credential.daybreak) ? (
           <DaybreakConnectionSection
