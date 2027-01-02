@@ -52,7 +52,7 @@ internal object SenderPush {
     return PushDisposition.POST
   }
 
-  fun present(context: Context, data: JSONObject): Boolean {
+  fun present(context: Context, data: JSONObject, sentTime: Long): Boolean {
     val foreground by lazy { inForeground() }
     return when (
       disposition(
@@ -66,7 +66,7 @@ internal object SenderPush {
       PushDisposition.DROP -> true
       PushDisposition.POST ->
         runCatching {
-            post(context, data, data.optString("notificationTitle"), data.optString("botId"), data.optString("threadId"), foreground)
+            post(context, data, data.optString("notificationTitle"), data.optString("botId"), data.optString("threadId"), foreground, sentTime)
           }
           .onFailure { Log.w("RakazoSenderPush", "Could not post push", it) }
           .isSuccess
@@ -76,6 +76,9 @@ internal object SenderPush {
   internal fun shouldPlaySound(data: JSONObject, foreground: Boolean): Boolean =
     !foreground && data.optBoolean("notificationSound")
 
+  /** When the push was sent, so a late delivery reads as late. FCM reports 0 when it has no time. */
+  internal fun shownTime(sentTime: Long, now: Long): Long = if (sentTime in 1..now) sentTime else now
+
   private fun post(
     context: Context,
     data: JSONObject,
@@ -83,8 +86,10 @@ internal object SenderPush {
     botId: String,
     threadId: String,
     foreground: Boolean,
+    sentTime: Long,
   ) {
     val body = data.optString("notificationBody")
+    val time = shownTime(sentTime, System.currentTimeMillis())
     // Like the app's foreground handler, a push that arrives while the app is open stays quiet.
     val channel = when {
       foreground && Build.VERSION.SDK_INT < 31 -> Channels.LIVE
@@ -98,6 +103,8 @@ internal object SenderPush {
       .setSmallIcon(R.drawable.ic_rakazo_notification)
       .setContentTitle(title)
       .setContentText(body)
+      .setWhen(time)
+      .setShowWhen(true)
       .setStyle(Notification.BigTextStyle().bigText(body))
       .setContentIntent(openThread(context, data, botId, threadId))
       .setAutoCancel(true)
@@ -116,12 +123,12 @@ internal object SenderPush {
         data.optString("runId").takeIf(String::isNotBlank)?.let { putString(RakazoNotificationService.EXTRA_RUN_ID, it) }
         data.optString("groupId").takeIf(String::isNotBlank)?.let { putString("rakazo.groupId", it) }
       })
-    runCatching { addSender(context, builder, data, title, body) }
+    runCatching { addSender(context, builder, data, title, body, time) }
       .onFailure { Log.w("RakazoSenderPush", "Posting without the sender", it) }
     context.getSystemService(NotificationManager::class.java).notify(notificationId(threadId), builder.build())
   }
 
-  private fun addSender(context: Context, builder: Notification.Builder, data: JSONObject, title: String, body: String) {
+  private fun addSender(context: Context, builder: Notification.Builder, data: JSONObject, title: String, body: String, time: Long) {
     val sender = data.optJSONObject("sender") ?: return
     val name = sender.optString("name").takeIf(String::isNotBlank) ?: return
     val portrait = portrait(sender.optString("avatar"))
@@ -134,7 +141,7 @@ internal object SenderPush {
       .build()
     val user = Person.Builder().setName(context.applicationInfo.loadLabel(context.packageManager)).build()
     // The title says why it alerted ("… failed"), so it stays as the heading above the sender.
-    val style = Notification.MessagingStyle(user).addMessage(body, System.currentTimeMillis(), person)
+    val style = Notification.MessagingStyle(user).addMessage(body, time, person)
       .setConversationTitle(title).setGroupConversation(true)
     builder.setStyle(style)
   }
