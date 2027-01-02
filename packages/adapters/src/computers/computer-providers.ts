@@ -1,5 +1,6 @@
 import { boatComputer } from "../providers/computer/boat/boat-computer.js";
 import { boxdComputer } from "../providers/computer/boxd/boxd-computer.js";
+import { cloudflareComputer } from "../providers/computer/cloudflare-containers/cloudflare-computer.js";
 import { createosComputer } from "../providers/computer/createos/createos-computer.js";
 import { daytonaComputer } from "../providers/computer/daytona/daytona-computer.js";
 import { desktopComputer } from "../providers/computer/desktop/desktop-computer.js";
@@ -38,6 +39,7 @@ export const computerProviders = {
   kubernetes: kubernetesComputer,
   incus: incusComputer,
   exe: exeComputer,
+  "cloudflare-containers": cloudflareComputer,
   "local-vm": appleContainerComputer,
   desktop: desktopComputer,
   fake: fakeComputer,

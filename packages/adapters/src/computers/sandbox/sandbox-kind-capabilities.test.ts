@@ -43,6 +43,7 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
   kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false],
   incus: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   exe: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  "cloudflare-containers": [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   "local-vm": [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   wuying: [
     false,
@@ -75,6 +76,7 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
 const OPTIONAL_BROWSERS: KnownSandboxKind[] = [
   "boat",
   "boxd",
+  "cloudflare-containers",
   "daytona",
   "digitalocean",
   "docker",

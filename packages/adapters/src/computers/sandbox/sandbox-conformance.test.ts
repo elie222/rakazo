@@ -8,6 +8,7 @@ import {
   routeFakeBoatDownloads,
 } from "../../providers/computer/boat/boat-sandbox.test-support.js";
 import { fakeBoxdProvider } from "../../providers/computer/boxd/boxd-sandbox.test-support.js";
+import { emulatedCloudflare } from "../../providers/computer/cloudflare-containers/cloudflare-sandbox.test-support.js";
 import { emulatedCreateOS } from "../../providers/computer/createos/createos-sandbox.test-support.js";
 import { emulatedDaytona } from "../../providers/computer/daytona/daytona-sandbox.test-support.js";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
@@ -103,6 +104,11 @@ const fixtures: Record<KnownSandboxKind, SandboxConformanceFixture> = {
   },
   incus: { provider: () => emulatedIncus().provider, workspace: true, unsetEnv: true },
   exe: { provider: () => emulatedExe().provider, workspace: true, unsetEnv: true },
+  "cloudflare-containers": {
+    provider: () => emulatedCloudflare().provider,
+    workspace: true,
+    unsetEnv: true,
+  },
   kubernetes: { provider: () => emulatedKubernetes().provider, workspace: true, unsetEnv: true },
   createos: { provider: () => emulatedCreateOS().provider, workspace: false, unsetEnv: true },
   docker: {

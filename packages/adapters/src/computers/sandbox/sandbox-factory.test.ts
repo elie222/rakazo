@@ -123,6 +123,17 @@ describe("createSandboxProvider", () => {
     ).rejects.toThrow("must use https");
   });
 
+  it("boots Cloudflare as none until its Worker's address and token are set", async () => {
+    const cloudflareUrl = "https://computers.example.test";
+    const missing = await createSandboxProvider("cloudflare-containers", { cloudflareUrl });
+    expect(missing.describe().id).toBe("none");
+    const sandbox = await createSandboxProvider("cloudflare-containers", {
+      cloudflareUrl,
+      cloudflareToken: "test-token",
+    });
+    expect(sandbox.describe().id).toBe("cloudflare-containers");
+  });
+
   it("returns the exe.dev provider without contacting exe.dev", async () => {
     const sandbox = await createSandboxProvider("exe", { exeKey: "exe1.test-token" });
     expect(sandbox.describe()).toMatchObject({
@@ -174,7 +185,7 @@ describe("createSandboxProvider", () => {
 
   it("throws on unknown provider", async () => {
     await expect(createSandboxProvider("bogus", {})).rejects.toThrow(
-      'Unknown SANDBOX_PROVIDER "bogus". Use none | docker | boat | wuying | e2b | novita | daytona | createos | boxd | instabox | railway | digitalocean | kubernetes | incus | exe | local-vm | desktop | fake.',
+      'Unknown SANDBOX_PROVIDER "bogus". Use none | docker | boat | wuying | e2b | novita | daytona | createos | boxd | instabox | railway | digitalocean | kubernetes | incus | exe | cloudflare-containers | local-vm | desktop | fake.',
     );
   });
 
