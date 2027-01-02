@@ -1,7 +1,22 @@
+const NEAR_END_PX = 80;
+
 export function transcriptIsNearEnd(
   element: Pick<HTMLElement, "scrollHeight" | "scrollTop" | "clientHeight">,
 ): boolean {
-  return element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+  return element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_END_PX;
+}
+
+/**
+ * Whether a scroll that ends above the end is the reader leaving it. A chat that is changing size
+ * also moves by itself: down when it is put at an end that then grows, up as its content shrinks.
+ */
+export function transcriptReaderLeft(
+  previousScrollTop: number | null,
+  scrollTop: number,
+  resizing: boolean,
+): boolean {
+  if (previousScrollTop === null) return false;
+  return resizing ? previousScrollTop - scrollTop >= NEAR_END_PX : scrollTop !== previousScrollTop;
 }
 
 export function transcriptCanSnapAfterFrame(

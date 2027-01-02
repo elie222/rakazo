@@ -25,7 +25,9 @@ function Harness({ draft = "", placeholder }: { draft?: string; placeholder: str
       <div ref={composerActionsRef} data-measure="actions" />
       <div ref={composerFieldRef} data-measure="field" />
       <div ref={composerBarRef} data-measure="bar" data-expanded={expanded} />
-      <textarea ref={textareaRef} />
+      <div>
+        <textarea ref={textareaRef} value={draft} readOnly />
+      </div>
     </>
   );
 }
@@ -50,6 +52,8 @@ describe("composer placeholder layout", () => {
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    // Reduced motion, since this DOM cannot animate.
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -116,5 +120,35 @@ describe("composer placeholder layout", () => {
 
     render("", "a");
     expect(measure("bar").dataset.expanded).toBe("false");
+  });
+
+  it("does not shrink before its animation starts, so the chat above does not move", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    render("Message");
+    const composer = measure("bar").parentElement!;
+    composer.getBoundingClientRect = () => ({ ...rect(0, 300), height: 167.25 });
+    const textarea = composer.querySelector("textarea")!;
+    const held: string[] = [];
+    Object.defineProperty(textarea, "scrollHeight", {
+      get: () => {
+        held.push(composer.style.minHeight);
+        return textarea.value.includes("\n") ? 92 : 28;
+      },
+    });
+    const animate = vi.fn(() => {
+      held.push(composer.style.minHeight);
+      return { playState: "finished", cancel: () => undefined } as unknown as Animation;
+    });
+    measure("bar").animate = animate;
+    measure("field").animate = animate;
+    stubLayout(0, 300);
+
+    render("Message", "one\ntwo\nthree");
+    expect(measure("bar").dataset.expanded).toBe("true");
+    render("Message", "one");
+    expect(measure("bar").dataset.expanded).toBe("false");
+    expect(animate).toHaveBeenCalledTimes(4);
+    expect(new Set(held)).toEqual(new Set(["167.25px"]));
+    expect(composer.style.minHeight).toBe("");
   });
 });
