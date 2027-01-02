@@ -228,7 +228,9 @@ export function botModelState({
     images: defaultEntry?.images,
   });
   if (!choices.some((choice) => choice.key === shownKey)) {
-    choices.unshift(...chatModelChoices([], shownKey));
+    const saved =
+      selectedModel && catalogEntry(catalog, selectedModel.provider, selectedModel.modelId);
+    choices.unshift(...chatModelChoices([], shownKey, { label: shortModelName(saved?.label) }));
   }
   const shown = choices.find((choice) => choice.key === shownKey);
   // Its maker's mark, and its own name without its connection or the product word the mark stands for.

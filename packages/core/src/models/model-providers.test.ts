@@ -583,6 +583,7 @@ describe("chat model choices", () => {
         label: "retired-model",
         provider: "openai",
         modelId: "retired-model",
+        modelRouter: false,
       },
       ...connected,
     ]);
@@ -1481,5 +1482,19 @@ describe("buildModelPickerView router drill-down", () => {
     });
     expect(searchRoot.drillRows).toEqual([]);
     expect(searchRoot.sections.flatMap((s) => s.data.map((c) => c.key))).toHaveLength(4);
+  });
+
+  it("lists a router model that no connection offers directly, not behind a drill row", () => {
+    const selectedKey = "openrouter::vendor/model";
+    const root = buildModelPickerView(chatModelChoices([], selectedKey), {
+      selectedKey,
+      path: {},
+      searching: false,
+      expanded: new Set(),
+    });
+    expect(root.drillRows).toEqual([]);
+    expect(root.sections.map((s) => [s.heading, s.data.map((c) => c.title)])).toEqual([
+      [undefined, ["vendor/model"]],
+    ]);
   });
 });
