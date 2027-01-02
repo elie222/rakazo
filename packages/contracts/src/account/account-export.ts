@@ -271,6 +271,8 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     description: z.string(),
     content: z.string(),
     files: json.nullable(),
+    /** Absent from archives made before skill edits were tracked. */
+    edits: json.optional(),
     createdAt: IsoDate,
   }),
   /** Only in spaces the user owns. */

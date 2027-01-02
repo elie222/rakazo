@@ -238,6 +238,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   organization_mcp_server_spaces: bySpace,
   agent_skills: SHARED_ITEM,
+  content_revisions: SHARED_ITEM,
   agent_skill_spaces: {
     space: `${IN_SPACES} AND "skillId" IN (${sharedItemIds("agent_skills")})`,
   },

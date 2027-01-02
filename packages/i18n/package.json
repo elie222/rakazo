@@ -47,6 +47,7 @@
     "./restock-notify": "./src/restock-notify.ts",
     "./server-admin": "./src/account/server-admin.ts",
     "./search": "./src/search.ts",
+    "./skill-editor": "./src/bots/skill-editor.ts",
     "./thinking-level": "./src/thinking-level.ts",
     "./space-sharing": "./src/space-sharing.ts",
     "./ui-theme": "./src/account/ui-theme.ts",

@@ -784,6 +784,7 @@ model Organization {
   @@unique([slug])
   @@map("organization")
   agentSkills AgentSkill[]
+  contentRevisions ContentRevision[]
   capabilityInstalls CapabilityInstall[]
 
 }
@@ -1045,6 +1046,7 @@ model Space {
   emailLabels                 EmailLabel[]
   taughtSkills                TaughtSkill[]
   agentSkills                 AgentSkill[]
+  contentRevisions            ContentRevision[]
   agentImports                AgentImport[]
   connections                 Connection[]
   capabilities                CapabilityInstall[]
@@ -2355,6 +2357,44 @@ model AgentSkill {
   @@index([installId])
   // Case-insensitive unique index agent_skills_spaceId_userId_name_lower_key is created in SQL.
   @@map("agent_skills")
+}
+
+/// Append-only revision history for versioned text (skills, bot instructions, and future targets).
+/// Each row stores the text snapshot replaced by that edit, ordered by monotonic `revision` per target.
+model ContentRevision {
+  id             String        @id @default(cuid())
+  /// "skill" | "bot_instructions" (extensible to future versioned text targets).
+  targetKind     String
+  targetId       String
+  /// Relative file path within the target, or null for the primary document (SKILL.md / instructions).
+  path           String?
+  /// Monotonically increasing revision number per (targetKind, targetId).
+  revision       Int
+  /// Previous text snapshot replaced by this edit (null when a supporting file was newly added).
+  content        String?
+  /// Current text snapshot written by this edit (null when a supporting file was removed or omitted for legacy backfills).
+  afterContent   String?
+  spaceId        String?
+  space          Space?        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  memberUserId   String?
+  authorUserId   String?
+  authorBotId    String?
+  authorBotName  String?
+  reason         String?
+  undone         Boolean       @default(false)
+  sourceRunId    String?
+  sourceThreadId String?
+  createdAt      DateTime      @default(now())
+
+  @@unique([targetKind, targetId, revision])
+  @@index([targetKind, targetId, createdAt(sort: Desc)])
+  @@index([spaceId])
+  @@index([organizationId])
+  @@index([userId])
+  @@map("content_revisions")
 }
 
 model Connection {

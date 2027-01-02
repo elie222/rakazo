@@ -58,6 +58,7 @@ import {
   visibleBotWhere,
 } from "./bot-access.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
+import { loadBotInstructionHistories } from "./bot-instructions.js";
 import { botThreadPreviews } from "./bot-previews.js";
 import {
   assertCanChangeBot,
@@ -361,36 +362,43 @@ export function createRepos(
     ).map(withViewerThread);
     const threadIds = rows.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
     const profile = options.detail && rows[0]?.avatarSetPinned ? rows[0] : undefined;
-    const [bots, callMessages, { previews, newestAt }, avatarOwner] = await Promise.all([
-      withLatestBotRuns(prisma, rows),
-      capabilities.phoneCallsEnabled && threadIds.length
-        ? prisma.message.findMany({
-            where: {
-              threadId: { in: threadIds },
-              createdAt: {
-                gt: new Date(
-                  Date.now() -
-                    (capabilities.phoneCallRingSeconds ??
-                      phoneCallSettings().phoneCallRingSeconds) *
-                      1000,
-                ),
+    const [bots, callMessages, { previews, newestAt }, avatarOwner, botRevisions] =
+      await Promise.all([
+        withLatestBotRuns(prisma, rows),
+        capabilities.phoneCallsEnabled && threadIds.length
+          ? prisma.message.findMany({
+              where: {
+                threadId: { in: threadIds },
+                createdAt: {
+                  gt: new Date(
+                    Date.now() -
+                      (capabilities.phoneCallRingSeconds ??
+                        phoneCallSettings().phoneCallRingSeconds) *
+                        1000,
+                  ),
+                },
+                role: "bot",
+                clientNonce: { startsWith: "call:", endsWith: ":request" },
               },
-              role: "bot",
-              clientNonce: { startsWith: "call:", endsWith: ":request" },
-            },
-            orderBy: { seq: "desc" },
-            distinct: ["threadId"],
-            select: { threadId: true, role: true, blocks: true },
-          })
-        : Promise.resolve([]),
-      botThreadPreviews(prisma, threadIds),
-      profile
-        ? prisma.user.findUnique({
-            where: { id: profile.userId },
-            select: { botAvatarSet: true },
-          })
-        : Promise.resolve(undefined),
-    ]);
+              orderBy: { seq: "desc" },
+              distinct: ["threadId"],
+              select: { threadId: true, role: true, blocks: true },
+            })
+          : Promise.resolve([]),
+        botThreadPreviews(prisma, threadIds),
+        profile
+          ? prisma.user.findUnique({
+              where: { id: profile.userId },
+              select: { botAvatarSet: true },
+            })
+          : Promise.resolve(undefined),
+        options.detail
+          ? loadBotInstructionHistories(
+              prisma,
+              rows.map((bot) => ({ id: bot.id, spaceId: bot.spaceId, userId: bot.userId })),
+            )
+          : Promise.resolve(new Map()),
+      ]);
     const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));
     return bots.map((bot) => {
       const threadId = bot.thread?.id;
@@ -427,7 +435,9 @@ export function createRepos(
         canEdit,
         canManageAccess,
         ...(options.detail && {
-          ...botHistory(bot),
+          ...(botRevisions.has(bot.id)
+            ? { instructionHistory: botRevisions.get(bot.id)! }
+            : botHistory(bot)),
           speakInExternalMeetings: bot.speakInExternalMeetings,
           speakInInternalMeetings: bot.speakInInternalMeetings,
           avatarSetPinned: bot.avatarSetPinned,

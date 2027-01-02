@@ -18,6 +18,7 @@ const LOCK_ORDER = [
   ["routines", "id"],
   ["pages", "id"],
   ["taught_skills", "id"],
+  ["agent_skills", "id"],
   ["computers", "id"],
   ["meeting_sessions", "id"],
   ["phone_calls", "id"],

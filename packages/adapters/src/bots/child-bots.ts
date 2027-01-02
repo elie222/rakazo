@@ -30,6 +30,7 @@ import {
   computerScopeKey,
   createRepos,
   createThreadMessageInTransaction,
+  deleteContentRevisions,
   deletePageShareSecrets,
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
@@ -565,15 +566,14 @@ export async function destroyBot(
       });
       const syncCalendars = await releaseCalendarAutoJoin(tx, bot.id, deps);
       const meetingRetirements = await deps.meetings?.recordBotRetirements(tx, bot);
-      // Under the bot's lock, so a member's computer being made now waits and then is refused.
       const memberComputers = await retireMemberComputers(tx, deps.jobs, { memberBotId: bot.id });
       await queueBotDevSandboxCleanup(tx, deps.jobs, bot.id);
+      await deleteContentRevisions(tx, "bot_instructions", bot.id);
       await tx.bot.delete({ where: { id: bot.id } });
-      if (webhookSecretId) {
+      if (webhookSecretId)
         await tx.secret.deleteMany({
           where: { id: webhookSecretId, kind: "webhook", spaceId: bot.spaceId },
         });
-      }
       if (dedicated) await tx.computer.delete({ where: { id: dedicated.id } });
       return {
         artifactKeys: [
