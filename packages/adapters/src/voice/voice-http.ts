@@ -196,12 +196,20 @@ export function voiceAccountIssue(
 
 /** The voice provider failed on its side or did not answer in time; the person can try again. */
 export class VoiceProviderUnavailableError extends ClientError {
+  readonly providerStatus?: number;
+  readonly failureReason?: "missing_audio" | "blocked" | "invalid_audio" | "provider_error";
+
   constructor(
     message = "The voice service is not responding. Try again in a moment.",
-    options?: ErrorOptions,
+    options?: ErrorOptions & {
+      providerStatus?: number;
+      failureReason?: VoiceProviderUnavailableError["failureReason"];
+    },
   ) {
     super("SERVICE_UNAVAILABLE", message, "SERVICE_UNAVAILABLE", options);
     this.name = "VoiceProviderUnavailableError";
+    this.providerStatus = options?.providerStatus;
+    this.failureReason = options?.failureReason;
   }
 }
 
@@ -222,7 +230,11 @@ export function voiceRequestError(
   if (code || status === 401 || status === 403) return new VoiceAccountError(code, message);
   // The provider's own text stays in the cause: a server error can carry its internals.
   if (status >= 500)
-    return new VoiceProviderUnavailableError(undefined, { cause: new Error(message) });
+    return new VoiceProviderUnavailableError(undefined, {
+      cause: new Error(message),
+      providerStatus: status,
+      failureReason: "provider_error",
+    });
   // Only the display-safe response may contribute a reason to logs.
   return new VoiceProviderRefusedError(message, status, reasonCode(body));
 }

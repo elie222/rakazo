@@ -27,6 +27,7 @@ import {
   createLifecycleEmailSender,
   createMediaGenerationProvider,
   createMeetingServices,
+  createModelOAuthLogin,
   createPaymentWalletProvider,
   createPluginMarketplace,
   createPushDelivery,
@@ -110,6 +111,7 @@ import { mountBrowserSync } from "./computers/browser-sync-http.js";
 import { startHomeCleanup } from "./computers/home-cleanup.js";
 import { localSignupAdmitter, mountLocalComputerHost } from "./computers/local-settings.js";
 import { mountScreenTarget } from "./computers/screen-proxy.js";
+import { sweepExpiredArtifactUploadParts } from "./content/artifact-chunked-uploads.js";
 import { mountArtifactHttpRoutes } from "./content/artifact-routes.js";
 import { storeInboundAttachment } from "./content/artifacts.js";
 import { mountPageAppRoutes } from "./content/page-app-routes.js";
@@ -208,6 +210,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     billing: billingOverride,
     remoteConnectors,
     modelConnectionFetch,
+    modelOAuthFetch,
     pluginRepoFetcher,
     pluginMarketplaceRead,
     logger: loggerOverride,
@@ -304,9 +307,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     prisma,
     secrets,
     env.mcpAllowPrivateEndpoint,
+    events,
   );
-  const oauthLogins = new PiOAuthLogins<ModelCredential>(undefined, { prisma, secrets }, (ended) =>
-    recordSignInEnded(analytics, ended),
+  const oauthLogins = new PiOAuthLogins<ModelCredential>(
+    modelOAuthFetch ? createModelOAuthLogin({ fetch: modelOAuthFetch }) : undefined,
+    { prisma, secrets },
+    (ended) => recordSignInEnded(analytics, ended),
   );
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const memory = new MarkdownMemoryStore(prisma);
@@ -633,6 +639,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     notifyExpiringModelSignIns({ prisma, secretStore: secrets, events, notifications }),
     (error) => getLogger().error("expiring model sign-in notice sweep failed", error),
   );
+  const stopExpiredUploadPartCleanup = startPeriodicSweep(
+    async (signal) => {
+      await sweepExpiredArtifactUploadParts({ prisma, artifacts })(signal);
+    },
+    (error) => getLogger().error("expired artifact upload part sweep failed", error),
+  );
   const meetingRuntime = new PiAgentRuntime();
   const meetingMedia =
     meetingMediaConfig &&
@@ -957,7 +969,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
         const cacheCleanup = await stoppingHomeCleanup;
-        await Promise.all([stopOrganizationDeletions(), stopExpiringSignInNotices()]);
+        await Promise.all([
+          stopOrganizationDeletions(),
+          stopExpiringSignInNotices(),
+          stopExpiredUploadPartCleanup(),
+        ]);
         await reconciler?.stop();
         await oauthTokenUpgrade;
         await mcpArgsMove;

@@ -1,10 +1,14 @@
 import type {
+  MessageBlock,
   ModelCatalogEntry,
   ModelCredential,
   ModelRoleChoice,
   ThinkingLevel,
+  ThreadMessage,
 } from "@rakazo/contracts";
 import { modelRoleConnectionId, OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+import { isDurableMessage } from "../messages/message-pages.js";
+import { selectableMessageText } from "../messages/message-text.js";
 import { modelMark } from "../models/model-marks.js";
 import type { ChatModelChoice, ConnectedModelChoice } from "../models/model-providers.js";
 import {
@@ -26,6 +30,60 @@ export function botModelKey(bot: {
   return bot.modelProvider && bot.modelId
     ? modelOptionKey(bot.modelProvider, bot.modelId, bot.modelCredentialId)
     : "";
+}
+
+/**
+ * The bot's effective model key, falling back to the space default when the bot follows it.
+ * Used to detect when a chat's model actually changed (independent of thinking level).
+ */
+export function effectiveBotModelKey(
+  bot?: {
+    modelProvider?: string | null;
+    modelId?: string | null;
+    modelCredentialId?: string | null;
+  } | null,
+  me?: {
+    defaultProvider?: string | null;
+    defaultModel?: string | null;
+    defaultCredentialId?: string | null;
+  } | null,
+): string {
+  const own = bot ? botModelKey(bot) : "";
+  if (own) return own;
+  if (me?.defaultProvider && me.defaultModel) {
+    return modelOptionKey(me.defaultProvider, me.defaultModel, me.defaultCredentialId);
+  }
+  return "";
+}
+
+/**
+ * The connection backing a bot's active model (its own choice, or the space default when it
+ * follows it), or null when none matches.
+ */
+export function activeModelCredential<
+  T extends Pick<ModelCredential, "id" | "provider" | "reconnectRequired">,
+>({
+  bot,
+  me,
+  credentials,
+}: {
+  bot?: { modelProvider?: string | null; modelCredentialId?: string | null } | null;
+  me?: { defaultProvider?: string | null; defaultCredentialId?: string | null } | null;
+  credentials?: readonly T[] | null;
+}): T | null {
+  if (!credentials?.length) return null;
+  const credentialId = bot?.modelProvider ? bot.modelCredentialId : me?.defaultCredentialId;
+  if (credentialId) {
+    const direct = credentials.find((entry) => entry.id === credentialId);
+    if (direct) return direct;
+  }
+  const provider = bot?.modelProvider ?? me?.defaultProvider ?? null;
+  if (!provider) return null;
+  return (
+    credentials.find((entry) => entry.provider === provider && entry.reconnectRequired) ??
+    credentials.find((entry) => entry.provider === provider) ??
+    null
+  );
 }
 
 export type ConnectableCliProvider = {
@@ -271,6 +329,7 @@ export function botModelState({
     },
     /** No connected provider offers a model, so a picker should offer to connect one. */
     nothingConnected: connected.length === 0,
+    selectedProvider: provider,
     selectedName,
     selectedMark,
     thinkingLevels,
@@ -418,4 +477,72 @@ export function fallbackModelOffer({
     return { label, key: state.savedModelKey(choice.key) };
   }
   return null;
+}
+
+const PROMPT_CACHE_WINDOW_MS: Record<string, number> = {
+  deepseek: 60 * 60_000,
+  "openai-codex": 30 * 60_000,
+  openai: 10 * 60_000,
+};
+const DEFAULT_PROMPT_CACHE_WINDOW_MS = 5 * 60_000;
+/** Minimum chat text (~10k tokens at ~4 chars/token) before a cache reset is worth noting. */
+const PROMPT_CACHE_MIN_CHARS = 40_000;
+
+/**
+ * Latest bot reply timestamp worth warning about on a model switch, or null when the chat is still
+ * too short (or has no user messages yet) for a prompt cache reset to matter.
+ */
+export function promptCacheReplyAt(
+  snapshot:
+    | {
+        olderCursor?: number | null;
+        messages?: readonly {
+          id: string;
+          role: ThreadMessage["role"];
+          blocks?: readonly MessageBlock[];
+          runId?: string | null;
+          createdAt?: string | null;
+        }[];
+        latestTerminal?: { completedAt?: string | null };
+      }
+    | null
+    | undefined,
+): string | null {
+  if (!snapshot) return null;
+  const messages = snapshot.messages ?? [];
+  const hasOlderHistory = snapshot.olderCursor != null;
+  let lastReplyAt: string | null = null;
+  let hasUserMessage = hasOlderHistory;
+  let totalChars = 0;
+
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (!message || !isDurableMessage(message)) continue;
+    if (message.role === "user") hasUserMessage = true;
+    // A message without a run, such as a greeting, did not come from a model.
+    if (!lastReplyAt && message.role === "bot" && message.runId && message.createdAt) {
+      lastReplyAt = message.createdAt;
+    }
+    if (!hasOlderHistory && totalChars < PROMPT_CACHE_MIN_CHARS && message.blocks) {
+      totalChars += selectableMessageText({ blocks: message.blocks }).length;
+    }
+  }
+
+  if (!hasUserMessage) return null;
+  if (!hasOlderHistory && totalChars < PROMPT_CACHE_MIN_CHARS) return null;
+  return lastReplyAt ?? snapshot.latestTerminal?.completedAt ?? null;
+}
+
+/** Whether the active thread likely still has a warm prompt cache for the current provider. */
+export function hasWarmPromptCache(
+  lastReplyAt: string | null | undefined,
+  provider?: string | null,
+  now = Date.now(),
+): boolean {
+  if (!lastReplyAt) return false;
+  const ts = Date.parse(lastReplyAt);
+  if (!Number.isFinite(ts)) return false;
+  const windowMs = (provider && PROMPT_CACHE_WINDOW_MS[provider]) || DEFAULT_PROMPT_CACHE_WINDOW_MS;
+  const ageMs = now - ts;
+  return ageMs >= -60_000 && ageMs < windowMs;
 }

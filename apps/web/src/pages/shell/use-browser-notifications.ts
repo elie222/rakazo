@@ -76,7 +76,7 @@ type ChatAlertOptions = {
   notificationSounds?: boolean;
   /** Current groups, so a snooze that lands after a reply was queued is still honored. */
   groupsRef?: RefObject<readonly SnoozableChat[]>;
-  /** The server's roster signals: one when the stream opens, then one per change. */
+  /** The server's roster signals: one per change, and one on reconnect. */
   roster?: RosterSignals;
 };
 
@@ -271,8 +271,10 @@ export function useBrowserNotifications(
     const desktop = desktopBridge();
     let cursor = "";
     let attempt = 0;
+    let openingRosterPending = false;
     const stop = followStream(
       (signal) => {
+        openingRosterPending = attempt === 0;
         const resume = notificationResumeState(queryClient, cursor, attempt++);
         return rpc.notifications.subscribe(
           {
@@ -294,6 +296,11 @@ export function useBrowserNotifications(
       (frame) => {
         if (frame.cursor) cursor = frame.cursor;
         if (frame.type === "roster") {
+          const opening = openingRosterPending;
+          openingRosterPending = false;
+          // The initial connection opens while bootstrap is already reading the roster; only
+          // subsequent changes and reconnects trigger a re-read.
+          if (opening && !frame.chatOnly && !frame.own) return;
           rosterRef.current?.changed(frame.own === true);
           if (!frame.chatOnly) void refreshSpaceMembers();
           void spaceChanged("browserRouting");

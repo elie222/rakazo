@@ -325,6 +325,53 @@ describe.skipIf(!enabled)("dashboard list (PostgreSQL)", () => {
     });
   });
 
+  it("lists a finished run's connection card only to the member who started it", async () => {
+    const actor: Actor = {
+      ...identity,
+      email: "fixture@example.test",
+      isDeploymentOwner: false,
+    };
+
+    await runAsTenant(actor, async () => {
+      const postCard = async (userId: string) => {
+        const run = await prisma.run.create({
+          data: {
+            spaceId: actor.spaceId,
+            userId,
+            botId: identity.botId,
+            threadId: identity.threadId,
+            prompt: "Add a server",
+            status: "completed",
+            trigger: "user",
+          },
+        });
+        return createThreadMessage(prisma, {
+          threadId: identity.threadId,
+          role: "bot",
+          botId: identity.botId,
+          runId: run.id,
+          blocks: [
+            {
+              kind: "mcp_approval",
+              name: "CRM Server",
+              serverId: "srv-1",
+              transport: "streamable_http",
+              endpoint: "https://example.com/mcp",
+              needsOAuth: true,
+              status: "pending",
+            },
+          ],
+        });
+      };
+      const own = await postCard(actor.userId);
+      await postCard("other-user");
+
+      const pending = await listDashboardCards(prisma, actor, { status: "pending", limit: 50 });
+      expect(pending.pendingCount).toBe(1);
+      expect(pending.items.map((item) => item.messageId)).toEqual([own.id]);
+    });
+  });
+
   it("dismisses pending ask, app_connect, mcp_approval, and choice cards idempotently", async () => {
     const actor: Actor = {
       ...identity,
@@ -488,6 +535,59 @@ describe.skipIf(!enabled)("dashboard list (PostgreSQL)", () => {
         kind: "mcp_approval",
         status: "dismissed",
       });
+    });
+  });
+
+  it("tells open chats a dismissed ask cancelled its run, except for a helper's own thread", async () => {
+    const actor: Actor = {
+      ...identity,
+      email: "fixture@example.test",
+      isDeploymentOwner: false,
+    };
+    const events = createThreadEvents(prisma);
+
+    await runAsTenant(actor, async () => {
+      const helperThread = await prisma.thread.create({
+        data: { spaceId: actor.spaceId, userId: actor.userId, helperBotId: identity.botId },
+      });
+      const dismissAsk = async (threadId: string, trigger: string) => {
+        const run = await prisma.run.create({
+          data: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            botId: identity.botId,
+            threadId,
+            prompt: "Wait for dismiss",
+            status: "waiting_input",
+            trigger,
+          },
+        });
+        const card = await createThreadMessage(prisma, {
+          threadId: identity.threadId,
+          role: "bot",
+          botId: identity.botId,
+          runId: run.id,
+          blocks: [{ kind: "ask", text: "Send the draft?", status: "pending" }],
+        });
+        await dismissDashboardCard({ prisma, events }, actor, {
+          messageId: card.id,
+          blockIndex: 0,
+        });
+        return run.id;
+      };
+      const chatRunId = await dismissAsk(identity.threadId, "user");
+      const helperRunId = await dismissAsk(helperThread.id, "helper");
+
+      const appended = await prisma.event.findMany({
+        where: { runId: { in: [chatRunId, helperRunId] } },
+        orderBy: { seq: "asc" },
+        select: { type: true, threadId: true, runId: true },
+      });
+      expect(appended).toEqual([
+        { type: "thread.message.updated", threadId: identity.threadId, runId: chatRunId },
+        { type: "run.cancelled", threadId: identity.threadId, runId: chatRunId },
+        { type: "thread.message.updated", threadId: identity.threadId, runId: helperRunId },
+      ]);
     });
   });
 });

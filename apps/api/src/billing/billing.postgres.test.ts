@@ -418,6 +418,7 @@ describePostgres("billing service (PostgreSQL)", () => {
         {
           name: "subscription_cancel_feedback",
           billingCustomerId: customerId,
+          billingProvider: emulator.describe().id,
           reason: "missing_features",
           commented: true,
         },
@@ -658,7 +659,33 @@ describePostgres("billing service (PostgreSQL)", () => {
 
       const synced = await billingAccountForOrganization(prisma, blockedOrg);
       expect(synced?.status).toBe("canceled");
+      expect(synced?.trialCardBlocked).toBe(true);
       expect(sub.status).toBe("canceled");
+      await expect(guarded.status(actor)).resolves.toMatchObject({
+        access: false,
+        trialAvailable: false,
+        trialCardBlocked: true,
+      });
+
+      // A follow-up webhook for the already-canceled subscription preserves the blocked-trial notice.
+      await guarded.sync(customerId);
+      await expect(guarded.status(actor)).resolves.toMatchObject({
+        access: false,
+        trialAvailable: false,
+        trialCardBlocked: true,
+      });
+
+      // Subscribing immediately (no trial) succeeds and clears the blocked-trial notice.
+      await guarded.checkout(actor);
+      const paidSubId = emulator.completeCheckout(customerId);
+      const paidSub = emulator.subscriptions.find((s) => s.subscriptionId === paidSubId)!;
+      expect(paidSub.status).toBe("active");
+      await guarded.sync(customerId);
+      const active = await billingAccountForOrganization(prisma, blockedOrg);
+      expect(active?.trialCardBlocked).toBe(false);
+      const activeStatus = await guarded.status(actor);
+      expect(activeStatus.access).toBe(true);
+      expect(activeStatus.trialCardBlocked).toBeUndefined();
     } finally {
       await prisma.organization.deleteMany({ where: { id: blockedOrg } });
       await prisma.user.deleteMany({ where: { id: blockedOwnerId } });

@@ -465,6 +465,60 @@ describe("thread cards", () => {
     ]);
   });
 
+  it("draws a chart between its text, grows to fit it, and names it once its viewer keeps exiting", async () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => new Response(`/* ${new URL(url).pathname} */`)),
+    );
+    await act(async () =>
+      renderBlocks([
+        text("Before"),
+        {
+          kind: "chart",
+          name: "plot-1.png",
+          spec: { title: "Sales by brand" },
+          data: [{ brand: "A", sales: 3 }],
+        },
+        text("After"),
+      ]),
+    );
+    const pieces = () =>
+      [...container.firstElementChild!.children].map((piece) => piece.textContent);
+    const viewer = () =>
+      appWebView.mock.lastCall?.[0] as unknown as {
+        source: { html: string };
+        onMessage: (event: { nativeEvent: { data: string } }) => void;
+        onRenderProcessGone: () => void;
+      };
+    await vi.waitFor(() =>
+      expect(viewer()?.source.html).toContain("/* /api/v1/assets/chart-runtime.js */"),
+    );
+    expect(viewer().source.html).toContain('"brand":"A"');
+    expect(pieces()).toEqual(["Before", "", "After"]);
+
+    const report = (height: unknown) =>
+      act(() =>
+        viewer().onMessage({
+          nativeEvent: { data: JSON.stringify({ type: "rakazo-chart:height", height }) },
+        }),
+      );
+    const chart = () => styleOf(container.querySelector('[aria-label="Sales by brand"]'));
+    report(588);
+    expect(chart()).toMatchObject({ height: 588 });
+    report("tall");
+    expect(chart()).toMatchObject({ height: 588 });
+    report(1e9);
+    expect(chart()).toMatchObject({ height: 1280 });
+
+    act(() => viewer().onRenderProcessGone());
+    act(() => viewer().onRenderProcessGone());
+    expect(pieces()).toEqual(["Before", "", "After"]);
+    act(() => viewer().onRenderProcessGone());
+    expect(pieces()).toEqual(["Before", "Sales by brandCould not render chart", "After"]);
+  });
+
   it("folds an MCP app card away while its app reports no height", async () => {
     await act(async () => {
       root.render(

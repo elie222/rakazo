@@ -1104,7 +1104,7 @@ describe("releaseUserControl", () => {
   function controlTx(cleared: number, recordings: string[] = []) {
     return {
       $queryRaw: vi.fn().mockResolvedValue(recordings.map((id) => ({ id }))),
-      $executeRaw: vi.fn().mockResolvedValue(0),
+      $executeRaw: vi.fn().mockResolvedValue(cleared),
       message: { create: vi.fn(async () => ({ id: "draft-message" })) },
       taughtSkill: {
         findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => ({
@@ -1153,16 +1153,12 @@ describe("releaseUserControl", () => {
 
     await expect(releaseUserControl(prisma, input, fanout)).resolves.toBe(true);
 
-    expect(tx.computer.updateMany).toHaveBeenCalledWith({
-      where: { id: "computer-1", spaceId: "workspace-1", controlLeaseId: "lease-1" },
-      data: {
-        controlHolder: "none",
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
-      },
-    });
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    const [sqlStrings, ...sqlParams] = tx.$executeRaw.mock.calls[0]!;
+    expect(sqlStrings.join("?")).toContain(
+      `CASE WHEN state = 'booting' THEN "updatedAt" ELSE NOW() END`,
+    );
+    expect(sqlParams).toEqual(["computer-1", "workspace-1", "lease-1"]);
     expect(tx.event.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

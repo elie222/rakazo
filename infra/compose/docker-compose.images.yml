@@ -308,7 +308,6 @@ x-app-environment: &app-environment # Runtime
   SANDBOX_TEMPLATE:
   E2B_API_KEY:
   DAYTONA_API_KEY:
-  DAYTONA_API_URL:
   DAYTONA_TARGET:
   DAYTONA_SNAPSHOT:
   BOAT_API_KEY:
@@ -465,9 +464,11 @@ services:
           "CMD-SHELL",
           "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}",
         ]
-      interval: 5s
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 2
+      start_period: 2m
+      start_interval: 1s
 
   # Pull-only stub so `compose up` fetches the published desktop image without a checkout.
   computer:
@@ -569,12 +570,16 @@ services:
     healthcheck:
       test:
         - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:7091/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 10s
+        - bash
+        - -c
+        # Starting node for each probe costs more CPU than the idle service itself.
+        - |-
+          exec 3<>/dev/tcp/127.0.0.1/7091 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && read -r _ status _ <&3 && [ "$$status" = 200 ]
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 3
+      start_period: 2m
+      start_interval: 1s
 
   # Applies migrations as the database owner, creates the runtime login, and exits. Only this
   # container gets the owner login: the API and worker connect as rakazo_app, which row-level
@@ -719,12 +724,16 @@ services:
     healthcheck:
       test:
         - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:3100/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 10s
+        - bash
+        - -c
+        # Starting node for each probe costs more CPU than the idle service itself.
+        - |-
+          exec 3<>/dev/tcp/127.0.0.1/3100 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && read -r _ status _ <&3 && [ "$$status" = 200 ]
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 3
+      start_period: 2m
+      start_interval: 1s
 
   worker:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
@@ -740,10 +749,11 @@ services:
     stop_grace_period: 50m
     healthcheck:
       test: ["CMD", "node", "dist/health-check.js"]
-      interval: 30s
+      interval: 60s
       timeout: 5s
-      retries: 3
+      retries: 2
       start_period: 2m
+      start_interval: 1s
     init: true
     security_opt:
       - no-new-privileges:true
@@ -911,9 +921,11 @@ services:
         - node
         - -e
         - fetch('http://127.0.0.1:7092/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 15s
+      interval: 60s
       timeout: 5s
-      retries: 10
+      retries: 3
+      start_period: 2m
+      start_interval: 1s
 
 volumes:
   ingress:

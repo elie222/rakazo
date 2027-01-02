@@ -8,10 +8,11 @@ import {
 import { Prisma } from "../generated/prisma/client.js";
 
 type Tx = Prisma.TransactionClient;
+export const MICROS_PER_CENT = 10_000n;
 const CreditAllocations = z
   .array(z.looseObject({ lotId: z.string(), amountMicros: z.string().regex(/^-?\d+$/) }))
   .nullable();
-export type CreditAllocation = { lotId: string; amountMicros: string };
+type CreditAllocation = { lotId: string; amountMicros: string };
 
 /** The lots a call drew from. Refunds are computed from them, so another shape is rejected. */
 export function storedCreditAllocations(entry: {
@@ -67,8 +68,10 @@ export async function prepareCreditLots(
   // Previous-release calls have already debited the wallet. Attach their funding before
   // reconciling the aggregate balance so a late release retains its original expiry.
   for (;;) {
-    const calls = await tx.$queryRaw<Array<{ id: string; amountMicros: bigint; createdAt: Date }>>`
-      SELECT id,"amountMicros","createdAt" FROM model_credit_entries
+    const calls = await tx.$queryRaw<
+      Array<{ id: string; kind: string; amountMicros: bigint; createdAt: Date }>
+    >`
+      SELECT id,kind,"amountMicros","createdAt" FROM model_credit_entries
       WHERE "organizationId"=${organizationId} AND source LIKE 'call:%'
         AND allocations IS NULL AND "amountMicros"<0
       ORDER BY "createdAt",id LIMIT 100`;
@@ -79,7 +82,7 @@ export async function prepareCreditLots(
         organizationId,
         -call.amountMicros,
         call.createdAt,
-        call.createdAt,
+        { createdBefore: call.createdAt, kind: call.kind },
       );
       await tx.billingEntry.update({
         where: { id: call.id },
@@ -209,7 +212,40 @@ async function coverDisputeDebt(tx: Tx, organizationId: string, repaid: CreditAl
   }
 }
 
-/** Refunds remove expired value before charging any funds already spent. */
+export async function createCreditGrantLot(
+  tx: Tx,
+  grant: {
+    id: string;
+    organizationId: string;
+    amountMicros: bigint;
+    userId?: string;
+    expiresAt?: Date;
+  },
+) {
+  await tx.billingEntry.create({
+    data: {
+      id: grant.id,
+      source: grant.id,
+      organizationId: grant.organizationId,
+      ...(grant.userId ? { userId: grant.userId } : {}),
+      amountMicros: grant.amountMicros,
+    },
+  });
+  await tx.modelCreditLot.create({
+    data: {
+      id: grant.id,
+      organizationId: grant.organizationId,
+      amountMicros: grant.amountMicros,
+      availableMicros: grant.amountMicros,
+      ...(grant.expiresAt ? { expiresAt: grant.expiresAt } : {}),
+    },
+  });
+  await tx.modelCreditAccount.update({
+    where: { organizationId: grant.organizationId },
+    data: { balanceMicros: { increment: grant.amountMicros } },
+  });
+}
+
 export async function resizeCreditLot(tx: Tx, id: string, amountMicros: bigint, expiresAt?: Date) {
   const lot = await tx.modelCreditLot.findUniqueOrThrow({ where: { id } });
   if (lot.expiresAt && expiresAt && lot.expiresAt.getTime() !== expiresAt.getTime())
@@ -219,8 +255,6 @@ export async function resizeCreditLot(tx: Tx, id: string, amountMicros: bigint, 
     (!expiresAt || lot.expiresAt?.getTime() === expiresAt.getTime())
   )
     return;
-  // A cut removes expired value first. Restored credits are spendable until the caller expires a
-  // lapsed lot again.
   const expiredMicros =
     amountMicros < lot.amountMicros
       ? positive(lot.expiredMicros + amountMicros - lot.amountMicros)
@@ -230,12 +264,16 @@ export async function resizeCreditLot(tx: Tx, id: string, amountMicros: bigint, 
     where: { id },
     data: { amountMicros, availableMicros, expiredMicros, ...(expiresAt ? { expiresAt } : {}) },
   });
-  await setExpiredCredits(tx, id, expiredMicros);
+  if (expiredMicros !== lot.expiredMicros)
+    await setExpiredCredits(tx, id, lot.organizationId, expiredMicros);
 }
 
-/** Account row must already be locked. Expiration has its own durable financial delta. */
-export async function setExpiredCredits(tx: Tx, lotId: string, expiredMicros: bigint) {
-  const lot = await tx.modelCreditLot.findUniqueOrThrow({ where: { id: lotId } });
+async function setExpiredCredits(
+  tx: Tx,
+  lotId: string,
+  organizationId: string,
+  expiredMicros: bigint,
+) {
   const source = `expiry:${lotId}`;
   const existing = await tx.billingEntry.findUnique({ where: { source } });
   const amountMicros = -expiredMicros;
@@ -243,11 +281,11 @@ export async function setExpiredCredits(tx: Tx, lotId: string, expiredMicros: bi
   if (delta === 0n) return;
   await tx.billingEntry.upsert({
     where: { source },
-    create: { source, organizationId: lot.organizationId, amountMicros },
+    create: { source, organizationId, amountMicros },
     update: { amountMicros },
   });
   await tx.modelCreditAccount.update({
-    where: { organizationId: lot.organizationId },
+    where: { organizationId },
     data: { balanceMicros: { increment: delta } },
   });
 }
@@ -262,18 +300,36 @@ export async function expireCreditLots(tx: Tx, organizationId: string, now: Date
       where: { id: lot.id },
       data: { availableMicros: 0n, expiredMicros },
     });
-    await setExpiredCredits(tx, lot.id, expiredMicros);
+    await setExpiredCredits(tx, lot.id, lot.organizationId, expiredMicros);
   }
 }
 
-/** A plan's monthly allowance and the trial's starter credit: the funds kind limits cap. */
+const INCLUDED_LOT_PREFIXES = ["plan:", "grant:"] as const;
+
 const INCLUDED_LOTS = {
-  OR: [{ id: { startsWith: "plan:" } }, { id: { startsWith: "grant:" } }],
+  OR: INCLUDED_LOT_PREFIXES.map((prefix) => ({ id: { startsWith: prefix } })),
 } satisfies Prisma.ModelCreditLotWhereInput;
 
-/** SQL twin of `INCLUDED_LOTS`, for a lot id in a stored allocation. */
 export const INCLUDED_LOT_ID_SQL = (lotId: Prisma.Sql) =>
-  Prisma.sql`(${lotId} LIKE 'plan:%' OR ${lotId} LIKE 'grant:%')`;
+  Prisma.sql`(${Prisma.join(
+    INCLUDED_LOT_PREFIXES.map((prefix) => Prisma.sql`${lotId} LIKE ${`${prefix}%`}`),
+    " OR ",
+  )})`;
+
+export async function eligibleLotTotals(tx: Tx, organizationId: string, kind: string, now: Date) {
+  const [row] = await tx.$queryRaw<[{ excluded: bigint; bought: bigint }]>`
+    SELECT COALESCE(SUM("availableMicros") FILTER (WHERE NOT eligible), 0)::bigint AS excluded,
+      COALESCE(SUM("availableMicros") FILTER (
+        WHERE eligible AND NOT ${INCLUDED_LOT_ID_SQL(Prisma.sql`id`)}
+      ), 0)::bigint AS bought
+    FROM (
+      SELECT id, "availableMicros", cardinality("allowedKinds") = 0 OR ${kind} = ANY("allowedKinds") AS eligible
+      FROM model_credit_lots
+      WHERE "organizationId"=${organizationId} AND "availableMicros" > 0
+        AND ("expiresAt" IS NULL OR "expiresAt" > ${now})
+    ) AS lots`;
+  return row;
+}
 
 /**
  * Spend expiring credits first, preserving purchased top-ups. Undefined time also covers legacy
@@ -284,8 +340,11 @@ export async function allocateCreditLots(
   organizationId: string,
   amount: bigint,
   now: Date | undefined,
-  createdBefore?: Date,
-  funding?: "included" | "bought",
+  {
+    createdBefore,
+    funding,
+    kind,
+  }: { createdBefore?: Date; funding?: "included" | "bought"; kind?: string } = {},
 ): Promise<CreditAllocation[]> {
   const allocations: CreditAllocation[] = [];
   while (amount > 0n) {
@@ -295,7 +354,15 @@ export async function allocateCreditLots(
         availableMicros: { gt: 0n },
         ...(createdBefore ? { createdAt: { lte: createdBefore } } : {}),
         ...(now ? { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } : {}),
-        ...(funding === "included" ? { AND: [INCLUDED_LOTS] } : {}),
+        AND: [
+          ...(funding === "included" ? [INCLUDED_LOTS] : []),
+          {
+            OR: [
+              { allowedKinds: { isEmpty: true } },
+              ...(kind ? [{ allowedKinds: { has: kind } }] : []),
+            ],
+          },
+        ],
         ...(funding === "bought" ? { NOT: INCLUDED_LOTS } : {}),
       },
       orderBy: [{ expiresAt: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }, { id: "asc" }],
@@ -317,15 +384,39 @@ export async function allocateCreditLots(
   return allocations;
 }
 
-/** Reverse the latest allocations first. An expired or refunded grant cannot mint new spendable funds. */
+export async function allocateKindCreditLots(
+  tx: Tx,
+  organizationId: string,
+  amountMicros: bigint,
+  now: Date,
+  kind: string,
+  includedRoom: bigint | null | undefined,
+): Promise<CreditAllocation[]> {
+  if (includedRoom == null)
+    return allocateCreditLots(tx, organizationId, amountMicros, now, { kind });
+  const included = await allocateCreditLots(
+    tx,
+    organizationId,
+    includedRoom < amountMicros ? includedRoom : amountMicros,
+    now,
+    { kind, funding: "included" },
+  );
+  const rest = amountMicros - allocatedMicros(included);
+  return [
+    ...included,
+    ...(await allocateCreditLots(tx, organizationId, rest, now, { kind, funding: "bought" })),
+  ];
+}
+
 export async function returnCreditLots(
   tx: Tx,
   allocations: CreditAllocation[],
   amount: bigint,
   now: Date,
 ) {
-  for (let i = allocations.length - 1; i >= 0 && amount > 0n; i--) {
-    const allocation = allocations[i]!;
+  const next = allocations.map((allocation) => ({ ...allocation }));
+  for (let i = next.length - 1; i >= 0 && amount > 0n; i--) {
+    const allocation = next[i]!;
     const held = BigInt(allocation.amountMicros);
     const returned = amount < held ? amount : held;
     const lot = await tx.modelCreditLot.findUniqueOrThrow({ where: { id: allocation.lotId } });
@@ -340,14 +431,15 @@ export async function returnCreditLots(
       where: { id: lot.id },
       data: { usedMicros, availableMicros, expiredMicros },
     });
-    if (expiredMicros !== lot.expiredMicros) await setExpiredCredits(tx, lot.id, expiredMicros);
+    if (expiredMicros !== lot.expiredMicros)
+      await setExpiredCredits(tx, lot.id, lot.organizationId, expiredMicros);
     const owedBefore = positive(lot.usedMicros + lot.expiredMicros - lot.amountMicros);
     const repaid = owedBefore - positive(usedMicros + expiredMicros - lot.amountMicros);
     if (repaid > 0n) await returnDisputeRepayment(tx, lot.id, repaid, now);
     allocation.amountMicros = (held - returned).toString();
     amount -= returned;
   }
-  return allocations.filter((allocation) => BigInt(allocation.amountMicros) > 0n);
+  return next.filter((allocation) => BigInt(allocation.amountMicros) > 0n);
 }
 
 /**

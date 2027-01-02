@@ -221,7 +221,7 @@ export function BotExportPicker({
                   />
                 )}
                 <span className="min-w-0">
-                  <span className="block truncate" dir="auto">
+                  <span className="block w-fit max-w-full truncate" dir="auto">
                     {bot.name}
                   </span>
                   {reason ? (
@@ -287,12 +287,12 @@ export function BotExportPicker({
                       />
                     )}
                     <span className="min-w-0">
-                      <span className="block truncate" dir="auto">
+                      <span className="block w-fit max-w-full truncate" dir="auto">
                         {group.name}
                       </span>
                       {memberNames ? (
                         <span
-                          className="block truncate text-body-sm text-muted-foreground"
+                          className="block w-fit max-w-full truncate text-body-sm text-muted-foreground"
                           dir="auto"
                         >
                           {memberNames}

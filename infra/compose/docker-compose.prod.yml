@@ -299,7 +299,6 @@ x-app-environment: &app-environment # Runtime
   SANDBOX_TEMPLATE:
   E2B_API_KEY:
   DAYTONA_API_KEY:
-  DAYTONA_API_URL:
   DAYTONA_TARGET:
   DAYTONA_SNAPSHOT:
   BOAT_API_KEY:
@@ -468,7 +467,7 @@ services:
     logging: *logging
     security_opt:
       - no-new-privileges:true
-    pids_limit: 512
+    pids_limit: 1024
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
     # No swap: at the cap the kernel would swap shared_buffers out and stall queries holding locks.
     memswap_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
@@ -492,9 +491,11 @@ services:
           "CMD-SHELL",
           "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}",
         ]
-      interval: 5s
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 2
+      start_period: 2m
+      start_interval: 1s
 
   # Optional point-in-time recovery (docs/self-host-backups.md#point-in-time-recovery). Postgres keeps no
   # egress: this sidecar streams WAL from it over `data` with a replication-only login and uploads
@@ -714,12 +715,14 @@ services:
     healthcheck:
       test:
         - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:3100/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 10s
+        - bash
+        - -c
+        # Starting node for each probe costs more CPU than the idle service itself.
+        - |-
+          exec 3<>/dev/tcp/127.0.0.1/3100 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && read -r _ status _ <&3 && [ "$$status" = 200 ]
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 3
       # Probe every second while starting, so a deploy hands traffic over as soon as it can.
       start_period: 2m
       start_interval: 1s
@@ -929,9 +932,11 @@ services:
         - node
         - -e
         - fetch('http://127.0.0.1:7092/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 15s
+      interval: 60s
       timeout: 5s
-      retries: 10
+      retries: 3
+      start_period: 2m
+      start_interval: 1s
 
   caddy:
     image: ${CADDY_IMAGE:-caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7}

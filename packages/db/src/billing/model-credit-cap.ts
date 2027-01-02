@@ -68,15 +68,24 @@ export async function setModelCreditCap(
         },
       },
     });
-    return modelCreditCapStatusTx(tx, userId);
+    return modelCreditCapStatusTx(tx, userId, capMicros);
   });
 }
 
-async function modelCreditCapStatusTx(tx: Prisma.TransactionClient, userId: string) {
-  const { modelCreditCapMicros: capMicros } = await tx.user.findUniqueOrThrow({
-    where: { id: userId },
-    select: { modelCreditCapMicros: true },
-  });
+async function modelCreditCapStatusTx(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  knownCapMicros?: bigint | null,
+) {
+  const capMicros =
+    knownCapMicros !== undefined
+      ? knownCapMicros
+      : (
+          await tx.user.findUniqueOrThrow({
+            where: { id: userId },
+            select: { modelCreditCapMicros: true },
+          })
+        ).modelCreditCapMicros;
   const committedMicros = await committedModelCredits(tx, userId);
   const remaining = capMicros === null ? null : capMicros - committedMicros;
   return {

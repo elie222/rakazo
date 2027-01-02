@@ -1,12 +1,14 @@
-import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
+import {
+  ATTACHMENT_MAX_BYTES,
+  attachmentSizeLabel,
+  LEGACY_RPC_ATTACHMENT_MAX_BYTES,
+} from "@rakazo/contracts";
 import { readRequestBodyBytes } from "@rakazo/core";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { cancelBody } from "./http-body.js";
 
 export const MAX_AUTH_REQUEST_BYTES = 64 * 1024;
 export const MAX_RPC_REQUEST_BYTES = 16 * 1024 * 1024;
-/** Legacy base64 JSON RPC uploads stay capped at 10 MiB; larger files stream via /api/artifacts. */
-export const LEGACY_RPC_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 
 /** Bound JSON entry points before their framework parsers buffer the request. */
 export function requestBodyLimit(maxSize: number, tooLargeMessage?: string): MiddlewareHandler {

@@ -31,6 +31,7 @@
     "./model-disconnect": "./src/model-disconnect.ts",
     "./voice": "./src/voice.ts",
     "./model-provider": "./src/model-provider.ts",
+    "./onboarding-apps": "./src/account/onboarding-apps.ts",
     "./page-review": "./src/page-review.ts",
     "./phone-call": "./src/phone-call.ts",
     "./plugin-catalog": "./src/plugin-catalog.ts",
@@ -46,8 +47,10 @@
     "./restock-notify": "./src/restock-notify.ts",
     "./server-admin": "./src/account/server-admin.ts",
     "./search": "./src/search.ts",
+    "./skill-editor": "./src/bots/skill-editor.ts",
     "./thinking-level": "./src/thinking-level.ts",
     "./space-sharing": "./src/space-sharing.ts",
+    "./ui-theme": "./src/account/ui-theme.ts",
     "./user-error": "./src/user-error.ts",
     "./vault": "./src/vault.ts",
     "./workspace-apps": "./src/workspace-apps.ts",
@@ -60,10 +63,11 @@
   "dependencies": {
     "@lingui/core": "6.13.0",
     "@rakazo/contracts": "workspace:*",
-    "@rakazo/core": "workspace:*"
+    "@rakazo/core": "workspace:*",
+    "@rakazo/ui-tokens": "workspace:*"
   },
   "devDependencies": {
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

@@ -159,3 +159,98 @@ test("native macro transform IDs match Lingui extraction", async () => {
     "Every message ID emitted by @lingui/vite-plugin's native macro transform must be extracted by Lingui, or production builds (descriptorFields: 'id-only') will render the raw ID.",
   );
 });
+
+function findPluralBranchPlaceholderGaps(message) {
+  const gaps = [];
+  const tokenRe = /\{(\w+)(?:\}|,\s*(?:plural|select|selectordinal)\b)|(<\/?\d+\/?>)/g;
+  const collectTokens = (text) => {
+    const out = new Set();
+    for (const match of text.matchAll(tokenRe)) {
+      out.add(match[1] ? `{${match[1]}}` : match[2]);
+    }
+    return out;
+  };
+  for (const header of message.matchAll(/\{\w+,\s*(?:plural|selectordinal)\s*,/g)) {
+    const branches = new Map();
+    let i = header.index + header[0].length;
+    const offsetMatch = /^\s*offset:\d+/.exec(message.slice(i));
+    if (offsetMatch) i += offsetMatch[0].length;
+    while (i < message.length) {
+      while (i < message.length && /\s/.test(message[i])) i++;
+      if (message[i] === "}") break;
+      const keyMatch = /^([=\w]+)\s*\{/.exec(message.slice(i));
+      if (!keyMatch) break;
+      i += keyMatch[0].length;
+      const start = i;
+      let depth = 1;
+      while (i < message.length && depth > 0) {
+        if (message[i] === "{") depth++;
+        else if (message[i] === "}") depth--;
+        i++;
+      }
+      branches.set(keyMatch[1], message.slice(start, i - 1));
+    }
+    const other = branches.get("other");
+    if (other === undefined) continue;
+    const otherTokens = collectTokens(other);
+    const missing = new Set();
+    for (const [name, body] of branches) {
+      if (name === "other") continue;
+      for (const token of collectTokens(body)) {
+        if (!otherTokens.has(token)) missing.add(token);
+      }
+    }
+    if (missing.size > 0) gaps.push([...missing].sort().join(", "));
+  }
+  return gaps;
+}
+
+test("findPluralBranchPlaceholderGaps catches branch-only placeholders and allows shared ones", () => {
+  assert.deepEqual(
+    findPluralBranchPlaceholderGaps("{0, plural, one {{1} credit} other {{2} credits}}"),
+    ["{1}"],
+  );
+  assert.deepEqual(
+    findPluralBranchPlaceholderGaps(
+      "{0, plural, one {{formatted} credit} other {{formatted} credits}}",
+    ),
+    [],
+  );
+  assert.deepEqual(
+    findPluralBranchPlaceholderGaps("{0, plural, =0 {No items} one {# item} other {# items}}"),
+    [],
+  );
+});
+
+test("plural messages keep every branch placeholder in the other branch", async () => {
+  const linguiConfig = getConfig({ configPath: path.join(root, "lingui.config.ts") });
+  const catalogs = await getCatalogs(linguiConfig);
+  const violations = [];
+  for (const catalog of catalogs) {
+    for (const filename of catalog.sourcePaths) {
+      const source = readFileSync(filename, "utf8");
+      if (!/\bplural\b|\bPlural\b|selectordinal/.test(source)) continue;
+      const messages = [];
+      await extractFromFileWithBabel(
+        filename,
+        source,
+        (message) => messages.push(message),
+        { linguiConfig },
+        { plugins: ["typescript", "jsx"] },
+      );
+      for (const { message } of messages) {
+        if (!message) continue;
+        for (const missing of findPluralBranchPlaceholderGaps(message)) {
+          violations.push(
+            `${path.relative(root, filename)}: ${message} (missing from other: ${missing})`,
+          );
+        }
+      }
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    'Every placeholder or tag in a plural branch must also appear in the "other" branch; locales with only an "other" plural form (ja, ko, zh, etc.) drop other branches, so catalog-gaps.ts rejects translations with branch-only placeholders. Bind formatted values to one shared variable before plural(...) or use "#".',
+  );
+});

@@ -10,7 +10,12 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), get: vi.fn() }));
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  create: vi.fn(),
+  get: vi.fn(),
+  lastEdit: vi.fn(async () => null),
+}));
 const organization = vi.hoisted(() => ({ id: "org-1", role: "member" }));
 const memoryApi = vi.hoisted(() => ({
   list: vi.fn(async () => []),

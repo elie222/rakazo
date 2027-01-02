@@ -8,7 +8,6 @@ import { observedCacheWindowMs, turnRetentionMs } from "../pi/usage/pi-cache-ret
 import { withoutSignedThinking, withoutThinkingFrom } from "../thinking-signatures.js";
 import {
   normalizedImageLimit,
-  pruneForRebuild,
   pruneStalePageStateContext,
   shortenResult,
 } from "./context-pruning.js";
@@ -88,12 +87,7 @@ function turnComponents(
   };
 }
 
-export function turnDigest(
-  config: AgentRunModel,
-  model: Model<Api>,
-  head: string,
-  hashes: string[],
-) {
+function turnDigest(config: AgentRunModel, model: Model<Api>, head: string, hashes: string[]) {
   return digest([...route(config, model), head, hashes]);
 }
 
@@ -198,6 +192,26 @@ export interface LastCacheRequest {
   upstream?: Upstream;
 }
 
+export function makeCheckpointProof(
+  request: AgentRunRequest,
+  lastRequest: LastCacheRequest,
+  sent: Context & { head: string },
+  hash: (message: Message) => string,
+): Pick<TurnCache, "count" | "digest" | "startedAt" | "diagnostics"> {
+  const hashes = sent.messages.map(hash);
+  return {
+    count: sent.messages.length,
+    startedAt: lastRequest.startedAt,
+    digest: turnDigest(request.model, lastRequest.model, sent.head, hashes),
+    diagnostics: {
+      ...turnComponents(request.model, lastRequest.model, sent, hashes),
+      messageDigests: hashes.slice(0, 256).map((value) => value.slice(0, 12)),
+      inputTokens: lastRequest.inputTokens,
+      upstream: lastRequest.upstream,
+    },
+  };
+}
+
 export function makeTurnCache(
   request: AgentRunRequest,
   lastRequest: LastCacheRequest,
@@ -264,6 +278,17 @@ function changedInstructions(reply: CachedReply, request: AgentRunRequest, syste
   return Object.keys(current).filter((key) => current[key] !== old.sections?.[key]);
 }
 
+function isProtectedSummaryOrRecall(message: Message): boolean {
+  if (message.role !== "user") return false;
+  const meta = message as Message & { rakazoMessageId?: string };
+  if (meta.rakazoMessageId) return false;
+  const content =
+    typeof message.content === "string"
+      ? message.content
+      : (message.content.find((part) => part.type === "text")?.text ?? "");
+  return content.startsWith(COMPACTED_LEAD) || content.startsWith(`${RECALLED_MEMORY_LEAD} `);
+}
+
 // Reconstruct only from this run's authorized messages. A changed tool, instruction,
 // redaction, history boundary or route invalidates the hint across workers.
 export function warmHistory(
@@ -280,7 +305,7 @@ export function warmHistory(
     recoveryNotice,
     firstChange,
   }: {
-    checkpointProof?: Pick<TurnCache, "count" | "digest" | "startedAt">;
+    checkpointProof?: Pick<TurnCache, "count" | "digest" | "startedAt" | "diagnostics">;
     head: string;
     available: number;
     hash(message: Message): string;
@@ -295,6 +320,7 @@ export function warmHistory(
           count: checkpointProof.count,
           digest: checkpointProof.digest,
           startedAt: checkpointProof.startedAt,
+          ...(checkpointProof.diagnostics ? { diagnostics: checkpointProof.diagnostics } : {}),
           shortened: [],
         }).data
       : undefined;
@@ -403,9 +429,17 @@ export function warmHistory(
   let remaining = start;
   // Within the same run, compare the unmodified handoff against the pruned rebuild.
   const sourceMessages = resumed ? ctx.messages : pruneStalePageStateContext(ctx.messages);
+  const droppedBeforeWindow = new Set<Message>();
+  const droppedResultIds = new Set<string>();
   let messages = sourceMessages.filter((message, index) => {
     if (!remaining || index >= prefixEnd || message.role === "system") return true;
     remaining--;
+    if (!isProtectedSummaryOrRecall(message)) {
+      droppedBeforeWindow.add(message);
+      const originalMessage = ctx.messages[index];
+      if (originalMessage) droppedBeforeWindow.add(originalMessage);
+      if (message.role === "toolResult") droppedResultIds.add(message.toolCallId);
+    }
     return false;
   });
   if (remaining) return built;
@@ -455,15 +489,29 @@ export function warmHistory(
     )
       return miss;
   }
-  // A valid digest proves what was sent, not that an old page still belongs in context.
-  if (resumed && pruneForRebuild(messages, config.maxImagesPerPrompt) !== messages)
-    return { ...stats, reason: "superseded-context" };
   if (resumed || verified !== prior.count || end !== last) {
     // Require the fresh suffix, including every intervening message. Signatures
     // from another turn can be bound to a different system prompt.
     const tail = messages.slice(verified);
-    if (tail.some((message, i) => message !== fresh[fresh.length - tail.length + i]))
+    const freshTailStart = fresh.length - tail.length;
+    if (freshTailStart < 0) return { ...stats, reason: "selection" };
+    for (let i = 0; i < tail.length; i += 1) {
+      const currentMessage = tail[i]!;
+      const freshMessage = fresh[freshTailStart + i]!;
+      if (currentMessage === freshMessage) continue;
+      // Shortened or pruned tool results in the uncached suffix can take their fresh form
+      // without invalidating the verified prefix before them.
+      if (
+        currentMessage.role === "toolResult" &&
+        freshMessage.role === "toolResult" &&
+        currentMessage.toolCallId === freshMessage.toolCallId
+      ) {
+        messages[verified + i] = freshMessage;
+        kept.add(freshMessage);
+        continue;
+      }
       return { ...stats, reason: "selection" };
+    }
     if (!resumed)
       messages = withoutThinkingFrom(
         messages,
@@ -480,14 +528,22 @@ export function warmHistory(
   const source = new Set(ctx.messages);
   const results = new Set(messages.flatMap((m) => (m.role === "toolResult" ? [m.toolCallId] : [])));
   for (const message of fresh) {
-    if (kept.has(message)) continue;
-    if (message.role !== "toolResult" || source.has(message) || !results.has(message.toolCallId))
-      return { ...stats, reason: "selection" };
+    if (kept.has(message) || droppedBeforeWindow.has(message)) continue;
+    if (
+      message.role === "toolResult" &&
+      !source.has(message) &&
+      (results.has(message.toolCallId) || droppedResultIds.has(message.toolCallId))
+    )
+      continue;
+    return { ...stats, reason: "selection" };
   }
   const size = measure(ctx, messages);
+  const freshSize = measure(ctx, fresh);
   const limit = normalizedImageLimit(config.maxImagesPerPrompt);
   if (size.tokens > available || (limit !== undefined && size.images > limit))
     return { ...stats, reason: "budget" };
+  if (size.images - freshSize.images >= REBUILD_MAX_STALE_IMAGES)
+    return { ...stats, reason: resumed ? "superseded-context" : "stale" };
   const change = firstChange(messages, fresh);
   // Anything beyond the verified prefix must be written either way.
   const appendedTokens = size.tokens - measure(ctx, messages.slice(0, verified)).tokens;

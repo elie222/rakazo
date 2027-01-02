@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
 import { defaultCollectionFields } from "@rakazo/contracts";
-import { collectionRecordTitle, formatFieldValue } from "@rakazo/core";
+import { collectionRecordTitle, formatEntryDetails, formatFieldValue } from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -328,7 +328,7 @@ export function RecordDetailSheet({
   onChanged: () => void;
   onNavigateRecord: (collectionId: string, recordId: string) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const queries = useSpaceQueries();
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -439,8 +439,14 @@ export function RecordDetailSheet({
                     <dt className="text-label text-muted-foreground">
                       <Trans>Date</Trans>
                     </dt>
-                    <dd className="text-body tabular-nums text-foreground">
-                      {new Date(record.startsAt).toLocaleString()}
+                    <dd className="flex flex-wrap justify-end gap-x-2 text-end text-body tabular-nums text-foreground">
+                      {formatEntryDetails(
+                        { ...record, startsAt: record.startsAt },
+                        t`All day`,
+                        i18n.locale,
+                      ).map((label) => (
+                        <span key={label}>{label}</span>
+                      ))}
                     </dd>
                   </div>
                 ) : null}

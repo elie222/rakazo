@@ -73,6 +73,7 @@ vi.mock("../cards/McpApprovalCard", () => ({ McpApprovalCard: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
 vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
+vi.mock("../messages/chart-card", () => ({ ChartCard: () => null }));
 
 import { ArchivedReplyBots } from "../../lib/messages/message-mentions";
 import { MessageBubble } from "./message-bubble";

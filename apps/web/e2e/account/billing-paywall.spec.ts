@@ -139,9 +139,10 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
   });
-  await page.route("**/rpc/me", (route) => enableBilling(route, "me", { needsSignupSurvey: true }));
+  let needsSignupSurvey = true;
+  await page.route("**/rpc/me", (route) => enableBilling(route, "me", { needsSignupSurvey }));
   await page.route("**/rpc/bootstrap", (route) =>
-    enableBilling(route, "bootstrap", { needsSignupSurvey: true }),
+    enableBilling(route, "bootstrap", { needsSignupSurvey }),
   );
   let status = billingStatus({
     creditPurchasesEnabled: true,
@@ -276,6 +277,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     balanceUsd: 0,
     monthlyAmountCents: null,
   });
+  needsSignupSurvey = false;
   await page.reload();
   await page.route("**/rpc/billing/selectFunding", async (route) => {
     status = billingStatus({
@@ -571,6 +573,37 @@ test("an early user whose free period ended can still self-host", async ({ page 
     "https://rakazo.com/docs/self-host",
   );
   await captureScreenshot(page, testInfo, "billing-free-period-ended");
+});
+
+test("a user whose trial card was blocked sees why and can subscribe immediately", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `trial-blocked-${Date.now()}@rakazo.test`, "password12", "Demo Customer");
+  await completeOnboarding(page);
+  await page.route("**/api/auth/capabilities", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
+  });
+  await page.route("**/rpc/me", (route) => enableBilling(route, "me"));
+  await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap"));
+  const status = billingStatus({
+    creditPurchasesEnabled: true,
+    byokPriceCents: 2000,
+    byokAnnualPriceCents: 19200,
+    byokTiers: tiers,
+    funding: "byok",
+    balanceUsd: 0,
+    monthlyAmountCents: null,
+    trialAvailable: false,
+    trialCardBlocked: true,
+    state: "canceled",
+  });
+  await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
+  await page.reload();
+  await expect(page.getByRole("status")).toContainText("eligible for a free trial");
+  await expect(page.getByRole("button", { name: "Choose Standard" })).toHaveText("Subscribe");
+  await expect(page.getByRole("button", { name: "Choose Ultra" })).toHaveText("Subscribe");
+  await captureScreenshot(page, testInfo, "billing-trial-card-blocked");
 });
 
 test("end an own-key trial early to get full computer hours", async ({ page }, testInfo) => {

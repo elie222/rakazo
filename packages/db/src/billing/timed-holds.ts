@@ -7,10 +7,10 @@ import {
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { billingConfiguration, longestHoldSeconds } from "./billing-configuration.js";
 import {
+  completeCreditHoldTx,
   fundableCreditMicros,
   MICROS_PER_DOLLAR,
   reserveCredits,
-  settleCreditsTx,
 } from "./model-credits.js";
 
 /** A hold renews once less than this is left. */
@@ -49,7 +49,6 @@ type TimedHold = {
 const timedHoldCallId = (hold: Pick<TimedHold, "base" | "origin">, from: Date) =>
   from.getTime() === hold.origin.getTime() ? hold.base : `${hold.base}:${from.getTime()}`;
 
-/** Where the deployment bills credits under a billing configuration, the Space's organization. */
 export async function chargedOrganization(
   prisma: PrismaClient | Prisma.TransactionClient,
   spaceId: string | null,
@@ -190,11 +189,7 @@ export async function settleTimedHoldsTx(
     const held = Number(-entry.amountMicros);
     const charged = index === entries.length - 1 ? left : Math.min(left, held);
     left -= charged;
-    await settleCreditsTx(tx, entry.id, charged / MICROS_PER_DOLLAR);
-    await tx.billingEntry.updateMany({
-      where: { id: entry.id },
-      data: { reconciliationState: "complete", nextReconcileAt: null },
-    });
+    await completeCreditHoldTx(tx, entry.id, charged / MICROS_PER_DOLLAR);
   }
 }
 

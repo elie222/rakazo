@@ -11,11 +11,17 @@ import type {
   RealtimeFanout,
 } from "@rakazo/adapter-kit";
 import { dispatchBackgroundJob } from "@rakazo/adapter-kit";
-import type { DatabaseOutage, Prisma, PrismaClient, ReadCacheSnapshot } from "@rakazo/db";
+import {
+  APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
+  GROUP_HANDOFF_NONCE_PREFIX,
+  QUEUE_HOLDING_RUN_STATUSES,
+} from "@rakazo/core";
+import type { DatabaseOutage, PrismaClient, ReadCacheSnapshot } from "@rakazo/db";
 import {
   databaseOutage,
   endTakeoverWaits,
   isTooManyDatabaseConnections,
+  Prisma,
   runAsSystem,
   runAsTenant,
   snapshotReadCache,
@@ -379,9 +385,9 @@ export class RunWorkerHost implements JobWorkerHost {
   }
 
   /**
-   * Runs waiting for their own bot's earlier run on its computer are expected to wait, including
-   * in the handoff after that run releases the computer (release expires the lease and touches
-   * `updatedAt`) until the next one takes it.
+   * Runs waiting for their own bot's earlier run are expected to wait: that run holds the chat,
+   * and the computer, including in the handoff after it releases the computer (release expires
+   * the lease and touches `updatedAt`) until the next one takes it.
    * Any other run still unstarted thirty seconds after it was due means starting failed,
    * which is an error reported with this process's database pool and event-loop health. A run
    * is due from its last write, so one resumed after an approval or reply is not counted late.
@@ -392,6 +398,9 @@ export class RunWorkerHost implements JobWorkerHost {
     this.nextQueueCheckAt = now + INTERACTIVE_QUEUE_WARNING_MS;
     this.queueCheck = runAsSystem("interactive queue health", async () => {
       const cutoff = new Date(now - INTERACTIVE_QUEUE_WARNING_MS);
+      const at = new Date(now);
+      const appConnected = `${APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX}%`;
+      const groupHandoff = `${GROUP_HANDOFF_NONCE_PREFIX}%`;
       const [delayed] = await this.prisma.$queryRaw<
         { delayedRuns: number; oldestDueAt: Date | null; oldestRunId: string | null }[]
       >`
@@ -403,14 +412,41 @@ export class RunWorkerHost implements JobWorkerHost {
                  AS "oldestRunId"
         FROM runs
         JOIN bots bot ON bot.id = runs."botId"
+        -- A chat with a member runs on that member's own computer, not the bot's.
+        LEFT JOIN threads thread ON thread.id = runs."threadId"
+        LEFT JOIN computers memberComputer ON memberComputer.scope = 'member'
+          AND memberComputer."memberBotId" = runs."botId"
+          AND memberComputer."userId" = thread."memberUserId"
         WHERE runs.status = 'queued' AND runs.trigger NOT IN ('routine', 'reaction')
           AND runs."updatedAt" <= ${cutoff}
           AND (runs."wakeAt" IS NULL OR runs."wakeAt" <= ${cutoff})
           AND NOT EXISTS (
             SELECT 1 FROM computer_execution_leases lease
-            WHERE lease."botId" = runs."botId" AND lease."computerId" = bot."computerId"
+            WHERE lease."botId" = runs."botId"
+              AND lease."computerId" = COALESCE(memberComputer.id, bot."computerId")
               AND lease."runId" <> runs.id
-              AND (lease."expiresAt" > ${new Date(now)} OR lease."updatedAt" > ${cutoff})
+              AND (lease."expiresAt" > ${at} OR lease."updatedAt" > ${cutoff})
+          )
+          -- A run that waits for its chat starts only once the run holding that chat ends, the
+          -- same wait the executor's claim takes; starting late is then expected, not a failure.
+          AND NOT (
+            runs."startedAt" IS NULL
+            AND (
+              runs.trigger = 'bot_message'
+              OR (
+                runs.trigger = 'follow_up'
+                AND (runs."clientNonce" LIKE ${appConnected} OR runs."clientNonce" LIKE ${groupHandoff})
+              )
+            )
+            AND EXISTS (
+              SELECT 1 FROM runs holder
+              LEFT JOIN routines holderRoutine ON holderRoutine.id = holder."routineId"
+              WHERE holder."botId" = runs."botId"
+                AND holder."threadId" = runs."threadId"
+                AND holder.id <> runs.id
+                AND holder.status IN (${Prisma.join(QUEUE_HOLDING_RUN_STATUSES)})
+                AND NOT (holder.trigger = 'routine' AND holderRoutine."inChat" = false)
+            )
           )
       `;
       if (this.stopping) return;

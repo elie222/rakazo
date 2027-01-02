@@ -3,14 +3,17 @@ import type {
   Credential,
   CredentialInfo,
   CredentialStore,
+  OAuthAuth,
   OAuthCredential,
 } from "@earendil-works/pi-ai";
 import type { AgentModelOAuthCredential, AgentRunRequest } from "@rakazo/adapter-kit";
 import { canonicalPiProviderId } from "@rakazo/contracts";
 import { withAbort } from "@rakazo/core";
+import { REFRESH_REQUEST_TIMEOUT_MS } from "../../../locks/refresh-lock.js";
 import type { RetireModelCredential } from "./pi-oauth.js";
 import {
   isRetiredModelCredentialError,
+  loadProviderOAuth,
   OAUTH_ACCOUNT_CHANGED_ERROR,
   OAUTH_RECONNECT_REQUIRED_ERROR,
   oauthAccountChange,
@@ -70,17 +73,66 @@ export class PiRuntimeCredentialStore implements CredentialStore {
     options?: AuthOperationOptions,
   ): Promise<Credential | undefined> {
     if (canonicalPiProviderId(providerId) !== this.providerId) return Promise.resolve(undefined);
+    return this.runModify((current) => fn(current), options);
+  }
+
+  /**
+   * Forces a single OAuth refresh when the provider rejected `rejectedAccessToken`
+   * before its recorded expiry. Coordinates through `refreshOAuth` when available
+   * so concurrent processes share one refresh. Returns true once a replacement
+   * access token is loaded.
+   */
+  async refreshRejected(
+    rejectedAccessToken: string,
+    options?: AuthOperationOptions,
+    oauthOverride?: Pick<OAuthAuth, "refresh">,
+  ): Promise<boolean> {
+    if (!rejectedAccessToken) return false;
+    const oauth = oauthOverride ?? loadProviderOAuth(this.providerId);
+    if (!oauth && !this.refreshOAuth) return false;
+    const next = await this.runModify(
+      async (current, refreshSignal) => {
+        if (current?.type !== "oauth") return undefined;
+        if (current.access !== rejectedAccessToken) return current;
+        if (!oauth) return undefined;
+        return oauth.refresh(
+          current,
+          refreshSignal ?? AbortSignal.timeout(REFRESH_REQUEST_TIMEOUT_MS),
+        );
+      },
+      options,
+      rejectedAccessToken,
+    );
+    return next?.type === "oauth" && next.access !== rejectedAccessToken;
+  }
+
+  private runModify(
+    fn: (current: Credential | undefined, signal?: AbortSignal) => Promise<Credential | undefined>,
+    options?: AuthOperationOptions,
+    rejectedAccessToken?: string,
+  ): Promise<Credential | undefined> {
     const previous = this.chain;
     const operation = previous.then(async () => {
       options?.signal?.throwIfAborted();
       const current = this.credential;
+      if (
+        rejectedAccessToken &&
+        current?.type === "oauth" &&
+        current.access !== rejectedAccessToken
+      ) {
+        return current;
+      }
       if (this.refreshOAuth && current?.type === "oauth") {
         // The stored-credential refresh owns the lock, re-read, write and retirement.
         try {
-          const next = await this.refreshOAuth(current, async (stored, signal) => {
-            const refreshed = await withAbort(fn(toOAuthCredential(stored)), signal);
-            return refreshed?.type === "oauth" ? refreshed : undefined;
-          });
+          const next = await this.refreshOAuth(
+            current,
+            async (stored, signal) => {
+              const refreshed = await withAbort(fn(toOAuthCredential(stored), signal), signal);
+              return refreshed?.type === "oauth" ? refreshed : undefined;
+            },
+            rejectedAccessToken ? { rejectedAccessToken } : undefined,
+          );
           options?.signal?.throwIfAborted();
           this.credential = toOAuthCredential(next);
         } catch (error) {

@@ -58,6 +58,7 @@ import {
   visibleBotWhere,
 } from "./bot-access.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
+import { loadBotInstructionHistories } from "./bot-instructions.js";
 import { botThreadPreviews } from "./bot-previews.js";
 import {
   assertCanChangeBot,
@@ -328,6 +329,11 @@ export function createRepos(
               isDefault: true,
               createdByUserId: true,
               organization: { select: { slug: true } },
+              memberships: {
+                where: { userId: { not: actor.userId } },
+                select: { id: true },
+                take: 1,
+              },
             },
           },
           thread: { include: { reads: readStateFor(actor.userId) } },
@@ -356,36 +362,43 @@ export function createRepos(
     ).map(withViewerThread);
     const threadIds = rows.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
     const profile = options.detail && rows[0]?.avatarSetPinned ? rows[0] : undefined;
-    const [bots, callMessages, { previews, newestAt }, avatarOwner] = await Promise.all([
-      withLatestBotRuns(prisma, rows),
-      capabilities.phoneCallsEnabled && threadIds.length
-        ? prisma.message.findMany({
-            where: {
-              threadId: { in: threadIds },
-              createdAt: {
-                gt: new Date(
-                  Date.now() -
-                    (capabilities.phoneCallRingSeconds ??
-                      phoneCallSettings().phoneCallRingSeconds) *
-                      1000,
-                ),
+    const [bots, callMessages, { previews, newestAt }, avatarOwner, botRevisions] =
+      await Promise.all([
+        withLatestBotRuns(prisma, rows),
+        capabilities.phoneCallsEnabled && threadIds.length
+          ? prisma.message.findMany({
+              where: {
+                threadId: { in: threadIds },
+                createdAt: {
+                  gt: new Date(
+                    Date.now() -
+                      (capabilities.phoneCallRingSeconds ??
+                        phoneCallSettings().phoneCallRingSeconds) *
+                        1000,
+                  ),
+                },
+                role: "bot",
+                clientNonce: { startsWith: "call:", endsWith: ":request" },
               },
-              role: "bot",
-              clientNonce: { startsWith: "call:", endsWith: ":request" },
-            },
-            orderBy: { seq: "desc" },
-            distinct: ["threadId"],
-            select: { threadId: true, role: true, blocks: true },
-          })
-        : Promise.resolve([]),
-      botThreadPreviews(prisma, threadIds),
-      profile
-        ? prisma.user.findUnique({
-            where: { id: profile.userId },
-            select: { botAvatarSet: true },
-          })
-        : Promise.resolve(undefined),
-    ]);
+              orderBy: { seq: "desc" },
+              distinct: ["threadId"],
+              select: { threadId: true, role: true, blocks: true },
+            })
+          : Promise.resolve([]),
+        botThreadPreviews(prisma, threadIds),
+        profile
+          ? prisma.user.findUnique({
+              where: { id: profile.userId },
+              select: { botAvatarSet: true },
+            })
+          : Promise.resolve(undefined),
+        options.detail
+          ? loadBotInstructionHistories(
+              prisma,
+              rows.map((bot) => ({ id: bot.id, spaceId: bot.spaceId, userId: bot.userId })),
+            )
+          : Promise.resolve(new Map()),
+      ]);
     const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));
     return bots.map((bot) => {
       const threadId = bot.thread?.id;
@@ -400,23 +413,31 @@ export function createRepos(
       );
       const canManageAccess = canManageBotAccessRecord(bot, actor.userId, spaceOwner);
       const canEdit = canEditBotRecord(bot, actor.userId, spaceOwner, bot.members?.[0]?.role);
+      const spaceShared = (bot.space?.memberships?.length ?? 0) > 0;
+      const canBePrimary =
+        Boolean(bot.space?.isDefault) &&
+        bot.space?.createdByUserId === actor.userId &&
+        bot.space?.organization?.slug === personalOrganizationSlug(actor.userId) &&
+        bot.userId === actor.userId &&
+        (isPrivateBot(bot) || !spaceShared) &&
+        !bot.archivedAt;
       return {
         ...mapped,
-        isPrimary: bot.primaryForUserId === actor.userId,
-        proactiveEnabled: bot.primaryForUserId === actor.userId && bot.proactiveEnabled,
-        canBePrimary:
-          bot.space?.isDefault &&
-          bot.space.createdByUserId === actor.userId &&
-          bot.space.organization?.slug === personalOrganizationSlug(actor.userId) &&
-          bot.userId === actor.userId &&
-          isPrivateBot(bot) &&
-          !bot.archivedAt,
+        isPrimary: bot.primaryForUserId === actor.userId && (isPrivateBot(bot) || !spaceShared),
+        proactiveEnabled:
+          bot.primaryForUserId === actor.userId &&
+          bot.proactiveEnabled &&
+          (isPrivateBot(bot) || !spaceShared),
+        canBePrimary,
+        spaceShared,
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),
         canChangeConversationMode: canManageAccess,
         canEdit,
         canManageAccess,
         ...(options.detail && {
-          ...botHistory(bot),
+          ...(botRevisions.has(bot.id)
+            ? { instructionHistory: botRevisions.get(bot.id)! }
+            : botHistory(bot)),
           speakInExternalMeetings: bot.speakInExternalMeetings,
           speakInInternalMeetings: bot.speakInInternalMeetings,
           avatarSetPinned: bot.avatarSetPinned,

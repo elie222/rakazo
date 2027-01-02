@@ -27,7 +27,8 @@ export async function discoverInstalledTools(
     );
   }
   const tools = await list(installs);
-  if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
+  // Only a chat shows the list to a model. Pages and routine triggers look for a tool by name.
+  if (!context.mcpDiscovery || tools.length <= DIRECT_TOOL_LIMIT) return tools;
   return lazyCatalogTools("installed", "installed", "API", catalogEntries(tools));
 }
 

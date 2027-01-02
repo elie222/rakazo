@@ -1,7 +1,8 @@
-import type { ByokInterval, ByokTier } from "@rakazo/contracts";
-import { ByokTierSchema, DevSandboxSizeSchema } from "@rakazo/contracts";
+import type { ByokTier } from "@rakazo/contracts";
+import { DevSandboxSizeSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import {
   activeFreeByokTier,
   byokFreeUntil,
@@ -15,9 +16,12 @@ import {
   byokTierTerms,
   computerHourPriceMicros,
   isUnifiedPlanSubscription,
+  parseByokInterval,
+  parseByokTier,
 } from "./billing-configuration.js";
+import { MICROS_PER_CENT } from "./model-credit-lots.js";
 import { fundableCreditMicros } from "./model-credits.js";
-import { unifiedPlanAllowanceWindow } from "./plan-allowance.js";
+import { calendarMonthWindow, unifiedPlanAllowanceWindow } from "./plan-allowance.js";
 import type { HeldTime } from "./timed-holds.js";
 import {
   chargedOrganization,
@@ -31,17 +35,9 @@ import {
 } from "./timed-holds.js";
 
 /** A computer starts only when this much of its time can be funded. */
-const START_MIN_SECONDS = 5 * 60;
+export const COMPUTER_START_MIN_SECONDS = 5 * 60;
 const LEGACY_RECHECK_MS = 15 * 60_000;
 const LEGACY_STOP_BEFORE_SECONDS = 60;
-const MICROS_PER_CENT = 10_000n;
-
-function calendarMonthWindow(now: Date): { start: Date; end: Date } {
-  return {
-    start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
-    end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
-  };
-}
 
 /**
  * Remaining monthly computer allowance for an organization on a legacy own-key subscription
@@ -82,8 +78,8 @@ export async function legacyComputerAllowanceLeft(
       !billing.creditAmountCents &&
       !isUnifiedPlanSubscription(billing)
     ) {
-      tier = ByokTierSchema.catch("standard").parse(billing.byokTier ?? "standard");
-      const interval: ByokInterval = billing.byokInterval === "year" ? "year" : "month";
+      tier = parseByokTier(billing.byokTier);
+      const interval = parseByokInterval(billing.byokInterval);
       window =
         billing.currentPeriodStartsAt && billing.currentPeriodEndsAt
           ? unifiedPlanAllowanceWindow(
@@ -193,7 +189,7 @@ export async function computerStartFunded(
   hourMicros: number,
 ): Promise<boolean> {
   const seconds = await computerFundedSeconds(prisma, scope, hourMicros);
-  return seconds === null || seconds >= START_MIN_SECONDS;
+  return seconds === null || seconds >= COMPUTER_START_MIN_SECONDS;
 }
 
 /** How many seconds of computer time the organization can fund now; null where none is charged. */
@@ -283,7 +279,7 @@ export async function holdComputerRun(
     const key = { computerId: run.computerId, startedAt: run.startedAt };
     const row = await prisma.computerRun.findUnique({
       where: { computerId_startedAt: key },
-      select: { spaceId: true, endedAt: true, hourlyPriceMicros: true, ownConnection: true },
+      select: { ...RUN_SELECT, endedAt: true, ownConnection: true },
     });
     if (!row || row.endedAt || row.hourlyPriceMicros !== null || row.ownConnection) return null;
     const organizationId = await chargedOrganization(prisma, row.spaceId);
@@ -306,11 +302,12 @@ export async function holdComputerRun(
       data: { hourlyPriceMicros: BigInt(hourMicros), billedFrom: from, heldUntil: from },
     });
     if (!claimed.count) return null;
-    const held = await prisma.computerRun.findUniqueOrThrow({
-      where: { computerId_startedAt: key },
-      select: RUN_SELECT,
-    });
-    return heldTimeLeft(await extendHold(prisma, held as HeldRun, organizationId, now), now);
+    const held: HeldRun = {
+      ...row,
+      hourlyPriceMicros: BigInt(hourMicros),
+      heldUntil: from,
+    };
+    return heldTimeLeft(await extendHold(prisma, held, organizationId, now), now);
   });
 }
 
@@ -363,7 +360,10 @@ export async function settleComputerRuns(prisma: PrismaClient, computerId: strin
       select: { startedAt: true },
     });
     for (const { startedAt } of ended)
-      await prisma.$transaction((tx) => settleRunTx(tx, { computerId, startedAt }));
+      await prisma.$transaction(
+        (tx) => settleRunTx(tx, { computerId, startedAt }),
+        CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+      );
   });
 }
 
@@ -411,6 +411,6 @@ export async function reconcileComputerHold(
   });
   if (run && !run.endedAt && !run.settledAt)
     return new Date(Math.max(now.getTime() + 10 * 60_000, run.heldUntil?.getTime() ?? 0));
-  await prisma.$transaction((tx) => settleRunTx(tx, key));
+  await prisma.$transaction((tx) => settleRunTx(tx, key), CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
   return null;
 }

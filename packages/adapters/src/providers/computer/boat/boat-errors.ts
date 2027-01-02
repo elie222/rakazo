@@ -49,6 +49,15 @@ export function boatReadOnlyFilesystem(error: unknown): boolean {
   );
 }
 
+/** Boat's sandbox filesystem mount disconnected, so its runner cannot start commands. */
+export function boatFilesystemDisconnected(error: unknown): boolean {
+  return (
+    error instanceof BoatApiError &&
+    error.code === "sandbox_direct_failed" &&
+    /\bENOTCONN\b/i.test(error.message)
+  );
+}
+
 export function boatResumeInProgress(error: unknown): boolean {
   return (
     error instanceof BoatApiError &&
@@ -207,7 +216,9 @@ export function wrapBoatCall<Args extends unknown[], Result>(
       return await attemptWithRetry(...args);
     } catch (error) {
       if (billingRequired(error)) throw new SandboxProviderAccountError({ cause: error });
-      if (failedAtBoat(error)) throw new SandboxUnresponsiveError(error.message, { cause: error });
+      if (failedAtBoat(error) || proxyConnectFailed(error)) {
+        throw new SandboxUnresponsiveError(error.message, { cause: error });
+      }
       throw error;
     }
   };
@@ -243,11 +254,17 @@ function spread(ms: number): number {
   return ms + Math.random() * BOAT_WAKE_SPREAD_MS;
 }
 
+/** Boat's proxy could not open a TCP connection to the sandbox machine, so the request never reached it. */
+function proxyConnectFailed(error: unknown): error is BoatApiError {
+  return (
+    error instanceof BoatApiError &&
+    error.code === "sandbox_direct_failed" &&
+    /\b(?:ECONNREFUSED|connect ETIMEDOUT)\b/.test(error.message)
+  );
+}
+
 function safeToReplay(error: unknown, idempotent: boolean): boolean {
-  // Boat's proxy could not open a connection to the sandbox machine.
-  if (error instanceof BoatApiError) {
-    return error.code === "sandbox_direct_failed" && /\bECONNREFUSED\b/.test(error.message);
-  }
+  if (proxyConnectFailed(error)) return true;
   let current = error;
   for (let depth = 0; current instanceof Error && depth < 4; depth += 1) {
     const code = (current as { code?: unknown }).code;

@@ -155,3 +155,21 @@ it("passes through RIFF/WAVE responses without wrapping trailing metadata chunks
   expect(clip.mimeType).toBe("audio/wav");
   expect(Buffer.from(clip.bytes)).toEqual(wav);
 });
+
+it.each([
+  [200, { candidates: [] }, "missing_audio"],
+  [200, { promptFeedback: { blockReason: "SAFETY" } }, "blocked"],
+  [200, { candidates: [{ content: { parts: [{ inlineData: { data: "!" } }] } }] }, "invalid_audio"],
+  [503, {}, "provider_error"],
+] as const)(
+  "distinguishes upstream status %i and response %j",
+  async (status, body, failureReason) => {
+    vi.stubGlobal("fetch", async () => Response.json(body, { status }));
+    await expect(
+      new GoogleVoiceProvider().synthesize(
+        { apiKey: "test-key", text: "Hello", voiceId: "Aoede" },
+        context,
+      ),
+    ).rejects.toMatchObject({ providerStatus: status, failureReason, kind: "SERVICE_UNAVAILABLE" });
+  },
+);

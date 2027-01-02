@@ -53,6 +53,7 @@ export const ThreadComposerDock = memo(function ThreadComposerDock({
   attachments,
   onRemoveAttachment,
   selectionBar,
+  findBar,
   children,
 }: {
   hidden: boolean;
@@ -76,6 +77,8 @@ export const ThreadComposerDock = memo(function ThreadComposerDock({
   onRemoveAttachment: (id: string) => void;
   /** Takes the composer's place while messages are being chosen; the composer stays mounted. */
   selectionBar?: ReactNode;
+  /** Takes the composer's place while finding text in the chat; the composer stays mounted. */
+  findBar?: ReactNode;
   children: ReactNode;
 }) {
   const tokens = mobileTokens();
@@ -107,8 +110,9 @@ export const ThreadComposerDock = memo(function ThreadComposerDock({
     height: interpolate(keyboardProgress.value, [0, 1], [composerRestingPadding, 12]) + 22,
   }));
 
+  const replacementBar = selectionBar ?? findBar;
   // A read-only chat has no composer, but its messages can still be chosen and copied.
-  const controlsShown = !hidden || Boolean(selectionBar);
+  const controlsShown = !hidden || Boolean(replacementBar);
   const noticeHeight = useRef(0);
   const controlsHeight = useRef(0);
   const report = () =>
@@ -151,10 +155,10 @@ export const ThreadComposerDock = memo(function ThreadComposerDock({
             report();
           }}
         >
-          {selectionBar}
+          {replacementBar}
           <View
             pointerEvents="box-none"
-            style={{ display: selectionBar || hidden ? "none" : "flex", flexShrink: 1 }}
+            style={{ display: replacementBar || hidden ? "none" : "flex", flexShrink: 1 }}
           >
             {replyQuotes.length ? (
               <ScrollView

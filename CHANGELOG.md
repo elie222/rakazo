@@ -6,6 +6,173 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.51.0] - 2027-01-01
+
+### Added
+
+- Themes: choose from six built-in presets (**Default**, **Paper**, **Nord**, **Forest**, **Dusk**, **Sharp**) in Settings, or make your own by picking `Background`, `Surface` and `Accent` colors for light and dark mode and watching the app update as you go. Works on web, desktop and mobile. `RAKAZO_THEME` still sets the instance default.
+- The model picker in the composer has an **Add provider** action. Switching models in a chat with a warm prompt cache shows a **Prompt cache reset** notice with **Undo**.
+- **Desktop:** Right-clicking a misspelled word lists spelling corrections at the top of the menu.
+- **iOS:** Calls on iPhone and iPad warn before credits run out. The call bar counts down the last minute, and the transcript shows how much time is left.
+- The Approval model row in **Settings → Models** has a thinking level picker.
+- Gemini models that offer **Extra high** thinking show it in the picker instead of stopping at High.
+- **Settings → Memory** warns when a connected memory provider rejects your credentials or quota.
+
+### Security
+
+- Bots limited to some skills can no longer read skills outside that list through a routine, or change or delete them with the skill editing tools.
+- Tool calls are read out of model text only for DeepSeek models and custom or local OpenAI-compatible endpoints. Before, tool-call-like text quoted by another model could be run as a tool call.
+- Downloads of on-device speech models are pinned to fixed versions, checked against a SHA-256 hash and limited in size when unpacked.
+- `ws` and `js-yaml` are updated to versions that fix high-severity advisories, and moderate and low advisories in indirect dependencies are patched.
+
+### Changed
+
+- The model picker in chat is on by default. Turn it off with **Model picker in chat** in Settings.
+- **Add provider** in Models settings lists providers in sign-up order with icons. Anthropic is split into **Claude subscription** and **Anthropic API**, and less common providers sit behind **More providers**. **OpenAI-compatible** appears again as its own option.
+- Model pickers no longer show a dated snapshot next to the same model's undated alias.
+- A routine pauses the first time it runs out of model credits and starts again when credits are topped up. A routine also pauses and explains why in its chat when your own computer provider account refuses to start a computer.
+- When a reply can't run because credits ran out, the message names the credits that ran out. "About N minutes available" shows only when there is enough credit to start.
+- **Mobile:** The paywall shows the single Standard plan, the same as web. The paywall also explains when a free trial was cancelled because the card can't be used for a trial.
+- **Android:** If a Google Play payment fails and Play enters its grace period, the subscription is cancelled.
+- Bot computers use less memory. A browser tab keeps only one earlier page ready for Back, so going back two pages reloads the page.
+- Empty Mail, Lists, Calendar and Dashboard screens show an illustration of what goes there, and an empty Dashboard shows one empty state instead of two.
+- Mail and Collections search keeps the current results on screen until the new ones arrive.
+- Search results and file cards show a short file type and size, such as "XLSX" and "47.1 KB".
+- In memory lists, a long folder path is shortened before the note's name.
+- A bot no longer sees teammates it cannot message.
+- **Mobile:** Deleting a calendar entry asks "Delete calendar entry?" first, and entries marked done are struck through and say "Done".
+- When editing an MCP server, a header that already has a saved value shows `Stored encrypted` as its placeholder.
+- **Self-host:** The API, worker and Docker supervisor use less memory at startup, and the email renderer loads only when the first email is sent. An idle install uses less CPU because Docker checks service health once a minute after startup.
+
+### Removed
+
+- **Self-host:** `DAYTONA_API_URL` is no longer supported. The Daytona computer provider connects to Daytona Cloud only.
+
+### Fixed
+
+- After the API crashes, running chats resume within seconds of the restart instead of staying stuck for about five minutes.
+- A tool's question appears on an open Dashboard right away, dismissing it clears Stop in the open chat, and another member's connection cards no longer show on your Dashboard. Answering an onboarding choice removes it from every open Dashboard.
+- App connect and tool server approval cards work in side chats.
+- **Mobile:** Files over 10 MB can be sent again, up to the server's limit.
+- **Windows:** Point and Ask and Live control work on high-DPI displays. **Desktop:** Live control no longer closes without an error before the consent box appears.
+- MCP tools whose input schema uses `if`/`then`/`else`, dependent keywords, or "one of several keys" in an object parameter can be called again. MCP tool calls that return an error are recorded as failures in the audit log.
+- A bot no longer starts its reply with the internal message it sent to another bot.
+- Bots in a group attach files when they hand work to another member, instead of pasting a folder path.
+- An attachment too large for the computer is skipped instead of making every computer tool call in the reply fail.
+- Silent routines no longer leave empty chat bubbles when the model replies with only invisible characters.
+- A computer whose file mount disconnected recovers by itself, and a computer no longer gets stuck booting when someone takes or releases screen control while it starts. When two runs ask for a bot's free computer screen at once, one of them gets it.
+- With Stream replies on, the answer streams in a reply's thread view too.
+- The page a Telegram Business notice links to shows the drafted reply, so you can read, edit, send or discard it.
+- Choosing a browser sign-in subscription during onboarding no longer starts sign-in on its own, and after you submit a pasted sign-in code the screen shows a connecting state.
+- **iOS:** Dictation with Apple's on-device speech or the offline model no longer repeats earlier sentences and keeps listening after 15 seconds of quiet. Letting go of the mic before the offline speech model is ready ends dictation. **Android:** A crash when a speech model was unloaded while recording was stopping is fixed.
+- **Mobile:** The Archived count stays current, a new side chat's link shows when you go back to the message, pictures opened from a side chat no longer offer Mark up, and inbox rows fit the screen after folding a foldable iPhone.
+- **iPad:** With a hardware keyboard, the composer's glass background covers its buttons again.
+- **Desktop:** Message actions sit beside the last line of a long message.
+- **macOS:** The menu bar chat shows system notices, so its unread dot clears.
+- **Web:** Sidebar chat actions that fail say why, saving a paused one-time routine keeps it paused, links in plain-text emails open the right address, and the browser shortcuts list no longer offers "New".
+- The Paper, Nord, Forest, Dusk and Sharp themes no longer turn selected rows and secondary buttons muddy gray.
+- Mixed right-to-left and left-to-right text no longer puts names on the wrong side of messages or pictures, reorders search results, or moves call transcript lines to the other speaker.
+- Bots reading YAML, CSV, script or XML files from the web get them as written.
+- All-day events in Lists show their days and "All day" instead of a midnight time.
+- Deleting a newly created API key also removes its one-time secret.
+- Model calls and web searches no longer fail when several runs in the same organization use credits at the same moment.
+- Muse Image 2 is no longer blocked by a too-high cost estimate.
+- A bare `www.` link ends at Chinese or Japanese punctuation.
+- Long plugin action descriptions are shortened at a word boundary.
+- The first favicon lookup after the API starts no longer freezes the server briefly.
+- **Self-host:** Browser routing works with the Docker computer provider (`SANDBOX_PROVIDER=docker`) instead of falling back to cloud routing. Parts of unfinished resumable uploads are cleaned up from disk or object storage. The email copy check script runs with plain `node` again.
+
+### Self-host upgrade notes
+
+- Remove `DAYTONA_API_URL`. Custom Daytona endpoints no longer work.
+- Each server's `dist` is now a folder of many files instead of a single `dist/index.js`. Custom setups that copy only `dist/index.js` must copy the whole folder. Running the supervisor from a source checkout now needs `pnpm build` before `pnpm start`.
+- The new health check timing needs Docker 25 or later.
+- The production Compose file raises the Postgres container's `pids_limit` to 1024. Use the updated `infra/compose/docker-compose.prod.yml`.
+
+## [0.50.0] - 2026-12-31
+
+### Added
+
+- Offline speech transcription that runs on your device works on web, desktop and mobile, so you can dictate and transcribe calls without a cloud transcription service. Turn on **Offline speech model** in Voice settings. The first time you tap the mic with no cloud transcriber set up, Rakazo offers **Offline dictation**. See [voice and calls](docs/voice-and-calls.md).
+- **macOS/iOS:** On macOS 26 and iOS 26 or later, system dictation uses Apple's newer speech engine, which is more accurate in the languages it supports.
+- Bots can be limited to some of a Space's skills. In bot settings, **Skills** offers **All skills** (the default) or **Chosen skills**.
+- Attachments can be up to 250 MiB by default and upload in resumable chunks, so large files get past reverse proxy request limits. Common code and config files such as `.py`, `.ts`, `.sh`, `.sql`, `.yaml`, `.toml`, `.go` and `.rs` can be attached too.
+- Routines paused because computer hours or model credits ran out start again on their own when you buy credits, receive a credit grant or your monthly allowance renews.
+- When a paid account runs out of computer hours, the **Computers** card in Settings → Billing and the `No computer hours left.` banner in chat offer **Add extra credits**.
+- X is in the MCP server catalog, so bots can search posts, users, bookmarks, trends and Articles with your own X OAuth Client ID.
+- **Self-host:** Account email can sign in to SMTP servers that require OAuth 2.0. Add `oauthTokenUrl`, `oauthClientId` and optionally `oauthScope` to `SMTP_URL`, with the client secret as the password. `BOT_EMAIL_SMTP_URL` accepts the same parameters.
+- **Self-host:** The admin CLI has a `credits grant <email> <dollars>` command that adds credits to a user's organization right away.
+
+### Security
+
+- Files sent to a bot in a Slack or Teams direct message no longer put the file's private address in the message text. For Teams, that address could include a temporary download credential.
+- New E2B computers no longer accept public traffic to their ports, and port URLs need the computer's access token. Existing computers keep their setting until they are replaced.
+- Testing a model connection is limited to 20 attempts per 10 minutes per user across all API servers.
+- `node-forge` and `tar` are updated to versions that fix high-severity advisories.
+- The local tool inventory server compares its access token in constant time, and stored Space keys reject short or malformed ciphertexts.
+
+### Changed
+
+- Deleting your account is simpler. If you signed in within the last five minutes, you can confirm right away. Otherwise confirm with a six-digit email code, or with **Continue with Google** if your account uses Google and has no password.
+- **Web/Desktop:** A new version no longer reloads a window you are using. It loads once the window is hidden or out of focus.
+- **Web/Desktop:** New hosted users see three short, skippable screens about Rakazo before choosing a plan.
+- A scheduled routine pauses on the first `No computer hours left.` failure instead of retrying five times, and the pause message says where to add hours or pick a smaller computer.
+- Bots can change `watch.track` on an existing web or tool watch without recreating the routine.
+- Bots no longer search chat history for what the conversation already shows, re-list bots or schedules to confirm a change that succeeded, or save one preference in both memory and instructions.
+- Tasks started through the API with a `callback_url` send the `needs_input` callback as soon as the bot asks a question or needs a browser takeover.
+- During onboarding, sign-in steps and errors appear right under the account choices.
+- **Self-host:** The first account's password needs at least 12 characters instead of 16, and the setup form says so.
+- **CLI:** When `rakazo chat` ends before the bot is done, it prints the `rakazo task wait` command that gets the rest of the reply.
+
+### Fixed
+
+- **Web:** The app no longer opens to a blank screen on older Chromium-based browsers, and no longer errors on older Safari and iOS web views.
+- **Mobile:** Builds older than 1.0.35 can sign in with Google, Apple and OIDC again.
+- **Mobile:** Dictation keeps the screen awake while listening, and keeps what you said if the phone locks or the app goes to the background.
+- **iOS:** Opening a sign-in browser session no longer crashes the app.
+- **macOS:** Menu commands such as **New…**, **Settings…** and **Keyboard Shortcuts** work after the window was closed. The window comes back and the command runs.
+- **Windows:** The desktop app no longer crashes when a window closes during a theme change.
+- **Web/Desktop:** Ctrl+K and other letter shortcuts work with non-Latin keyboard layouts such as Russian, Greek, Arabic and Hebrew.
+- Tool calls such as `shell` and `web_fetch` no longer sometimes fail with a database deadlock, and one failed approval card no longer makes later approvals in the same run fail.
+- Legacy own-key plans and free own-key periods get their monthly computer hours again.
+- Web search falls back to your configured free providers when a paid search can't be funded.
+- The built-in DuckDuckGo web search no longer gives bots DuckDuckGo's ads as if they were results.
+- Telegram messages that start with a slash, such as `/help`, reach the bot, and Telegram round video messages are accepted.
+- Decimals such as 1.05 are kept as typed in list number fields and a routine's app event settings.
+- A bot mentioned by a non-English name in an outside group chat, such as "@Zoë", wakes up.
+- Commands a bot runs on a Windows computer no longer garble non-English file names and text.
+- A computer's original disk is protected when some workspace files can't be backed up, and a computer lost while a save was refused no longer has its only current disk marked as gone.
+- A computer whose host is briefly unreachable is treated as a temporary outage instead of using up a run's setup attempts.
+- Computer mode accepts vision models the catalog marks as able to see images, and the main chat respects an OpenAI-compatible connection's own image setting.
+- Bots outside computer mode are told to enter it to use screen tools instead of assuming the paired computer is broken.
+- Some DeepSeek models no longer write raw tool-call markup into the chat. The bot runs the intended action.
+- **Desktop:** Paired desktop connections survive brief network stalls, and requests in flight during a server update finish first.
+- **Mobile:** Drafts and tool questions in a side chat can be answered from the phone.
+- **Mobile:** Files shared from the phone keep their own extension, and the phone's usage totals count every Space.
+- **Mobile:** Double tapping a bot reply likes it even when the bot used tools, and signing out or deleting your account during a call hangs up first.
+- **Web:** A skill picked with "/" stays in the message box when you switch chats and come back.
+- When a task asks a question through the API, CLI or MCP server, `question` includes the choices, and browser takeovers explain what is needed.
+- Bots reading RSS or Atom feeds get each entry's title and summary, and list search finds records by the choice label they show.
+- Bots can continue paged results from services whose page markers are named `next_token`, `NextContinuationToken` or `pagination_token`.
+- A routine uses a skill even when a colon or similar sign follows its name.
+- When a bot saves several list records and one is refused, it knows which were saved and doesn't create them twice.
+- On the **Members** page, one mistyped address no longer blocks a batch of invitations.
+- A bot limited to some skills keeps that limit through account export and import, and a skills choice that fails to save goes back to the saved one.
+- Renaming an organization on one device is no longer undone by clicking in and out of the name field on another, and the Linq number dialog keeps what you typed while settings refresh.
+- The browser extension keeps showing why a site failed to sync.
+- The collapsed line for one bot talking to another shows the bot's current name.
+- E2B computers sleep about a minute after a routine wakes them instead of staying awake for the full idle time.
+- Voice replies from newer Gemini speech models no longer end with a burst of static.
+- **Self-host:** The welcome email works again on deployments still using the earlier complete email template.
+
+### Self-host upgrade notes
+
+- With `MAX_UPLOAD_SIZE_MB` unset, the attachment limit is now 250 MiB (it was 10 MiB). `.env.example` still sets `MAX_UPLOAD_SIZE_MB=10`, so a copied value keeps the old limit until you raise or remove it. See [storage](docs/self-host-storage.md).
+- Offline speech models download from `huggingface.co` and `*.hf.co`, and the web Content Security Policy now allows them along with `'wasm-unsafe-eval'`. If you filter outbound traffic, allow those hosts.
+- Exchange Online starts turning off password sign-in for SMTP from late January 2027. If you send account email through it, move `SMTP_URL` to the OAuth parameters above.
+- The worker now parses shared settings the same way the API does. A malformed `INBOUND_EMAIL_DOMAIN` stops it from starting, and values of only spaces count as unset.
+- `OWNER_PASSWORD` and the setup scripts need at least 12 characters.
+
 ## [0.49.0] - 2026-12-30
 
 ### Security

@@ -56,6 +56,30 @@ export const duckDuckGoHtmlSearchBackend: KeylessHtmlSearchBackend = {
   parse: parseDuckDuckGoResults,
 };
 
+/** Data and code. Read as a web page it would lose indentation, empty columns and `<...>`. */
+const AS_WRITTEN_TYPES = new Set([
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "text/tab-separated-values",
+  "text/css",
+  "text/javascript",
+  "text/typescript",
+  "text/yaml",
+  "application/json",
+  "application/x-ndjson",
+  "application/javascript",
+  "application/x-javascript",
+  "application/typescript",
+  "application/yaml",
+  "application/x-yaml",
+  "application/toml",
+  "application/sql",
+  "application/x-sh",
+]);
+/** Source code goes by names like `text/x-python`; servers use `text/x-server-parsed-html` for pages. */
+const AS_WRITTEN_NAMES = /^text\/x-(?!.*html)|\+(?:json|yaml)$/;
+
 /** Every PDF starts with `%PDF-`, whatever type the server labels it. */
 function isPdf(body: Uint8Array): boolean {
   return new TextDecoder().decode(body.subarray(0, 5)) === "%PDF-";
@@ -130,20 +154,21 @@ export class KeylessHttpWebProvider implements WebProvider {
     // The bytes decide, not the label: servers often send pictures as octet-stream.
     if (isToolImage(response.body))
       return { url, title: "", text: "", truncated: false, image: response.body };
-    const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
-    if (mediaType?.startsWith("image/") && mediaType !== "image/svg+xml")
+    const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+    if (mediaType.startsWith("image/") && mediaType !== "image/svg+xml")
       throw new Error(`${url} is an image in a format that cannot be read (${mediaType}).`);
     if (isPdf(response.body)) throw new Error(`${url} is a PDF, which cannot be read as text.`);
     const body = decodeWebText(response.body, contentType);
     if (!body.trim()) throw new Error(`Failed to fetch content from ${url}`);
+    const feed = /[/+]xml$/.test(mediaType) ? await readFeed(body) : undefined;
+    // Other XML is data, but XHTML is a page, and SVG is read as one for the words it draws.
+    const asWritten =
+      AS_WRITTEN_TYPES.has(mediaType) ||
+      AS_WRITTEN_NAMES.test(mediaType) ||
+      /^(?:application|text)\/xml$/.test(mediaType);
     const extracted =
-      mediaType === "text/plain" ||
-      mediaType === "text/markdown" ||
-      mediaType === "application/json" ||
-      mediaType?.endsWith("+json")
-        ? { title: "Untitled", text: body }
-        : (/[/+]xml$/.test(mediaType ?? "") && (await readFeed(body))) ||
-          (await extractReadableText(body, url));
+      feed ??
+      (asWritten ? { title: "Untitled", text: body } : await extractReadableText(body, url));
     return {
       url,
       ...extracted,
@@ -161,7 +186,7 @@ export async function parseDuckDuckGoResults(
   const document = dom.window.document;
   const results: WebSearchHit[] = [];
 
-  for (const node of Array.from(document.querySelectorAll(".result"))) {
+  for (const node of Array.from(document.querySelectorAll(".result:not(.result--ad)"))) {
     const link = node.querySelector("a.result__a");
     if (!link) continue;
     const title = normalizeWhitespace(link.textContent ?? "");

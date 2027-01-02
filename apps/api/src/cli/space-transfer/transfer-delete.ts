@@ -2,7 +2,7 @@ import type { ObjectStorage } from "@rakazo/adapter-kit";
 import type { Pool, PoolClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { assertNoWorkInFlight, holdOpen } from "./transfer-export.js";
-import { TransferFiles } from "./transfer-files.js";
+import { artifactObjectKey, TransferFiles } from "./transfer-files.js";
 import { leavingRows, organizationsLeaving, receiptDigest } from "./transfer-receipt.js";
 import type { Catalog, SelectorParams } from "./transfer-selection.js";
 import {
@@ -100,11 +100,22 @@ export async function deleteSource(input: {
         "These Spaces changed since they were exported, or the receipt is for another export: nothing was deleted",
       );
     const params: SelectorParams = [scope.spaceIds, scope.userIds, leaving, []];
+    const leavingFiles = new Set<string>();
     for (const [name, table] of catalog.tables) {
       const { leaves } = TABLE_PLANS[name]!;
       if (!leaves) continue;
-      for await (const texts of tableRows(client, table, leaves, params, true))
+      for await (const texts of tableRows(client, table, leaves, params, true)) {
+        if (name === "artifact_upload_parts") {
+          for (const text of texts) {
+            const row = JSON.parse(text) as { spaceId?: unknown; storageKey?: unknown };
+            if (typeof row.spaceId === "string" && typeof row.storageKey === "string") {
+              const key = artifactObjectKey(row.spaceId, row.storageKey);
+              if (key) leavingFiles.add(key);
+            }
+          }
+        }
         await hold(name, texts);
+      }
     }
     const outside = await referencesFromOutside(client, catalog, tables);
     if (outside.length)
@@ -112,7 +123,9 @@ export async function deleteSource(input: {
         `Rows that do not move point at rows that would be deleted, so nothing was deleted:\n  ${outside.join("\n  ")}`,
       );
     homes = scanned.keys.filter((key) => key.startsWith("homes/"));
-    files = [...scanned.keys, ...scanned.missing].filter((key) => !key.startsWith("homes/"));
+    files = [...scanned.keys, ...scanned.missing, ...leavingFiles].filter(
+      (key) => !key.startsWith("homes/"),
+    );
     if (!input.confirm) {
       await client.query("ROLLBACK");
       return { counts, files: files.length + homes.length, deleted: false };

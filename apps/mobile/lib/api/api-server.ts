@@ -55,7 +55,9 @@ import {
   currentSessionAccountGeneration,
   currentSessionGeneration,
   holdSessionReads,
+  peekSettledSessionToken,
   restoreSessionToken,
+  sessionOnlyInMemory,
   sessionSaveInProgress,
   snapshotSessionToken,
   snapshotStoredSessionToken,
@@ -109,11 +111,22 @@ export function loadApiBase() {
   return loadingApiBase;
 }
 
+/** Tracks whether a `SPACE_ROLLBACK_KEY` record may exist on disk. */
+let hasSpaceRollback = true;
+async function clearSpaceRollback(): Promise<boolean> {
+  const cleared = await clearStoredValue(SPACE_ROLLBACK_KEY);
+  if (cleared) hasSpaceRollback = false;
+  return cleared;
+}
+
 async function loadApiBaseOnce() {
   let apiBase = defaultApiBase();
-  const [storedEndpoint, storedSpace] = await Promise.all([
+  const [storedEndpoint, storedSpace, storedRollback] = await Promise.all([
     readSecureItem(ENDPOINT_KEY),
     readSecureItem(SPACE_KEY),
+    readSecureItem(SPACE_ROLLBACK_KEY),
+    loadSavedServers(),
+    loadParkedAccounts(),
   ]);
   if (storedEndpoint.ok && storedEndpoint.value) {
     const parsed = normalizeApiBase(storedEndpoint.value);
@@ -121,21 +134,27 @@ async function loadApiBaseOnce() {
       apiBase = parsed.url;
     }
   }
-  await Promise.all([loadServerHeaders(apiBase), loadSavedServers(), loadParkedAccounts()]);
+  const [, preloadedServerSession] = await Promise.all([
+    loadServerHeaders(apiBase),
+    loadServerSession(apiBase, ""),
+  ]);
   setCachedApiBase(apiBase);
   if (storedSpace.ok) {
     setSelectedSpace(storedSpace.value ?? "");
     try {
       // A deletion fallback must override the now-invalid saved Space even when
       // the device failed to replace that value before the previous process exited.
-      await recoverSpaceRollback(apiBase);
+      await recoverSpaceRollback(apiBase, storedRollback);
     } catch {
       // Keep any in-memory selection when SecureStore is temporarily unavailable.
     }
+  } else {
+    hasSpaceRollback = storedRollback.ok ? Boolean(storedRollback.value) : true;
   }
   // Only a session kept per server: a parked account waits to be picked, so a relaunch after
   // signing out never opens another account.
-  await adoptServerSession(apiBase, "");
+  const loadedToken = sessionOnlyInMemory() ? undefined : peekSettledSessionToken();
+  await adoptServerSession(apiBase, "", loadedToken, preloadedServerSession);
   // A revocation left pending by an earlier sign-out or server switch retries on this launch.
   void flushPendingSignOut(true);
   return currentApiBase();
@@ -159,18 +178,20 @@ export async function selectSpace(id: string, canCommit?: () => boolean) {
     account === currentSessionAccountGeneration() &&
     requestGeneration === spaceSelectionSeq() &&
     canCommit?.() !== false;
-  if (canCommit) {
-    // Cancellation during cleanup must leave a durable copy of a rollback-only selection.
-    const rollback = await readSecureItem(SPACE_ROLLBACK_KEY);
-    if (!rollback.ok || !ownsRequest()) return false;
-    const current = selectedSpaceId();
-    if (rollback.value && current) {
-      if (!(await writeStoredValue(SPACE_KEY, current))) return false;
-      await reconcileSpaceWrite(current);
+  if (hasSpaceRollback) {
+    if (canCommit) {
+      // Cancellation during cleanup must leave a durable copy of a rollback-only selection.
+      const rollback = await readSecureItem(SPACE_ROLLBACK_KEY);
+      if (!rollback.ok || !ownsRequest()) return false;
+      const current = selectedSpaceId();
+      if (rollback.value && current) {
+        if (!(await writeStoredValue(SPACE_KEY, current))) return false;
+        await reconcileSpaceWrite(current);
+      }
+      if (!ownsRequest()) return false;
     }
-    if (!ownsRequest()) return false;
+    if (!(await clearSpaceRollback()) || !ownsRequest()) return false;
   }
-  if (!(await clearStoredValue(SPACE_ROLLBACK_KEY)) || !ownsRequest()) return false;
   // Claim memory before persisting: recovery paths reconcile against the
   // in-memory selection, so a durable write must never precede its owner.
   const previousSpaceId = rawSelectedSpaceId();
@@ -196,7 +217,10 @@ export async function selectSpace(id: string, canCommit?: () => boolean) {
       const rollbackGeneration = currentSpaceSelectionGeneration();
       if (previousSpaceId) await writeStoredValue(SPACE_KEY, previousSpaceId);
       if (previousSpaceId)
-        await resumeSelectedSpaceNotifications(previousSpaceId, rollbackGeneration);
+        void bestEffort(
+          "resume selected space notifications",
+          resumeSelectedSpaceNotifications(previousSpaceId, rollbackGeneration),
+        );
     }
     return false;
   }
@@ -209,7 +233,10 @@ export async function selectSpace(id: string, canCommit?: () => boolean) {
   // it, so the fallback's retry cannot stop this Space's later playback.
   if ((pendingFallbackSwitchFrom ?? previousSpaceId) !== id) noteConfirmedSpaceSwitch();
   pendingFallbackSwitchFrom = null;
-  await resumeSelectedSpaceNotifications(id, claimGeneration);
+  void bestEffort(
+    "resume selected space notifications",
+    resumeSelectedSpaceNotifications(id, claimGeneration),
+  );
   return account === currentSessionAccountGeneration();
 }
 /** Keep requests usable after the server deleted the selected Space but native
@@ -235,7 +262,7 @@ export async function adoptDeletedSpaceFallback(id: string): Promise<boolean> {
   async function saveFallbackRollback() {
     const saved = await saveSpaceRollback(id);
     if (saved && !ownsClaim() && account === currentSessionAccountGeneration()) {
-      await clearStoredValue(SPACE_ROLLBACK_KEY);
+      await clearSpaceRollback();
     }
     return saved;
   }
@@ -243,7 +270,7 @@ export async function adoptDeletedSpaceFallback(id: string): Promise<boolean> {
   // selection first can leave it beside a stale record that recoverSpaceRollback
   // would prefer on restart if later cleanup fails.
   const rollbackNeutralized =
-    (await clearStoredValue(SPACE_ROLLBACK_KEY)) || (ownsClaim() && (await saveFallbackRollback()));
+    (await clearSpaceRollback()) || (ownsClaim() && (await saveFallbackRollback()));
   if (!ownsClaim()) return false;
   const written = rollbackNeutralized && (await writeStoredValue(SPACE_KEY, id));
   if (!ownsClaim()) {
@@ -257,7 +284,7 @@ export async function adoptDeletedSpaceFallback(id: string): Promise<boolean> {
   if (written) {
     // SPACE_KEY is authoritative; drop a rollback we may have written only to
     // overwrite a stale record (best-effort).
-    await clearStoredValue(SPACE_ROLLBACK_KEY);
+    await clearSpaceRollback();
     if (!ownsClaim()) return false;
     if ((pendingFallbackSwitchFrom ?? previousSpaceId) !== id) noteConfirmedSpaceSwitch();
     pendingFallbackSwitchFrom = null;
@@ -278,8 +305,7 @@ export async function adoptDeletedSpaceFallback(id: string): Promise<boolean> {
   if (!ownsClaim()) return false;
   // Only treat a cleared selection as durable success when no same-endpoint
   // rollback remains to override it after restart.
-  const durable =
-    recoverySaved || (staleSelectionCleared && (await clearStoredValue(SPACE_ROLLBACK_KEY)));
+  const durable = recoverySaved || (staleSelectionCleared && (await clearSpaceRollback()));
   if (!ownsClaim()) return false;
   if (durable && (pendingFallbackSwitchFrom ?? previousSpaceId) !== id) {
     noteConfirmedSpaceSwitch();
@@ -340,7 +366,7 @@ export async function rememberOrganizationSpace(
 export async function clearSpace(): Promise<boolean> {
   const organizationsCleared = await clearStoredValue(ORGANIZATION_SPACES_KEY);
   const spaceCleared = await clearStoredValue(SPACE_KEY);
-  const rollbackCleared = await clearStoredValue(SPACE_ROLLBACK_KEY);
+  const rollbackCleared = await clearSpaceRollback();
   if (!organizationsCleared || !spaceCleared || !rollbackCleared) return false;
   setSelectedSpace("");
   return true;
@@ -461,7 +487,7 @@ async function clearCredentialsForEndpointChange(
   }
   const rollbackReady = previousSpace.value
     ? await saveSpaceRollback(previousSpace.value)
-    : await clearStoredValue(SPACE_ROLLBACK_KEY);
+    : await clearSpaceRollback();
   if (!rollbackReady) return failed();
   // A Space picked since the read is the one to return to.
   let keptSelection = spaceGeneration;
@@ -486,7 +512,7 @@ async function clearCredentialsForEndpointChange(
           : await clearStoredValue(SPACE_KEY);
       }
     }
-    if (kept) await clearStoredValue(SPACE_ROLLBACK_KEY);
+    if (kept) await clearSpaceRollback();
     return failed();
   }
   const sessionCleared = await clearSessionToken();
@@ -616,13 +642,19 @@ export async function revokeParkedSessions(): Promise<boolean> {
  * be restored in memory stays kept: per server for the next launch to adopt, an account's for
  * sign-in to offer.
  */
-async function resumeServerSession(apiBase: string, userId: string): Promise<void> {
-  const kept = await loadServerSession(apiBase, userId);
-  if (!kept.ok || !kept.value) return;
+async function resumeServerSession(
+  apiBase: string,
+  userId: string,
+  preloaded?: ServerSession,
+): Promise<void> {
+  const session =
+    preloaded ??
+    (await loadServerSession(apiBase, userId).then((loaded) => (loaded.ok ? loaded.value : null)));
+  if (!session) return;
   const listed = parkedAccounts().find(
     (entry) => entry.apiBase === apiBase && entry.userId === userId,
   );
-  const restoring = restoreCredentials(kept.value.token, kept.value.spaceId);
+  const restoring = restoreCredentials(session.token, session.spaceId);
   // The restore starts a new session generation before it first waits; a later save starts another.
   const generation = currentSessionGeneration();
   // Record the target identity before `restoreSessionToken` publishes readiness and remounts Home,
@@ -634,7 +666,7 @@ async function resumeServerSession(apiBase: string, userId: string): Promise<voi
     });
   }
   const restored = await restoring;
-  const organizations = JSON.stringify(kept.value.organizationSpaces);
+  const organizations = JSON.stringify(session.organizationSpaces);
   if ((await writeStoredValue(ORGANIZATION_SPACES_KEY, organizations)) && restored) {
     await forgetServerSession(apiBase, userId);
   }
@@ -646,10 +678,15 @@ async function resumeServerSession(apiBase: string, userId: string): Promise<voi
  * (a switch to the server) that session, else the account last used there. A per-server session
  * another one replaced is revoked; a parked account stays parked beside the one in use.
  */
-async function adoptServerSession(apiBase: string, account?: string | null): Promise<void> {
+async function adoptServerSession(
+  apiBase: string,
+  account?: string | null,
+  preloadedToken?: string,
+  preloadedKept?: { ok: true; value: ServerSession | null } | { ok: false },
+): Promise<void> {
   if (account === null) return;
   let userId = account ?? "";
-  let kept = await loadServerSession(apiBase, userId);
+  let kept = preloadedKept ?? (await loadServerSession(apiBase, userId));
   if (!kept.ok) return;
   if (!kept.value && account === undefined) {
     const lastUsed = parkedAccounts().find((entry) => entry.apiBase === apiBase);
@@ -663,10 +700,12 @@ async function adoptServerSession(apiBase: string, account?: string | null): Pro
     if (userId) await forgetServerSession(apiBase, userId);
     return;
   }
-  const stored = await snapshotStoredSessionToken();
+  const stored = preloadedToken
+    ? ({ ok: true, value: preloadedToken } as const)
+    : await snapshotStoredSessionToken();
   if (!stored.ok) return;
   if (!stored.value) {
-    await resumeServerSession(apiBase, userId);
+    await resumeServerSession(apiBase, userId, kept.value);
     return;
   }
   if (stored.value === kept.value.token) await forgetServerSession(apiBase, userId);
@@ -683,56 +722,75 @@ export async function forgetSavedServer(apiBase: string): Promise<boolean> {
 }
 /** Returns the restored token, or "" when it is kept only in memory and a restart would lose it. */
 async function restoreCredentials(previousToken: string, previousSpace: string): Promise<string> {
-  let persisted = !previousToken || (await restoreSessionToken(previousToken));
+  if (previousSpace) setSelectedSpace(previousSpace);
+  const persistSpace = async () => {
+    if (!previousSpace) return;
+    try {
+      await SecureStore.setItemAsync(SPACE_KEY, previousSpace);
+      await clearSpaceRollback();
+    } catch {
+      // The endpoint-bound rollback record restores this selection after restart.
+    }
+  };
+  const [tokenPersisted] = await Promise.all([
+    !previousToken ? Promise.resolve(true) : restoreSessionToken(previousToken),
+    persistSpace(),
+  ]);
+  let persisted = tokenPersisted;
   if (!persisted) {
     // A clear that failed too may have left the token stored, where a restart still finds it.
     const stored = await snapshotStoredSessionToken();
     persisted = stored.ok && stored.value === previousToken;
   }
-  if (previousSpace) {
-    setSelectedSpace(previousSpace);
-    try {
-      await SecureStore.setItemAsync(SPACE_KEY, previousSpace);
-      await clearStoredValue(SPACE_ROLLBACK_KEY);
-    } catch {
-      // The endpoint-bound rollback record restores this selection after restart.
-    }
-  }
   if (previousToken) {
-    await resumeLiveNotifications(currentApiBase(), previousToken, previousSpace).catch(
-      () => undefined,
+    // Live notifications reconnect in the background so switching accounts does not block opening a chat.
+    void bestEffort(
+      "resume live notifications",
+      resumeLiveNotifications(currentApiBase(), previousToken, previousSpace),
     );
   }
   return persisted ? previousToken : "";
 }
 async function saveSpaceRollback(spaceId: string): Promise<boolean> {
+  hasSpaceRollback = true;
   return writeStoredValue(
     SPACE_ROLLBACK_KEY,
     JSON.stringify({ apiBase: currentApiBase(), spaceId }),
   );
 }
-async function recoverSpaceRollback(apiBase: string) {
-  const stored = await SecureStore.getItemAsync(SPACE_ROLLBACK_KEY);
-  if (!stored) return;
+async function recoverSpaceRollback(
+  apiBase: string,
+  preloaded?: { ok: true; value: string | null } | { ok: false },
+) {
+  if (preloaded && !preloaded.ok) {
+    hasSpaceRollback = true;
+    return;
+  }
+  const stored = preloaded ? preloaded.value : await SecureStore.getItemAsync(SPACE_ROLLBACK_KEY);
+  if (!stored) {
+    hasSpaceRollback = false;
+    return;
+  }
+  hasSpaceRollback = true;
   let parsed: unknown;
   try {
     parsed = JSON.parse(stored);
   } catch {
-    await clearStoredValue(SPACE_ROLLBACK_KEY);
+    await clearSpaceRollback();
     return;
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    await clearStoredValue(SPACE_ROLLBACK_KEY);
+    await clearSpaceRollback();
     return;
   }
   const rollback = parsed as { apiBase?: unknown; spaceId?: unknown };
   if (rollback.apiBase !== apiBase || typeof rollback.spaceId !== "string" || !rollback.spaceId) {
-    await clearStoredValue(SPACE_ROLLBACK_KEY);
+    await clearSpaceRollback();
     return;
   }
   setSelectedSpace(rollback.spaceId);
   if (await writeStoredValue(SPACE_KEY, rollback.spaceId)) {
-    await clearStoredValue(SPACE_ROLLBACK_KEY);
+    await clearSpaceRollback();
     return;
   }
   // Could not replace the selection yet. Drop the deleted id so startup RPCs
@@ -830,7 +888,7 @@ export async function saveApiBase(
         return { ok: false, error: t`Could not save the server URL` };
       }
       setCachedApiBase(parsed.url);
-      await clearStoredValue(SPACE_ROLLBACK_KEY);
+      await clearSpaceRollback();
       await enterServer(cleared, previous, previousHeaders, parsed.url, account);
       await rememberServers(switching ? previous : undefined, previousHeaders, parsed.url, headers);
       return parsed;
@@ -875,7 +933,7 @@ export async function resetApiBase(account?: string | null): Promise<EndpointRes
         return { ok: false, error: t`Could not clear the custom server URL` };
       }
       setCachedApiBase(url);
-      await clearStoredValue(SPACE_ROLLBACK_KEY);
+      await clearSpaceRollback();
       await enterServer(cleared, previous, previousHeaders, url, account);
       if (switching) await rememberServers(previous, previousHeaders);
       return { ok: true, url };

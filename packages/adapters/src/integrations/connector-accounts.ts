@@ -19,7 +19,7 @@ import {
   lazyCatalogTools,
   resolveCatalogCall,
 } from "../tools/lazy-tool-catalog.js";
-import { sanitizeConnectorError } from "./connector-safety.js";
+import { classifyConnectorError, sanitizeConnectorError } from "./connector-safety.js";
 
 /** Older saved watches can use an action name only when it identifies one account. */
 export function resolveAccountToolCall(call: ConnectorCall, tools: ConnectorTool[]) {
@@ -39,7 +39,11 @@ export async function* executeLazyCatalogControlSafe(
   try {
     yield* executeLazyCatalogControl(call, catalogEntries(await loadTools()), dispatch);
   } catch (error) {
-    yield { type: "error", message: sanitizeConnectorError(error) };
+    yield {
+      type: "error",
+      reason: classifyConnectorError(error),
+      message: sanitizeConnectorError(error),
+    };
   }
 }
 
@@ -143,12 +147,12 @@ export abstract class ManagedConnectorBase implements ManagedConnectorProvider {
     }
     const app = call.route?.resourceId;
     if (!app) {
-      yield { type: "error", message: this.missingRouteMessage };
+      yield { type: "error", reason: "invalid_request", message: this.missingRouteMessage };
       return;
     }
     const selected = selectApprovedAccount(context, this.connectorId, app, call);
     if (!selected.ok) {
-      yield { type: "error", message: selected.message };
+      yield { type: "error", reason: "not_connected", message: selected.message };
       return;
     }
     yield await this.invokeAccountTool({
