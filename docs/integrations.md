@@ -88,6 +88,12 @@ The **+** in **Integrations** adds tools that aren't in the catalog:
   T3 Code approvals last 30 days and need **Reconnect OAuth** once expired. See
   [Tools and integrations](./self-host-integrations.md#connect-t3-code) for details and private
   network setup.
+- **Brewser**: connect your own [Brewser](https://github.com/mohammadchehab/brewser-releases), a
+  browser on your server. Sign in to a site there once, and every bot you give access to can use
+  that sign-in. So can anyone who can give those bots a task, so choose the bots with that in mind.
+  Paste your Brewser address ending in `/mcp`, then approve with your owner key on the page that
+  opens. A private address needs `MCP_ALLOW_PRIVATE_ENDPOINT`; see
+  [Tools and integrations](./self-host-integrations.md#mcp-servers).
 - **From GitHub**: install a plugin from its repository. See [Build a plugin](./build-a-plugin.md).
 
 For a custom MCP server, choose how to authenticate and which spaces and bots can use it.

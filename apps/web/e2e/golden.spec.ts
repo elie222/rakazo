@@ -288,6 +288,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     // Only editable-URL presets appear in the Add menu; fixed-URL apps live in the main list.
     "Executor",
     "T3 Code",
+    "Brewser",
     "From GitHub",
     "Browse MCP servers",
     "Search by domain",

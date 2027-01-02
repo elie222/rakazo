@@ -681,6 +681,17 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
       "Copy the /mcp URL from T3 Code (Use T3 Code in another app) and choose Auto access when approving.",
     signIn: true,
   },
+  // Brewser is self-hosted, so each user has their own /mcp URL.
+  {
+    id: "brewser",
+    name: "Brewser",
+    description: "Use a browser on your own server that your bots can share",
+    site: "https://brewser.ai",
+    urlPlaceholder: "https://…/mcp",
+    connectHint:
+      "Enter your Brewser address ending in /mcp, then approve with your owner key on the page that opens.",
+    signIn: true,
+  },
 ];
 
 function normalizedPresetUrl(raw: string): string | null {
