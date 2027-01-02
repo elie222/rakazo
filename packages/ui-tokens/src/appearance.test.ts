@@ -1,24 +1,40 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import {
+  customThemeCssVars,
+  defaultCustomTheme,
+  isUiThemeSelection,
+  normalizeCustomTheme,
+  normalizeUiThemeSelection,
+  tokensForThemeSelection,
+  webTokensForThemeSelection,
+} from "./custom-theme.js";
 import type { ColorTokens } from "./index.js";
 import {
   botColors,
   cssVariableName,
   darkTokens,
+  isUiThemeId,
   lightTokens,
+  mobileRadiusForTheme,
   normalizeAppearancePreference,
+  normalizeUiThemeId,
   persistAppearancePreference,
   renderTokensCss,
   resolveAppearance,
   resolveAppearancePreference,
   tokensForAppearance,
+  tokensForTheme,
   UI_APPEARANCE_STORAGE_KEY,
+  UI_THEME_IDS,
+  UI_THEME_PRESETS,
   webDarkOverrides,
   webDarkTokens,
   webLightOverrides,
   webLightTokens,
   webTokensForAppearance,
+  webTokensForTheme,
 } from "./index.js";
 
 describe("appearance preference", () => {
@@ -297,5 +313,104 @@ describe.each([
 
   it.each(pairs)("%s on %s meets WCAG AA (4.5:1)", (text, surface) => {
     expect(contrastRatio(palette[text], palette[surface])).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("ui theme presets", () => {
+  it("normalizes unknown theme ids to default", () => {
+    expect(isUiThemeId("paper")).toBe(true);
+    expect(isUiThemeId("unknown")).toBe(false);
+    expect(normalizeUiThemeId(null)).toBe("default");
+    expect(normalizeUiThemeId("nope")).toBe("default");
+    expect(normalizeUiThemeId("nord")).toBe("nord");
+  });
+
+  it("returns the base palettes for default and distinct surfaces for every other preset", () => {
+    expect(tokensForTheme("default", "dark")).toBe(darkTokens);
+    expect(tokensForTheme("default", "light")).toBe(lightTokens);
+    expect(webTokensForTheme("default", "dark")).toBe(webDarkTokens);
+    expect(webTokensForTheme("default", "light")).toBe(webLightTokens);
+    for (const id of UI_THEME_IDS) {
+      if (id === "default") continue;
+      expect(webTokensForTheme(id, "dark").background).not.toBe(webDarkTokens.background);
+      expect(mobileRadiusForTheme(id).group).toBeGreaterThan(0);
+    }
+  });
+
+  it("emits scoped light and dark blocks for every non-default preset in tokens.css", () => {
+    const css = renderTokensCss();
+    for (const preset of UI_THEME_PRESETS) {
+      if (preset.id === "default") continue;
+      expect(css).toContain(`[data-theme="dark"][data-ui-theme="${preset.id}"]`);
+      expect(css).toContain(`[data-theme="light"][data-ui-theme="${preset.id}"]`);
+      expect(css).toContain(`--background: ${preset.webDark.background.toLowerCase()};`);
+      expect(css).toContain(`--background: ${preset.webLight.background.toLowerCase()};`);
+      expect(css).toContain(`--radius: ${preset.radius};`);
+      // Interactive fills must use a hue-matched tint rather than translucent foreground ink.
+      for (const palette of [preset.webDark, preset.webLight]) {
+        const fgBase = palette.foreground.slice(0, 7).toLowerCase();
+        expect(palette.secondary.slice(0, 7).toLowerCase()).not.toBe(fgBase);
+        expect(palette.accent.slice(0, 7).toLowerCase()).not.toBe(fgBase);
+        expect(palette.sidebarAccent.slice(0, 7).toLowerCase()).not.toBe(fgBase);
+      }
+    }
+  });
+
+  const nonDefaultPresets = UI_THEME_PRESETS.filter((preset) => preset.id !== "default");
+  const contrastPairs: [keyof ColorTokens, keyof ColorTokens][] = [
+    ["foreground", "background"],
+    ["foreground", "dialog"],
+    ["cardForeground", "card"],
+    ["popoverForeground", "popover"],
+    ["foreground", "muted"],
+    ["mutedForeground", "background"],
+    ["mutedForeground", "card"],
+    ["chatUserForeground", "chatUser"],
+    ["primaryForeground", "primary"],
+    ["sidebarForeground", "sidebar"],
+    ["link", "background"],
+    ["link", "card"],
+  ];
+
+  for (const preset of nonDefaultPresets) {
+    describe.each([
+      ["dark", preset.webDark],
+      ["light", preset.webLight],
+    ] as const)(`${preset.id} %s palette contrast`, (_mode, palette: ColorTokens) => {
+      it.each(contrastPairs)("%s on %s meets WCAG AA (4.5:1)", (text, surface) => {
+        expect(contrastRatio(palette[text], palette[surface])).toBeGreaterThanOrEqual(4.5);
+      });
+    });
+  }
+});
+
+describe("custom theme builder", () => {
+  it("recognizes custom as a valid theme selection", () => {
+    expect(isUiThemeSelection("custom")).toBe(true);
+    expect(isUiThemeSelection("nord")).toBe(true);
+    expect(isUiThemeSelection("invalid")).toBe(false);
+    expect(normalizeUiThemeSelection("custom")).toBe("custom");
+    expect(normalizeUiThemeSelection("nope")).toBe("default");
+  });
+
+  it("derives readable dark and light palettes and nudges low-contrast accents to WCAG AA", () => {
+    const custom = normalizeCustomTheme({
+      dark: { background: "#0E1621", surface: "#1A2636", accent: "#1F3044" },
+      light: { background: "#F8F6F2", surface: "#EAE4D8", accent: "#D8D2C5" },
+    });
+    const dark = webTokensForThemeSelection("custom", "dark", custom);
+    const light = webTokensForThemeSelection("custom", "light", custom);
+
+    expect(dark.background).toBe("#0E1621");
+    expect(dark.card).toBe("#1A2636");
+    expect(contrastRatio(dark.foreground, dark.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark.link, dark.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark.link, dark.card)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(light.foreground, light.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(light.link, light.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(light.link, light.card)).toBeGreaterThanOrEqual(4.5);
+    expect(tokensForThemeSelection("custom", "dark", custom).background).toBe("#0E1621");
+    expect(customThemeCssVars(custom, "dark")["--background"]).toBe("#0e1621");
+    expect(defaultCustomTheme("forest").dark.background).toBe("#101512");
   });
 });

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { UserMarkdownContext, useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
 import { lightTokens } from "@rakazo/ui-tokens";

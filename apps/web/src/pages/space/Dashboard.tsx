@@ -21,6 +21,7 @@ import {
   buttonVariants,
   cn,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -30,17 +31,22 @@ import {
   Spinner,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
+  WorkspaceAppIllustration,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, CheckCircle2, ChevronLeft, Inbox, LayoutDashboard } from "lucide-react";
+import { ArrowUpRight, ChevronLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AskCard } from "../../components/messages/AskCard";
 import { LazyOutgoingDraftCard } from "../../components/messages/LazyOutgoingDraftCard";
 import { ToolQuestionCard } from "../../components/messages/ToolQuestionCard";
+import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
+import { desktopBridge } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { errorText } from "../../lib/query/user-error";
 import { useAppRail } from "../shell/app-rail";
 import { AppConnectCard, ChoiceCard, McpApprovalCard } from "../shell/chat/message-cards";
 
@@ -119,40 +125,177 @@ export function DashboardPage() {
     [items, refresh],
   );
 
+  const showBotFilter = botOptions.length > 2 || botIdFilter !== "all";
+  const renderStatusToggle = (className?: string) => (
+    <ToggleGroup
+      variant="segmented"
+      size="sm"
+      spacing={1}
+      value={[status]}
+      onValueChange={(next) => {
+        const value = next[0];
+        if (value === "pending" || value === "resolved") {
+          setStatus(value);
+          setSelectedId(null);
+          setMobileDetailOpen(false);
+        }
+      }}
+      className={cn("grid grid-cols-2", className)}
+    >
+      <ToggleGroupItem value="pending">
+        {pendingCount > 0 ? t`Pending (${pendingCount})` : t`Pending`}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="resolved">
+        <Trans>Resolved</Trans>
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+
+  const showSplit = !dashboardQuery.isPending && !dashboardQuery.isError && items.length > 0;
+
   return (
     <div
       data-testid="dashboard-page"
       className="flex h-dvh min-w-0 flex-col overflow-hidden bg-background text-foreground"
     >
-      {!rail ? <WindowChrome /> : null}
-      <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[320px_minmax(0,1fr)]">
-        {/* Left queue pane */}
-        <section
-          aria-label={t`Approval queue`}
-          className={cn(
-            "flex min-h-0 flex-col border-e border-border bg-sidebar",
-            mobileDetailOpen ? "hidden md:flex" : "flex",
-          )}
-        >
-          <header className="flex flex-col gap-2 border-b border-border px-3 py-3">
-            <div
+      {showSplit ? (
+        <>
+          {!rail ? <WindowChrome /> : null}
+          <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[320px_minmax(0,1fr)]">
+            {/* Left queue pane */}
+            <section
+              aria-label={t`Approval queue`}
               className={cn(
-                "flex items-center gap-2",
-                rail && botOptions.length <= 2 && botIdFilter === "all" && "md:hidden",
+                "flex min-h-0 flex-col border-e border-border bg-sidebar",
+                mobileDetailOpen ? "hidden md:flex" : "flex",
               )}
             >
+              <header className="flex flex-col gap-2 border-b border-border px-3 py-3">
+                <div
+                  className={cn("flex items-center gap-2", rail && !showBotFilter && "md:hidden")}
+                >
+                  <Link
+                    to="/app"
+                    className={cn(
+                      buttonVariants({ variant: "ghost", size: "icon-sm" }),
+                      rail && "md:hidden",
+                    )}
+                    aria-label={t`Back to chats`}
+                  >
+                    <ChevronLeft className="size-4" />
+                  </Link>
+                  {showBotFilter ? (
+                    <div className="min-w-0 flex-1">
+                      <OptionSelect
+                        aria-label={t`Filter by bot`}
+                        size="sm"
+                        value={botIdFilter}
+                        onValueChange={(value) => {
+                          setBotIdFilter(value);
+                          setSelectedId(null);
+                        }}
+                        options={botOptions}
+                      />
+                    </div>
+                  ) : (
+                    <SectionHeading variant="heading">
+                      <Trans>Dashboard</Trans>
+                    </SectionHeading>
+                  )}
+                </div>
+                {renderStatusToggle("w-full")}
+              </header>
+
+              <div className="min-h-0 flex-1 overflow-y-auto p-2">
+                <ul className="flex flex-col gap-1" aria-label={t`Cards`}>
+                  {items.map((item) => {
+                    const active = selectedItem?.id === item.id;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          aria-current={active ? "true" : undefined}
+                          data-testid={`dashboard-item-${item.id}`}
+                          onClick={() => {
+                            setSelectedId(item.id);
+                            setMobileDetailOpen(true);
+                          }}
+                          className={cn(
+                            "flex w-full flex-col gap-1 rounded-lg px-3 py-2.5 text-start transition-colors",
+                            active
+                              ? "bg-accent text-accent-foreground"
+                              : "hover:bg-accent/50 text-foreground",
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex min-w-0 items-center gap-2 text-body font-medium">
+                              <BotAvatar
+                                identity={item.botId}
+                                color={item.botAvatarColor}
+                                size={18}
+                              />
+                              <span className="truncate">{item.botName}</span>
+                            </span>
+                            <span className="shrink-0 text-meta text-muted-foreground">
+                              {formatDashboardCardAge(item.createdAt)}
+                            </span>
+                          </div>
+                          <p className="line-clamp-2 text-body text-foreground">{item.title}</p>
+                          <div className="flex items-center gap-1.5 text-meta text-muted-foreground">
+                            <span>{dashboardTriggerLabel(item.trigger)}</span>
+                            <span aria-hidden="true">/</span>
+                            <span>{dashboardKindLabel(item.kind)}</span>
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </section>
+
+            {/* Right context + live card pane */}
+            <section
+              aria-label={t`Card context`}
+              className={cn(
+                "flex min-h-0 min-w-0 flex-col bg-background",
+                mobileDetailOpen ? "flex" : "hidden md:flex",
+              )}
+            >
+              {selectedItem ? (
+                <DashboardDetailPane
+                  key={selectedItem.id}
+                  item={selectedItem}
+                  onBack={() => setMobileDetailOpen(false)}
+                  onAnswered={() => handleAnswered(selectedItem.id)}
+                />
+              ) : null}
+            </section>
+          </div>
+        </>
+      ) : (
+        <>
+          <header className="app-drag flex flex-wrap items-center gap-2 border-b border-border px-3 py-3 sm:gap-3 sm:px-4">
+            {desktopBridge() ? <WindowChrome besideRail={rail} /> : null}
+            <div className="flex min-w-fit flex-1 items-center gap-1">
               <Link
                 to="/app"
                 className={cn(
-                  buttonVariants({ variant: "ghost", size: "icon-sm" }),
+                  buttonVariants({ variant: "ghost", size: "icon" }),
+                  "app-no-drag text-muted-foreground",
                   rail && "md:hidden",
                 )}
                 aria-label={t`Back to chats`}
               >
                 <ChevronLeft className="size-4" />
               </Link>
-              {botOptions.length > 2 || botIdFilter !== "all" ? (
-                <div className="min-w-0 flex-1">
+              <SectionHeading as="h2" variant="title">
+                <Trans>Dashboard</Trans>
+              </SectionHeading>
+            </div>
+            <div className="app-no-drag flex items-center gap-2">
+              {showBotFilter ? (
+                <div className="w-44">
                   <OptionSelect
                     aria-label={t`Filter by bot`}
                     size="sm"
@@ -164,146 +307,49 @@ export function DashboardPage() {
                     options={botOptions}
                   />
                 </div>
-              ) : (
-                <SectionHeading variant="heading">
-                  <Trans>Dashboard</Trans>
-                </SectionHeading>
-              )}
+              ) : null}
+              {renderStatusToggle()}
             </div>
-            <ToggleGroup
-              value={[status]}
-              onValueChange={(next) => {
-                const value = next[0];
-                if (value === "pending" || value === "resolved") {
-                  setStatus(value);
-                  setSelectedId(null);
-                  setMobileDetailOpen(false);
-                }
-              }}
-              className="grid w-full grid-cols-2"
-            >
-              <ToggleGroupItem value="pending" className="text-meta">
-                {pendingCount > 0 ? t`Pending (${pendingCount})` : t`Pending`}
-              </ToggleGroupItem>
-              <ToggleGroupItem value="resolved" className="text-meta">
-                <Trans>Resolved</Trans>
-              </ToggleGroupItem>
-            </ToggleGroup>
           </header>
 
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          <main className="flex min-h-0 flex-1 items-center justify-center p-6">
             {dashboardQuery.isPending ? (
-              <div className="flex h-32 items-center justify-center">
-                <Spinner />
-              </div>
+              <Spinner />
             ) : dashboardQuery.isError ? (
-              <p role="alert" className="p-3 text-body text-muted-foreground">
+              <Notice tone="error">
                 <Trans>Could not load cards right now.</Trans>
-              </p>
-            ) : items.length === 0 ? (
-              <div className="flex h-full items-center justify-center px-4 py-10">
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      {status === "pending" ? <CheckCircle2 /> : <Inbox />}
-                    </EmptyMedia>
-                    <EmptyTitle>
-                      {status === "pending" ? t`All caught up` : t`No resolved cards yet`}
-                    </EmptyTitle>
-                    <EmptyDescription>
-                      {status === "pending"
-                        ? t`Pending approval cards from your bots will appear here.`
-                        : t`Cards you approve or answer will appear here.`}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              </div>
+              </Notice>
             ) : (
-              <ul className="flex flex-col gap-1" aria-label={t`Cards`}>
-                {items.map((item) => {
-                  const active = selectedItem?.id === item.id;
-                  return (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        aria-current={active ? "true" : undefined}
-                        data-testid={`dashboard-item-${item.id}`}
-                        onClick={() => {
-                          setSelectedId(item.id);
-                          setMobileDetailOpen(true);
-                        }}
-                        className={cn(
-                          "flex w-full flex-col gap-1 rounded-lg px-3 py-2.5 text-start transition-colors",
-                          active
-                            ? "bg-accent text-accent-foreground"
-                            : "hover:bg-accent/50 text-foreground",
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="flex min-w-0 items-center gap-2 text-body font-medium">
-                            <BotAvatar
-                              identity={item.botId}
-                              color={item.botAvatarColor}
-                              size={18}
-                            />
-                            <span className="truncate">{item.botName}</span>
-                          </span>
-                          <span className="shrink-0 text-meta text-muted-foreground">
-                            {formatDashboardCardAge(item.createdAt)}
-                          </span>
-                        </div>
-                        <p className="line-clamp-2 text-body text-foreground">{item.title}</p>
-                        <div className="flex items-center gap-1.5 text-meta text-muted-foreground">
-                          <span>{dashboardTriggerLabel(item.trigger)}</span>
-                          <span aria-hidden="true">/</span>
-                          <span>{dashboardKindLabel(item.kind)}</span>
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        </section>
-
-        {/* Right context + live card pane */}
-        <section
-          aria-label={t`Card context`}
-          className={cn(
-            "flex min-h-0 min-w-0 flex-col bg-background",
-            mobileDetailOpen ? "flex" : "hidden md:flex",
-          )}
-        >
-          {selectedItem ? (
-            <DashboardDetailPane
-              key={selectedItem.id}
-              item={selectedItem}
-              onBack={() => setMobileDetailOpen(false)}
-              onAnswered={() => handleAnswered(selectedItem.id)}
-              onRefresh={refresh}
-            />
-          ) : (
-            <div className="flex flex-1 items-center justify-center p-6">
               <Empty>
                 <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <LayoutDashboard />
+                  <EmptyMedia>
+                    <WorkspaceAppIllustration app="dashboard" />
                   </EmptyMedia>
                   <EmptyTitle>
-                    {status === "pending" ? t`All caught up` : t`Select a card`}
+                    {status === "pending" ? t`All caught up` : t`No resolved cards yet`}
                   </EmptyTitle>
                   <EmptyDescription>
                     {status === "pending"
-                      ? t`When a bot asks for your approval, its conversation context and card appear here.`
-                      : t`Pick a resolved card on the left to review its context.`}
+                      ? botIdFilter !== "all"
+                        ? t`No pending cards from this bot.`
+                        : t`Nothing waiting on you. Bot approvals and questions will land here.`
+                      : botIdFilter !== "all"
+                        ? t`No resolved cards from this bot yet.`
+                        : t`Cards you approve, answer, or dismiss will show up here.`}
                   </EmptyDescription>
                 </EmptyHeader>
+                {botIdFilter !== "all" ? (
+                  <EmptyContent>
+                    <Button variant="secondary" onClick={() => setBotIdFilter("all")}>
+                      <Trans>Show all bots</Trans>
+                    </Button>
+                  </EmptyContent>
+                ) : null}
               </Empty>
-            </div>
-          )}
-        </section>
-      </div>
+            )}
+          </main>
+        </>
+      )}
     </div>
   );
 }
@@ -312,12 +358,10 @@ function DashboardDetailPane({
   item,
   onBack,
   onAnswered,
-  onRefresh,
 }: {
   item: DashboardCardItem;
   onBack: () => void;
   onAnswered: () => Promise<void>;
-  onRefresh: () => Promise<void>;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
@@ -327,6 +371,7 @@ function DashboardDetailPane({
   const [earlierMessages, setEarlierMessages] = useState<ThreadMessage[]>([]);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [nextCursor, setNextCursor] = useState<number | null | undefined>(undefined);
+  const [dismissing, setDismissing] = useState(false);
 
   const contextQuery = useQuery({
     ...queries.threads.messages.queryOptions({
@@ -395,6 +440,22 @@ function DashboardDetailPane({
     await onAnswered();
   };
 
+  const dismissCard = async () => {
+    if (dismissing) return;
+    setDismissing(true);
+    try {
+      await rpc.dashboard.dismiss({
+        messageId: item.messageId,
+        blockIndex: item.blockIndex,
+      });
+      await onAnswered();
+    } catch (err) {
+      toast.error(errorText(err, t`Could not dismiss this card`));
+    } finally {
+      setDismissing(false);
+    }
+  };
+
   return (
     <>
       <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
@@ -420,14 +481,27 @@ function DashboardDetailPane({
             </div>
           </div>
         </div>
-        <Link
-          to={chatHref(item)}
-          aria-label={t`Open chat`}
-          className={buttonVariants({ variant: "ghost", size: "sm" })}
-        >
-          <Trans>Chat</Trans>
-          <ArrowUpRight className="size-3.5" />
-        </Link>
+        <div className="flex shrink-0 items-center gap-1">
+          {item.status === "pending" ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={dismissing}
+              onClick={() => void dismissCard()}
+            >
+              {dismissing ? <Spinner className="size-3.5" /> : null}
+              <Trans>Dismiss</Trans>
+            </Button>
+          ) : null}
+          <Link
+            to={chatHref(item)}
+            aria-label={t`Open chat`}
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
+          >
+            <Trans>Chat</Trans>
+            <ArrowUpRight className="size-3.5" />
+          </Link>
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-8">
@@ -488,7 +562,7 @@ function DashboardDetailPane({
               item={item}
               target={target}
               onAnswerAsk={answerAsk}
-              onRefresh={onRefresh}
+              onDone={onAnswered}
               rpc={rpc}
             />
           </div>
@@ -502,7 +576,7 @@ function DashboardCardRenderer({
   item,
   target,
   onAnswerAsk,
-  onRefresh,
+  onDone,
   rpc,
 }: {
   item: DashboardCardItem;
@@ -513,7 +587,7 @@ function DashboardCardRenderer({
     remember?: false,
     dismiss?: true,
   ) => Promise<void>;
-  onRefresh: () => Promise<void>;
+  onDone: () => Promise<void>;
   rpc: ReturnType<typeof useSpaceRpc>;
 }) {
   const block: MessageBlock = item.block;
@@ -539,7 +613,7 @@ function DashboardCardRenderer({
         />
       );
     case "choice":
-      return <ChoiceCard botId={item.botId} block={block} onBotChanged={onRefresh} />;
+      return <ChoiceCard botId={item.botId} block={block} onBotChanged={onDone} />;
     case "mcp_approval":
       return (
         <McpApprovalCard
@@ -547,6 +621,7 @@ function DashboardCardRenderer({
           threadId={item.threadId}
           messageId={item.messageId}
           block={block}
+          onDone={onDone}
         />
       );
     case "app_connect":
@@ -556,6 +631,7 @@ function DashboardCardRenderer({
           threadId={item.threadId}
           messageId={item.messageId}
           block={block}
+          onDone={onDone}
         />
       );
     case "tool_question":
@@ -565,6 +641,7 @@ function DashboardCardRenderer({
           messageId={item.messageId}
           target={target}
           canAnswer={item.canAnswer}
+          onDone={onDone}
         />
       );
     default:

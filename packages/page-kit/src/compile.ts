@@ -8,6 +8,7 @@ import {
   PageLiveBindingSchema,
   WidgetLayoutSchema,
 } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 import { transform } from "sucrase";
 
 export { widgetValues } from "./widget.js";
@@ -60,6 +61,9 @@ const SOURCES_PRAGMA =
   /^\uFEFF?\s*\/\*(?!\*)[ \t]*page-sources(?:[ \t]*\r?\n|[ \t]+(?=\{))([\s\S]*?)\*\//;
 
 const encoder = new TextEncoder();
+
+const STRICT = '"use strict";';
+const SOURCES_GLOBAL = "globalThis.__rakazoPageSources=";
 
 function declaredObject(source: string): Record<string, unknown> | null {
   const match = SOURCES_PRAGMA.exec(source);
@@ -190,7 +194,7 @@ export function declaredSources(source: string): string {
       return [id, { ...rest, live: { refreshSeconds: live.refreshSeconds } }];
     }),
   );
-  return `globalThis.__rakazoPageSources=${JSON.stringify(visible)};`;
+  return `${SOURCES_GLOBAL}${JSON.stringify(visible)};`;
 }
 
 /**
@@ -200,8 +204,14 @@ export function declaredSources(source: string): string {
  */
 export function pageViewerCode(source: string, compiled?: string): string {
   try {
-    return `"use strict";${declaredSources(source)}${compiled ?? compilePageSource(source)}`;
+    return `${STRICT}${declaredSources(source)}${compiled ?? compilePageSource(source)}`;
   } catch (error) {
-    return `throw new Error(${JSON.stringify(error instanceof Error ? error.message : String(error))});`;
+    return `throw new Error(${JSON.stringify(errorMessage(error))});`;
   }
+}
+
+/** Viewer code without the fixed text put before it, which no page author wrote. */
+export function authoredViewerCode(code: string): string {
+  const body = code.startsWith(STRICT) ? code.slice(STRICT.length) : code;
+  return body.startsWith(SOURCES_GLOBAL) ? body.slice(SOURCES_GLOBAL.length) : body;
 }

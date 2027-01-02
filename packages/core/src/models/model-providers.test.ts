@@ -1,19 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { listSearch } from "../primitives/list-search.js";
+import { buildModelPickerView, isRouterChoice } from "./model-picker-view.js";
 import {
   botsWithOwnModel,
   canUseCompatibleModelAsDefault,
   chatModelChoices,
   clampCatalogThinkingLevel,
   collapseOlderModels,
+  collapseVendorSections,
   compatibleModelRows,
   compatibleModelSearchText,
+  connectableModelProviders,
+  connectableProviderKey,
   connectedModelChoices,
   connectionForModelChoice,
   credentialForModel,
   filterModelChoices,
   groupModelChoices,
   latestModelChoices,
+  newestModelsFirst,
   pickCatalogModelId,
   popularModelProvidersFirst,
   resolveSelectableModelId,
@@ -58,6 +63,73 @@ describe("popularModelProvidersFirst", () => {
       "Groq",
       "Ollama Cloud",
       "OpenAI-compatible",
+    ]);
+  });
+});
+
+describe("connectableModelProviders", () => {
+  it("matches sign-up order with subscriptions first, split Anthropic options, and alphabetical rest", () => {
+    const providers = connectableModelProviders([
+      { provider: "azure", providerName: "Azure OpenAI", id: "gpt-4o", label: "GPT-4o" },
+      { provider: "google", providerName: "Google", id: "gemini-pro", label: "Gemini Pro" },
+      { provider: "openai", providerName: "OpenAI", id: "gpt-6", label: "GPT-6" },
+      {
+        provider: "openai-codex",
+        providerName: "OpenAI Codex",
+        subscriptionName: "ChatGPT subscription",
+        auth: "oauth",
+        signIn: "device-code",
+        id: "gpt-6",
+        label: "GPT-6",
+      },
+      {
+        provider: "anthropic",
+        providerName: "Anthropic",
+        subscriptionName: "Claude subscription",
+        auth: "both",
+        signIn: "auth-url",
+        id: "claude-opus",
+        label: "Claude Opus",
+      },
+      { provider: "openrouter", providerName: "OpenRouter", id: "or-1", label: "OR 1" },
+      {
+        provider: "openai-compatible",
+        providerName: "OpenAI-compatible",
+        id: "custom",
+        label: "Custom",
+        endpointPresets: [{ name: "Ollama Cloud", baseUrl: "https://ollama.com/v1" }],
+      },
+      { provider: "amazon-bedrock", providerName: "Amazon Bedrock", id: "bed", label: "Bed" },
+    ]);
+    expect(providers.map((provider) => provider.name)).toEqual([
+      "ChatGPT subscription",
+      "Claude subscription",
+      "OpenAI API",
+      "Anthropic API",
+      "OpenRouter",
+      "Google",
+      "Amazon Bedrock",
+      "Azure OpenAI",
+      "Ollama Cloud",
+      "OpenAI-compatible",
+    ]);
+    expect(providers.slice(0, 4).map((provider) => provider.connectAuth)).toEqual([
+      undefined,
+      "sign-in",
+      undefined,
+      "key",
+    ]);
+    expect(new Set(providers.map(connectableProviderKey)).size).toBe(providers.length);
+  });
+
+  it("keeps a single plain Anthropic entry when sign-in is unavailable", () => {
+    const providers = connectableModelProviders([
+      { provider: "anthropic", providerName: "Anthropic", id: "claude", label: "Claude" },
+      { provider: "openai", providerName: "OpenAI", id: "gpt-6", label: "GPT-6" },
+    ]);
+    expect(providers).toEqual([
+      { id: "openai", name: "OpenAI" },
+      { id: "anthropic", name: "Anthropic" },
     ]);
   });
 });
@@ -815,6 +887,117 @@ describe("latestModelChoices", () => {
     const { latest } = latestModelChoices(section, "openrouter::anthropic/claude-opus-4.5");
     expect(ids(latest)).toContain("anthropic/claude-opus-4.5");
   });
+
+  it("collapses tilde auto-update aliases, routing tags, experimental, and specialized variants", () => {
+    const noisy = vendorModels([
+      "anthropic/claude-haiku-5.5",
+      "anthropic/claude-opus-5.5",
+      "~anthropic/claude-haiku-latest",
+      "~anthropic/claude-opus-latest",
+      "google/gemma-4-26b-a4b-it",
+      "google/gemma-4-26b-a4b-it:free",
+      "deepseek/deepseek-v4.1-flash",
+      "deepseek/deepseek-v4-flash-vision-exp",
+      "openai/gpt-6.2-astra",
+      "openai/gpt-6.2-astra-healthcare",
+    ]);
+    const { latest, older } = latestModelChoices(noisy, "", { limit: 10 });
+    expect(ids(latest)).toEqual([
+      "anthropic/claude-haiku-5.5",
+      "anthropic/claude-opus-5.5",
+      "google/gemma-4-26b-a4b-it",
+      "deepseek/deepseek-v4.1-flash",
+      "openai/gpt-6.2-astra",
+    ]);
+    expect(ids(older)).toContain("~anthropic/claude-haiku-latest");
+    expect(ids(older)).toContain("google/gemma-4-26b-a4b-it:free");
+    expect(ids(older)).toContain("deepseek/deepseek-v4-flash-vision-exp");
+    expect(ids(older)).toContain("openai/gpt-6.2-astra-healthcare");
+  });
+
+  it("caps each section at four models while keeping the selected model visible", () => {
+    const many = vendorModels([
+      "openai/gpt-6.2-astra",
+      "openai/gpt-6.2-sol",
+      "openai/gpt-6.1-terra",
+      "openai/gpt-6-luna",
+      "openai/gpt-5.5",
+      "openai/gpt-5.4-mini",
+    ]);
+    const { latest, older } = latestModelChoices(many, "vendor::openai/gpt-5.4-mini");
+    expect(ids(latest)).toEqual([
+      "openai/gpt-6.2-astra",
+      "openai/gpt-6.2-sol",
+      "openai/gpt-6.1-terra",
+      "openai/gpt-5.4-mini",
+    ]);
+    expect(ids(older)).toEqual(["openai/gpt-6-luna", "openai/gpt-5.5"]);
+  });
+
+  it("ignores parameter sizes and snapshot dates when sorting newest models first", () => {
+    const sorted = newestModelsFirst(
+      [
+        "openai/gpt-oss-120b",
+        "mistralai/mistral-small-2603",
+        "deep-research-max-preview-04-2026",
+        "openai/gpt-6.2-astra",
+        "google/gemini-4-argon",
+      ].map((id) => ({ id })),
+    );
+    expect(sorted.map((entry) => entry.id)).toEqual([
+      "openai/gpt-6.2-astra",
+      "google/gemini-4-argon",
+      "openai/gpt-oss-120b",
+      "mistralai/mistral-small-2603",
+      "deep-research-max-preview-04-2026",
+    ]);
+  });
+});
+
+describe("collapseVendorSections", () => {
+  it("keeps featured makers up front, holds long-tail aggregator vendors, and preserves direct providers", () => {
+    const section = (provider: string, heading: string, modelId: string) => ({
+      key: `provider:${heading}`,
+      heading,
+      data: [
+        {
+          key: `${provider}::${modelId}`,
+          label: `${heading} ${modelId}`,
+          provider,
+          providerLabel: provider,
+          modelId,
+        },
+      ],
+    });
+    const sections = [
+      section("anthropic", "Anthropic", "claude-opus-5-5"),
+      section("openrouter", "AionLabs (OpenRouter)", "aion/aion-1"),
+      section("openrouter", "Elorian (OpenRouter)", "elorian/elo-1"),
+      section("openrouter", "Anthropic (OpenRouter)", "anthropic/claude-opus-5.5"),
+      section("openrouter", "OpenAI (OpenRouter)", "openai/gpt-6.2-astra"),
+      section("openrouter", "Google (OpenRouter)", "google/gemini-4-argon"),
+      section("openrouter", "DeepSeek (OpenRouter)", "deepseek/deepseek-v4.1-flash"),
+      section("openrouter", "MoonshotAI (OpenRouter)", "moonshotai/kimi-k3.1-pro"),
+      section("openrouter", "SpaceXSI (OpenRouter)", "x-ai/grok-4.20"),
+      section("openrouter", "xAI (OpenRouter)", "~x-ai/grok-latest"),
+      section("openrouter", "RadixArk (OpenRouter)", "radixark/daisyrose-27b"),
+    ];
+    const collapsed = collapseVendorSections(sections, "openrouter::radixark/daisyrose-27b", false);
+    expect(collapsed.collapsed).toBe(true);
+    expect(collapsed.sections.map((s) => s.heading)).toEqual([
+      "Anthropic",
+      "Anthropic (OpenRouter)",
+      "OpenAI (OpenRouter)",
+      "Google (OpenRouter)",
+      "DeepSeek (OpenRouter)",
+      "SpaceXSI (OpenRouter)",
+      "MoonshotAI (OpenRouter)",
+      "RadixArk (OpenRouter)",
+    ]);
+    const expanded = collapseVendorSections(sections, "", true);
+    expect(expanded.collapsed).toBe(false);
+    expect(expanded.sections).toHaveLength(sections.length);
+  });
 });
 
 describe("groupModelChoices under a shared heading", () => {
@@ -1148,4 +1331,155 @@ it("keeps a saved preference outside a legacy default's explicit list", () => {
     { provider, label: "Saved", modelId: "other", preferenceModelId: "saved" },
   ];
   expect(connectionForModelChoice(servers, { provider, modelId: "saved" })).toBe(servers[1]);
+});
+
+describe("buildModelPickerView router drill-down", () => {
+  it("tags OpenRouter and Concentrate AI choices as routers in connectedModelChoices", () => {
+    const choices = connectedModelChoices(
+      [
+        { id: "c-ant", provider: "anthropic", label: "Anthropic", modelId: "claude-sonnet-4.5" },
+        { id: "c-or", provider: "openrouter", label: "OpenRouter" },
+        {
+          id: "c-conc",
+          provider: "openai-compatible",
+          label: "Concentrate AI",
+          baseUrl: "https://api.concentrate.ai/v1",
+          enabledModelIds: ["anthropic/claude-opus-4.5", "openai/gpt-5"],
+        },
+        {
+          id: "c-local",
+          provider: "openai-compatible",
+          label: "Local Ollama",
+          baseUrl: "http://localhost:11434/v1",
+          enabledModelIds: ["llama3.2"],
+        },
+      ],
+      [
+        {
+          provider: "anthropic",
+          providerName: "Anthropic",
+          id: "claude-sonnet-4.5",
+          label: "Claude Sonnet 4.5",
+        },
+        {
+          provider: "openrouter",
+          providerName: "OpenRouter",
+          id: "anthropic/claude-opus-5.5",
+          label: "Anthropic: Claude Opus 5.5",
+        },
+        {
+          provider: "openai-compatible",
+          providerName: "OpenAI-compatible",
+          id: "custom",
+          label: "Custom",
+          placeholder: true,
+          endpointPresets: [
+            {
+              id: "concentrate",
+              name: "Concentrate AI",
+              baseUrl: "https://api.concentrate.ai/v1",
+              modelRouter: true,
+            },
+          ],
+        },
+      ],
+    );
+    expect(isRouterChoice(choices.find((c) => c.provider === "anthropic")!)).toBe(false);
+    expect(isRouterChoice(choices.find((c) => c.provider === "openrouter")!)).toBe(true);
+    expect(isRouterChoice(choices.find((c) => c.providerLabel === "Concentrate AI")!)).toBe(true);
+    expect(isRouterChoice(choices.find((c) => c.providerLabel === "Local Ollama")!)).toBe(false);
+  });
+
+  it("drills root -> router -> vendor -> models, skips vendor when <= 1 vendor, and flattens search", () => {
+    const choices = [
+      {
+        key: "anthropic::claude-sonnet-4.5",
+        label: "Claude Sonnet 4.5 (Anthropic)",
+        provider: "anthropic",
+        providerLabel: "Anthropic",
+        modelLabel: "Claude Sonnet 4.5",
+        modelId: "claude-sonnet-4.5",
+      },
+      {
+        key: "openrouter::anthropic/claude-opus-5.5",
+        label: "Anthropic: Claude Opus 5.5 (OpenRouter)",
+        provider: "openrouter",
+        providerLabel: "OpenRouter",
+        modelLabel: "Anthropic: Claude Opus 5.5",
+        modelId: "anthropic/claude-opus-5.5",
+      },
+      {
+        key: "openrouter::deepseek/deepseek-v4.1-flash",
+        label: "DeepSeek: DeepSeek V4.1 Flash (OpenRouter)",
+        provider: "openrouter",
+        providerLabel: "OpenRouter",
+        modelLabel: "DeepSeek: DeepSeek V4.1 Flash",
+        modelId: "deepseek/deepseek-v4.1-flash",
+      },
+      {
+        key: "openai-compatible::bare-model",
+        label: "bare-model (Concentrate AI)",
+        provider: "openai-compatible",
+        providerLabel: "Concentrate AI",
+        modelLabel: "bare-model",
+        modelId: "bare-model",
+        modelRouter: true,
+      },
+    ];
+
+    const root = buildModelPickerView(choices, {
+      selectedKey: "openrouter::anthropic/claude-opus-5.5",
+      path: {},
+      searching: false,
+      expanded: new Set(),
+    });
+    expect(root.sections.map((s) => s.heading)).toEqual(["Anthropic"]);
+    expect(root.drillRows.map((d) => [d.label, d.selectedLabel])).toEqual([
+      ["OpenRouter", "Claude Opus 5.5"],
+      ["Concentrate AI", undefined],
+    ]);
+
+    const openRouter = buildModelPickerView(choices, {
+      selectedKey: "openrouter::anthropic/claude-opus-5.5",
+      path: root.drillRows[0]!.nextPath,
+      searching: false,
+      expanded: new Set(),
+    });
+    expect(openRouter.title).toBe("OpenRouter");
+    expect(openRouter.parentPath).toEqual({});
+    expect(openRouter.drillRows.map((d) => [d.label, d.selectedLabel])).toEqual([
+      ["Anthropic", "Claude Opus 5.5"],
+      ["DeepSeek", undefined],
+    ]);
+
+    const anthropic = buildModelPickerView(choices, {
+      selectedKey: "openrouter::anthropic/claude-opus-5.5",
+      path: openRouter.drillRows[0]!.nextPath,
+      searching: false,
+      expanded: new Set(),
+    });
+    expect(anthropic.title).toBe("Anthropic");
+    expect(anthropic.parentPath).toEqual(root.drillRows[0]!.nextPath);
+    expect(anthropic.sections[0]?.data.map((c) => c.title)).toEqual(["Claude Opus 5.5"]);
+
+    // Concentrate with 0/1 vendor skips directly to models.
+    const concentrate = buildModelPickerView(choices, {
+      selectedKey: "",
+      path: root.drillRows[1]!.nextPath,
+      searching: false,
+      expanded: new Set(),
+    });
+    expect(concentrate.drillRows).toEqual([]);
+    expect(concentrate.sections[0]?.data.map((c) => c.title)).toEqual(["bare-model"]);
+
+    // Searching at root flattens all matches.
+    const searchRoot = buildModelPickerView(choices, {
+      selectedKey: "",
+      path: {},
+      searching: true,
+      expanded: new Set(),
+    });
+    expect(searchRoot.drillRows).toEqual([]);
+    expect(searchRoot.sections.flatMap((s) => s.data.map((c) => c.key))).toHaveLength(4);
+  });
 });

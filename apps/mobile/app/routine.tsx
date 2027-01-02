@@ -27,7 +27,6 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { RoutineEmailTrigger } from "../components/routines/routine-email-trigger";
 import { RoutineEndDate } from "../components/routines/routine-end-date";
 import { RoutineScheduleEditor } from "../components/routines/routine-schedule-editor";
-import { RoutineScript } from "../components/routines/routine-script";
 import {
   SettingsGroup,
   SettingsInputRow,
@@ -44,10 +43,15 @@ import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
-import { rpcQuery, useSave } from "../lib/query/query";
+import { accountRpcQuery, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import type { RoutineWebTrigger } from "../lib/routines/routine";
-import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/routines/routine";
+import {
+  deviceTimeZone,
+  newRoutineTimeZone,
+  routineTriggerRows,
+  routineWebTriggers,
+} from "../lib/routines/routine";
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
   draftWebTriggers,
@@ -281,7 +285,6 @@ function RoutineView({
           {routine.prompt}
         </Text>
       </View>
-      <RoutineScript key={routine.id} routineId={routine.id} />
       <SettingsGroup label={t`When to run`}>
         {triggers.map((trigger) => (
           <SettingsRow
@@ -393,6 +396,7 @@ function RoutineEditor({
   const messaging = useScreenQuery(rpcQuery("messaging/status")).data;
   const messagingApp = routineMessagingApp(botId, messaging?.identities);
   const installations = useScreenQuery(rpcQuery("messaging/installations/list")).data;
+  const me = useScreenQuery(accountRpcQuery("me")).data;
   const chatApps = botChatApps(
     botId,
     chatConnections(messaging, installations?.installations),
@@ -408,7 +412,7 @@ function RoutineEditor({
   const repeats =
     !locked &&
     routineCanEnd(draftCrons, Boolean(kept.watch), routineDraftEventTriggered(draft, source));
-  const zone = draft.timezone ?? deviceTimeZone() ?? "UTC";
+  const zone = draft.timezone ?? newRoutineTimeZone(me?.timezone);
 
   // On Android, back leaves the form for the routine instead of leaving the routine.
   useEffect(() => {
@@ -427,7 +431,7 @@ function RoutineEditor({
 
   async function save() {
     if (busy.current) return;
-    const timezone = deviceTimeZone() ?? "UTC";
+    const timezone = newRoutineTimeZone(me?.timezone);
     const request = routineSaveRequest(draft, base, botId, timezone, template);
     if ("error" in request) {
       setSaveError(

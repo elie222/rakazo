@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
@@ -9,7 +9,6 @@ import RoutineDetail from "../../app/routine";
 import { WebhookKeyForbiddenError } from "./routine-draft";
 
 const state = vi.hoisted(() => ({
-  history: vi.fn(),
   useBotRoutines: vi.fn(),
   saveBotRoutine: vi.fn(),
   removeBotRoutine: vi.fn(),
@@ -44,7 +43,8 @@ vi.mock("../api/user-error", () => ({
   errorText: (cause: unknown, fallback: string) =>
     cause instanceof Error && cause.message ? cause.message : fallback,
 }));
-vi.mock("./routine", () => ({
+vi.mock("./routine", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./routine")>()),
   deviceTimeZone: () => "UTC",
   routineTriggerRows: (routine: { webhookEnabled?: boolean }) => [
     "Every day at 9:00 AM",
@@ -124,8 +124,6 @@ vi.mock("../../components/native/native-action-button", () => ({
   }) => createElement("button", { type: "button", disabled, onClick: onPress }, label),
 }));
 vi.mock("../../components/routines/routine-run-history", () => ({ RoutineRunHistory: () => null }));
-vi.mock("./routine-runs", () => ({ useRoutineRuns: state.history }));
-vi.mock("../i18n/i18n", () => ({ useDateLocale: () => "en" }));
 vi.mock("expo-router", () => ({
   Stack: {
     Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) =>
@@ -142,7 +140,6 @@ vi.mock("expo-router", () => ({
   useRouter: () => ({ push: vi.fn(), back: state.back }),
 }));
 vi.mock("react-native", () => ({
-  Platform: { OS: "ios" },
   ActivityIndicator: () => null,
   Alert: { alert: state.alert },
   AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
@@ -171,7 +168,6 @@ const routine = {
 };
 
 beforeEach(async () => {
-  state.history.mockReset().mockReturnValue({});
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.back.mockReset();
   state.alert.mockReset();
@@ -191,31 +187,6 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
-});
-
-it("retries failed history and keeps long scripts folded until requested", async () => {
-  const retry = vi.fn();
-  state.history.mockReturnValue({ scriptFailed: true, retry });
-  await act(async () => root.render(createElement(RoutineDetail)));
-  await press("Try again");
-  expect(retry).toHaveBeenCalledOnce();
-  const code = "return 42;".repeat(1500);
-  state.history.mockReturnValue({
-    script: {
-      code,
-      replay: { at: routine.nextRunAt, replied: true },
-      tokens: { writing: 100, replaying: 150 },
-    },
-  });
-  await act(async () => root.render(createElement(RoutineDetail)));
-  expect(container.textContent).not.toContain(code);
-  expect(container.textContent).toContain("150 tokens");
-  expect(container.textContent).toContain("50% more");
-  expect(container.textContent).toContain("Completed");
-  await press("Show script");
-  expect(container.textContent).toContain(code);
-  await press("Hide script");
-  expect(container.textContent).not.toContain(code);
 });
 
 it("refreshes recovered and newly delayed status while the detail stays open", async () => {

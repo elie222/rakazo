@@ -1,25 +1,20 @@
 import { createHash } from "node:crypto";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { RoutineHistory } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, containsSecret, looksLikeCredential } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  MEDIA_OPERATION_KINDS,
-  Prisma,
-  parseCodeModeActivity,
-  RoutineScriptInfo,
-  SCRIPT_RETENTION_MS,
-} from "@rakazo/db";
+import { MEDIA_OPERATION_KINDS, Prisma } from "@rakazo/db";
 import { z } from "zod";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { codeModeRuntime } from "../runtime/pi/tools/code-mode/code-mode.js";
 import { routineTimerNonce, routineTimerScheduledFor } from "./routine-coalescing.js";
-import { secretFinder, visibleSource } from "./script-source.js";
 
 const savedScript = z.strictObject({
   key: z.string(),
   code: z.string().min(1).max(16000),
   connectorTools: z.record(z.string(), z.string()).optional(),
+  /** The run that wrote the code; replays carry it on. Absent from entries saved before it existed. */
+  writtenBy: z.string().optional(),
 });
 
 function parseSavedScript(raw: string) {
@@ -27,135 +22,70 @@ function parseSavedScript(raw: string) {
     return savedScript.safeParse(JSON.parse(raw)).data;
   } catch {
     // An unreadable entry is a cache miss.
-    return undefined;
   }
 }
 
-const RECENT_RUNS = 20;
-
-/** The script of the routine's latest scheduled run and its token comparison, for its owner. */
+/** The script the routine's latest finished tick saved and what replaying it costs, for its owner. */
 export async function readRoutineScript(
   prisma: PrismaClient,
-  owner: { spaceId: string; userId: string },
-  { id: routineId, botId }: { id: string; botId: string },
+  { spaceId, userId }: { spaceId: string; userId: string },
+  routineId: string,
 ): Promise<RoutineHistory["script"]> {
-  if (!codeModeRuntime(botId)) return;
-  const { spaceId, userId } = owner;
-  const scope = {
-    routineId,
-    botId,
-    spaceId,
-    userId,
-    trigger: "routine",
-    clientNonce: { startsWith: routineTimerNonce(routineId, "") },
-  };
-  const runs = await prisma.run.findMany({
+  const timerNonce = routineTimerNonce(routineId, "");
+  const latest = await prisma.run.findFirst({
     where: {
-      ...scope,
-      routine: { userId, spaceId },
+      routineId,
+      routine: { userId },
+      spaceId,
+      userId,
+      trigger: "routine",
+      clientNonce: { startsWith: timerNonce },
+      // A tick in progress has not replaced the script yet.
       status: { notIn: [...ACTIVE_RUN_STATUSES] },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: RECENT_RUNS,
     select: {
       id: true,
-      threadId: true,
       status: true,
       createdAt: true,
       startedAt: true,
-      routineScriptInfo: true,
-    },
-  });
-  const [latest] = runs;
-  if (latest?.status !== "completed") return;
-  const current = await prisma.run.findFirst({
-    where: {
-      ...scope,
-      id: latest.id,
-      routine: { userId, spaceId, OR: [{ threadId: null }, { thread: { groupId: null } }] },
-      // The chat the routine runs in now: the bot's shared one, or its owner's own.
-      thread: {
-        spaceId,
-        groupId: null,
-        OR: [
-          { botId, bot: { conversationMode: { not: "private" } } },
-          { memberBotId: botId, memberUserId: userId, memberBot: { conversationMode: "private" } },
-        ],
-      },
-    },
-    select: {
-      routine: { select: { prompt: true } },
-      thread: { select: { historyCompactionGeneration: true } },
-      prompt: true,
-      routinePromptLength: true,
       routineScript: true,
-      codeModeActivity: true,
+      thread: { select: { groupId: true } },
     },
   });
-  if (
-    !current?.routineScript ||
-    current.prompt.slice(0, current.routinePromptLength ?? undefined) !== current.routine?.prompt
-  )
-    return;
-  const saved = parseSavedScript(current.routineScript);
-  const info = RoutineScriptInfo.safeParse(latest.routineScriptInfo).data;
-  if (!saved || (info?.generation ?? 0) !== current.thread.historyCompactionGeneration) return;
-  let replay = info?.replay;
-  if (!info && latest.createdAt.getTime() >= Date.now() - SCRIPT_RETENTION_MS) {
-    replay = parseCodeModeActivity(current.codeModeActivity).some(
-      (entry) => entry.runId === latest.id && entry.replay && entry.source === saved.code,
-    );
-  }
-  const reply =
-    replay &&
-    (await prisma.message.findFirst({
-      where: { threadId: latest.threadId, runId: latest.id, role: "bot" },
-      select: { id: true },
-    }));
-  const writtenBy = info?.writtenBy;
-  const replays = writtenBy
-    ? runs.flatMap((run) => {
-        const record = RoutineScriptInfo.safeParse(run.routineScriptInfo).data;
-        return run.threadId === latest.threadId &&
-          run.status === "completed" &&
-          run.id !== writtenBy &&
-          record?.replay &&
-          record.writtenBy === writtenBy
-          ? [{ id: run.id, quiet: record.quiet }]
-          : [];
-      })
-    : [];
-  const writer = replays.length
-    ? await prisma.run.findFirst({
-        where: { ...scope, id: writtenBy, threadId: latest.threadId, status: "completed" },
-        select: { id: true, createdAt: true },
-      })
-    : null;
-  const usage = writer
-    ? await prisma.$queryRaw<Array<{ id: string; total: number | null }>>`
-    SELECT COALESCE("parentRunId", "runId") AS id,
-      CASE WHEN COUNT(*) = COUNT("totalTokens") THEN SUM("totalTokens")::float8 END AS total
-    FROM usage_records
-    WHERE "spaceId" = ${spaceId} AND "userId" = ${userId} AND "fundingSource" = 'customer'
-      AND "createdAt" >= ${writer.createdAt} AND "operationKind" NOT IN (${Prisma.join(MEDIA_OPERATION_KINDS)})
-      AND COALESCE("parentRunId", "runId") IN (${Prisma.join([writer, ...replays].map((run) => run.id))})
-    GROUP BY 1`
-    : [];
-  const totals = new Map(usage.map(({ id, total }) => [id, total]));
-  const measured = replays.flatMap(({ id, quiet }) => {
-    const total = totals.has(id) ? totals.get(id) : quiet ? 0 : null;
-    return total == null ? [] : [total];
-  });
-  const writing = writer && totals.get(writer.id);
+  if (latest?.status !== "completed" || latest.thread.groupId || !latest.routineScript) return;
+  const saved = parseSavedScript(latest.routineScript);
+  if (!saved) return;
+  const code = looksLikeCredential(saved.code) ? null : saved.code;
+  const { writtenBy } = saved;
+  if (!writtenBy || writtenBy === latest.id) return { code };
+
+  // A tick that does not replay the script ends it, so every tick since the writing one replayed it.
+  const averages = await prisma.$queryRaw<Array<{ writing: boolean; tokens: number | null }>>`
+    SELECT run.id = ${writtenBy} AS writing, ROUND(AVG(run.tokens))::float8 AS tokens
+    FROM (
+      SELECT r.id,
+        -- A quiet replay calls no model; a call without a count leaves its run unknown.
+        CASE WHEN COUNT(u."spaceId") = COUNT(u."totalTokens")
+          THEN COALESCE(SUM(u."totalTokens"), 0) END AS tokens
+      FROM runs w
+      JOIN runs r ON r."routineId" = w."routineId"
+        AND r."createdAt" BETWEEN w."createdAt" AND ${latest.createdAt}::timestamp(3)
+        AND starts_with(r."clientNonce", ${timerNonce})
+      LEFT JOIN usage_records u ON COALESCE(u."parentRunId", u."runId") = r.id
+        AND u."spaceId" = ${spaceId} AND u."userId" = ${userId} AND u."createdAt" >= w."createdAt"
+        AND u."fundingSource" = 'customer'
+        AND u."operationKind" NOT IN (${Prisma.join(MEDIA_OPERATION_KINDS)})
+      WHERE w.id = ${writtenBy} AND w."routineId" = ${routineId}
+      GROUP BY r.id
+    ) run
+    GROUP BY 1`;
+  const writing = averages.find((row) => row.writing)?.tokens;
+  const replaying = averages.find((row) => !row.writing)?.tokens;
   return {
-    code: visibleSource(saved.code),
-    replay: replay
-      ? { at: (latest.startedAt ?? latest.createdAt).toISOString(), replied: Boolean(reply) }
-      : undefined,
-    tokens:
-      writing && measured.length
-        ? { writing, replaying: Math.round(measured.reduce((a, b) => a + b, 0) / measured.length) }
-        : undefined,
+    code,
+    replayedAt: (latest.startedAt ?? latest.createdAt).toISOString(),
+    tokens: writing && replaying != null ? { writing, replaying } : undefined,
   };
 }
 
@@ -204,7 +134,7 @@ export async function prepareRoutineScript(
       createdAt: { lt: run.createdAt },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { status: true, routineScript: true, routineScriptInfo: true },
+    select: { status: true, routineScript: true },
   });
   const raw = previous?.status === "completed" && previous.routineScript;
   let code: string | undefined;
@@ -212,26 +142,22 @@ export async function prepareRoutineScript(
   let connectorTools: Record<string, string> | undefined;
   if (raw) {
     const saved = parseSavedScript(raw);
-    if (saved?.key === key && !secretFinder(ctx.secrets)(saved)) {
-      ({ code, connectorTools } = saved);
-      writtenBy = RoutineScriptInfo.safeParse(previous.routineScriptInfo).data?.writtenBy;
+    if (saved?.key === key && !containsSecret(saved.code, ctx.secrets)) {
+      ({ code, connectorTools, writtenBy } = saved);
     }
   }
   return {
     code,
     connectorTools,
-    save(source, usedConnectorTools, replay) {
-      const script = { key, code: source, connectorTools: usedConnectorTools };
-      if (secretFinder(ctx.secrets)(script)) return;
-      ctx.state.routineScript = {
-        source: JSON.stringify(script),
-        info: {
-          generation: ctx.thread.historyCompactionGeneration,
-          writtenBy: replay ? writtenBy : run.id,
-          replay: Boolean(replay),
-          quiet: replay === "quiet",
-        },
-      };
+    save(source, usedConnectorTools) {
+      if (!containsSecret(source, ctx.secrets)) {
+        ctx.state.routineScript = JSON.stringify({
+          key,
+          code: source,
+          connectorTools: usedConnectorTools,
+          writtenBy: source === code ? writtenBy : run.id,
+        });
+      }
     },
   };
 }

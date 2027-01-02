@@ -58,46 +58,6 @@ describe("history tool arguments", () => {
       untrusted: true,
     });
   });
-  it("withholds a script holding a value the run hides, and opens no vault", async () => {
-    const vault = vi.fn();
-    const sources = ["return 'p+4' + ' word'", "return 'inbox'"];
-    const entries = sources.map((source) => ({
-      source,
-      runId: "r",
-      calls: [],
-      outcome: "returned",
-      inputBytes: 0,
-      outputBytes: 0,
-      durationMs: 5,
-      replay: false,
-    }));
-    const ctx = {
-      deps: {
-        prisma: {
-          vaultCredential: { findMany: vault },
-          message: { findFirst: async () => ({ runId: "r" }) },
-          run: { findFirst: async () => ({ codeModeActivity: JSON.stringify(entries) }) },
-        },
-      },
-      secrets: ["p+4 word"],
-      state: { tainted: false },
-      run: { threadId: "here", spaceId: "space", userId: "owner" },
-      source: { myChatsAllowed: true },
-      trust: { receivedOutsideMessage: async () => false },
-    };
-    const inspect = (scriptIndex: number) =>
-      memoryTools.read_history!(
-        ctx as never,
-        {
-          name: "read_history",
-          args: { messageId: "row", scriptIndex },
-          finish: (value: unknown) => value,
-        } as never,
-      );
-    expect(await inspect(0)).toMatchObject({ source: null, nextOffset: null });
-    expect(await inspect(1)).toMatchObject({ source: sources[1] });
-    expect(vault).not.toHaveBeenCalled();
-  });
   it("treats blank and null optional fields as not given", () => {
     expect(
       HistorySearchInputSchema.parse(

@@ -10,9 +10,9 @@ import {
   localeHomePath,
   type Locale,
 } from "../i18n/locales";
-import { getHomeCopy } from "../i18n/home";
+import { getSiteCopy } from "../i18n/site";
 import { localizedHref, pageVersions } from "../i18n/translations";
-import type { HomeCopy } from "../i18n/home";
+import type { SiteCopy } from "../i18n/site";
 import {
   AFFILIATE_PROGRAM_URL,
   CHANGELOG_PATH,
@@ -33,13 +33,15 @@ type Props = {
   navLabel?: string;
   homeHref?: string;
   homeLabel?: string;
-  linkLabels?: HomeCopy["footer"]["links"];
+  linkLabels?: SiteCopy["footer"]["links"];
+  /** The path visitors see, when it differs from this page's route. */
+  path?: string;
 };
 
 const currentLocale: Locale = isLocale(Astro.currentLocale)
   ? Astro.currentLocale
   : (Astro.props.locale ?? DEFAULT_LOCALE);
-const localeCopy = getHomeCopy(currentLocale);
+const localeCopy = getSiteCopy(currentLocale);
 
 const {
   languagesLabel = localeCopy.footer.languagesLabel,
@@ -49,8 +51,9 @@ const {
   linkLabels = localeCopy.footer.links,
 } = Astro.props;
 
-const currentPath = Astro.url.pathname.replace(/\/+$/, "") || "/";
-const versions = pageVersions(Astro.url.pathname);
+const pathname = Astro.props.path ?? Astro.url.pathname;
+const currentPath = pathname.replace(/\/+$/, "") || "/";
+const versions = pageVersions(pathname);
 
 /** The current page in `locale` when it is translated, otherwise that locale's home page. */
 function languageHref(locale: Locale): string {
@@ -78,7 +81,7 @@ const [product, resources, alternatives, company, marketplaces]: Array<{ heading
       { href: "/download/", label: linkLabels.download },
       { href: "/docs/", label: linkLabels.docs },
       { href: PLUGIN_SUBMIT_PATH, label: linkLabels.submitPlugin },
-      { href: SELF_HOST_GUIDE_PATH, label: localeCopy.selfHost.heading },
+      { href: SELF_HOST_GUIDE_PATH, label: linkLabels.selfHosted },
       { href: "/enterprise/", label: linkLabels.enterprise },
       { href: "/services/", label: linkLabels.services },
       { href: CHANGELOG_PATH, label: linkLabels.changelog },
@@ -92,6 +95,8 @@ const [product, resources, alternatives, company, marketplaces]: Array<{ heading
       { href: "/integration-platforms/", label: linkLabels.integrationPlatforms },
       { href: "/voice-providers/", label: linkLabels.voiceProviders },
       { href: "/ai-agent-cost-calculator/", label: linkLabels.costCalculator },
+      { href: "/bloodbot/", label: "BloodBot" },
+      { href: "/exactbot/", label: "ExactBot" },
       ...openSourceAgentsLink,
     ],
   },

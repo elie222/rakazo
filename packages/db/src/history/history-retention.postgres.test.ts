@@ -1,16 +1,16 @@
+import { DAY_MS } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem } from "../database/row-security.js";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
-import { clearThread, finalizeRun, sendUserMessage } from "../threads/events.js";
+import { sendUserMessage } from "../threads/events.js";
 import { pruneChatHistory } from "./history-retention.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
   process.env.VERIFY_DATABASE === "1" && databaseUrl ? describe : describe.skip;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 // Long before any other test's fixtures: pruning looks at every chat in the shared database.
 const NOW = new Date("2024-06-01T00:00:00.000Z");
 const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY_MS);
@@ -119,80 +119,6 @@ describePostgres("chat history retention (PostgreSQL)", () => {
     });
   });
 
-  it.each(["clear", "prune"])(
-    "retires saved scripts at %s and fences late saves",
-    async (action) => {
-      await seed([90, 1], null);
-      const run = await startRun("completed");
-      const source = JSON.stringify({ key: "key", code: "return 1" });
-      const info = { generation: 0, replay: false, quiet: false, writtenBy: run.id };
-      await system.run.update({
-        where: { taskId: run.taskId },
-        data: { routineScript: source, routineScriptInfo: info },
-      });
-      if (action === "clear") await clearThread(system, { spaceId, threadId, botId });
-      else await prune();
-      const stored = (id: string) =>
-        system.run.findUniqueOrThrow({
-          where: { id },
-          select: { routineScript: true, routineScriptInfo: true },
-        });
-      expect(await stored(run.id)).toEqual({ routineScript: null, routineScriptInfo: null });
-      const late = await startRun("running");
-      const lease = { leaseFence: 1, leaseOwner: "worker" };
-      await system.run.update({ where: { id: late.id }, data: lease });
-      const attempt = await system.attempt.create({
-        data: { runId: late.id, fence: 1, status: "running" },
-      });
-      expect(
-        await finalizeRun(system, {
-          spaceId,
-          threadId,
-          botId,
-          runId: late.id,
-          taskId: late.taskId,
-          attemptId: attempt.id,
-          ...lease,
-          outcome: "completed",
-          blocks: [],
-          routineScript: { source, info },
-        }),
-      ).not.toBe(false);
-      expect(await stored(late.id)).toEqual({ routineScript: null, routineScriptInfo: null });
-    },
-  );
-
-  it("retires only an old script when a quiet chat has no message to delete", async () => {
-    await seed([], null);
-    const saved = async (days: number) => {
-      const run = await startRun("completed");
-      await system.run.update({
-        where: { taskId: run.taskId },
-        data: { routineScript: "script", createdAt: daysAgo(days) },
-      });
-      return run.id;
-    };
-    const runs = [await saved(90), await saved(1)];
-    await system.event.create({
-      data: {
-        spaceId,
-        threadId,
-        botId,
-        seq: 1000,
-        type: "run.completed",
-        payload: {},
-        createdAt: daysAgo(90),
-      },
-    });
-    await prune();
-    const scripts = await Promise.all(
-      runs.map((id) =>
-        system.run.findUniqueOrThrow({ where: { id }, select: { routineScript: true } }),
-      ),
-    );
-    expect(scripts.map((run) => run.routineScript)).toEqual([null, "script"]);
-  });
-
   it("deletes an older message that sits behind a newer one only up to the first recent message", async () => {
     // A message created in a late transaction can be stamped before its neighbour; deleting
     // by age alone would leave a hole that compaction cannot read across.
@@ -215,6 +141,22 @@ describePostgres("chat history retention (PostgreSQL)", () => {
     });
   });
 
+  it("deletes saved routine scripts once older messages are gone", async () => {
+    await seed([5, 1], null);
+    const { taskId } = await startRun("completed");
+    await system.run.update({ where: { taskId }, data: { routineScript: "script" } });
+    const saved = () =>
+      system.run.findUniqueOrThrow({
+        where: { taskId },
+        select: { routineScript: true, updatedAt: true },
+      });
+    await prune();
+    const { updatedAt } = await saved();
+    expect((await saved()).routineScript).toBe("script");
+    await prune(3);
+    expect(await saved()).toEqual({ routineScript: null, updatedAt });
+  });
+
   it("leaves the chat alone while a run is in progress", async () => {
     await seed([90, 60, 5], null);
     const run = await startRun("waiting_input");
@@ -233,6 +175,79 @@ describePostgres("chat history retention (PostgreSQL)", () => {
     });
     await prune();
     expect(await seqs()).toEqual([1, 2, 3]);
+  });
+
+  it("keeps a side chat, and the message it started from, until its own messages are past the window", async () => {
+    await seed([90, 80, 70, 5], null);
+    const side = await system.thread.create({
+      data: {
+        spaceId,
+        userId,
+        memberUserId: userId,
+        sideChatOfMessageId: `${threadId}-m1`,
+        createdAt: daysAgo(80),
+        nextMessageSeq: 2,
+      },
+    });
+    await system.message.createMany({
+      data: [80, 2].map((age, seq) => ({
+        threadId: side.id,
+        seq,
+        role: "user",
+        blocks: [{ kind: "text", text: `Side message ${seq}` }],
+        createdAt: daysAgo(age),
+      })),
+    });
+    const run = await system.run.create({
+      data: {
+        spaceId,
+        botId,
+        threadId: side.id,
+        prompt: "work",
+        userId,
+        status: "running",
+        trigger: "user",
+      },
+    });
+    const sideSeqs = async () =>
+      (
+        await system.message.findMany({ where: { threadId: side.id }, orderBy: { seq: "asc" } })
+      ).map((message) => message.seq);
+
+    await prune();
+    expect(await sideSeqs()).toEqual([0, 1]);
+    expect(await system.run.count({ where: { id: run.id } })).toBe(1);
+    expect(await seqs()).toEqual([1, 2, 3]);
+
+    await system.run.update({ where: { id: run.id }, data: { status: "completed" } });
+    await prune();
+    expect(await sideSeqs()).toEqual([1]);
+    expect(await seqs()).toEqual([1, 2, 3]);
+
+    // The parent chat may be visited before the side chat, so its message can wait for the next pass.
+    await system.message.updateMany({
+      where: { threadId: side.id },
+      data: { createdAt: daysAgo(40) },
+    });
+    await prune();
+    await prune();
+    expect(await system.thread.count({ where: { id: side.id } })).toBe(0);
+    expect(await seqs()).toEqual([3]);
+  });
+
+  it("keeps a side chat that was just opened and has no messages yet", async () => {
+    await seed([90, 5], null);
+    const side = await system.thread.create({
+      data: {
+        spaceId,
+        userId,
+        memberUserId: userId,
+        sideChatOfMessageId: `${threadId}-m0`,
+        createdAt: daysAgo(0),
+      },
+    });
+    await prune();
+    expect(await system.thread.count({ where: { id: side.id } })).toBe(1);
   });
 
   it("does nothing for a chat whose messages are all recent", async () => {

@@ -28,6 +28,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   toast,
+  WorkspaceAppIllustration,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -35,7 +36,6 @@ import {
   Check,
   Columns2,
   Inbox,
-  Mail as MailIcon,
   MailOpen,
   PanelLeftClose,
   PanelLeftOpen,
@@ -46,7 +46,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { BotEmailAddressField } from "../../components/BotEmailAddressField";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -153,6 +153,10 @@ export function MailPage() {
   const emailDomain = emailAddressesQuery.data?.domain ?? null;
   const activeMailbox = selectedMailbox(mailboxes, selectedMailboxId);
   const activeMailboxId = activeMailbox?.id ?? null;
+  const sendableMailboxes = mailboxes.filter((m) => m.address !== null);
+  const defaultComposeMailboxId = activeMailbox?.address
+    ? activeMailbox.id
+    : (sendableMailboxes[0]?.id ?? null);
 
   function selectMailbox(id: string | null) {
     setSelectedMailboxId(id);
@@ -176,16 +180,30 @@ export function MailPage() {
   const labels = labelsQuery.data ?? [];
   const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
 
+  const threadsSearch = useDeferredValue(search.trim());
   const threadsQuery = useQuery({
     ...queries.mail.threads.queryOptions({
       input: {
         ...(activeMailboxId ? { mailboxId: activeMailboxId } : {}),
         folder,
         ...(selectedLabelId ? { labelId: selectedLabelId } : {}),
-        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(threadsSearch ? { search: threadsSearch } : {}),
       },
     }),
     enabled: mailboxes.length > 0,
+    // A search keeps showing this folder's last results until its own arrive.
+    placeholderData: (previous, previousQuery) => {
+      const input = (
+        previousQuery?.queryKey[1] as
+          | { input?: { mailboxId?: string; folder?: string; labelId?: string } }
+          | undefined
+      )?.input;
+      return input?.mailboxId === (activeMailboxId ?? undefined) &&
+        input?.folder === folder &&
+        input?.labelId === (selectedLabelId ?? undefined)
+        ? previous
+        : undefined;
+    },
   });
 
   const threads = threadsQuery.data?.threads ?? [];
@@ -362,7 +380,7 @@ export function MailPage() {
         return;
       }
 
-      if (event.key === "c" && activeMailbox) {
+      if (event.key === "c" && sendableMailboxes.length > 0) {
         event.preventDefault();
         setComposing(true);
         return;
@@ -399,7 +417,10 @@ export function MailPage() {
           if (layoutMode === "list") setSelectedThreadId(null);
           return;
         }
-        const focusedThread = clampedFocusIndex >= 0 ? threads[clampedFocusIndex] : undefined;
+        // While the open conversation loads, or fails to, the row under the focus may be another one.
+        const focusedThread = selectedThreadId
+          ? threads.find((thread) => thread.id === selectedThreadId)
+          : threads[clampedFocusIndex];
         if (focusedThread) {
           event.preventDefault();
           archiveSave.run({
@@ -466,7 +487,7 @@ export function MailPage() {
                 <Trans>Mail</Trans>
               </SectionHeading>
             </div>
-            {activeMailbox ? (
+            {sendableMailboxes.length > 0 ? (
               <Button
                 size="sm"
                 onClick={() => setComposing(true)}
@@ -491,7 +512,7 @@ export function MailPage() {
                   onValueChange={selectMailbox}
                   options={mailboxes.map((m) => ({
                     value: m.id,
-                    label: `${m.displayName} (${m.address})`,
+                    label: `${m.displayName} (${m.address ?? t`No active address`})`,
                   }))}
                 />
               </Field>
@@ -501,7 +522,9 @@ export function MailPage() {
               <p className="truncate text-body-sm font-medium text-foreground">
                 {activeMailbox.displayName}
               </p>
-              <p className="truncate text-caption text-muted-foreground">{activeMailbox.address}</p>
+              <p className="truncate text-caption text-muted-foreground">
+                {activeMailbox.address ?? t`No active address`}
+              </p>
             </div>
           ) : null}
 
@@ -635,8 +658,8 @@ export function MailPage() {
         <div className="flex flex-1 items-center justify-center p-6">
           <Empty>
             <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <MailIcon className="size-5" />
+              <EmptyMedia>
+                <WorkspaceAppIllustration app="mail" />
               </EmptyMedia>
               <EmptyTitle>
                 <Trans>No bot mailboxes yet</Trans>
@@ -735,7 +758,7 @@ export function MailPage() {
                     </ToggleGroupItem>
                   </IconTooltip>
                 </ToggleGroup>
-                {activeMailbox ? (
+                {sendableMailboxes.length > 0 ? (
                   <Button
                     size="icon"
                     variant="secondary"
@@ -823,6 +846,9 @@ export function MailPage() {
                   key={selectedThreadId}
                   detail={threadDetailQuery.data}
                   allLabels={labels}
+                  canReply={Boolean(
+                    mailboxes.find((m) => m.id === threadDetailQuery.data!.mailboxId)?.address,
+                  )}
                   archivePending={archiveSave.pending}
                   readPending={readSave.pending}
                   labelsPending={threadLabelsSave.pending}
@@ -864,12 +890,12 @@ export function MailPage() {
         </div>
       )}
 
-      {activeMailbox ? (
+      {defaultComposeMailboxId ? (
         <ComposeMailDialog
           open={composing}
           onOpenChange={setComposing}
-          mailboxes={mailboxes}
-          defaultMailboxId={activeMailbox.id}
+          mailboxes={sendableMailboxes}
+          defaultMailboxId={defaultComposeMailboxId}
           onSent={() => {
             setComposing(false);
             invalidateMail();

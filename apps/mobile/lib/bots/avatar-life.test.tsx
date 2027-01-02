@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import {
   AVATAR_CLIP_POOLS,
@@ -77,7 +77,14 @@ vi.mock("react-native-reanimated", () => {
 vi.mock("react-native-svg", () => {
   const element = ({ children, fill }: { children?: ReactNode; fill?: string }) =>
     createElement("div", { "data-fill": fill }, children);
-  return { default: element, Ellipse: element, G: element, Path: element, Rect: element };
+  return {
+    default: element,
+    Ellipse: element,
+    G: element,
+    Path: element,
+    Rect: element,
+    SvgXml: ({ xml }: { xml: string }) => createElement("div", { "data-xml": xml }),
+  };
 });
 vi.mock("react-native", () => ({
   View: ({
@@ -153,13 +160,28 @@ describe("avatar motion on mobile", () => {
   });
 
   it.each([
-    ["a shipped shape", SHAPE],
-    ["an organic avatar", "#FF781C"],
-  ] as const)("plays %s's working clips in the inbox while its bot works", (_, color) => {
-    render(<BotAvatar color={color} identity="bot-1" size={62} status="running" motion="lazy" />);
-    expect(clockStarted()).toBe(true);
-    expect(awake()).toBe(1);
-  });
+    ["a shipped shape", SHAPE, undefined],
+    ["an organic avatar", "#FF781C", undefined],
+    ["a matte avatar", "#FF781C", "matte"],
+    ["a graphic avatar", "#FF781C", "graphic"],
+    ["a birds avatar", "#FF781C", "birds"],
+  ] as const)(
+    "plays %s's working clips in the inbox while its bot works",
+    (_, color, avatarSet) => {
+      render(
+        <BotAvatar
+          color={color}
+          avatarSet={avatarSet}
+          identity="bot-1"
+          size={62}
+          status="running"
+          motion="lazy"
+        />,
+      );
+      expect(clockStarted()).toBe(true);
+      expect(awake()).toBe(1);
+    },
+  );
 
   it("keeps every other avatar still, even while its bot works, and keeps the working dot", () => {
     render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" />);

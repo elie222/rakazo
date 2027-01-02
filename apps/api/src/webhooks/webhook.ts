@@ -1,23 +1,17 @@
-import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { AppTriggerService } from "@rakazo/adapters";
 import { storedRoutinesStartedBy } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
-import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
-import { readBoundedBytes } from "../http/http-body.js";
 import { formatWebhookPrompt } from "../messaging/inbound-delivery.prompt.js";
 import { mountAppTriggerWebhookRoutes } from "../triggers/trigger-webhook.js";
 import { mountGithubWebhookRoute } from "./github-webhook.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
-  deliverWebhookEvent,
-  findInboundRoutines,
-  loadWebhookTarget,
+  handleBotWebhookDelivery,
   parseWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
-  webhookDeliveryResponse,
   webhookRoutineEvent,
 } from "./webhook-inbound.js";
 import { hasValidWebhookSignature, hasWebhookSignature } from "./webhook-signature.js";
@@ -49,8 +43,6 @@ export function mountWebhookHttpRoutes(
   }
 
   app.post("/api/v1/bots/:botId/webhook", async (c) => {
-    const unauthorized = () => c.json({ error: "Unauthorized" }, 401);
-
     // A sender that cannot set a header signs the delivery with the key instead of sending it.
     const signed =
       c.req.header("webhook-signature") !== undefined
@@ -65,79 +57,49 @@ export function mountWebhookHttpRoutes(
             signature: c.req.header("svix-signature"),
           };
     const authorization = c.req.header("authorization");
-    if (!/^Bearer .+/i.test(authorization ?? "") && !hasWebhookSignature(signed))
-      return unauthorized();
 
-    // Reject oversized bodies before target lookup so size limits do not reveal active bots.
-    const bytes = await readBoundedBytes(c.req.raw, WEBHOOK_MAX_BODY_BYTES, undefined, {
-      preallocateFromContentLength: false,
+    return handleBotWebhookDelivery(c, deps, secretCache, {
+      maxBodyBytes: WEBHOOK_MAX_BODY_BYTES,
+      routineKind: "webhook",
+      hasCredentials: () => /^Bearer .+/i.test(authorization ?? "") || hasWebhookSignature(signed),
+      verify: (expected, bytes) => {
+        const hasKey = hasValidBearerToken(authorization, expected);
+        if (!hasKey && !hasValidWebhookSignature(signed, expected, bytes)) return null;
+        return { hasKey };
+      },
+      prepare: (bytes, candidates, { hasKey }) => {
+        const raw = new TextDecoder().decode(bytes);
+        const contentType = c.req.header("content-type");
+        const payload = parseWebhookPayload(raw, contentType);
+        // Narrowed before the cap, so routines this delivery does not start never crowd out one it does.
+        const webhookRoutines = storedRoutinesStartedBy(
+          candidates,
+          "webhook",
+          webhookRoutineEvent(raw, contentType, payload),
+          INBOUND_ROUTINE_MAX,
+        );
+        if (webhookRoutines.length === 0) return null;
+
+        // A payload id often names the resource, not the delivery, so only byte-identical retries collapse.
+        // A signed delivery is deduplicated on the id its signature covers, never on a header a replay could change.
+        const idempotencyKey =
+          (hasKey ? undefined : signed.id) ||
+          c.req.header("idempotency-key")?.trim() ||
+          c.req.header("x-idempotency-key")?.trim() ||
+          c.req.header("webhook-id")?.trim() ||
+          c.req.header("svix-id")?.trim() ||
+          (typeof payload.id === "string" || typeof payload.event_id === "string" ? raw : "") ||
+          undefined;
+
+        return {
+          prompt: formatWebhookPrompt(payload),
+          routines: webhookRoutines,
+          source: "webhook",
+          idempotencyKey,
+          ownerChat: true,
+        };
+      },
     });
-    if (bytes === null) {
-      return c.json({ error: "Payload too large" }, 413);
-    }
-
-    let target: Awaited<ReturnType<typeof loadWebhookTarget>>;
-    try {
-      target = await loadWebhookTarget(deps, secretCache, c.req.param("botId"));
-    } catch (error) {
-      if (error instanceof SecretStoreUnavailableError) {
-        return c.json({ error: "Service unavailable" }, 503);
-      }
-      throw error;
-    }
-
-    // Same 401 for missing bot, missing secret, and a bad key or signature so bot ids are not enumerable.
-    if (!target) return unauthorized();
-    const hasKey = hasValidBearerToken(authorization, target.expected);
-    if (!hasKey && !hasValidWebhookSignature(signed, target.expected, bytes)) {
-      return unauthorized();
-    }
-    // A paused Space drops deliveries: accepted, so the sender does not retry them later.
-    if (await spacePaused(deps.prisma, target.bot.spaceId)) {
-      return c.json({ ok: true, ignored: true });
-    }
-    const raw = new TextDecoder().decode(bytes);
-
-    const candidates = await findInboundRoutines(deps.prisma, target, { kind: "webhook" });
-    if (candidates.length === 0) {
-      return c.json({ ok: true, ignored: true });
-    }
-
-    const contentType = c.req.header("content-type");
-    const payload = parseWebhookPayload(raw, contentType);
-    // Narrowed before the cap, so routines this delivery does not start never crowd out one it does.
-    const webhookRoutines = storedRoutinesStartedBy(
-      candidates,
-      "webhook",
-      webhookRoutineEvent(raw, contentType, payload),
-      INBOUND_ROUTINE_MAX,
-    );
-    if (webhookRoutines.length === 0) {
-      return c.json({ ok: true, ignored: true });
-    }
-    const eventPrompt = formatWebhookPrompt(payload);
-
-    // A payload id often names the resource, not the delivery, so only byte-identical retries collapse.
-    // A signed delivery is deduplicated on the id its signature covers, never on a header a replay could change.
-    const idempotencyKey =
-      (hasKey ? undefined : signed.id) ||
-      c.req.header("idempotency-key")?.trim() ||
-      c.req.header("x-idempotency-key")?.trim() ||
-      c.req.header("webhook-id")?.trim() ||
-      c.req.header("svix-id")?.trim() ||
-      (typeof payload.id === "string" || typeof payload.event_id === "string" ? raw : "") ||
-      undefined;
-
-    return webhookDeliveryResponse(
-      c,
-      deliverWebhookEvent(deps, target, {
-        prompt: eventPrompt,
-        routines: webhookRoutines,
-        source: "webhook",
-        idempotencyKey,
-        ownerChat: true,
-      }),
-    );
   });
 
   mountGithubWebhookRoute(app, deps, secretCache);

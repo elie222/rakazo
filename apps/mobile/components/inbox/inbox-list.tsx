@@ -100,6 +100,7 @@ export function InboxList({
     topInset: nativeHeader ? topBarInset : topBarRoom,
     bottomInset: useContentBottomInset() + bottomBarRoom,
     restingOffset: nativeHeader ? -topBarInset : 0,
+    enabled: !SWIPE_ROWS,
   });
   const [avatarViewport] = useState(createAvatarViewport);
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ListViewToken[] }) =>
@@ -167,6 +168,9 @@ export function InboxList({
             ListEmptyComponent={listEmpty}
             ListFooterComponent={listFooter}
             renderItem={renderItem}
+            initialNumToRender={12}
+            maxToRenderPerBatch={10}
+            windowSize={7}
           />
         )}
       </AvatarViewportScope>

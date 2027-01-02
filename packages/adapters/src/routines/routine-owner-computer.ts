@@ -6,9 +6,9 @@ import {
   promptInvokesSkill,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
+import { advisoryLock, routineComputerLock } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { parsePlaybook } from "../bots/teaching-session.js";
-import { advisoryLock } from "../locks/advisory-lock.js";
 import { listAgentSkillRecords } from "../tools/skill-tools.js";
 import { routineTaskInstructions } from "./routine-watch.js";
 
@@ -30,7 +30,7 @@ export function routineComputerFingerprint(prompt: string): string {
  * either lands first and the check sees it, or waits and clears the approval after it is written.
  */
 export function lockOwnerComputerApproval(tx: Prisma.TransactionClient, userId: string) {
-  return advisoryLock(tx, "routine_computer", userId);
+  return advisoryLock(tx, routineComputerLock(userId));
 }
 
 /** Why a routine can't use its owner's computer. */

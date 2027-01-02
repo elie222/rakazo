@@ -84,6 +84,62 @@ describe("AppTriggerService", () => {
     expect(prisma.externalTrigger.delete).toHaveBeenCalledWith({ where: { id: "trig-1" } });
   });
 
+  it("subscribes the other events when the provider refuses one", async () => {
+    const provider = fakeProvider({
+      subscribe: vi.fn(async ({ event, externalAccountId }) => {
+        if (event === "message.refused") throw new Error("Refused");
+        return { externalId: externalAccountId };
+      }),
+    });
+    const registry = new AppTriggerRegistry().register(provider);
+    const enc = new EncryptedSecretStore(KEY);
+    const { ciphertext: cipher } = await enc.put(
+      JSON.stringify({ refreshToken: "rt-1" }),
+      {
+        operationId: "op",
+        traceId: "tr",
+        spaceId: "space-1",
+        userId: "user-1",
+        signal: new AbortController().signal,
+      },
+      { recordId: "app-trigger:space-1:user-1" },
+    );
+    const subscription = (event: string) => ({
+      kind: "app",
+      provider: "gmail",
+      app: "gmail",
+      event,
+      accountId: "acc-1",
+    });
+    const upsert = vi.fn(async (_args: { create: { event: string } }) => undefined);
+    const prisma = {
+      routine: {
+        findMany: vi.fn(async () => [
+          { subscriptions: [subscription("message.refused")] },
+          { subscriptions: [subscription("message.received")] },
+        ]),
+      },
+      externalTriggerAccount: {
+        findMany: vi.fn(async () => [
+          {
+            id: "acc-1",
+            externalAccountId: "alice@example.test",
+            credentialsCiphertext: cipher,
+          },
+        ]),
+      },
+      externalTrigger: { findMany: vi.fn(async () => []), upsert },
+    } as unknown as PrismaClient;
+
+    const service = new AppTriggerService(prisma, registry, {
+      encryptionKey: KEY,
+      apiOrigin: "https://api.example.test",
+    });
+
+    await service.reconcileForOwner("space-1", "user-1");
+    expect(upsert.mock.calls.map(([args]) => args.create.event)).toEqual(["message.received"]);
+  });
+
   it("advances numeric cursors monotonically and skips rewind on out-of-order pushes", async () => {
     const provider = fakeProvider({
       verifyAndParseWebhook: vi.fn(async () => ({
@@ -285,7 +341,7 @@ describe("AppTriggerService", () => {
     }));
     const prisma = {
       spaceMember: {
-        findFirst: vi.fn(async () => ({ id: "member-1" })),
+        findUnique: vi.fn(async () => ({ id: "member-1" })),
       },
       externalTriggerAccount: { upsert },
     } as unknown as PrismaClient;
@@ -310,8 +366,11 @@ describe("AppTriggerService", () => {
       redirectUri: "https://api.example.test/api/v1/triggers/oauth/gmail/callback",
     });
     expect(result.id).toBe("acc-1");
-    expect(prisma.spaceMember.findFirst).toHaveBeenCalledWith({
-      where: { spaceId: "space-other", userId: "user-1" },
+    expect(prisma.spaceMember.findUnique).toHaveBeenCalledWith({
+      where: {
+        spaceId_userId: { spaceId: "space-other", userId: "user-1" },
+        space: { deletingAt: null },
+      },
       select: { id: true },
     });
     expect(upsert).toHaveBeenCalledWith(

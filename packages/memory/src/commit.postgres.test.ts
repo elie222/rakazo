@@ -195,6 +195,32 @@ describePostgres("memory commits (PostgreSQL)", () => {
       }),
   );
 
+  it("saves a new document while first saves of other documents keep landing", () =>
+    runAsSystem(MEMORY_SAVE, async () => {
+      let attempts = 0;
+      const crowdedStore = new MarkdownMemoryStore(
+        prisma.$extends({
+          query: {
+            memoryDocument: {
+              async findFirst({ args, query }) {
+                const result = await query(args);
+                attempts += 1;
+                // Another document lands on the index page this attempt just read.
+                if (attempts <= 3)
+                  await store.commit(request(`crowded-${attempts}.md`, "other"), context);
+                return result;
+              },
+            },
+          },
+        }) as PrismaClient,
+      );
+
+      const saved = await crowdedStore.commit(request("crowded.md", "kept"), context);
+      expect(attempts).toBe(4);
+      expect(saved.revision).toBe(1);
+      expect(await document("crowded.md")).toMatchObject({ content: "kept" });
+    }));
+
   it("bounds conflict retries, preserves only committed saves, and allows a later retry", () =>
     runAsSystem(MEMORY_SAVE, async () => {
       const path = "exhausted.md";
@@ -221,21 +247,24 @@ describePostgres("memory commits (PostgreSQL)", () => {
       ).rejects.toMatchObject({
         code: "P2034",
       });
-      expect(attempts).toBe(3);
+      expect(attempts).toBe(6);
       const current = await document(path);
-      expect(current).toMatchObject({ revision: 4, content: "winner-3" });
+      expect(current).toMatchObject({ revision: 7, content: "winner-6" });
       expect(current.revisions.map(({ revision, content }) => ({ revision, content }))).toEqual([
         { revision: 1, content: "initial" },
         { revision: 2, content: "winner-1" },
         { revision: 3, content: "winner-2" },
         { revision: 4, content: "winner-3" },
+        { revision: 5, content: "winner-4" },
+        { revision: 6, content: "winner-5" },
+        { revision: 7, content: "winner-6" },
       ]);
 
       const retried = await store.commit(request(path, "rejected"), context);
-      expect(retried.revision).toBe(5);
+      expect(retried.revision).toBe(8);
       const afterRetry = await document(path);
-      expect(afterRetry).toMatchObject({ revision: 5, content: "rejected" });
-      expect(afterRetry.revisions).toHaveLength(5);
-      expect(afterRetry.revisions.at(-1)).toMatchObject({ revision: 5, content: "rejected" });
+      expect(afterRetry).toMatchObject({ revision: 8, content: "rejected" });
+      expect(afterRetry.revisions).toHaveLength(8);
+      expect(afterRetry.revisions.at(-1)).toMatchObject({ revision: 8, content: "rejected" });
     }));
 });

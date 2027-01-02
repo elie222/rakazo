@@ -50,6 +50,8 @@ import { resolveBotWorkspacePath } from "../../computers/screens/computer-suppor
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
+import { businessChatRecipient } from "../../messaging/team-chat/team-chat-messaging.js";
+import { REPLY_BUSINESS_CHAT } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
 import type { PurchaseApproval } from "../../payments/purchase-gate.js";
@@ -89,7 +91,11 @@ import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
 import { emailApprovalPreview } from "./run-tools-email.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
-import { USER_COMPUTER_TOOLS, userComputerCallRefusal } from "./run-tools-user-computer.js";
+import {
+  USER_COMPUTER_TOOLS,
+  userComputerCallRefusal,
+  userComputerCardArgs,
+} from "./run-tools-user-computer.js";
 
 export type AppliedEffect = Awaited<ReturnType<typeof recordEffect>>;
 
@@ -227,6 +233,31 @@ export async function gateToolCall(
     args = urlWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
   }
+  if (name === REPLY_BUSINESS_CHAT) {
+    const conversation = ctx.thread.externalConversationId
+      ? await deps.prisma.externalConversation?.findFirst({
+          where: {
+            id: ctx.thread.externalConversationId,
+            spaceId: run.spaceId,
+            botId: ctx.bot.id,
+          },
+          select: { externalKey: true, displayName: true },
+        })
+      : null;
+    if (!conversation) {
+      return {
+        result: refusal(
+          "business_chat_required",
+          "Only a Telegram Business conversation can be answered here.",
+        ),
+      };
+    }
+    const trustedTo = businessChatRecipient(conversation);
+    if (args.to !== trustedTo) {
+      args = { ...args, to: trustedTo };
+      effectRequest = args;
+    }
+  }
 
   const mode = await approvalModeForRunContext(ctx);
   const isShellTool = name === "shell" || name === "user_computer_shell";
@@ -248,14 +279,18 @@ export async function gateToolCall(
     name === "browser_run" && typeof args.code === "string"
       ? browserRunRequiresApproval(args.code)
       : false;
+  const writeFilePath = name === "write_file" && args.path != null ? String(args.path) : undefined;
+  if (writeFilePath !== undefined && args.path !== writeFilePath) {
+    args = { ...args, path: writeFilePath };
+    effectRequest = args;
+  }
   // Judged on where the write lands, so links, separate git dirs, and shell rc files still ask.
   const writesCommandControl =
-    name === "write_file" &&
-    typeof args.path === "string" &&
+    writeFilePath !== undefined &&
     (await writeReachesCommandControlFile(
       deps.sandbox,
       await ctx.computer.get("tool", name),
-      resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, args.path),
+      resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, writeFilePath),
       context,
     ));
   const { purchase, cardUse, loginUse } = request;
@@ -633,14 +668,15 @@ export async function gateToolCall(
         : undefined,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
-      Boolean(
+      name === REPLY_BUSINESS_CHAT ||
+      (Boolean(
         name === "send_email" ||
           connectorTool?.outgoingDraft ||
           connectorTool?.batch?.outgoingDrafts,
       ) &&
-      (personalDraft || ctx.source.ownerStartedRun) &&
-      !ctx.source.messagingChannelRun &&
-      !ctx.thread.groupId,
+        (personalDraft || ctx.source.ownerStartedRun) &&
+        !ctx.source.messagingChannelRun &&
+        !ctx.thread.groupId),
   };
 
   if (applied?.duplicate) {
@@ -816,8 +852,13 @@ function requestApproval(ctx: RunContext, call: ToolCall, card: ApprovalCardOpti
   // its card; the others wait for that pause. Otherwise a later call's save could make
   // the turn resume a call other than the one the user approved.
   if (approval.request) return approval.request.then(() => pauseForApproval(ctx));
-  approval.request = showApprovalCard(ctx, call, card);
-  return approval.request;
+  // A card that failed to show paused nothing, so a later call may ask again.
+  const request = showApprovalCard(ctx, call, card).catch((error: unknown) => {
+    approval.request = undefined;
+    throw error;
+  });
+  approval.request = request;
+  return request;
 }
 
 async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {
@@ -834,6 +875,9 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
   await ctx.computer.checkpoint.flush();
   await persistTurnCheckpoint(ctx, executionId);
   await ctx.settleRunningHelpers();
+  const cardArgs = USER_COMPUTER_TOOLS.has(name)
+    ? await userComputerCardArgs(ctx, name, args)
+    : args;
   const paused = await deps.events.pauseRunForInput({
     spaceId: run.spaceId,
     threadId: run.threadId,
@@ -854,7 +898,9 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
       buildApprovalAskBlock(
         applied!.effect.id,
         name,
-        name === "update_bot" && "previousInstructions" in args ? { ...args, botId: bot.id } : args,
+        name === "update_bot" && "previousInstructions" in args
+          ? { ...args, botId: bot.id }
+          : cardArgs,
         ctx.secrets,
         {
           ...card,

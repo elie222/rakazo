@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { ProductEvent, RoutineHistory, RoutineRun, ThreadSnapshot } from "@rakazo/contracts";
@@ -110,83 +110,6 @@ async function mounted({
   };
 }
 
-it.each([1000, 1001, 999])(
-  "reads the replay values and drops cached source on clear (%i)",
-  async (replaying) => {
-    i18n.load("en", {});
-    i18n.activate("en");
-    const client = new QueryClient();
-    routines.history
-      .mockResolvedValueOnce({
-        ...page([run]),
-        script: {
-          code: "return 123",
-          replay: { at: run.createdAt, replied: false },
-          tokens: { writing: 1000, replaying },
-        },
-      })
-      .mockResolvedValue(page([run]));
-    const view = await mounted({ client });
-    try {
-      await view.settled(() =>
-        expect(view.container.querySelector("code")?.textContent).toBe("return 123"),
-      );
-      expect(view.container.textContent).toContain("No reply");
-      expect(view.container.textContent).toContain("About the same");
-      expect(
-        [...view.container.querySelectorAll('[role="progressbar"]')].map((bar) =>
-          bar.getAttribute("aria-valuetext"),
-        ),
-      ).toEqual(["1,000 tokens", `${replaying.toLocaleString("en")} tokens`]);
-      await act(async () => {
-        await spaceChanged("runs", client);
-      });
-      await view.settled(() => expect(view.container.querySelector("code")).toBeNull());
-    } finally {
-      await view.close();
-    }
-  },
-);
-
-it("keeps the script in place while reading, and drops it when a refresh fails", async () => {
-  const cursor = { id: "run-1", createdAt: run.createdAt };
-  const older = deferred<RoutineHistory>();
-  const again = deferred<RoutineHistory>();
-  const retried = deferred<RoutineHistory>();
-  const first = { ...page([run], cursor), script: { code: "return 123" } };
-  routines.history
-    .mockResolvedValueOnce(first)
-    .mockReturnValueOnce(older.promise)
-    .mockReturnValueOnce(again.promise)
-    .mockReturnValueOnce(retried.promise);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = await mounted({ client });
-  const code = () => view.container.querySelector("code")?.textContent;
-  try {
-    await view.settled(() => expect(code()).toBe("return 123"));
-    await act(async () => view.button("Load older runs")?.click());
-    await view.settled(() => expect(routines.history).toHaveBeenCalledTimes(2));
-    expect(code()).toBe("return 123");
-    await act(async () => older.reject(new Error("offline")));
-    await view.settled(() => expect(view.container.querySelector('[role="alert"]')).not.toBeNull());
-    expect(code()).toBe("return 123");
-    await act(async () => void spaceChanged("runs", client));
-    await view.settled(() => expect(routines.history).toHaveBeenCalledTimes(3));
-    await view.settled(() => expect(view.button("Load older runs")?.disabled).toBe(true));
-    expect(code()).toBe("return 123");
-    await act(async () => again.reject(new Error("offline")));
-    await view.settled(() => expect(code()).toBeUndefined());
-    expect(view.rows()).toHaveLength(1);
-    await act(async () => view.button("Try again")?.click());
-    await view.settled(() => expect(view.button("Try again")?.disabled).toBe(true));
-    expect(code()).toBe("return 123");
-    await act(async () => retried.reject(new Error("offline")));
-    await view.settled(() => expect(code()).toBeUndefined());
-  } finally {
-    await view.close();
-  }
-});
-
 it("shows loading, then the latest runs as rows that open their chat", async () => {
   const finish = deferred<RoutineHistory>();
   routines.history.mockReturnValue(finish.promise);
@@ -206,6 +129,28 @@ it("shows loading, then the latest runs as rows that open their chat", async () 
     expect(view.rows()[0]?.textContent).not.toContain("No reply");
     expect(view.rows()[1]?.textContent).toContain("No reply");
     expect(view.button("Load older runs")).toBeUndefined();
+  } finally {
+    await view.close();
+  }
+});
+
+it.each([
+  [{ code: "return 123" }, "return 123"],
+  [
+    {
+      code: null,
+      replayedAt: new Date(2026, 0, 2, 9).toISOString(),
+      tokens: { writing: 2200, replaying: 500 },
+    },
+    "Last replayedJan 2, 2026, 9:00 AMWriting script2,200 tokensAverage replay500 tokensSource withheld for privacy.",
+  ],
+])("folds the saved script %j under the runs", async (script, shown) => {
+  routines.history.mockResolvedValue({ ...page([run]), script });
+  const view = await mounted();
+  try {
+    await view.settled(() => expect(view.rows()).toHaveLength(1));
+    const text = view.container.querySelector("details")?.textContent;
+    expect(text?.replace(/\s/g, " ")).toBe(`Saved script${shown}`);
   } finally {
     await view.close();
   }
@@ -400,21 +345,33 @@ it("opens a group run in its group thread", async () => {
   }
 });
 
-it("shows a silent failed run summary with diagnostics behind Details", async () => {
+it("shows a silent failed run directly without Details, and keeps Details when extra diagnostic exists", async () => {
   i18n.loadAndActivate({ locale: "en", messages: {} });
-  const error = "504: request timed out";
-  routines.history.mockResolvedValue(page([{ ...run, status: "failed", messageId: null, error }]));
+  const simpleError = "504: request timed out";
+  const detailedError =
+    '403: {"message":"Key limit exceeded (weekly limit). Manage it using https://openrouter.ai/workspaces/default/keys/abc $20.05 of $20.00 used.","metadata":{"limit_source":"openrouter_key_limit"}}';
+  routines.history.mockResolvedValue(
+    page([
+      { ...run, id: "run-simple", status: "failed", messageId: null, error: simpleError },
+      { ...run, id: "run-detailed", status: "failed", messageId: null, error: detailedError },
+    ]),
+  );
   const view = await mounted();
   try {
-    await view.settled(() => expect(view.rows()).toHaveLength(1));
-    expect(view.container.textContent).toContain(
+    await view.settled(() => expect(view.rows()).toHaveLength(2));
+    const [simpleRow, detailedRow] = view.rows();
+    expect(simpleRow?.textContent).toContain(
       "Your model provider took too long to respond. Try again.",
     );
-    const details = view.container.querySelector("details");
+    expect(simpleRow?.querySelector("details")).toBeNull();
+    expect(simpleRow?.querySelector("a")).toBeNull();
+
+    expect(detailedRow?.textContent).toContain("Your OpenRouter key hit its weekly limit.");
+    const details = detailedRow?.querySelector("details");
     expect(details?.open).toBe(false);
     expect(details?.querySelector("summary")?.textContent).toBe("Details");
-    expect(details?.querySelector("pre")?.textContent).toBe(error);
-    expect(view.container.querySelector("a")).toBeNull();
+    expect(details?.querySelector("pre")?.textContent).toBe(detailedError);
+    expect(detailedRow?.querySelector("a")).toBeNull();
   } finally {
     await view.close();
   }

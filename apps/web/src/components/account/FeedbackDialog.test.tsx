@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { FEEDBACK_ISSUE_URL, SUPPORT_EMAIL } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";

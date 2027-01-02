@@ -11,14 +11,14 @@ const MAX_SAVE_GIB = 100;
 
 /** The default most one save copies; a larger home keeps running unsaved. */
 export const WORKSPACE_SAVE_LIMITS: WorkspaceExportLimits = {
-  maxBytes: 5 * GIB,
+  maxBytes: 20 * GIB,
   maxFiles: 1_000_000,
 };
 
 /**
  * The save limits a deployment runs with: `WORKSPACE_SAVE_MAX_GB` (GiB; decimals such as 0.5
  * are allowed, up to 100) replaces the byte limit, and the file limit stays. Unset or empty
- * keeps 5 GiB.
+ * keeps 20 GiB.
  */
 export function workspaceSaveLimits(
   source: { WORKSPACE_SAVE_MAX_GB?: string } = {},
@@ -90,18 +90,33 @@ const alternatives = (names: readonly string[]) =>
 
 // POSIX extended expressions also run in GNU find. Keep the policy here, including the
 // browser's historical name matching, rather than maintaining separate shell exclusions.
-const exclusions = [
+const exclusions: readonly {
+  pattern: string;
+  kind: "directory" | "file" | "any" | "entry";
+  /** Paths this rule keeps although they match `pattern`. */
+  except?: string;
+}[] = [
   {
     pattern:
       "(.*/)?(\\.cache|\\.npm|\\.pnpm-store|\\.local/share/pnpm/store|node_modules|\\.venv|__pycache__|\\.next|\\.turbo|\\.yarn/cache)",
     kind: "directory",
   },
   { pattern: "go/pkg/mod", kind: "directory" },
-  { pattern: "(.*/)?([^/]*\\.log|core|core\\.[0-9]+)", kind: "file" },
+  {
+    pattern: "(.*/)?([^/]*\\.log|core|core\\.[0-9]+)",
+    kind: "file",
+    // Not logs: LevelDB keeps a browser's newest IndexedDB, local storage and service worker
+    // records in journals such as 000003.log until it compacts them.
+    except: "\\.browser-profiles/(.*/)?[0-9]+\\.log",
+  },
   { pattern: `\\.browser-profiles/(.*/)?(${alternatives(browserDirectories)})`, kind: "any" },
   { pattern: `\\.browser-profiles/(.*/)?(${alternatives(browserFiles)})`, kind: "entry" },
-] as const;
-const rules = exclusions.map((rule) => ({ ...rule, regex: new RegExp(`^${rule.pattern}$`) }));
+];
+const rules = exclusions.map((rule) => ({
+  ...rule,
+  regex: new RegExp(`^${rule.pattern}$`),
+  keep: rule.except === undefined ? null : new RegExp(`^${rule.except}$`),
+}));
 
 /** Paths are relative to the home; file patterns never exclude directories. */
 export function shouldSkipPortableWorkspaceFile(relative: string, isDirectory = false): boolean {
@@ -112,7 +127,8 @@ export function shouldSkipPortableWorkspaceFile(relative: string, isDirectory = 
       if (rule.kind === "file" && (!last || isDirectory)) return false;
       if (rule.kind === "directory" && last && !isDirectory) return false;
       if (rule.kind === "entry" && !last) return false;
-      return rule.regex.test(segments.slice(0, index + 1).join("/"));
+      const candidate = segments.slice(0, index + 1).join("/");
+      return rule.regex.test(candidate) && !rule.keep?.test(candidate);
     }),
   );
 }
@@ -180,9 +196,10 @@ export const workspaceTarOptions = [
  */
 export function workspaceSaveFindCommand(): string {
   const excluded = exclusions
-    .map(({ pattern, kind }) => {
+    .map(({ pattern, kind, except }) => {
       const type = kind === "directory" ? "-type d " : kind === "file" ? "-type f " : "";
-      return `\\( ${type}-regex ${shellQuote(`./${pattern}`)} \\)`;
+      const keep = except === undefined ? "" : ` ! -regex ${shellQuote(`./${except}`)}`;
+      return `\\( ${type}-regex ${shellQuote(`./${pattern}`)}${keep} \\)`;
     })
     .join(" -o ");
   const find = "find . -regextype posix-extended";

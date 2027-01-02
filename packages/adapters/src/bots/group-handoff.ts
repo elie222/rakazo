@@ -18,6 +18,7 @@ import {
   assertRunCanWriteHistory,
   createThreadMessageInTransaction,
   IsolationError,
+  lockRows,
   lockSpaceGroup,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
@@ -74,10 +75,8 @@ export async function handoffToGroupBot(
     });
     if (!group?.thread) return { error: "group is no longer available" } as const;
     const targetThreadId = group.thread.id;
-    // Match message_bot's lock order and serialize source cancellation/clearing with delivery.
-    for (const threadId of [...new Set([run.threadId, targetThreadId])].sort()) {
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-    }
+    // Serialize source cancellation and clearing with delivery.
+    await lockRows(tx, { threads: [run.threadId, targetThreadId] });
     const activeSource = await tx.run.findFirst({
       where: {
         id: run.id,

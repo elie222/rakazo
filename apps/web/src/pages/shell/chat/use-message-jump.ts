@@ -257,6 +257,7 @@ export function useMessageJump({
     const messageId = jumpTargetId(transcriptRef.current, replyId);
     const inTranscript =
       transcriptRef.current.markerOf.has(messageId) ||
+      transcriptRef.current.messages.some((message) => message.id === messageId) ||
       document.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
     if (inTranscript) {
       // Cancel any in-flight around-fetch so it cannot overwrite this scroll.

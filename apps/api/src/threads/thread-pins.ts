@@ -4,6 +4,7 @@ import { ClientError, canPinMessage } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  lockRows,
   readMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withoutPeerRunMessages,
@@ -66,7 +67,7 @@ export async function setMessagePin(
 ) {
   await prisma.$transaction(async (tx) => {
     // Serialize the limit check with other pins in this thread and with clearing its history.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
+    await lockRows(tx, { threads: threadId }, { mode: "noKeyUpdate" });
     const where = { id: messageId, threadId };
     if (!pinned) {
       await tx.message.updateMany({ where, data: { pinnedAt: null } });

@@ -20,6 +20,7 @@ import {
 import {
   attachmentComputerPath,
   attachmentStoredName,
+  errorMessage,
   inferAttachmentMimeType,
   messageBlockForArtifact,
   validateAttachmentMimeType,
@@ -33,6 +34,7 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { resolveBotWorkspacePath } from "../computers/screens/computer-support.js";
 
 export type MaterializedThreadFile = {
@@ -215,8 +217,12 @@ export function turnMediaLoader(
     if (!selected.length || !store.getBounded) return [];
     context.signal.throwIfAborted();
     const rows = await attachedArtifacts(deps.prisma, selected, context);
-    // One normal upload's worth of data across the entire request, before base64 expansion.
-    let remaining = Math.min(deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_BYTES);
+    // Inline audio/video sent directly to a model stays bounded at 10 MiB even when larger uploads are allowed.
+    const INLINE_MODEL_MEDIA_MAX_BYTES = 10 * 1024 * 1024;
+    let remaining = Math.min(
+      deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES,
+      INLINE_MODEL_MEDIA_MAX_BYTES,
+    );
     const media = [];
     for (const file of selected) {
       const row = rows.get(file.artifactId);
@@ -297,13 +303,20 @@ async function materializeThreadFiles(
     const row = byId.get(block.artifactId);
     if (!row) throw new Error(`Attached file is unavailable: ${block.name}`);
     const metadata = threadFileMetadata(row);
+    const computer = await input.computer();
+    const { maxFileBytes = Number.POSITIVE_INFINITY } = sandboxKindCapabilities(computer.kind);
+    // The prompt's file list already says this one is not on the computer.
+    if (row.size > maxFileBytes) {
+      getLogger().warn("thread attachment is too large for the computer");
+      continue;
+    }
     const workspacePath = resolveBotWorkspacePath(
       input.computerMode,
       input.context.botId,
       metadata.path,
     );
     const exists = preserveExisting
-      ? await deps.sandbox.readFile(await input.computer(), workspacePath, input.context).then(
+      ? await deps.sandbox.readFile(computer, workspacePath, input.context).then(
           () => true,
           () => false,
         )
@@ -317,7 +330,7 @@ async function materializeThreadFiles(
       }
       input.markWorkspaceDirty?.();
       await deps.sandbox.writeFile(
-        await input.computer(),
+        computer,
         { path: workspacePath, content: bytes },
         input.context,
       );
@@ -412,7 +425,7 @@ export async function materializeEarlierFiles(
     } catch (error) {
       if (input.context.signal.aborted) throw error;
       getLogger().warn("earlier thread attachment was not copied to the computer", {
-        reason: error instanceof Error ? error.message : String(error),
+        reason: errorMessage(error),
       });
     }
   }

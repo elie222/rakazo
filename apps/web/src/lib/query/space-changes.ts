@@ -1,7 +1,7 @@
-import type { OnboardingChecklist, RoutineHistory, SpaceChangeKind } from "@rakazo/contracts";
+import type { OnboardingChecklist, SpaceChangeKind } from "@rakazo/contracts";
 import { affectsAvatarGeneration, CAPABILITY_READ_PATHS } from "@rakazo/contracts";
 import { refreshQueriesAfterInFlight, refreshQueriesAfterSignal } from "@rakazo/core";
-import type { InfiniteData, QueryFilters } from "@tanstack/react-query";
+import type { QueryFilters } from "@tanstack/react-query";
 import { queryClient } from "./query";
 import type { RpcClient } from "./rpc";
 
@@ -102,6 +102,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   mail: [
     ["bots", "emailAddress"],
+    ["bots", "emailAddresses"],
     ["mail", "mailboxes"],
     ["mail", "threads"],
     ["mail", "thread"],
@@ -157,18 +158,12 @@ export function refreshSpaceMembers() {
   return refreshQueriesAfterInFlight(queryClient, filters);
 }
 
-const showsScript = (data: unknown) =>
-  Boolean((data as InfiniteData<RoutineHistory> | undefined)?.pages?.[0]?.script);
-
 /** Reads again what the server says may have changed; only screens showing it refetch. */
 export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
   const procedures = READS[kind].map((procedure) => procedure.join("."));
   const filters: QueryFilters = {
-    predicate: ({ queryKey: [path, options, segment], state }) => {
+    predicate: ({ queryKey: [path, options, segment] }) => {
       if (!Array.isArray(path)) return false;
-      // An edited routine retires the script its history shows.
-      if (kind === "routines" && path.slice(-2).join(".") === "routines.history")
-        return state.fetchStatus === "fetching" || showsScript(state.data);
       // The credential provider reads, kept under their own key in the space's.
       if (kind === "vault" && segment === "credential-providers") return true;
       if (kind === "deploymentModel")

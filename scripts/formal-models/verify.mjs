@@ -66,6 +66,38 @@ const MODELS = [
     ],
   },
   {
+    name: "hosted-credits",
+    tla: "hosted-credits.tla",
+    cfg: "hosted-credits.cfg",
+    minDistinctStates: 60,
+    mutations: [
+      {
+        name: "ignore-available-balance",
+        replace: ["SkipFunds = FALSE", "SkipFunds = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "AffordableReservation",
+      },
+      {
+        name: "debit-replayed-reservation",
+        replace: ["DebitReplay = FALSE", "DebitReplay = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "Conservation",
+      },
+      {
+        name: "correct-from-pre-lock-amount",
+        replace: ["UseStaleAmount = FALSE", "UseStaleAmount = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "Conservation",
+      },
+      {
+        name: "settle-over-correction",
+        replace: ["OverwriteCorrection = FALSE", "OverwriteCorrection = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "CorrectionStands",
+      },
+    ],
+  },
+  {
     name: "routine-tick",
     tla: "routine-tick.tla",
     cfg: "routine-tick.cfg",
@@ -298,6 +330,47 @@ const MODELS = [
         replace: ["SkipBackgroundRevalidate = FALSE", "SkipBackgroundRevalidate = TRUE"],
         expectedStatus: "liveness-violation",
         expectedViolation: "EventuallyLive",
+      },
+    ],
+  },
+  {
+    name: "web-thread-cache",
+    tla: "web-thread-cache.tla",
+    cfg: "web-thread-cache.cfg",
+    minDistinctStates: 500,
+    mutations: [
+      {
+        name: "skip-sign-out-epoch-bump",
+        replace: ["SkipSignOutEpochBump = FALSE", "SkipSignOutEpochBump = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoSignedOutData",
+      },
+      {
+        name: "allow-disk-overwrite-live",
+        replace: ["AllowDiskOverwriteLive = FALSE", "AllowDiskOverwriteLive = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleDiskOverwrite",
+      },
+      {
+        name: "drop-cache-on-status-change",
+        replace: ["DropCacheOnStatusChange = FALSE", "DropCacheOnStatusChange = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoRegressionToBlank",
+      },
+      {
+        name: "allow-roster-flicker",
+        replace: ["AllowRosterFlicker = FALSE", "AllowRosterFlicker = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoUnreadFlicker",
+      },
+      {
+        name: "allow-mark-read-override-manual-unread",
+        replace: [
+          "AllowMarkReadOverrideManualUnread = FALSE",
+          "AllowMarkReadOverrideManualUnread = TRUE",
+        ],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "ManualUnreadWins",
       },
     ],
   },

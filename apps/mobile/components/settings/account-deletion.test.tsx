@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { AccountSecurity } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -123,6 +123,7 @@ vi.mock("../../lib/appearance/appearance", () => ({
 }));
 vi.mock("../../lib/native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../../lib/auth/auth-routing", () => ({ replaceWithSignIn: vi.fn() }));

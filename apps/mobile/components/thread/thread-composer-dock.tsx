@@ -3,7 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { replyAttachment } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
-import { useContext, useEffect, useRef, useState } from "react";
+import { memo, useContext, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance } from "react-native";
 import {
   Image,
@@ -36,7 +36,7 @@ import { ThreadEdgeFade } from "./thread-edge-fade";
  * Holds the composer above the keyboard, with the reply being written and the draft's
  * attachments over it.
  */
-export function ThreadComposerDock({
+export const ThreadComposerDock = memo(function ThreadComposerDock({
   hidden,
   keyboardProgress,
   columnPadding,
@@ -53,6 +53,7 @@ export function ThreadComposerDock({
   attachments,
   onRemoveAttachment,
   selectionBar,
+  findBar,
   children,
 }: {
   hidden: boolean;
@@ -76,6 +77,8 @@ export function ThreadComposerDock({
   onRemoveAttachment: (id: string) => void;
   /** Takes the composer's place while messages are being chosen; the composer stays mounted. */
   selectionBar?: ReactNode;
+  /** Takes the composer's place while finding text in the chat; the composer stays mounted. */
+  findBar?: ReactNode;
   children: ReactNode;
 }) {
   const tokens = mobileTokens();
@@ -107,8 +110,9 @@ export function ThreadComposerDock({
     height: interpolate(keyboardProgress.value, [0, 1], [composerRestingPadding, 12]) + 22,
   }));
 
+  const replacementBar = selectionBar ?? findBar;
   // A read-only chat has no composer, but its messages can still be chosen and copied.
-  const controlsShown = !hidden || Boolean(selectionBar);
+  const controlsShown = !hidden || Boolean(replacementBar);
   const noticeHeight = useRef(0);
   const controlsHeight = useRef(0);
   const report = () =>
@@ -151,10 +155,10 @@ export function ThreadComposerDock({
             report();
           }}
         >
-          {selectionBar}
+          {replacementBar}
           <View
             pointerEvents="box-none"
-            style={{ display: selectionBar || hidden ? "none" : "flex", flexShrink: 1 }}
+            style={{ display: replacementBar || hidden ? "none" : "flex", flexShrink: 1 }}
           >
             {replyQuotes.length ? (
               <ScrollView
@@ -247,7 +251,7 @@ export function ThreadComposerDock({
       </Animated.View>
     </View>
   );
-}
+});
 
 function PendingAttachmentChip({
   attachment,

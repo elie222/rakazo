@@ -1,4 +1,4 @@
-import { botSettingsLock } from "../bots/bot-locks.js";
+import { advisoryLock, botSettingsLock, threadReadLock } from "../database/advisory-locks.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import {
@@ -379,8 +379,7 @@ async function upsertOwnState(
       const thread = await lockThread(tx, reader);
       if (!thread) return;
       // One choice at a time per person and chat: their row may not exist yet to lock.
-      await tx.$queryRaw`
-        SELECT pg_advisory_xact_lock(hashtextextended(${`thread-read:${reader.threadId}:${reader.userId}`}, 0))::text AS "lock"`;
+      await advisoryLock(tx, threadReadLock(reader.threadId, reader.userId));
       if (unchanged && (await unchanged(tx))) return;
       await upsertReadStateIn(tx, reader, state, thread);
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
@@ -557,8 +556,7 @@ export async function setBotNotifyFor(
   return prisma.$transaction(async (tx) => {
     // A mode switch takes the same lock, so the chat chosen here cannot be hidden before the
     // write that follows.
-    await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(hashtextextended(${botSettingsLock(input.botId)}, 0))::text AS "lock"`;
+    await advisoryLock(tx, botSettingsLock(input.botId));
     const bot = await tx.bot.findUnique({
       where: { id: input.botId },
       select: { conversationMode: true },

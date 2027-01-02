@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { BotAvatarSet } from "@rakazo/contracts";
 import { DEFAULT_BOT_AVATAR_COLOR } from "@rakazo/ui-web";
@@ -76,16 +76,19 @@ describe("selectable bot icon sets", () => {
     expect(changed).not.toHaveBeenCalled();
     await click("Icon set Original");
     await click("Minimal");
-    expect(changed).toHaveBeenLastCalledWith("#10B981", "rakazo");
+    expect(changed).not.toHaveBeenCalled();
     expect(document.querySelector(".rakazo-logo-avatar")).not.toBeNull();
+    await click("Save");
+    expect(changed).toHaveBeenLastCalledWith("#10B981", "rakazo");
     await render("#10B981", "rakazo", "reload");
     await click("Customize bot avatar");
     expect(button("Icon set Minimal").textContent).toContain("Minimal");
     await click("Icon set Minimal");
     await click("Original");
-    expect(changed).toHaveBeenLastCalledWith("#10B981", "organic");
     expect(document.querySelector(".rakazo-organic-avatar")).not.toBeNull();
     expect(button("wedge")).toBeDefined();
+    await click("Save");
+    expect(changed).toHaveBeenLastCalledWith("#10B981", "organic");
   });
 
   it.each(["Bot", "Upload"])("opens generation from %s without saving a preset", async (tab) => {
@@ -121,6 +124,8 @@ describe("selectable bot icon sets", () => {
     expect(document.querySelector(`img[src="${photo}"]`)).not.toBeNull();
     await click("Icon set Original");
     await click("Minimal");
+    expect(changed).not.toHaveBeenCalled();
+    await click("Save");
     expect(changed).toHaveBeenLastCalledWith(DEFAULT_BOT_AVATAR_COLOR, "rakazo");
     expect(document.querySelector(`img[src="${photo}"]`)).toBeNull();
   });
@@ -135,11 +140,15 @@ describe("selectable bot icon sets", () => {
     );
     expect(choices).toHaveLength(2);
     for (const choice of choices) await act(async () => choice.click());
+    await click("Save");
     expect(changed).not.toHaveBeenCalled();
+    await click("Customize bot avatar");
     const alternative = document.querySelector<HTMLButtonElement>(
       'button[aria-pressed="false"]:has(img)',
     );
     await act(async () => alternative!.click());
+    expect(changed).not.toHaveBeenCalled();
+    await click("Save");
     expect(changed).toHaveBeenCalledOnce();
   });
 
@@ -174,11 +183,28 @@ describe("selectable bot icon sets", () => {
     await render("#8B5CF6::shape_2", "organic");
     await click("Customize bot avatar");
     expect(changed).not.toHaveBeenCalled();
-    await click("Color #00C972");
-    expect(changed).toHaveBeenLastCalledWith("#00C972::shape_2", undefined);
+    await click("Emerald");
+    expect(changed).not.toHaveBeenCalled();
     expect(button("Icon set Original").textContent).toContain("Original");
+    await click("Save");
+    expect(changed).toHaveBeenLastCalledWith("#00C972::shape_2", undefined);
+    await click("Customize bot avatar");
     await click("Icon set Original");
     await click("Minimal");
+    await click("Save");
     expect(changed).toHaveBeenLastCalledWith("#00C972", "rakazo");
+  });
+
+  it("discards draft edits on close without touching a saved photo, and names the default action plainly", async () => {
+    const savedPhoto = `/api/v1/bot-avatars/space-1/sample-bot/${"a".repeat(32)}`;
+    await render(savedPhoto, "organic");
+    await click("Customize bot avatar");
+    expect(document.body.textContent).toContain("Use default");
+    await click("Use default");
+    await click("Emerald");
+    expect(changed).not.toHaveBeenCalled();
+    await click("Close");
+    expect(changed).not.toHaveBeenCalled();
+    expect(document.querySelector(`img[src="${savedPhoto}"]`)).not.toBeNull();
   });
 });

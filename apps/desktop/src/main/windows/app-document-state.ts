@@ -1,3 +1,4 @@
+import { requestDeadline, withAbort } from "@rakazo/core";
 import { t, withDetail } from "../i18n.js";
 
 /**
@@ -64,15 +65,19 @@ type DocumentContents = Pick<
 const TIMED_OUT = Symbol("timed-out");
 
 /** A hung renderer must not hold the wait past its deadline; a late answer is ignored. */
-function withRemainingDeadline<T>(
+async function withRemainingDeadline<T>(
   call: () => Promise<T>,
   remainingMs: number,
 ): Promise<T | typeof TIMED_OUT> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
-    timer = setTimeout(() => resolve(TIMED_OUT), remainingMs);
-  });
-  return Promise.race([call(), timeout]).finally(() => clearTimeout(timer));
+  const deadline = requestDeadline(remainingMs, "App document check timed out");
+  try {
+    return await withAbort(call(), deadline.signal);
+  } catch (error) {
+    if (deadline.signal.aborted) return TIMED_OUT;
+    throw error;
+  } finally {
+    deadline.dispose();
+  }
 }
 
 export async function waitForMountedAppDocument(

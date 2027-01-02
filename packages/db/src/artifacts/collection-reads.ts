@@ -1,5 +1,5 @@
 import type { CollectionField } from "@rakazo/contracts";
-import { ClientError, localDayOfIso } from "@rakazo/core";
+import { ClientError, keysetPage, keysetTake, localDayOfIso } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import { groupsOf } from "./collection-groups.js";
 import type { Tally } from "./collection-tally.js";
@@ -56,10 +56,13 @@ async function pageOf(
       },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: limit + 1,
+    take: keysetTake(limit),
   });
-  const shown = rows.slice(0, limit);
-  const last = shown.at(-1);
+  const { items: shown, nextCursor } = keysetPage(
+    rows,
+    limit,
+    (last) => `${last.createdAt.toISOString()}_${last.id}`,
+  );
   return {
     records: shown.map((row): CollectionPageRecord => {
       const values = readRecordValues(row.id, row.values);
@@ -74,7 +77,7 @@ async function pageOf(
         updatedAt: row.updatedAt.toISOString(),
       };
     }),
-    nextCursor: rows.length > limit && last ? `${last.createdAt.toISOString()}_${last.id}` : null,
+    nextCursor,
   };
 }
 

@@ -1,37 +1,11 @@
 import { CodeModeActivity } from "@rakazo/contracts";
 import { z } from "zod";
 import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
-
-export const RoutineScriptInfo = z.object({
-  generation: z.number(),
-  writtenBy: z.string().optional(),
-  replay: z.boolean(),
-  quiet: z.boolean(),
-});
-export type RoutineScriptInfo = z.infer<typeof RoutineScriptInfo>;
-export type SavedRoutineScript = { source: string; info: RoutineScriptInfo };
-
-/** Drops the scripts saved in these chats, or only those saved before a date. */
-export function retireRoutineScripts(
-  tx: Prisma.TransactionClient,
-  threadIds: string[],
-  before?: Date,
-) {
-  return tx.run.updateMany({
-    where: {
-      threadId: { in: threadIds },
-      routineScript: { not: null },
-      createdAt: { lt: before },
-    },
-    data: { routineScript: null, routineScriptInfo: Prisma.DbNull },
-  });
-}
 
 export const SCRIPT_RETENTION_MS = 7 * 86400000;
 const records = z.array(CodeModeActivity.extend({ runId: z.string() }));
-export function parseCodeModeActivity(text: string | null) {
+function parseCodeModeActivity(text: string | null) {
   if (!text) return [];
   return records.parse(JSON.parse(text));
 }

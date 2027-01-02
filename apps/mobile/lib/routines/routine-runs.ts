@@ -27,16 +27,10 @@ export function useRoutineRuns(routineId: string) {
       if (routineId) void refetch();
     }, [routineId, refetch]),
   );
-  const enabled = useIsFocused() && Boolean(routineId);
-  useSpaceChanges("runs", refetch, enabled);
-  useSpaceChanges("routines", refetch, enabled, { onForeground: false });
-  const script = query.data?.pages[0]?.script;
-  // After a failed refresh the script may be one the server now withholds.
-  const refreshFailed = query.isRefetchError && !query.isFetching;
+  useSpaceChanges("runs", refetch, useIsFocused() && Boolean(routineId));
   return {
     runs: query.data ? mergeRoutineRunPages(query.data.pages) : null,
-    script: refreshFailed ? undefined : script,
-    scriptFailed: query.isLoadingError || (refreshFailed && Boolean(script)),
+    script: query.data?.pages[0]?.script,
     failed: query.isError,
     hasOlder: query.hasNextPage,
     loadingOlder: query.isFetchingNextPage,

@@ -1,10 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { RoutineRun } from "@rakazo/contracts";
 import { formatRoutineRunAt } from "@rakazo/core";
-import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
+import { routineRunLateLabel, routineScriptRows, runStatusLabel } from "@rakazo/i18n/activity";
+import { typeScale } from "@rakazo/ui-tokens";
 import { useRouter } from "expo-router";
 import { useState } from "react";
+import { Platform, Text } from "react-native";
 import { useDateLocale } from "../../lib/i18n/i18n";
+import { useMobileTokens } from "../../lib/native/native";
 import { routineRunDestination, useRoutineRuns } from "../../lib/routines/routine-runs";
 import { RunErrorSheet, useRunError } from "../cards/run-error-sheet";
 import { NativeActionButton } from "../native/native-action-button";
@@ -21,7 +24,10 @@ export function RoutineRunHistory({
 }) {
   const { t } = useLingui();
   const router = useRouter();
+  const tokens = useMobileTokens();
+  const dateLocale = useDateLocale();
   const history = useRoutineRuns(routineId);
+  const [scriptOpen, setScriptOpen] = useState(false);
   const [errorDetails, setErrorDetails] = useState<string | null>(null);
   if (!history.runs) {
     if (!history.failed) return <LoadingIndicator />;
@@ -70,6 +76,36 @@ export function RoutineRunHistory({
           busy={history.loadingOlder}
           onPress={history.loadOlder}
         />
+      ) : null}
+      {history.script ? (
+        <SettingsGroup>
+          <SettingsRow
+            key="toggle"
+            title={t`Saved script`}
+            chevron={scriptOpen ? "down" : "right"}
+            accessibilityState={{ expanded: scriptOpen }}
+            onPress={() => setScriptOpen((open) => !open)}
+          />
+          {scriptOpen
+            ? routineScriptRows(history.script, dateLocale).map(({ label, value }) => (
+                <SettingsRow key={label} accessible title={label} value={value} />
+              ))
+            : null}
+          {scriptOpen ? (
+            <Text
+              key="script"
+              selectable
+              style={{
+                color: tokens.foreground,
+                fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+                ...typeScale.caption,
+                padding: 16,
+              }}
+            >
+              {history.script.code ?? t`Source withheld for privacy.`}
+            </Text>
+          ) : null}
+        </SettingsGroup>
       ) : null}
       <RunErrorSheet details={errorDetails} onClose={() => setErrorDetails(null)} />
     </>

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Routine } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -582,7 +582,7 @@ describe("bot profile", () => {
 });
 
 describe("bot profile notifications", () => {
-  const footer = "Get notified when this Bot finishes or needs input";
+  const footer = "Get notified when this bot finishes or needs input";
   const notificationsSwitch = () =>
     container.querySelector<HTMLInputElement>('input[aria-label="Notifications"]');
 

@@ -12,7 +12,10 @@ export class DesktopSpeechRecognition {
   interimResults = true;
   lang = "";
   onresult:
-    | ((event: { resultIndex: number; results: SpeechRecognitionResultList }) => void)
+    | ((event: {
+        resultIndex: number;
+        results: ArrayLike<ArrayLike<{ transcript: string }>>;
+      }) => void)
     | null = null;
   onerror: ((event: { error?: string }) => void) | null = null;
   onend: (() => void) | null = null;
@@ -28,8 +31,7 @@ export class DesktopSpeechRecognition {
     const handle = (event: RakazoDesktopSpeechEvent) => {
       if (event.session !== session || this.session !== session) return;
       if (event.type === "result") {
-        const results = [[{ transcript: event.text }]] as unknown as SpeechRecognitionResultList;
-        this.onresult?.({ resultIndex: 0, results });
+        this.onresult?.({ resultIndex: 0, results: [[{ transcript: event.text }]] });
       } else if (event.type === "error") {
         this.onerror?.({ error: event.error });
       } else {

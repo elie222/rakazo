@@ -14,7 +14,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApprovedEffectReplayQueue } from "../approvals/approval-effect.js";
 import { vaultProvider } from "../providers/credential/configured.js";
 import { routineWatchNote } from "../routines/routine-watch.prompt.js";
-import { secretFinder } from "../routines/script-source.js";
 import type * as RunContextModule from "../runs/assembly/run-context.js";
 import type * as RunEffectsModule from "../runs/lifecycle/run-effects.js";
 import type * as RunLifecycleModule from "../runs/lifecycle/run-lifecycle.js";
@@ -652,22 +651,6 @@ describe("the fill", () => {
     expect(logged).toContain('"provided"');
   });
 
-  it("checks a script against the values its run typed, and types none it could not load", async () => {
-    const holds = (w: World, code: string) => secretFinder(w.secrets)({ code });
-    const plain = "return tools.call({ name: 'inbox' });";
-    const leak = `return "${CANARY.slice(0, 9)}" + "${CANARY.slice(9)}";`;
-    const w = await world();
-    await signInCall(w);
-    expect(holds(w, leak)).toBe(true);
-    expect(holds(w, `return "${USERNAME}";`)).toBe(true);
-    expect(holds(w, plain)).toBe(false);
-    const down = await world();
-    await down.provider.close();
-    expect(seen((await signInCall(down)).result)).toContain(PROVIDER_FILL_FAILED);
-    expect(down.acts).toEqual([]);
-    expect(down.secrets).toEqual([]);
-  });
-
   it("resolves a single field through resolveLoginFill only with its tool call", async () => {
     const w = await world();
     const input = {
@@ -754,14 +737,19 @@ describe("the fill", () => {
     for (const w of [gone, unpaired, removed]) expect(w.acts).toEqual([]);
   });
 
-  it("fails closed when the provider does not answer in 10 seconds", {
-    timeout: 20_000,
-  }, async () => {
+  it("fails closed when the provider does not answer in 10 seconds", async () => {
     const w = await world();
     w.provider.control.behavior = "hang";
-    const { result } = await signInCall(w);
-    expect(seen(result)).toContain(PROVIDER_FILL_FAILED);
-    expect(w.acts).toEqual([]);
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(50));
+    try {
+      const { result } = await signInCall(w);
+      expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+      expect(seen(result)).toContain(PROVIDER_FILL_FAILED);
+      expect(w.acts).toEqual([]);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
 });
 

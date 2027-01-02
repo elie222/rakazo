@@ -719,40 +719,41 @@ export function useComposerActions({
           const limit = new Intl.NumberFormat(i18n.locale).format(THREAD_MESSAGE_TEXT_MAX_LENGTH);
           throw new Error(t`Messages can be up to ${limit} characters.`);
         }
-        const artifactIds: string[] = [];
         const uploaded =
           uploadedSendArtifacts.current.get(clientNonce) ?? new WeakMap<File, string>();
         uploadedSendArtifacts.current.set(clientNonce, uploaded);
-        for (const pending of attachments) {
-          const existing = uploaded.get(pending.file);
-          if (existing) {
-            artifactIds.push(existing);
-            continue;
-          }
+        const mimeTypes = attachments.map((pending) => {
+          if (uploaded.has(pending.file)) return null;
           const mimeType = inferAttachmentMimeType(pending.file.name, pending.file.type);
-          if (!mimeType) {
-            throw new Error(t`Unsupported file type: ${pending.file.name}`);
-          }
-          const file = await prepareImage(pending.file);
-          // Stable per pending attachment, so a retry under a new send nonce
-          // (an edited draft) gets back the artifact this upload already made.
-          // Scoped to the target: a retry rerouted to a group uploads afresh
-          // rather than replaying another chat's artifact.
-          const uploadNonce = `attachment:${groupTarget ?? botTarget}:${pending.id}`;
-          const artifact = await uploadArtifactFile(
-            groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
-            file,
-            {
-              name: pending.file.name,
-              mimeType,
-              clientNonce: uploadNonce,
-              ...(groupTarget || !expectedThreadId ? {} : { expectedThreadId }),
-            },
-            spaceId,
-          );
-          uploaded.set(pending.file, artifact.id);
-          artifactIds.push(artifact.id);
-        }
+          if (!mimeType) throw new Error(t`Unsupported file type: ${pending.file.name}`);
+          return mimeType;
+        });
+        const artifactIds = attachments.length
+          ? await Promise.all(
+              attachments.map(async (pending, index) => {
+                const existing = uploaded.get(pending.file);
+                if (existing) return existing;
+                const file = await prepareImage(pending.file);
+                // Stable per pending attachment, so a retry under a new send nonce
+                // (an edited draft) gets back the artifact this upload already made.
+                // Scoped to the target: a retry rerouted to a group uploads afresh
+                // rather than replaying another chat's artifact.
+                const artifact = await uploadArtifactFile(
+                  groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
+                  file,
+                  {
+                    name: pending.file.name,
+                    mimeType: mimeTypes[index]!,
+                    clientNonce: `attachment:${groupTarget ?? botTarget}:${pending.id}`,
+                    ...(groupTarget || !expectedThreadId ? {} : { expectedThreadId }),
+                  },
+                  spaceId,
+                );
+                uploaded.set(pending.file, artifact.id);
+                return artifact.id;
+              }),
+            )
+          : [];
         const pointSources =
           pointPicks && botTarget && expectedThreadId
             ? await pointPicks.input(botTarget, expectedThreadId, spaceId, stillCurrent, {

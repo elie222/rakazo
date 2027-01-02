@@ -24,6 +24,27 @@ describe("BotAvatar", () => {
     expect(html).not.toContain("<animate");
   });
 
+  it.each(["matte", "graphic", "birds"] as const)(
+    "moves a working %s avatar like the original mascot, without a photo ring",
+    (avatarSet) => {
+      const working = renderToString(
+        <BotAvatar color="#8B5CF6" avatarSet={avatarSet} identity="maya" status="running" />,
+      );
+      expect(working).toContain("rakazo-illustrated-avatar");
+      expect(working).toContain("rakazo-illustrated-avatar-body");
+      expect(working).toContain('data-working="true"');
+      expect(working).toContain("data-shape-family=");
+      expect(working).toContain("drop-shadow");
+      expect(working).not.toContain("rakazo-bot-avatar-ring");
+
+      const idle = renderToString(
+        <BotAvatar color="#8B5CF6" avatarSet={avatarSet} identity="maya" status="idle" />,
+      );
+      expect(idle).toContain('data-working="false"');
+      expect(idle).not.toContain("drop-shadow");
+    },
+  );
+
   it("scales a shape's motion and glow to match an organic body on screen", () => {
     const unit = (html: string) => html.match(/--rakazo-mascot-unit:([\d.]+)px/)?.[1];
     const shape = renderToString(<BotAvatar color="#8B5CF6::shape_0" status="running" />);
@@ -187,6 +208,15 @@ describe("BotAvatar", () => {
         .map((match) => match[1]);
     expect(morphing("idle")).toEqual([]);
     expect(morphing("running")).toEqual(["working"]);
+  });
+
+  it("applies the working glow filter only while working", () => {
+    const workingPath = (status: string) =>
+      renderToString(<BotAvatar color="#8B5CF6" status={status} />).match(
+        /<path[^>]*rakazo-mascot-avatar-body-working[^>]*>/,
+      )?.[0];
+    expect(workingPath("idle")).not.toContain("drop-shadow");
+    expect(workingPath("running")).toContain("drop-shadow");
   });
 
   it("draws every plain-colour bot with the organic body", () => {

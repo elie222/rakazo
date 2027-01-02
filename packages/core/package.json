@@ -10,6 +10,11 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./composer-slash": {
+      "types": "./src/composer/composer-slash.ts",
+      "development": "./src/composer/composer-slash.ts",
+      "default": "./src/composer/composer-slash.ts"
+    },
     "./illustrated-avatar": {
       "types": "./src/avatars/illustrated-avatar.ts",
       "development": "./src/avatars/illustrated-avatar.ts",
@@ -24,6 +29,11 @@
       "types": "./src/primitives/user-error.ts",
       "development": "./src/primitives/user-error.ts",
       "default": "./src/primitives/user-error.ts"
+    },
+    "./listeners": {
+      "types": "./src/primitives/listeners.ts",
+      "development": "./src/primitives/listeners.ts",
+      "default": "./src/primitives/listeners.ts"
     },
     "./app-catalog": {
       "types": "./src/integrations/app-catalog.ts",
@@ -225,6 +235,11 @@
       "development": "./src/threads/chat-snooze.ts",
       "default": "./src/threads/chat-snooze.ts"
     },
+    "./record-format": {
+      "types": "./src/collections/record-format.ts",
+      "development": "./src/collections/record-format.ts",
+      "default": "./src/collections/record-format.ts"
+    },
     "./routine-presets": {
       "types": "./src/routines/routine-presets.ts",
       "development": "./src/routines/routine-presets.ts",
@@ -310,6 +325,7 @@
       "development": "./src/composer/send.test-support.ts",
       "default": "./src/composer/send.test-support.ts"
     },
+    "./node/test-model": "./src/node/model.test-support.ts",
     "./test-async": {
       "types": "./src/primitives/async.test-support.ts",
       "development": "./src/primitives/async.test-support.ts",
@@ -339,6 +355,21 @@
       "types": "./src/node/aes-gcm.ts",
       "development": "./src/node/aes-gcm.ts",
       "default": "./src/node/aes-gcm.ts"
+    },
+    "./node/secret-equals": {
+      "types": "./src/node/secret-equals.ts",
+      "development": "./src/node/secret-equals.ts",
+      "default": "./src/node/secret-equals.ts"
+    },
+    "./node/opaque-token": {
+      "types": "./src/node/opaque-token.ts",
+      "development": "./src/node/opaque-token.ts",
+      "default": "./src/node/opaque-token.ts"
+    },
+    "./node/signed-token": {
+      "types": "./src/node/signed-token.ts",
+      "development": "./src/node/signed-token.ts",
+      "default": "./src/node/signed-token.ts"
     },
     "./node/sealed-box": {
       "types": "./src/node/sealed-box.ts",
@@ -389,6 +420,16 @@
       "types": "./src/node/screen-capability.ts",
       "development": "./src/node/screen-capability.ts",
       "default": "./src/node/screen-capability.ts"
+    },
+    "./async": {
+      "types": "./src/primitives/async.ts",
+      "development": "./src/primitives/async.ts",
+      "default": "./src/primitives/async.ts"
+    },
+    "./http-response": {
+      "types": "./src/primitives/http-response.ts",
+      "development": "./src/primitives/http-response.ts",
+      "default": "./src/primitives/http-response.ts"
     },
     "./egress": {
       "types": "./src/primitives/egress.ts",
@@ -445,6 +486,11 @@
       "development": "./src/node/sandbox-command.ts",
       "default": "./src/node/sandbox-command.ts"
     },
+    "./node/desktop-stack-lock": {
+      "types": "./src/node/desktop-stack-lock.ts",
+      "development": "./src/node/desktop-stack-lock.ts",
+      "default": "./src/node/desktop-stack-lock.ts"
+    },
     "./node/desktop-stack-identity": {
       "types": "./src/node/desktop-stack-identity.ts",
       "development": "./src/node/desktop-stack-identity.ts",
@@ -469,10 +515,10 @@
     "@observablehq/plot": "0.6.19",
     "@rakazo/contracts": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
-    "@tanstack/query-core": "5.108.7",
-    "croner": "10.0.1",
+    "@tanstack/query-core": "5.109.0",
+    "croner": "11.2.1",
     "d3-dsv": "3.0.2",
-    "dotenv": "17.4.2",
+    "dotenv": "18.0.10",
     "fflate": "0.8.3",
     "hast-util-to-html": "9.0.7",
     "hast-util-to-text": "4.0.5",
@@ -482,16 +528,17 @@
     "remark-breaks": "4.0.0",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
-    "tldts": "7.6.9",
+    "tldts": "7.6.10",
+    "unbash": "6.0.6",
     "unicode-segmenter": "0.17.3",
-    "unified": "11.0.5",
+    "unified": "11.0.6",
     "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/d3-dsv": "3.0.7",
     "@types/hast": "3.0.5",
-    "fast-check": "4.10.2",
-    "typescript": "7.0.2",
+    "fast-check": "5.0.1",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

@@ -19,10 +19,12 @@ import {
   returnBotMessageOutcome,
   returnDelegatedReplyQuietly,
 } from "../../messaging/bot-messages.js";
-import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
+import {
+  BROADCAST_TEAM_CHAT_REPLY,
+  REPLY_BUSINESS_CHAT,
+} from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
-import { secretFinder } from "../../routines/script-source.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import {
   COMPACTION_BATCH_SIZE,
@@ -170,10 +172,10 @@ export async function completeRun(
     );
   await ctx.settleRunningHelpers();
   const retention = await prepareConversationRetention(ctx);
-  const script = ctx.state.routineScript;
-  // Checked again, since the run may have loaded more values after the script was kept.
   const routineScript =
-    script && !secretFinder(ctx.secrets)(JSON.parse(script.source)) ? script : undefined;
+    ctx.state.routineScript && !containsSecret(ctx.state.routineScript, ctx.secrets)
+      ? ctx.state.routineScript
+      : undefined;
   const completed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
     threadId: thread.id,
@@ -485,13 +487,14 @@ async function finalReply(ctx: RunContext) {
 async function enqueueHistoryCompaction(ctx: RunContext) {
   const { deps, run, thread } = ctx;
   try {
-    const updatedThread = await deps.prisma.thread.findUniqueOrThrow({
+    const updatedThread = await deps.prisma.thread.findUnique({
       where: { id: thread.id },
       select: {
         nextMessageSeq: true,
         historyCompactedUpToSeq: true,
       },
     });
+    if (!updatedThread) return;
     if (
       (deps.contextStrategy ?? DEFAULT_CONTEXT_STRATEGY) === "current" &&
       shouldEnqueueCompaction(
@@ -513,7 +516,7 @@ async function broadcastSentEarlier(ctx: RunContext): Promise<boolean> {
   const sent = await ctx.deps.prisma.externalEffect.count({
     where: {
       runId: ctx.runId,
-      kind: BROADCAST_TEAM_CHAT_REPLY,
+      kind: { in: [BROADCAST_TEAM_CHAT_REPLY, REPLY_BUSINESS_CHAT] },
       status: "completed",
       result: { path: ["ok"], equals: true },
     },

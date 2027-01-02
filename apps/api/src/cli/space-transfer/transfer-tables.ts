@@ -125,9 +125,6 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   spaces: { space: `id = ANY($1)` },
   space_members: bySpace,
   ai_data_decisions: bySpace,
-  // compat-shim(after v0.46.0): the database projects decisions for older readers.
-  ai_data_consents: { skip: "projected from AI decisions", leaves: IN_SPACES, optional: true },
-  ai_data_declines: { skip: "projected from AI decisions", leaves: IN_SPACES, optional: true },
   action_approval_rules: bySpace,
   action_auto_review_preferences: bySpace,
   space_model_preferences: bySpace,
@@ -165,8 +162,6 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   messages: { space: `"threadId" IN (${SPACE_THREADS})` },
   pruned_message_nonces: { space: `"threadId" IN (${SPACE_THREADS})` },
   events: bySpace,
-  // compat-shim(after v0.46.0): imports disable the trigger that pairs each run with a task.
-  tasks: { ...bySpace, optional: true },
   runs: bySpace,
   task_callbacks: bySpace,
   attempts: { space: `"runId" IN (SELECT r.id FROM runs r WHERE r."spaceId" = ANY($1))` },
@@ -243,6 +238,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   organization_mcp_server_spaces: bySpace,
   agent_skills: SHARED_ITEM,
+  content_revisions: SHARED_ITEM,
   agent_skill_spaces: {
     space: `${IN_SPACES} AND "skillId" IN (${sharedItemIds("agent_skills")})`,
   },
@@ -341,6 +337,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   phone_calls: { skip: "phone numbers belong to the source deployment", ...leftWith(IN_SPACES) },
   mcp_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   model_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
+  artifact_upload_parts: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   messaging_install_sessions: {
     skip: TRANSIENT,
     ...leftWith(`${IN_SPACES} OR "botId" IN (${SPACE_BOTS})`),
@@ -359,11 +356,12 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     ...leftWith(IN_SPACES),
   },
   billing_accounts: { skip: BILLING },
+  trial_card_claims: { skip: BILLING },
   referral_codes: { skip: BILLING },
   referrals: { skip: BILLING },
   partner_sales: { skip: BILLING },
   access_grants: { skip: BILLING },
-  computer_allowance_grants: { skip: BILLING },
+  computer_allowance_grants: { skip: BILLING, optional: true },
   media_charges: { skip: BILLING },
   model_credit_accounts: { skip: BILLING },
   free_byok_tiers: { skip: BILLING },

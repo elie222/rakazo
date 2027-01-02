@@ -18,6 +18,9 @@ Connector reads with arguments count as consequential because even a lookup send
 
 Creating a routine or editing its instructions or events uses the same approval flow. Changing only the time or pausing the routine normally runs without asking. When the routine runs, its actions still follow your current rules.
 
+Creating a bot normally runs without asking. When the request reaches the bot over SMS or RCS, which
+don't prove who sent it, creating the bot follows the approval flow too.
+
 ## Choose a mode
 
 Open **Settings → Approvals** and pick a **Mode**:

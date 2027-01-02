@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
 import { ph, t } from "@lingui/core/macro";
-import type { RoutineRun, RunActivityRow } from "@rakazo/contracts";
-import { formatShortHistoryDate, routineRunLateness } from "@rakazo/core";
+import type { RoutineHistory, RoutineRun, RunActivityRow } from "@rakazo/contracts";
+import { formatRoutineRunAt, formatShortHistoryDate, routineRunLateness } from "@rakazo/core";
 import { activityBrowserRouteMessage, activityPreviewText } from "./activity-preview.js";
 import { runStatusMessages } from "./run-status.js";
 
@@ -27,6 +27,30 @@ export function routineRunLateLabel(run: RoutineRun): string | undefined {
   if (late.unit === "minutes") return t`Started ${ph({ count: late.count })}m late`;
   if (late.unit === "hours") return t`Started ${ph({ count: late.count })}h late`;
   return t`Started ${ph({ count: late.count })}d late`;
+}
+
+/** When a saved routine script last replayed and what that costs next to writing it. */
+export function routineScriptRows(
+  { replayedAt, tokens }: NonNullable<RoutineHistory["script"]>,
+  locale: string,
+) {
+  const count = (value: number) => t`${ph({ tokens: value.toLocaleString(locale) })} tokens`;
+  return [
+    ...(replayedAt
+      ? [
+          {
+            label: t`Last replayed`,
+            value: formatRoutineRunAt({ createdAt: replayedAt, startedAt: null }, locale),
+          },
+        ]
+      : []),
+    ...(tokens
+      ? [
+          { label: t`Writing script`, value: count(tokens.writing) },
+          { label: t`Average replay`, value: count(tokens.replaying) },
+        ]
+      : []),
+  ];
 }
 
 export function runStatusLabel(status: RunActivityRow["status"]): string {

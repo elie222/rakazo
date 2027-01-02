@@ -1,6 +1,8 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { MessagingOutboundStatus } from "@rakazo/adapter-kit";
-import { asRecord, stringField } from "../../../messaging/messaging-platform-descriptor.js";
+import { asRecord } from "@rakazo/core";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
+import { stringField } from "../../../messaging/messaging-platform-descriptor.js";
 import { normalizeWhatsAppE164 } from "./linq-whatsapp-eligibility.js";
 
 /** Standard Webhooks replay window (5 minutes). */
@@ -56,7 +58,7 @@ export function verifyLinqWhatsAppWebhook(
     if (version !== "v1" || !sigBase64) continue;
     const provided = Buffer.from(sigBase64, "base64");
     for (const expected of expectedBuffers) {
-      if (provided.byteLength === expected.byteLength && timingSafeEqual(provided, expected)) {
+      if (secretEquals(provided, expected)) {
         return true;
       }
     }

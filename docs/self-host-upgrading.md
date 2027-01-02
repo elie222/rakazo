@@ -196,6 +196,7 @@ your CI cannot publish into someone else's.
 | `latest`              | stable `vX.Y.Z` tags only (not prereleases)      | yes, to the newest stable release             |
 | `sha-<full-commit>`   | release tags, scheduled builds and manual runs   | source-addressed; used by the updater sidecar |
 | `edge`                | scheduled/manual main builds and stable releases | yes, to the newest published snapshot         |
+| `unchecked`           | each Depot build, before its checks; do not use  | yes, to the newest Depot build                |
 
 Ordinary main pushes build only the AMD64 cloud app when production deployment is enabled.
 They leave self-hosted tags unchanged. Scheduled builds run every two hours when `main` has
@@ -210,8 +211,8 @@ artifacts in a separate publication job. Scheduled snapshots can update `edge` e
 main advances during the build. Manual runs and retries only move `edge` at the current main tip,
 and stable releases advance `edge` only when ahead of it.
 Production deployment remains serialized and deploys the exact revision that passed its checks.
-Before any tag points at a new app image, CI fails the publish if it holds a `.env` file, a `.git` directory or a
-private key (`infra/compose/check-image.sh`). Until a
+Before any tag other than `unchecked` points at a new app image, CI fails the publish if it holds a
+`.env` file, a `.git` directory or a private key (`infra/compose/check-image.sh`). Until a
 stable `vX.Y.Z` has been published, GHCR may only have `edge` and `sha-*` tags; do not pin
 `latest` unless that tag exists in the registry.
 

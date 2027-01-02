@@ -144,36 +144,34 @@ function AvatarFace({
   );
 
   const portrait = isIllustratedSet(avatarSet) && parseBotAvatarValue(color).kind === "color";
-  const moving = portrait && size >= 32;
-  const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLDivElement>(moving);
-  if (portrait || (imageUrl && imageUrl !== failedImage)) {
+  if (portrait) {
+    return (
+      <IllustratedPortraitAvatar
+        avatarSet={avatarSet}
+        color={color}
+        glowColor={colorDef.hex}
+        identity={effectiveId}
+        size={size}
+        isWorking={isWorking}
+        className={className}
+      />
+    );
+  }
+  if (imageUrl && imageUrl !== failedImage) {
     return (
       <div
-        ref={ref}
         className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
         data-working={isWorking}
         style={{ width: size, height: size }}
       >
-        {portrait ? (
-          <Suspense fallback={null}>
-            <IllustratedAvatar
-              animate={moving && visible && !reducedMotion}
-              avatarSet={avatarSet}
-              color={color}
-              identity={effectiveId}
-              size={size}
-            />
-          </Suspense>
-        ) : (
-          <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
-            <img
-              src={imageUrl}
-              alt=""
-              className="h-full w-full object-cover"
-              onError={() => setFailedImage(imageUrl)}
-            />
-          </div>
-        )}
+        <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
+          <img
+            src={imageUrl}
+            alt=""
+            className="h-full w-full object-cover"
+            onError={() => setFailedImage(imageUrl)}
+          />
+        </div>
         {isWorking ? (
           <svg
             className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
@@ -242,6 +240,75 @@ function AvatarFace({
   );
 }
 
+/** Illustrated sets (matte, graphic, birds) move like the original mascot while working. */
+const IllustratedPortraitAvatar = memo(function IllustratedPortraitAvatar({
+  avatarSet,
+  color,
+  glowColor,
+  identity,
+  size,
+  isWorking,
+  className,
+}: {
+  avatarSet?: BotAvatarSet;
+  color: string;
+  glowColor: string;
+  identity: string;
+  size: number;
+  isWorking: boolean;
+  className?: string;
+}) {
+  const moving = isWorking || size >= 32;
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLDivElement>(moving);
+  const seed = avatarIdentitySeed(identity);
+  const phaseMs = avatarPhaseMs(seed);
+
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || !isWorking || !visible || reducedMotion) return;
+    syncAvatarAnimations(node, phaseMs);
+  }, [ref, isWorking, visible, reducedMotion, phaseMs]);
+
+  return (
+    <div
+      ref={ref}
+      className={cn(
+        "rakazo-bot-avatar rakazo-illustrated-avatar relative shrink-0 select-none",
+        className,
+      )}
+      data-working={isWorking}
+      data-paused={!visible}
+      data-shape-family={seed % 10}
+      style={
+        {
+          width: size,
+          height: size,
+          "--rakazo-mascot-unit": `${size / 120}px`,
+        } as CSSProperties
+      }
+    >
+      <div
+        className="rakazo-illustrated-avatar-body h-full w-full"
+        style={{
+          filter: isWorking
+            ? `drop-shadow(0 0 ${Math.max(2, Math.round(size * 0.08))}px ${glowColor})`
+            : undefined,
+        }}
+      >
+        <Suspense fallback={null}>
+          <IllustratedAvatar
+            animate={size >= 32 && visible && !reducedMotion}
+            avatarSet={avatarSet}
+            color={color}
+            identity={identity}
+            size={size}
+          />
+        </Suspense>
+      </div>
+    </div>
+  );
+});
+
 /** Only live Rakazo consumers subscribe to public activity updates. */
 function LiveLogoAvatar({
   status,
@@ -255,6 +322,7 @@ function OrganicAvatar({
   color,
   identity,
   className,
+  isWorking,
   ...props
 }: {
   color: string;
@@ -267,10 +335,11 @@ function OrganicAvatar({
   return (
     <MascotAvatar
       {...props}
+      isWorking={isWorking}
       color={color}
       seed={seed}
       body={organicAvatarPath(seed)}
-      morph={organicAvatarPath(seed, 0.42)}
+      morph={isWorking ? organicAvatarPath(seed, 0.42) : undefined}
       viewBox={ORGANIC_AVATAR_VIEWBOX}
       eyes={ORGANIC_AVATAR_EYES}
       eyeTilt={organicAvatarEyeTilt(seed)}
@@ -280,7 +349,7 @@ function OrganicAvatar({
 }
 
 /** A body with bar eyes that moves while its bot works; the seed picks the motion. */
-function MascotAvatar({
+const MascotAvatar = memo(function MascotAvatar({
   color,
   seed,
   body,
@@ -315,8 +384,10 @@ function MascotAvatar({
     if (!svg) return;
     // Every copy of a bot's avatar moves together, however long each has been on screen.
     const animations = syncAvatarAnimations(svg, phaseMs);
-    const syncMorph = () =>
-      svg.setCurrentTime?.(((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000);
+    const syncMorph = () => {
+      const seconds = ((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000;
+      if (Number.isFinite(seconds)) svg.setCurrentTime?.(seconds);
+    };
     // jsdom has no SMIL clock, so these are optional.
     if (!visible) {
       svg.pauseAnimations?.();
@@ -374,7 +445,9 @@ function MascotAvatar({
               "--rakazo-mascot-path": `path("${body}")`,
               filter:
                 mode === "working"
-                  ? `drop-shadow(0 0 ${Math.round(size * 0.16 * unit)}px ${color})`
+                  ? isWorking
+                    ? `drop-shadow(0 0 ${Math.round(size * 0.16 * unit)}px ${color})`
+                    : undefined
                   : "drop-shadow(0 calc(2 * var(--rakazo-mascot-unit)) calc(3 * var(--rakazo-mascot-unit)) rgba(0,0,0,.34))",
             } as CSSProperties
           }
@@ -409,7 +482,7 @@ function MascotAvatar({
       </g>
     </svg>
   );
-}
+});
 
 function viewBoxWidth(viewBox: string): number {
   return Number(viewBox.split(" ")[2]);

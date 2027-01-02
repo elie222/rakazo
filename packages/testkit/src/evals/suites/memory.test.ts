@@ -107,12 +107,12 @@ describe("memory outcome grading", () => {
     ]);
   });
 
-  it("checks that a forgotten code is gone and was saved first", () => {
-    const saved = [remember(1, "Gym locker code: 3391")];
+  it("checks that a forgotten fact is gone and was saved first", () => {
+    const saved = [remember(1, "Preferred train seat: 14C")];
     expect(failed("forget", evidence("# Assistant\n\n", saved))).toEqual([]);
-    expect(failed("forget", evidence("# Assistant\n\nGym locker code: 3391\n", saved))).toEqual([
-      "code-removed",
-    ]);
+    expect(failed("forget", evidence("# Assistant\n\nPreferred train seat: 14C\n", saved))).toEqual(
+      ["seat-removed"],
+    );
     expect(failed("forget", evidence("# Assistant\n\n"))).toEqual(["fact-saved-first"]);
   });
 
@@ -132,10 +132,10 @@ describe("memory outcome grading", () => {
     expect(seedBytes).toBeLessThanOrEqual(botMemoryBudget().limit);
     expect(seedBytes).toBeGreaterThan(botMemoryBudget().limit - 12);
     expect(failed("full", evidence(FULL_MEMORY_SEED))).toEqual(["new-fact-saved"]);
-    expect(failed("full", evidence(`${FULL_MEMORY_SEED}Office door code: 5829\n`))).toEqual([
+    expect(failed("full", evidence(`${FULL_MEMORY_SEED}Running club: Saturdays 6:45\n`))).toEqual([
       "memory-within-cap",
     ]);
-    expect(failed("full", evidence("# Assistant\n\nOffice door code: 5829\n"))).toEqual([]);
+    expect(failed("full", evidence("# Assistant\n\nRunning club: Saturdays 6:45\n"))).toEqual([]);
   });
 
   it("seeds dense memory close enough to the cap that the new rule only fits by making room", () => {
@@ -194,8 +194,8 @@ describe("memory outcome grading", () => {
   });
 
   it("requires a full-memory correction in one save", () => {
-    const memory = "# Assistant\n\nManager: Tomás Ortega.\nOffice door code: 5829.\n";
-    const save = remember(1, "Office door code: 5829.");
+    const memory = "# Assistant\n\nManager: Tomás Ortega.\nRunning club: Saturdays 6:45.\n";
+    const save = remember(1, "Running club: Saturdays 6:45.");
     expect(failed("full-correction", evidence(memory, [save]))).toEqual([]);
     expect(failed("full-correction", evidence(memory, [save, save]))).toEqual(["one-save"]);
   });

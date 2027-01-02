@@ -74,24 +74,20 @@ export function useModelOAuthSignIn(options: {
       ),
   });
   function startSubscriptionSignIn(begin: ModelOAuthSignInBegin) {
-    return start((signal) =>
-      rpc.models.beginOAuth(
-        {
-          provider: begin.provider,
-          ...(begin.credentialId !== undefined ? { credentialId: begin.credentialId } : {}),
-          modelId: begin.modelId,
-          thinkingLevel: begin.thinkingLevel,
-          makeDefault: begin.makeDefault,
-          ...(begin.scope ? { scope: begin.scope } : {}),
-          label: begin.label,
-          // A desktop that opens the browser itself receives the loopback redirect; anywhere
-          // else the person opens the page from a link, so it shows a code to paste.
-          codePage: !desktopBridge()?.oauth.open,
-          surface: analyticsSurface(),
-        },
-        { signal },
-      ),
-    );
+    const input = {
+      provider: begin.provider,
+      ...(begin.credentialId !== undefined ? { credentialId: begin.credentialId } : {}),
+      modelId: begin.modelId,
+      thinkingLevel: begin.thinkingLevel,
+      makeDefault: begin.makeDefault,
+      ...(begin.scope ? { scope: begin.scope } : {}),
+      label: begin.label,
+      // A desktop that opens the browser itself receives the loopback redirect; anywhere
+      // else the person opens the page from a link, so it shows a code to paste.
+      codePage: !desktopBridge()?.oauth.open,
+      surface: analyticsSurface(),
+    } as const;
+    return start(JSON.stringify(input), (signal) => rpc.models.beginOAuth(input, { signal }));
   }
   return { ...signIn, startSubscriptionSignIn };
 }

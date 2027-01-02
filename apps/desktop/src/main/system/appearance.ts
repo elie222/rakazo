@@ -42,6 +42,9 @@ let systemDark = false;
 let unsubscribeUpdated: (() => void) | undefined;
 let saving: Promise<void> = Promise.resolve();
 let pendingSave: Promise<void> | null = null;
+let deferThemeSyncDepth = 0;
+let deferredThemeSync: ReturnType<typeof setImmediate> | undefined;
+let deferredThemeTarget: DesktopThemeTarget | undefined;
 
 /** Server origin key shared with session isolation and IPC frame checks. */
 function appearanceOrigin(targetUrl: string): string | null {
@@ -62,7 +65,7 @@ function effectivePreferredAppearance(): DesktopAppearancePreference {
   return pendingWindow?.preference ?? activeWindow?.preference ?? "system";
 }
 
-function applyEffectiveTheme(theme: DesktopThemeTarget | undefined): void {
+function syncThemeSource(theme: DesktopThemeTarget | undefined): void {
   if (!theme) return;
   // Electron's override changes prefers-color-scheme in every renderer. While
   // servers coexist, leave that signal to the OS and let each page apply its preference.
@@ -73,6 +76,50 @@ function applyEffectiveTheme(theme: DesktopThemeTarget | undefined): void {
   const target = shared ? "system" : setupOpen ? "dark" : effectivePreferredAppearance();
   if (theme.themeSource !== target) {
     theme.themeSource = target;
+  }
+  if (theme.themeSource === "system") {
+    systemDark = theme.shouldUseDarkColors;
+  }
+}
+
+function clearDeferredThemeSync(): void {
+  if (deferredThemeSync !== undefined) {
+    clearImmediate(deferredThemeSync);
+    deferredThemeSync = undefined;
+  }
+  deferredThemeTarget = undefined;
+}
+
+function applyEffectiveTheme(theme: DesktopThemeTarget | undefined): void {
+  if (!theme) return;
+  if (deferThemeSyncDepth > 0) {
+    deferredThemeTarget = theme;
+    if (deferredThemeSync === undefined) {
+      deferredThemeSync = setImmediate(() => {
+        deferredThemeSync = undefined;
+        const target = deferredThemeTarget;
+        deferredThemeTarget = undefined;
+        syncThemeSource(target);
+      });
+    }
+    return;
+  }
+  clearDeferredThemeSync();
+  syncThemeSource(theme);
+}
+
+/**
+ * Defer `nativeTheme.themeSource` writes triggered while a BrowserWindow is emitting `"closed"`.
+ * On Windows, Chromium clears `desktop_window_tree_host_` in DesktopNativeWidgetAura::OnHostClosed
+ * before Widget::HandleWidgetDestroyed emits `"closed"` and resets `native_widget_`, so a
+ * synchronous theme update during `"closed"` dereferences a null host in SetBackgroundColor.
+ */
+export function withDeferredThemeSync<T>(work: () => T): T {
+  deferThemeSyncDepth++;
+  try {
+    return work();
+  } finally {
+    deferThemeSyncDepth--;
   }
 }
 
@@ -160,6 +207,8 @@ export function startDesktopAppearance(
   setupOpen = false;
   saving = Promise.resolve();
   pendingSave = null;
+  deferThemeSyncDepth = 0;
+  clearDeferredThemeSync();
   if (theme.themeSource === "system") {
     systemDark = theme.shouldUseDarkColors;
   }

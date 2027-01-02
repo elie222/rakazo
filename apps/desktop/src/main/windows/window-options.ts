@@ -77,6 +77,90 @@ export function appWindowBackground(saved: SavedBackground | null, systemUsesDar
     : saved.color;
 }
 
+// Match the 52px header bar; native macOS traffic lights stay 14pt tall (radius 7) at any zoom.
+const MACOS_TOPBAR_HEIGHT = 52;
+const MACOS_WINDOW_BUTTON_RADIUS = 7;
+
+/** Computes macOS traffic light coordinates centered vertically in the zoomed header bar. */
+export function macosTrafficLightPosition(zoomFactor = 1) {
+  const safeZoom = Number.isFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1;
+  return {
+    x: 16,
+    y: Math.max(8, Math.round((MACOS_TOPBAR_HEIGHT * safeZoom) / 2 - MACOS_WINDOW_BUTTON_RADIUS)),
+  };
+}
+
+/** Max time a hidden-until-painted window waits for ready-to-show before revealing anyway. */
+export const WINDOW_REVEAL_FALLBACK_MS = 1_500;
+
+type RevealableWindow = {
+  isDestroyed(): boolean;
+  isVisible(): boolean;
+  show(): void;
+  maximize(): void;
+  once(event: "ready-to-show" | "show" | "closed", listener: () => void): unknown;
+  webContents: { setBackgroundThrottling?(allowed: boolean): void };
+};
+
+/** Reveals a hidden-until-painted window on ready-to-show (or fallback) and restores throttling. */
+export function attachWindowReveal(
+  win: RevealableWindow,
+  options: { hidden: boolean; maximized: boolean; onReadyToShow?: () => void },
+) {
+  if (options.maximized) {
+    win.once("show", () => {
+      if (!win.isDestroyed()) win.maximize();
+    });
+  }
+  let revealed = false;
+  let timer: NodeJS.Timeout | undefined;
+  const reveal = () => {
+    if (revealed) return;
+    revealed = true;
+    clearTimeout(timer);
+    if (win.isDestroyed()) return;
+    win.webContents.setBackgroundThrottling?.(true);
+    if (!options.hidden && !win.isVisible()) win.show();
+  };
+  win.once("ready-to-show", () => {
+    options.onReadyToShow?.();
+    reveal();
+  });
+  if (!options.hidden) {
+    timer = setTimeout(reveal, WINDOW_REVEAL_FALLBACK_MS);
+    timer.unref?.();
+  }
+  win.once("closed", () => clearTimeout(timer));
+}
+
+type TrafficLightWindow = {
+  isDestroyed(): boolean;
+  isFullScreen(): boolean;
+  setWindowButtonPosition?(position: { x: number; y: number }): void;
+  on(event: "leave-full-screen", listener: () => void): unknown;
+  webContents: {
+    getZoomFactor?(): number;
+    on(event: "zoom-changed", listener: () => void): unknown;
+    on(event: "did-finish-load", listener: () => void): unknown;
+  };
+};
+
+/** Centers macOS traffic lights vertically in the header bar at the page's current zoom. */
+export function syncMacosTrafficLights(win: TrafficLightWindow) {
+  if (win.isDestroyed() || win.isFullScreen()) return;
+  win.setWindowButtonPosition?.(macosTrafficLightPosition(win.webContents.getZoomFactor?.() ?? 1));
+}
+
+/** Keeps macOS traffic lights vertically centered in the header bar when zoom changes. */
+export function attachMacosTrafficLightSync(win: TrafficLightWindow) {
+  if (typeof win.setWindowButtonPosition !== "function") return;
+  const sync = () => syncMacosTrafficLights(win);
+  win.webContents.on("zoom-changed", sync);
+  // A zoom saved from last time applies as the page loads, with no zoom event.
+  win.webContents.on("did-finish-load", sync);
+  win.on("leave-full-screen", sync);
+}
+
 function windowChrome(platform: NodeJS.Platform) {
   const mac = platform === "darwin";
   return {
@@ -84,7 +168,8 @@ function windowChrome(platform: NodeJS.Platform) {
     autoHideMenuBar: true,
     frame: true,
     titleBarStyle: mac ? ("hiddenInset" as const) : undefined,
-    trafficLightPosition: mac ? { x: 16, y: 19 } : undefined,
+    trafficLightPosition: mac ? macosTrafficLightPosition(1) : undefined,
+    ...(mac ? { disableAutoHideCursor: true } : {}),
   };
 }
 

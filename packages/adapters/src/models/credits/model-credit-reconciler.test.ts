@@ -1,7 +1,7 @@
 import type { AgentUsage, ModelUsageLookup } from "@rakazo/adapter-kit";
 import type * as Db from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
-import { recordModelCreditReceipt, recordUsage } from "@rakazo/db";
+import { recordCreditReceipt, recordUsage } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createModelCreditReconciler } from "./model-credit-reconciler.js";
@@ -9,7 +9,7 @@ import { createModelCreditReconciler } from "./model-credit-reconciler.js";
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   recordUsage: vi.fn(),
-  recordModelCreditReceipt: vi.fn(),
+  recordCreditReceipt: vi.fn(),
 }));
 
 function harness(call: Record<string, unknown>, run: Record<string, unknown> | null = null) {
@@ -17,7 +17,7 @@ function harness(call: Record<string, unknown>, run: Record<string, unknown> | n
   const prisma = {
     run: { findUnique: vi.fn().mockResolvedValue(run) },
     modelCreditLot: { findMany: vi.fn().mockResolvedValue([]) },
-    modelCreditEntry: { findMany: vi.fn().mockResolvedValue([call]), updateMany },
+    billingEntry: { findMany: vi.fn().mockResolvedValue([call]), updateMany },
     modelCreditAccount: { findMany: vi.fn().mockResolvedValue([]) },
   } as unknown as PrismaClient;
   return { prisma, updateMany };
@@ -73,7 +73,7 @@ const charged = () => vi.mocked(recordUsage).mock.calls[0]?.[1];
 describe("model credit reconciler", () => {
   beforeEach(() => {
     vi.mocked(recordUsage).mockReset();
-    vi.mocked(recordModelCreditReceipt).mockReset();
+    vi.mocked(recordCreditReceipt).mockReset();
   });
   afterEach(() => {
     installLogger(createLogger({ service: "rakazo-worker", level: "off", sinks: [] }));
@@ -123,12 +123,12 @@ describe("model credit reconciler", () => {
         costSource: "deployment-tariff",
         pricingSnapshot: pendingTariff.pricingSnapshot,
       });
-      expect(recordModelCreditReceipt).toHaveBeenCalledWith(
+      expect(recordCreditReceipt).toHaveBeenCalledWith(
         prisma,
         baseCall.id,
         expect.objectContaining({ costUsd: 0.25 }),
       );
-      expect(vi.mocked(recordModelCreditReceipt).mock.invocationCallOrder[0]).toBeLessThan(
+      expect(vi.mocked(recordCreditReceipt).mock.invocationCallOrder[0]).toBeLessThan(
         vi.mocked(recordUsage).mock.invocationCallOrder[0]!,
       );
       expect(updateMany).toHaveBeenLastCalledWith(
@@ -214,7 +214,7 @@ describe("model credit reconciler", () => {
       reconciliationAttempts: 5,
     });
     if (reason === "receipt-write-failed")
-      vi.mocked(recordModelCreditReceipt).mockRejectedValueOnce(new Error("storage unavailable"));
+      vi.mocked(recordCreditReceipt).mockRejectedValueOnce(new Error("storage unavailable"));
     const find = vi.fn(async () => ({
       inputTokens: 100000,
       outputTokens: reason === "missing-counts" ? null : 5000,
@@ -245,6 +245,65 @@ describe("model credit reconciler", () => {
         data: { reconciliationState: "needs_review", nextReconcileAt: null },
       }),
     );
+  });
+
+  it("settles an aborted tariff call with counted tokens at its saved tariff rates without applying priceMultiple", async () => {
+    const abortedTariff = {
+      ...pendingTariff,
+      usageSource: "pi-normalized",
+      countedTokens: { inputTokens: 100_000, outputTokens: 2_000 },
+    };
+    const { prisma, updateMany } = harness({
+      ...baseCall,
+      usage: abortedTariff,
+      priceMultiple: 3,
+      reconciliationAttempts: 0,
+    });
+    await createModelCreditReconciler({ prisma, now: () => new Date(0) })();
+    // 100k input at $2/M (cacheRead is $0) + 2k output at $10/M = $0.22, not multiplied by 3.
+    expect(charged()).toMatchObject({
+      costUsd: 0.22,
+      costSource: "reconciled-estimate",
+      pricingVersion: pendingTariff.pricingVersion,
+      pricingSnapshot: pendingTariff.pricingSnapshot,
+    });
+    expect(recordCreditReceipt).toHaveBeenCalledWith(
+      prisma,
+      baseCall.id,
+      expect.objectContaining({ costUsd: 0.22, costSource: "reconciled-estimate" }),
+    );
+    expect(vi.mocked(recordCreditReceipt).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(recordUsage).mock.invocationCallOrder[0]!,
+    );
+    expect(updateMany).toHaveBeenLastCalledWith({
+      where: { id: "entry-1", reconciliationState: "pending" },
+      data: { reconciliationState: "complete", nextReconcileAt: null },
+    });
+  });
+
+  it("caps an aborted tariff call fallback settlement at the held amount", async () => {
+    const { prisma, updateMany } = harness({
+      ...baseCall,
+      amountMicros: -100_000n, // $0.10 hold
+      usage: {
+        ...pendingTariff,
+        usageSource: "pi-normalized",
+        countedTokens: { inputTokens: 100_000, outputTokens: 2_000 },
+      },
+      priceMultiple: 3,
+      reconciliationAttempts: 0,
+    });
+    await createModelCreditReconciler({ prisma, now: () => new Date(0) })();
+    expect(charged()).toMatchObject({ costUsd: 0.1, costSource: "reconciled-estimate" });
+    expect(recordCreditReceipt).toHaveBeenCalledWith(
+      prisma,
+      baseCall.id,
+      expect.objectContaining({ costUsd: 0.1 }),
+    );
+    expect(updateMany).toHaveBeenLastCalledWith({
+      where: { id: "entry-1", reconciliationState: "pending" },
+      data: { reconciliationState: "complete", nextReconcileAt: null },
+    });
   });
 
   it("charges the provider's cost for a stopped call when its lookup finds one", async () => {
@@ -293,6 +352,18 @@ describe("model credit reconciler", () => {
       where: { id: "entry-1", reconciliationState: "pending" },
       data: { reconciliationState: "complete", nextReconcileAt: null },
     });
+  });
+
+  it("charges at the multiple the hold was reserved at, not today's", async () => {
+    const reserved = { usage: stopped, providerRequestId: "gen-fixture", priceMultiple: 2 };
+    await reconcile(
+      reserved,
+      lookup(async () => ({ ...stopped, costUsd: 0.21 })),
+    );
+    expect(charged()).toMatchObject({ costUsd: 0.42 });
+    vi.mocked(recordUsage).mockReset();
+    await reconcile(reserved);
+    expect(charged()).toMatchObject({ costUsd: 0.08, costSource: "reconciled-estimate" });
   });
 
   it("prices counted tokens at once when the provider offers no lookup", async () => {

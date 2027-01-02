@@ -48,15 +48,26 @@ export async function uploadedAttachmentText(page: Page, upload: Response) {
   return stored.text();
 }
 
-export async function completeOnboarding(page: Page, testInfo?: TestInfo) {
-  await page.waitForURL(/\/(onboarding|app)/, { timeout: 20_000 });
+export async function dismissOnboardingAppsIfShown(page: Page, testInfo?: TestInfo) {
+  const appsStep = page.getByTestId("onboarding-apps-step");
   const integrations = page.getByRole("heading", { name: "Server integrations", exact: true });
   const firstChat = page.getByTestId("bot-settings-trigger");
-  await integrations.or(firstChat).waitFor({ timeout: 20_000 });
+  await appsStep.or(integrations).or(firstChat).waitFor({ timeout: 20_000 });
+  if (await appsStep.isVisible().catch(() => false)) {
+    if (testInfo) await captureScreenshot(page, testInfo, "02-connect-apps");
+    await page.getByRole("button", { name: "Not now", exact: true }).click();
+    await integrations.or(firstChat).waitFor({ timeout: 20_000 });
+  }
   if (await integrations.isVisible().catch(() => false)) {
     if (testInfo) await captureScreenshot(page, testInfo, "02-connect-apps");
     await page.getByRole("button", { name: "Skip", exact: true }).click();
   }
+}
+
+export async function completeOnboarding(page: Page, testInfo?: TestInfo) {
+  await page.waitForURL(/\/(onboarding|app)/, { timeout: 20_000 });
+  const firstChat = page.getByTestId("bot-settings-trigger");
+  await dismissOnboardingAppsIfShown(page, testInfo);
   await page.waitForURL(/\/app\//, { timeout: 20_000 });
   await expect(firstChat).toBeVisible();
   if (testInfo) {
@@ -239,7 +250,7 @@ export async function createBotFromPicker(
 ) {
   await openNewBot(page);
   const dialog = page.getByTestId("create-bot-dialog");
-  await dialog.getByPlaceholder("Name your Bot").fill(name);
+  await dialog.getByPlaceholder("Name your bot").fill(name);
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await page.waitForURL(/\/app\/[^/]+$/);
   await expect(dialog).toBeHidden();

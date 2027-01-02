@@ -2,6 +2,7 @@ import { deadlineSignal, withAbort } from "@rakazo/core";
 import { controlRows } from "./control-rows.js";
 import type { HostScreenAction, HostScreenScope } from "./host-screen.js";
 import { FOREGROUND_APPROVAL_MS, HostScreenError, LIVE_SCREEN_ACTION_MS } from "./host-screen.js";
+import { FOREGROUND_UNANSWERED } from "./host-screen.prompt.js";
 
 type ControlHelper = {
   lifetime: AbortSignal;
@@ -18,6 +19,8 @@ export type MacTarget = {
 };
 
 const stale = "Window changed or in use. Pause and observe again before continuing.";
+const denied =
+  "Foreground control requires clicking Allow on the Mac prompt (declined or timed out).";
 const uncertain = "Dispatch uncertain. Verify the result. Do not repeat this action.";
 
 // One helper owns the original AX references and listens for takeover from before
@@ -54,10 +57,9 @@ export function macControl(start: (pid: number, windowId: number) => ControlHelp
       }
       if (reply.status === "element_outside_target_window") throw new HostScreenError(reply.status);
       if (reply.status === "uncertain") throw new HostScreenError(uncertain);
-      if (reply.status !== "ok")
-        throw new HostScreenError(
-          step === "approve" ? "Foreground control declined or unavailable." : stale,
-        );
+      if (reply.status === "unanswered") throw new HostScreenError(FOREGROUND_UNANSWERED);
+      if (step === "approve" && reply.status === "denied") throw new HostScreenError(denied);
+      if (reply.status !== "ok") throw new HostScreenError(stale);
     }
     function bind(tree: string, snapshot: string) {
       // Keep only the action labels. Field values stay out of the input monitor.

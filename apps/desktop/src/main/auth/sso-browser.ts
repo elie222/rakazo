@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { RakazoDesktopSsoAttempt, RakazoDesktopSsoResult } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 import { getLogger } from "@rakazo/logging";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { WebContents } from "electron";
@@ -124,20 +125,27 @@ export type SessionExchange = (
   origin: string,
   code: string,
   verifier: string,
+  sender?: WebContents,
 ) => Promise<string[] | null>;
 
 /** What `fetch` and Chromium's `net.fetch` share: an address, and the response it brings. */
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** Swaps the one-time code the return carries for the cookies the server set on the browser. */
-export function sessionExchange(fetcher: FetchLike): SessionExchange {
-  return async (origin, code, verifier) => {
-    const response = await fetcher(new URL(EXCHANGE_PATH, origin).href, {
+export function sessionExchange(
+  fetcher: FetchLike,
+  headersFor?: (url: string, sender?: WebContents) => Record<string, string>,
+): SessionExchange {
+  return async (origin, code, verifier, sender) => {
+    const url = new URL(EXCHANGE_PATH, origin).href;
+    const response = await fetcher(url, {
       method: "POST",
       // Electron sends default-session cookies even without an Origin, which fails CSRF
       // checks on returning installs. Only the code and verifier authenticate this request.
       credentials: "omit",
-      headers: { "content-type": "application/json" },
+      // Never follow an access-proxy redirect with configured custom headers attached.
+      redirect: "manual",
+      headers: { ...headersFor?.(url, sender), "content-type": "application/json" },
       body: JSON.stringify({ code, verifier }),
     });
     if (!response.ok) return null;
@@ -187,7 +195,7 @@ export function createSsoHandlers(
     const webContents = event.sender;
     const origin = callerOrigin(event);
     const nonce = randomBytes(12).toString("base64url");
-    const verifier = randomBytes(32).toString("base64url");
+    const verifier = mintToken();
     let timer: NodeJS.Timeout | undefined;
     const attempt: Attempt = {
       completing: false,
@@ -264,7 +272,12 @@ export function createSsoHandlers(
     code: string,
   ): Promise<boolean | "SESSION_INSTALL_FAILED"> => {
     try {
-      const setCookies = await exchange(attempt.origin, code, attempt.verifier);
+      const setCookies = await exchange(
+        attempt.origin,
+        code,
+        attempt.verifier,
+        attempt.webContents,
+      );
       if (setCookies === null || attempts.get(nonce) !== attempt) return false;
       const session = attempt.webContents.session;
       const previous = writes.get(session) ?? Promise.resolve();

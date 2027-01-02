@@ -2,7 +2,6 @@ import { Agent } from "@earendil-works/pi-agent-core";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 import {
   approvalPausedToolResult,
   internalAgentToolResult,
@@ -85,8 +84,8 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
   });
   it("runs a saved inbox script before the next model choice with fresh data and matching scope", async () => {
     const run = {
-      id: "write-run",
       trigger: "routine",
+      id: "first",
       userId: "one",
       spaceId: "space",
       botId: "bot",
@@ -94,8 +93,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       routineId: "timer",
       clientNonce: routineTimerNonce("timer", "2026-01-01T08:00:00.000Z"),
     };
-    const state: Pick<RunContext["state"], "routineScript"> = {};
-    let fromOldWorker: string | undefined;
+    const state: { routineScript?: string } = {};
     const ctx = {
       run,
       fence: 1,
@@ -106,27 +104,17 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       secrets: [],
       state,
       deps: {
-        prisma: {
-          run: {
-            findFirst: async () => ({
-              status: "completed",
-              routineScript: fromOldWorker ?? state.routineScript?.source,
-              routineScriptInfo: fromOldWorker ? null : state.routineScript?.info,
-            }),
-          },
-        },
+        prisma: { run: { findFirst: async () => ({ status: "completed", ...state }) } },
       },
     } as unknown as RunContext;
     const first = hostFor(async () => ({ subject: "Yesterday" }));
     first.request.routineScript = await prepareRoutineScript(ctx, first.request, ctx.task.prompt);
     const code = 'return (await tools.call({name:"inbox"})).subject';
-    await script(first)!.execute("initial", { code, save: true });
+    await script(first)!.execute("initial", { code });
     expect(state.routineScript).toBeDefined();
-    expect(state.routineScript?.source).not.toContain("Yesterday");
-    expect(state.routineScript?.info).toMatchObject({ writtenBy: run.id });
-    expect(Object.keys(JSON.parse(state.routineScript!.source)).sort()).toEqual(["code", "key"]);
-    const writer = run.id;
-    run.id = "replay-run";
+    expect(state.routineScript).not.toContain("Yesterday");
+    expect(JSON.parse(state.routineScript!).writtenBy).toBe("first");
+    run.id = "second";
     const today = hostFor(async () => ({ subject: "Today" }));
     vi.stubEnv("CODE_MODE_BOT_IDS", "other");
     expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
@@ -177,27 +165,11 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       { role: "assistant" },
       { role: "toolResult", content: [{ type: "text", text: '"Today"' }] },
     ]);
-    expect(state.routineScript).toBeDefined();
-    expect(state).toMatchObject({ routineScript: { info: { writtenBy: writer, replay: true } } });
+    expect(JSON.parse(state.routineScript!)).toMatchObject({ code, writtenBy: "first" });
     expect(today.request.routineScript?.code).toBeUndefined();
-    const oldFormat = z.strictObject({
-      key: z.string(),
-      code: z.string().min(1).max(16000),
-      connectorTools: z.record(z.string(), z.string()).optional(),
-    });
-    const oldWorker = () => oldFormat.parse(JSON.parse(ctx.state.routineScript!.source));
-    const old = oldWorker();
-    expect(old.code).toBe(code);
-    fromOldWorker = JSON.stringify(old);
-    const tomorrow = hostFor(async () => ({ subject: "Tomorrow" }));
-    const next = await prepareRoutineScript(ctx, tomorrow.request, ctx.task.prompt);
-    expect(next?.code).toBe(code);
-    next!.save(code, undefined, "returned");
-    expect(oldWorker()).toEqual(old);
-    expect(ctx.state.routineScript?.info.writtenBy).toBeUndefined();
   });
   it("saves deferred connector bindings after find_tool and replays them on the next tick", async () => {
-    const state: Pick<RunContext["state"], "routineScript"> = {};
+    const state: { routineScript?: string } = {};
     const run = {
       trigger: "routine",
       routineId: "routine-deferred",
@@ -218,15 +190,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       secrets: [],
       state,
       deps: {
-        prisma: {
-          run: {
-            findFirst: async () => ({
-              status: "completed",
-              routineScript: state.routineScript?.source,
-              routineScriptInfo: state.routineScript?.info,
-            }),
-          },
-        },
+        prisma: { run: { findFirst: async () => ({ status: "completed", ...state }) } },
       },
     } as unknown as RunContext;
     const mcpRunner = {
@@ -257,9 +221,9 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     const code =
       'const m = await tools.call({name:"srv:list_mail",arguments:{}}); if (m.urgent) await tools.call({name:"srv:notify_team",arguments:{}}); return m.subject';
     const firstScript = toAgentTools([mcpRunner], first).find((t) => t.name === "code_mode")!;
-    await firstScript.execute("initial", { code, save: true });
+    await firstScript.execute("initial", { code });
     expect(state.routineScript).toBeDefined();
-    expect(JSON.parse(state.routineScript!.source).connectorTools).toEqual({
+    expect(JSON.parse(state.routineScript!).connectorTools).toEqual({
       "srv:list_mail": "mcp",
       "srv:notify_team": "mcp",
     });
@@ -341,7 +305,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     expect(activity).toHaveBeenCalledWith(
       expect.objectContaining({ replay: true, outcome: "quiet", source: code }),
     );
-    expect(save).toHaveBeenCalledWith(code, undefined, "quiet");
+    expect(save).toHaveBeenCalledWith(code);
   });
 
   it("does not silence failed checks or treat returned data as a control signal", async () => {
@@ -415,28 +379,27 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("does not promote failed, one-off or later scripts", async ({ onTestFinished }) => {
+  it("does not promote failed, fixed-date or later scripts", async ({ onTestFinished }) => {
     const previous = getLogger();
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", sinks: [sink] }));
     onTestFinished(() => installLogger(previous));
-    for (const [save, code] of [
-      [true, 'await tools.call({name:"inbox"});throw Error("oops")'],
-      [false, 'return tools.call({name:"inbox"})'],
-    ] as const) {
+    for (const code of [
+      'await tools.call({name:"inbox"});throw Error("oops")',
+      'return tools.call({name:"inbox",arguments:{since:"2026-12-28"}})',
+    ]) {
       const host = hostFor(async () => ({ subject: "hello" }));
       const record = vi.fn();
       host.request.routineScript = { save: record };
       const tool = script(host)!;
-      await tool.execute("first", { code, save });
-      await tool.execute("later", { code: 'return tools.call({name:"inbox"})', save: true });
+      await tool.execute("first", { code });
+      await tool.execute("later", { code: 'return tools.call({name:"inbox"})' });
       expect(record).not.toHaveBeenCalled();
     }
     const approval = hostFor(async () => approvalPausedToolResult());
     approval.request.routineScript = { save: vi.fn() };
     await script(approval)!.execute("pause", {
       code: 'return tools.call({name:"save_draft",arguments:{body:"hello"}})',
-      save: true,
     });
     expect(approval.pausePending).toBe(true);
     expect(approval.request.routineScript.save).not.toHaveBeenCalled();
@@ -444,7 +407,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     expect(attempts.map((e) => e.outcome)).toEqual([
       "script_error",
       "late",
-      "one_off",
+      "fixed_date",
       "late",
       "paused",
     ]);

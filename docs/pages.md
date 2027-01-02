@@ -51,7 +51,7 @@ signed-in session, and mobile also pauses it while the app is in the background.
 ## Apps built on your lists
 
 Ask a bot for something you will keep using and it can build a small app: an expense tracker, a CRM
-or a trip planner. Turn on **Lists** in **Settings → Labs** first.
+or a trip planner.
 
 - "Make me an app to log what I spend each day."
 - "Build a board for our deals, with contacts linked to each one."
@@ -119,3 +119,6 @@ who posted the comment can resolve or reopen it.
 Use **Ask bot to revise** on an open comment on the latest revision to request a draft. The
 bot receives the page and that comment. The page owner can preview and publish the draft as
 a new revision. Posting a comment alone leaves the bot idle.
+
+The page owner can also ask the bot in chat, for example "Go through the open comments on my launch
+plan". The bot reads up to 40 open comments on the latest revision. It can't resolve them.

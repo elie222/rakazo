@@ -5,6 +5,9 @@ import { Alert } from "react-native";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadVerifiedScope } from "../../api/session";
 import { verifiedScope } from "../../api/verified-scope";
+import { artifactCacheSession } from "../../artifacts/artifact-cache-session";
+import type { SavedChatsScope } from "../../inbox/saved-chats";
+import { currentSavedChatsScope } from "../../inbox/saved-chats";
 import { hasSavedUnsentSends } from "./outbox-disk";
 import type { SendAttempt } from "./thread-feedback";
 import {
@@ -14,7 +17,12 @@ import {
   sendWaitingMessages,
   unsentSendsReadable,
 } from "./thread-feedback";
-import { prepareUnsentSends, startUnsentSends, unsentSendsRestored } from "./unsent-sends";
+import {
+  prepareUnsentSends,
+  startUnsentSends,
+  tryPrepareUnsentSendsSync,
+  unsentSendsRestored,
+} from "./unsent-sends";
 
 const session = vi.hoisted(() => ({
   generation: 1,
@@ -34,7 +42,10 @@ vi.mock("../../api/api", () => ({
   subscribeServerReachable: () => () => {},
 }));
 vi.mock("../../artifacts/artifact-cache-session", () => ({
-  artifactCacheSession: async () => "ns-a",
+  artifactCacheSession: vi.fn(async () => "ns-a"),
+}));
+vi.mock("../../inbox/saved-chats", () => ({
+  currentSavedChatsScope: vi.fn((): SavedChatsScope | null => null),
 }));
 vi.mock("../../api/verified-scope", () => ({
   verifiedScope: vi.fn(async () => ({
@@ -76,6 +87,7 @@ function attempt(error: string): SendAttempt {
 beforeEach(() => {
   vi.clearAllMocks();
   session.spaceId = "space-a";
+  vi.mocked(currentSavedChatsScope).mockReturnValue(null);
 });
 describe("notDelivered", () => {
   it("leaves image confirmation to the contextual choices without a generic modal", () => {
@@ -272,4 +284,54 @@ it("keeps an in-flight receipt valid across overlapping restores of the same sco
   delayed.resolve(saved);
   await first;
   expect(currentOutboxScope()).toBe(dispatched);
+});
+
+describe("synchronous scope reuse", () => {
+  it("reuses currentSavedChatsScope without Keychain reads or rpc('me') when it matches", async () => {
+    session.generation = 60;
+    session.spaceId = null;
+    vi.mocked(currentSavedChatsScope).mockReturnValue({
+      apiBase: "https://api.example.test",
+      userId: "user-a",
+      spaceId: "space-default",
+      sessionGeneration: 60,
+      selectionId: null,
+      namespace: "ns-sync",
+    });
+
+    expect(tryPrepareUnsentSendsSync()).toBe(true);
+    expect(loadVerifiedScope).not.toHaveBeenCalled();
+    expect(verifiedScope).not.toHaveBeenCalled();
+    expect(artifactCacheSession).not.toHaveBeenCalled();
+    expect(restoreUnsentSends).toHaveBeenCalledOnce();
+    expect(currentOutboxScope()).toMatchObject({
+      apiBase: "https://api.example.test",
+      userId: "user-a",
+      spaceId: "space-default",
+      cacheSession: "ns-sync",
+    });
+    await expect(unsentSendsRestored()).resolves.toBe(true);
+
+    // Repeating prepareUnsentSends on the default Space stays synchronous too.
+    vi.mocked(currentSavedChatsScope).mockReturnValue(null);
+    await prepareUnsentSends();
+    expect(loadVerifiedScope).not.toHaveBeenCalled();
+    expect(verifiedScope).not.toHaveBeenCalled();
+  });
+
+  it("falls back to async verification when currentSavedChatsScope is for another Space or session", () => {
+    session.generation = 61;
+    session.spaceId = "space-b";
+    vi.mocked(currentSavedChatsScope).mockReturnValue({
+      apiBase: "https://api.example.test",
+      userId: "user-a",
+      spaceId: "space-a",
+      sessionGeneration: 61,
+      selectionId: "space-a",
+      namespace: "ns-a",
+    });
+
+    expect(tryPrepareUnsentSendsSync()).toBe(false);
+    expect(restoreUnsentSends).not.toHaveBeenCalled();
+  });
 });

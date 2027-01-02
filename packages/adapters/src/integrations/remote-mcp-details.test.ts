@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ResolveHostname } from "../network/network-address.js";
-import { NotRemoteMcpServerError, readRemoteMcpDetails } from "./remote-mcp-details.js";
+import {
+  NotRemoteMcpServerError,
+  readRemoteMcpDetails,
+  truncateListingDescription,
+} from "./remote-mcp-details.js";
 
 const resolveHostname: ResolveHostname = async () => [{ address: "203.0.113.10", family: 4 }];
 
@@ -117,5 +121,67 @@ describe("readRemoteMcpDetails", () => {
         fetch: sites({ "GET https://acme.com/": homepage }),
       }),
     ).rejects.toBeInstanceOf(NotRemoteMcpServerError);
+  });
+});
+
+describe("truncateListingDescription", () => {
+  it("returns text within the limit unchanged, after stripping NULs and trimming", () => {
+    expect(truncateListingDescription("\0  Search tickets\u0000.  ", 300)).toBe("Search tickets.");
+    const exact = "a".repeat(300);
+    expect(truncateListingDescription(exact, 300)).toBe(exact);
+  });
+
+  it("ends long text at a word boundary with an ellipsis, within the limit", () => {
+    const text = Array.from({ length: 80 }, (_, i) => "word" + i).join(" ");
+    const result = truncateListingDescription(text, 300);
+    expect([...result].length).toBeLessThanOrEqual(300);
+    expect(result.endsWith("…")).toBe(true);
+    const kept = result.slice(0, -1);
+    expect(text.startsWith(kept + " ")).toBe(true);
+  });
+
+  it("drops dangling punctuation before the ellipsis", () => {
+    // 59 words of 4 chars + spaces = 295 code points, then a comma, so the cut lands after ",".
+    const text = `${"word ".repeat(59)}, and more words follow here to pass the limit`;
+    const result = truncateListingDescription(text, 300);
+    expect(result).toBe(`${"word ".repeat(59).trimEnd()}…`);
+  });
+
+  it("counts surrogate pairs as code points and keeps them whole", () => {
+    const text = "😀 ".repeat(200);
+    const result = truncateListingDescription(text, 300);
+    expect([...result].length).toBeLessThanOrEqual(300);
+    expect(result.endsWith("😀…")).toBe(true);
+    expect(truncateListingDescription("中".repeat(400), 300)).toBe("中".repeat(299) + "…");
+  });
+
+  it("hard-slices a single unbroken token that exceeds the limit", () => {
+    const url = "https://example.test/" + "a".repeat(400);
+    const result = truncateListingDescription(url, 300);
+    expect([...result].length).toBe(300);
+    expect(result).toBe(url.slice(0, 299) + "…");
+  });
+
+  it("shortens long public MCP tool descriptions at a word boundary", async () => {
+    const description = Array.from({ length: 80 }, (_, i) => "word" + i).join(" ");
+    const details = await readRemoteMcpDetails("https://mcp.acme.com/mcp", {
+      resolveHostname,
+      includeTools: true,
+      fetch: sites({
+        "POST https://mcp.acme.com/mcp": () =>
+          Response.json({
+            jsonrpc: "2.0",
+            id: 1,
+            result: { serverInfo: { name: "acme", version: "1" } },
+          }),
+        "GET https://acme.com/": homepage,
+        "GET https://mcp.acme.com/.well-known/mcp/server-card.json": () =>
+          Response.json({ tools: [{ name: "search", description }] }),
+      }),
+    });
+    const stored = details.tools?.[0]?.description ?? "";
+    expect(stored.endsWith("…")).toBe(true);
+    expect([...stored].length).toBeLessThanOrEqual(300);
+    expect(description.startsWith(stored.slice(0, -1) + " ")).toBe(true);
   });
 });

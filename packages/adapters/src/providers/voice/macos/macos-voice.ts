@@ -13,8 +13,8 @@ import type {
   VoiceSynthesizeRequest,
   VoiceVerifyResult,
 } from "@rakazo/adapter-kit";
-import { MAX_VOICE_AUDIO_BYTES } from "@rakazo/core";
-import { MAX_SPEAK_CHARS } from "../../../voice/voice-http.js";
+import { deadlineSignal, MAX_VOICE_AUDIO_BYTES } from "@rakazo/core";
+import { MAX_SPEAK_CHARS, VoiceProviderRefusedError } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
 
 export const MACOS_VOICE_PROVIDER_ID = "macos";
@@ -96,7 +96,7 @@ export class MacOsVoiceProvider implements VoiceProvider {
     if (text.length > MAX_SPEAK_CHARS) throw new Error("That utterance is too long to speak.");
     const voices = await this.installedVoices();
     if (!voices.some((voice) => voice.id === request.voiceId)) {
-      throw new Error("That voice is not installed on this Mac.");
+      throw new VoiceProviderRefusedError("That voice is not installed on this Mac.", 404);
     }
     const dir = await mkdtemp(join(tmpdir(), "rakazo-say-"));
     try {
@@ -146,9 +146,7 @@ function runSay(
   options: { input?: string; signal?: AbortSignal; timeoutMs: number },
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const signal = options.signal
-      ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs)])
-      : AbortSignal.timeout(options.timeoutMs);
+    const signal = deadlineSignal(options.timeoutMs, options.signal);
     const child = spawn(SAY_BIN, args, {
       stdio: ["pipe", "pipe", "pipe"],
       env: { PATH: "/usr/bin:/bin" },

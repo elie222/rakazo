@@ -48,6 +48,13 @@ type PresetRow = [id: string, name: string, url: string, site: string, descripti
 /** Services that sign the person in themselves, most widely used first. */
 const SIGN_IN_PRESETS: PresetRow[] = [
   [
+    "x",
+    "X",
+    "https://api.x.com/mcp",
+    "https://x.com",
+    "Search posts, users, bookmarks, trends, and Articles",
+  ],
+  [
     "meta-ads",
     "Meta Ads",
     "https://mcp.facebook.com/ads",

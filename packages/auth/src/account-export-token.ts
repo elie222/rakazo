@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { mintToken } from "@rakazo/core/node/opaque-token";
 
 /** Long enough for the browser to start the download it was issued for. */
 export const ACCOUNT_EXPORT_TOKEN_MS = 60_000;
@@ -17,7 +17,7 @@ export async function issueAccountExportToken(
   value: string,
   prefix = ACCOUNT_EXPORT_TOKEN_PREFIX,
 ): Promise<string> {
-  const token = randomBytes(32).toString("base64url");
+  const token = mintToken();
   await adapter.createVerificationValue({
     identifier: `${prefix}${token}`,
     value,

@@ -17,7 +17,7 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import { JsonObject, readJsonColumn, warnJsonColumnOnce } from "../database/json-column.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import { IsolationError } from "../database/scope.js";
-import { parseRetentionDays } from "../history/retention-days.js";
+import { parseRetentionDays, pruneOlderThanRetentionDays } from "../history/retention-days.js";
 import { organizationRole } from "../spaces/organization-members.js";
 import { securityEventMetadata, securityRequestCaller } from "./security-events.js";
 
@@ -409,12 +409,10 @@ export function auditEventRetentionDays(source: NodeJS.ProcessEnv = process.env)
   );
 }
 
-export async function pruneAuditEvents(
+export function pruneAuditEvents(
   db: Pick<PrismaClient, "auditEvent">,
   retentionDays: number,
   now = new Date(),
 ): Promise<number> {
-  const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
-  const { count } = await db.auditEvent.deleteMany({ where: { createdAt: { lt: cutoff } } });
-  return count;
+  return pruneOlderThanRetentionDays(db.auditEvent, retentionDays, now);
 }

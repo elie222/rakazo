@@ -152,6 +152,8 @@ export const SpaceMemoryConfigSchema = z.object({
   connectionVersion: z.string().optional(),
   /** One line naming the connection, written by the provider. Absent from older servers. */
   connectionLabel: z.string().optional(),
+  /** Set when the provider rejected this connection's credentials or quota; cleared on save. */
+  accountRefusedAt: z.string().optional(),
 });
 export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 
@@ -191,6 +193,8 @@ export const CAPABILITY_READ_PATHS = [
   "capabilities/list",
   "agentSkills/list",
   "agentSkills/get",
+  "agentSkills/history",
+  "agentSkills/lastEdit",
   "mcp/servers/list",
   "mcp/servers/spaceAccess",
   "spacePolicy/get",

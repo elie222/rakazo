@@ -1303,6 +1303,152 @@ describe("Pi runtime ordered model fallback", () => {
     expect(providerState.delay).not.toHaveBeenCalled();
   });
 
+  it("refreshes a non-expired OAuth token once on 401 and retries the request", async () => {
+    const refresh = vi.fn(async (held, _refresh, opts?: { rejectedAccessToken?: string }) => ({
+      ...held,
+      access: `fresh-after-${opts?.rejectedAccessToken ?? "none"}`,
+      refresh: "next-refresh",
+    }));
+    const input = request();
+    delete input.fallbackModels;
+    delete input.model.apiKey;
+    input.model.oauth = {
+      credential: {
+        type: "oauth",
+        access: "revoked-before-exp",
+        refresh: "valid-refresh",
+        expires: Date.now() + 24 * 60 * 60_000,
+      },
+      refresh,
+    };
+    let attempt = 0;
+    providerState.stream.mockImplementation(
+      (
+        target: Model<"openai-completions">,
+        _ctx: unknown,
+        options?: {
+          onResponse?: (
+            response: { status: number; headers: Record<string, string> },
+            model: Model<"openai-completions">,
+          ) => void;
+        },
+      ) => {
+        attempt += 1;
+        if (attempt === 1) {
+          options?.onResponse?.({ status: 401, headers: {} }, target);
+          return stream(
+            target,
+            message(
+              target,
+              [],
+              "error",
+              "Your authentication token has expired. Please try refreshing it.",
+            ),
+          );
+        }
+        return stream(
+          target,
+          message(target, [{ type: "text", text: "recovered answer" }], "stop"),
+        );
+      },
+    );
+
+    const events = await run(input);
+    expect(events.at(-1)).toEqual({ type: "done", text: "recovered answer" });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh.mock.calls[0]?.[2]).toEqual({ rejectedAccessToken: "revoked-before-exp" });
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+    expect(providerState.delay).not.toHaveBeenCalled();
+  });
+
+  it("does not loop when the refreshed OAuth token is also rejected with 401", async () => {
+    const refresh = vi.fn(async (held) => ({
+      ...held,
+      access: "still-rejected-access",
+      refresh: "next-refresh",
+    }));
+    const input = request();
+    delete input.fallbackModels;
+    delete input.model.apiKey;
+    input.model.oauth = {
+      credential: {
+        type: "oauth",
+        access: "revoked-before-exp",
+        refresh: "valid-refresh",
+        expires: Date.now() + 24 * 60 * 60_000,
+      },
+      refresh,
+    };
+    const error = "Your authentication token has expired. Please try refreshing it.";
+    providerState.stream.mockImplementation(
+      (
+        target: Model<"openai-completions">,
+        _ctx: unknown,
+        options?: {
+          onResponse?: (
+            response: { status: number; headers: Record<string, string> },
+            model: Model<"openai-completions">,
+          ) => void;
+        },
+      ) => {
+        options?.onResponse?.({ status: 401, headers: {} }, target);
+        return stream(target, message(target, [], "error", error));
+      },
+    );
+
+    await expect(run(input)).rejects.toThrow(error);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+  });
+
+  it("surfaces reconnect-required when refreshing a rejected OAuth token retires the credential", async () => {
+    const { OAUTH_RECONNECT_REQUIRED_ERROR, RetiredModelCredentialError } = await import(
+      "./models/pi-oauth.js"
+    );
+    const refresh = vi.fn(async () => {
+      throw new RetiredModelCredentialError(OAUTH_RECONNECT_REQUIRED_ERROR);
+    });
+    const input = request();
+    delete input.fallbackModels;
+    delete input.model.apiKey;
+    input.model.oauth = {
+      credential: {
+        type: "oauth",
+        access: "revoked-before-exp",
+        refresh: "dead-refresh",
+        expires: Date.now() + 24 * 60 * 60_000,
+      },
+      refresh,
+    };
+    providerState.stream.mockImplementation(
+      (
+        target: Model<"openai-completions">,
+        _ctx: unknown,
+        options?: {
+          onResponse?: (
+            response: { status: number; headers: Record<string, string> },
+            model: Model<"openai-completions">,
+          ) => void;
+        },
+      ) => {
+        options?.onResponse?.({ status: 401, headers: {} }, target);
+        return stream(
+          target,
+          message(
+            target,
+            [],
+            "error",
+            "Your authentication token has expired. Please try refreshing it.",
+          ),
+        );
+      },
+    );
+
+    await expect(run(input)).rejects.toThrow(OAUTH_RECONNECT_REQUIRED_ERROR);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(providerState.stream).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["400 invalid_request_error: Invalid parameter: credits must be a positive integer."])(
     "does not switch to the backup on a non-exhaustion 4xx: %s",
     async (error) => {
@@ -4219,6 +4365,26 @@ describe("Pi runtime empty replies", () => {
       backupA.provider,
     ]);
     expect(events.at(-1)).toEqual({ type: "done", text: "from backup" });
+  });
+
+  it("reports empty replies alongside the last backup's credit failure", async () => {
+    const credit = "Your credit balance is too low to access the Anthropic API";
+    providerState.stream.mockImplementation((target: Model<"openai-completions">) =>
+      target.provider === backupB.provider
+        ? stream(target, message(target, [], "error", credit))
+        : stream(target, message(target, thinkingOnly, "stop")),
+    );
+    const failure = await run(
+      request([backupA, backupB].map(({ provider, id }) => ({ provider, id, apiKey: "fake-key" }))),
+    ).catch((error: Error) => error);
+    expect(failure).toMatchObject({ name: "ModelAccountError" });
+    const { details, kind } = normalizeRunError((failure as Error).message);
+    expect(kind).toBe("output");
+    expect(details.split("\n")).toEqual([
+      `Provider returned an empty response (${primary.provider} ${primary.id})`,
+      `${backupA.provider} ${backupA.id}: Provider returned an empty response`,
+      `${backupB.provider} ${backupB.id}: ${credit}`,
+    ]);
   });
 
   it("shows the empty-response text only after every attempt is empty", async () => {

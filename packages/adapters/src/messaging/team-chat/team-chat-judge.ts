@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AgentRunModel, AgentRuntime, SecretStore } from "@rakazo/adapter-kit";
-import { redactSecrets, savedThinkingLevel } from "@rakazo/core";
+import { errorMessage, redactSecrets, savedThinkingLevel } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { findModelCredential, findModelCredentialById, recordUsage } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -484,5 +484,5 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
 }
 
 function safeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return errorMessage(error);
 }

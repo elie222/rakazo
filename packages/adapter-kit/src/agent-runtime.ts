@@ -52,6 +52,8 @@ export interface AgentToolExecutionResult {
 
 /** Hooks for a tool call that can report output before it returns. */
 export interface AgentToolExecutionObserver {
+  /** The connector tool a catalog call actually ran or replayed. */
+  onConnectorToolResolved?: (name: string) => void;
   /**
    * A shell command has already produced output and is still running.
    * Resolves with the final redacted result when the process exits.
@@ -162,6 +164,7 @@ export interface AgentRunModel {
         stored: AgentModelOAuthCredential,
         signal: AbortSignal,
       ) => Promise<AgentModelOAuthCredential | undefined>,
+      options?: { rejectedAccessToken?: string },
     ) => Promise<AgentModelOAuthCredential>;
     /** Drop the stored credential after a terminal provider rejection. */
     retire?: (
@@ -195,11 +198,7 @@ export interface AgentRunRequest {
   routineScript?: {
     code?: string;
     connectorTools?: Record<string, string>;
-    save: (
-      code: string,
-      connectorTools?: Record<string, string>,
-      replay?: "quiet" | "returned",
-    ) => void;
+    save: (code: string, connectorTools?: Record<string, string>) => void;
   };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
@@ -344,6 +343,12 @@ export interface AgentRunRequest {
    * exact names. Results include unavailable sources. Only shown hits mark outside content as read.
    */
   searchTools?: (request: ToolSearchRequest) => Promise<ToolSearchResult>;
+  /** Optional session observer. Notes are untrusted context, never a request for another turn. */
+  liveMemory?: {
+    afterTools(tools: { id: string; name: string; failed: boolean; text: () => string }[]): void;
+    take(): string | undefined;
+    close(): void;
+  };
   /** Called after a tool returns; implementations must not persist raw result contents. */
   onToolCompleted?: (completion: AgentToolCompletion) => Promise<void> | void;
   /**
@@ -531,6 +536,7 @@ export type AgentRuntimeEvent =
   | { type: "done"; text?: string };
 
 export interface AgentRuntimeCapabilities {
+  liveMemory?: boolean;
   streaming: boolean;
   compaction: boolean;
   tools: boolean;

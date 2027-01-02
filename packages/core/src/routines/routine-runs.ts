@@ -21,7 +21,7 @@ export function formatCompactDuration(durationMs: number | null | undefined): st
 }
 
 /** When a run is shown as having happened: when it started, else when it was queued. */
-export function routineRunAt(run: RoutineRun): string {
+export function routineRunAt(run: Pick<RoutineRun, "createdAt" | "startedAt">): string {
   return run.startedAt ?? run.createdAt;
 }
 
@@ -38,7 +38,11 @@ export function routineRunLateness(
 }
 
 /** When a run happened, e.g. "Oct 25, 9:00 AM"; the year only shows outside the current one. */
-export function formatRoutineRunAt(run: RoutineRun, locale: string, now = new Date()): string {
+export function formatRoutineRunAt(
+  run: Parameters<typeof routineRunAt>[0],
+  locale: string,
+  now = new Date(),
+): string {
   const at = new Date(routineRunAt(run));
   return at.toLocaleString(locale, {
     month: "short",

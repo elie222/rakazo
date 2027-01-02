@@ -54,6 +54,8 @@ describe("antigravityAgent", () => {
     expect(reported("rakazo_ask_user")).toBe(askUser);
     // The CLI's own tools keep their names, so the runtime still refuses them.
     expect(reported("run_command")).toBe("run_command");
+    expect(antigravityAgent.deniedOwnTools?.has("manage_task")).toBe(true);
+    expect(antigravityAgent.deniedOwnTools?.has("run_command")).toBe(false);
   });
 
   it("starts a workspace agent with no built-in tools and a separate profile", async () => {

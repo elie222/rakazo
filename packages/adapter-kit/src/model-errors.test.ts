@@ -482,6 +482,8 @@ describe("rejected model credentials", () => {
     'Token refresh failed. status=400; body={"error":"invalid_grant","error_description":"Refresh token not found or invalid"}',
     "401 Incorrect API key provided",
     "invalid_api_key",
+    "Your authentication token has expired. Please try refreshing it.",
+    '{"error":{"code":"token_expired","message":"Token expired"}}',
     "Your authentication token has been invalidated.",
     '400 {"type":"error","error":{"type":"invalid_request_error","message":"This API key is not scoped to a workspace."}}',
   ])("rejects %s without a retry", (message) => {

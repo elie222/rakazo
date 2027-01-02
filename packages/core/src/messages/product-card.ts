@@ -1,12 +1,18 @@
 import type { ProductItem } from "@rakazo/contracts";
-import { isBlockedHostname, isRoutineWatchHttpsUrl, normalizeHost } from "@rakazo/contracts";
+import {
+  isBlockedHostname,
+  isRoutineWatchHttpsUrl,
+  normalizeHost,
+  tryParseUrl,
+} from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { flatProductText } from "./product-text.js";
 
 /** The store a card names: the one the bot gave, else the link's host, or nothing if it has neither. */
 export function productStoreName({ store, href }: Pick<ProductItem, "store" | "href">) {
   if (store) return store;
-  return href && URL.canParse(href) ? new URL(href).hostname.replace(/^www\./, "") : undefined;
+  const url = href ? tryParseUrl(href) : undefined;
+  return url ? url.hostname.replace(/^www\./, "") : undefined;
 }
 
 /** The link a card may open: a credential-free HTTPS address, whatever a stored block holds. */
@@ -59,8 +65,9 @@ const WATCH_URL_MAX = 2_000;
  * dropped first since a server never sees it.
  */
 export function restockWatchUrl(href: string | undefined): string | undefined {
-  if (!href || href.length > WATCH_URL_MAX || !URL.canParse(href)) return undefined;
-  const url = new URL(href);
+  if (!href || href.length > WATCH_URL_MAX) return undefined;
+  const url = tryParseUrl(href);
+  if (!url) return undefined;
   url.hash = "";
   return isRoutineWatchHttpsUrl(url.href) && url.href.length <= WATCH_URL_MAX
     ? url.href

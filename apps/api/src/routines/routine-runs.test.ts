@@ -19,7 +19,7 @@ function fixture() {
   const messages = vi.fn().mockResolvedValue([]);
   const prisma = {
     routine: { findFirst: routine },
-    run: { findMany: runs },
+    run: { findMany: runs, findFirst: vi.fn().mockResolvedValue(null) },
     $queryRaw: messages,
   } as unknown as PrismaClient;
   return { prisma, routine, runs, messages };
