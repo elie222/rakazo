@@ -83,6 +83,15 @@ async function threadsForDecision(
     select: { id: true },
   });
   if (!server) return [];
+  return decisionThreads(deps, actor, input);
+}
+
+/** The chats this member can act on for the bot; unlike threadsForDecision, needs no server. */
+async function decisionThreads(
+  deps: McpApprovalDeps,
+  actor: Actor,
+  input: Pick<McpApprovalResolution, "botId" | "threadId">,
+): Promise<ApprovalThread[]> {
   if (!input.threadId) return threadsForBot(deps.prisma, actor, input.botId);
   const member = await deps.prisma.thread.findMany({
     where: {
@@ -397,7 +406,17 @@ export async function resolveMcpApprovalCards<T>(
 ): Promise<T | undefined> {
   const settingsApproval =
     input.status === "connected" && input.threadId === undefined && input.messageId === undefined;
-  const threads = await threadsForDecision(deps, actor, input);
+  let threads = await threadsForDecision(deps, actor, input);
+  // A card left behind by a server the member no longer has can still be closed from the
+  // card itself: dismissing writes the card, never the server.
+  if (
+    threads.length === 0 &&
+    input.status === "dismissed" &&
+    input.threadId !== undefined &&
+    input.messageId !== undefined
+  ) {
+    threads = await decisionThreads(deps, actor, input);
+  }
   const committed = await withMcpApprovalTransaction(deps.prisma, async (tx) => {
     await lockMcpAssignments(tx, actor);
     await lockApprovalServers(tx, actor, [input.serverId]);
