@@ -451,8 +451,8 @@ postgres("attach_file (PostgreSQL)", () => {
     }
   });
 
-  // compat-shim(after v0.46.0): drop the protect_attachment_reservations trigger and function
-  // in a follow-up migration once all writers account for pending uploads.
+  // compat-shim(after v0.51.0): the previous release still writes without checking reservations.
+  // Drop protect_attachment_reservations once all writers know about pending uploads.
   it.each([false, true])(
     "preserves a pending version beside a previous-release writer (existing family: %s)",
     async (existing) => {

@@ -17,6 +17,7 @@ import type { Artifact, AttachmentUpload, Prisma, Run } from "@rakazo/db";
 import {
   assertRunCanWriteHistory,
   contentEncryptionOf,
+  lockRows,
   openArtifact,
   sealArtifact,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -191,8 +192,8 @@ async function settle(
   let committed: Awaited<ReturnType<typeof persistMessageInTransaction>> | undefined;
   let mirror = false;
   const claim = async (tx: Prisma.TransactionClient) => {
-    // Take the thread lock before consuming the snapshot, in the same order as clearThread.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
+    // Keep clearThread from deleting a reservation while it is consumed.
+    await lockRows(tx, { threads: run.threadId });
     const claimed = await tx.attachmentUpload.deleteMany({ where: { id: upload.id } });
     if (!claimed.count) throw new AlreadySettled();
     await deps.jobs.cancelIn(tx, attachmentUploadJobKey(upload.id));
