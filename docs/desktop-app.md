@@ -6,7 +6,9 @@ everything on your own computer.
 ## Install
 
 Download it from [rakazo.com](https://rakazo.com). On Windows you can also install with
-`winget install Rakazo.Rakazo`, and on Linux from the Snap Store (the Linux AppImage needs FUSE 2).
+`winget install Rakazo.Rakazo`, and on Linux from the Snap Store or with the
+[install script](../README.md#desktop-and-mobile), which also works without the FUSE 2 library the AppImage
+needs.
 
 ## Choose a server
 
