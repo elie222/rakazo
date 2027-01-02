@@ -1,8 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
 import {
+  collectionRecordDayKeys,
   collectionRecordTitle,
-  entryDayKeys,
   localDateKey,
   monthGridDays,
   startOfDayLocal,
@@ -27,8 +27,7 @@ export function CollectionCalendarView({
 
   const byDay = new Map<string, CollectionRecord[]>();
   for (const record of records) {
-    if (!record.startsAt) continue;
-    for (const key of entryDayKeys(record.startsAt, record.endsAt, days)) {
+    for (const key of collectionRecordDayKeys(fields, record, days)) {
       const bucket = byDay.get(key) ?? [];
       bucket.push(record);
       byDay.set(key, bucket);

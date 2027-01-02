@@ -1,5 +1,40 @@
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
+import { entryDayKeys, localDateKey } from "../calendar/local-day.js";
 import { localDayOfIso, parseLocalDate } from "../primitives/time.js";
+
+/**
+ * Local days a collection record covers in `days`. `startsAt`/`endsAt` keep the
+ * existing timed and multi-day plotting. Otherwise the first `date` field with a
+ * real value is used: a `YYYY-MM-DD` day stays on that calendar date, and a full
+ * ISO datetime is plotted on its local day.
+ */
+export function collectionRecordDayKeys(
+  fields: readonly CollectionField[],
+  record: Pick<CollectionRecord, "startsAt" | "endsAt"> & {
+    values?: CollectionRecord["values"] | null;
+  },
+  days: readonly Date[],
+): string[] {
+  if (record.startsAt) return entryDayKeys(record.startsAt, record.endsAt, days);
+  const values = record.values;
+  if (!values || typeof values !== "object") return [];
+  for (const field of fields) {
+    if (field.type !== "date") continue;
+    const value = values[field.id];
+    if (typeof value !== "string") continue;
+    const keys = dateFieldDayKeys(value, days);
+    if (keys !== null) return keys;
+  }
+  return [];
+}
+
+function dateFieldDayKeys(value: string, days: readonly Date[]): string[] | null {
+  const text = value.trim();
+  if (!text) return null;
+  const day = localDayOfIso(text);
+  if (!day) return null;
+  return days.some((candidate) => localDateKey(candidate) === day) ? [day] : [];
+}
 
 export function collectionRecordTitle(
   fields: readonly CollectionField[],

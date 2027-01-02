@@ -154,6 +154,31 @@ describe("collection views", () => {
     expect(onSelect).toHaveBeenCalledWith(updated);
   });
 
+  it("plots a record on its date field when startsAt is unset", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 15) });
+    const dateFields: CollectionField[] = [
+      { id: "title", name: "Title", type: "text", primary: true },
+      { id: "due", name: "Due", type: "date" },
+    ];
+    const record: CollectionRecord = {
+      ...records[0]!,
+      startsAt: null,
+      values: { title: "Ship calendar", due: "2026-12-26" },
+    };
+    await act(async () =>
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <CollectionCalendarView fields={dateFields} records={[record]} onSelectRecord={vi.fn()} />
+        </I18nProvider>,
+      ),
+    );
+    const cellOn = (day: string) =>
+      Array.from(host.querySelectorAll("span")).find((span) => span.textContent === day)
+        ?.parentElement?.parentElement;
+    expect(cellOn("26")?.textContent).toContain("Ship calendar");
+    expect(cellOn("25")?.textContent ?? "").not.toContain("Ship calendar");
+  });
+
   it("names the calendar month and weekdays in the app's language", async () => {
     vi.useFakeTimers({ now: new Date(2024, 0, 15) });
     i18n.loadAndActivate({ locale: "es", messages: {} });
