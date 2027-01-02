@@ -45,16 +45,56 @@ const DECISION_HOST_ENDPOINTS: Record<DecisionHost, string> = {
   opencode: "https://opencode.ai/inference/systemone/v1/systemone",
 };
 
+/**
+ * Normalizes a TypeSafe-compatible SystemOne base URL or full endpoint URL.
+ * Requires `https:` (allowing `http:` only on loopback) and refuses embedded credentials.
+ */
+export function normalizeSystemOneEndpoint(raw: string): string {
+  const trimmed = raw.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new DecisionProviderError("invalid");
+  }
+  const loopback =
+    parsed.hostname === "localhost" ||
+    parsed.hostname === "127.0.0.1" ||
+    parsed.hostname === "::1" ||
+    parsed.hostname === "[::1]";
+  if (parsed.username || parsed.password) throw new DecisionProviderError("invalid");
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) {
+    throw new DecisionProviderError("invalid");
+  }
+  const path = parsed.pathname.replace(/\/+$/, "");
+  if (!path.endsWith("/systemone")) {
+    parsed.pathname = `${path}/systemone`;
+  } else {
+    parsed.pathname = path;
+  }
+  return parsed.toString();
+}
+
+export interface HttpDecisionProviderOptions extends DecisionProviderOptions {
+  /** Optional override for TypeSafe-compatible SystemOne endpoints. */
+  endpoint?: string;
+}
+
 /** Implementations of the same decision protocol; endpoint and auth never come from model output. */
 export class HttpDecisionProvider implements DecisionProvider {
+  private readonly endpoint: string;
+
   constructor(
     private readonly provider: DecisionHost,
-    private readonly options: DecisionProviderOptions,
+    private readonly options: HttpDecisionProviderOptions,
   ) {
     if (!options.apiKey.trim()) throw new DecisionProviderError("authentication");
     // Only OpenRouter can restrict routing; a host that cannot is never sent the request.
     if (options.zeroDataRetention && provider !== "openrouter")
       throw new DecisionProviderError("invalid");
+    this.endpoint = options.endpoint
+      ? normalizeSystemOneEndpoint(options.endpoint)
+      : DECISION_HOST_ENDPOINTS[this.provider];
   }
 
   async decide(request: DecisionRequest, context: AdapterContext): Promise<DecisionResult> {
@@ -92,7 +132,7 @@ export class HttpDecisionProvider implements DecisionProvider {
     try {
       context.signal.throwIfAborted();
       sent = true;
-      const response = await (this.options.fetch ?? fetch)(DECISION_HOST_ENDPOINTS[this.provider], {
+      const response = await (this.options.fetch ?? fetch)(this.endpoint, {
         method: "POST",
         redirect: "error",
         signal: context.signal,
