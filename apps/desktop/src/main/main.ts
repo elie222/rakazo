@@ -942,8 +942,7 @@ app.whenReady().then(async () => {
     applyPendingLinks: () => deepLinks?.applyPending(),
   });
   const openInitialServer = async (url: string) => {
-    tray.beforeFirstWindow();
-    if (!(await appOpener.open(url))) return;
+    if (!(await tray.openFirstWindow(() => appOpener.open(url)))) return;
     commitPendingAppSwitch();
     destroySetupWindow();
   };

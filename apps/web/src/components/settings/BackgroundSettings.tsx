@@ -2,11 +2,11 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { RakazoDesktopBackgroundSettings } from "@rakazo/contracts";
 import { toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { SettingsSwitchRow } from "../../components/settings/SettingsRows";
 import type { RakazoDesktop } from "../../lib/platform/desktop";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave } from "../../lib/query/query";
 import { useEventListener } from "../../lib/use-event-listener";
+import { SettingsSwitchRow } from "./SettingsRows";
 
 /** The choices belong to this computer, not to the signed-in user. */
 const BACKGROUND_KEY = ["desktop", "background"] as const;

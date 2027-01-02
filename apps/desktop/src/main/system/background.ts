@@ -85,7 +85,7 @@ export function registerBackground() {
 }
 
 /** Hides the window instead of minimizing or closing it, only while the tray can bring it back. */
-export function keepInTray(win: BrowserWindow) {
+export function keepInTray(win: BrowserWindow, startsHidden: boolean) {
   const allowed = (key: keyof TraySettings) =>
     settings[key] && desktop.trayReady && !desktop.quitting;
   const hide = () => {
@@ -93,8 +93,7 @@ export function keepInTray(win: BrowserWindow) {
     win.webContents.send("desktop.background.hidden");
     win.hide();
   };
-  // Started hidden at sign-in.
-  if (!win.isVisible()) trayWindows.add(win);
+  if (startsHidden) trayWindows.add(win);
   win.on("minimize", () => {
     if (allowed("minimizeToTray")) hide();
   });

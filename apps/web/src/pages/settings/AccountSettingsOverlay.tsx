@@ -39,6 +39,7 @@ import {
 } from "../../components/computers/ComputersUnavailableHint";
 import { AccountDataSettings } from "../../components/settings/AccountDataSettings";
 import { ApiKeysSettings } from "../../components/settings/ApiKeysSettings";
+import { BackgroundSettings } from "../../components/settings/BackgroundSettings";
 import { McpClientsSettings } from "../../components/settings/McpClientsSettings";
 import {
   SettingsGroup,
@@ -75,7 +76,6 @@ import { AvatarPackPicker } from "../shell/bots/avatar-pack-picker";
 import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppIconPicker } from "./AppIconPicker";
-import { BackgroundSettings } from "./BackgroundSettings";
 import { ServerAdminRow } from "./ServerAdminRow";
 
 export type SettingsGeneralProps = {

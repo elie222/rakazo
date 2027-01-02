@@ -67,7 +67,7 @@ function openWindow(visible = true) {
   const browserWindow = win as unknown as BrowserWindow;
   opened.push(browserWindow);
   desktop.mainWindow = browserWindow;
-  keepInTray(browserWindow);
+  keepInTray(browserWindow, !visible);
   commitServerWindow(true, vi.fn(), vi.fn());
   return Object.assign(win, { browserWindow });
 }

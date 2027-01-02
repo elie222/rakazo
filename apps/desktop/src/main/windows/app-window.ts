@@ -686,7 +686,7 @@ export function createWindow(
     popup.webContents.on("will-redirect", (details) => capture(details));
     popup.webContents.on("will-navigate", (details) => capture(details));
   });
-  if (process.platform === "win32") keepInTray(win);
+  if (process.platform === "win32") keepInTray(win, hidden);
   win.on("show", () => warmWindows.delete(win));
   win.on("close", (event) => {
     if (

@@ -518,10 +518,12 @@ export function registerTrayAndPointAsk(
   return {
     refreshMenu: tray.refreshMenu,
     /** At sign-in the icon comes first: a slow server cannot delay it, and without it the window shows. */
-    beforeFirstWindow() {
-      if (!process.argv.includes(SIGN_IN_ARGUMENT)) return;
-      tray.startTray();
-      if (!desktop.trayReady) desktop.launchHidden = false;
+    openFirstWindow<T>(open: () => T): T {
+      if (process.argv.includes(SIGN_IN_ARGUMENT)) {
+        tray.startTray();
+        if (!desktop.trayReady) desktop.launchHidden = false;
+      }
+      return open();
     },
     startTray() {
       desktop.launchHidden = false;
