@@ -44,6 +44,19 @@ function fixture(count: number) {
   return { prisma, artifacts, groupArtifacts };
 }
 
+/** A file's version to show, as the lookup answers it; here every file has one version. */
+function shown(fileId: string, messageId: string, seq: number) {
+  return {
+    fileId,
+    artifactId: fileId,
+    versionIds: [fileId],
+    mimeType: "text/plain",
+    size: 10,
+    messageId,
+    seq,
+  };
+}
+
 describe("artifact search batching", () => {
   it.each([1, 25])("uses one lookup per destination for %i matching artifacts", async (count) => {
     const { prisma } = fixture(count);
@@ -59,7 +72,7 @@ describe("artifact search batching", () => {
       expect(query.values).toContain(actor.spaceId);
       // Files are found in any shared chat of the Space, whoever sent them.
       expect(query.text).not.toContain('"userId"');
-      expect(query.text).toContain('ORDER BY m."createdAt" DESC');
+      expect(query.text).toContain('m."createdAt" DESC');
     }
   });
 
@@ -67,10 +80,10 @@ describe("artifact search batching", () => {
     const { prisma } = fixture(3);
     prisma.$queryRaw
       .mockResolvedValueOnce([
-        { artifactId: "artifact-2", id: "message-2", seq: 8 },
-        { artifactId: "artifact-0", id: "message-0", seq: 6 },
+        shown("artifact-2", "message-2", 8),
+        shown("artifact-0", "message-0", 6),
       ])
-      .mockResolvedValueOnce([{ artifactId: "group-artifact-1", id: "group-message", seq: 3 }]);
+      .mockResolvedValueOnce([shown("group-artifact-1", "group-message", 3)]);
     const hits = await querySpaceSearch(prisma as unknown as PrismaClient, actor, "report");
     expect(hits.map(({ artifactId, messageId, seq }) => ({ artifactId, messageId, seq }))).toEqual([
       { artifactId: "artifact-0", messageId: "message-0", seq: 6 },
@@ -79,15 +92,46 @@ describe("artifact search batching", () => {
     ]);
   });
 
-  it("describes a file by its short type and readable size", async () => {
-    const { prisma, artifacts, groupArtifacts } = fixture(1);
-    for (const file of [...artifacts, ...groupArtifacts]) {
-      file.mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-      file.size = 48_213;
-    }
+  it("keeps a file's card out of the messages only where the file itself is a result", async () => {
+    const { prisma } = fixture(1);
+    const row = (id: string, artifactId: string) => ({
+      id,
+      threadId: "thread-1",
+      seq: 1,
+      blocks: [{ kind: "file", artifactId, name: "report.txt", mimeType: "text/plain", size: 10 }],
+    });
+    const bot = { botId: "bot-0", botName: "Bot" };
     prisma.$queryRaw
-      .mockResolvedValueOnce([{ artifactId: "artifact-0", id: "message-0", seq: 1 }])
-      .mockResolvedValueOnce([{ artifactId: "group-artifact-0", id: "group-message", seq: 2 }]);
+      .mockResolvedValueOnce([
+        { ...shown("artifact-0", "message-2", 6), versionIds: ["artifact-0", "version-2"] },
+      ])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { ...row("message-2", "version-2"), ...bot },
+        // Another file with the same name, which is no file result.
+        { ...row("message-1", "namesake"), ...bot },
+      ])
+      // An upload from before group ownership was stored belongs to a bot, so no file result.
+      .mockResolvedValueOnce([
+        { ...row("message-0", "artifact-0"), groupId: "group-1", groupName: "Group" },
+      ]);
+    const hits = await querySpaceSearch(prisma as unknown as PrismaClient, actor, "report");
+    expect(hits.map(({ kind, messageId }) => [kind, messageId])).toEqual([
+      ["file", "message-2"],
+      ["message", "message-1"],
+      ["message", "message-0"],
+    ]);
+  });
+
+  it("describes a file by its short type and readable size", async () => {
+    const { prisma } = fixture(1);
+    const file = {
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      size: 48_213,
+    };
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ ...shown("artifact-0", "message-0", 1), ...file }])
+      .mockResolvedValueOnce([{ ...shown("group-artifact-0", "group-message", 2), ...file }]);
     const hits = await querySpaceSearch(prisma as unknown as PrismaClient, actor, "report");
     expect(hits.map((hit) => hit.snippet)).toEqual(["XLSX · 47.1 KB", "XLSX · 47.1 KB"]);
   });
@@ -116,7 +160,7 @@ describe("search saturation", () => {
       .mockReset()
       .mockResolvedValueOnce(artifacts.slice(0, scenario.direct))
       .mockResolvedValueOnce(groupArtifacts.slice(0, scenario.grouped));
-    const reference = (id: string) => ({ artifactId: id, id: `message-${id}`, seq: 7 });
+    const reference = (id: string) => shown(id, `message-${id}`, 7);
     if (scenario.direct)
       prisma.$queryRaw.mockResolvedValueOnce(artifacts.map((a) => reference(a.id)));
     if (scenario.grouped)
@@ -219,9 +263,7 @@ it("applies group eligibility before name and artifact limits", async () => {
         .filter((file) => !where.groupId?.in || where.groupId.in.includes(file.groupId))
         .slice(0, take),
     );
-  prisma.$queryRaw.mockResolvedValueOnce([
-    { artifactId: "file-group-test", id: "message-test", seq: 1 },
-  ]);
+  prisma.$queryRaw.mockResolvedValueOnce([shown("file-group-test", "message-test", 1)]);
 
   const hits = await querySpaceSearch(prisma as never, actor, "report");
   expect(hits.map(({ kind, groupId }) => ({ kind, groupId }))).toEqual([
