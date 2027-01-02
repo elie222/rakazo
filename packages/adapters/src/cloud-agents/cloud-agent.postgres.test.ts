@@ -10,6 +10,7 @@ import {
   asSystem,
   clearThread,
   createDb,
+  createThreadMessageInTransaction,
   RunHistoryWriteError,
   runAsSystem,
   runAsTenant,
@@ -444,6 +445,26 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await h.wakes()).toHaveLength(1);
     },
   );
+
+  it("posts the files once when a person's message took a guessed nonce", async () => {
+    const h = await setup();
+    const id = await h.launch();
+    await h.poll(id);
+    await asSystem(prisma).$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
+        threadId: h.thread.id,
+        role: "user",
+        blocks: [{ kind: "text", text: "Hello" }],
+        clientNonce: `cloud-agent-files:${id}:0`,
+      }),
+    );
+    await h.finish(id, { "artifacts/demo.png": new TextEncoder().encode("made by the agent") });
+    await h.poll(id);
+    expect(await h.state(id)).toMatchObject({ status: "finished", nextPollAt: null });
+    expect(await h.postedFiles()).toEqual([[false], ["demo.png"]]);
+    expect(await asSystem(prisma).artifact.count({ where: { spaceId: h.id } })).toBe(1);
+    expect(await h.wakes()).toHaveLength(1);
+  });
 
   it("keeps no file of a chat cleared while it was copied", async () => {
     const h = await setup();

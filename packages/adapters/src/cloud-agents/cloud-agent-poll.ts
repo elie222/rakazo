@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type {
   AdapterContext,
   BackgroundJobPayloads,
@@ -422,7 +423,8 @@ async function finishPoll(
           "bot",
           files,
           undefined,
-          cloudAgentFilesNonce(agent.id, saved.generation),
+          // People choose the nonces of their own messages, so this one cannot be guessable.
+          `${cloudAgentFilesNonce(agent.id, saved.generation)}:${randomUUID()}`,
           true,
         );
         seq = posted.eventSeq;
