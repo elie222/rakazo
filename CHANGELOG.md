@@ -6,6 +6,70 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.52.0] - 2027-01-02
+
+### Added
+
+- Skills and bot instructions keep a full edit history. A **Changes** screen shows what changed and lets you **Roll back** or **Redo**, and saving a skill that has a newer version warns you first.
+- After an online meeting with a shared transcript, the bot posts a short recap in its chat with the transcript attached. Routines can also start when a shared transcript is ready, with the `meeting.transcript.ready` Space event.
+- Pages can show live data from their owner's custom MCP server or custom API without a connected app.
+- Owners can retire a bot's built-in email address without deleting the bot, using **Unlink email address**. The address stops receiving mail and can't be claimed again, and saved mail stays readable.
+- **Connect your apps** is a new optional onboarding step right after model setup, and your first bot suggests tasks based on what you connected. The Getting Started checklist has a **Get desktop app** or **Get mobile app** step that earns bonus credits once you sign in on that app.
+- **Mobile:** Search can be filtered by **All**, **Messages**, **Bots**, **Group Chats**, **Files** or **Routines**, and **Find in chat** steps through matches in one conversation.
+- **Mobile:** Charts that bots draw show inline in chats instead of a file name. Tap a bar, line or dot to see its values.
+
+### Security
+
+- Logs redact private keys, passphrases and more provider token formats.
+- Error messages from the CreateOS computer provider no longer include API keys, credentials or the control plane URL.
+
+### Changed
+
+- The model picker groups model routers such as OpenRouter behind their own rows, so their models no longer crowd out your other providers. **Mobile:** The picker opens at the top of the list, and the picker in bot settings has an **Add provider** action.
+- **Mobile:** The app starts faster, scrolling long chats is smoother, and opening chats in other Spaces or on another saved server is quicker.
+- **Desktop:** The app starts faster and shows its window once the first screen is ready, and switching servers is faster. **macOS:** Scrolling bounces natively, the pointer stays visible while you type, and the window buttons stay centered when you zoom or leave full screen.
+- **Web:** Long chats stay responsive, switching chats makes fewer repeat requests, and messages with several attachments send faster.
+- Illustrated avatar sets animate while a bot is working.
+- **Web:** Avatar Studio keeps your changes only when you click **Save**, and closing it discards them. **Reset** is now **Use default**.
+- Bot settings hide **Conversations** and **Share** when no one else is in the Space. In a solo personal Space, bots can be set as **Primary bot** and use **Proactive suggestions**.
+- Pop-up notices have a close button, and the **Prompt cache reset** notice no longer appears early in a chat.
+- Long chats and resumed runs reuse the prompt cache more often.
+- A payment card that already started a free trial can't start another on a different account. You can go straight to paid checkout instead.
+- The Daytona computer provider runs on Daytona's newer platform. Existing Daytona computers are replaced with new ones restored from their saved workspace.
+
+### Fixed
+
+- Recovering from a model sign-in error is easier: the chat error opens the failing connection with **Sign in again** or **Replace key**, and switching models clears the old error. Subscription sign-ins refresh and retry when the provider rejects them early.
+- Paused routines turn back on when credits arrive from a redeemed code, grant, referral reward, monthly allowance or trial credit, not only from a purchase. When a routine pauses because model credits ran out, the bot says so and explains how to restart it.
+- Runs no longer loop on the same tool call when a model sends blank text between calls.
+- A bot limited to certain skills can finish and use a skill it creates, as long as the person it works for can change the bot's settings.
+- Routines and live pages can use either of two connected accounts of the same app, and routine triggers and live pages work with custom APIs that have more than 20 actions. One refused app event no longer stops your other app-triggered routines from being set up.
+- A frozen MCP server no longer holds up live page data from other servers.
+- Signing in to an MCP server sends its configured headers with token requests to that server.
+- Saving new memories no longer fails when several are saved at the same moment.
+- Message search matches only words you can see.
+- Meetings: **Recent meetings** are dated by when they took place, skipped, removed or moved meetings no longer stay on the Calendar as Done, a failed meeting no longer returns as planned, and meetings are named after their platform instead of an internal ID.
+- Archived mail marked unread shows as unread.
+- In Telegram, WhatsApp and Slack 1:1 chats, you're told when a bot is waiting for you to review a connection request in the app.
+- Bots read animated and video Telegram stickers as their emoji, and see images sent inline in Teams direct messages.
+- A live call that falls back to turn-by-turn no longer counts down the live session's time limit.
+- Bots on Boat computers recover when a connection to the computer times out, and scripts on Daytona computers stay executable after files are restored. Bot computers no longer block ordinary commands because quoted text mentions a guarded command.
+- **Desktop:** **Browser routing** works on Boat computers instead of browsing from the cloud.
+- **Web:** Reloading or opening a link to an older message shows that message instead of the newest ones.
+- **Web:** Editing a calendar entry saves only what you changed, so it no longer undoes updates made by a bot or another device.
+- **Web:** Text typed in Mail while a reply is sending is kept, and pressing `e` while a conversation is loading or failed to load no longer archives a different one.
+- **Web:** Pressing Enter on **Add provider** or Back in a model picker no longer switches your model, and switching a chat's model right after a reply shows the **Prompt cache reset** notice.
+- **Web:** A long composer placeholder expands the composer instead of being cut off.
+- **Web** and **Desktop:** A deleted bot no longer briefly reappears when you switch Spaces.
+- **Mobile:** A mail reply goes to the person you started it for, even if new mail arrives while you type.
+- **Mobile:** Opening a chat in another Space of the same organization no longer reloads the chat or downloads your other chats again.
+- **Self-host:** Starting the API no longer floods your DNS server with repeated lookups while the plugin catalog loads.
+
+### Self-host upgrade notes
+
+- If you use Daytona, each existing computer is replaced with a new one the next time it reconnects, with its files restored from the saved workspace.
+- If billing with free trials is enabled, run `node dist/cli/admin.js billing backfill-trial-cards` after the migration to preview past trial cards, then again with `--confirm` to record them.
+
 ## [0.51.0] - 2027-01-01
 
 ### Added
