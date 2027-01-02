@@ -26,10 +26,10 @@ import {
   SettingsInputRow,
   SettingsRow,
 } from "../components/settings/settings-group";
+import { ErrorText } from "../components/ui/error-text";
 import { LoadFailure } from "../components/ui/load-failure";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
-import { mobileTokens } from "../lib/appearance/appearance";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { useRecordingAccount } from "../lib/meetings/recording-device";
@@ -216,9 +216,7 @@ function OnlineMeetings({
           onRetry={() => void list.refetch({ cancelRefetch: false })}
         />
       ) : errorMessage ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {errorMessage}
-        </Text>
+        <ErrorText>{errorMessage}</ErrorText>
       ) : null}
       {list.data?.enabled && calendar.data?.available ? (
         <SettingsGroup>
@@ -366,6 +364,5 @@ function createStyles() {
     },
     content: { padding: 16, gap: 16 },
     note: { color: native.secondaryLabel },
-    error: { color: mobileTokens().destructive },
   });
 }

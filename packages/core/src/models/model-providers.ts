@@ -1,5 +1,6 @@
 import type {
   Bot,
+  CompatibleEndpointPreset,
   ModelApiProtocol,
   ModelCatalogEntry,
   ModelSettings,
@@ -8,11 +9,15 @@ import type {
 } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  compatibleEndpointPresets,
   compatibleModelLabel,
+  connectionProviderName,
   distinctConnectionNames,
+  matchCompatibleEndpointPreset,
   modelConnectionNames,
   normalizeOpenAiCompatibleBaseUrl,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  providerDisplayName,
   selectCompatibleModelCredential,
   visibleModelLabel,
   withConnectionName,
@@ -134,6 +139,107 @@ export function popularModelProvidersFirst<T>(
   );
 }
 
+/** A provider row that can be connected from settings or pickers. */
+export type ConnectableModelProvider = {
+  id: string;
+  name: string;
+  /** Catalog auth capability (e.g. "cli", "oauth", "both", "api-key"). */
+  auth?: ModelCatalogEntry["auth"];
+  /** Chosen auth mode when a provider offers both subscription sign-in and an API key. */
+  connectAuth?: ModelProviderAuth;
+  /** Preset base URL for a hosted OpenAI-compatible service. */
+  baseUrl?: string;
+};
+
+/** Stable key for a connectable provider, distinguishing split sign-in/key entries and presets. */
+export function connectableProviderKey(
+  provider: Pick<ConnectableModelProvider, "id" | "connectAuth" | "baseUrl">,
+): string {
+  return `${provider.id}:${provider.connectAuth ?? ""}:${provider.baseUrl ?? ""}`;
+}
+
+type ConnectableCatalogEntry = Pick<
+  ModelCatalogEntry,
+  | "provider"
+  | "providerName"
+  | "subscriptionName"
+  | "subscriptionNameId"
+  | "auth"
+  | "signIn"
+  | "endpointPresets"
+>;
+
+/**
+ * Every connectable provider in the same curated order as sign-up: subscriptions and main API
+ * providers first, then every other provider and hosted compatible preset alphabetically.
+ */
+export function connectableModelProviders<T extends ConnectableCatalogEntry>(
+  catalog: readonly T[],
+  localize: (entry: T) => T = (entry) => entry,
+): ConnectableModelProvider[] {
+  const byId = new Map<string, T>();
+  for (const entry of catalog) {
+    if (!byId.has(entry.provider)) byId.set(entry.provider, localize(entry));
+  }
+  const hasCodex = byId.has("openai-codex");
+  const main: ConnectableModelProvider[] = [];
+  const included = new Set<string>();
+  for (const option of MAIN_MODEL_PROVIDER_OPTIONS) {
+    const entry = byId.get(option.provider);
+    if (!entry) continue;
+    const hasSignIn = entry.signIn !== undefined || entry.auth === "oauth" || entry.auth === "both";
+    if (option.auth === "sign-in") {
+      if (!hasSignIn) continue;
+      included.add(option.provider);
+      main.push({
+        id: option.provider,
+        name: providerDisplayName(entry, "sign-in"),
+        ...(entry.auth ? { auth: entry.auth } : {}),
+        connectAuth: "sign-in",
+      });
+      continue;
+    }
+    if (option.auth === "key") {
+      if (entry.auth === "oauth" || entry.auth === "cli") continue;
+      included.add(option.provider);
+      main.push({
+        id: option.provider,
+        name: hasSignIn
+          ? (option.apiLabel ?? providerDisplayName(entry, "key"))
+          : providerDisplayName(entry),
+        ...(entry.auth ? { auth: entry.auth } : {}),
+        ...(hasSignIn ? { connectAuth: "key" as const } : {}),
+      });
+      continue;
+    }
+    included.add(option.provider);
+    const useApiLabel = option.provider === "openai" ? hasCodex : true;
+    main.push({
+      id: option.provider,
+      name: (useApiLabel ? option.apiLabel : undefined) ?? providerDisplayName(entry),
+      ...(entry.auth ? { auth: entry.auth } : {}),
+    });
+  }
+  const rest: ConnectableModelProvider[] = [];
+  for (const [id, entry] of byId) {
+    if (included.has(id)) continue;
+    rest.push({
+      id,
+      name: connectionProviderName(entry),
+      ...(entry.auth ? { auth: entry.auth } : {}),
+    });
+  }
+  for (const preset of compatibleEndpointPresets(catalog)) {
+    rest.push({
+      id: OPENAI_COMPATIBLE_PROVIDER_ID,
+      name: preset.name,
+      baseUrl: preset.baseUrl,
+    });
+  }
+  rest.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  return [...main, ...rest];
+}
+
 /**
  * Model to preselect when a provider row is opened: the saved/preferred id
  * when that provider carries it, otherwise its recommended model, then its
@@ -184,6 +290,8 @@ export type ConnectedModelChoice = {
   modelLabel?: string;
   /** The catalog says whether the model reads images; unknown for free-form ids. */
   images?: boolean;
+  /** True when the serving connection is a multi-vendor model router (e.g. OpenRouter, Concentrate). */
+  modelRouter?: boolean;
 };
 
 type CatalogModelRef = {
@@ -196,6 +304,7 @@ type CatalogModelRef = {
   auth?: ModelCatalogEntry["auth"];
   placeholder?: boolean;
   images?: boolean;
+  endpointPresets?: CompatibleEndpointPreset[];
   /** The connections that serve the model, when not every connection of its provider does. */
   credentialIds?: readonly string[];
 };
@@ -206,6 +315,8 @@ type CredentialModelRef = {
   authKind?: string;
   provider: string;
   label: string;
+  baseUrl?: string;
+  endpointName?: string;
   modelId?: string | null;
   enabledModelIds?: readonly string[] | null;
   modelLabels?: Readonly<Record<string, string>>;
@@ -495,6 +606,16 @@ export function connectedModelChoices(
     const label = original.id && names.get(original.id);
     return label && label !== original.label ? { ...original, label } : original;
   });
+  const endpointPresets = compatibleEndpointPresets(catalog);
+  const isCredentialRouter = (credential: CredentialModelRef): boolean => {
+    if (canonicalPiProviderId(credential.provider) === "openrouter") return true;
+    if (credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) return false;
+    const preset = matchCompatibleEndpointPreset(endpointPresets, credential.baseUrl);
+    if (preset?.modelRouter || preset?.id === "concentrate") return true;
+    if (credential.endpointName?.toLowerCase().includes("concentrate")) return true;
+    if (credential.baseUrl?.toLowerCase().includes("concentrate.ai")) return true;
+    return false;
+  };
   for (const credential of namedCredentials) {
     const allProviderModels =
       modelsByProvider.get(canonicalPiProviderId(credential.provider)) ?? [];
@@ -538,6 +659,10 @@ export function connectedModelChoices(
           : catalogChoices(providerModels, credential.preserveModelOrder);
     if (credential.displayOnlyModelId)
       next = next.filter((row) => row.modelId !== credential.displayOnlyModelId);
+    const router = isCredentialRouter(credential);
+    if (router) {
+      next = next.map((choice) => ({ ...choice, modelRouter: true }));
+    }
     choices.push(
       ...(ownRows(credential)
         ? next.map((choice) => ({
@@ -707,6 +832,8 @@ export type ChatModelChoice = {
   title?: string;
   detail?: string;
   images?: boolean;
+  /** True when this choice comes from a multi-vendor model router (e.g. OpenRouter, Concentrate). */
+  modelRouter?: boolean;
 };
 
 function modelHeading(choice: ChatModelChoice) {

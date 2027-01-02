@@ -63,7 +63,6 @@ describe("a run whose sender has left the space", () => {
     expect(prisma.spaceMember.findUnique).toHaveBeenCalledWith({
       where: {
         spaceId_userId: { spaceId: "space-1", userId: "former-member" },
-        space: { deletingAt: null },
       },
       select: { id: true },
     });

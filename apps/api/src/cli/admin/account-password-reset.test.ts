@@ -23,10 +23,10 @@ function createFakePrisma(options: { hasCredential?: boolean; sessionsRevoked?: 
   const verificationDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
   const userDeviceFindMany = vi.fn().mockResolvedValue([{ id: "dev_1" }]);
   const userDeviceUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
-  const executeRaw = vi.fn().mockResolvedValue(1);
+  const queryRaw = vi.fn().mockResolvedValue([{ lock: "" }]);
   const securityEventCreate = vi.fn().mockResolvedValue({ id: "sec_1" });
   const tx = {
-    $executeRaw: executeRaw,
+    $queryRaw: queryRaw,
     account: { updateMany: accountUpdateMany, create: accountCreate },
     session: { deleteMany: sessionDeleteMany },
     desktopPushDevice: { deleteMany: desktopPushDeleteMany },
@@ -46,7 +46,7 @@ function createFakePrisma(options: { hasCredential?: boolean; sessionsRevoked?: 
     prisma,
     findMany,
     findUnique,
-    executeRaw,
+    queryRaw,
     accountUpdateMany,
     accountCreate,
     sessionDeleteMany,
@@ -156,7 +156,7 @@ describe("resetAccountPassword", () => {
       sessionsRevoked: 3,
     });
 
-    expect(db.executeRaw).toHaveBeenCalledTimes(2);
+    expect(db.queryRaw).toHaveBeenCalledTimes(2);
     expect(db.accountCreate).toHaveBeenCalledTimes(1);
     const created = db.accountCreate.mock.calls[0]?.[0]?.data;
     expect(created).toMatchObject({

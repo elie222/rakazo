@@ -7,6 +7,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { computerTestSandbox } from "../computers/computer-test-config.js";
 import { FLOWS } from "../flows/index.js";
@@ -287,6 +288,6 @@ function markdownReport(report: FlowResult & { sandbox: string; botModel?: strin
 }
 
 main().catch((error) => {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(errorMessage(error));
   process.exitCode = 1;
 });

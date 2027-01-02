@@ -3,6 +3,7 @@ import { unavailableFileLine } from "@rakazo/adapters";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import {
   AttachmentValidationError,
+  errorMessage,
   normalizeVoiceTranscript,
   requestDeadline,
   withAbort,
@@ -114,7 +115,7 @@ export async function storeInboundAttachments(
       });
     } catch (error) {
       getLogger().warn("inbound attachment was not stored", {
-        reason: error instanceof Error ? error.message : String(error),
+        reason: errorMessage(error),
       });
       unavailable.push(
         label(
@@ -177,7 +178,7 @@ async function withVoiceTranscript(
   }).catch((error) => {
     // Reason only: the audio and the transcript never reach the log.
     getLogger().warn("messaging attachment transcription failed", {
-      reason: error instanceof Error ? error.message : String(error),
+      reason: errorMessage(error),
     });
     return null;
   });

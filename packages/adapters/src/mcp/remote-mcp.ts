@@ -20,7 +20,7 @@ import {
   MCP_APP_READ_TIMEOUT_MS,
   normalizeHost,
 } from "@rakazo/contracts";
-import { cancelResponseBody, settleWithTimeout } from "@rakazo/core";
+import { cancelResponseBody, errorMessage, settleWithTimeout } from "@rakazo/core";
 import { Agent } from "undici";
 import { sensitiveQueryParameter } from "../integrations/connector-http.js";
 import { combineSignals } from "../integrations/connector-safety.js";
@@ -339,7 +339,7 @@ async function remoteMcpConnection(options: RemoteMcpOptions, reusable = false) 
         response = await safeFetch(input, init);
       } catch (error) {
         if (!reusable || error instanceof ConnectorRedirectError) throw error;
-        throw new RemoteMcpTransportError(error instanceof Error ? error.message : String(error), {
+        throw new RemoteMcpTransportError(errorMessage(error), {
           cause: error,
         });
       }

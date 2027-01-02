@@ -42,6 +42,11 @@ export function isComputerAllowanceUsed(message: string | null | undefined): boo
   return message?.startsWith(COMPUTER_ALLOWANCE_USED_ERROR) ?? false;
 }
 
+/** Whether an error says the account the person connected themselves refused to start a computer. */
+export function isComputerOwnAccountRefused(message: string | null | undefined): boolean {
+  return message?.startsWith(COMPUTER_OWN_ACCOUNT_ERROR) ?? false;
+}
+
 /** Exact token a silent run must emit as its entire final assistant reply. */
 export const NO_RESPONSE = "NO_RESPONSE";
 

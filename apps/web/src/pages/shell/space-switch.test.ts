@@ -1,3 +1,4 @@
+import type { AppBootstrap, Space } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 type Transition = { update: () => Promise<void>; done: () => void; skip: () => void };
@@ -167,5 +168,48 @@ describe("space switch decision", () => {
   it("reloads if a call starts before the transition commits", async () => {
     const { spaceSwitchDecision } = await import("./space-switch");
     expect(spaceSwitchDecision(true, "/app/a", "/app/a", true)).toBe("reload");
+  });
+});
+
+describe("what a space visited before opens with", () => {
+  const saved = {
+    me: { spaceId: "work" },
+    bots: [{ id: "sales", name: "Sales", threadId: "thread" }, { id: "deleted" }],
+    groups: [{ id: "standup" }],
+    botSections: [],
+    spaces: [],
+  } as unknown as AppBootstrap;
+  const shown = [
+    {
+      id: "work",
+      bots: [{ id: "added" }, { id: "sales", name: "Deals" }],
+      groups: [{ id: "standup" }, { id: "added" }],
+      botSections: [{ id: "leads" }],
+    },
+  ] as unknown as Space[];
+
+  it("lists its saved chats as the sidebar shows them now", async () => {
+    const { seedForSwitch } = await import("./space-switch");
+    expect(seedForSwitch(saved, shown, { botId: "sales" })).toEqual({
+      ...saved,
+      bots: [{ id: "sales", name: "Deals", threadId: "thread" }],
+      botSections: [{ id: "leads" }],
+      spaces: shown,
+    });
+  });
+
+  it("keeps its saved sidebar when the one on screen does not list the space", async () => {
+    const { seedForSwitch } = await import("./space-switch");
+    expect(seedForSwitch(saved, [], { groupId: "standup" })).toBe(saved);
+  });
+
+  it.each([
+    { target: { botId: "added" }, opens: false },
+    { target: { groupId: "added" }, opens: false },
+    { target: { groupId: "standup" }, opens: true },
+    { target: {}, opens: true },
+  ])("opens $target at once: $opens", async ({ target, opens }) => {
+    const { seedForSwitch } = await import("./space-switch");
+    expect(Boolean(seedForSwitch(saved, shown, target))).toBe(opens);
   });
 });

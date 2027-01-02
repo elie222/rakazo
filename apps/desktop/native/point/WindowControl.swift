@@ -91,10 +91,11 @@ func runControl(_ pid: pid_t, _ number: CGWindowID) -> Never {
       guard sameControls(), drain(),
         let focusedWindow: AXUIElement = attribute(application, kAXFocusedWindowAttribute),
         CFEqual(focusedWindow, root) else { return "stale" }
-      approved = allowForeground(bot: bot, target: name, valid: valid)
+      let answer = allowForeground(bot: bot, target: name, valid: valid)
+      approved = answer == "ok"
       approvedAt = ProcessInfo.processInfo.systemUptime
       if !approved { nonce = nil }
-      return approved ? "ok" : "denied"
+      return answer
     }
     nonce = nil
     if step == "fill" { return drain() ? "ok" : "stale" }

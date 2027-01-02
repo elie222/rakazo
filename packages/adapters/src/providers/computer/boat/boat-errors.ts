@@ -49,6 +49,15 @@ export function boatReadOnlyFilesystem(error: unknown): boolean {
   );
 }
 
+/** Boat's sandbox filesystem mount disconnected, so its runner cannot start commands. */
+export function boatFilesystemDisconnected(error: unknown): boolean {
+  return (
+    error instanceof BoatApiError &&
+    error.code === "sandbox_direct_failed" &&
+    /\bENOTCONN\b/i.test(error.message)
+  );
+}
+
 export function boatResumeInProgress(error: unknown): boolean {
   return (
     error instanceof BoatApiError &&
@@ -172,6 +181,11 @@ export function wrapBoatCall<Args extends unknown[], Result>(
       }
       // Boat is still applying another change, such as a keep-alive; a later stop succeeds.
       if (wrapped.code === "stop_failed" && /\bis updating\b/i.test(wrapped.message)) {
+        throw new SandboxUnresponsiveError(wrapped.message, { cause: wrapped });
+      }
+      // Boat's API could not reach the machine's node, so the call never got there. The machine
+      // and its disk are left as they were, and a later attempt finds the node answering.
+      if (wrapped.code === "node_unreachable") {
         throw new SandboxUnresponsiveError(wrapped.message, { cause: wrapped });
       }
       throw wrapped;

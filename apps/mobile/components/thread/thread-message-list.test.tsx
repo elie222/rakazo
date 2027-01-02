@@ -10,19 +10,25 @@ import { ThreadMessageList } from "./thread-message-list";
 
 const native = vi.hoisted(() => ({
   os: "ios",
-  flat: null as Record<string, unknown> | null,
+  legend: null as Record<string, unknown> | null,
   scroll: null as Record<string, unknown> | null,
   scrollMounts: 0,
 }));
+
+vi.mock("@legendapp/list/react-native", async () => {
+  const { createElement } = await import("react");
+  return {
+    LegendList: (props: Record<string, unknown>) => {
+      native.legend = props;
+      return createElement("div", { "data-list": "legend" });
+    },
+  };
+});
 
 vi.mock("react-native", async () => {
   const { createElement, useEffect } = await import("react");
   return {
     ActivityIndicator: () => null,
-    FlatList: (props: Record<string, unknown>) => {
-      native.flat = props;
-      return createElement("div", { "data-list": "flat" });
-    },
     Platform: {
       get OS() {
         return native.os;
@@ -118,7 +124,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   native.os = "ios";
-  native.flat = null;
+  native.legend = null;
   native.scroll = null;
   native.scrollMounts = 0;
   container = document.createElement("div");
@@ -129,13 +135,36 @@ afterEach(() => {
   container.remove();
 });
 
-it("pads message content and leaves the live list frame on the screen edge", async () => {
+it("pads message content and configures non-inverted LegendList on the screen edge", async () => {
   const root = createRoot(container);
-  await act(async () => root.render(createElement(ThreadMessageList, listProps())));
-  const frame = flatten(native.flat?.style);
-  const content = flatten(native.flat?.contentContainerStyle);
+  const loadEarlier = createElement("div", { "data-control": "earlier" });
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({ bottomInset: 24, loadEarlierControl: loadEarlier }),
+      ),
+    ),
+  );
+  const frame = flatten(native.legend?.style);
+  const content = flatten(native.legend?.contentContainerStyle);
   expect(frame).toEqual({ flex: 1 });
-  expect(content).toMatchObject({ paddingStart: 60, paddingEnd: 28, paddingBottom: 80 });
+  expect(content).toMatchObject({
+    paddingStart: 60,
+    paddingEnd: 28,
+    paddingTop: 80,
+    paddingBottom: 40,
+  });
+  expect(native.legend?.inverted).toBeUndefined();
+  expect(native.legend?.alignItemsAtEnd).toBe(true);
+  expect(native.legend?.initialScrollAtEnd).toBe(true);
+  expect(native.legend?.maintainVisibleContentPosition).toBe(true);
+  expect(native.legend?.maintainScrollAtEnd).toEqual({
+    animated: false,
+    on: { dataChange: true, itemLayout: true, layout: true },
+  });
+  expect(native.legend?.ListHeaderComponent).toBe(loadEarlier);
+  expect(native.legend?.ListFooterComponent).toBeDefined();
   await act(async () => root.unmount());
 });
 
@@ -152,12 +181,12 @@ it("pads a pinned page the same way and keeps the jump button on the column edge
   await act(async () => root.unmount());
 });
 
-it("swaps the live list's side padding for Android's mirrored inverted list only", async () => {
+it("keeps natural side padding on Android without an inverted mirror swap", async () => {
   native.os = "android";
   const root = createRoot(container);
   await act(async () => root.render(createElement(ThreadMessageList, listProps())));
-  const live = flatten(native.flat?.contentContainerStyle);
-  expect(live).toMatchObject({ paddingStart: 28, paddingEnd: 60 });
+  const live = flatten(native.legend?.contentContainerStyle);
+  expect(live).toMatchObject({ paddingStart: 60, paddingEnd: 28 });
   await act(async () =>
     root.render(createElement(ThreadMessageList, listProps({ showPinnedPage: true }))),
   );

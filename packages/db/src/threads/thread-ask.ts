@@ -210,16 +210,14 @@ async function commitAnswerRunInput(
   tx: Prisma.TransactionClient,
   input: AnswerRunInput,
   runSecretWriter?: RunSecretWriter,
-): Promise<{
-  threadId: string;
-  seq: number;
-  approval?: { decision: string; effectKind: string; effectId: string };
-} | null> {
-  if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER)
+) {
+  if (runSecretWriter && !input.dismiss) await lockRows(tx, { user: input.answeredByUserId });
+  if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER) {
     await lockStandingApprovalServer(tx, input, (msg) => {
       const ask = pendingAskIn(msg)?.ask;
       return ask && isApprovalAskBlock(ask) ? ask : undefined;
     });
+  }
   await lockRows(tx, { threads: input.threadId });
   const run = await tx.run.findFirst({
     where: {

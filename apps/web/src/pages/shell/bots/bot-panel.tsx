@@ -30,7 +30,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
-import { BotEmailAddressField, BotEmailRecipients } from "../../../components/BotEmailAddressField";
+import { BotEmailSettings } from "../../../components/BotEmailAddressField";
 import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ComputerTimeLimit } from "../../../components/computers/ComputerTimeLimit";
@@ -57,6 +57,7 @@ import {
   ToolsGroup,
   VoiceRow,
 } from "./bot-settings-sections";
+import { BotSkillsRow } from "./bot-skills-row";
 import { BrowserRoutingSetting } from "./browser-routing-setting";
 import { InlineProfileField } from "./inline-profile-field";
 import { InstructionSettings } from "./instruction-settings";
@@ -136,6 +137,8 @@ export function BotSettings({
     modelId?: string | null;
     thinkingLevel?: ThinkingLevel | null;
     disabledBuiltinTools?: string[];
+    allSkills?: boolean;
+    allowedSkillIds?: string[];
   }) => Promise<Bot | void>;
   onExport: () => Promise<void>;
   onClear: () => void;
@@ -278,8 +281,11 @@ export function BotSettings({
         isPrimary?: boolean;
         proactiveEnabled?: boolean;
         replyMode?: ReplyMode;
+        conversationMode?: ConversationMode;
         disabledBuiltinTools?: string[];
         baseDisabledBuiltinTools?: string[];
+        allSkills?: boolean;
+        allowedSkillIds?: string[];
       },
       revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
     ) => Promise<void>
@@ -365,6 +371,8 @@ export function BotSettings({
       conversationMode?: ConversationMode;
       disabledBuiltinTools?: string[];
       baseDisabledBuiltinTools?: string[];
+      allSkills?: boolean;
+      allowedSkillIds?: string[];
     },
     revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
   ) {
@@ -375,31 +383,18 @@ export function BotSettings({
     try {
       setSaving(true);
       setError(null);
-      if (patchOverrides?.crossSpaceCommunication !== undefined) {
-        await onSave({ crossSpaceCommunication: patchOverrides.crossSpaceCommunication });
-        return;
-      }
       if (
+        patchOverrides?.crossSpaceCommunication !== undefined ||
         patchOverrides?.isPrimary !== undefined ||
-        patchOverrides?.proactiveEnabled !== undefined
+        patchOverrides?.proactiveEnabled !== undefined ||
+        patchOverrides?.dailyCheckIns !== undefined ||
+        patchOverrides?.fleetManagement !== undefined ||
+        patchOverrides?.replyMode !== undefined ||
+        patchOverrides?.conversationMode !== undefined ||
+        patchOverrides?.allSkills !== undefined ||
+        patchOverrides?.allowedSkillIds !== undefined
       ) {
         await onSave(patchOverrides);
-        return;
-      }
-      if (patchOverrides?.dailyCheckIns !== undefined) {
-        await onSave({ dailyCheckIns: patchOverrides.dailyCheckIns });
-        return;
-      }
-      if (patchOverrides?.fleetManagement !== undefined) {
-        await onSave({ fleetManagement: patchOverrides.fleetManagement });
-        return;
-      }
-      if (patchOverrides?.replyMode !== undefined) {
-        await onSave({ replyMode: patchOverrides.replyMode });
-        return;
-      }
-      if (patchOverrides?.conversationMode !== undefined) {
-        await onSave({ conversationMode: patchOverrides.conversationMode });
         return;
       }
       const selected = selectedModel;
@@ -549,6 +544,8 @@ export function BotSettings({
         setVoiceId(saved[4]);
       }
       setError(errorText(err, t`Could not save`));
+      // The skills row holds its own choice and undoes it when this rejects.
+      if (patchOverrides?.allSkills !== undefined) throw err;
     } finally {
       pendingSavesRef.current -= 1;
       if (pendingSavesRef.current === 0) {
@@ -588,6 +585,8 @@ export function BotSettings({
     replyMode?: ReplyMode;
     conversationMode?: ConversationMode;
     disabledBuiltinTools?: string[];
+    allSkills?: boolean;
+    allowedSkillIds?: string[];
   }) {
     // Serialize auto-saves so an older in-flight request cannot
     // finish after a newer one and clobber fields. Always call through a ref so
@@ -616,6 +615,7 @@ export function BotSettings({
   }, [advancedSnapshot]);
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
+  const [unlinking, setUnlinking] = useState<string | null>(null);
   const canGenerateAvatar = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
   const askForPictures = () => {
     offerComposerText(
@@ -663,6 +663,11 @@ export function BotSettings({
               <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
+              {email?.address ? (
+                <DropdownMenuItem onClick={() => setUnlinking(email.address)}>
+                  <Trans>Unlink email address</Trans>
+                </DropdownMenuItem>
+              ) : null}
               {email && !email.address && !claimingEmail ? (
                 <DropdownMenuItem onClick={() => setClaimingEmail(true)}>
                   <Trans>Get an email address</Trans>
@@ -729,20 +734,15 @@ export function BotSettings({
             }}
           />
           {email && (email.address || claimingEmail) ? (
-            <div data-testid="bot-email" className="mt-2 w-full max-w-sm text-left">
-              <BotEmailAddressField
-                bot={{ id: bot.id, name }}
-                domain={email.domain}
-                address={email.address}
-              />
-              {email.address && email.allowedRecipients ? (
-                <BotEmailRecipients
-                  key={bot.id}
-                  botId={bot.id}
-                  addresses={email.allowedRecipients}
-                />
-              ) : null}
-            </div>
+            <BotEmailSettings
+              bot={{ id: bot.id, name }}
+              email={email}
+              unlinking={unlinking}
+              onClose={() => {
+                setUnlinking(null);
+                setClaimingEmail(false);
+              }}
+            />
           ) : null}
         </div>
         <div className="space-y-6">
@@ -884,8 +884,17 @@ export function BotSettings({
                   void enqueueSave({ replyMode: next });
                 }}
               />
-              {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
-              {bot.canChangeConversationMode || conversationMode === "private" ? (
+              {settingsOpen ? (
+                <BotSkillsRow
+                  ids={ids}
+                  bot={bot}
+                  disabled={saving || !canEdit}
+                  onSave={enqueueSave}
+                />
+              ) : null}
+              {/* Multi-member conversation mode only matters once more than one person is in the space. */}
+              {(bot.spaceShared ?? true) &&
+              (bot.canChangeConversationMode || conversationMode === "private") ? (
                 <ConversationModeRow
                   ids={ids}
                   mode={conversationMode}
@@ -930,7 +939,9 @@ export function BotSettings({
               disabled={saving || !canEdit}
             />
             {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
-            {canManageAccess && settingsOpen ? (
+            {canManageAccess &&
+            settingsOpen &&
+            ((bot.spaceShared ?? true) || bot.access === "selected") ? (
               <BotAccessSection
                 botId={bot.id}
                 refreshKey={`${bot.computerMode ?? ""}:${bot.updatedAt}`}

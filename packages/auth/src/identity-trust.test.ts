@@ -705,7 +705,17 @@ describe("session credentials", () => {
     expect(signedIn.status).toBe(200);
   });
 
-  it("requires the password to delete an account, even from a fresh session", async () => {
+  it("accepts recent password authentication for deletion only on the signing-in session", async () => {
+    const f = fixture({ delivery: false });
+    const initial = await f.signup();
+    const original = ((await initial.json()) as { token: string }).token;
+    const { token } = (await (await f.signin()).json()) as { token: string };
+    expect((await f.request("/delete-user", {}, original)).status).toBe(400);
+    expect((await f.request("/delete-user", {}, token)).status).toBe(200);
+    expect(f.data.user).toHaveLength(0);
+  });
+
+  it("requires the password to delete an account from a signup session", async () => {
     const f = fixture({ delivery: false });
     const { token } = (await (await f.signup()).json()) as { token: string };
     for (const body of [{}, { password: "" }, { password: "wrong-password12" }]) {
@@ -839,6 +849,40 @@ describe("identity confirmation", () => {
     expect(await attempt("offline-password12")).toBe(200);
     expect(await attempt("wrong-password12")).toBe(400);
     expect(await attempt("offline-password12")).toBe(200);
+  });
+
+  it("keeps the deletion guess limit across resends until the next window", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const f = fixture();
+    const session = await codeAccount(f);
+    const send = () => f.request("/request-account-deletion", {}, session);
+    const submit = (token: string) => f.request("/delete-user", { token }, session);
+    for (let i = 0; i < 3; i++) {
+      expect((await send()).status).toBe(200);
+      expect((await submit(wrongCode(f.lastCode()))).status).toBe(400);
+    }
+    expect((await submit(f.lastCode())).status).toBe(429);
+    expect((await send()).status).toBe(429);
+    vi.setSystemTime(Date.now() + 600_001);
+    expect((await send()).status).toBe(200);
+    expect((await submit(f.lastCode())).status).toBe(200);
+  });
+
+  it("shares deletion limits across concurrent sessions without charging identity confirmation", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const f = fixture();
+    const tokens = [await codeAccount(f), await codeAccount(f)];
+    for (const path of ["/delete-user", "/request-account-deletion"]) {
+      const statuses = await Promise.all(
+        Array.from({ length: 8 }, (_, i) =>
+          f
+            .request(path, path === "/delete-user" ? { token: "000000" } : {}, tokens[i % 2])
+            .then((r) => r.status),
+        ),
+      );
+      expect(statuses.filter((status) => status === 429)).toHaveLength(5);
+    }
+    expect((await f.request("/request-identity-code", {}, tokens[0])).status).toBe(200);
   });
 
   it("confirms an account without a password by a single-use emailed code", async () => {

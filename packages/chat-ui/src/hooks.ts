@@ -283,4 +283,42 @@ export function useExpiringModelSignIn<
   };
 }
 
+/**
+ * Calls `onDismiss` when the active chat switches to a different model while the same failed run's
+ * model/provider error is still shown, so switching to a working model clears the stale banner.
+ */
+export function useDismissOnModelChange({
+  botId,
+  runId,
+  modelKey,
+  shouldDismiss,
+  onDismiss,
+}: {
+  botId?: string | undefined;
+  runId: string | null;
+  modelKey: string;
+  shouldDismiss: boolean;
+  onDismiss: () => void;
+}): void {
+  const errorModelRef = useRef<{ botId: string; runId: string; modelKey: string } | null>(null);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  useEffect(() => {
+    if (!botId || !runId || !shouldDismiss) {
+      errorModelRef.current = null;
+      return;
+    }
+    const prev = errorModelRef.current;
+    if (prev && prev.botId === botId && prev.runId === runId) {
+      if (modelKey && prev.modelKey !== modelKey) {
+        const hadPrevious = Boolean(prev.modelKey);
+        errorModelRef.current = { botId, runId, modelKey };
+        if (hadPrevious) onDismissRef.current();
+      }
+      return;
+    }
+    errorModelRef.current = { botId, runId, modelKey };
+  }, [botId, runId, modelKey, shouldDismiss]);
+}
+
 export { useReplyChain } from "./use-reply-chain.js";

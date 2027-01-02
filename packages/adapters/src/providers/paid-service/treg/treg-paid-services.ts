@@ -7,10 +7,10 @@ import type {
   PaidServiceParam,
   PaidServiceProvider,
 } from "@rakazo/adapter-kit";
-import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
+import { asRecord, cancelResponseBody, deadlineSignal } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
-import { asRecord, readBoundedText } from "../../../integrations/connector-http.js";
+import { readBoundedText } from "../../../integrations/connector-http.js";
 
 const SEARCH_LIMIT = 25;
 const SERVICE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,299}$/;

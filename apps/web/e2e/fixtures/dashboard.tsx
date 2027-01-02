@@ -12,6 +12,7 @@ import "../../src/styles.css";
 
 const params = new URLSearchParams(location.search);
 const theme = params.get("theme") ?? "light";
+const startEmpty = params.get("empty") === "1";
 document.documentElement.dataset.theme = theme;
 document.documentElement.classList.toggle("dark", theme === "dark");
 
@@ -233,8 +234,9 @@ window.fetch = async (input, init) => {
   if (pathname.endsWith("/rpc/dashboard/list")) {
     const status = (payload.status as "pending" | "resolved") ?? "pending";
     const botId = payload.botId as string | undefined;
-    const pendingCount = cards.filter((c) => c.status === "pending").length;
-    const matchingStatus = cards.filter((c) => c.status === status);
+    const activeCards = startEmpty ? [] : cards;
+    const pendingCount = activeCards.filter((c) => c.status === "pending").length;
+    const matchingStatus = activeCards.filter((c) => c.status === status);
     const bots = [...new Map(matchingStatus.map((c) => [c.botId, c.botName])).entries()].map(
       ([id, name]) => ({ id, name }),
     );

@@ -80,3 +80,40 @@ test("command palette switches bots and runs actions", async ({ page }, testInfo
   await page.getByRole("option", { name: "Settings: Models" }).click();
   await page.waitForURL(/[?&]settings=models/);
 });
+
+test("a bot named in another script stays beside its picture", async ({ page }, testInfo) => {
+  const stamp = Date.now();
+  await signup(page, `cmdk-names-${stamp}@rakazo.test`, "password12", "CmdK Names");
+  await completeOnboarding(page);
+  const { id } = await rpc<{ id: string }>(page, "bots/create", {
+    name: "مساعد السفر",
+    description: "Books flights and hotels",
+    instructions: "",
+    notifyOnFinish: true,
+    computerMode: "team",
+  });
+  await page.goto("/app");
+  await page.waitForURL(/\/app\/[^/]+$/);
+  await expect(
+    page
+      .locator("aside")
+      .first()
+      .getByRole("button", { name: /^مساعد السفر/ }),
+  ).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+K");
+  const option = page.getByTestId(`command-palette-bot-${id}`);
+  const name = option.getByText("مساعد السفر", { exact: true });
+  const description = option.getByText("Books flights and hotels", { exact: true });
+  await expect(name).toBeVisible();
+  await expect(description).toBeVisible();
+  await captureScreenshot(page, testInfo, "command-palette-name-in-another-script");
+
+  // Where the words start, not their box: a box as wide as the row hides the gap.
+  const wordsStart = (element: Element) => {
+    const words = document.createRange();
+    words.selectNodeContents(element);
+    return words.getBoundingClientRect().left;
+  };
+  const gap = (await name.evaluate(wordsStart)) - (await description.evaluate(wordsStart));
+  expect(Math.abs(gap)).toBeLessThan(4);
+});

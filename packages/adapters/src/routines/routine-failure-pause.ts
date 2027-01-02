@@ -1,9 +1,10 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
-import { isComputerAllowanceUsed } from "@rakazo/contracts";
+import { isComputerAllowanceUsed, isComputerOwnAccountRefused } from "@rakazo/contracts";
 import {
   isOneShotRoutineCrons,
   isServerRunError,
+  MODEL_CREDITS_EXHAUSTED_ERROR,
   nextCronDateAcross,
   normalizeRunError,
 } from "@rakazo/core";
@@ -83,7 +84,11 @@ async function failingStreak(
 }
 
 function pauseThreshold(error: string): number {
-  if (normalizeRunError(error).recovery === "signIn" || isComputerAllowanceUsed(error)) {
+  if (
+    normalizeRunError(error).recovery === "signIn" ||
+    isExhaustedAllowance(error) ||
+    isComputerOwnAccountRefused(error)
+  ) {
     return 1;
   }
   return ROUTINE_FAILURE_PAUSE_AFTER;
@@ -144,7 +149,11 @@ export async function pauseRoutineAfterRepeatedFailures(
       ? `I paused the **${paused.name}** routine because your model sign-in expired.\n\nSign in again in Settings → Models, then turn the routine back on.`
       : isComputerAllowanceUsed(paused.error)
         ? `I paused the **${paused.name}** routine because you have no computer hours left.\n\nUpgrade your plan in Settings → Billing, or switch to a smaller computer or your own device in Settings → Computers, then turn the routine back on.`
-        : `I paused the **${paused.name}** routine because its last ${paused.failureCount} runs failed: ${summary}\n\nReply here and I'll help fix it.`;
+        : isComputerOwnAccountRefused(paused.error)
+          ? `I paused the **${paused.name}** routine because your computer provider account needs an active plan or more credit.\n\nAdd a plan or credit with your provider, then turn the routine back on.`
+          : paused.error === MODEL_CREDITS_EXHAUSTED_ERROR
+            ? `I paused the **${paused.name}** routine because you don't have enough model credits.\n\nAdd credits in Settings → Billing and it turns back on by itself, or connect your own model in Settings → Models and turn it back on.`
+            : `I paused the **${paused.name}** routine because its last ${paused.failureCount} runs failed: ${summary}\n\nReply here and I'll help fix it.`;
   await postRoutineWatchMessage(deps, {
     spaceId: run.spaceId,
     threadId,
@@ -188,8 +197,13 @@ export async function failurePausedRunErrors(
   return errors;
 }
 
+function isExhaustedAllowance(error: string): boolean {
+  return error === MODEL_CREDITS_EXHAUSTED_ERROR || isComputerAllowanceUsed(error);
+}
+
 function isCreditOrComputerPauseError(error: string): boolean {
-  return isComputerAllowanceUsed(error) || normalizeRunError(error).kind === "credit";
+  if (isComputerOwnAccountRefused(error)) return false;
+  return isExhaustedAllowance(error) || normalizeRunError(error).kind === "credit";
 }
 
 /**

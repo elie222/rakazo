@@ -17,7 +17,7 @@ import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
 import { memo, useCallback, useMemo, useState } from "react";
 import type { PressableProps, TextProps } from "react-native";
-import { Alert, Pressable, Text, View } from "react-native";
+import { Alert, Platform, Pressable, Text, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
@@ -63,6 +63,7 @@ import { AudioAttachment } from "../media/audio-attachment";
 import { ImageAttachmentDeck } from "../media/image-attachment-deck";
 import { InlineImageAttachment } from "../media/inline-image-attachment";
 import { MessageMentions } from "../messages/bot-mention";
+import { ChartCard } from "../messages/chart-card";
 import { MessageCaption } from "../messages/message-caption";
 import { MessageTextCard } from "../messages/message-text-card";
 import { SpeakerLabel } from "../messages/speaker-label";
@@ -145,6 +146,7 @@ function isOwnCardBlock(block: MessageBlock): boolean {
   return (
     isSpecialMessageBlock(block) ||
     block.kind === "page" ||
+    block.kind === "chart" ||
     block.kind === "products" ||
     block.kind === "app" ||
     block.kind === "feedback_receipt" ||
@@ -185,6 +187,8 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
     const first = blocks[0]!;
     if (first.kind === "page")
       return <PageCard key={`page-${index}`} block={first} messageId={message.id} />;
+    if (first.kind === "chart")
+      return <ChartCard key={`chart-${index}`} block={first} actionProps={props.actionProps} />;
     if (first.kind === "feedback_receipt")
       return (
         <FeedbackReceiptCard key={first.reportId} block={first} actionProps={props.actionProps} />
@@ -195,7 +199,7 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`question-${index}`}
           block={first}
           messageId={message.id}
-          target={target}
+          target={{ ...target, sideThreadId: props.sideThreadId }}
           canAnswer={props.canAnswer}
         />
       );
@@ -260,6 +264,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   showBotSenderName,
   bots,
   groupId,
+  sideThreadId,
   message,
   members,
   canAnswer,
@@ -550,7 +555,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                 block={askBlock}
                 messageId={message.id}
                 runId={message.runId}
-                target={artifactTarget}
+                target={{ ...artifactTarget, sideThreadId }}
                 canAnswer={canAnswer}
               />
             ) : isUndoableChange(askBlock) ? (
@@ -592,7 +597,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                       // under its question reads at the size of the question and its options.
                       ...(askBlock.detailFormat === "code" ||
                       (!askBlock.detailFormat && askBlock.approvalEffectId)
-                        ? { ...typeScale.caption, fontFamily: "Menlo" }
+                        ? {
+                            ...typeScale.caption,
+                            fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+                          }
                         : typeScale.body),
                     }}
                   >

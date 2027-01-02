@@ -110,10 +110,17 @@ it("keeps the last day of an all-day entry, on the calendar and when editing it"
     await click("Offsite");
     await click("Edit");
     expect(input("cal-edit-end").value).toBe("2026-06-03");
+    await fill("cal-edit-end", "2026-06-04");
     const update = deferred<void>();
     api.calendar.updateEntry.mockReturnValue(update.promise);
     await act(async () => input("cal-edit-title").form!.requestSubmit());
     await act(flush);
+    expect(api.calendar.updateEntry).toHaveBeenLastCalledWith({
+      recordId: "1",
+      startsAt: new Date(2026, 5, 1).toISOString(),
+      endsAt: new Date(2026, 5, 5).toISOString(),
+      allDay: true,
+    });
     expect(input("cal-edit-title").matches(":disabled")).toBe(true);
     await act(async () => update.resolve());
   } finally {
@@ -257,6 +264,22 @@ it("keeps local changes during refresh and reads refreshed data after Cancel", a
     await click("Cancel");
     await click("Edit");
     expect(input("cal-edit-title").value).toBe("Remote");
+  } finally {
+    unmount();
+  }
+});
+
+it("saves only the title over an entry that changed elsewhere while editing", async () => {
+  const { unmount, entry, client } = await openEntry();
+  api.calendar.updateEntry.mockReset().mockResolvedValue({});
+  try {
+    await click("Edit");
+    api.calendar.range.mockResolvedValue([{ ...entry, status: "done", notes: "Moved" }]);
+    await act(async () => client.refetchQueries());
+    await act(flush);
+    await fill("cal-edit-title", "Revised");
+    await click("Save");
+    expect(api.calendar.updateEntry).toHaveBeenCalledWith({ recordId: "1", title: "Revised" });
   } finally {
     unmount();
   }

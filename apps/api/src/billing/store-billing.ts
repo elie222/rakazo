@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type {
   BillingProvider,
   BillingSubscriptionSnapshot,
+  ProductAnalytics,
   RealtimeFanout,
   StoreBillingProvider,
 } from "@rakazo/adapter-kit";
@@ -9,6 +10,7 @@ import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { BillingAccount, PrismaClient } from "@rakazo/db";
 import {
+  byokTierPriceCents,
   creditAccount,
   hasBillingAccess,
   needsBillingPortal,
@@ -39,9 +41,15 @@ export async function departingAccounts(prisma: PrismaClient, userId: string) {
 export function createStoreBilling(deps: {
   prisma: PrismaClient;
   activatePlan: (previous: BillingAccount, live: BillingSubscriptionSnapshot) => Promise<void>;
-  reportSync: (previous: BillingAccount, live: BillingSubscriptionSnapshot) => Promise<void>;
+  reportSync: (
+    previous: BillingAccount,
+    live: BillingSubscriptionSnapshot,
+    paymentDate?: (subscriptionId: string) => Promise<Date | null>,
+    billingProvider?: string,
+  ) => Promise<void>;
   provider: BillingProvider;
   stores?: StoreBillingProvider[];
+  analytics?: ProductAnalytics;
   realtime?: RealtimeFanout;
   managedOrganization: (actor: Actor) => Promise<{ organizationId: string }>;
   organizationBeingDeleted: (id: string) => Promise<boolean>;
@@ -120,7 +128,7 @@ export function createStoreBilling(deps: {
           );
         return;
       }
-      await deps.reportSync(result.previous, current.snapshot);
+      await deps.reportSync(result.previous, current.snapshot, undefined, store.describe().id);
       if (hasBillingAccess(current.snapshot.status)) {
         await deps.activatePlan(result.previous, current.snapshot);
         if (!current.acknowledged) await store.acknowledge(token);
@@ -199,6 +207,24 @@ export function createStoreBilling(deps: {
             organizationId,
             userId: actor.userId,
           });
+        if (!retrying) {
+          const amountCents = byokTierPriceCents("standard", "month");
+          if (amountCents) {
+            const billingProvider = replacePurchaseToken
+              ? storeFor(replacePurchaseToken).describe().id
+              : stores.length === 1
+                ? stores[0]!.describe().id
+                : "store";
+            deps.analytics?.capture(actor.userId, {
+              name: "checkout_opened",
+              plan: "own_key",
+              tier: "standard",
+              interval: "month",
+              amountCents,
+              billingProvider,
+            });
+          }
+        }
         return opened;
       });
     },

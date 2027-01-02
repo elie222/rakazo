@@ -38,7 +38,7 @@ test("closing an edited new routine asks before discarding changes", async ({ pa
 
 async function addScheduleTrigger(page: Page, freq: string) {
   await page.getByRole("button", { name: "Add trigger" }).click();
-  await page.getByRole("menuitem", { name: "On a schedule" }).hover();
+  await page.getByRole("menuitem", { name: "On a schedule" }).press("ArrowRight");
   await page.getByRole("menuitem", { name: freq, exact: true }).click();
 }
 

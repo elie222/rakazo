@@ -72,9 +72,11 @@ export function tierAiUsageLabel(multiple: number | undefined, locale: string): 
 
 /** "2,000 credits" formatted with the locale's grouping separator. */
 export function formatCredits(credits: number, locale: string): string {
-  return plural(Math.round(credits), {
-    one: `${new Intl.NumberFormat(locale).format(Math.round(credits))} credit`,
-    other: `${new Intl.NumberFormat(locale).format(Math.round(credits))} credits`,
+  const rounded = Math.round(credits);
+  const formatted = new Intl.NumberFormat(locale).format(rounded);
+  return plural(rounded, {
+    one: `${formatted} credit`,
+    other: `${formatted} credits`,
   });
 }
 
@@ -240,8 +242,8 @@ export function countdownLabel(seconds: number): string {
   return t`${ph({ clock: transcriptTime(seconds * 1000) })} left`;
 }
 
-/** The countdown once it runs, else the time available before the action starts, else null. */
+/** The countdown once it runs, else the time available, else null, as once the time is over. */
 export function timeLimitLine(countdown: number | null, availableSeconds?: number): string | null {
   if (countdown !== null) return countdownLabel(countdown);
-  return availableSeconds === undefined ? null : timeAvailableLabel(availableSeconds);
+  return availableSeconds ? timeAvailableLabel(availableSeconds) : null;
 }

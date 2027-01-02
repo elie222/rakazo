@@ -1,4 +1,5 @@
 import type { PrismaClient } from "../database/client.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { customerPriceUsd } from "./billing-configuration.js";
 import { reserveCredits, settleCreditsTx } from "./model-credits.js";
@@ -46,7 +47,7 @@ export async function settleWebSearch(prisma: PrismaClient, key: string, provide
       select: { priceMultiple: true },
     });
     if (entry) await settleTx(tx, id, providerCostUsd * (entry.priceMultiple ?? 1));
-  });
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }
 
 /**
@@ -62,5 +63,5 @@ export async function reconcileWebSearchHold(prisma: PrismaClient, id: string) {
     });
     // A settled hold keeps its charge; settling only marks it done.
     if (entry) await settleTx(tx, id, Number(-entry.amountMicros) / 1_000_000);
-  });
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }

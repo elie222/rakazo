@@ -2,11 +2,16 @@ import type { JobPublisher } from "@rakazo/adapter-kit";
 import { ACTIVE_RUN_STATUSES, computerUsingRuns, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  advisoryLock,
+  isPrivateBot,
+  isSoloPersonalSpace,
   isSpaceMember,
   isUniqueViolation,
   lockRows,
   memberHasModelAccess,
   PROACTIVE_PREFIX,
+  personalOrganizationSlug,
+  primaryBotLock,
   STRATEGIC_INITIATIVE_NONCE_PREFIX,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -120,7 +125,10 @@ function strategicBotEligibility(now: Date, personal = false): Prisma.BotWhereIn
     ...(personal
       ? {
           primaryForUserId: { not: null },
-          conversationMode: "private",
+          OR: [
+            { conversationMode: "private" },
+            { conversationMode: "shared", space: { isDefault: true } },
+          ],
         }
       : {
           conversationMode: "shared",
@@ -280,14 +288,19 @@ export async function reconcilePersonalCheckIns(deps: {
       },
       orderBy: { id: "asc" },
       take: deps.pageSize,
-      select: { id: true, spaceId: true, userId: true },
+      select: { id: true, spaceId: true, userId: true, conversationMode: true },
     });
     if (!bots.length) return;
     cursor = bots.at(-1)!.id;
     for (const bot of bots) {
       const scope = { spaceId: bot.spaceId, userId: bot.userId };
+      const privateBot = isPrivateBot(bot);
+      if (!privateBot && !(await isSoloPersonalSpace(deps.prisma, bot.spaceId, bot.userId)))
+        continue;
       const thread = await deps.prisma.thread.findFirst({
-        where: { spaceId: bot.spaceId, memberBotId: bot.id, memberUserId: bot.userId },
+        where: privateBot
+          ? { spaceId: bot.spaceId, memberBotId: bot.id, memberUserId: bot.userId }
+          : { spaceId: bot.spaceId, botId: bot.id },
         select: {
           id: true,
           messages: {
@@ -321,6 +334,7 @@ export async function reconcilePersonalCheckIns(deps: {
           ...scope,
           thread,
           personal: true,
+          privateBot,
           chatOnlySince: source ? undefined : lastMessage,
         },
         deps.now,
@@ -367,6 +381,7 @@ async function queueStrategicInitiativeRun(
     | StrategicBot
     | (Pick<StrategicBot, "id" | "spaceId" | "userId" | "thread"> & {
         personal: true;
+        privateBot: boolean;
         chatOnlySince?: Date;
       }),
   now: Date,
@@ -381,7 +396,7 @@ async function queueStrategicInitiativeRun(
       await lockRows(tx, { threads: bot.thread!.id });
       if (personal) {
         // Serialize the allowance with primary-bot changes. Failed and silent runs count too.
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`primary:${bot.userId}`}, 0))::text`;
+        await advisoryLock(tx, primaryBotLock(bot.userId));
       }
       const eligible = await tx.bot.findFirst({
         where: {
@@ -391,14 +406,39 @@ async function queueStrategicInitiativeRun(
             ? {
                 userId: bot.userId,
                 primaryForUserId: bot.userId,
-                memberThreads: { some: { id: bot.thread!.id, memberUserId: bot.userId } },
+                ...(bot.privateBot
+                  ? {
+                      conversationMode: "private",
+                      memberThreads: { some: { id: bot.thread!.id, memberUserId: bot.userId } },
+                      space: {
+                        deletingAt: null,
+                        pausedAt: null,
+                        memberships: { some: { userId: bot.userId } },
+                      },
+                    }
+                  : {
+                      conversationMode: "shared",
+                      thread: { id: bot.thread!.id },
+                      space: {
+                        deletingAt: null,
+                        pausedAt: null,
+                        isDefault: true,
+                        createdByUserId: bot.userId,
+                        organization: { slug: personalOrganizationSlug(bot.userId) },
+                        memberships: {
+                          some: { userId: bot.userId },
+                          none: { userId: { not: bot.userId } },
+                        },
+                      },
+                    }),
               }
-            : {}),
-          space: {
-            deletingAt: null,
-            pausedAt: null,
-            memberships: { some: { userId: bot.userId } },
-          },
+            : {
+                space: {
+                  deletingAt: null,
+                  pausedAt: null,
+                  memberships: { some: { userId: bot.userId } },
+                },
+              }),
         },
         select: { id: true },
       });

@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
   space: "personal",
   /** Whether the browser's storage accepts a newly selected space. */
   storageWritable: true,
+  /** What each space visited before reopens with. */
+  saved: {} as Record<string, unknown>,
   labs: [] as string[],
   take: vi.fn(),
   loaded: vi.fn(),
@@ -44,15 +46,15 @@ vi.mock("../../../lib/spaces/organizations", () => ({ leaveOrganization: async (
 vi.mock("../../../lib/query/query", async () => {
   const { QueryClient } = await import("@tanstack/react-query");
   const queryClient = Object.assign(new QueryClient(), {
-    getQueryData: () => undefined,
+    getQueryData: ([spaceId]: string[]) => state.saved[spaceId!],
     setQueryData: () => undefined,
   });
   return {
     queryClient,
     spaceQueries: () => ({ threads: { get: { queryKey: () => [] } } }),
-    spaceSeedKey: () => [],
+    spaceSeedKey: (_userId: string, spaceId: string) => [spaceId],
     lastChatKey: () => [],
-    seedOnLeave: () => undefined,
+    seedOnLeave: (previous: unknown) => previous,
   };
 });
 vi.mock("../../../lib/query/rpc", () => ({
@@ -71,6 +73,7 @@ let root: Root;
 let shell: {
   me: Me | null | undefined;
   setBootstrapMe: (update: (prev: Me | null | undefined) => Me | null | undefined) => void;
+  setBots: ReturnType<typeof useSpaceRoster>["setBots"];
   signals: RosterSignals;
   refreshBots: () => Promise<void>;
   navigate: NavigateFunction;
@@ -134,6 +137,7 @@ function rpcOf(spaceId: string) {
 
 const thread = {
   snapshotRef: { current: null },
+  pinnedAroundRef: { current: undefined },
   bootstrappedThread: { current: null },
   commitSnapshot: () => {},
   setRoutines: () => {},
@@ -177,7 +181,7 @@ function SpaceShell() {
     navigationRevision,
     overlayRevision,
     closeMobileSidebar: () => {},
-    beginSpaceSwitch: roster.beginSpaceSwitch,
+    roster,
   });
   useLayoutEffect(() => {
     openSpaceChatRef.current = openSpaceChat;
@@ -185,6 +189,7 @@ function SpaceShell() {
   shell = {
     me: roster.bootstrapMe,
     setBootstrapMe: roster.setBootstrapMe,
+    setBots: roster.setBots,
     signals,
     refreshBots: roster.refreshBots,
     setOverlay,
@@ -341,6 +346,7 @@ beforeEach(() => {
   rosterHeld = undefined;
   meHeld = undefined;
   pageShown = undefined;
+  state.saved = {};
   state.take.mockImplementation(async (botId?: string, groupId?: string) =>
     bootstrapOf(state.space, botId, groupId),
   );
@@ -374,6 +380,25 @@ it("drops saved chats deleted while the app was closed or away, and not on every
   await windowFocus();
   expect(listed()).toEqual(["home", "errands", "support"]);
   forget.mockRestore();
+});
+
+it("reopens a space with the sidebar on screen, not the one saved at its last visit", async () => {
+  state.saved.work = bootstrapOf("work");
+  await open("/app/home");
+  server.personal!.bots = ["home"];
+  server.work!.bots = ["sales"];
+  await rosterSignal();
+  // Shown at once, before the server's list has it.
+  act(() => shell.setBots((bots) => bots.map((bot) => ({ ...bot, pinned: true }))));
+  await act(async () => shell.openSpaceChat("work", "/app/sales"));
+  expect(state.prime.mock.lastCall?.[2]).toMatchObject({
+    bots: [{ id: "sales", spaceId: "work" }],
+    groups: [{ id: "standup", spaceId: "work" }],
+    spaces: [
+      { id: "personal", bots: [{ id: "home", pinned: true }] },
+      { id: "work", bots: [{ id: "sales" }] },
+    ],
+  });
 });
 
 describe("a roster re-read while the shell opens a chat in another space", () => {

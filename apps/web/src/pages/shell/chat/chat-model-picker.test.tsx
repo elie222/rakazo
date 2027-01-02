@@ -24,14 +24,14 @@ vi.mock("@rakazo/ui-web/components/ui/popover", async (importOriginal) => {
 
 /** Models of different families (`model-1a`, `model-2b`, ...), so none waits behind Show more. */
 function choices(count: number): ChatModelChoice[] {
-  const id = (index: number) => `vendor/model-${index + 1}${String.fromCharCode(97 + index)}`;
+  const id = (index: number) => `model-${index + 1}${String.fromCharCode(97 + index)}`;
   return [
     { key: "", label: "Space default" },
     ...Array.from({ length: count }, (_, index) => ({
-      key: `openrouter::${id(index)}`,
-      label: `Model ${index + 1} (OpenRouter)`,
-      provider: "openrouter",
-      providerLabel: "OpenRouter",
+      key: `anthropic::${id(index)}`,
+      label: `Model ${index + 1} (Anthropic)`,
+      provider: "anthropic",
+      providerLabel: "Anthropic",
       modelLabel: `Model ${index + 1}`,
       modelId: id(index),
     })),
@@ -92,6 +92,33 @@ describe("ChatModelPicker", () => {
     expect(onChange).toHaveBeenCalledWith(list.find((choice) => choice.label === last)!.key);
   });
 
+  it("leaves Enter on Add provider to the button", () => {
+    act(() =>
+      root.render(
+        <ChatModelPicker
+          compact
+          open
+          onOpenChange={vi.fn()}
+          choices={choices(2)}
+          value=""
+          onChange={onChange}
+          onConnect={vi.fn()}
+          connectLabel="Add provider"
+        />,
+      ),
+    );
+    const button = [...document.querySelectorAll("button")].find(
+      (entry) => entry.textContent === "Add provider",
+    )!;
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => {
+      button.dispatchEvent(enter);
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    // A prevented Enter would not click the button.
+    expect(enter.defaultPrevented).toBe(false);
+  });
+
   it("lists a short list in the popover without a search box", () => {
     render(choices(9), "");
     expect(container.querySelector("select")).toBeNull();
@@ -105,9 +132,9 @@ describe("ChatModelPicker", () => {
 
   it("marks text-only rows and the selected model in a long list", () => {
     const list = choices(11).map((choice) =>
-      choice.modelId === "vendor/model-3c" ? { ...choice, images: false } : choice,
+      choice.modelId === "model-3c" ? { ...choice, images: false } : choice,
     );
-    render(list, "openrouter::vendor/model-3c");
+    render(list, "anthropic::model-3c");
     const trigger = container.querySelector<HTMLButtonElement>("button#model")!;
     expect(trigger.querySelector('[title="Can\'t read images"]')).not.toBeNull();
     act(() => trigger.click());
@@ -135,15 +162,15 @@ describe("ChatModelPicker", () => {
   });
 
   it("searches a long list by name or id and picks from it", () => {
-    render(choices(11), "openrouter::vendor/model-2b");
+    render(choices(11), "anthropic::model-2b");
     expect(container.querySelector("select")).toBeNull();
     const trigger = container.querySelector<HTMLButtonElement>("button#model")!;
-    expect(trigger.textContent).toBe("ModelModel 2 (OpenRouter)");
+    expect(trigger.textContent).toBe("ModelModel 2 (Anthropic)");
 
     act(() => trigger.click());
     // Space default + 4 models (including selected Model 2) + Show more.
     expect(options()).toHaveLength(6);
-    expect(document.querySelector("[cmdk-group-heading]")?.textContent).toBe("OpenRouter");
+    expect(document.querySelector("[cmdk-group-heading]")?.textContent).toBe("Anthropic");
     const checked = options().filter((option) => option.getAttribute("data-checked") === "true");
     expect(checked.map((option) => option.textContent)).toEqual(["Model 2"]);
 
@@ -153,11 +180,11 @@ describe("ChatModelPicker", () => {
       "Model 10",
       "Model 11",
     ]);
-    search("vendor/model-7");
+    search("model-7");
     expect(options().map((option) => option.textContent)).toEqual(["Model 7"]);
 
     act(() => (options()[0] as HTMLElement).click());
-    expect(onChange).toHaveBeenCalledExactlyOnceWith("openrouter::vendor/model-7g");
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("anthropic::model-7g");
     expect(options()).toHaveLength(0);
   });
 
@@ -167,7 +194,7 @@ describe("ChatModelPicker", () => {
     act(() => container.querySelector<HTMLButtonElement>("button#model")!.click());
     const input = document.querySelector<HTMLInputElement>('input[aria-label="Search models"]')!;
     act(() => input.focus());
-    search("vendor/model-7");
+    search("model-7");
     render(list.slice(0, 3), list[0]!.key);
     search("");
     expect(document.activeElement?.closest("[cmdk-root]")).toBeTruthy();
@@ -189,7 +216,7 @@ describe("ChatModelPicker", () => {
         ),
       );
     show(true);
-    search("vendor/model-7");
+    search("model-7");
     expect(options()).toHaveLength(1);
     show(false);
     show(true);
@@ -225,12 +252,12 @@ describe("ChatModelPicker", () => {
 
   it("shows each model's newest version until Show more lists the older ones", () => {
     const versions = ["4.5", "5.5", "5"].map((version) => ({
-      key: `openrouter::vendor/model-${version}`,
-      label: `Model ${version} (OpenRouter)`,
-      provider: "openrouter",
-      providerLabel: "OpenRouter",
+      key: `anthropic::model-${version}`,
+      label: `Model ${version} (Anthropic)`,
+      provider: "anthropic",
+      providerLabel: "Anthropic",
       modelLabel: `Model ${version}`,
-      modelId: `vendor/model-${version}`,
+      modelId: `model-${version}`,
     }));
     render(versions, "");
     act(() => container.querySelector<HTMLButtonElement>("button#model")!.click());
@@ -243,41 +270,122 @@ describe("ChatModelPicker", () => {
     ]);
   });
 
-  it("holds long-tail aggregator vendors behind More providers until expanded or searched", () => {
-    const vendors = [
-      ["Anthropic", "anthropic/claude-opus-5.5"],
-      ["OpenAI", "openai/gpt-6.2-astra"],
-      ["Google", "google/gemini-4-argon"],
-      ["DeepSeek", "deepseek/deepseek-v4.1-flash"],
-      ["SpaceXSI", "x-ai/grok-4.20"],
-      ["MoonshotAI", "moonshotai/kimi-k3.1-pro"],
-      ["Qwen", "qwen/qwen4-max"],
-      ["Meta", "meta-llama/llama-4-maverick"],
-      ["Mistral", "mistralai/mistral-large-4-0"],
-      ["RadixArk", "radixark/daisyrose-27b"],
-      ["TypeSafe", "typesafe/jev-router"],
-    ].map(([vendor, id]) => ({
-      key: `openrouter::${id}`,
-      label: `${vendor}: ${id} (OpenRouter)`,
-      provider: "openrouter",
-      providerLabel: "OpenRouter",
-      modelLabel: `${vendor}: ${id}`,
-      modelId: id,
-    }));
-    render(vendors, "");
+  it("drills into model routers (OpenRouter, Concentrate AI) by vendor and flattens on search", () => {
+    const list: ChatModelChoice[] = [
+      {
+        key: "anthropic::claude-sonnet-4.5",
+        label: "Claude Sonnet 4.5 (Anthropic)",
+        provider: "anthropic",
+        providerLabel: "Anthropic",
+        modelLabel: "Claude Sonnet 4.5",
+        modelId: "claude-sonnet-4.5",
+      },
+      {
+        key: "openrouter::anthropic/claude-opus-5.5",
+        label: "Anthropic: Claude Opus 5.5 (OpenRouter)",
+        provider: "openrouter",
+        providerLabel: "OpenRouter",
+        modelLabel: "Anthropic: Claude Opus 5.5",
+        modelId: "anthropic/claude-opus-5.5",
+      },
+      {
+        key: "openrouter::deepseek/deepseek-v4.1-flash",
+        label: "DeepSeek: DeepSeek V4.1 Flash (OpenRouter)",
+        provider: "openrouter",
+        providerLabel: "OpenRouter",
+        modelLabel: "DeepSeek: DeepSeek V4.1 Flash",
+        modelId: "deepseek/deepseek-v4.1-flash",
+      },
+      {
+        key: "openai-compatible::openai/gpt-5",
+        label: "openai/gpt-5 (Concentrate AI)",
+        provider: "openai-compatible",
+        providerLabel: "Concentrate AI",
+        modelLabel: "openai/gpt-5",
+        modelId: "openai/gpt-5",
+        modelRouter: true,
+      },
+      {
+        key: "openai-compatible::google/gemini-4-neon",
+        label: "google/gemini-4-neon (Concentrate AI)",
+        provider: "openai-compatible",
+        providerLabel: "Concentrate AI",
+        modelLabel: "google/gemini-4-neon",
+        modelId: "google/gemini-4-neon",
+        modelRouter: true,
+      },
+      // Add enough rows to show the search input.
+      ...Array.from({ length: 8 }, (_, index) => ({
+        key: `openrouter::vendor-${index}/model-${index}`,
+        label: `Vendor ${index}: Model ${index} (OpenRouter)`,
+        provider: "openrouter",
+        providerLabel: "OpenRouter",
+        modelLabel: `Vendor ${index}: Model ${index}`,
+        modelId: `vendor-${index}/model-${index}`,
+      })),
+    ];
+    render(list, "openrouter::anthropic/claude-opus-5.5");
     act(() => container.querySelector<HTMLButtonElement>("button#model")!.click());
-    expect(options().map((option) => option.textContent)).toContain("More providers");
-    expect(options().map((option) => option.textContent)).not.toContain("radixark/daisyrose-27b");
 
-    search("daisyrose");
-    expect(options().map((option) => option.textContent)).toEqual(["radixark/daisyrose-27b"]);
+    // Top level shows direct Anthropic model + collapsed router rows, not OpenRouter/Concentrate models.
+    expect(options().map((option) => option.getAttribute("aria-label"))).toEqual([
+      "Claude Sonnet 4.5 (Anthropic)",
+      "OpenRouter, Claude Opus 5.5",
+      "Concentrate AI",
+    ]);
 
+    // Search at root immediately finds router models without drilling in.
+    search("deepseek");
+    expect(options().map((option) => option.textContent)).toEqual(["DeepSeek V4.1 Flash"]);
     search("");
+
+    // Clicking OpenRouter drills into its vendors.
     act(() =>
-      (options().find((option) => option.textContent === "More providers") as HTMLElement).click(),
+      (
+        options().find((o) => o.getAttribute("aria-label")?.startsWith("OpenRouter")) as HTMLElement
+      ).click(),
     );
-    expect(options().map((option) => option.textContent)).toContain("radixark/daisyrose-27b");
-    expect(options().map((option) => option.textContent)).not.toContain("More providers");
+    expect(options().map((option) => option.getAttribute("aria-label"))).toContain(
+      "Anthropic, Claude Opus 5.5",
+    );
+    expect(options().map((option) => option.getAttribute("aria-label"))).toContain("DeepSeek");
+
+    // Clicking Anthropic drills into Anthropic's OpenRouter models and lets the user pick one.
+    act(() =>
+      (
+        options().find((o) => o.getAttribute("aria-label")?.startsWith("Anthropic")) as HTMLElement
+      ).click(),
+    );
+    expect(options().map((option) => option.textContent)).toEqual(["Claude Opus 5.5"]);
+
+    // Back button steps up to OpenRouter, then root.
+    act(() =>
+      document.querySelector<HTMLButtonElement>("button:has(svg.lucide-chevron-left)")!.click(),
+    );
+    expect(options().map((option) => option.getAttribute("aria-label"))).toContain("DeepSeek");
+    act(() =>
+      document.querySelector<HTMLButtonElement>("button:has(svg.lucide-chevron-left)")!.click(),
+    );
+    expect(options().map((option) => option.getAttribute("aria-label"))).toContain(
+      "Concentrate AI",
+    );
+
+    // Drilling into Concentrate AI shows its vendors (OpenAI, Google).
+    act(() =>
+      (
+        options().find((o) => o.getAttribute("aria-label") === "Concentrate AI") as HTMLElement
+      ).click(),
+    );
+    expect(options().map((option) => option.getAttribute("aria-label"))).toEqual([
+      "OpenAI",
+      "Google",
+    ]);
+    act(() =>
+      (options().find((o) => o.getAttribute("aria-label") === "Google") as HTMLElement).click(),
+    );
+    expect(options().map((option) => option.textContent)).toEqual(["gemini-4-neon"]);
+    act(() => (options()[0] as HTMLElement).click());
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("openai-compatible::google/gemini-4-neon");
   });
 
   it("says when nothing matches", () => {

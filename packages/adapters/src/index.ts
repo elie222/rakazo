@@ -129,7 +129,6 @@ export * from "./integrations/plugin-connectors.js";
 export * from "./integrations/plugin-marketplace.js";
 export * from "./integrations/remote-mcp-details.js";
 export * from "./integrations/third-party-connector-emulator.js";
-export * from "./locks/advisory-lock.js";
 export * from "./mcp/events/event-client.js";
 export * from "./mcp/mcp-connector.js";
 export * from "./mcp/mcp-emulator.js";
@@ -361,6 +360,7 @@ export type {
   PiOAuthMeasure,
   PiOAuthPending,
 } from "./runtime/pi/models/pi-oauth-ended.js";
+export { createModelOAuthLogin } from "./runtime/pi/models/pi-oauth-login.js";
 export * from "./runtime/pi/models/pi-openai-compatible-provider.js";
 export * from "./runtime/pi/pi-runtime.js";
 export { TOOL_RESULT_TEXT_LIMIT } from "./runtime/pi/pi-runtime-limits.js";
@@ -403,7 +403,7 @@ export {
 } from "./secrets/bot-secrets.js";
 export * from "./secrets/key-provider-factory.js";
 export * from "./secrets/run-secret.js";
-export { matchesSecretRef, secretRefDigest } from "./secrets/secret-changes.js";
+export { matchesSecretRef } from "./secrets/secret-changes.js";
 export * from "./secrets/secret-cleanup.js";
 export * from "./secrets/secret-migration.js";
 export * from "./secrets/secret-persistence.js";
@@ -451,7 +451,7 @@ export * from "./tools/builtin.tool-definition.js";
 export * from "./tools/builtin-skills.prompt.js";
 export * from "./tools/builtin-tool-bridge.js";
 export * from "./tools/fleet-tools.js";
-export { isLazyCatalogControlRoute } from "./tools/lazy-tool-catalog.js";
+export { isLazyCatalogControlRoute, UnknownCatalogToolError } from "./tools/lazy-tool-catalog.js";
 export * from "./tools/schedule-tools.js";
 export * from "./tools/skill-tools.js";
 export { AppTriggerService } from "./triggers/app-triggers.js";

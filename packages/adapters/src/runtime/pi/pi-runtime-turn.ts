@@ -2,6 +2,7 @@ import type { Agent, AgentTool, AgentToolResult } from "@earendil-works/pi-agent
 import type { JsonValue, Message } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { AgentSteeringMessage } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import {
   isTerminatingReplyResult,
@@ -381,7 +382,7 @@ export async function preparePiTurn(
             content: [
               {
                 type: "text",
-                text: sanitizeError(error instanceof Error ? error.message : String(error)),
+                text: sanitizeError(errorMessage(error)),
               },
             ],
             details: {},

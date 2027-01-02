@@ -7,6 +7,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } fro
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
+import { ErrorText } from "../components/ui/error-text";
 import { displaySavedServer } from "../lib/api/endpoint";
 import { errorText } from "../lib/api/user-error";
 import { pairedSessionStack, pairingBlockedByEditor } from "../lib/auth/auth-routing";
@@ -212,9 +213,7 @@ export default function PairScreen() {
           ) : null}
 
           {(error ?? parsedReasonError) ? (
-            <Text accessibilityRole="alert" style={{ color: tokens.destructive, fontSize: 14 }}>
-              {error ?? parsedReasonError}
-            </Text>
+            <ErrorText>{error ?? parsedReasonError}</ErrorText>
           ) : null}
 
           <NativeActionButton

@@ -51,6 +51,7 @@ export type MobileBot = Pick<
       | "isPrimary"
       | "canBePrimary"
       | "proactiveEnabled"
+      | "spaceShared"
       | "conversationMode"
       | "parentBotId"
       | "spaceId"
@@ -59,6 +60,8 @@ export type MobileBot = Pick<
       | "access"
       | "canEdit"
       | "canManageAccess"
+      | "allSkills"
+      | "allowedSkillIds"
     >
   >;
 export type MobileBotSection = BotSection;

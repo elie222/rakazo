@@ -387,6 +387,9 @@ success, autonomous success rate, latency, tool counts, criteria, redacted
 traces, artifacts and redacted memory evidence. Tool and usage totals retain
 records across conversation clearing; clearing history cannot reset a trial’s
 tool budget. Unavailable token or cost measurements remain null.
+The autonomous success rate is out of `scored` trials: those that passed or
+failed through the bot or the product. Read it next to `attempted`. A trial that
+ran out of time or tool calls is not scored, although the bot may be the cause.
 Failures distinguish agent outcomes, product errors, provider failures,
 harness failures and incomplete runs. Read the category and evidence before
 attributing a red run to a prompt change. Several trials establish an initial

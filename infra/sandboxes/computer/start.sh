@@ -92,14 +92,9 @@ if dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS"; then
     > /tmp/rakazo/dbus-session
 fi
 
-# Chromium's file chooser talks to xdg-desktop-portal over the session bus.
-# Without a running portal backend, the select-file dialog opens but the
-# chosen file never reaches the page — uploads silently do nothing. The
-# daemons install as flat files in /usr/libexec on Debian trixie.
-if [ -x /usr/libexec/xdg-desktop-portal ] && [ -x /usr/libexec/xdg-desktop-portal-gtk ]; then
-  /usr/libexec/xdg-desktop-portal >/tmp/rakazo/portal.log 2>&1 &
-  /usr/libexec/xdg-desktop-portal-gtk >/tmp/rakazo/portal-gtk.log 2>&1 &
-fi
+# Chromium's file chooser talks to xdg-desktop-portal over the session bus. The bus starts the
+# portal and its GTK backend from their service files on first use, with this script's DISPLAY,
+# so a computer that opens no browser does not hold them.
 
 xsetroot -solid "#111113" >/dev/null 2>&1 || true
 mkdir -p /tmp/fluxbox-home/.fluxbox

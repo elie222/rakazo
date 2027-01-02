@@ -31,7 +31,10 @@ export async function getOnboardingChecklist(
   now = new Date(),
 ): Promise<OnboardingChecklist> {
   const [user, space] = await Promise.all([
-    deps.prisma.user.findUnique({ where: { id: actor.userId }, select: { createdAt: true } }),
+    deps.prisma.user.findUnique({
+      where: { id: actor.userId },
+      select: { createdAt: true, signupSurface: true },
+    }),
     deps.prisma.space.findUnique({
       where: { id: actor.spaceId },
       select: {
@@ -74,6 +77,10 @@ export async function getOnboardingChecklist(
     connectedMessagingInstallation,
     routine,
     botCount,
+    desktopDevice,
+    desktopPush,
+    mobileDevice,
+    mobilePush,
   ] = await Promise.all([
     deps.prisma.message.findFirst({
       where: { role: "user", authorUserId: actor.userId, thread: { spaceId: actor.spaceId } },
@@ -118,7 +125,40 @@ export async function getOnboardingChecklist(
     deps.prisma.bot.count({
       where: { spaceId: actor.spaceId, userId: actor.userId },
     }),
+    deps.prisma.userDevice?.findFirst
+      ? deps.prisma.userDevice.findFirst({
+          where: { userId: actor.userId, kind: "computer", revokedAt: null },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+    deps.prisma.desktopPushDevice?.findFirst
+      ? deps.prisma.desktopPushDevice.findFirst({
+          where: { userId: actor.userId },
+          select: { userId: true },
+        })
+      : Promise.resolve(null),
+    deps.prisma.userDevice?.findFirst
+      ? deps.prisma.userDevice.findFirst({
+          where: { userId: actor.userId, kind: "mobile", revokedAt: null },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+    deps.prisma.pushRegistration?.findFirst
+      ? deps.prisma.pushRegistration.findFirst({
+          where: { userId: actor.userId },
+          select: { userId: true },
+        })
+      : Promise.resolve(null),
   ]);
+  const hasDesktopApp = Boolean(desktopDevice || desktopPush);
+  const hasMobileApp = Boolean(mobileDevice || mobilePush);
+  const surface = user?.signupSurface ?? null;
+  const gotApp =
+    surface === "desktop"
+      ? hasMobileApp
+      : surface === "ios" || surface === "android"
+        ? hasDesktopApp
+        : hasDesktopApp || hasMobileApp;
   const connectedApp = Boolean(
     connectedConnection ||
       connectedCapability ||
@@ -159,6 +199,7 @@ export async function getOnboardingChecklist(
       alreadyCredited.has(onboardingRewardSource(actor.userId, "create_routine")),
     second_bot:
       botCount >= 2 || alreadyCredited.has(onboardingRewardSource(actor.userId, "second_bot")),
+    get_app: gotApp || alreadyCredited.has(onboardingRewardSource(actor.userId, "get_app")),
   };
 
   if (creditsEnabled && organizationId) {

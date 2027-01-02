@@ -7,6 +7,7 @@ import { groupId } from "../rpc/inputs.js";
 import { SpaceSettingSchema } from "../settings-scope.js";
 import { CreateGroupInput, GroupDetailSchema, GroupSchema, UpdateGroupInput } from "./groups.js";
 import {
+  InvitationEmailSchema,
   MonthlyCreditBudgetSchema,
   OrganizationInvitationPreviewSchema,
   OrganizationListSchema,
@@ -146,10 +147,13 @@ export const spacesRpc = {
     invitations: {
       /** Owner and admins. Inviting the same address again renews its invitation. */
       create: oc
-        .input(z.object({ organizationId: Id, email: z.email().max(254) }))
+        .input(z.object({ organizationId: Id, email: InvitationEmailSchema }))
         .output(z.object({ url: z.string().url(), emailed: z.boolean() })),
+      /** Each address is checked on its own, so a mistyped one does not stop the rest. */
       createMany: oc
-        .input(z.object({ organizationId: Id, emails: z.array(z.email().max(254)).min(1).max(50) }))
+        .input(
+          z.object({ organizationId: Id, emails: z.array(z.string().max(254)).min(1).max(50) }),
+        )
         .output(
           z.object({
             failed: z.array(z.string()),

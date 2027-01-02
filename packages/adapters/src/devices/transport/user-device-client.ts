@@ -23,6 +23,7 @@ import type {
   UserDeviceRevokeReason,
 } from "../../computers/host/user-device-protocol.js";
 import {
+  closeReasonText,
   USER_DEVICE_REVOKED_HEADER,
   userDeviceRevokeReason,
   userDeviceServerMessage,
@@ -217,10 +218,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
       if (!stopped) {
         getLogger().warn("user device client socket closed", {
           code,
-          reason: reason
-            .toString("utf8")
-            .replace(/\p{Cc}+/gu, " ")
-            .trim(),
+          reason: closeReasonText(reason),
           durationMs,
           inFlightCount,
         });

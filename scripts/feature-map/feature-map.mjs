@@ -427,7 +427,7 @@ export const areas = [
         mobile: ["peer-chat"],
         exact: ["src/thread/peer-dialog.contract"],
         status: "partial",
-        gap: "Exact and web show interactive charts and product cards. Expo uses text for charts and products in exchanges.",
+        gap: "Exact and web show interactive charts and product cards. Expo uses text for products in exchanges.",
       },
     ],
   },

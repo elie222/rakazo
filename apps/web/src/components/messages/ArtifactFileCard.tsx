@@ -3,7 +3,7 @@ import { ph, t as translate } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import { artifactPreviewKind, isAttachmentAudioMimeType } from "@rakazo/contracts";
-import { fileSizeParts } from "@rakazo/core";
+import { artifactTypeLabel, fileSizeParts } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
@@ -119,7 +119,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
           >
             <div className="font-medium">{props.name}</div>
             <div className="mt-1 flex gap-2 text-muted-foreground">
-              <span>{props.mimeType}</span>
+              <span>{artifactTypeLabel(props.mimeType)}</span>
               <span>{formatSize(props.size)}</span>
             </div>
           </button>

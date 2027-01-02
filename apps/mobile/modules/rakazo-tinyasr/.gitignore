@@ -1,0 +1,3 @@
+.build/
+ios/Frameworks/
+android/src/main/jniLibs/

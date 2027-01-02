@@ -1,7 +1,7 @@
+import { LEGACY_RPC_ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import {
-  LEGACY_RPC_ATTACHMENT_MAX_BYTES,
   MAX_AUTH_REQUEST_BYTES,
   MAX_RPC_REQUEST_BYTES,
   mountApiRequestBodyLimits,

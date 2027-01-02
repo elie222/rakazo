@@ -29,12 +29,14 @@ export function ChoiceCard({
   botId,
   block,
   onDismissed,
+  onDone,
   accessibilityActions,
   onAccessibilityAction,
 }: {
   botId: string;
   block: Extract<MessageBlock, { kind: "choice" }>;
   onDismissed?: () => void;
+  onDone?: () => void | Promise<void>;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
 }) {
@@ -53,6 +55,7 @@ export function ChoiceCard({
     onSaved: (_, optionId) => {
       setLocalAnswerId(optionId);
       if (optionId === DISMISSED_CHOICE_ANSWER_ID) onDismissed?.();
+      void onDone?.();
     },
     onFailed: (reason) =>
       Alert.alert(t`Could not complete action`, errorText(reason, t`Please try again.`)),

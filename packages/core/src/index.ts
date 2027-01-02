@@ -75,6 +75,7 @@ export * from "./calls/speech-feed.js";
 export * from "./calls/speech-locale.js";
 export * from "./calls/speech-rate.js";
 export * from "./calls/speech-text.js";
+export * from "./calls/tinyasr.js";
 export * from "./calls/transcript-merge.js";
 export * from "./calls/voice-chat-groups.js";
 export * from "./calls/voice-response.js";
@@ -120,6 +121,7 @@ export { mcpAppLogo } from "./integrations/mcp-app-logos.js";
 export * from "./integrations/mcp-oauth-issuers.js";
 export * from "./integrations/mcp-server-update.js";
 export * from "./integrations/mcp-source-presets.js";
+export * from "./integrations/onboarding-apps.js";
 export * from "./integrations/plugin-catalog.js";
 export * from "./integrations/vault.js";
 export * from "./locale/device-timezone.js";
@@ -130,6 +132,7 @@ export * from "./mail/mailbox.js";
 export * from "./meetings/calendar-availability.js";
 export * from "./meetings/local-recording.js";
 export * from "./meetings/meeting-display.js";
+export * from "./messages/artifact-upload.js";
 export * from "./messages/attachments.js";
 export * from "./messages/dashboard.js";
 export * from "./messages/events.js";
@@ -158,6 +161,7 @@ export * from "./models/model-connection-error.js";
 export * from "./models/model-connection-form.js";
 export * from "./models/model-marks.js";
 export * from "./models/model-oauth.js";
+export * from "./models/model-picker-view.js";
 export * from "./models/model-probe.js";
 export * from "./models/model-providers.js";
 export * from "./models/model-role-settings.js";
@@ -179,6 +183,7 @@ export * from "./primitives/format-time-until.js";
 export * from "./primitives/http-response.js";
 export * from "./primitives/keyed-listeners.js";
 export * from "./primitives/list-search.js";
+export * from "./primitives/listeners.js";
 export * from "./primitives/pagination.js";
 export * from "./primitives/query-refresh.js";
 export * from "./primitives/records.js";
@@ -189,10 +194,13 @@ export * from "./primitives/search.js";
 export * from "./primitives/shell-quote.js";
 export * from "./primitives/text-hash.js";
 export {
+  DAY_MS,
   formatShortHistoryDate,
+  HOUR_MS,
   isEndOfZonedDay,
   localDateOfDay,
   localDayOfIso,
+  MINUTE_MS,
   offsetDateTime,
   parseLocalDate,
   validTimezoneOrUtc,
