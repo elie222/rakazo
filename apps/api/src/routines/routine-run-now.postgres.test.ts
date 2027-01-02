@@ -243,6 +243,9 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
       replayedAt: first.createdAt.toISOString(),
       tokens,
     });
+    // While the bot was private the routine ran in another chat, without this script.
+    const elsewhere = await tick(null, { threadId: groupThread.id });
+    await use(usage(elsewhere.id, 5_000));
     const unknown = await tick("return 4", {}, writer.id);
     await use(usage(unknown.id, 900), usage(unknown.id, null));
     const manual = await tick(null, { clientNonce: null });

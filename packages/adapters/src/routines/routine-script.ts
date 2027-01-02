@@ -60,7 +60,7 @@ export async function readRoutineScript(
   const { writtenBy } = saved;
   if (!writtenBy || writtenBy === latest.id) return { code };
 
-  // A tick that does not replay the script ends it, so every tick since the writing one replayed it.
+  // A tick that does not replay the script ends it, so every tick of this chat since replayed it.
   const averages = await prisma.$queryRaw<Array<{ writing: boolean; tokens: number | null }>>`
     SELECT run.id = ${writtenBy} AS writing, ROUND(AVG(run.tokens))::float8 AS tokens
     FROM (
@@ -69,7 +69,7 @@ export async function readRoutineScript(
         CASE WHEN COUNT(u."spaceId") = COUNT(u."totalTokens")
           THEN COALESCE(SUM(u."totalTokens"), 0) END AS tokens
       FROM runs w
-      JOIN runs r ON r."routineId" = w."routineId"
+      JOIN runs r ON r."routineId" = w."routineId" AND r."threadId" = w."threadId"
         AND r."createdAt" BETWEEN w."createdAt" AND ${latest.createdAt}::timestamp(3)
         AND starts_with(r."clientNonce", ${timerNonce})
       LEFT JOIN usage_records u ON COALESCE(u."parentRunId", u."runId") = r.id
