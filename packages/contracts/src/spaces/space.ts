@@ -56,6 +56,8 @@ export type SpaceGroup = z.infer<typeof SpaceGroupSchema>;
 
 export const SpaceSchema = z.object({
   paused: z.boolean().optional(),
+  /** When an owner paused the Space; absent or null while it runs. */
+  pausedAt: z.iso.datetime().nullable().optional(),
   id: Id,
   name: z.string(),
   /** Member organization for an inbox Space, even without display labels. Omitted for guests. */
@@ -82,6 +84,13 @@ export const SpaceSchema = z.object({
   botSections: z.array(BotSectionSchema),
 });
 export type Space = z.infer<typeof SpaceSchema>;
+
+/** Whether a Space runs, after an owner paused or resumed it. */
+export const SpacePauseStateSchema = z.object({
+  status: z.enum(["active", "paused"]),
+  pausedAt: z.iso.datetime().nullable(),
+});
+export type SpacePauseState = z.infer<typeof SpacePauseStateSchema>;
 
 export const SpaceRoleSchema = z.enum(["owner", "member"]);
 
@@ -127,6 +136,7 @@ export type SpaceInvitePreview = z.infer<typeof SpaceInvitePreviewSchema>;
 export const SpaceNavigationSchema = z.object({
   current: z.object({
     paused: z.boolean().optional(),
+    pausedAt: z.iso.datetime().nullable().optional(),
     id: Id,
     name: z.string(),
     bots: z.array(ListedBotSchema),

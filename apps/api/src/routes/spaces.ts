@@ -10,6 +10,7 @@ import {
   accountPreferencesChangesScope,
   addSpaceMember,
   assertSpaceNotPaused,
+  cancelPausedSpaceRuns,
   cancelSpaceInvites,
   computerScopeKey,
   createExternalConversationRepos,
@@ -26,6 +27,7 @@ import {
   leaveSpace,
   listSpaceMembers,
   previewSpaceInvite,
+  queueSteeringAfterResume,
   recordAuditEvent,
   removeSpaceMember,
   renameSpaceForMember,
@@ -36,6 +38,7 @@ import {
   SpaceNotFoundError,
   saveSpacePolicy,
   setSpaceEnrollment,
+  setSpacePaused,
   setSpaceSettingOverride,
   spaceSettingOverrides,
   teamComputerUserId,
@@ -106,6 +109,43 @@ export function spacesRoutes(ctx: RouterContext) {
     if (!computer) return primary;
     const team = await choicesFor(computer.homeKey);
     return [...primary, ...team.filter(({ id }) => !primary.some((choice) => choice.id === id))];
+  }
+  /**
+   * An owner pauses or resumes their Space: the same order as the admin CLI, with the user as
+   * the audit actor. Runs scoped to the target Space so its rows are visible while paused.
+   */
+  async function setSpacePausedForOwner(actor: Actor, spaceId: string, paused: boolean) {
+    if (
+      !(await isSpaceMember(
+        deps.prisma,
+        { spaceId, userId: actor.userId },
+        { includeDeleting: true },
+      ))
+    ) {
+      throw new SpaceNotFoundError();
+    }
+    await requireSpaceOwner(deps.prisma, { spaceId, userId: actor.userId });
+    return runAsTenant({ spaceId, userId: actor.userId }, async () => {
+      const changed = await setSpacePaused(deps.prisma, spaceId, paused);
+      const space = await deps.prisma.space.findUniqueOrThrow({
+        where: { id: spaceId },
+        select: { id: true, name: true, pausedAt: true },
+      });
+      if (changed) {
+        void deps.events.publishRosterChange?.({ spaceIds: [spaceId] });
+        await recordAuditEvent({
+          action: paused ? "space.paused" : "space.resumed",
+          actor: { type: "user", id: actor.userId },
+          spaceId,
+          target: { type: "space", id: spaceId, label: space.name },
+        });
+      }
+      if (paused) await cancelPausedSpaceRuns(deps.prisma, deps.events, spaceId);
+      else await queueSteeringAfterResume(deps.prisma, spaceId);
+      await deps.events.publishSpaceChange?.(spaceId, "runs");
+      const pausedAt = paused ? (space.pausedAt?.toISOString() ?? null) : null;
+      return { status: paused ? ("paused" as const) : ("active" as const), pausedAt };
+    });
   }
   return {
     spaceSettings: {
@@ -215,6 +255,15 @@ export function spacesRoutes(ctx: RouterContext) {
             botSections: [],
           };
         }),
+      ),
+      // Pauses or resumes another of the member's Spaces. Unlike the other routes here it must
+      // still answer while that Space (or the current one) is paused, so ownership is checked
+      // before scoping to the target Space and without the pause guard.
+      pause: authed.spaces.pause.handler(({ context, input }) =>
+        setSpacePausedForOwner(context.actor, input.spaceId, true),
+      ),
+      resume: authed.spaces.resume.handler(({ context, input }) =>
+        setSpacePausedForOwner(context.actor, input.spaceId, false),
       ),
       // Renames another of the member's Spaces; membership is checked inside.
       rename: authed.spaces.rename.handler(({ context, input }) =>
@@ -683,6 +732,7 @@ async function memberSpaceNavigation(
       id: actor.spaceId,
       name: currentMembership.space.name,
       ...(currentMembership.space.pausedAt && { paused: true }),
+      pausedAt: currentMembership.space.pausedAt?.toISOString() ?? null,
       bots: currentBots,
       groups: currentGroups,
       externalConversations: externalConversations.filter(
@@ -711,6 +761,7 @@ async function memberSpaceNavigation(
         hasGuests: withGuests.has(membership.spaceId),
         inHomeOrganization: membership.organizationId === organizationId,
         paused: Boolean(membership.space.pausedAt),
+        pausedAt: membership.space.pausedAt?.toISOString() ?? null,
         botCount: botCounts.get(membership.spaceId) ?? 0,
         canRename: owner && membership.space.deletingAt === null,
         canDelete:

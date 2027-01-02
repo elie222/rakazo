@@ -34,6 +34,7 @@ import { ChatHeader } from "./shell/chat/chat-header";
 import { HelperDetailsContext, useHelperDetails } from "./shell/chat/helper-details";
 import type { Transcript } from "./shell/chat/live-transcript";
 import { LiveTranscript } from "./shell/chat/live-transcript";
+import { SpacePausedBanner } from "./shell/chat/space-paused-banner";
 import { useChatRead } from "./shell/chat/use-chat-read";
 import { useMessageActions } from "./shell/chat/use-message-actions";
 import { useMessageJump } from "./shell/chat/use-message-jump";
@@ -134,6 +135,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     botSections,
     spaces,
     setSpaces,
+    navigationSpaceId,
     firstBotDue,
     archivedBots,
     archivedGroups,
@@ -143,8 +145,9 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     setBootstrapMe,
     refreshBots,
   } = roster;
-  // Resuming a paused default must not redirect actions away from the visible chat.
-  const openSpaceId = shellSpaceId ?? bootstrapMe?.spaceId ?? null;
+  // Resuming a paused default must not redirect actions away from the visible chat. A paused
+  // Space reloads without its account read, so the roster names the open Space instead.
+  const openSpaceId = shellSpaceId ?? bootstrapMe?.spaceId ?? navigationSpaceId ?? null;
   const rpc = openSpaceId ? rpcForSpace(openSpaceId) : landingRpc;
   const queries = spaceQueries(userId ?? null, openSpaceId);
   const snoozeNow = useSpaceSnoozeClock(bots, groups, spaces);
@@ -609,13 +612,29 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     setOverlay,
     openSettings,
   });
-  const { renameSpace, removeSpace, leftSpace } = useSpaceActions({
+  const { renameSpace, removeSpace, leftSpace, pauseSpace, resumeSpace } = useSpaceActions({
     alive,
     setSpaces,
     refreshBots,
     bootstrapMe,
     closePanel: () => setPanel(null),
   });
+  const currentSpace = openSpaceId ? spaces.find((space) => space.id === openSpaceId) : undefined;
+  const spacePaused = currentSpace?.paused === true;
+  const pausedBanner = spacePaused ? (
+    <SpacePausedBanner
+      canResume={currentSpace?.canRename === true}
+      onResume={
+        currentSpace
+          ? async () => {
+              await resumeSpace(currentSpace.id, rpc);
+              // A paused Space reloaded without its account read; rebootstrap now that it runs.
+              if (!bootstrapMe) window.location.reload();
+            }
+          : undefined
+      }
+    />
+  ) : null;
   function openCreatedBot(bot: Bot) {
     roster.addCreatedBot(bot);
     navigate(`/app/${bot.id}`);
@@ -670,6 +689,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     meId: userId,
     memberName: view.resolveMemberName,
     recordingSkill: Boolean(recordingSkill),
+    spacePaused,
     running: composerRunning,
     enterToSend,
     sendColors: userBubble,
@@ -835,6 +855,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         findOpen={findOpen}
         findInputRef={findInputRef}
         onCloseFind={closeFind}
+        banner={pausedBanner}
         pointAsk={composer.pointAsk}
         header={
           <ChatHeader
@@ -951,6 +972,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           renameSpace={renameSpace}
           removeSpace={removeSpace}
           leftSpace={leftSpace}
+          pauseSpace={pauseSpace}
+          resumeSpace={resumeSpace}
           refreshSpaces={() => refreshBots()}
           alive={alive}
           user={session.data?.user}

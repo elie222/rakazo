@@ -154,8 +154,10 @@ export function useSpaceRoster({
   // A failed first load falls back to the shell, whose re-reads and footer can still recover.
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [bootstrapMe, setBootstrapMe] = useState<Me | null | undefined>(seed?.me);
-  const openSpaceId = useRef(bootstrapMe?.spaceId);
-  openSpaceId.current = bootstrapMe?.spaceId;
+  // A paused Space reloads without its account read, so the roster names the open Space instead.
+  const [navigationSpaceId, setNavigationSpaceId] = useState<string | null>(null);
+  const openSpaceId = useRef<string | null | undefined>(bootstrapMe?.spaceId);
+  openSpaceId.current = bootstrapMe?.spaceId ?? navigationSpaceId;
   // Set when the first load failed without a seed: roster re-reads then fetch the account too,
   // or what it decides (Labs, Billing, ...) would stay hidden until a reload.
   const meMissingRef = useRef(false);
@@ -242,6 +244,7 @@ export function useSpaceRoster({
       const list = applyOptimisticUnread("bot", rawList);
       const groupList = applyOptimisticUnread("group", rawGroupList);
       markOnce("rk:renderer:bots-response");
+      setNavigationSpaceId(navigation.current.id);
       const botsFresh = request === botsRefreshEpoch.current;
       const archivedFresh =
         archivedRequest != null && archivedRequest === archivedBotsRefreshEpoch.current;
@@ -511,6 +514,7 @@ export function useSpaceRoster({
     botSections,
     spaces,
     setSpaces,
+    navigationSpaceId,
     firstBotDue,
     setFirstBotDue,
     archivedBots,

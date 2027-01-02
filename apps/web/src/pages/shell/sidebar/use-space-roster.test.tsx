@@ -19,7 +19,7 @@ import { useOpenSpaceChat } from "../use-space-switch";
 import { useSpaceBootstrap, useSpaceRoster } from "./use-space-roster";
 
 const state = vi.hoisted(() => ({
-  space: "personal",
+  space: "personal" as string | null,
   /** Whether the browser's storage accepts a newly selected space. */
   storageWritable: true,
   /** What each space visited before reopens with. */
@@ -72,6 +72,7 @@ let shell: {
   setBots: ReturnType<typeof useSpaceRoster>["setBots"];
   signals: RosterSignals;
   refreshBots: () => Promise<void>;
+  navigationSpaceId: string | null;
   navigate: NavigateFunction;
   setOverlay: ReturnType<typeof useShellNavigation>["setOverlay"];
   openSpaceChat: (spaceId: string, path: string) => void;
@@ -93,8 +94,9 @@ function listedSpaces() {
   }));
 }
 
-function bootstrapOf(spaceId: string, botId?: string, groupId?: string) {
-  const { bots, groups } = server[spaceId]!;
+function bootstrapOf(spaceId: string | null, botId?: string, groupId?: string) {
+  // A null Space reads nothing: the paused reload's account read fails like the server's does.
+  const { bots, groups } = server[spaceId ?? ""]!;
   const botSpaceId = Object.keys(server).find((id) => botId && server[id]!.bots.includes(botId));
   const groupSpaceId = Object.keys(server).find(
     (id) => groupId && id !== spaceId && server[id]!.groups.includes(groupId),
@@ -113,13 +115,18 @@ function bootstrapOf(spaceId: string, botId?: string, groupId?: string) {
   } as unknown as AppBootstrap;
 }
 
-function rpcOf(spaceId: string) {
+function rpcOf(spaceId: string | null) {
+  // The server resolves no header to the member's default Space, as its bootstrap does.
+  const resolvedSpaceId = spaceId ?? "personal";
   return {
     spaces: {
       list: async () => {
         if (rosterHeld) await rosterHeld;
-        const { bots, groups, botSections } = bootstrapOf(spaceId);
-        return { current: { bots, groups, botSections }, spaces: listedSpaces() };
+        const { bots, groups, botSections } = bootstrapOf(resolvedSpaceId);
+        return {
+          current: { id: resolvedSpaceId, bots, groups, botSections },
+          spaces: listedSpaces(),
+        };
       },
     },
     bots: { listArchived: async () => [] },
@@ -188,6 +195,7 @@ function SpaceShell() {
     setBots: roster.setBots,
     signals,
     refreshBots: roster.refreshBots,
+    navigationSpaceId: roster.navigationSpaceId,
     setOverlay,
     navigate,
     openSpaceChat,
@@ -945,6 +953,17 @@ describe("a first load that fails", () => {
     const me = bootstrapOf("personal").me;
     await vi.waitFor(() => expect(shell.me).toEqual(me));
     expect(state.applyAccount).toHaveBeenCalledWith(me);
+  });
+
+  it("names the open Space from the roster when a paused Space failed its load", async () => {
+    // A paused Space refuses bootstrap; the roster still reads and says which Space is open.
+    state.take.mockRejectedValueOnce(Object.assign(new Error("paused"), { code: "SPACE_PAUSED" }));
+    state.space = null;
+    await open("/app");
+    expect(shell.me).toBeNull();
+    await vi.waitFor(() => expect(shell.navigationSpaceId).toBe("personal"));
+    // The shell moved to the Space's first chat, not to onboarding: the roster answered.
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/app/home"));
   });
 });
 

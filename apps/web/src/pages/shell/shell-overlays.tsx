@@ -161,6 +161,8 @@ export function SettingsOverlays({
   renameSpace,
   removeSpace,
   leftSpace,
+  pauseSpace,
+  resumeSpace,
   refreshSpaces,
   alive,
   user,
@@ -185,6 +187,9 @@ export function SettingsOverlays({
   renameSpace: (spaceId: string, name: string, client: RpcClient) => Promise<void>;
   removeSpace: (spaceId: string) => Promise<void>;
   leftSpace: (spaceId: string, activeSpaceId: string) => Promise<void>;
+  /** Stops or restarts a Space this member owns, then updates the roster's entry for it. */
+  pauseSpace: (spaceId: string, client: RpcClient) => Promise<void>;
+  resumeSpace: (spaceId: string, client: RpcClient) => Promise<void>;
   refreshSpaces: () => Promise<void>;
   alive: RefObject<boolean>;
   user: { name?: string | null; email?: string } | undefined;
@@ -220,6 +225,12 @@ export function SettingsOverlays({
             await removeSpace(spaceId);
             if (alive.current) setOverlay(null);
           }}
+          onPauseSpace={
+            settingsSpace ? (client) => pauseSpace(settingsSpace.id, client) : undefined
+          }
+          onResumeSpace={
+            settingsSpace ? (client) => resumeSpace(settingsSpace.id, client) : undefined
+          }
           onLeftSpace={(spaceId, activeSpaceId) => {
             setOverlay(null);
             void leftSpace(spaceId, activeSpaceId);

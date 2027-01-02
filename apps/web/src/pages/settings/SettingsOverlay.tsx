@@ -62,6 +62,8 @@ export function SettingsOverlay({
   onNewSpace,
   onRenameSpace,
   onDeleteSpace,
+  onPauseSpace,
+  onResumeSpace,
   email,
   name,
   section: requestedSection,
@@ -98,6 +100,9 @@ export function SettingsOverlay({
   onNewSpace?: () => void;
   onRenameSpace?: (spaceId: string, name: string, client: RpcClient) => Promise<void>;
   onDeleteSpace?: (spaceId: string) => Promise<void>;
+  /** Stops or restarts a Space this member owns; the panel offers them only then. */
+  onPauseSpace?: (client: RpcClient) => Promise<void>;
+  onResumeSpace?: (client: RpcClient) => Promise<void>;
   email?: string | null;
   name: string;
   section: SettingsSection;
@@ -526,6 +531,8 @@ export function SettingsOverlay({
                       onDelete={() => onDeleteSpace?.(space.id) ?? Promise.resolve()}
                       onLeft={(activeSpaceId) => onLeftSpace?.(space.id, activeSpaceId)}
                       onClose={requestClose}
+                      onPauseSpace={onPauseSpace}
+                      onResumeSpace={onResumeSpace}
                       onBusyChange={setVoiceBusy}
                       // Billing acts on the Space the app shows, so only its plan is offered.
                       onUpgrade={
