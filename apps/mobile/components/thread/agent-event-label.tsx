@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/native";
 import { Pressable, Text, View } from "react-native";
-import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
+import { mobileTokens } from "../../lib/appearance/appearance";
+import { useResolvedAppearance } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 import type { MessageActionProps } from "./message-bubble";
 
@@ -19,7 +20,7 @@ export function AgentEventLabel({
   actionProps: MessageActionProps;
 }) {
   const colorScheme = useResolvedAppearance();
-  const tokens = useMobileTokens();
+  const tokens = mobileTokens();
   const { t } = useLingui();
   return (
     <Pressable

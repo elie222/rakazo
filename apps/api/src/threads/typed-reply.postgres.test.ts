@@ -1184,7 +1184,14 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           },
         ],
       });
-      expect((await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } })).prompt).toBe(
+      expect(
+        (
+          await system.run.findUniqueOrThrow({
+            where: { id: fixture.run.id },
+            omit: { prompt: false },
+          })
+        ).prompt,
+      ).toBe(
         "1. Seoul\n2. Monday, Tuesday 5th, Friday\n3. Skipped by the user. Go on with your best assumption.",
       );
     });
