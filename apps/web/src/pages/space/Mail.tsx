@@ -46,7 +46,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { BotEmailAddressField } from "../../components/BotEmailAddressField";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -59,6 +59,7 @@ import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { useAppRail } from "../shell/app-rail";
+import { MailboxPicker } from "./mail/MailboxPicker";
 import type { MailLayoutMode } from "./mail/MailThreadList";
 import { MailThreadList } from "./mail/MailThreadList";
 import { ComposeMailDialog, ThreadViewer } from "./mail/MailViewers";
@@ -84,8 +85,9 @@ function readStoredSidebarCollapsed(): boolean {
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+  // A picker takes letters to find an option.
+  const fields = 'input, textarea, select, [role="combobox"], [role="listbox"]';
+  return target.isContentEditable || target.closest(fields) !== null;
 }
 
 export function MailPage() {
@@ -97,7 +99,6 @@ export function MailPage() {
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(null);
   const [folder, setFolder] = useState<MailFolderView>("inbox");
   const [selectedLabelId, setSelectedLabelId] = useState<string | null>(null);
-  const mailboxSelectId = useId();
   const [search, setSearch] = useState("");
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [selectedThreadMailboxId, setSelectedThreadMailboxId] = useState<string | null>(null);
@@ -501,21 +502,11 @@ export function MailPage() {
 
           {mailboxes.length > 1 ? (
             <div className="px-3 pb-3">
-              <Field>
-                <FieldLabel htmlFor={mailboxSelectId}>
-                  <Trans>Mailbox</Trans>
-                </FieldLabel>
-                <OptionSelect
-                  id={mailboxSelectId}
-                  size="sm"
-                  value={activeMailboxId ?? ""}
-                  onValueChange={selectMailbox}
-                  options={mailboxes.map((m) => ({
-                    value: m.id,
-                    label: `${m.displayName} (${m.address ?? t`No active address`})`,
-                  }))}
-                />
-              </Field>
+              <MailboxPicker
+                mailboxes={mailboxes}
+                value={activeMailboxId ?? ""}
+                onValueChange={selectMailbox}
+              />
             </div>
           ) : activeMailbox ? (
             <div className="px-4 pb-3">
@@ -770,6 +761,17 @@ export function MailPage() {
                   </Button>
                 ) : null}
               </div>
+
+              {mailboxes.length > 1 ? (
+                <div className={`px-3 pt-2 md:max-w-lg ${sidebarCollapsed ? "" : "md:hidden"}`}>
+                  <MailboxPicker
+                    orientation="horizontal"
+                    mailboxes={mailboxes}
+                    value={activeMailboxId ?? ""}
+                    onValueChange={selectMailbox}
+                  />
+                </div>
+              ) : null}
 
               <div
                 className={`flex gap-1 overflow-x-auto border-b border-border px-2 py-1.5 ${

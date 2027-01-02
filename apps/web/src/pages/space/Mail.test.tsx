@@ -301,9 +301,9 @@ function rowButton(subject: string, label: string) {
     ?.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 }
 
-async function press(key: string) {
+async function press(key: string, target: HTMLElement = document.body) {
   await act(async () => {
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   });
 }
 
@@ -640,4 +640,31 @@ it("keeps an unlinked mailbox readable while hiding compose and reply", async ()
   await openConversation(first.subject);
   expect(container.querySelector("main")?.textContent).toContain(first.subject);
   expect(container.querySelector("textarea")).toBeNull();
+});
+
+it("switches mailboxes while the sidebar is hidden", async () => {
+  api.mail.mailboxes.mockResolvedValue([
+    { id: "mailbox-1", provider: "bot", address: "bot@example.com", displayName: "Reports" },
+    { id: "mailbox-2", provider: "bot", address: "other@example.com", displayName: "Other" },
+  ]);
+  window.localStorage.setItem("rakazo:mail:sidebar-collapsed", "1");
+  await renderMail();
+
+  const label = Array.from(container.querySelectorAll("label")).find(
+    (node) => node.textContent === "Mailbox",
+  );
+  const picker = document.getElementById(label?.htmlFor ?? "")!;
+  // Letters look for a mailbox here, so they must not archive the conversation in focus.
+  await press("e", picker);
+  expect(stateChangesSent()).toEqual([]);
+
+  await click(() => picker);
+  await click(() =>
+    Array.from(document.querySelectorAll('[role="option"]')).find(
+      (option) => option.textContent === "Other (other@example.com)",
+    ),
+  );
+  await settle();
+
+  expect(api.mail.threads.mock.lastCall![0].mailboxId).toBe("mailbox-2");
 });
