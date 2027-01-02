@@ -20,6 +20,7 @@ import {
   DialogTitle,
   Disclosure,
   defaultBotAvatarValue,
+  FieldError,
   Tabs,
   TabsContent,
   TabsList,
@@ -233,6 +234,7 @@ export function AvatarStudioPopover({
   const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
   const [dragOver, setDragOver] = useState(false);
   const [draft, setDraft] = useState({ value, avatarSet });
+  const [uploadFailed, setUploadFailed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [upload] = useState(createAvatarUpload);
@@ -245,6 +247,7 @@ export function AvatarStudioPopover({
 
   function openStudio() {
     setDraft({ value, avatarSet });
+    setUploadFailed(false);
     setOpen(true);
   }
 
@@ -263,8 +266,13 @@ export function AvatarStudioPopover({
     onGenerate?.();
   }
 
-  function restoreDefaultAvatar() {
+  function cancelUpload() {
     upload.cancel();
+    setUploadFailed(false);
+  }
+
+  function restoreDefaultAvatar() {
+    cancelUpload();
     setDraft((current) => {
       const next = defaultBotAvatarValue(current.value);
       return next === current.value ? current : { ...current, value: next };
@@ -272,9 +280,12 @@ export function AvatarStudioPopover({
   }
 
   function processImageFile(file: File) {
-    upload.processImageFile(file, (image) => {
-      setDraft((current) => ({ ...current, value: image }));
-    });
+    setUploadFailed(false);
+    upload.processImageFile(
+      file,
+      (image) => setDraft((current) => ({ ...current, value: image })),
+      () => setUploadFailed(true),
+    );
   }
 
   function handleDrop(event: DragEvent<HTMLButtonElement>) {
@@ -366,7 +377,7 @@ export function AvatarStudioPopover({
           <Tabs
             value={activeTab}
             onValueChange={(next) => {
-              upload.cancel();
+              cancelUpload();
               setActiveTab(next as "bot" | "upload");
             }}
             className="gap-4"
@@ -427,6 +438,8 @@ export function AvatarStudioPopover({
                   className="hidden"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
+                    // Choosing the same file again tries it again.
+                    event.target.value = "";
                     if (file) processImageFile(file);
                   }}
                 />
@@ -440,6 +453,9 @@ export function AvatarStudioPopover({
                   <Trans>Choose file</Trans>
                 </span>
               </button>
+              <FieldError className="mt-2">
+                {uploadFailed ? <Trans>Could not open image</Trans> : null}
+              </FieldError>
             </TabsContent>
           </Tabs>
 

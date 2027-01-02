@@ -207,4 +207,33 @@ describe("selectable bot icon sets", () => {
     expect(changed).not.toHaveBeenCalled();
     expect(document.querySelector(`img[src="${savedPhoto}"]`)).not.toBeNull();
   });
+
+  it("says when a picture cannot be opened, until the person moves on or tries again", async () => {
+    await render("emerald");
+    await click("Customize bot avatar");
+    const tab = (name: string) =>
+      act(async () =>
+        [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
+          .find((node) => node.textContent === name)!
+          .click(),
+      );
+    const choose = () =>
+      act(async () => {
+        const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+        const files = [new File(["text"], "notes.txt", { type: "text/plain" })];
+        Object.defineProperty(input, "files", { configurable: true, value: files });
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    const message = () => document.querySelector('[role="alert"]')?.textContent;
+
+    await tab("Upload");
+    await choose();
+    expect(message()).toBe("Could not open image");
+    await click("Use default");
+    expect(message()).toBeUndefined();
+    await choose();
+    await tab("Bot");
+    await tab("Upload");
+    expect(message()).toBeUndefined();
+  });
 });
