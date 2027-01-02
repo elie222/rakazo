@@ -397,9 +397,7 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
         path: normalizeWorkspacePath(relative ? `${relative}/${entry.name}` : entry.name),
         kind: entry.isDir ? ("dir" as const) : ("file" as const),
         size: entry.size,
-        ...(!entry.isDir && isDaytonaExecutable(entry.mode, entry.permissions)
-          ? { executable: true }
-          : {}),
+        ...(!entry.isDir && isDaytonaExecutable(entry.permissions) ? { executable: true } : {}),
       }))
       .sort((a, b) => a.path.localeCompare(b.path));
   }

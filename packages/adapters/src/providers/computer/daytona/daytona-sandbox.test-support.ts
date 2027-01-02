@@ -286,11 +286,11 @@ export function fileInfo(
     isDir,
     modTime: "",
     modifiedAt: "2026-01-01T00:00:00Z",
-    mode,
+    mode: mode === "0755" ? "-rwxr-xr-x" : "-rw-r--r--",
     name,
     owner: "daytona",
     path: fullPath,
-    permissions: mode === "0755" ? "rwxr-xr-x" : "rw-r--r--",
+    permissions: mode,
     size,
   };
 }
