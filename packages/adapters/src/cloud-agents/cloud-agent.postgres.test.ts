@@ -394,6 +394,57 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     expect(await h.missingFiles()).toEqual(["broken.png"]);
   });
 
+  it("tries ten files at most and never downloads a type the chat cannot hold", async () => {
+    const h = await setup();
+    const id = await h.launch();
+    await h.poll(id);
+    const downloads: string[] = [];
+    h.connection.provider = new CursorCloudAgentProvider({
+      apiKey: "fake-key",
+      fetch: async (url, init) => {
+        const { pathname, searchParams } = new URL(String(url));
+        if (!pathname.endsWith("/artifacts/download")) return h.wire.fetch(url, init);
+        downloads.push(searchParams.get("path")!);
+        return new Response(null, { status: 500 });
+      },
+    });
+    const bytes = new TextEncoder().encode("made by the agent");
+    const names = ["tool.bin", ...Array.from({ length: 12 }, (_, index) => `${index}.png`)];
+    await h.finish(id, Object.fromEntries(names.map((name) => [`artifacts/${name}`, bytes])));
+    expect(downloads).toHaveLength(10);
+    expect(downloads).not.toContain("artifacts/tool.bin");
+    expect((await h.missingFiles())?.toSorted()).toEqual(names.toSorted());
+  });
+
+  it.each(["before its end is seen", "while its files are copied"])(
+    "keeps the files of an ended agent stopped %s",
+    async (moment) => {
+      const h = await setup();
+      const id = await h.launch();
+      await h.poll(id);
+      const stop = () => h.tool("cancel", { id });
+      let copying = moment === "while its files are copied";
+      if (!copying) await stop();
+      h.connection.provider = new CursorCloudAgentProvider({
+        apiKey: "fake-key",
+        fetch: async (url, init) => {
+          if (copying && String(url).endsWith("/demo.png")) {
+            copying = false;
+            await stop();
+          }
+          return h.wire.fetch(url, init);
+        },
+      });
+      const bytes = new TextEncoder().encode("made by the agent");
+      await h.finish(id, { "artifacts/demo.png": bytes, "artifacts/tool.bin": bytes });
+      await h.poll(id);
+      expect(await h.state(id)).toMatchObject({ status: "finished", cancelRequested: false });
+      expect(await h.postedFiles()).toEqual([["demo.png"]]);
+      expect(await h.missingFiles()).toEqual(["tool.bin"]);
+      expect(await h.wakes()).toHaveLength(1);
+    },
+  );
+
   it("keeps no file of a chat cleared while it was copied", async () => {
     const h = await setup();
     const id = await h.launch();

@@ -178,17 +178,14 @@ async function reconcile(
         await retryPoll(deps, agent);
         return;
       }
-      await finishPoll(
-        deps,
-        agent,
-        {
-          ...(pending ? { status: "cancelled" } : snapshotData(snapshot)),
-          cancelRequested: !pending && snapshot.status === "running",
-          followup: Prisma.DbNull,
-          followupDispatchedAt: null,
-        },
-        abandoned,
-      );
+      const data = {
+        cancelRequested: !pending && snapshot.status === "running",
+        followup: Prisma.DbNull,
+        followupDispatchedAt: null,
+      };
+      if (pending) await finishPoll(deps, agent, { ...data, status: "cancelled" }, abandoned);
+      // The run may have ended by itself before the stop reached it.
+      else await finishSnapshot(deps, agent, provider, snapshot, data, abandoned);
       return;
     }
     if (agent.followup) {

@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import type { CloudAgentProvider, CloudAgentSnapshot } from "@rakazo/adapter-kit";
+import type { CloudAgentFile, CloudAgentProvider, CloudAgentSnapshot } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES } from "@rakazo/contracts";
 import { deadlineSignal, inferAttachmentMimeType } from "@rakazo/core";
@@ -11,6 +11,8 @@ import type { CloudAgentDeps } from "./cloud-agent-service.js";
 
 const FILES_MS = 2 * 60_000;
 const MAX_FILES = 10;
+/** As many files as Cursor lists. */
+const MAX_MISSING = 100;
 
 /** `missing` names the files that could not be copied, and is empty when they could not be listed. */
 export type CopiedFiles = { files: MessageBlock[]; missing?: string[] };
@@ -38,17 +40,19 @@ export async function copyCloudAgentFiles(
     deps.maxUploadSizeBytes ?? ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES,
     ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES,
   );
-  const files = await provider
+  const listed = await provider
     .files(snapshot.id, snapshot.latestRunId, { ...owner, traceId: agent.id, signal })
     .catch(() => {
       getLogger().warn("cloud agent files not listed");
-      copied.missing = [];
-      return [];
+      return undefined;
     });
-  files.sort((a, b) => fileRank(a.path) - fileRank(b.path));
-  for (const file of files) {
+  if (!listed) return { files: [], missing: [] };
+  const supported = listed
+    .filter((file) => inferAttachmentMimeType(file.path))
+    .sort((a, b) => fileRank(a.path) - fileRank(b.path));
+  const missing = new Set<CloudAgentFile>(listed);
+  for (const file of supported.slice(0, MAX_FILES)) {
     try {
-      if (copied.files.length === MAX_FILES) throw new Error("Too many files");
       const { block } = await attachWorkspaceFileToThread(
         { prisma, artifacts, maxUploadSizeBytes: maxBytes, events: deps.events },
         {
@@ -64,12 +68,14 @@ export async function copyCloudAgentFiles(
         },
       );
       copied.files.push(block);
+      missing.delete(file);
     } catch {
       // The error can hold a signed link.
       getLogger().warn("cloud agent file not copied");
-      copied.missing = [...(copied.missing ?? []), posix.basename(file.path)];
     }
   }
+  if (missing.size)
+    copied.missing = [...missing].slice(0, MAX_MISSING).map((file) => posix.basename(file.path));
   return copied;
 }
 
