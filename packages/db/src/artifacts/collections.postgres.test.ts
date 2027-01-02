@@ -62,6 +62,7 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
   afterEach(async () => {
     for (const id of [owner, outsider]) {
       await system.messagingIdentity.deleteMany({ where: { userId: id.userId } });
+      await system.meetingCalendarConnection.deleteMany({ where: { userId: id.userId } });
       await system.organization.deleteMany({ where: { id: id.spaceId } });
       await system.user.deleteMany({ where: { id: id.userId } });
     }
@@ -470,5 +471,41 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
     expect(meetings.map((entry) => entry.meetingSessionId).sort()).toEqual(
       shown.map((row) => row.id).sort(),
     );
+  });
+
+  it("does not list a failed meeting as planned while its booking remains", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const startsAt = new Date("2026-07-20T14:00:00.000Z");
+    const sessionId = randomUUID();
+    await system.meetingSession.create({
+      data: {
+        id: sessionId,
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        botId: owner.botId,
+        provider: "recall",
+        platform: "zoom",
+        status: "failed",
+        scheduledFor: startsAt,
+        expiresAt: startsAt,
+      },
+    });
+    await system.meetingCalendarConnection.create({
+      data: {
+        id: randomUUID(),
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        provider: "google",
+        bookings: { create: { eventId: "standup", sessionId, startsAt, configDigest: "digest" } },
+      },
+    });
+
+    const range = await runAsTenant(actor, () =>
+      listWorkspaceCalendarRange(prisma, actor, {
+        from: new Date("2026-07-01T00:00:00.000Z"),
+        to: new Date("2026-07-31T00:00:00.000Z"),
+      }),
+    );
+    expect(range.filter((entry) => entry.meetingSessionId === sessionId)).toEqual([]);
   });
 });
