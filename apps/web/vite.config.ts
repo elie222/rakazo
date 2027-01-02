@@ -13,7 +13,6 @@ import { wuyingScreenAssets } from "../../packages/adapters/src/providers/comput
 import { wuyingScreenPolicy } from "../../packages/adapters/src/providers/computer/wuying/wuying-screen-policy.ts";
 import { createServiceLogger } from "../../packages/logging/src/env.ts";
 import { apiProxy, forwardsToApi } from "./server/api-proxy.js";
-import { withInstanceThemeLink } from "./server/instance-theme.js";
 import {
   attachDesktopStackProbe,
   attachNovncProxy,
@@ -90,7 +89,6 @@ export default defineConfig(({ command, mode }) => {
       react(),
       lingui({ macroTransform: true }),
       tailwindcss(),
-      rakazoPwa(buildId),
       {
         // Dev keeps React Refresh unrestricted in app pages; screen documents always use CSP.
         name: "rakazo-content-security-policy",
@@ -131,7 +129,7 @@ export default defineConfig(({ command, mode }) => {
               res.once("close", () => clearTimeout(timer));
             });
           }
-          if (instanceTheme) server.middlewares.use(instanceTheme);
+          if (instanceTheme) server.middlewares.use(instanceTheme.middleware);
           attachDesktopStackProbe(server, settings);
           // The hosts the running server allows, as Vite resolved them, for proxied upgrades.
           proxyHosts = server.config.server.allowedHosts;
@@ -154,8 +152,10 @@ export default defineConfig(({ command, mode }) => {
         // Without RAKAZO_THEME the page never links the theme, so the default deploy is unchanged.
         name: "rakazo-instance-theme",
         transformIndexHtml: (html) =>
-          command === "serve" && instanceTheme ? withInstanceThemeLink(html) : html,
+          command === "serve" && instanceTheme ? instanceTheme.rewritePage(html) : html,
       },
+      // After the theme, whose manifest carries the instance's name.
+      rakazoPwa(buildId),
     ],
     server: {
       host: process.env.RAKAZO_DEV_HOST ?? rootEnv.RAKAZO_DEV_HOST ?? "127.0.0.1",

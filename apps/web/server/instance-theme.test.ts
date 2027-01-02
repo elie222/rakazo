@@ -1,15 +1,10 @@
-import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { indexPageMiddleware } from "./index-page";
-import {
-  instanceThemeMiddleware,
-  parseInstanceTheme,
-  renderInstanceThemeCss,
-  withInstanceThemeLink,
-} from "./instance-theme";
+import { createInstanceTheme, parseInstanceTheme, renderInstanceThemeCss } from "./instance-theme";
 
 const dir = path.resolve("/srv/theme");
 
@@ -24,7 +19,7 @@ function serve(themeFile: string, url: string) {
   const res = { setHeader: vi.fn(), end: vi.fn() };
   const next = vi.fn();
   const warn = vi.fn();
-  instanceThemeMiddleware(themeFile, warn)(
+  createInstanceTheme(themeFile, warn).middleware(
     { url } as IncomingMessage,
     res as unknown as ServerResponse,
     next,
@@ -86,6 +81,13 @@ describe("instance theme", () => {
       "fonts.sans must be a font-family list",
     ],
     [{ fonts: { files: [{ family: "Onest", file: "Onest.svg" }] } }, "fonts.files[0].file must be"],
+    [{ name: "</title><script>alert(1)</script>" }, "name must be"],
+    [{ name: 'Acme" onload="x' }, "name must be"],
+    [{ name: "Acme\nWorks" }, "name must be"],
+    [{ name: "Acme\u202Eskrow" }, "name must be"],
+    [{ name: "" }, "name must be"],
+    [{ name: "A".repeat(41) }, "name must be"],
+    [{ name: ["Acme"] }, "name must be"],
     [{ spacing: "0" }, "spacing is not a theme field"],
     [{ radius: "4px; } body { display: none" }, "radius must look like"],
     [
@@ -103,7 +105,10 @@ describe("instance theme", () => {
   it("links the theme only on the pages the SPA fallback resolves to the app", () => {
     const folder = mkdtempSync(path.join(tmpdir(), "rakazo-dist-"));
     writeFileSync(path.join(folder, "index.html"), "<html><head><title>x</title></head></html>");
-    const middleware = indexPageMiddleware(folder, withInstanceThemeLink);
+    const middleware = indexPageMiddleware(
+      folder,
+      createInstanceTheme(themeFolder({}), vi.fn()).rewritePage,
+    );
     const page = (url: string, headers: Record<string, string> = {}) => {
       const res = { setHeader: vi.fn(), end: vi.fn() };
       const next = vi.fn();
@@ -161,7 +166,7 @@ describe("instance theme", () => {
   it("serves an edited theme without a restart, from one middleware instance", () => {
     const file = themeFolder({ dark: { background: "#101418" } });
     const warn = vi.fn();
-    const middleware = instanceThemeMiddleware(file, warn);
+    const { middleware } = createInstanceTheme(file, warn);
     const run = (url: string) => {
       const res = { setHeader: vi.fn(), end: vi.fn() };
       const next = vi.fn();
@@ -176,5 +181,29 @@ describe("instance theme", () => {
     );
     expect(run("/instance-theme.css").end.mock.calls[0]?.[0]).toContain("--primary: #00AA00;");
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("names the page and the web manifest, picking up an edit without a restart", () => {
+    const html = readFileSync(path.join(import.meta.dirname, "../index.html"), "utf8");
+    const file = themeFolder({ name: "Smith & Søn's" });
+    const page = createInstanceTheme(file, vi.fn()).rewritePage;
+    const named = page(html);
+    expect(named).toContain("<title>Smith &amp; Søn's</title>");
+    expect(named).toContain('name="apple-mobile-web-app-title" content="Smith &amp; Søn\'s"');
+    expect(named).not.toContain('"Rakazo"');
+    const manifest = serve(file, "/site.webmanifest").res.end.mock.calls[0]?.[0];
+    expect(JSON.parse(manifest)).toMatchObject({
+      name: "Smith & Søn's",
+      short_name: "Smith & Søn's",
+    });
+    writeFileSync(file, JSON.stringify({ name: "Acme" }));
+    expect(page(html)).toContain("<title>Acme</title>");
+  });
+
+  it.each([{}, { name: "<b>Acme</b>" }])("keeps the default name for %j", (theme) => {
+    const html = "<head><title>Rakazo</title></head>";
+    const file = themeFolder(theme);
+    expect(createInstanceTheme(file, vi.fn()).rewritePage(html)).toContain("<title>Rakazo</title>");
+    expect(serve(file, "/site.webmanifest").next).toHaveBeenCalled();
   });
 });
