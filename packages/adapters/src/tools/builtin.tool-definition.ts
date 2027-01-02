@@ -28,6 +28,7 @@ export const DELEGATION_TOOL_NAMES = new Set<string>([
   "archive_bot",
   "message_group",
   "message_bot",
+  "stop_teammate",
   ...FLEET_TOOL_NAMES,
 ]);
 

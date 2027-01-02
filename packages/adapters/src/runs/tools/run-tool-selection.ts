@@ -155,6 +155,7 @@ const CREATED_RUN_TOOL_NAMES = new Set(["ask_user", "update_bot"]);
 const BACKGROUND_DROPPED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "message_user",
   "message_bot",
+  "stop_teammate",
   "message_group",
   "message_agent",
   "generate_image",
@@ -403,7 +404,8 @@ export function selectBuiltinToolsForRun(options: {
         tool.name !== CONNECT_CREDENTIAL_PROXY) &&
       // Alone in its Space a bot has nobody to message. A bot it creates gets its first task
       // from spawn_bot, and its reply starts a run that offers message_bot.
-      (options.hasTeammates !== false || tool.name !== "message_bot") &&
+      (options.hasTeammates !== false ||
+        (tool.name !== "message_bot" && tool.name !== "stop_teammate")) &&
       // Outside a group message_group names one of the bot's groups, so it needs a group the bot
       // is in or can create.
       (Boolean(options.groupId) ||

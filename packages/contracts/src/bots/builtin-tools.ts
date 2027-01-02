@@ -130,6 +130,7 @@ export const BUILTIN_TOOL_NAMES = [
   ...FLEET_TOOL_NAMES,
   "archive_bot",
   "message_bot",
+  "stop_teammate",
   "message_group",
   "emit_event",
   "update_preferences",

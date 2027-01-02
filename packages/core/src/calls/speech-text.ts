@@ -318,6 +318,7 @@ export function narrateTool(toolName: string): string | null {
     [/^ask_bot$/, "asking a teammate"],
     [/^run_subagent$/, "starting a subagent"],
     [/^stop_subagent$/, "stopping a subagent"],
+    [/^stop_teammate$/, "stopping a teammate"],
     [/^spawn_bot$/, "creating a bot"],
     [/^create_space$/, "creating a space"],
     [/^list_bots$/, "checking your bots"],

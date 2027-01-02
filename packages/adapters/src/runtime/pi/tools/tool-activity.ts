@@ -152,6 +152,7 @@ const BUILTIN_TOOL_ACTIVITY: Record<BuiltinToolName, ActivityFormatter> = {
   // Subagents, bots, fleet & spaces
   run_subagent: (r, d) => `Delegating to helper: ${d(r.name)}`,
   stop_subagent: "Stopping helper",
+  stop_teammate: "Stopping teammate",
   create_space: (r, d) => `Creating space: ${d(r.name)}`,
   spawn_bot: "Creating a bot",
   update_bot: (r) =>
