@@ -29,6 +29,7 @@ import {
 } from "../../../models/model-secret.js";
 import { attachFileWithScreenshot } from "../../../tools/builtin-computer.tool-definition.js";
 import { parametersFor } from "../tools/pi-runtime-tool-parameters.js";
+import { effectivePiCacheRetention } from "../usage/pi-cache-retention.js";
 import { listPiCatalog } from "./pi-models.js";
 import {
   createOpenAiCompatibleFetch,
@@ -1531,6 +1532,127 @@ describe("built-in public compatible host", () => {
       ),
     ).resolves.toEqual(["chat-model", "untagged-model"]);
     expect(String(transport.mock.calls[0]?.[0])).toBe("https://api.deepinfra.com/v1/me");
+  });
+  // Rows from https://api.trustedrouter.com/v1/models, trimmed.
+  const trustedRouterRows = [
+    {
+      id: "anthropic/claude-sonnet-4.6",
+      name: "Anthropic: Claude Sonnet 4.6",
+      context_length: 1000000,
+      architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] },
+      top_provider: { max_completion_tokens: 128000 },
+      supported_parameters: ["tools", "tool_choice", "max_tokens", "reasoning"],
+    },
+    {
+      id: "trustedrouter/free",
+      name: "TrustedRouter Free",
+      context_length: 128000,
+      architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+      top_provider: { max_completion_tokens: null },
+      supported_parameters: ["max_tokens"],
+    },
+    {
+      id: "openai/text-embedding-3-small",
+      name: "OpenAI Text Embedding 3 Small",
+      context_length: 8191,
+      architecture: { input_modalities: ["text"], output_modalities: ["embeddings"] },
+      top_provider: { max_completion_tokens: null },
+      supported_parameters: ["dimensions", "encoding_format"],
+    },
+  ];
+  it("verifies a TrustedRouter key and lists only the models that take tools", async () => {
+    const transport = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
+      String(input).endsWith("/v1/key")
+        ? new Response(null)
+        : Response.json({ data: trustedRouterRows }),
+    );
+    const input = { baseUrl: "https://api.trustedrouter.com/v1", apiKey: "fake-key" };
+    const policy = { allowPublic: false };
+    const ids = await probeOpenAiCompatibleModels(input, transport, undefined, policy);
+    expect(ids).toEqual(["anthropic/claude-sonnet-4.6"]);
+    expect(transport.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://api.trustedrouter.com/v1/key",
+      "https://api.trustedrouter.com/v1/models",
+    ]);
+    for (const [, init] of transport.mock.calls)
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer fake-key");
+    await expect(
+      probeOpenAiCompatibleModelDetails(input, transport, undefined, policy),
+    ).resolves.toEqual({
+      "anthropic/claude-sonnet-4.6": {
+        displayName: "Anthropic: Claude Sonnet 4.6",
+        contextWindow: 1000000,
+        maxTokens: 128000,
+        images: true,
+        reasoning: true,
+      },
+    });
+  });
+  it("rejects an invalid TrustedRouter key before listing its public models", async () => {
+    const transport = vi.fn(async () => new Response(null, { status: 401 }));
+    await expect(
+      probeOpenAiCompatibleModels(
+        { baseUrl: "https://api.trustedrouter.com/v1", apiKey: "fake-key" },
+        transport,
+      ),
+    ).rejects.toThrow("API key was rejected by the provider.");
+    expect(transport).toHaveBeenCalledOnce();
+  });
+  it("names Rakazo to TrustedRouter's API and to no other host", async () => {
+    const sent = async (url: string, headers?: Record<string, string>) => {
+      const transport = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+        Response.json({ data: [] }),
+      );
+      await createOpenAiCompatibleFetch(transport, undefined, { headers })(url);
+      const received = new Headers(transport.mock.calls[0]?.[1]?.headers);
+      return [received.get("http-referer"), received.get("x-title")];
+    };
+    const url = "https://api.trustedrouter.com/v1/chat/completions";
+    expect(await sent(url)).toEqual(["https://rakazo.com", "Rakazo"]);
+    expect(await sent(url, { "x-title": "My bots" })).toEqual(["https://rakazo.com", "My bots"]);
+    for (const other of [
+      "https://trustedrouter.com/v1/models",
+      "https://api.trustedrouter.com:8443/v1/models",
+      "https://api.trustedrouter.com.evil.test/v1/models",
+      "https://api.deepinfra.com/v1/openai/models",
+    ])
+      expect(await sent(other)).toEqual([null, null]);
+  });
+  it("marks Claude prompts for caching on TrustedRouter, with the default lifetime", async () => {
+    const outgoing = async (baseUrl: string, modelId: string) => {
+      const models = registerOpenAiCompatibleRuntime(createModels(), { baseUrl, modelId });
+      const model = models.getModel(OPENAI_COMPATIBLE_PROVIDER_ID, modelId)!;
+      let body = "";
+      await models
+        .getProvider(OPENAI_COMPATIBLE_PROVIDER_ID)!
+        .streamSimple(
+          model,
+          normalizeContext({ messages: [{ role: "user", content: "Hello", timestamp: 1 }] }),
+          {
+            apiKey: "fake-key",
+            cacheRetention: effectivePiCacheRetention(model, undefined, true),
+            fetch: async (_url, init) => {
+              body = String(init?.body);
+              return new Response("data: [DONE]\n\n", {
+                headers: { "content-type": "text/event-stream" },
+              });
+            },
+          },
+        )
+        .result();
+      return JSON.parse(body).messages;
+    };
+    const claude = "anthropic/claude-sonnet-4.6";
+    const trustedRouter = "https://api.trustedrouter.com/v1";
+    const plain = [{ role: "user", content: "Hello" }];
+    expect(await outgoing(trustedRouter, claude)).toEqual([
+      {
+        role: "user",
+        content: [{ type: "text", text: "Hello", cache_control: { type: "ephemeral" } }],
+      },
+    ]);
+    expect(await outgoing(trustedRouter, "openai/gpt-oss-120b")).toEqual(plain);
+    expect(await outgoing("https://models.example.com/v1", claude)).toEqual(plain);
   });
   it("does not verify unrelated compatible servers and rejects missing keys", async () => {
     const transport = vi.fn();

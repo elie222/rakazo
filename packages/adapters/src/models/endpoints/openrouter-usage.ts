@@ -3,7 +3,7 @@ import { cancelResponseBody, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
 import { readBoundedText } from "../../integrations/connector-http.js";
 
-/** Attribution is restricted to OpenRouter inference endpoints, never compatible/custom hosts. */
+/** Sends this attribution to OpenRouter inference endpoints only, never compatible/custom hosts. */
 export function openRouterInferenceFetch(fetcher: typeof fetch, userId?: string): typeof fetch {
   return async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
