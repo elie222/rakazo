@@ -8,6 +8,7 @@ import type {
 } from "@rakazo/contracts";
 
 import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
+import { buildModelPickerView } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -1432,6 +1433,50 @@ it("keeps native picker credit and personal selections distinct for the same mod
     modelId: "model-example",
     credentialId: "personal-example",
   });
+});
+
+it("lists included and organization models directly, not behind a router row", async () => {
+  saved.organization.connections = [
+    { id: "org-model", provider: "openrouter", modelId: "vendor/shared-model", label: "Shared" },
+  ];
+  saved.roleCatalog = [
+    {
+      provider: "openrouter",
+      providerName: "OpenRouter",
+      id: "vendor/model-example",
+      label: "Example",
+      billing: "",
+      creditOfferingId: "offering-example",
+    },
+  ];
+  saved.roleSettings = {
+    primary: {
+      provider: "openrouter",
+      modelId: "vendor/model-example",
+      creditOfferingId: "offering-example",
+    },
+    backups: [],
+  };
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  const row = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.startsWith("Example"),
+  );
+  await act(async () => row!.click());
+  const request = modelPickerRequest(
+    (push.mock.calls.at(-1)![0] as { params: { requestId: string } }).params.requestId,
+  )!;
+  const view = buildModelPickerView(request.choices, {
+    selectedKey: request.selectedKey,
+    path: {},
+    searching: false,
+    expanded: new Set(),
+  });
+  expect(view.drillRows).toEqual([]);
+  expect(
+    view.sections.flatMap((section) => section.data.map((choice) => choice.providerLabel)),
+  ).toEqual(expect.arrayContaining(["Included", "Organization"]));
 });
 
 it("runs the main model on an organization model until another model is picked", async () => {
