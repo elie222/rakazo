@@ -73,6 +73,7 @@ CREATE FUNCTION delete_content_revisions_for_target() RETURNS trigger
         RETURN OLD;
     END;
     $$;
+REVOKE EXECUTE ON FUNCTION delete_content_revisions_for_target() FROM PUBLIC;
 
 CREATE TRIGGER "bots_delete_content_revisions"
     AFTER DELETE ON "bots"
