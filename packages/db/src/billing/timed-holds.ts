@@ -54,17 +54,16 @@ export async function chargedOrganization(
   spaceId: string | null,
 ) {
   if (!spaceId || !billingConfiguration()) return null;
-  const [space, settings] = await Promise.all([
-    prisma.space.findUnique({
-      where: { id: spaceId },
-      select: { organizationId: true },
-    }),
-    prisma.deploymentSettings.findUnique({
-      where: { id: "default" },
-      select: { modelCreditsEnabled: true },
-    }),
-  ]);
-  return space && settings?.modelCreditsEnabled ? space.organizationId : null;
+  const space = await prisma.space.findUnique({
+    where: { id: spaceId },
+    select: { organizationId: true },
+  });
+  if (!space) return null;
+  const settings = await prisma.deploymentSettings.findUnique({
+    where: { id: "default" },
+    select: { modelCreditsEnabled: true },
+  });
+  return settings?.modelCreditsEnabled ? space.organizationId : null;
 }
 
 /** How many seconds at `hourMicros` an hour the organization can fund now for this member. */
