@@ -154,10 +154,15 @@ test("separate picks with matching file metadata upload their own bytes", {
   tag: "@nightly",
 }, async ({ page }) => {
   const composer = await openComposer(page, "attachment-identity");
-  const uploads: Promise<string>[] = [];
+  const uploads: Promise<[string, string]>[] = [];
   page.on("response", (response) => {
     if (isAttachmentUpload(response.request()))
-      uploads.push(uploadedAttachmentText(page, response));
+      uploads.push(
+        Promise.all([
+          response.json().then((body: { id: string }) => body.id),
+          uploadedAttachmentText(page, response),
+        ]),
+      );
   });
   const metadata: Array<{ name: string; size: number; lastModified: number }> = [];
   for (const content of ["first", "other"]) {
@@ -178,11 +183,15 @@ test("separate picks with matching file metadata upload their own bytes", {
   }
   expect(metadata[0]).toEqual(metadata[1]);
   await composer.fill("Process both files");
+  const send = page.waitForRequest("**/rpc/threads/send");
   await composer.press("Enter");
+  const { artifactIds } = (await send).postDataJSON().json as { artifactIds: string[] };
   await expect(
     page.getByTestId("transcript").getByText("Process both files", { exact: true }),
   ).toBeVisible();
-  expect(await Promise.all(uploads)).toEqual(["first", "other"]);
+  // Uploads run in parallel and can finish in any order; the message keeps the pick order.
+  const stored = new Map(await Promise.all(uploads));
+  expect(artifactIds.map((id) => stored.get(id))).toEqual(["first", "other"]);
 });
 
 test("a retried send after an edit reuses the attachment's uploaded artifact", {
