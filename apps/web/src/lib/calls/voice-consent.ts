@@ -102,7 +102,7 @@ export async function approveLiveControl(
   const { scope, version } = status;
   const recipients = status.recipients.filter((r) => r.use === "voice" && !r.optional);
   const grant = await share({
-    scope,
+    scope: status.liveScope ?? scope,
     version,
     recipients: recipients.map(({ key, name, allowed }) => ({ key, name, allowed })),
   });

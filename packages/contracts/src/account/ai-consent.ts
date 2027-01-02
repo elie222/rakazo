@@ -35,6 +35,8 @@ export const AiRecipientSchema = z.object({
 export type AiRecipient = z.infer<typeof AiRecipientSchema>;
 export const AiConsentStatusSchema = z.object({
   scope: z.string(),
+  /** Changes only when sharing is withdrawn, so a remembered Live approval outlasts new answers. */
+  liveScope: z.string().optional(),
   version: z.string(),
   recipients: z.array(AiRecipientSchema),
   privacyUrl: z.string().url().optional(),

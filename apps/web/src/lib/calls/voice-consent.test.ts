@@ -171,6 +171,7 @@ it("only grants required voice recipients after accepting Live setup", async () 
   };
   const status = {
     scope: "space",
+    liveScope: "live",
     version: "1",
     recipients: [voice, { ...voice, key: "backup", optional: true }],
   };
@@ -181,6 +182,8 @@ it("only grants required voice recipients after accepting Live setup", async () 
     status,
     async (consent) => {
       expect(consent.recipients.map((r) => r.key)).toEqual(["primary"]);
+      // The device remembers the approval by what its own answer leaves unchanged.
+      expect(consent.scope).toBe("live");
       return "session";
     },
     allow,
