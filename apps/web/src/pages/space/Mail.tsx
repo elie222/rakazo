@@ -46,7 +46,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { BotEmailAddressField } from "../../components/BotEmailAddressField";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -59,9 +59,11 @@ import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { useAppRail } from "../shell/app-rail";
+import { LoadMoreButton } from "./artifact-list";
 import type { MailLayoutMode } from "./mail/MailThreadList";
 import { MailThreadList } from "./mail/MailThreadList";
 import { ComposeMailDialog, ThreadViewer } from "./mail/MailViewers";
+import { useMailThreads } from "./mail/use-mail-threads";
 
 const MAIL_LAYOUT_STORAGE_KEY = "rakazo:mail:layout";
 const MAIL_SIDEBAR_STORAGE_KEY = "rakazo:mail:sidebar-collapsed";
@@ -180,33 +182,10 @@ export function MailPage() {
   const labels = labelsQuery.data ?? [];
   const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
 
-  const threadsSearch = useDeferredValue(search.trim());
-  const threadsQuery = useQuery({
-    ...queries.mail.threads.queryOptions({
-      input: {
-        ...(activeMailboxId ? { mailboxId: activeMailboxId } : {}),
-        folder,
-        ...(selectedLabelId ? { labelId: selectedLabelId } : {}),
-        ...(threadsSearch ? { search: threadsSearch } : {}),
-      },
-    }),
-    enabled: mailboxes.length > 0,
-    // A search keeps showing this folder's last results until its own arrive.
-    placeholderData: (previous, previousQuery) => {
-      const input = (
-        previousQuery?.queryKey[1] as
-          | { input?: { mailboxId?: string; folder?: string; labelId?: string } }
-          | undefined
-      )?.input;
-      return input?.mailboxId === (activeMailboxId ?? undefined) &&
-        input?.folder === folder &&
-        input?.labelId === (selectedLabelId ?? undefined)
-        ? previous
-        : undefined;
-    },
-  });
-
-  const threads = threadsQuery.data?.threads ?? [];
+  const { threadsQuery, threads, shownListKey } = useMailThreads(
+    { mailboxId: activeMailboxId, folder, labelId: selectedLabelId, search },
+    { enabled: mailboxes.length > 0 },
+  );
 
   const activeThreadMailboxId = selectedThreadMailboxId ?? activeMailboxId;
   const threadDetailQuery = useQuery({
@@ -722,7 +701,10 @@ export function MailPage() {
                   <ListSearchInput
                     inputRef={searchInputRef}
                     query={search}
-                    setQuery={setSearch}
+                    setQuery={(next) => {
+                      setSearch(next);
+                      setFocusedIndex(0);
+                    }}
                     label={t`Search mail`}
                     placeholder={t`Search mail…`}
                   />
@@ -788,11 +770,18 @@ export function MailPage() {
                 ))}
               </div>
 
-              <div className="flex-1 overflow-y-auto">
+              <div key={shownListKey} className="flex-1 overflow-y-auto">
+                {threadsQuery.isRefetchError ? (
+                  <div className="p-4">
+                    <Notice tone="error">
+                      {errorText(threadsQuery.error, t`Couldn't load mail`)}
+                    </Notice>
+                  </div>
+                ) : null}
                 <MailThreadList
                   layoutMode={layoutMode}
                   isPending={threadsQuery.isPending}
-                  isError={threadsQuery.isError}
+                  isError={threadsQuery.isLoadingError}
                   error={threadsQuery.error}
                   threads={threads}
                   labelById={labelById}
@@ -821,6 +810,19 @@ export function MailPage() {
                   archivePending={archiveSave.pending}
                   readPending={readSave.pending}
                 />
+                {threadsQuery.hasNextPage ? (
+                  <div className="px-4 pb-4">
+                    {threadsQuery.isFetchNextPageError ? (
+                      <Notice tone="error" className="mt-4">
+                        {errorText(threadsQuery.error, t`Couldn't load mail`)}
+                      </Notice>
+                    ) : null}
+                    <LoadMoreButton
+                      loading={threadsQuery.isFetching}
+                      onClick={() => void threadsQuery.fetchNextPage({ cancelRefetch: false })}
+                    />
+                  </div>
+                ) : null}
               </div>
             </section>
           ) : null}

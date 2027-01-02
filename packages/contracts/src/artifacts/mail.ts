@@ -91,11 +91,13 @@ export const ListMailThreadsInput = z.object({
   labelId: Id.optional(),
   search: z.string().trim().max(200).optional(),
   limit: z.number().int().min(1).max(100).optional(),
+  cursor: z.string().max(500).optional(),
 });
 export type ListMailThreadsInput = z.infer<typeof ListMailThreadsInput>;
 
 export const ListMailThreadsOutput = z.object({
   threads: z.array(MailThreadSummarySchema),
+  nextCursor: z.string().nullable(),
 });
 export type ListMailThreadsOutput = z.infer<typeof ListMailThreadsOutput>;
 

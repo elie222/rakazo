@@ -22,16 +22,9 @@ export function mailRoutes(ctx: RouterContext) {
       mailboxes: mailEnabled.mail.mailboxes.handler(({ context }) =>
         provider.listMailboxes(context.actor),
       ),
-      threads: mailEnabled.mail.threads.handler(async ({ context, input }) => {
-        const threads = await provider.listThreads(context.actor, {
-          mailboxId: input.mailboxId,
-          folder: input.folder,
-          labelId: input.labelId,
-          search: input.search,
-          limit: input.limit,
-        });
-        return { threads };
-      }),
+      threads: mailEnabled.mail.threads.handler(({ context, input }) =>
+        provider.listThreads(context.actor, input),
+      ),
       thread: mailEnabled.mail.thread.handler(async ({ context, input }) => {
         const detail = await provider.getThread(context.actor, input.mailboxId, input.threadId);
         if (!detail) throw new ClientError("NOT_FOUND", "Thread not found");

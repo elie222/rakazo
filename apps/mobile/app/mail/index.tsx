@@ -28,6 +28,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderFilterMenuFallback } from "../../components/native/header-filter-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { EmptyState } from "../../components/ui/empty-state";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { WorkspaceAppIllustration } from "../../components/ui/workspace-app-illustration";
@@ -35,6 +36,7 @@ import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
+import { useMailThreads } from "../../lib/mail/use-mail-threads";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
@@ -88,11 +90,10 @@ export default function MailScreen() {
   const activeMailbox = selectedMailbox(mailboxes, selectedMailboxId);
   const activeMailboxId = activeMailbox?.id ?? null;
 
-  const threadsRead = rpcQuery("mail/threads", {
-    ...(activeMailboxId ? { mailboxId: activeMailboxId } : {}),
-    folder,
-  });
-  const threadsQuery = useScreenQuery(threadsRead, { enabled: mailboxes.length > 0 });
+  const conversations = useMailThreads(
+    { mailboxId: activeMailboxId, folder },
+    { enabled: mailboxes.length > 0 },
+  );
 
   const threadDetailRead = rpcQuery("mail/thread", {
     mailboxId: selectedThread?.mailboxId ?? "",
@@ -129,7 +130,7 @@ export default function MailScreen() {
     ) => {
       await send("mail/setThreadState", input);
     },
-    stale: [mailboxesRead.queryKey, threadsRead.queryKey, threadDetailRead.queryKey],
+    stale: [mailboxesRead.queryKey, conversations.queryKey, threadDetailRead.queryKey],
     onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Could not update conversation`)),
   });
 
@@ -140,7 +141,7 @@ export default function MailScreen() {
     ) => {
       await send("mail/send", input);
     },
-    stale: [threadsRead.queryKey, threadDetailRead.queryKey],
+    stale: [conversations.queryKey, threadDetailRead.queryKey],
     onSaved: () => setDraft((current) => afterReplySent(current, draft)),
     onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Could not send reply`)),
   });
@@ -452,28 +453,46 @@ export default function MailScreen() {
     );
   }
 
-  const threads = threadsQuery.data?.threads ?? [];
   return (
     <View style={[styles.screen, sideInsets]}>
       {readerHeaderBack}
-      {threadsQuery.isPending && !threadsQuery.data ? (
-        <View style={styles.center}>
-          <LoadingIndicator />
-        </View>
-      ) : threadsQuery.isError && !threadsQuery.data ? (
-        <LoadFailure
-          message={errorText(threadsQuery.error, t`Couldn't load mail`)}
-          onRetry={() => void threadsQuery.refetch()}
-        />
+      {!conversations.threads ? (
+        conversations.error ? (
+          <LoadFailure
+            message={errorText(conversations.error, t`Couldn't load mail`)}
+            onRetry={conversations.retry}
+          />
+        ) : (
+          <View style={styles.center}>
+            <LoadingIndicator />
+          </View>
+        )
       ) : (
         <FlatList
+          key={conversations.listKey}
           contentInsetAdjustmentBehavior="automatic"
-          data={threads}
+          data={conversations.threads}
           keyExtractor={(item) => item.id}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
           }
           ListEmptyComponent={<EmptyState title={t`No conversations`} />}
+          ListFooterComponent={
+            conversations.hasOlder ? (
+              <View style={styles.footer}>
+                {conversations.olderFailed ? (
+                  <ErrorText>{errorText(conversations.error, t`Couldn't load mail`)}</ErrorText>
+                ) : null}
+                <NativeActionButton
+                  label={t`Load more`}
+                  variant="text"
+                  prominence="secondary"
+                  busy={conversations.loadingOlder}
+                  onPress={conversations.loadOlder}
+                />
+              </View>
+            ) : undefined
+          }
           renderItem={({ item }) => (
             <Pressable onPress={() => openThread(item)} style={styles.threadRow}>
               <View style={styles.rowBetween}>
@@ -519,6 +538,7 @@ function createStyles() {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderColor: native.separator,
     },
+    footer: { padding: 16, gap: 8, alignItems: "center" },
     rowBetween: {
       flexDirection: "row",
       alignItems: "center",

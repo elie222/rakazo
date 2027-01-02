@@ -1,5 +1,11 @@
 import type { NotificationResumeReason } from "@rakazo/contracts";
-import type { DataTag, QueryClient, QueryFunction, QueryKey } from "@tanstack/query-core";
+import type {
+  DataTag,
+  InfiniteData,
+  QueryClient,
+  QueryFunction,
+  QueryKey,
+} from "@tanstack/query-core";
 import { hashKey, isCancelledError } from "@tanstack/query-core";
 
 type NotificationResumeState = {
@@ -52,6 +58,23 @@ export async function writeSaved<T, E>(
 ): Promise<void> {
   await client.cancelQueries({ queryKey, exact: true });
   client.setQueryData(queryKey, update);
+}
+
+/**
+ * Forgets all but the first page of a paged read once its list is left, so coming back paints and
+ * reads only the newest page.
+ */
+export async function keepFirstPage(client: QueryClient, queryHash: string): Promise<void> {
+  const query = client.getQueryCache().get<InfiniteData<unknown>>(queryHash);
+  if (!query?.state.data || query.state.data.pages.length < 2) return;
+  const { queryKey } = query;
+  await writeSaved<InfiniteData<unknown>, unknown>(
+    client,
+    queryKey as DataTag<QueryKey, InfiniteData<unknown>, unknown>,
+    (data) => data && { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) },
+  );
+  // Writing marks the read fresh, which would skip the read on coming back.
+  await client.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
 }
 
 export type SaveCacheWriter = <

@@ -623,6 +623,121 @@ it("keeps the open mailbox through reorder and clears its label and reader on re
   expect(container.querySelector("main")?.textContent ?? "").not.toContain(first.subject);
 });
 
+it("keeps older pages through a live refresh and starts each list again from the newest page", async () => {
+  const older = conversation("thread-3", "Older budget");
+  const archived = conversation("thread-4", "Archived note");
+  api.mail.threads.mockImplementation(async ({ folder, cursor }) =>
+    folder === "archived"
+      ? { threads: [archived], nextCursor: null }
+      : cursor
+        ? // The list moved between the two reads, so the older page repeats a row.
+          { threads: [second, older], nextCursor: null }
+        : { threads: [first, second], nextCursor: "page-2" },
+  );
+  const button = (label: string) =>
+    Array.from(container.querySelectorAll("button")).find((node) => node.textContent === label);
+  const subjects = () =>
+    Array.from(container.querySelectorAll("li")).map(
+      (row) =>
+        [first, second, older, archived].find((item) => row.textContent?.includes(item.subject))
+          ?.subject,
+    );
+  await renderMail();
+  await click(() => button("Load more"));
+  await settle();
+  expect(subjects()).toEqual([first.subject, second.subject, older.subject]);
+  expect(button("Load more")).toBeUndefined();
+
+  await act(async () => void client.invalidateQueries());
+  await settle();
+  expect(subjects()).toEqual([first.subject, second.subject, older.subject]);
+
+  // The keyboard reaches a row on an older page.
+  for (const key of ["j", "j", "e"]) await press(key);
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: older.id, archived: true }),
+  ]);
+  await settle();
+
+  await click(() => button("Archived"));
+  await settle();
+  expect(subjects()).toEqual([archived.subject]);
+  await click(() => button("Inbox"));
+  await settle();
+  expect(subjects()).toEqual([first.subject, second.subject]);
+  expect(api.mail.threads.mock.lastCall![0]).toEqual({ mailboxId: "mailbox-1", folder: "inbox" });
+});
+
+it("keeps the conversations on screen when an older page fails to load", async () => {
+  api.mail.threads.mockImplementation(async ({ cursor }) => {
+    if (cursor) throw new Error("offline");
+    return { threads: [first, second], nextCursor: "page-2" };
+  });
+  await renderMail();
+  const loadMore = () => container.querySelector<HTMLButtonElement>('[aria-label="Load more"]');
+  await click(loadMore);
+  await settle();
+
+  expect(container.querySelectorAll("li")).toHaveLength(2);
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  expect(loadMore()?.disabled).toBe(false);
+});
+
+it("keeps older pages on screen while a search loads, then starts the list again", async () => {
+  const older = conversation("thread-3", "Older budget");
+  const searching = deferred<{ threads: MailThreadSummaryDto[]; nextCursor: null }>();
+  api.mail.threads.mockImplementation(async ({ search, cursor }) =>
+    search
+      ? searching.promise
+      : cursor
+        ? { threads: [older], nextCursor: null }
+        : { threads: [first, second], nextCursor: "page-2" },
+  );
+  const rows = () => container.querySelectorAll("li").length;
+  const searchFor = async (text: string) => {
+    const field = container.querySelector<HTMLInputElement>("input")!;
+    await act(async () => typeInto(field, text));
+    await settle();
+  };
+  await renderMail();
+  await click(() => container.querySelector('[aria-label="Load more"]'));
+  await settle();
+
+  await searchFor("bud");
+  await searchFor("budget");
+  expect(api.mail.threads.mock.lastCall![0]).toMatchObject({ search: "budget" });
+  expect(rows()).toBe(3);
+
+  await act(async () => searching.resolve({ threads: [older], nextCursor: null }));
+  await settle();
+  expect(rows()).toBe(1);
+
+  await searchFor("");
+  expect(rows()).toBe(2);
+});
+
+it("archives the open conversation from an older page with e while it is still loading", async () => {
+  const older = conversation("thread-3", "Older budget");
+  api.mail.threads.mockImplementation(async ({ cursor }) =>
+    cursor
+      ? { threads: [older], nextCursor: null }
+      : { threads: [first, second], nextCursor: "page-2" },
+  );
+  conversationsStopAnswering();
+  await renderMail();
+  await click(() => container.querySelector('button[aria-label="Split view"]'));
+  await click(() => container.querySelector('[aria-label="Load more"]'));
+  await settle();
+  await click(() => container.querySelector("li:last-child > button"));
+  await press("k");
+
+  await press("e");
+
+  expect(stateChangesSent()).toEqual([
+    expect.objectContaining({ threadId: older.id, archived: true }),
+  ]);
+});
+
 it("keeps an unlinked mailbox readable while hiding compose and reply", async () => {
   api.mail.mailboxes.mockResolvedValue([
     {

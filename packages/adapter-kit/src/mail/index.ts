@@ -114,6 +114,14 @@ export type MailListThreadsInput = {
   labelId?: string;
   search?: string;
   limit?: number;
+  /** The `nextCursor` of the page before; omitted for the newest page. */
+  cursor?: string;
+};
+
+export type MailThreadPage = {
+  threads: MailThreadSummary[];
+  /** Null when there are no older conversations. */
+  nextCursor: string | null;
 };
 
 /**
@@ -123,7 +131,7 @@ export type MailListThreadsInput = {
 export interface MailProvider {
   readonly id: MailProviderKind;
   listMailboxes(actor: MailActor): Promise<MailMailbox[]>;
-  listThreads(actor: MailActor, input: MailListThreadsInput): Promise<MailThreadSummary[]>;
+  listThreads(actor: MailActor, input: MailListThreadsInput): Promise<MailThreadPage>;
   getThread(
     actor: MailActor,
     mailboxId: string,
