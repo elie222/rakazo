@@ -1,7 +1,7 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import { deadlineSignal, retry } from "@rakazo/core";
-import type { Pool, PoolClient, PrismaClient } from "@rakazo/db";
-import { Prisma, runAsSystem } from "@rakazo/db";
+import type { Pool, PoolClient, Prisma, PrismaClient } from "@rakazo/db";
+import { homeCacheLockKey, runAsSystem, tryAdvisoryLockSql } from "@rakazo/db";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 
 export interface HomeCacheState {
@@ -105,7 +105,7 @@ export async function homeCacheState(homeKey: string, db: Pick<PrismaClient, "co
 }
 
 export function homeCacheLock(homeKey: string) {
-  return Prisma.sql`SELECT pg_try_advisory_xact_lock(hashtext('home-cache'), hashtext(${homeKey})) AS acquired`;
+  return tryAdvisoryLockSql(homeCacheLockKey(homeKey));
 }
 
 export class HomeCacheBusyError extends Error {

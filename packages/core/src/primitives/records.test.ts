@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPlainObject, isRecord } from "./records.js";
+import { asRecord, isPlainObject, isRecord } from "./records.js";
 
 class Point {
   x = 1;
@@ -16,6 +16,16 @@ describe("isRecord", () => {
     expect(isRecord([])).toBe(false);
     expect(isRecord("text")).toBe(false);
     expect(isRecord(0)).toBe(false);
+  });
+});
+
+describe("asRecord", () => {
+  it("returns the object for records and undefined otherwise", () => {
+    const obj = { a: 1 };
+    expect(asRecord(obj)).toBe(obj);
+    expect(asRecord(null)).toBeUndefined();
+    expect(asRecord([])).toBeUndefined();
+    expect(asRecord("text")).toBeUndefined();
   });
 });
 

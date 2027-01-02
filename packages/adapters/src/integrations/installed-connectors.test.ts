@@ -93,6 +93,7 @@ describe("OpenAPI connector import", () => {
       workspaceId: "workspace-1",
       userId: "user-1",
       signal: new AbortController().signal,
+      mcpDiscovery: "deferred",
     } as never;
 
     const [search, load, execute] = await provider.discoverTools(context);
@@ -225,12 +226,13 @@ describe("OpenAPI connector import", () => {
       workspaceId: "workspace-1",
       userId: "user-1",
       signal: new AbortController().signal,
+      mcpDiscovery: "deferred",
     } as never;
     const execute = (await provider.discoverTools(context))[2]!;
     const marker = "__rakazoCatalogTool";
     const approvedRequest = catalogApprovalRequest(
       execute.name,
-      { id: "api-approved:operation_20", arguments: {} },
+      { id: "api-approved:operation_20", arguments: { count: "3" } },
       marker,
     );
     const queue = createApprovedEffectReplayQueue([
@@ -355,6 +357,7 @@ describe("OpenAPI connector import", () => {
       workspaceId: "workspace-1",
       userId: "user-1",
       signal: new AbortController().signal,
+      mcpDiscovery: "deferred",
     } as never;
 
     const discovered = await provider.discoverTools(context);
@@ -433,6 +436,7 @@ describe("OpenAPI connector import", () => {
       workspaceId: "workspace-1",
       userId: "user-1",
       signal: new AbortController().signal,
+      mcpDiscovery: "deferred",
     } as never;
 
     const directPrisma = {
@@ -1200,6 +1204,7 @@ describe("OpenAPI connector import", () => {
   });
 
   it.each([
+    { status: 401, size: 1_000_000, error: "OpenAPI document returned HTTP 401" },
     { status: 503, size: 1_000_000, error: "OpenAPI document returned HTTP 503" },
     { status: 200, size: 2_000_001, error: "OpenAPI document is too large" },
   ])(
@@ -1215,7 +1220,8 @@ describe("OpenAPI connector import", () => {
       const controller = new AbortController();
       const prepared = prepareApiInstall({
         source: `http://127.0.0.1:${port}/openapi`,
-        config: { openApi: true, auth: { type: "none" } },
+        config: { openApi: true, auth: { type: "bearer" } },
+        credential: "fake-document-key",
         signal: controller.signal,
         allowPrivateEndpoint: true,
       });
@@ -1241,6 +1247,66 @@ describe("OpenAPI connector import", () => {
       }
     },
   );
+
+  /** Imports with a key from a document host that answers each request with the next status. */
+  const importWithKey = (auth: { type: string; name?: string }, statuses: number[]) => {
+    const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      Response.json(
+        {
+          servers: [{ url: "https://api.example.test/v1" }],
+          paths: { "/items": { get: { operationId: "listItems" } } },
+        },
+        { status: statuses[fetch.mock.calls.length - 1] ?? 200 },
+      ),
+    );
+    const prepared = prepareApiInstall({
+      source: "https://docs.example.test/openapi.json",
+      config: { openApi: true, auth },
+      credential: "fake-document-key",
+      remote: {
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        resolveHostname: async () => [{ address: "203.0.113.10", family: 4 as const }],
+      },
+    });
+    const sentKey = () =>
+      fetch.mock.calls.map(([url, init]) =>
+        `${url} ${[...new Headers(init?.headers).values()]}`.includes("fake-document-key"),
+      );
+    return { prepared, sentKey };
+  };
+
+  it.each([
+    { type: "bearer" },
+    { type: "header", name: "x-api-key" },
+    { type: "query", name: "api_key" },
+  ])("fetches a public OpenAPI document without the $type credential", async (auth) => {
+    const { prepared, sentKey } = importWithKey(auth, []);
+    await expect(prepared).resolves.toMatchObject({ operationCount: 1 });
+    expect(sentKey()).toEqual([false]);
+  });
+
+  it.each([401, 403])(
+    "sends the credential once the document host answers %s without it",
+    async (status) => {
+      const { prepared, sentKey } = importWithKey({ type: "query", name: "api_key" }, [status]);
+      await expect(prepared).resolves.toMatchObject({
+        source: "https://api.example.test/v1",
+        operationCount: 1,
+      });
+      expect(sentKey()).toEqual([false, true]);
+    },
+  );
+
+  it("reports the status of the credentialed OpenAPI request when it is refused too", async () => {
+    const { prepared } = importWithKey({ type: "bearer" }, [401, 403]);
+    await expect(prepared).rejects.toThrow("OpenAPI document returned HTTP 403");
+  });
+
+  it("does not send the credential to a host that has no such OpenAPI document", async () => {
+    const { prepared, sentKey } = importWithKey({ type: "bearer" }, [404]);
+    await expect(prepared).rejects.toThrow("OpenAPI document returned HTTP 404");
+    expect(sentKey()).toEqual([false]);
+  });
 
   const prepareOpenApiFrom = (body: string) => {
     const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => {
@@ -1723,6 +1789,7 @@ describe("OpenAPI connector import", () => {
         fetch.mockClear();
         expect(await execute({ filter: { field } })).toContainEqual({
           type: "error",
+          reason: "unknown",
           message: "Query parameter filter must be a flat object",
         });
         expect(fetch).not.toHaveBeenCalled();
@@ -2940,6 +3007,7 @@ describe("private installed connectors", () => {
     await expect(execute("member-1")).resolves.toEqual([
       {
         type: "error",
+        reason: "unknown",
         message:
           "Connector URL must use HTTPS. Set MCP_ALLOW_PRIVATE_ENDPOINT=true on the API and worker to allow it.",
       },

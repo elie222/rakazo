@@ -55,7 +55,7 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
         headers: { "content-type": "application/json", cookie, origin },
         body: JSON.stringify({ password }),
       });
-    return { call, createBot, confirm };
+    return { call, createBot, confirm, cookie };
   }
 
   const api = (route: string, init: RequestInit = {}, bearer = key.key) =>
@@ -170,7 +170,7 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     expect(response.headers.get("www-authenticate")).toBe('Bearer realm="rakazo"');
   });
 
-  async function connectMcpClient() {
+  async function connectMcpClient(account = owner) {
     const resource = `${origin}/api/mcp`;
     const discovery = await handles.app.request(`${origin}/.well-known/oauth-authorization-server`);
     const endpoints = (await discovery.json()) as {
@@ -204,7 +204,7 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
       expect(authorize.status).toBe(302);
       const consent = new URL(authorize.headers.get("location")!);
       expect(consent.pathname).toBe("/mcp/connect");
-      const approved = await owner.call("mcpConsent", {
+      const approved = await account.call("mcpConsent", {
         accept: true,
         query: consent.search.slice(1),
       });
@@ -272,6 +272,67 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     expect(refresh.status).toBe(200);
     const current = (await refresh.json()) as { access_token: string };
     expect((await mcp(current.access_token)).status).toBe(200);
+  });
+
+  it("keeps offline_access MCP clients working after browser sign-out until account-wide revocation", async () => {
+    const offlineOwner = await signUp("mcp-offline");
+    const { clientId, authorize, tokenUrl, resource } = await connectMcpClient(offlineOwner);
+    const grant = await authorize();
+
+    const signOut = await handles.app.request("/api/auth/sign-out", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: offlineOwner.cookie, origin },
+      body: JSON.stringify({}),
+    });
+    expect(signOut.status).toBe(200);
+
+    // Refresh after the browser session is gone, and retry the same refresh token within the overlap window.
+    const refreshBody = new URLSearchParams({
+      client_id: clientId,
+      grant_type: "refresh_token",
+      resource,
+      refresh_token: grant.refresh_token,
+    });
+    const firstRefresh = await handles.app.request(tokenUrl, {
+      method: "POST",
+      body: refreshBody,
+    });
+    expect(firstRefresh.status).toBe(200);
+    const refreshed = (await firstRefresh.json()) as {
+      access_token: string;
+      refresh_token: string;
+    };
+    expect((await mcp(refreshed.access_token)).status).toBe(200);
+
+    const retryRefresh = await handles.app.request(tokenUrl, {
+      method: "POST",
+      body: refreshBody,
+    });
+    expect(retryRefresh.status).toBe(200);
+
+    // Sign back in and revoke all sessions: MCP OAuth grants must be revoked too.
+    const nextOwner = await signUp("mcp-revoke");
+    const nextClient = await connectMcpClient(nextOwner);
+    const nextGrant = await nextClient.authorize();
+    expect((await mcp(nextGrant.access_token)).status).toBe(200);
+
+    const revokeAll = await handles.app.request("/api/auth/revoke-sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: nextOwner.cookie, origin },
+      body: JSON.stringify({}),
+    });
+    expect(revokeAll.status).toBe(200);
+    expect((await mcp(nextGrant.access_token)).status).toBe(401);
+    const afterRevoke = await handles.app.request(nextClient.tokenUrl, {
+      method: "POST",
+      body: new URLSearchParams({
+        client_id: nextClient.clientId,
+        grant_type: "refresh_token",
+        resource: nextClient.resource,
+        refresh_token: nextGrant.refresh_token,
+      }),
+    });
+    expect(afterRevoke.status).toBe(400);
   });
 
   it("keeps a disconnected client's credentials revoked after it is approved again", async () => {

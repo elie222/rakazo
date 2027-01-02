@@ -16,7 +16,9 @@ import {
   saveRunTurnCheckpoint,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { includedDecisionModel, passConfidenceFloor } from "../../approvals/decision-models.js";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
+import { nativeLiveMemory } from "../../memory/native-live-memory.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
 import {
   isPersonalCheckIn,
@@ -209,7 +211,7 @@ function modelTurnRequest(
     scratchpadContext,
     turnBlocks,
   } = turn.turnContext;
-  const { scripted } = turn.model;
+  const { resolved, scripted } = turn.model;
   const { currentTurnFiles, pendingTurnFiles } = turn.computer;
   const {
     botEmail,
@@ -229,6 +231,7 @@ function modelTurnRequest(
   const { computerInstruction, workspaceInstruction } = turn.computerInstructions;
   const {
     agentSkillsLine,
+    rakazoSkillAvailable,
     botDirectory,
     hasHistoricalContext,
     pluginLine,
@@ -255,13 +258,44 @@ function modelTurnRequest(
   // The scripted runtime interprets the prompt as fixture commands.
   const currentTurnDataInPrompt = !scripted;
   // Each document is hidden whole before it is cut to fit; the rest covers headings.
+  // Memory joins the protected live message, so history trimming cannot make it fit.
+  const personalCheck = isPersonalCheckIn(run);
   const memoryText = buildAgentMemoryPrompt(
     memoryDocuments,
-    undefined,
+    personalCheck ? 8 * 1024 : undefined,
     (content) => redactSecrets(content, runSecrets),
     taskPrompt,
   ).text;
   const redactedMemoryContext = memoryText ? redactSecrets(memoryText, runSecrets) : undefined;
+  const decisionDescriptor =
+    turn.turnContext.useNativeLiveMemory && activeModel["model.provider"] !== "local"
+      ? includedDecisionModel()
+      : undefined;
+  const decisionApiKey = decisionDescriptor?.deploymentApiKey(process.env);
+  const canUseDecisionModel =
+    Boolean(decisionDescriptor && decisionApiKey) &&
+    (!resolved.zeroDataRetention || Boolean(decisionDescriptor?.dataRetentionControl));
+  const liveMemory =
+    turn.turnContext.useNativeLiveMemory && redactedMemoryContext
+      ? nativeLiveMemory(
+          memoryDocuments,
+          redactedMemoryContext,
+          runSecrets,
+          context.signal,
+          taskPrompt,
+          canUseDecisionModel && decisionDescriptor && decisionApiKey
+            ? {
+                provider: decisionDescriptor.create({
+                  apiKey: decisionApiKey,
+                  ...(resolved.zeroDataRetention ? { zeroDataRetention: true } : {}),
+                }),
+                model: decisionDescriptor.id,
+                minConfidence: passConfidenceFloor(decisionDescriptor.calibration),
+                context,
+              }
+            : undefined,
+        )
+      : turn.turnContext.liveMemory;
   const redactedScratchpadContext = scratchpadContext
     ? redactSecrets(scratchpadContext, runSecrets)
     : undefined;
@@ -304,7 +338,7 @@ function modelTurnRequest(
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
-    ...(isPersonalCheckIn(run) ? { contextBudgetTokens: 32000, wrapUpAfterToolCalls: 6 } : {}),
+    ...(personalCheck ? { contextBudgetTokens: 32000, wrapUpAfterToolCalls: 12 } : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
     ...(shouldUseLongRoutineCache(run.trigger, routineNextRunAt, hold.executionStartedAt)
       ? { preferLongAnthropicCache: true }
@@ -346,6 +380,7 @@ function modelTurnRequest(
       botDirectory,
       pluginLine,
       agentSkillsLine,
+      rakazoSkillAvailable,
       taughtSkillsLine,
       replyGuidance: runReplyGuidance(run.trigger, replyMode),
       // These runs get a narrow tool set, so guidance names only the tools they have.
@@ -498,6 +533,14 @@ function modelTurnRequest(
           },
         }
       : {}),
+    liveMemory: liveMemory && {
+      ...liveMemory,
+      take() {
+        const note = liveMemory.take();
+        if (note) recordOutsideText(ctx, note);
+        return note;
+      },
+    },
     onToolCompleted: (completion) => {
       if (effects.restoredPending?.executionId === completion.executionId)
         effects.restoredPending = undefined;
@@ -541,6 +584,7 @@ function modelTurnRequest(
           messageId: currentTurnMessage?.id,
           hasImages: Boolean(currentTurnImages?.length),
           computerAvailable: turn.computer.computerAvailable,
+          computerKind: turn.computer.computerKind,
           resumeAnswerReplyContexts,
         },
       );

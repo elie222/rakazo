@@ -29,6 +29,7 @@ import { returnHelperOutcome, startBackgroundHelper } from "../tasks/background-
 import { endCallFromTool } from "./call-request.js";
 import { LIVE_VOICE_DELEGATION_REPLIES, LIVE_VOICE_TOOL_REPLIES } from "./live-voice.prompt.js";
 import { LiveVoiceBridge } from "./live-voice-bridge.js";
+import { LiveVoiceDelegations } from "./live-voice-delegations.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
 
@@ -588,7 +589,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       expect(session.toolResults).toEqual([
         {
           callId: "d1",
-          output: resultFor("Jaki dzień był 11 dni temu?", "To był piątek."),
+          output: resultFor("Jaki dzień był 11 dni temu?", "To był piątek.", true),
           respond: true,
         },
       ]),
@@ -651,6 +652,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
   });
 
   it("speaks the results of two subagents as each arrives, under what started them", async () => {
+    const settled = vi.spyOn(LiveVoiceDelegations.prototype, "settled");
     const { session, newestRun, finish, startHelper } = await connect({ delegates: true });
     session.hear("Sprawdź loty do Rzymu.");
     session.emit({ type: "delegation", callId: "d1" });
@@ -664,6 +666,10 @@ postgres("live voice bridge (PostgreSQL)", () => {
     const second = await newestRun(2);
     const bread = await startHelper(second.id, "Przepis na chleb");
     await finish(second.id, "Szukam przepisu.");
+    session.request.onCaption?.("agent", "Szu");
+    session.emit({ type: "speech_started" });
+    session.say("Szu");
+    session.emit({ type: "party_speaking" });
     const breadTurn = await bread.finish("recipe");
     await finish(breadTurn.id, "Mam przepis na chleb.\n\n- mąka\n- woda");
     const flightsTurn = await flights.finish("flights");
@@ -683,6 +689,8 @@ postgres("live voice bridge (PostgreSQL)", () => {
         ]),
       LULL,
     );
+    // Not with the first words about each, since a result was still to come.
+    expect(settled.mock.calls).toEqual([["d2"], ["d1"]]);
   });
 
   it("speaks what the bot answers while it goes on with the work, and then the result", async () => {
@@ -743,6 +751,8 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await setRun(helper.id, { status: "waiting_input" });
     const { needsApproval } = LIVE_VOICE_TOOL_REPLIES;
     await vi.waitFor(() => expect(spoken(session).at(-1)).toEqual(["d1", needsApproval]), LULL);
+    // The model is in the middle of a line when the result comes.
+    session.request.onCaption?.("agent", "Wysłane.");
     const turn = await helper.finish("sent");
     await finish(turn.id, "Mail do Ani wysłany.");
     await vi.waitFor(
@@ -750,7 +760,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
         expect(spoken(session).map(([, text]) => text)).toEqual([
           "Piszę maila.",
           needsApproval,
-          resultFor("Wyślij maila do Ani.", "Mail do Ani wysłany."),
+          resultFor("Wyślij maila do Ani.", "Mail do Ani wysłany.", true),
         ]),
       LULL,
     );

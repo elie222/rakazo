@@ -1,5 +1,6 @@
-import { isUnifiedPlanPrice, usdToCredits } from "@rakazo/contracts";
+import { usdToCredits } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
+import { byokTierPriceCents, isUnifiedPlanPrice } from "./billing-configuration.js";
 import { planAllowanceLotId, unifiedPlanAllowanceWindow } from "./plan-allowance.js";
 
 describe("unifiedPlanAllowanceWindow", () => {
@@ -44,9 +45,10 @@ describe("unified plan pricing and credits helpers", () => {
     expect(isUnifiedPlanPrice("standard", "month", 1500)).toBe(false);
     expect(isUnifiedPlanPrice("standard", "year", 14400)).toBe(false);
     expect(isUnifiedPlanPrice("pro", "month", 4900)).toBe(false);
-    expect(isUnifiedPlanPrice("standard", "month", 2000)).toBe(true);
-    expect(isUnifiedPlanPrice("standard", "year", 19200)).toBe(true);
-    expect(isUnifiedPlanPrice("ultra", "year", 192000)).toBe(true);
+    expect(isUnifiedPlanPrice("standard", "month", byokTierPriceCents("standard", "month"))).toBe(
+      true,
+    );
+    expect(isUnifiedPlanPrice("ultra", "year", byokTierPriceCents("ultra", "year"))).toBe(true);
   });
 
   it("converts internal dollar tariff balances into abstract credits", () => {

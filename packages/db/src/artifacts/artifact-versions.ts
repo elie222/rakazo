@@ -1,4 +1,5 @@
 import { MCP_APP_MIME_TYPE, STEP_SCREENSHOT_MIME_TYPES } from "@rakazo/contracts";
+import { advisoryLock, artifactVersionLock } from "../database/advisory-locks.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
@@ -106,11 +107,7 @@ export async function withResolvedArtifactVersion<T>(
     try {
       return await prisma.$transaction(async (tx) => {
         // Same database `lower()` case fold as the lookup, so matching names serialize on one lock.
-        await tx.$queryRaw(Prisma.sql`
-          SELECT pg_advisory_xact_lock(
-            hashtextextended(${lockPrefix} || lower(${name}), 0)
-          )::text AS "lock"
-        `);
+        await advisoryLock(tx, artifactVersionLock(lockPrefix, name));
         const version = await resolveNextArtifactVersion(tx, params);
         return await attempt(tx, version);
       }, options);

@@ -14,6 +14,7 @@ import {
   selectedSpaceId,
 } from "../api/api.js";
 import {
+  configureSessionEndHangUp,
   loadApiBase,
   resetApiBase,
   saveApiBase,
@@ -879,6 +880,26 @@ describe("mobile API sign-in and account", () => {
   });
 
   it.each([
+    ["sign-out", () => signOut()],
+    ["a password change", () => changePassword("old-password", "new-password")],
+    ["account deletion", () => deleteAccount("password")],
+  ])("hangs up an active call before %s sends anything", async (_change, end) => {
+    mockSecureStore(new Map([["rakazo.session_token", "session-token"]]));
+    const fetch = vi.fn(async () => jsonResponse({}));
+    vi.stubGlobal("fetch", fetch);
+    let sentBeforeHangUp: number | undefined;
+    configureSessionEndHangUp(async () => {
+      sentBeforeHangUp = fetch.mock.calls.length;
+    });
+    try {
+      await end().catch(() => undefined);
+    } finally {
+      configureSessionEndHangUp(undefined);
+    }
+    expect(sentBeforeHangUp).toBe(0);
+  });
+
+  it.each([
     [
       "an SSO or passkey session",
       () => replaceSessionTokenIfCurrent(currentSessionGeneration(), "fake-other"),
@@ -917,6 +938,7 @@ describe("mobile API sign-in and account", () => {
     const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
     mockSecureStore(store);
     await selectSpace("space-default");
+    await vi.waitFor(() => expect(resumeLiveNotifications).toHaveBeenCalled());
     vi.mocked(resumeLiveNotifications).mockClear();
     const { fetchMock, resolveFetch, fetchStarted } = deferredFetch();
     vi.stubGlobal("fetch", fetchMock);
@@ -981,6 +1003,7 @@ describe("mobile API sign-in and account", () => {
     const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
     mockSecureStore(store);
     await selectSpace("space-default");
+    await vi.waitFor(() => expect(resumeLiveNotifications).toHaveBeenCalled());
     vi.mocked(resumeLiveNotifications).mockClear();
     vi.stubGlobal(
       "fetch",
@@ -1003,6 +1026,7 @@ describe("mobile API sign-in and account", () => {
     const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
     mockSecureStore(store);
     await selectSpace("space-default");
+    await vi.waitFor(() => expect(resumeLiveNotifications).toHaveBeenCalled());
     vi.mocked(resumeLiveNotifications).mockClear();
     const { fetchMock: passwordFetch, resolveFetch, fetchStarted } = deferredFetch();
     // The switch also ends push on the server it leaves; only the password change is held.

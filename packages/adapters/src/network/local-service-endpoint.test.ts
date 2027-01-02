@@ -7,6 +7,7 @@ import {
   classifyLocalServiceSettings,
   fetchLocalService,
   LocalServiceHost,
+  localServiceRequiresPrivateEndpoint,
   pinLocalServiceHost,
 } from "./local-service-endpoint.js";
 import type { ResolvedAddress } from "./network-address.js";
@@ -79,6 +80,22 @@ describe("private memory DNS deadlines", () => {
 });
 
 describe("self-hosted trust by resolved address", () => {
+  it("needs the private-endpoint setting for every mode except cloud and checked public servers", () => {
+    const baseUrl = "http://memory.internal:8000";
+    expect(localServiceRequiresPrivateEndpoint({})).toBe(false);
+    expect(localServiceRequiresPrivateEndpoint({ mode: "cloud" })).toBe(false);
+    for (const mode of ["local", " local ", "LOCAL", ""]) {
+      expect(localServiceRequiresPrivateEndpoint({ mode, baseUrl })).toBe(true);
+    }
+    expect(
+      localServiceRequiresPrivateEndpoint({ mode: "local", baseUrl, endpointTrust: "public" }),
+    ).toBe(false);
+    // A mark only means anything for local mode.
+    expect(localServiceRequiresPrivateEndpoint({ mode: "LOCAL", endpointTrust: "public" })).toBe(
+      true,
+    );
+  });
+
   it("reaches a public HTTPS server without the private-endpoint setting, pinned", async () => {
     await expect(
       pinLocalServiceHost(publicUrl, { resolveHostname: answers("203.0.113.10") }),

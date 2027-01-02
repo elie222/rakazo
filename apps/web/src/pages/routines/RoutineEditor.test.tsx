@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import type { Routine } from "@rakazo/contracts";
@@ -211,6 +211,13 @@ it("keeps a run time edited while saving a one-time routine as unsaved", async (
   await render({ ...oneShot, nextRunAt: "2031-01-01T00:00:00.000Z" } as Routine);
   await act(async () => button("Close").click());
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it("asks a paused one-time routine for its run time only once Active is on", async () => {
+  await render({ ...routine, crons: [ONCE_ROUTINE_CRON], active: false });
+  expect(host.querySelector("input[type=datetime-local]")).toBeNull();
+  await act(async () => (host.querySelector("[role=switch]") as HTMLElement).click());
+  expect(host.querySelector("input[type=datetime-local]")).not.toBeNull();
 });
 
 it("offers an end date only on a repeating routine and removes it with its button", async () => {

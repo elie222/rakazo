@@ -37,6 +37,9 @@ for connection options, separate API billing, and provider restrictions.
 backup models; if the main model fails or hits a limit, the bot moves to the next one. **Move up**
 and **Move down** set the order.
 
+A bot with its own model can still use the account’s fallback list. If you choose a specific
+connection for the bot, Rakazo keeps that connection and skips account fallbacks.
+
 Each model has a **Thinking** level, from **Minimal** to **Max**. Higher thinking is slower and
 costs more, and helps on hard, multi-step work.
 

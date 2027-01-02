@@ -173,7 +173,7 @@ function BotProfileScreen() {
       </SettingsGroup>
       <BotEmailGroup botId={botId} botName={name} />
       {bot ? (
-        <SettingsGroup footer={t`Get notified when this Bot finishes or needs input`}>
+        <SettingsGroup footer={t`Get notified when this bot finishes or needs input`}>
           <SettingsSwitch
             key="notifications"
             label={t`Notifications`}
@@ -203,8 +203,8 @@ function BotEmailGroup({ botId, botName }: { botId: string; botName: string }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const email = useBotEmail(botId);
-  const rows = useBotEmailRows({ botId, botName, email });
   const [claiming, setClaiming] = useState(false);
+  const rows = useBotEmailRows({ botId, botName, email, onUnlinked: () => setClaiming(false) });
   if (!email.address) return null;
   return (
     <SettingsGroup label={t`Email`}>

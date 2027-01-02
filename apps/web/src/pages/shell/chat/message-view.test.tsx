@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
 import { userMentionTargets } from "@rakazo/core";
@@ -430,6 +430,28 @@ it("opens one counted peer line without an inline reply toggle", () => {
   expect(open).toHaveBeenCalledWith({ peerBotId: "peer", peerBotName: "Researcher" });
 });
 
+it("prefers the live bot name over a stale receipt name on collapsed peer lines", () => {
+  const open = vi.fn();
+  renderView(
+    "user",
+    [{ kind: "bot_message_received", fromBotId: "chief", fromBotName: "J_hVSQ", text: "Ping" }],
+    {
+      peerBot: (id) => (id === "chief" ? { name: "Chief", color: "blue" } : undefined),
+      peerExchange: {
+        peerBotId: "chief",
+        peerBotName: "J_hVSQ",
+        count: 1,
+        direction: "received",
+      },
+      onOpenPeerMessages: open,
+    },
+  );
+  const line = container.querySelector<HTMLButtonElement>('[data-testid="peer-receipt-chip"]');
+  expect(line?.getAttribute("aria-label")).toBe("Message from Chief");
+  act(() => line?.click());
+  expect(open).toHaveBeenCalledWith({ peerBotId: "chief", peerBotName: "Chief" });
+});
+
 it("sends a settings Undo through the chat's space client", async () => {
   const spaceRpc = { bots: { update: vi.fn(async () => ({})) } };
   renderView(
@@ -470,10 +492,14 @@ it("stops a background helper from its saved running card, never a turn's live o
     );
   renderView("bot", [], { message: helper("subagent:live"), rpc: spaceRpc as never });
   expect(stopButton()).toBeUndefined();
-  renderView("bot", [], { message: helper("card-1"), rpc: spaceRpc as never });
+  renderView("bot", [], {
+    message: helper("card-1"),
+    artifactTarget: { groupId: "group" },
+    rpc: spaceRpc as never,
+  });
   act(() => stopButton()?.click());
   expect(spaceRpc.threads.stopHelper).toHaveBeenCalledExactlyOnceWith({
-    botId: "bot-1",
+    groupId: "group",
     messageId: "card-1",
   });
 });
@@ -518,6 +544,17 @@ it("shows a point capture only as the app icon in the point panel, without hover
   expect(container.textContent).toContain("mine.png");
   expect(container.querySelector('[aria-label="Files"]')).not.toBeNull();
   expect(actions()).toBeNull();
+});
+
+it("puts the actions on the last text of a reply split into several bubbles", () => {
+  renderView("bot", [
+    { kind: "text", text: "First part" },
+    { kind: "image", artifactId: "a", mimeType: "image/png", name: "a.png" },
+    { kind: "text", text: "Last part" },
+  ]);
+  const rails = container.querySelectorAll('[data-testid="message-hover-rail"]');
+  expect(rails).toHaveLength(1);
+  expect(rails[0]!.parentElement!.textContent).toContain("Last part");
 });
 
 it("opens a direct chat mention but keeps the same name in a URL and email literal", () => {

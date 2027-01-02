@@ -219,4 +219,11 @@ describe("space change procedures", () => {
   it("maps a created artifact to the artifacts signal", () => {
     expect(spaceChangesFor(["artifacts", "create"])).toEqual(["artifacts"]);
   });
+
+  it.each(["choose", "dismissFocus"])(
+    "signals runs after onboarding.%s, so an open Dashboard drops the card",
+    (procedure) => {
+      expect(spaceChangesFor(["onboarding", procedure])).toEqual(["runs"]);
+    },
+  );
 });

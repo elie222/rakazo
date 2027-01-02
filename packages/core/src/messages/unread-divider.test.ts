@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { groupVoiceChats } from "../calls/voice-chat-groups.js";
 import { peerExchangeLines } from "../peers/peer-exchanges.js";

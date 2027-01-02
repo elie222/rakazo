@@ -90,24 +90,26 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
     await new Promise<void>((resolve) => fakeOneCli.listen(0, "127.0.0.1", resolve));
     const { port } = fakeOneCli.address() as AddressInfo;
     // Read once, when the executor is built.
-    process.env.CREDENTIAL_PROXY_PROVIDER = "onecli";
-    process.env.CREDENTIAL_PROXY_BASE_URL = `http://127.0.0.1:${port}`;
-    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-credential-proxy-"));
-    const { createApp } = await import("@rakazo/api/app");
-    handles = await createApp({
-      databaseUrl: process.env.DATABASE_URL!,
-      dataDir,
-      sandboxProvider: "fake",
-      agentRuntime: "scripted",
-      wakeupDriver: "memory",
-      defaultProvider: "scripted",
-      defaultModel: "scripted",
-    });
-    db = asSystem(handles.prisma);
+    vi.stubEnv("CREDENTIAL_PROXY_PROVIDER", "onecli");
+    vi.stubEnv("CREDENTIAL_PROXY_BASE_URL", `http://127.0.0.1:${port}`);
+    try {
+      dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-credential-proxy-"));
+      const { createApp } = await import("@rakazo/api/app");
+      handles = await createApp({
+        databaseUrl: process.env.DATABASE_URL!,
+        dataDir,
+        sandboxProvider: "fake",
+        agentRuntime: "scripted",
+        wakeupDriver: "memory",
+        defaultProvider: "scripted",
+        defaultModel: "scripted",
+      });
+      db = asSystem(handles.prisma);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
   afterAll(async () => {
-    delete process.env.CREDENTIAL_PROXY_PROVIDER;
-    delete process.env.CREDENTIAL_PROXY_BASE_URL;
     try {
       await handles?.stop();
     } finally {

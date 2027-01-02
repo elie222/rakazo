@@ -504,7 +504,8 @@ export function createBackgroundJobHandlers(deps: {
     "phone_call.wake": async ({ callId, threadId }) => {
       await phoneCalls().wakeAfterMedia(callId, threadId);
     },
-    "phone_call.recover": async ({ callId }) => phoneCalls().recover(callId, "recover"),
+    "phone_call.recover": async ({ callId, hold }) =>
+      hold ? phoneCalls().checkHold(callId) : phoneCalls().recover(callId, "recover"),
     "phone_call.hangup": async ({ callId }) => phoneCalls().recover(callId, "hangup"),
     "call.expire": asOwner(
       thread,
@@ -541,7 +542,8 @@ export function createBackgroundJobHandlers(deps: {
     },
     "meeting.work": async (payload) => {
       // Leaving a call still runs, so a paused Space's bot does not sit in someone's meeting.
-      if (!MEETING_EXITS.has(payload.action))
+      // So is a credit check, which may end the meeting.
+      if (!MEETING_EXITS.has(payload.action) && !payload.hold)
         await holdForSpaceOf(() =>
           deps.prisma.meetingSession.findUnique({
             where: { id: payload.sessionId },

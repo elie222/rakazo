@@ -17,6 +17,7 @@ import { switchOrganization, useOrganizations } from "../../lib/spaces/organizat
 type OpenSpaceChat = (spaceId: string, path: string) => void;
 
 const AppRailContext = createContext<{
+  apps: readonly WorkspaceAppDescriptor[];
   shown: boolean;
   openSpaceChat: RefObject<OpenSpaceChat | undefined>;
 } | null>(null);
@@ -24,6 +25,13 @@ const AppRailContext = createContext<{
 /** True when the rail is on screen from the md breakpoint up and holds the window controls there. */
 export function useAppRail() {
   return use(AppRailContext)?.shown ?? false;
+}
+
+const NO_APPS: readonly WorkspaceAppDescriptor[] = [];
+
+/** The rail's apps, for the menu that lists them where the rail is hidden. */
+export function useRailApps() {
+  return use(AppRailContext)?.apps ?? NO_APPS;
 }
 
 /** Lets the rail switch organizations in place while this shell is open. */
@@ -48,7 +56,7 @@ export function AppRailLayout({ apps }: { apps: readonly WorkspaceAppDescriptor[
   const showOrganizations = organizations.length > 1;
   const shown = apps.length > 0 || showOrganizations;
   const openSpaceChat = useRef<OpenSpaceChat | undefined>(undefined);
-  const context = useMemo(() => ({ shown, openSpaceChat }), [shown]);
+  const context = useMemo(() => ({ apps, shown, openSpaceChat }), [apps, shown]);
   // The same tree either way, so the rail appearing never remounts the page beside it.
   return (
     <AppRailContext value={context}>

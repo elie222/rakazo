@@ -9,10 +9,6 @@ import { sessionCookieHeader } from "../index.js";
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
 
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
-
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeSearch = hasDb ? describe : describe.skip;
 let botIntroHarness: BotIntroHarness | undefined;

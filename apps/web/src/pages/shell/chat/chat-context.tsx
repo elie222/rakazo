@@ -10,7 +10,7 @@ import {
 } from "@rakazo/core";
 import { cn, SectionHeading } from "@rakazo/ui-web";
 import { ArrowUpLeft, ChevronDown, ChevronRight, Quote, Reply, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { useNearViewport } from "../../../lib/use-near-viewport";
@@ -47,7 +47,13 @@ function ReplyThumbnail({
   );
 }
 
-export function TimeSeparator({ createdAt, locale }: { createdAt: string; locale: string }) {
+export const TimeSeparator = memo(function TimeSeparator({
+  createdAt,
+  locale,
+}: {
+  createdAt: string;
+  locale: string;
+}) {
   const { t } = useLingui();
   return (
     <SectionHeading
@@ -58,7 +64,7 @@ export function TimeSeparator({ createdAt, locale }: { createdAt: string; locale
       {formatTimeSeparator(createdAt, locale, { today: t`Today`, yesterday: t`Yesterday` })}
     </SectionHeading>
   );
-}
+});
 
 /** Marks where the messages the user hadn't seen yet begin. */
 export function UnreadDivider({ afterSeparator = false }: { afterSeparator?: boolean }) {

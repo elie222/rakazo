@@ -130,7 +130,7 @@ export type AccountChatPatch =
   | { type: "update"; kind: "bot" | "group"; chatId: string; update: AccountChatFields }
   | { type: "remove"; kind: "bot" | "group"; chatId: string };
 
-function patchChatRows<T extends { id: string }>(rows: T[], patch: AccountChatPatch): T[] {
+export function patchChatRows<T extends { id: string }>(rows: T[], patch: AccountChatPatch): T[] {
   if (patch.type === "remove") {
     const next = rows.filter((row) => row.id !== patch.chatId);
     return next.length === rows.length ? rows : next;

@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
-import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
@@ -13,18 +12,9 @@ import { announceToScreenReader } from "../native/announce";
 vi.mock("../native/announce", () => ({ announceToScreenReader: vi.fn() }));
 
 const session = vi.hoisted(() => ({
-  order: [] as string[],
-  endCallBeforeSessionEnd: vi.fn(async () => {
-    session.order.push("threads/endCall");
-  }),
-  changePassword: vi.fn(async () => {
-    session.order.push("change-password");
-  }),
+  changePassword: vi.fn(async (): Promise<void> => undefined),
 }));
 
-vi.mock("../calls/call-session", () => ({
-  endCallBeforeSessionEnd: session.endCallBeforeSessionEnd,
-}));
 vi.mock("./api-auth", () => ({ changePassword: session.changePassword }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({ destructive: "red" }) }));
 vi.mock("../native/native", () => ({
@@ -93,7 +83,6 @@ let container: HTMLDivElement;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  session.order.length = 0;
   vi.clearAllMocks();
   container = document.createElement("div");
   document.body.append(container);
@@ -118,32 +107,6 @@ function type(label: string, value: string) {
   });
 }
 
-it("ends an active call on the server before changing the password", async () => {
-  type("Current password", "old-password");
-  type("New password", "new-password");
-  type("Confirm password", "new-password");
-  const button = container.querySelector<HTMLButtonElement>("button")!;
-  expect(button.disabled).toBe(false);
-  // The hang-up is still in flight: the password must not change before it settles.
-  let hangUp!: Deferred;
-  session.endCallBeforeSessionEnd.mockImplementationOnce(async () => {
-    session.order.push("threads/endCall");
-    hangUp = deferred();
-    await hangUp.promise;
-  });
-  await act(async () => {
-    button.click();
-  });
-  expect(session.changePassword).not.toHaveBeenCalled();
-  await act(async () => {
-    hangUp.resolve();
-  });
-  expect(session.order).toEqual(["threads/endCall", "change-password"]);
-  expect(session.endCallBeforeSessionEnd).toHaveBeenCalledOnce();
-  expect(session.changePassword).toHaveBeenCalledWith("old-password", "new-password");
-  expect(announceToScreenReader).not.toHaveBeenCalled();
-});
-
 function fillPasswords(confirmation = "new-password") {
   type("Current password", "old-password");
   type("New password", "new-password");
@@ -166,7 +129,6 @@ it("announces every mismatch with the displayed text, including an identical ret
     expect(announceToScreenReader).toHaveBeenCalledTimes(attempt);
     expect(announceToScreenReader).toHaveBeenLastCalledWith(shown);
   }
-  expect(session.endCallBeforeSessionEnd).not.toHaveBeenCalled();
   expect(session.changePassword).not.toHaveBeenCalled();
 });
 
@@ -181,16 +143,6 @@ it("announces every refused password change with the displayed error", async () 
     expect(announceToScreenReader).toHaveBeenCalledTimes(attempt);
     expect(announceToScreenReader).toHaveBeenLastCalledWith(shown);
   }
-});
-
-it("announces a call teardown failure without changing the password", async () => {
-  fillPasswords();
-  session.endCallBeforeSessionEnd.mockRejectedValueOnce(new Error("Could not end call"));
-  await submit();
-  expect(session.changePassword).not.toHaveBeenCalled();
-  expect(announceToScreenReader).toHaveBeenCalledExactlyOnceWith(
-    container.querySelector("p")!.textContent,
-  );
 });
 
 it("does not announce a failure after leaving the screen", async () => {

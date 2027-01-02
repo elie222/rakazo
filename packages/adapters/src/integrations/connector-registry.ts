@@ -91,7 +91,7 @@ export class ConnectorRegistry implements ConnectorProvider {
     const connectorId = call.route?.connectorId ?? this.defaultConnectorId;
     const provider = this.providers.get(connectorId);
     if (!provider) {
-      yield { type: "error", message: `unknown connector ${connectorId}` };
+      yield { type: "error", reason: "unavailable", message: `unknown connector ${connectorId}` };
       return;
     }
     const connectionId = call.route?.connectionId ?? call.connectionId;
@@ -101,7 +101,11 @@ export class ConnectorRegistry implements ConnectorProvider {
         (connection) => connection.id === connectionId && connection.connectorId === connectorId,
       )
     ) {
-      yield { type: "error", message: "The selected connected account is unavailable." };
+      yield {
+        type: "error",
+        reason: "not_connected",
+        message: "The selected connected account is unavailable.",
+      };
       return;
     }
     const scopedContext = connectionId
@@ -123,7 +127,9 @@ export class ConnectorRegistry implements ConnectorProvider {
     call: ConnectorCall,
     context: AdapterContext,
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
-    const connectorId = call.route?.connectorId;
+    // Only a custom MCP server answers to this prefix, so an outage elsewhere cannot block it.
+    const connectorId =
+      call.route?.connectorId ?? (call.tool.startsWith("mcp__") ? "mcp" : undefined);
     if (!connectorId) {
       for (const provider of this.providers.values()) {
         const resolved = await provider.resolveCall?.(call, context);

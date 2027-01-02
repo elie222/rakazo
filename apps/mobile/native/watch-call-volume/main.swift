@@ -33,11 +33,11 @@ for step in 1...16 {
 precondition(last > 0 && last < full * 0.1)
 
 // Speech the caller talks over is lowered by the player, and neither undoes the other.
-player.node.volume = 0.08
+player.node.volume = LiveSpeechPlayer.duckedVolume
 let ducked = try loudness(at: 0.5)
 player.node.volume = 1
 let restored = try loudness(at: 0.5)
-precondition(abs(ducked / restored - 0.08) < 0.01)
+precondition(abs(ducked / restored - LiveSpeechPlayer.duckedVolume) < 0.01)
 precondition(abs(restored / full - 0.25) < 0.01)
 
 let suite = "watch-call-volume-\(UUID().uuidString)"

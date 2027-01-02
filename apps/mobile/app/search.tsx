@@ -5,6 +5,7 @@ import type { NativeStackNavigationProp } from "expo-router";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import type { ReactElement } from "react";
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -33,6 +34,7 @@ import { GroupAvatar } from "../components/bots/group-avatar";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeSymbol } from "../components/native/native-symbol";
 import { EmptyState } from "../components/ui/empty-state";
+import { FilterChips } from "../components/ui/filter-chips";
 import { LoadFailure } from "../components/ui/load-failure";
 import { currentApiBase, selectedSpaceId, spaceSelectionSeq } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
@@ -44,7 +46,7 @@ import { readableGutters } from "../lib/layout/adaptive-layout";
 import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
 import { native, useThemedStyles } from "../lib/native/native";
 import { getSearchInbox, subscribeSearchInbox } from "../lib/search/search-inbox";
-import type { SearchSheetRow } from "../lib/search/search-sheet";
+import type { SearchFilter, SearchSheetRow } from "../lib/search/search-sheet";
 import { searchSheetRows } from "../lib/search/search-sheet";
 import { useSearch } from "../lib/search/use-search";
 import { selectSpaceAcrossOrganizations } from "../lib/spaces/organizations";
@@ -75,9 +77,17 @@ export default function SearchSheet() {
   const rollback = useRef<{ from: number; to: number; target: string | null } | null>(null);
   const focused = useRef(false);
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<SearchFilter>("all");
   const spaces = useSyncExternalStore(subscribeSearchInbox, getSearchInbox);
-  const { hits, loading, error, retry } = useSearch(query);
-  const rows = useMemo(() => searchSheetRows(spaces, query, hits), [spaces, query, hits, locale]);
+  const kind =
+    filter === "all" ? undefined : filter === "bot" || filter === "group" ? "conversation" : filter;
+  const { hits, loading, error, retry } = useSearch(query, { kind });
+  const rows = useMemo(
+    () => searchSheetRows(spaces, query, hits, filter),
+    [spaces, query, hits, filter, locale],
+  );
+  // Only bots and groups are listed before anything is typed.
+  const awaitsQuery = !query.trim() && Boolean(kind) && kind !== "conversation";
   // The search field keeps focus, so tell screen readers once when a typed query finishes with no
   // rows. Keyed to the loading edge: `loading` only falls after a response, so a query typed before
   // its debounce ends (or cleared mid-search) is never announced.
@@ -260,9 +270,23 @@ export default function SearchSheet() {
           ) : null}
         </View>
       </View>
+      <FilterChips
+        value={filter}
+        onChange={setFilter}
+        style={styles.filters}
+        contentStyle={{ paddingLeft: 16 + gutters.left, paddingRight: 16 + gutters.right }}
+        options={[
+          { value: "all", label: t`All` },
+          { value: "message", label: t`Messages` },
+          { value: "bot", label: t`Bots` },
+          { value: "group", label: t`Group Chats` },
+          { value: "file", label: t`Files` },
+          { value: "routine", label: t`Routines` },
+        ]}
+      />
       <FlatList
         data={rows}
-        keyExtractor={(row) => row.key}
+        keyExtractor={searchRowKey}
         automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
@@ -272,7 +296,9 @@ export default function SearchSheet() {
           paddingBottom: contentBottomInset + 16,
         }}
         ListEmptyComponent={
-          error ? undefined : <EmptyState message={loading ? t`Searching…` : t`No results`} />
+          error || awaitsQuery ? undefined : (
+            <EmptyState message={loading ? t`Searching…` : t`No results`} />
+          )
         }
         ListFooterComponent={
           error ? (
@@ -286,50 +312,79 @@ export default function SearchSheet() {
           ) : undefined
         }
         renderItem={({ item }) => (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={[item.title, item.label, item.preview].filter(Boolean).join(", ")}
-            onPress={() => void open(item)}
-            style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-          >
-            {item.group ? (
-              <GroupAvatar members={item.group.members} size={54} />
-            ) : item.bot ? (
-              <BotAvatar
-                identity={item.bot.id}
-                color={item.bot.color || botColors[3]}
-                avatarSet={item.bot.avatarSet}
-                status={item.bot.status}
-              />
-            ) : (
-              <View style={styles.neutralAvatar}>
-                <NativeSymbol {...kindIcons[item.kind]} color={tokens.mutedForeground} size={24} />
-              </View>
-            )}
-            <View style={styles.body}>
-              <View style={styles.rowTop}>
-                <Text numberOfLines={1} style={styles.name}>
-                  {item.title}
-                </Text>
-                <Text style={styles.time}>{item.label}</Text>
-              </View>
-              {/* Two lines, so the matched words fit after the text before them. */}
-              <Text numberOfLines={2} style={styles.preview}>
-                {highlightSearchPreview(item.preview, query, styles.previewMatch)}
-              </Text>
-            </View>
-          </Pressable>
+          <SearchResultRow
+            item={item}
+            query={query}
+            styles={styles}
+            mutedForeground={tokens.mutedForeground}
+            onOpen={open}
+          />
         )}
       />
     </View>
   );
 }
 
+function searchRowKey(row: SearchSheetRow) {
+  return row.key;
+}
+
+const SearchResultRow = memo(function SearchResultRow({
+  item,
+  query,
+  styles,
+  mutedForeground,
+  onOpen,
+}: {
+  item: SearchSheetRow;
+  query: string;
+  styles: ReturnType<typeof createStyles>;
+  mutedForeground: string;
+  onOpen: (row: SearchSheetRow) => Promise<void>;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[item.title, item.label, item.preview].filter(Boolean).join(", ")}
+      onPress={() => void onOpen(item)}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+    >
+      {item.group ? (
+        <GroupAvatar members={item.group.members} size={54} />
+      ) : item.bot ? (
+        <BotAvatar
+          identity={item.bot.id}
+          color={item.bot.color || botColors[3]}
+          avatarSet={item.bot.avatarSet}
+          status={item.bot.status}
+        />
+      ) : (
+        <View style={styles.neutralAvatar}>
+          <NativeSymbol {...kindIcons[item.kind]} color={mutedForeground} size={24} />
+        </View>
+      )}
+      <View style={styles.body}>
+        <View style={styles.rowTop}>
+          <Text numberOfLines={1} style={styles.name}>
+            {item.title}
+          </Text>
+          <Text style={styles.time}>{item.label}</Text>
+        </View>
+        {/* Two lines, so the matched words fit after the text before them. */}
+        <Text numberOfLines={2} style={styles.preview}>
+          {highlightSearchPreview(item.preview, query, styles.previewMatch)}
+        </Text>
+      </View>
+    </Pressable>
+  );
+});
+
 function createStyles() {
   const tokens = mobileTokens();
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: native.page },
     top: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 12 },
+    filters: { flexShrink: 0, marginBottom: 8 },
     fieldPill: {
       flex: 1,
       flexDirection: "row",

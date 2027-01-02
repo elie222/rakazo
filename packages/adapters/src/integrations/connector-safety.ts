@@ -1,11 +1,14 @@
-import { redactSecrets } from "@rakazo/core";
+import type { ConnectorErrorReason, ConnectorEvent } from "@rakazo/adapter-kit";
+import { isAbortError, isTimeoutError, redactSecrets } from "@rakazo/core";
 import { sanitizeSensitiveText } from "../runtime/pi/pi-runtime-errors.js";
 
 const STRING_FIELD = /("([\w.-]+)"\s*:\s*)"(?:[^"\\]|\\.)*"/g;
 const ESCAPED_STRING_FIELD =
   /(\\"([\w.-]+)\\"\s*:\s*)\\"(?:[^"\\]|\\(?:[^"\\]|\\(?:\\["\\]|[^"\\])))*\\"/g;
 const CREDENTIAL_NAME = /api[._-]?key|token|password|passwd|secret|authorization|credential/i;
-const PAGINATION_TOKEN = /^(?:next[._-]?)?page[._-]?token$/i;
+// A bare continuation token stays hidden: Microsoft's sign-in uses that name.
+const PAGINATION_TOKEN =
+  /^(?:next|next[._-]?continuation|(?:next[._-]?)?(?:page|pagination))[._-]?token$/i;
 
 function isRedactedCredentialField(name: string): boolean {
   return CREDENTIAL_NAME.test(name) && !PAGINATION_TOKEN.test(name);
@@ -50,6 +53,76 @@ export function sanitizeConnectorError(error: unknown, secrets: string[] = []): 
       .replace(/trg_(?:live|test)_[A-Za-z0-9_-]+/g, "[redacted]"),
     secrets,
   ).slice(0, 2_000);
+}
+
+const NETWORK_UNAVAILABLE_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EPIPE",
+]);
+
+function classifyStatusCode(status: number): ConnectorErrorReason | undefined {
+  if (status === 401) return "auth_required";
+  if (status === 403) return "permission_denied";
+  if (status === 408 || status === 504) return "timeout";
+  if (status === 429) return "rate_limited";
+  if (status >= 500 && status < 600) return "unavailable";
+  if (status >= 400 && status < 500) return "invalid_request";
+  // JSON-RPC / MCP error codes
+  if (status === -32001) return "timeout";
+  if (status === -32600 || status === -32601 || status === -32602) return "invalid_request";
+  if (status === -32603) return "unavailable";
+  return undefined;
+}
+
+export function connectorError(
+  reason: ConnectorErrorReason,
+  message: string,
+): Extract<ConnectorEvent, { type: "error" }> {
+  return { type: "error", reason, message };
+}
+
+export function connectorThrownError(
+  error: unknown,
+  secrets: string[] = [],
+): Extract<ConnectorEvent, { type: "error" }> {
+  return connectorError(classifyConnectorError(error), sanitizeConnectorError(error, secrets));
+}
+
+/** Classifies a thrown connector error into a low-cardinality reason safe for telemetry logs. */
+export function classifyConnectorError(error: unknown, depth = 0): ConnectorErrorReason {
+  if (isTimeoutError(error)) return "timeout";
+  if (isAbortError(error)) return "aborted";
+  if (error && typeof error === "object") {
+    const candidate = error as {
+      status?: unknown;
+      statusCode?: unknown;
+      code?: unknown;
+      cause?: unknown;
+    };
+    for (const raw of [candidate.status, candidate.statusCode, candidate.code]) {
+      if (typeof raw === "number") {
+        const classified = classifyStatusCode(raw);
+        if (classified) return classified;
+      }
+    }
+    if (typeof candidate.code === "string") {
+      if (candidate.code === "ETIMEDOUT" || candidate.code.endsWith("_TIMEOUT")) return "timeout";
+      if (NETWORK_UNAVAILABLE_CODES.has(candidate.code)) return "unavailable";
+    }
+    if (depth < 3) {
+      const inner = error instanceof AggregateError ? error.errors[0] : candidate.cause;
+      if (inner !== undefined) {
+        const nested = classifyConnectorError(inner, depth + 1);
+        if (nested !== "unknown") return nested;
+      }
+    }
+  }
+  return "unknown";
 }
 
 export function redactConnectorPayload(value: unknown, secrets: string[]): unknown {

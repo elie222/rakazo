@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import type {
   JobPublisher,
   NotificationProvider,
@@ -9,6 +8,7 @@ import type {
 import {
   phoneCallHangupJob,
   phoneCallHangupJobKey,
+  phoneCallHoldJob,
   phoneCallRecoverJob,
   phoneCallRecoverJobKey,
   phoneCallWakeJob,
@@ -21,26 +21,28 @@ import type {
   PhoneCallStatus,
   PhoneCallTranscript,
 } from "@rakazo/contracts";
-import { PhoneCallFact as PhoneCallFactSchema } from "@rakazo/contracts";
-import {
-  abortableDelay,
-  ClientError,
-  callableNumber,
-  deadlineSignal,
-  displayPhoneNumber,
-  sliceWellFormed,
-} from "@rakazo/core";
+import { abortableDelay, ClientError, deadlineSignal, sliceWellFormed } from "@rakazo/core";
+import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  advisoryLock,
   appendEventInTransaction,
   assertLeaseHeld,
   createThreadMessageInTransaction,
+  holdSession,
+  lockRows,
+  minuteKindHourMicros,
+  phoneCallDailyLock,
   runAsSystem,
+  runAsTenant,
+  sessionFundedSeconds,
+  sessionTimeLeft,
+  settleSession,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  timedHoldEndsAt,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
-import { advisoryLock } from "../locks/advisory-lock.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -51,7 +53,7 @@ import {
   phoneCallCardNonce,
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
-import { callIdFor, hashToken } from "./phone-call-identity.js";
+import { callIdFor } from "./phone-call-identity.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
 import {
   ENDED_BY,
@@ -65,7 +67,9 @@ import {
   renewPhoneCallRecovery,
   settleLateHangup,
 } from "./phone-call-recovery.js";
+import type { PlaceCallInput } from "./phone-call-request.js";
 import { createCallWake } from "./phone-call-wakes.js";
+import { userPhoneLine } from "./phone-lines.js";
 
 const NO_PENDING_HANGUP = { endReason: null, userHangupPending: false } as const;
 
@@ -82,7 +86,11 @@ export const PHONE_LINE_INBOUND_MESSAGE =
 type MediaHolder = { stopped?: AbortSignal; lease: HeldLease };
 
 const RING_SECONDS = 45;
-const MAX_FACTS = 12;
+/** A call is placed only when this much of it can be funded. */
+const START_MIN_SECONDS = 2 * 60;
+const CREDITS_REFUSAL = "Not enough credits for a call. Add credits in Billing.";
+/** End reasons a request to end the call sets before the provider confirms it. */
+const REQUESTED_ENDS = new Set(["ended_by_user", "failed", "completed", "time_limit"]);
 
 /** Topic a call's holder listens on for new user lines and hang-ups; the payload names nothing. */
 export const phoneCallTopic = phoneCallLeaseKey;
@@ -109,20 +117,6 @@ export interface PhoneCallServiceDeps {
   spaceIds?: ReadonlySet<string>;
 }
 
-export const PlaceCallInput = z.object({
-  to: z.string().trim().min(1).max(40),
-  name: z.string().trim().min(1).max(80),
-  goal: z.string().trim().min(1).max(600),
-  facts: z.array(PhoneCallFactSchema).max(MAX_FACTS).default([]),
-  /** A language name, such as "Spanish": it goes into the call agent's instructions. */
-  language: z
-    .string()
-    .trim()
-    .regex(/^[\p{L} -]{2,35}$/u)
-    .optional(),
-});
-export type PlaceCallInput = z.infer<typeof PlaceCallInput>;
-
 /** Who acts on a call from its card: its owner, in the Space it belongs to. */
 export type PhoneCallActor = { userId: string; spaceId: string };
 
@@ -133,36 +127,6 @@ export type PlaceCallRun = {
   botId: string;
   threadId: string;
 };
-
-/** The approved request, normalized: what the approval card shows is exactly what is called. */
-export function canonicalPlaceCall(args: unknown): PlaceCallInput | { error: string } {
-  const parsed = PlaceCallInput.safeParse(args);
-  if (!parsed.success) {
-    return { error: "place_call needs to, name, goal, and at most 12 facts as {label, value}." };
-  }
-  const number = callableNumber(parsed.data.to);
-  if ("error" in number) return number;
-  return { ...parsed.data, to: number.number };
-}
-
-/** Lines for the approval card: who is called, what for, and what it may say. */
-export function placeCallCardSummary(
-  input: PlaceCallInput,
-  maxCallMinutes: number,
-  newLine: boolean,
-) {
-  return {
-    title: `Call ${input.name} at ${displayPhoneNumber(input.to)}?`,
-    lines: [
-      `Goal: ${input.goal}`,
-      ...(input.language ? [`Speaks ${input.language}`] : []),
-      ...input.facts.map((fact) => `May share ${fact.label}: ${fact.value}`),
-      "Says it is an AI assistant calling for you. The call is transcribed.",
-      `Hangs up after ${maxCallMinutes} minutes at most.`,
-      ...(newLine ? ["Sets up a phone number for your calls."] : []),
-    ],
-  };
-}
 
 /**
  * Phone calls a bot places for its user: placing them, following their status, ending them and
@@ -182,6 +146,14 @@ export class PhoneCallService {
 
   get telephony(): TelephonyProvider {
     return this.deps.telephony;
+  }
+
+  /** What an hour of a call costs on the credit ledger; zero where calls are not charged. */
+  private hourMicros() {
+    return minuteKindHourMicros(
+      "telephony",
+      this.deps.telephony.describe().capabilities.minuteCostUsd,
+    );
   }
 
   streamUrl(): string {
@@ -227,9 +199,16 @@ export class PhoneCallService {
       this.dailyLimitRefusal(this.deps.prisma, run.userId),
     );
     if (refused) return refused;
-    const line = await this.lineFor(run);
+    const funded = await sessionFundedSeconds(
+      this.deps.prisma,
+      "telephony",
+      run,
+      this.hourMicros(),
+    );
+    if (funded !== null && funded < START_MIN_SECONDS) return { error: CREDITS_REFUSAL };
+    const line = await userPhoneLine(this.deps, run, this.inboundUrl());
     if ("error" in line) return line;
-    const token = randomBytes(32).toString("base64url");
+    const token = mintToken();
     const maxSeconds = this.deps.limits.maxCallMinutes * 60;
     const block: PhoneCallBlock = {
       kind: "phone_call",
@@ -239,6 +218,7 @@ export class PhoneCallService {
       goal: input.goal,
       status: "dialing",
       lines: 0,
+      ...(funded !== null && funded < maxSeconds && { availableSeconds: funded }),
     };
     const created = await runAsSystem("record a placed call", () =>
       this.deps.prisma.$transaction(
@@ -247,7 +227,7 @@ export class PhoneCallService {
         ): Promise<
           { error: string } | { status: string } | { seq: number; firstResponse: boolean }
         > => {
-          await advisoryLock(tx, "phone-call-daily", run.userId);
+          await advisoryLock(tx, phoneCallDailyLock(run.userId));
           // A retry of the same step may have placed it while this one waited for the lock.
           const placed = await tx.phoneCall.findUnique({
             where: { id: callId },
@@ -317,6 +297,16 @@ export class PhoneCallService {
         created.firstResponse ? run.id : undefined,
       ),
     );
+    // Ringing is held too, but only the answered call is charged.
+    const time = await holdSession(this.deps.prisma, "telephony", callId, this.hourMicros());
+    if (time?.usedUp) {
+      await this.finish(callId, { reason: "failed", wake: false });
+      return { error: CREDITS_REFUSAL };
+    }
+    if (time) {
+      await this.deps.jobs.enqueue(phoneCallHoldJob(callId, time.checkAt));
+      await bestEffort("show a call's time limit", this.showTimeLimit(callId));
+    }
     let placed: { externalId: string };
     try {
       placed = await this.deps.telephony.placeCall(
@@ -355,56 +345,6 @@ export class PhoneCallService {
     const today = await client.phoneCall.count({ where: { userId, createdAt: { gt: since } } });
     if (today < this.deps.limits.dailyCalls) return undefined;
     return { error: `You can place at most ${this.deps.limits.dailyCalls} calls a day.` };
-  }
-
-  /** The user's line, bought on their first call. */
-  private async lineFor(
-    run: PlaceCallRun,
-  ): Promise<{ id: string; number: string } | { error: string }> {
-    const where = { userId_provider: { userId: run.userId, provider: this.deps.providerId } };
-    const existing = await runAsSystem("find a user's phone line", () =>
-      this.deps.prisma.phoneLine.findUnique({ where, select: { id: true, number: true } }),
-    );
-    if (existing) return existing;
-    const lines = await runAsSystem("count the deployment's phone lines", () =>
-      this.deps.prisma.phoneLine.count({ where: { provider: this.deps.providerId } }),
-    );
-    if (lines >= this.deps.limits.maxNumbers) {
-      return { error: "This deployment has no phone numbers left to give out." };
-    }
-    const bought = await this.deps.telephony
-      .buyNumber({ voiceUrl: this.inboundUrl() }, AbortSignal.timeout(30_000))
-      .catch((error: unknown) => {
-        getLogger().warn("phone_call.buy_number_failed", { error });
-        return undefined;
-      });
-    if (!bought) return { error: "A phone number could not be set up. Try again later." };
-    try {
-      return await runAsSystem("record a user's phone line", () =>
-        this.deps.prisma.phoneLine.create({
-          data: {
-            spaceId: run.spaceId,
-            userId: run.userId,
-            provider: this.deps.providerId,
-            externalId: bought.externalId,
-            number: bought.number,
-          },
-          select: { id: true, number: true },
-        }),
-      );
-    } catch (error) {
-      // Another call bought one first: keep theirs and give this number back.
-      const raced = await runAsSystem("find a user's phone line", () =>
-        this.deps.prisma.phoneLine.findUnique({ where, select: { id: true, number: true } }),
-      );
-      await this.deps.telephony
-        .releaseNumber(bought.externalId, AbortSignal.timeout(30_000))
-        .catch((releaseError: unknown) =>
-          getLogger().error("phone_call.release_failed", { error: releaseError }),
-        );
-      if (raced) return raced;
-      throw error;
-    }
   }
 
   /**
@@ -486,8 +426,7 @@ export class PhoneCallService {
   ): Promise<boolean> {
     const card = await runAsSystem("update a call's status", () =>
       this.deps.prisma.$transaction(async (tx) => {
-        // Match finish and thread deletion: lock the thread before updating the call.
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
+        await lockRows(tx, { threads: call.threadId });
         const moved = await tx.phoneCall.updateMany({
           where: {
             id: call.id,
@@ -596,8 +535,8 @@ export class PhoneCallService {
           select: { threadId: true },
         });
         if (!target) return null;
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-        await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
+        await lockRows(tx, { threads: target.threadId });
+        await lockRows(tx, { phone_calls: callId });
         // Read through the client: toLabel and outcome are sealed content.
         const call = await tx.phoneCall.findUnique({
           where: { id: callId },
@@ -632,8 +571,8 @@ export class PhoneCallService {
         const cut = input.reason === "completed" && (durationSeconds ?? 0) >= call.maxSeconds - 5;
         const requested = call.userHangupPending ? "ended_by_user" : call.endReason;
         const reason =
-          requested === "ended_by_user" || requested === "failed" || requested === "completed"
-            ? requested
+          requested && REQUESTED_ENDS.has(requested)
+            ? (requested as PhoneCallEndReason)
             : cut
               ? "time_limit"
               : input.reason;
@@ -679,6 +618,7 @@ export class PhoneCallService {
     );
     if (!result) return;
     if ("recheck" in result) return this.recover(callId);
+    await settleSession(this.deps.prisma, "telephony", callId);
     const { card, call } = result;
     if (card)
       void bestEffort(
@@ -690,15 +630,15 @@ export class PhoneCallService {
       await abortableDelay(PHONE_MEDIA_TAIL_MS);
       await this.wakeAfterMedia(callId, call.threadId);
     }
-    if (result.wakeId) await wakeRun(this.deps.jobs, result.wakeId);
+    if (result.wakeId) await this.wakeCallRun(call, result.wakeId);
   }
 
   /** The media holder calls this after flushing and releasing its lease. Recovery covers a crash. */
   async wakeAfterMedia(callId: string, threadId: string): Promise<void> {
-    const wakeId = await runAsSystem("wake after the call transcript is complete", () =>
+    const wake = await runAsSystem("wake after the call transcript is complete", () =>
       this.deps.prisma.$transaction(async (tx) => {
         // Serialize with a callback that saw the lease but has not committed yet.
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+        await lockRows(tx, { threads: threadId });
         const call = await tx.phoneCall.findUnique({
           where: { id: callId, threadId, wakePending: true },
           select: {
@@ -726,10 +666,17 @@ export class PhoneCallService {
         });
         if (!claimed.count) return;
         await this.deps.jobs.cancelIn(tx, phoneCallWakeJobKey(callId));
-        return createCallWake(tx, call, call.endReason);
+        const wakeId = await createCallWake(tx, call, call.endReason);
+        return wakeId ? { wakeId, spaceId: call.spaceId, userId: call.userId } : undefined;
       }, THREAD_LOCK_TRANSACTION_OPTIONS),
     );
-    if (wakeId) await wakeRun(this.deps.jobs, wakeId);
+    if (wake) await this.wakeCallRun(wake, wake.wakeId);
+  }
+
+  private wakeCallRun(tenant: { spaceId: string; userId: string }, runId: string) {
+    return runAsTenant({ spaceId: tenant.spaceId, userId: tenant.userId }, () =>
+      wakeRun(this.deps.jobs, runId),
+    );
   }
 
   /** Tells the process holding the call to re-read it. */
@@ -761,7 +708,7 @@ export class PhoneCallService {
     return runAsSystem("record a phone hangup", () =>
       this.deps.prisma.$transaction(async (tx) => {
         if ("lease" in input) {
-          await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
+          await lockRows(tx, { phone_calls: callId });
           await assertLeaseHeld(tx, { key: phoneCallLeaseKey(callId), fence: input.lease.fence });
           // A user may have requested hangup already. Keep their reason and the agent's summary.
           if (input.outcome) {
@@ -891,6 +838,55 @@ export class PhoneCallService {
     await this.signal(call.id);
   }
 
+  /** Puts where the call stops unless its hold renews on its card, which counts down to it. */
+  private async showTimeLimit(callId: string): Promise<void> {
+    const call = await runAsSystem("read a call's credit hold", () =>
+      this.deps.prisma.phoneCall.findUnique({
+        where: { id: callId },
+        select: { id: true, threadId: true, heldUntil: true },
+      }),
+    );
+    if (!call?.heldUntil) return;
+    const endsAt = timedHoldEndsAt(call.heldUntil).toISOString();
+    await updatePhoneCallCard(this.deps, call, (block) =>
+      block.endsAt === endsAt ? null : { ...block, endsAt },
+    );
+  }
+
+  /**
+   * Renews a live call's credit hold near its end, or ends the call at its time limit when nothing
+   * more can be funded. An ended call is charged its exact answered time.
+   */
+  async checkHold(callId: string): Promise<void> {
+    const call = await runAsSystem("find a call to check its credit hold", () =>
+      this.deps.prisma.phoneCall.findUnique({
+        where: { id: callId },
+        select: { status: true, externalId: true },
+      }),
+    );
+    if (!call) return;
+    if (call.status === "ended") {
+      await settleSession(this.deps.prisma, "telephony", callId);
+      return;
+    }
+    const time = await sessionTimeLeft(this.deps.prisma, "telephony", callId, this.hourMicros());
+    if (!time) return;
+    if (!time.usedUp) {
+      await this.deps.jobs.enqueue(phoneCallHoldJob(callId, time.checkAt));
+      await bestEffort("show a call's time limit", this.showTimeLimit(callId));
+      return;
+    }
+    // Recorded first, so a status callback racing the hangup keeps the reason.
+    await runAsSystem("end a call at its credit limit", () =>
+      this.deps.prisma.phoneCall.updateMany({
+        where: { id: callId, status: { not: "ended" }, endReason: null },
+        data: { endReason: "time_limit" },
+      }),
+    );
+    if (call.externalId) await hangUpProviderCall(this.deps.telephony, call.externalId);
+    await this.finish(callId, { reason: "time_limit", unplaced: !call.externalId });
+  }
+
   /**
    * Gives a call whose holder stopped renewing to a live process, or settles it if the provider
    * says it is over. The token rotates, so the old holder's stream cannot come back.
@@ -917,11 +913,14 @@ export class PhoneCallService {
     }
     // A hangup is still pending, including a call whose voice setup failed.
     const reason = call.userHangupPending ? "ended_by_user" : call.endReason;
-    if (reason === "ended_by_user" || reason === "completed" || reason === "failed") {
+    if (reason && REQUESTED_ENDS.has(reason)) {
       if (call.externalId) {
         await hangUpProviderCall(this.deps.telephony, call.externalId);
       }
-      await this.finish(callId, { reason, unplaced: !call.externalId });
+      await this.finish(callId, {
+        reason: reason as PhoneCallEndReason,
+        unplaced: !call.externalId,
+      });
       return;
     }
     // A previous release may have rolled back its hangup while this job was queued.
@@ -959,7 +958,7 @@ export class PhoneCallService {
 
   /** Points the call's audio back at this deployment under a fresh token. */
   async redirect(callId: string, externalId: string, holder: MediaHolder) {
-    const token = randomBytes(32).toString("base64url");
+    const token = mintToken();
     const rotated = await runAsSystem("rotate a call's media token", () =>
       this.deps.prisma.$transaction(async (tx) => {
         const result = await tx.phoneCall.updateMany({

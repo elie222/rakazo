@@ -12,6 +12,7 @@ import {
   parseObservation,
   sandboxCommandTimedOut,
   sandboxTimeoutCommand,
+  splitDockerStream,
 } from "./supervisor-logic.js";
 
 // Each UTF-16 unit encodes to at most three UTF-8 bytes. Leave room for the marker and timeout note.
@@ -26,6 +27,8 @@ interface ContainerCommandOptions {
   workingDir?: string;
   env?: string[];
   timeoutMs?: number;
+  /** Return stdout as bytes, for output that is passed on without being read. */
+  keepStdoutBytes?: boolean;
   signal?: AbortSignal;
   /** Written to stdin without closing it; requires `signal`, whose abort closes stdin. */
   stdin?: string;
@@ -35,11 +38,19 @@ interface ContainerCommandOptions {
   onOutput?: (chunk: DockerStreamChunk) => void | Promise<void>;
 }
 
+export interface ContainerCommandResult {
+  stdout: string;
+  stderr: string;
+  code: number;
+  /** Set instead of `stdout` with `keepStdoutBytes`. */
+  stdoutBytes?: Buffer<ArrayBuffer>;
+}
+
 export async function runContainerCommand(
   container: Docker.Container,
   argv: string[],
   options: ContainerCommandOptions = {},
-): Promise<{ stdout: string; stderr: string; code: number }> {
+): Promise<ContainerCommandResult> {
   try {
     const result = await execContainerCommand(container, argv, options);
     if (result.code !== 0) warnNearLimits(container);
@@ -54,7 +65,7 @@ async function execContainerCommand(
   container: Docker.Container,
   argv: string[],
   options: ContainerCommandOptions = {},
-): Promise<{ stdout: string; stderr: string; code: number }> {
+): Promise<ContainerCommandResult> {
   if (options.stdin !== undefined && !options.signal) throw new Error("stdin requires a signal");
   const { onOutput, signal } = options;
   signal?.throwIfAborted();
@@ -83,7 +94,7 @@ async function execContainerCommand(
   const stream = await exec.start({ hijack: true, stdin: Boolean(signal), abortSignal: signal });
   const onAbort = () => stream.destroy();
   signal?.addEventListener("abort", onAbort, { once: true });
-  let output: { stdout: string; stderr: string };
+  let output: { stdout: string; stderr: string; stdoutBytes?: Buffer<ArrayBuffer> };
   try {
     if (signal?.aborted) {
       onAbort();
@@ -121,7 +132,13 @@ async function execContainerCommand(
         }
         chunks.push(bytes);
       }
-      output = demuxDockerStream(Buffer.concat(chunks));
+      const bytes = Buffer.concat(chunks);
+      if (options.keepStdoutBytes) {
+        const split = splitDockerStream(bytes);
+        output = { stdout: "", stderr: split.stderr.toString("utf8"), stdoutBytes: split.stdout };
+      } else {
+        output = demuxDockerStream(bytes);
+      }
     }
     // A destroyed stream can end without an error.
     signal?.throwIfAborted();
@@ -208,7 +225,7 @@ export function runFileHelper(
   script: string,
   args: string[],
   signal: AbortSignal,
-  options: { fileInput?: Buffer; maxOutputBytes?: number } = {},
+  options: { fileInput?: Buffer; maxOutputBytes?: number; keepStdoutBytes?: boolean } = {},
 ) {
   const deadline = deadlineSignal(FILE_TIMEOUT_MS + 2_000, signal);
   const result = runContainerCommand(container, ["/usr/bin/python3", "-I", "-c", script, ...args], {
@@ -246,15 +263,17 @@ export function readContainerFile(
   limit: number,
   signal: AbortSignal,
 ) {
+  // The helper writes the whole JSON answer, so a large file never becomes a string here.
   const script = [
     "import base64, sys",
     "target, limit = sys.argv[1], int(sys.argv[2])",
     "with open(target, 'rb') as source:",
     "  content = source.read(limit + 1)",
     "if len(content) > limit: sys.exit(42)",
-    "sys.stdout.write(base64.b64encode(content).decode())",
+    "for part in (b'{\"content\":\"', base64.b64encode(content), b'\"}'): sys.stdout.buffer.write(part)",
   ].join("\n");
   return runFileHelper(container, script, [target, String(limit)], signal, {
     maxOutputBytes: Math.ceil(limit / 3) * 4 + 1024 * 1024,
+    keepStdoutBytes: true,
   });
 }

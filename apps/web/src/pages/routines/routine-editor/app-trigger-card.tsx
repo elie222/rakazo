@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { POPULAR_TRIGGER_APPS, TRIGGER_APP_SITES } from "@rakazo/core";
+import { triggerConfigFields } from "@rakazo/core/routine-presets";
 import {
   Button,
   Field,
@@ -59,56 +60,8 @@ type AppTriggerCatalog = {
   loadTriggers: (providerId: string, app: string) => void;
 };
 
-type ConfigSchemaField = {
-  name: string;
-  label: string;
-  type: string;
-  description?: string;
-  required: boolean;
-};
-
 function schemaKey(providerId: string, app: string): string {
   return `${providerId}:${app.toLowerCase()}`;
-}
-
-function humanizeFieldName(name: string): string {
-  const spaced = name
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .trim();
-  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase() : name;
-}
-
-function parseConfigSchema(schema: Record<string, unknown> | undefined): ConfigSchemaField[] {
-  if (!schema || typeof schema !== "object") return [];
-  const rawProps = schema.properties;
-  if (!rawProps || typeof rawProps !== "object" || Array.isArray(rawProps)) return [];
-  const required = new Set(
-    Array.isArray(schema.required)
-      ? schema.required.filter((entry): entry is string => typeof entry === "string")
-      : [],
-  );
-  const fields: ConfigSchemaField[] = [];
-  for (const [name, rawDef] of Object.entries(rawProps as Record<string, unknown>)) {
-    if (!rawDef || typeof rawDef !== "object" || Array.isArray(rawDef)) continue;
-    const def = rawDef as Record<string, unknown>;
-    const type = typeof def.type === "string" ? def.type : "string";
-    if (type === "object" || type === "array") continue;
-    fields.push({
-      name,
-      label:
-        typeof def.title === "string" && def.title.trim()
-          ? def.title.trim()
-          : humanizeFieldName(name),
-      type,
-      description:
-        typeof def.description === "string" && def.description.trim()
-          ? def.description.trim()
-          : undefined,
-      required: required.has(name),
-    });
-  }
-  return fields.sort((a, b) => Number(b.required) - Number(a.required));
 }
 
 export function useAppTriggerCatalog(enabled: boolean): AppTriggerCatalog {
@@ -314,7 +267,7 @@ export function AppTriggerCard({
   const triggers = dynamicList.length > 0 ? dynamicList : staticTriggers;
   const loadingEvents = Boolean(dynamicKey && catalog.loadingTriggers[dynamicKey]);
   const selectedTrigger = triggers.find((tr) => tr.event === value.event);
-  const configFields = parseConfigSchema(selectedTrigger?.configSchema);
+  const configFields = triggerConfigFields(selectedTrigger?.configSchema);
 
   const connectedApps = new Set(catalog.accounts.map((a) => a.app.toLowerCase()));
   const oauthProviders = catalog.providers.filter((p) => p.capabilities.oauth);
@@ -577,7 +530,8 @@ export function AppTriggerCard({
                     <Input
                       id={fieldId}
                       type={field.type === "integer" || field.type === "number" ? "number" : "text"}
-                      value={rawVal === undefined || rawVal === null ? "" : String(rawVal)}
+                      // A number stays a number, so React leaves "1.0" as typed instead of rewriting it to "1".
+                      value={typeof rawVal === "number" ? rawVal : String(rawVal ?? "")}
                       placeholder={field.description}
                       onChange={(e) => {
                         const next = e.target.value;

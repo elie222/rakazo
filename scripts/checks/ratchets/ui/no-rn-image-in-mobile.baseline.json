@@ -1,0 +1,18 @@
+{
+  "apps/mobile/app/(settings)/app-icon.tsx": 1,
+  "apps/mobile/app/(settings)/signup-survey.tsx": 5,
+  "apps/mobile/app/artifact.tsx": 1,
+  "apps/mobile/app/share.tsx": 1,
+  "apps/mobile/components/bots/bot-avatar.tsx": 1,
+  "apps/mobile/components/cards/ComputerCard.tsx": 1,
+  "apps/mobile/components/composer/reply-thumbnail.tsx": 1,
+  "apps/mobile/components/integrations/connector-icon.tsx": 1,
+  "apps/mobile/components/media/image-attachment-deck.tsx": 1,
+  "apps/mobile/components/media/image-markup.tsx": 1,
+  "apps/mobile/components/media/inline-image-attachment.tsx": 1,
+  "apps/mobile/components/thread/failed-send-bubble.tsx": 1,
+  "apps/mobile/components/thread/products-block.tsx": 3,
+  "apps/mobile/components/thread/thread-composer-dock.tsx": 1,
+  "apps/mobile/components/ui/app-mark.tsx": 1,
+  "apps/mobile/components/vault/vault-tile.tsx": 1
+}

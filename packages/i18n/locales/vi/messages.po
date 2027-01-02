@@ -99,6 +99,22 @@ msgstr " (chưa đọc)"
 msgid "(No subject)"
 msgstr "(Không có chủ đề)"
 
+#. placeholder {0}: row.modelCalls
+#: apps/mobile/app/(settings)/account.tsx
+msgid "{0, plural, one {{callCount} call} other {{callCount} calls}}"
+msgstr "{0, plural, other {{callCount} lượt gọi}}"
+
+#. placeholder {0}: usage.runs
+#: apps/mobile/app/(settings)/account.tsx
+msgid "{0, plural, one {{runCount} run} other {{runCount} runs}}"
+msgstr "{0, plural, other {{runCount} lượt chạy}}"
+
+#. placeholder {0}: edit.hiddenChanges
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "{0, plural, one {# changed line not shown} other {# changed lines not shown}}"
+msgstr "{0, plural, other {# dòng thay đổi không được hiển thị}}"
+
 #. placeholder {0}: item.claims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0, plural, one {# claimed} other {# claimed}}"
@@ -160,7 +176,9 @@ msgid "{0, plural, one {# more} other {# more}}"
 msgstr "{0, plural, other {thêm #}}"
 
 #. placeholder {0}: count ?? 0
+#. placeholder {0}: picked.length
 #: apps/mobile/app/(settings)/skills.tsx
+#: apps/web/src/pages/shell/bots/bot-skills-row.tsx
 msgid "{0, plural, one {# skill} other {# skills}}"
 msgstr "{0, plural, other {# kỹ năng}}"
 
@@ -223,6 +241,11 @@ msgstr "{0} (vượt {1})"
 msgid "{0} / {1} claimed"
 msgstr "Đã nhận {0} / {1}"
 
+#. placeholder {0}: candidate.name
+#: apps/web/src/components/billing/CreditChoice.tsx
+msgid "{0} computer details"
+msgstr "Chi tiết máy tính {0}"
+
 #. placeholder {0}: site.cookieCount
 #. placeholder {1}: site.storageCount
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
@@ -235,10 +258,10 @@ msgstr "{0} cookie, {1} mục"
 msgid "{0} draft"
 msgstr "Bản nháp {0}"
 
-#. placeholder {0}: usd(usage.extraUsd)
+#. placeholder {0}: formatCredits(extraCredits, i18n.locale)
 #: apps/web/src/components/billing/PlanUsage.tsx
-msgid "{0} extra usage left"
-msgstr "Còn {0} mức dùng thêm"
+msgid "{0} extra"
+msgstr "Thêm {0}"
 
 #. placeholder {0}: parts.amount
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
@@ -278,7 +301,7 @@ msgstr "{0} đang chạy"
 msgid "{0} KB"
 msgstr "{0} KB"
 
-#. placeholder {0}: usd(creditsUsd)
+#. placeholder {0}: formatCredits(usdToCredits(creditsUsd), i18n.locale)
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{0} left"
 msgstr "Còn {0}"
@@ -287,12 +310,6 @@ msgstr "Còn {0}"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "{0} MB"
 msgstr "{0} MB"
-
-#. placeholder {0}: usd(media.leftCents / 100)
-#. placeholder {1}: usd(media.limitCents / 100)
-#: apps/web/src/components/billing/PlanUsage.tsx
-msgid "{0} of {1} left"
-msgstr "Còn {0} trong {1}"
 
 #. placeholder {0}: entry.label
 #. placeholder {0}: titles[role]
@@ -343,6 +360,12 @@ msgstr "{0}, đã lưu với tên {1}"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "{0}: {1}"
 msgstr "{0}: {1}"
+
+#. placeholder {0}: dayLabel(point.date)
+#. placeholder {1}: figure(point, "totalTokens")
+#: apps/web/src/pages/settings/UsageSettingsPanel.tsx
+msgid "{0}: {1} tokens"
+msgstr "{0}: {1} token"
 
 #. placeholder {0}: dayLabel(point.date)
 #. placeholder {1}: figure(point, "totalTokens")
@@ -449,10 +472,6 @@ msgstr "{busyBotName} đang dùng nó"
 msgid "{bytes} B"
 msgstr "{bytes} B"
 
-#: apps/mobile/app/(settings)/account.tsx
-msgid "{calls} calls, {tokens} tokens"
-msgstr "{calls} lượt gọi, {tokens} token"
-
 #: apps/mobile/lib/platform/app-version.ts
 msgid "{channel} {id}"
 msgstr "{channel} {id}"
@@ -464,6 +483,10 @@ msgstr "{channel} {id}, {date}"
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "{chatCount, plural, one {# chat} other {# chats}}"
 msgstr "{chatCount, plural, other {# hội thoại}}"
+
+#: packages/i18n/src/billing.ts
+msgid "{clock} left"
+msgstr "Còn {clock}"
 
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "{commandVariable} is reserved and cannot be used as a command variable. Choose another name."
@@ -592,8 +615,12 @@ msgid "{email} on {server}"
 msgstr "{email} trên {server}"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
-msgstr "{excess, plural, other {Đã bỏ qua sao lưu. Hãy chuyển ít nhất # tệp ra khỏi không gian làm việc.}}"
+msgid "{excess, plural, one {Remove at least # file from the workspace. Save a copy elsewhere first.} other {Remove at least # files from the workspace. Save a copy elsewhere first.}}"
+msgstr "{excess, plural, other {Hãy xoá ít nhất # tệp khỏi không gian làm việc. Hãy lưu một bản sao ở nơi khác trước.}}"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Remove at least # file, starting with old archives. Save a copy elsewhere first.} other {Remove at least # files, starting with old archives. Save a copy elsewhere first.}}"
+msgstr "{excess, plural, other {Hãy xoá ít nhất # tệp, bắt đầu từ các bản lưu trữ cũ. Hãy lưu một bản sao ở nơi khác trước.}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/pages/shell/chat/handoff-row.tsx
@@ -637,6 +664,10 @@ msgstr "{inviterName} đã mời bạn"
 msgid "{label} (optional)"
 msgstr "{label} (không bắt buộc)"
 
+#: packages/i18n/src/voice.ts
+msgid "{label} (speech only)"
+msgstr "{label} (chỉ giọng nói)"
+
 #: packages/i18n/src/routine-event-messages.ts
 msgid "{label} has {accepted}"
 msgstr "{label} chứa {accepted}"
@@ -662,9 +693,13 @@ msgstr "{label}, phía dưới"
 msgid "{label}, empty"
 msgstr "{label}, trống"
 
-#: apps/mobile/app/(settings)/account.tsx
-msgid "{left} of {limit} left"
-msgstr "Còn {left} trong {limit}"
+#: apps/mobile/components/thread/header/chat-header-title.tsx
+msgid "{label}, Thread"
+msgstr "{label}, chuỗi tin nhắn"
+
+#: packages/i18n/src/billing.ts
+msgid "{minutes, plural, one {About # minute available} other {About # minutes available}}"
+msgstr "{minutes, plural, other {Còn khoảng # phút}}"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "{moreSteps, plural, one {and # more} other {and # more}}"
@@ -673,6 +708,10 @@ msgstr "{moreSteps, plural, other {và # nữa}}"
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{moved, plural, one {# bot now uses the space default.} other {# bots now use the space default.}}"
 msgstr "{moved, plural, other {# trợ lý giờ dùng mặc định của không gian.}}"
+
+#: packages/i18n/src/billing.ts
+msgid "{multiple}× AI usage"
+msgstr "Mức dùng AI {multiple}×"
 
 #: packages/i18n/src/billing.ts
 msgid "{multiple}× usage"
@@ -850,10 +889,6 @@ msgid "{price} / month begins"
 msgstr "Bắt đầu {price} / tháng"
 
 #: apps/mobile/app/paywall.tsx
-msgid "{price} / month, {usage}"
-msgstr "{price} / tháng, {usage}"
-
-#: apps/mobile/app/paywall.tsx
 msgid "{price} / month. Cancel anytime."
 msgstr "{price} / tháng. Huỷ bất cứ lúc nào."
 
@@ -869,10 +904,6 @@ msgstr "Bắt đầu {price} / năm"
 #: apps/mobile/app/paywall.tsx
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / năm. Huỷ bất cứ lúc nào."
-
-#: apps/mobile/app/paywall.tsx
-msgid "{price} in AI credits each month"
-msgstr "{price} tín dụng AI mỗi tháng"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
@@ -987,9 +1018,9 @@ msgstr "Còn {remaining}%"
 msgid "{reviews, plural, one {# review} other {# reviews}}"
 msgstr "{reviews, plural, other {# đánh giá}}"
 
-#: apps/mobile/app/(settings)/account.tsx
-msgid "{runs} runs, {tokens} tokens"
-msgstr "{runs} lượt chạy, {tokens} token"
+#: packages/i18n/src/billing.ts
+msgid "{rounded, plural, one {{formatted} credit} other {{formatted} credits}}"
+msgstr "{rounded, plural, other {{formatted} tín dụng}}"
 
 #: apps/mobile/components/bots/bot-template-adds.tsx
 msgid "{schedule}, paused until you turn it on"
@@ -1054,6 +1085,10 @@ msgstr "{title}, {status}"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "{title}, saved as {savedAs}"
 msgstr "{title}, lưu thành {savedAs}"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "{tokens} tokens"
+msgstr "{tokens} token"
 
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
@@ -1223,6 +1258,10 @@ msgstr "1 không gian"
 msgid "1 unread"
 msgstr "1 chưa đọc"
 
+#: apps/web/src/components/billing/PlanControls.tsx
+msgid "2 months free"
+msgstr "Miễn phí 2 tháng"
+
 #: apps/mobile/components/models/model-sign-in-action.tsx
 msgid "2. Get a sign-in code"
 msgstr "2. Lấy mã đăng nhập"
@@ -1277,10 +1316,6 @@ msgstr "Sandbox giới hạn truy cập vào máy của bạn để tăng bảo 
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "Không thể nhập một tệp không gian làm việc đã chọn. Hãy bỏ chọn tệp đó rồi thử lại."
 
-#: packages/i18n/src/workspace-apps.ts
-msgid "A shared task list and kanban board your bots can work on"
-msgstr "Danh sách tác vụ và bảng kanban dùng chung để trợ lý của bạn xử lý"
-
 #: apps/mobile/app/paywall.tsx
 msgid "A subscription is required to use Rakazo."
 msgstr "Cần có gói đăng ký để dùng Rakazo."
@@ -1304,6 +1339,11 @@ msgstr "Về {label}"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "About you"
 msgstr "Về bạn"
+
+#: apps/mobile/app/(settings)/appearance/custom-theme.tsx
+#: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
+msgid "Accent"
+msgstr "Màu nhấn"
 
 #: apps/mobile/components/cards/ToolQuestionCard.tsx
 #: apps/web/src/components/messages/ToolQuestionCard.tsx
@@ -1342,7 +1382,6 @@ msgstr "Phụ kiện"
 #: apps/mobile/components/inbox/inbox-header.tsx
 #: apps/mobile/components/inbox/inbox-toolbar.tsx
 #: apps/web/src/components/account/AccountMenu.tsx
-#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Account"
@@ -1361,7 +1400,7 @@ msgstr "Mặc định tài khoản"
 msgid "Account email"
 msgstr "Email tài khoản"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-routing-fields.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Account ID"
@@ -1376,14 +1415,12 @@ msgstr "Nhãn tài khoản"
 msgid "Account menu for {name}"
 msgstr "Menu tài khoản của {name}"
 
-#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Account name"
 msgstr "Tên tài khoản"
 
-#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Account name (optional)"
 msgstr "Tên tài khoản (tuỳ chọn)"
@@ -1414,7 +1451,6 @@ msgstr "Hành động"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
-#: apps/web/src/pages/space/board-views.tsx
 msgid "Actions for {0}"
 msgstr "Thao tác cho {0}"
 
@@ -1602,11 +1638,9 @@ msgstr "Thêm khoá xác thực"
 msgid "Add an HTTPS server URL."
 msgstr "Thêm URL máy chủ HTTPS."
 
-#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
-#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Add another"
 msgstr "Thêm cái khác"
 
@@ -1625,7 +1659,9 @@ msgid "Add client"
 msgstr "Thêm client"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/billing/ModelCredits.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Add credits"
 msgstr "Thêm tín dụng"
 
@@ -1638,8 +1674,12 @@ msgstr "Thêm tuỳ chỉnh"
 msgid "Add domain"
 msgstr "Thêm tên miền"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Add extra credits"
+msgstr "Thêm tín dụng"
+
+#: apps/mobile/app/(settings)/billing.tsx
 msgid "Add extra usage"
 msgstr "Thêm mức dùng"
 
@@ -1705,8 +1745,11 @@ msgid "Add person"
 msgstr "Thêm người"
 
 #: apps/mobile/app/(settings)/models.tsx
+#: apps/mobile/app/bot-model.tsx
+#: apps/mobile/app/chat-model.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-model-picker.tsx
 msgid "Add provider"
 msgstr "Thêm nhà cung cấp"
 
@@ -1832,6 +1875,7 @@ msgstr "Quản trị"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -1868,6 +1912,10 @@ msgstr "Trợ lý từ ứng dụng khác"
 msgid "Agent messages"
 msgstr "Tin nhắn của trợ lý"
 
+#: packages/i18n/src/account/signup-survey.ts
+msgid "AI (ChatGPT, Claude, etc.)"
+msgstr "AI (ChatGPT, Claude, v.v.)"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/app/(settings)/general.tsx
@@ -1875,11 +1923,18 @@ msgid "AI data sharing"
 msgstr "Chia sẻ dữ liệu AI"
 
 #: apps/mobile/app/(settings)/billing.tsx
-#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "AI included"
 msgstr "Kèm AI"
+
+#: apps/web/src/components/billing/CreditChoice.tsx
+msgid "AI included. Bring your ChatGPT, Claude, or API key anytime for unlimited usage."
+msgstr "Đã bao gồm AI. Bạn có thể dùng ChatGPT, Claude hoặc khoá API của riêng mình bất cứ lúc nào để dùng không giới hạn."
+
+#: apps/mobile/app/paywall.tsx
+msgid "AI included. Bring your own AI anytime."
+msgstr "Đã bao gồm AI. Bạn có thể dùng AI của riêng mình bất cứ lúc nào."
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
@@ -1898,9 +1953,11 @@ msgstr "Mức dùng AI tháng này"
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
+#: apps/web/src/pages/shell/bots/bot-skills-row.tsx
 msgid "All"
 msgstr "Tất cả"
 
@@ -1914,12 +1971,19 @@ msgstr "Tất cả"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
 msgid "All bots"
 msgstr "Tất cả trợ lý"
+
+#: apps/mobile/app/dashboard/index.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "All caught up"
+msgstr "Đã xử lý hết"
 
 #: apps/mobile/app/calendar/index.tsx
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 #: apps/web/src/pages/space/Calendar.tsx
+#: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "All day"
 msgstr "Cả ngày"
 
@@ -1947,6 +2011,11 @@ msgstr "Mọi trang công khai"
 msgid "All set"
 msgstr "Đã xong hết"
 
+#: apps/mobile/components/bots/bot-skills-group.tsx
+#: apps/web/src/pages/shell/bots/bot-skills-row.tsx
+msgid "All skills"
+msgstr "Tất cả kỹ năng"
+
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -1960,11 +2029,6 @@ msgstr "Tất cả không gian"
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "All statuses"
 msgstr "Tất cả trạng thái"
-
-#: apps/mobile/app/board.tsx
-#: apps/web/src/pages/space/Board.tsx
-msgid "All tasks"
-msgstr "Tất cả tác vụ"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
@@ -2095,6 +2159,8 @@ msgid "Allow recipient"
 msgstr "Cho phép người nhận"
 
 #: apps/mobile/components/cards/AskTitle.tsx
+#: apps/mobile/components/cards/OutgoingDraftCard.tsx
+#: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: packages/i18n/src/approval-action.ts
 msgid "Allow recipients for this bot"
 msgstr "Cho phép các người nhận cho trợ lý này"
@@ -2190,6 +2256,10 @@ msgstr "Cũng có trên"
 msgid "Also send replies to {messagingApp}"
 msgstr "Gửi cả câu trả lời tới {messagingApp}"
 
+#: apps/web/src/components/models/ProviderSettingsForm.tsx
+msgid "Also send short text from tool results. It may contain private data."
+msgstr "Gửi kèm cả đoạn văn bản ngắn từ kết quả của công cụ. Đoạn này có thể chứa dữ liệu riêng tư."
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "Always act"
@@ -2218,6 +2288,10 @@ msgid "Always allow routine updates"
 msgstr "Luôn cho phép cập nhật tác vụ định kỳ"
 
 #: packages/i18n/src/approval-action.ts
+msgid "Always allow these commands"
+msgstr "Luôn cho phép các lệnh này"
+
+#: packages/i18n/src/approval-action.ts
 msgid "Always allow these tools"
 msgstr "Luôn cho phép các công cụ này"
 
@@ -2241,7 +2315,6 @@ msgid "Always open {site}"
 msgstr "Luôn mở {site}"
 
 #: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/PlanControls.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 msgid "Amount"
 msgstr "Số tiền"
@@ -2370,6 +2443,7 @@ msgstr "Mọi thứ đang dùng khoá này sẽ ngừng hoạt động."
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/lib/vault/vault.ts
@@ -2382,10 +2456,13 @@ msgstr "Mọi thứ đang dùng khoá này sẽ ngừng hoạt động."
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/pages/plugins/source-form.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
+#: packages/i18n/src/billing.ts
 msgid "API key"
 msgstr "Khoá API"
 
@@ -2407,6 +2484,11 @@ msgstr "Tên header khoá API"
 msgid "API keys"
 msgstr "Khoá API"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
+msgid "API keys must contain at least {ORGANIZATION_MODEL_API_KEY_MIN_LENGTH} characters."
+msgstr "Khoá API phải có ít nhất {ORGANIZATION_MODEL_API_KEY_MIN_LENGTH} ký tự."
+
 #: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API token"
@@ -2415,6 +2497,14 @@ msgstr "Token API"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API URL"
 msgstr "URL API"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "App"
+msgstr "Ứng dụng"
+
+#: packages/i18n/src/workspace-apps.ts
+msgid "App connection"
+msgstr "Kết nối ứng dụng"
 
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 #: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
@@ -2433,6 +2523,10 @@ msgstr "Biểu tượng ứng dụng"
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "App password"
 msgstr "Mật khẩu ứng dụng"
+
+#: packages/i18n/src/account/signup-survey.ts
+msgid "App Store / Google Play"
+msgstr "App Store / Google Play"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -2462,6 +2556,10 @@ msgstr "Áp dụng"
 msgid "Apply now"
 msgstr "Áp dụng ngay"
 
+#: packages/i18n/src/workspace-apps.ts
+msgid "Approval"
+msgstr "Phê duyệt"
+
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Approval mode"
 msgstr "Chế độ phê duyệt"
@@ -2470,6 +2568,10 @@ msgstr "Chế độ phê duyệt"
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "Approval model"
 msgstr "Mô hình phê duyệt"
+
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "Approval queue"
+msgstr "Hàng đợi phê duyệt"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Approval requested by {source}"
@@ -2546,12 +2648,6 @@ msgstr "Lưu trữ"
 msgid "Archive (e)"
 msgstr "Lưu trữ (e)"
 
-#: apps/mobile/lib/board/board-list.ios.tsx
-#: apps/mobile/lib/board/board-list.tsx
-#: apps/web/src/pages/space/board-views.tsx
-msgid "Archive task"
-msgstr "Lưu trữ tác vụ"
-
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
 msgid "archived"
@@ -2559,12 +2655,10 @@ msgstr "đã lưu trữ"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/vault.tsx
-#: apps/mobile/app/board.tsx
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/components/vault/VaultItemAccess.tsx
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
-#: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Archived"
 msgstr "Đã lưu trữ"
@@ -2600,6 +2694,16 @@ msgstr "Hỏi"
 #: apps/web/src/components/spaces/AskBotButton.tsx
 msgid "Ask a bot"
 msgstr "Hỏi trợ lý"
+
+#: apps/mobile/app/computer.tsx
+#: apps/web/src/pages/shell/computers/computer-panel.tsx
+msgid "Ask bot to check permissions"
+msgstr "Yêu cầu trợ lý kiểm tra quyền"
+
+#: apps/mobile/app/computer.tsx
+#: apps/web/src/pages/shell/computers/computer-panel.tsx
+msgid "Ask bot to clean up"
+msgstr "Nhờ trợ lý dọn dẹp"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
@@ -2641,6 +2745,11 @@ msgstr "Hãy nhờ người vận hành máy chủ cấp quyền truy cập vào
 msgid "Ask your server operator to enable these apps."
 msgstr "Hãy nhờ người vận hành máy chủ bật các ứng dụng này."
 
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
+#: apps/web/src/pages/shell/chat/trial-upgrade-card.tsx
+msgid "Ask your workspace owner to start the paid plan."
+msgstr "Hãy nhờ chủ sở hữu không gian làm việc bắt đầu gói trả phí."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "Asks before sending, spending or changing anything in your apps."
@@ -2676,6 +2785,10 @@ msgstr "lúc {times} và {last}"
 #: apps/web/src/pages/routines/RoutineSchedule.tsx
 msgid "at {timeSelect}"
 msgstr "lúc {timeSelect}"
+
+#: apps/web/src/pages/auth/FirstAccountSetup.tsx
+msgid "At least {MIN_FIRST_ACCOUNT_PASSWORD_LENGTH} characters"
+msgstr "Tối thiểu {MIN_FIRST_ACCOUNT_PASSWORD_LENGTH} ký tự"
 
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Attach as file"
@@ -2735,6 +2848,7 @@ msgstr "Máy chủ uỷ quyền"
 
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Auto"
 msgstr "Tự động"
 
@@ -2810,11 +2924,13 @@ msgstr "Khi ở xa nhà"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/signup-survey.tsx
+#: apps/mobile/app/dashboard/index.tsx
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
+#: apps/mobile/components/models/model-picker-list.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -2838,12 +2954,14 @@ msgstr "Khi ở xa nhà"
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/chat-header.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
-#: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Back"
 msgstr "Quay lại"
 
@@ -2863,6 +2981,10 @@ msgstr "Quay lại {email}"
 msgid "Back to chat"
 msgstr "Quay lại hội thoại"
 
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "Back to chats"
+msgstr "Quay lại hội thoại"
+
 #: apps/mobile/app/page-review.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 msgid "Back to comments"
@@ -2879,10 +3001,10 @@ msgid "Back to latest"
 msgstr "Về mới nhất"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
 msgid "Back to list"
 msgstr "Quay lại danh sách"
 
-#: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Back to meetings"
@@ -2897,13 +3019,26 @@ msgstr "Quay lại các gói"
 msgid "Back to sign in"
 msgstr "Quay lại đăng nhập"
 
+#: apps/mobile/app/(settings)/appearance/custom-theme.tsx
+#: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
+msgid "Background"
+msgstr "Nền"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped · {used} / {max}"
+msgstr "Đã bỏ qua sao lưu · {used} / {max}"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped · {used} / {max} files"
+msgstr "Đã bỏ qua sao lưu · {used} / {max} tệp"
+
 #: packages/i18n/src/computer-preview.ts
 msgid "Backup skipped. Check for large files."
 msgstr "Đã bỏ qua sao lưu. Hãy kiểm tra các tệp lớn."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Move at least {size} out of the workspace."
-msgstr "Đã bỏ qua sao lưu. Hãy chuyển ít nhất {size} ra khỏi không gian làm việc."
+msgid "Backup skipped. Some workspace files couldn’t be read."
+msgstr "Đã bỏ qua sao lưu. Không thể đọc một số tệp trong không gian làm việc."
 
 #: packages/i18n/src/computer-preview.ts
 msgid "Backup skipped. Too many files."
@@ -2924,6 +3059,11 @@ msgstr "Basic auth"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Basic auth ({username})"
 msgstr "Basic auth ({username})"
+
+#: apps/mobile/components/cards/OutgoingDraftCard.tsx
+#: apps/web/src/components/messages/OutgoingDraftCard.tsx
+msgid "Bcc"
+msgstr "Bcc"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Beanie"
@@ -2955,6 +3095,11 @@ msgstr "Bearer token"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 msgid "Bearer token (optional)"
 msgstr "Bearer token (không bắt buộc)"
+
+#. placeholder {0}: formatBillingAmount(annualCents, "usd", i18n.locale)
+#: apps/web/src/components/billing/CreditChoice.tsx
+msgid "Billed {0} yearly"
+msgstr "Thanh toán {0} mỗi năm"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -2994,9 +3139,7 @@ msgid "Block"
 msgstr "Chặn"
 
 #: apps/mobile/app/(settings)/approvals.tsx
-#: apps/mobile/lib/board/board.ts
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/space/ticket-status.ts
 msgid "Blocked"
 msgstr "Đã chặn"
 
@@ -3097,10 +3240,20 @@ msgstr "Địa chỉ email của trợ lý chưa được bật trên máy chủ
 msgid "Bot is watching, not acting"
 msgstr "Trợ lý đang theo dõi, không hành động"
 
+#: apps/mobile/app/(settings)/team-conversation.tsx
+#: apps/web/src/pages/settings/ExternalConversationSettings.tsx
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Bot knowledge"
+msgstr "Kiến thức của trợ lý"
+
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Bot memory"
 msgstr "Bộ nhớ trợ lý"
+
+#: packages/i18n/src/workspace-apps.ts
+msgid "Bot message"
+msgstr "Tin nhắn của trợ lý"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 #: apps/web/src/pages/model-settings/models-in-use.tsx
@@ -3145,6 +3298,7 @@ msgstr "Cả hai"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/app/search.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -3165,6 +3319,7 @@ msgstr "Trợ lý và tự động hoá trình duyệt"
 msgid "Bots and routines that rely on this connection may stop."
 msgstr "Các trợ lý và tác vụ định kỳ dựa vào kết nối này có thể dừng."
 
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 msgid "Bots and their own chats stay."
 msgstr "Các trợ lý và hội thoại riêng của chúng được giữ lại."
@@ -3179,7 +3334,7 @@ msgid "Bots in every Space without their own provider stop using it."
 msgstr "Trợ lý trong mọi không gian chưa có nhà cung cấp riêng sẽ ngừng dùng nhà cung cấp này."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: apps/web/src/components/account/PlanIntro.tsx
 msgid "Bots that work in their own computer while you're away."
 msgstr "Trợ lý làm việc trên máy tính riêng khi bạn vắng mặt."
 
@@ -3225,9 +3380,13 @@ msgstr "Nhãn bộ não"
 msgid "branch"
 msgstr "nhánh"
 
-#: apps/mobile/app/paywall.tsx
-msgid "Bring your own AI"
-msgstr "Dùng AI của riêng bạn"
+#: apps/web/src/components/billing/CreditChoice.tsx
+msgid "Bring your ChatGPT, Claude, or API key"
+msgstr "Dùng ChatGPT, Claude hoặc khoá API của bạn"
+
+#: apps/web/src/components/billing/CreditChoice.tsx
+msgid "Bring your ChatGPT, Claude, or API key (unlimited)"
+msgstr "Dùng ChatGPT, Claude hoặc khoá API của bạn (không giới hạn)"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Bring your own Linq account"
@@ -3354,10 +3513,15 @@ msgstr "Cuộc gọi thất bại"
 msgid "Call greeting"
 msgstr "Lời chào khi gọi"
 
-#: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/models/voice-call-model-field.tsx
 #: apps/web/src/pages/settings/voice-call-model-row.tsx
 msgid "Call model"
 msgstr "Mô hình cuộc gọi"
+
+#: apps/mobile/components/models/voice-call-model-field.tsx
+#: apps/web/src/pages/settings/voice-call-model-row.tsx
+msgid "Call model ID"
+msgstr "ID mô hình cuộc gọi"
 
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Call sounds"
@@ -3452,6 +3616,7 @@ msgstr "Không đọc được ảnh"
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/memory-note.tsx
+#: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
@@ -3465,6 +3630,7 @@ msgstr "Không đọc được ảnh"
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/app/artifacts.tsx
 #: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/app/calendar/index.tsx
 #: apps/mobile/app/collections/index.tsx
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -3487,9 +3653,11 @@ msgstr "Không đọc được ảnh"
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -3516,6 +3684,7 @@ msgstr "Không đọc được ảnh"
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/mobile/lib/cards/ask-action-label.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
+#: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/mobile/lib/dialogs/text-prompt.ts
 #: apps/mobile/lib/inbox/sections/confirm-delete-section.ts
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
@@ -3641,6 +3810,10 @@ msgstr "Mũ lưỡi trai"
 msgid "Card"
 msgstr "Thẻ"
 
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "Card context"
+msgstr "Ngữ cảnh thẻ"
+
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -3654,8 +3827,14 @@ msgstr "Dạng thẻ"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/vault/kinds.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
 msgid "Cards"
 msgstr "Thẻ"
+
+#: apps/mobile/app/dashboard/index.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "Cards you approve, answer, or dismiss will show up here."
+msgstr "Các thẻ bạn duyệt, trả lời hoặc bỏ qua sẽ hiển thị ở đây."
 
 #: apps/web/src/pages/shell/chat/chat-cart-sheet.tsx
 msgid "Cart"
@@ -3676,8 +3855,10 @@ msgstr "Giỏ hàng ({count})"
 msgid "Category"
 msgstr "Danh mục"
 
+#: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
+#: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc"
 msgstr "Cc"
@@ -3729,6 +3910,7 @@ msgstr "Đổi mật khẩu"
 msgid "Change plan"
 msgstr "Đổi gói"
 
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Change server"
 msgstr "Đổi máy chủ"
@@ -3738,6 +3920,11 @@ msgstr "Đổi máy chủ"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Changelog"
 msgstr "Nhật ký thay đổi"
+
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Changes"
+msgstr "Thay đổi"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Changes apply the next time the computer starts. Optional browsers download on first use and have separate sign-ins."
@@ -3760,8 +3947,12 @@ msgstr "Biểu đồ"
 msgid "Chart failed to render: {error}"
 msgstr "Không vẽ được biểu đồ: {error}"
 
+#: apps/mobile/app/dashboard/index.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/space/Dashboard.tsx
+#: packages/i18n/src/billing.ts
+#: packages/i18n/src/workspace-apps.ts
 msgid "Chat"
 msgstr "Hội thoại"
 
@@ -3805,11 +3996,6 @@ msgstr "Cài đặt hội thoại"
 msgid "Chat Settings"
 msgstr "Cài đặt hội thoại"
 
-#. placeholder {0}: ownerBot.name
-#: apps/web/src/pages/space/Board.tsx
-msgid "Chat with {0}"
-msgstr "Trò chuyện với {0}"
-
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Chat with your bots from other apps."
 msgstr "Trò chuyện với trợ lý của bạn từ ứng dụng khác."
@@ -3846,6 +4032,15 @@ msgstr "Kiểm tra mỗi"
 msgid "Check failed: {0}"
 msgstr "Kiểm tra thất bại: {0}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Check file permissions before replacing this computer. Recent changes may be missing from the backup."
+msgstr "Hãy kiểm tra quyền truy cập tệp trước khi thay máy tính này. Các thay đổi gần đây có thể không có trong bản sao lưu."
+
+#: apps/mobile/app/(settings)/organization/models.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
+msgid "Check for duplicate or reserved header names and invalid characters."
+msgstr "Kiểm tra tên header bị trùng hoặc được dành riêng và các ký tự không hợp lệ."
+
 #: apps/web/src/components/DesktopUpdates.tsx
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 msgid "Check for updates"
@@ -3868,6 +4063,10 @@ msgstr "Kiểm tra tham số của sự kiện MCP"
 msgid "Check this yourself"
 msgstr "Tự bạn kiểm tra"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Check which workspace files the backup cannot read. Report only file types and ownership, without showing private data. Suggest a safe fix. Ask before changing files, permissions or services."
+msgstr "Hãy kiểm tra những tệp trong không gian làm việc mà bản sao lưu không đọc được. Chỉ báo cáo loại tệp và quyền sở hữu, không hiển thị dữ liệu riêng tư. Đề xuất cách khắc phục an toàn. Hãy hỏi trước khi thay đổi tệp, quyền hoặc dịch vụ."
+
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Check with me before"
 msgstr "Hỏi tôi trước khi"
@@ -3884,6 +4083,11 @@ msgstr "Kiểm tra kết nối và thử lại."
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Check your email"
 msgstr "Kiểm tra email của bạn"
+
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/account/AccountAccess.tsx
+msgid "Check your email for the deletion code"
+msgstr "Kiểm tra email của bạn để lấy mã xóa"
 
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 msgid "Checking computer setup…"
@@ -3927,6 +4131,10 @@ msgstr "Thanh toán hoàn tất"
 msgid "Checkout link"
 msgstr "Liên kết thanh toán"
 
+#: packages/i18n/src/workspace-apps.ts
+msgid "Choice"
+msgstr "Lựa chọn"
+
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Choose"
 msgstr "Chọn"
@@ -3934,6 +4142,11 @@ msgstr "Chọn"
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Choose .zip or export file"
 msgstr "Chọn tệp .zip hoặc tệp xuất"
+
+#. placeholder {0}: candidate.name
+#: apps/web/src/components/billing/CreditChoice.tsx
+msgid "Choose {0}"
+msgstr "Chọn {0}"
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/bots/ask-bot-button.tsx
@@ -3970,6 +4183,7 @@ msgid "Choose a new password"
 msgstr "Chọn mật khẩu mới"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Choose a plan"
 msgstr "Chọn một gói"
 
@@ -4001,9 +4215,13 @@ msgstr "Chọn một giá trị"
 msgid "Choose a voice for calls"
 msgstr "Chọn giọng cho cuộc gọi"
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
+msgid "Choose an account"
+msgstr "Chọn một tài khoản"
+
 #: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
-msgid "Choose account"
-msgstr "Chọn tài khoản"
+msgid "Choose an app"
+msgstr "Chọn một ứng dụng"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
@@ -4050,7 +4268,6 @@ msgstr "Chọn tệp"
 msgid "Choose folder"
 msgstr "Chọn thư mục"
 
-#: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/SubscriptionGate.tsx
 msgid "Choose how to use Rakazo"
 msgstr "Chọn cách dùng Rakazo"
@@ -4091,6 +4308,10 @@ msgstr "Trợ lý đã chọn"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Chosen bots"
 msgstr "Trợ lý đã chọn"
+
+#: apps/mobile/components/bots/bot-skills-group.tsx
+msgid "Chosen skills"
+msgstr "Kỹ năng đã chọn"
 
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Chrome extension"
@@ -4221,8 +4442,10 @@ msgstr "Client secret (tuỳ chọn)"
 #: apps/mobile/app/share.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/mobile/components/media/table-preview.tsx
 #: apps/mobile/components/native/sheet-close-button.ios.tsx
 #: apps/mobile/components/native/sheet-close-button.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -4231,7 +4454,6 @@ msgstr "Client secret (tuỳ chọn)"
 #: apps/web/src/components/WindowChrome.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
-#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -4287,6 +4509,10 @@ msgstr "Đóng cài đặt mô hình"
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Close navigation"
 msgstr "Đóng điều hướng"
+
+#: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
+msgid "Close offline dictation setup"
+msgstr "Đóng thiết lập đọc chính tả ngoại tuyến"
 
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Close page"
@@ -4398,14 +4624,6 @@ msgstr "Bộ sưu tập"
 msgid "Color"
 msgstr "Màu"
 
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
-msgid "Color {color}"
-msgstr "Màu {color}"
-
-#: apps/mobile/components/bots/bot-look-picker.tsx
-msgid "Color {number}"
-msgstr "Màu {number}"
-
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "column {index}"
 msgstr "cột {index}"
@@ -4432,7 +4650,6 @@ msgstr "Menu lệnh"
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
 #: apps/web/src/lib/pages/pages.ts
-#: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "Bình luận"
 
@@ -4496,6 +4713,14 @@ msgstr "Thao tác máy tính"
 msgid "Computer browser"
 msgstr "Trình duyệt của máy tính"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer erased"
+msgstr "Đã xoá máy tính"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Computer erased, but the screen could not refresh. Reconnect to try again."
+msgstr "Đã xoá máy tính, nhưng không thể làm mới màn hình. Hãy kết nối lại để thử lại."
+
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 #: packages/i18n/src/computer-preview.ts
 msgid "Computer failed to boot"
@@ -4504,11 +4729,6 @@ msgstr "Máy tính không khởi động được"
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 msgid "Computer files"
 msgstr "Tệp trên máy tính"
-
-#: apps/mobile/app/(settings)/billing.tsx
-#: apps/web/src/components/billing/ModelCredits.tsx
-msgid "Computer hours left"
-msgstr "Số giờ máy tính còn lại"
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
@@ -4558,7 +4778,10 @@ msgstr "Mô hình dùng máy tính"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
+#: packages/i18n/src/billing.ts
 msgid "Computers"
 msgstr "Máy tính"
 
@@ -4638,9 +4861,10 @@ msgstr "Kết nối"
 
 #. placeholder {0}: data.calendarLabel
 #. placeholder {0}: list.data.calendarLabel
-#. placeholder {0}: provider.name
+#. placeholder {0}: nextApp.item.name
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/app/meeting-calendar.tsx
-#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Connect {0}"
 msgstr "Kết nối {0}"
@@ -4668,6 +4892,7 @@ msgid "Connect {selectedProviderName}"
 msgstr "Kết nối {selectedProviderName}"
 
 #: apps/mobile/app/(settings)/models.tsx
+#: apps/mobile/app/bot-model.tsx
 #: apps/mobile/app/chat-model.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -4701,6 +4926,7 @@ msgstr "Hãy kết nối tài khoản và chọn một sự kiện ứng dụng 
 
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 msgid "Connect an app"
 msgstr "Kết nối một ứng dụng"
 
@@ -4745,10 +4971,6 @@ msgstr "Kết nối lại"
 msgid "Connect it to {app}"
 msgstr "Kết nối nó với {app}"
 
-#: apps/web/src/components/billing/CreditChoice.tsx
-msgid "Connect my own"
-msgstr "Kết nối của riêng tôi"
-
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Connect OAuth"
 msgstr "Kết nối OAuth"
@@ -4765,6 +4987,11 @@ msgstr "Kết nối WhatsApp"
 msgid "Connect your AI"
 msgstr "Kết nối AI của bạn"
 
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "Connect your apps"
+msgstr "Kết nối các ứng dụng của bạn"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "Connect your own API key in Models or choose Rakazo credits in Billing."
@@ -4780,9 +5007,9 @@ msgid "Connected"
 msgstr "Đã kết nối"
 
 #: apps/mobile/app/(settings)/computers.tsx
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/bots/bot-template-adds.tsx
-#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
@@ -4791,6 +5018,8 @@ msgstr "Đã kết nối"
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/pages/integrations/McpOAuthCallback.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -4830,6 +5059,7 @@ msgstr "Đang kết nối với {app}…"
 msgid "Connecting to the screen…"
 msgstr "Đang kết nối tới màn hình…"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
@@ -4837,6 +5067,7 @@ msgstr "Đang kết nối tới màn hình…"
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
+#: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -4855,6 +5086,7 @@ msgstr "Kết nối"
 msgid "Connection not found"
 msgstr "Không tìm thấy kết nối"
 
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
 msgid "Connection pending"
@@ -4906,6 +5138,7 @@ msgid "Context limit"
 msgstr "Giới hạn ngữ cảnh"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -4915,10 +5148,12 @@ msgstr "Giới hạn ngữ cảnh"
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
+#: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -4939,6 +5174,10 @@ msgstr "Tiếp tục trong trình duyệt của bạn"
 msgid "Continue to checkout"
 msgstr "Tiếp tục đến thanh toán"
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
+msgid "Continue to sign in"
+msgstr "Tiếp tục đăng nhập"
+
 #. placeholder {0}: provider.name
 #: apps/web/src/components/account/SocialSignInButtons.tsx
 msgid "Continue with {0}"
@@ -4952,6 +5191,11 @@ msgstr "Tiếp tục với {name}"
 #: apps/web/src/components/account/SocialSignInButtons.tsx
 msgid "Continue with email"
 msgstr "Tiếp tục bằng email"
+
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/account/AccountAccess.tsx
+msgid "Continue with Google"
+msgstr "Tiếp tục với Google"
 
 #: apps/mobile/components/settings/social-sign-in-buttons.tsx
 #: apps/web/src/components/account/SocialSignInButtons.tsx
@@ -5055,6 +5299,10 @@ msgstr "Sao chép {label}"
 msgid "Copy {name}"
 msgstr "Sao chép {name}"
 
+#: apps/mobile/components/media/table-preview.tsx
+msgid "Copy cell"
+msgstr "Sao chép ô"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Copy checkout link"
 msgstr "Sao chép liên kết thanh toán"
@@ -5093,6 +5341,10 @@ msgstr "Sao chép prompt xuất dữ liệu"
 #: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 msgid "Copy failed"
 msgstr "Sao chép thất bại"
+
+#: apps/mobile/components/thread/routine-event-row.tsx
+msgid "Copy Git URL"
+msgstr "Sao chép URL Git"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -5212,13 +5464,11 @@ msgid "Could not approve this server"
 msgstr "Không duyệt được máy chủ này"
 
 #: apps/mobile/components/bots/bot-profile-menu.tsx
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
+#: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Could not archive bot"
 msgstr "Không lưu trữ được trợ lý"
-
-#: apps/mobile/app/board.tsx
-msgid "Could not archive the task"
-msgstr "Không lưu trữ được tác vụ"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Could not attach files"
@@ -5279,6 +5529,11 @@ msgstr "Không đổi được mô hình"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not change the model. Try again."
 msgstr "Không đổi được mô hình. Thử lại."
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not change this skill"
+msgstr "Không thay đổi được kỹ năng này"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -5347,8 +5602,11 @@ msgid "Could not connect"
 msgstr "Không kết nối được"
 
 #. placeholder {0}: account.name
+#. placeholder {0}: item.name
 #. placeholder {0}: nameOf(failed.provider)
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not connect {0}"
 msgstr "Không kết nối được {0}"
@@ -5383,7 +5641,7 @@ msgstr "Không kết nối được. Bắt đầu lại từ client MCP của b�
 #: apps/mobile/lib/auth/passkey.ts
 #: apps/mobile/lib/auth/phone-pairing.ts
 #: apps/mobile/lib/auth/sso.ts
-#: apps/mobile/lib/integrations/mcp-oauth.ts
+#: apps/mobile/lib/platform/browser-auth.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
@@ -5441,6 +5699,7 @@ msgid "Could not create event"
 msgstr "Không tạo được sự kiện"
 
 #: apps/mobile/app/new-group.tsx
+#: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Could not create group"
 msgstr "Không tạo được nhóm"
@@ -5471,10 +5730,6 @@ msgstr "Không tạo được mục"
 msgid "Could not create space"
 msgstr "Không tạo được không gian"
 
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
-msgid "Could not create task"
-msgstr "Không tạo được tác vụ"
-
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 msgid "Could not create the bot"
@@ -5498,6 +5753,7 @@ msgid "Could not delete account"
 msgstr "Không xoá được tài khoản"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Could not delete bot"
@@ -5507,6 +5763,7 @@ msgstr "Không xoá được trợ lý"
 msgid "Could not delete entry"
 msgstr "Không thể xóa mục lịch"
 
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Could not delete group"
@@ -5541,6 +5798,7 @@ msgstr "Không xoá được bản ghi"
 msgid "Could not delete routine"
 msgstr "Không xoá được tác vụ định kỳ"
 
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -5623,6 +5881,14 @@ msgstr "Không ngắt kết nối được nhà cung cấp giọng nói này"
 msgid "Could not dismiss"
 msgstr "Không bỏ qua được"
 
+#: apps/mobile/app/dashboard/index.tsx
+msgid "Could not dismiss card"
+msgstr "Không thể bỏ qua thẻ"
+
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "Could not dismiss this card"
+msgstr "Không thể bỏ qua thẻ này"
+
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not dismiss this server"
 msgstr "Không bỏ qua được máy chủ này"
@@ -5640,11 +5906,22 @@ msgstr "Không tải xuống được {name}. Thử lại."
 msgid "Could not download image"
 msgstr "Không tải xuống được ảnh"
 
+#: apps/mobile/lib/composer/composer-dictation.ts
+msgid "Could not download the offline speech model"
+msgstr "Không thể tải mô hình giọng nói ngoại tuyến"
+
+#: apps/mobile/components/voice/tinyasr-settings-section.tsx
+#: apps/web/src/pages/settings/TinyAsrSettingsRow.tsx
+#: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
+msgid "Could not download the offline speech model."
+msgstr "Không thể tải mô hình giọng nói ngoại tuyến."
+
 #: apps/mobile/app/artifact.tsx
 msgid "Could not download this artifact"
 msgstr "Không tải xuống được tác phẩm này"
 
 #: apps/mobile/components/bots/bot-profile-menu.tsx
+#: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Could not duplicate bot"
 msgstr "Không nhân bản được trợ lý"
 
@@ -5657,6 +5934,10 @@ msgstr "Không bật được công cụ"
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Could not end the call"
 msgstr "Không thể kết thúc cuộc gọi"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Could not erase computer"
+msgstr "Không thể xoá máy tính"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -5784,10 +6065,6 @@ msgstr "Không tải được quyền truy cập của trợ lý"
 msgid "Could not load bots"
 msgstr "Không tải được trợ lý"
 
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
-msgid "Could not load bots."
-msgstr "Không tải được trợ lý."
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "Could not load bots. Reload to try again."
@@ -5806,6 +6083,19 @@ msgstr "Không tải được lịch"
 #: apps/mobile/app/calendar/index.tsx
 msgid "Could not load calendar."
 msgstr "Không thể tải lịch."
+
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "Could not load cards right now."
+msgstr "Hiện không thể tải các thẻ."
+
+#: apps/mobile/app/dashboard/index.tsx
+msgid "Could not load cards."
+msgstr "Không thể tải các thẻ."
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not load changes"
+msgstr "Không tải được các thay đổi"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
@@ -6051,10 +6341,6 @@ msgstr "Không tải được kỹ năng của bạn"
 msgid "Could not log out. Try again."
 msgstr "Không đăng xuất được. Thử lại."
 
-#: apps/mobile/app/board.tsx
-msgid "Could not move the task"
-msgstr "Không di chuyển được tác vụ"
-
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
@@ -6076,6 +6362,7 @@ msgstr "Không mở được tệp"
 msgid "Could not open image"
 msgstr "Không mở được ảnh"
 
+#: apps/mobile/lib/thread/thread-find.ts
 #: apps/mobile/lib/thread/thread-paging.ts
 #: apps/mobile/lib/thread/thread-sync.ts
 msgid "Could not open message"
@@ -6153,6 +6440,10 @@ msgstr "Không xem trước được tiện ích mở rộng"
 msgid "Could not reach that server"
 msgstr "Không kết nối được máy chủ đó"
 
+#: packages/i18n/src/model-provider.ts
+msgid "Could not reach the model server."
+msgstr "Không thể kết nối tới máy chủ mô hình."
+
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/lib/api/user-error.ts
 #: apps/mobile/lib/billing/access-gate.tsx
@@ -6193,10 +6484,6 @@ msgstr "Không thể làm mới thông tin hạn mức"
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Could not refresh allowance."
 msgstr "Không thể làm mới thông tin hạn mức."
-
-#: apps/mobile/lib/board/board.ts
-msgid "Could not refresh tasks. {detail}"
-msgstr "Không làm mới được tác vụ. {detail}"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Could not reject plugin"
@@ -6271,6 +6558,7 @@ msgstr "Không gỡ được máy chủ"
 msgid "Could not rename connection"
 msgstr "Không đổi tên được kết nối"
 
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Could not rename section"
@@ -6289,6 +6577,7 @@ msgstr "Không đổi tên được trang."
 msgid "Could not rename this page. Try again."
 msgstr "Không đổi tên được trang này. Thử lại."
 
+#: apps/mobile/components/messages/chart-card.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not render chart"
 msgstr "Không vẽ được biểu đồ"
@@ -6318,10 +6607,6 @@ msgstr "Không khôi phục được hội thoại. Thử lại."
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 msgid "Could not restore files"
 msgstr "Không khôi phục được tệp"
-
-#: apps/mobile/app/board.tsx
-msgid "Could not restore the task"
-msgstr "Không khôi phục được tác vụ"
 
 #: apps/mobile/components/integrations/use-connection-actions.ts
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
@@ -6692,6 +6977,7 @@ msgstr "Không bắt đầu được việc cập nhật máy chủ"
 msgid "Could not stop"
 msgstr "Không dừng được"
 
+#: apps/mobile/app/dashboard/index.tsx
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/cards/AskTitle.tsx
 msgid "Could not submit answer"
@@ -6718,6 +7004,10 @@ msgstr "Không thể chuyển tài khoản"
 msgid "Could not switch computer"
 msgstr "Không chuyển được máy tính"
 
+#: apps/web/src/pages/shell/composer/composer-model-picker.tsx
+msgid "Could not switch model"
+msgstr "Không thể chuyển mô hình"
+
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Could not switch servers"
 msgstr "Không chuyển được máy chủ"
@@ -6742,6 +7032,11 @@ msgstr "Không giành được quyền điều khiển"
 msgid "Could not test MCP server"
 msgstr "Không kiểm tra được máy chủ MCP"
 
+#: apps/mobile/app/(settings)/model-settings.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
+msgid "Could not test model"
+msgstr "Không thể kiểm tra mô hình"
+
 #: apps/web/src/lib/calls/dictation.ts
 #: apps/web/src/lib/calls/transcribe-audio.ts
 msgid "Could not transcribe that recording."
@@ -6755,6 +7050,11 @@ msgstr "Không phiên âm được nội dung đó."
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
 msgid "Could not try again"
 msgstr "Không thử lại được"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Could not unlink email address"
+msgstr "Không thể hủy liên kết địa chỉ email"
 
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not update"
@@ -6770,7 +7070,9 @@ msgid "Could not update allowed domains"
 msgstr "Không cập nhật được tên miền được phép"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
+#: apps/web/src/pages/shell/chat/trial-upgrade-card.tsx
 msgid "Could not update billing"
 msgstr "Không cập nhật được thanh toán"
 
@@ -6784,9 +7086,11 @@ msgid "Could not update calendar"
 msgstr "Không cập nhật được lịch"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/mobile/lib/thread/thread-read.ts
+#: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Could not update chat"
 msgstr "Không cập nhật được hội thoại"
 
@@ -7102,9 +7406,9 @@ msgstr "Số liệu dựa trên trạng thái kết nối đã lưu và các má
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/inbox-header.tsx
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/mobile/lib/inbox/use-inbox-header.ts
@@ -7114,7 +7418,6 @@ msgstr "Số liệu dựa trên trạng thái kết nối đã lưu và các má
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-header.tsx
-#: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Create"
 msgstr "Tạo"
@@ -7124,10 +7427,19 @@ msgstr "Tạo"
 msgid "Create {0} OAuth client"
 msgstr "Tạo client OAuth {0}"
 
+#. placeholder {0}: hint.name
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Create {0} OAuth client (personal)"
+msgstr "Tạo client OAuth {0} (cá nhân)"
+
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create {name} OAuth client"
 msgstr "Tạo client OAuth {name}"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
+msgid "Create {name} OAuth client (personal)"
+msgstr "Tạo client OAuth {name} (cá nhân)"
 
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
@@ -7139,23 +7451,10 @@ msgstr "Tạo client OAuth {0} với Redirect URI này, rồi nhập Client ID c
 msgid "Create a {0} OAuth web client with this redirect URI, then enter its client ID and secret."
 msgstr "Tạo web client OAuth {0} với Redirect URI này, rồi nhập Client ID và Client secret của nó."
 
-#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
-msgid "Create a {name} OAuth client with this redirect URI, then enter its client ID."
-msgstr "Tạo client OAuth {name} với Redirect URI này, rồi nhập Client ID của nó."
-
-#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
-msgid "Create a {name} OAuth web client with this redirect URI, then enter its client ID and secret."
-msgstr "Tạo web client OAuth {name} với Redirect URI này, rồi nhập Client ID và Client secret của nó."
-
 #: apps/mobile/app/mail/index.tsx
-#: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Create a bot"
 msgstr "Tạo trợ lý"
-
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
-msgid "Create a bot first to assign tasks."
-msgstr "Tạo một trợ lý trước để giao tác vụ."
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
@@ -7189,12 +7488,9 @@ msgstr "Tạo trợ lý thứ hai"
 msgid "Create a section and move {0} into it."
 msgstr "Tạo một mục và chuyển {0} vào đó."
 
-#: apps/mobile/app/board.tsx
-#: apps/web/src/pages/space/Board.tsx
-msgid "Create a task on the Tasks board for "
-msgstr "Tạo tác vụ trên bảng Tác vụ cho "
-
+#: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/auth/FirstAccountSetup.tsx
 msgid "Create account"
 msgstr "Tạo tài khoản"
 
@@ -7302,7 +7598,9 @@ msgstr "Liên kết tín dụng"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/components/billing/PlanControls.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
+#: packages/i18n/src/billing.ts
 msgid "Credits"
 msgstr "Tín dụng"
 
@@ -7348,12 +7646,17 @@ msgid "Current plan"
 msgstr "Gói hiện tại"
 
 #: apps/web/src/pages/shell/bots/avatar-pack-picker.tsx
+#: packages/i18n/src/account/ui-theme.ts
 msgid "Custom"
 msgstr "Tuỳ chỉnh"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 msgid "Custom connector"
 msgstr "Đầu nối tuỳ chỉnh"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom endpoint"
+msgstr "Endpoint tùy chỉnh"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -7372,7 +7675,13 @@ msgstr "Máy chủ tuỳ chỉnh"
 msgid "Custom server {host}"
 msgstr "Máy chủ tuỳ chỉnh {host}"
 
+#: apps/mobile/app/(settings)/_layout.tsx
+msgid "Custom theme"
+msgstr "Chủ đề tùy chỉnh"
+
 #: apps/mobile/components/bots/avatar-pack-picker.tsx
+#: apps/mobile/components/models/voice-call-model-field.tsx
+#: apps/web/src/pages/settings/voice-call-model-row.tsx
 msgid "Custom…"
 msgstr "Tuỳ chỉnh…"
 
@@ -7382,6 +7691,7 @@ msgid "Customer support"
 msgstr "Hỗ trợ khách hàng"
 
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
+#: apps/web/src/pages/settings/ThemePicker.tsx
 msgid "Customize"
 msgstr "Tuỳ chỉnh"
 
@@ -7415,6 +7725,13 @@ msgstr "Tối"
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Dark mode"
 msgstr "Chế độ tối"
+
+#: apps/mobile/app/_layout.tsx
+#: apps/mobile/app/dashboard/index.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
+#: packages/i18n/src/workspace-apps.ts
+msgid "Dashboard"
+msgstr "Bảng điều khiển"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
@@ -7453,6 +7770,11 @@ msgstr "Ngày {days}"
 msgid "Day-to-day work"
 msgstr "Công việc hằng ngày"
 
+#: apps/mobile/components/models/daybreak-connection-section.tsx
+#: apps/web/src/pages/model-settings/connection-controls.tsx
+msgid "Daybreak"
+msgstr "Daybreak"
+
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: packages/i18n/src/cron.ts
 msgid "days"
@@ -7484,6 +7806,7 @@ msgstr "Đã từ chối"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/account/ui-theme.ts
 #: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
 #: packages/i18n/src/model-provider.ts
@@ -7534,6 +7857,7 @@ msgstr "Phạm vi mặc định"
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/components/inbox/archived-bot-list.ios.tsx
 #: apps/mobile/components/inbox/archived-bot-list.tsx
 #: apps/mobile/components/meetings/in-person-meeting.tsx
@@ -7621,6 +7945,7 @@ msgstr "Xoá {name} và trợ lý của nó?"
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/(settings)/skill.tsx
 #: apps/mobile/app/pages.tsx
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/mobile/lib/inbox/sections/confirm-delete-section.ts
@@ -7634,6 +7959,7 @@ msgstr "Xoá {name}?"
 msgid "Delete account"
 msgstr "Xoá tài khoản"
 
+#: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Delete calendar entry?"
 msgstr "Xóa mục lịch?"
@@ -7666,6 +7992,7 @@ msgstr "Xoá danh sách?"
 msgid "Delete login"
 msgstr "Xoá đăng nhập"
 
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Delete memories too"
@@ -7786,7 +8113,6 @@ msgid "Deleting…"
 msgstr "Đang xoá…"
 
 #: apps/mobile/components/settings/account-deletion.tsx
-#: apps/web/src/components/account/AccountAccess.tsx
 msgid "Deletion code"
 msgstr "Mã xác nhận xoá"
 
@@ -7803,15 +8129,6 @@ msgstr "Đã từ chối"
 #: packages/i18n/src/approval-action.ts
 msgid "Deny"
 msgstr "Từ chối"
-
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
-#: apps/web/src/pages/space/Board.tsx
-msgid "Description"
-msgstr "Mô tả"
-
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
-msgid "Description (optional)"
-msgstr "Mô tả (không bắt buộc)"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Deselect all"
@@ -8029,6 +8346,7 @@ msgstr "Đang ngắt kết nối…"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/computer.tsx
+#: apps/mobile/app/dashboard/index.tsx
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/cards/ChoiceCard.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
@@ -8042,9 +8360,11 @@ msgstr "Đang ngắt kết nối…"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
+#: apps/web/src/main.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
 msgid "Dismiss"
 msgstr "Bỏ qua"
 
@@ -8064,8 +8384,10 @@ msgstr "Bỏ qua yêu cầu"
 
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Dismissed"
 msgstr "Đã bỏ qua"
 
@@ -8108,16 +8430,17 @@ msgstr "Xong"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/vault.tsx
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/app/calendar/index.tsx
+#: apps/mobile/components/bots/bot-avatar-modal.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/mobile/components/messages/select-text-sheet.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/components/thread/routine-event-row.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
-#: apps/mobile/lib/board/board.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -8127,13 +8450,12 @@ msgstr "Xong"
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultImport.tsx
+#: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
-#: apps/web/src/pages/space/ticket-status.ts
 msgid "Done"
 msgstr "Xong"
 
@@ -8152,7 +8474,9 @@ msgid "Downgrade at renewal"
 msgstr "Hạ gói khi gia hạn"
 
 #: apps/mobile/app/artifact.tsx
+#: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Download"
@@ -8169,6 +8493,14 @@ msgstr "Tải xuống {0}"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Download {name}"
 msgstr "Tải xuống {name}"
+
+#: apps/mobile/lib/composer/composer-dictation.ts
+msgid "Download an offline speech model (~{sizeMb} MB) to transcribe on this device without Apple or Google speech. You can change this anytime in Voice settings."
+msgstr "Tải mô hình giọng nói ngoại tuyến (~{sizeMb} MB) để chuyển giọng nói thành văn bản ngay trên thiết bị này mà không cần giọng nói của Apple hay Google. Bạn có thể thay đổi bất cứ lúc nào trong cài đặt Giọng nói."
+
+#: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
+msgid "Download an offline speech model (~{sizeMb} MB) to transcribe on this device without Apple, Windows, or a remote server. You can change this anytime in Voice settings."
+msgstr "Tải mô hình giọng nói ngoại tuyến (~{sizeMb} MB) để chuyển giọng nói thành văn bản ngay trên thiết bị này mà không cần Apple, Windows hay máy chủ từ xa. Bạn có thể thay đổi bất cứ lúc nào trong cài đặt Giọng nói."
 
 #: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 msgid "Download audio"
@@ -8187,11 +8519,33 @@ msgstr "Tải CSV"
 msgid "Download PDF"
 msgstr "Tải PDF"
 
+#. placeholder {0}: formatMegabytes(downloading.loaded)
+#. placeholder {1}: formatMegabytes(downloading.total)
+#: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
+msgid "Downloading model ({0} / {1})…"
+msgstr "Đang tải mô hình ({0} / {1})…"
+
+#: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
+msgid "Downloading model…"
+msgstr "Đang tải mô hình…"
+
+#. placeholder {0}: formatMegabytes(downloading.loaded)
+#. placeholder {1}: formatMegabytes(downloading.total)
+#: apps/web/src/pages/settings/TinyAsrSettingsRow.tsx
+msgid "Downloading offline speech model ({0} / {1})…"
+msgstr "Đang tải mô hình giọng nói ngoại tuyến ({0} / {1})…"
+
+#: apps/mobile/components/voice/tinyasr-settings-section.tsx
+#: apps/web/src/pages/settings/TinyAsrSettingsRow.tsx
+msgid "Downloading offline speech model…"
+msgstr "Đang tải mô hình giọng nói ngoại tuyến…"
+
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Downloading update… {percent}%"
 msgstr "Đang tải bản cập nhật… {percent}%"
 
 #: apps/web/src/components/DesktopUpdates.tsx
+#: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
 msgid "Downloading…"
 msgstr "Đang tải xuống…"
 
@@ -8207,6 +8561,10 @@ msgstr "Bản nháp đã sẵn sàng"
 msgid "Draft revision"
 msgstr "Bản sửa nháp"
 
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Drafts your replies"
+msgstr "Soạn nháp câu trả lời cho bạn"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Drag, drop, or paste an image"
 msgstr "Kéo thả hoặc dán một ảnh"
@@ -8220,6 +8578,10 @@ msgstr "Vẽ"
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Duplicate"
 msgstr "Nhân bản"
+
+#: packages/i18n/src/account/ui-theme.ts
+msgid "Dusk"
+msgstr "Hoàng hôn"
 
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
@@ -8262,6 +8624,7 @@ msgstr "Bản sửa trước"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+#: apps/web/src/pages/settings/ThemePicker.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -8344,6 +8707,11 @@ msgstr "Sửa tác vụ định kỳ"
 msgid "Edit suggestion"
 msgstr "Chỉnh sửa đề xuất"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Edited by {editor}"
+msgstr "Được chỉnh sửa bởi {editor}"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -8356,6 +8724,7 @@ msgstr "Chỉnh sửa đề xuất"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/auth/FirstAccountSetup.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Email"
 msgstr "Email"
@@ -8419,6 +8788,11 @@ msgstr "Các email, phân tách bằng dấu phẩy"
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "Nhúng"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Empty file"
+msgstr "Tệp trống"
 
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enable"
@@ -8521,6 +8895,10 @@ msgstr "Nhập mật khẩu"
 msgid "Enter a server URL"
 msgstr "Nhập URL máy chủ"
 
+#: packages/i18n/src/voice.ts
+msgid "Enter a URL"
+msgstr "Nhập URL"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Enter a USD amount with up to two decimal places."
@@ -8622,6 +9000,22 @@ msgstr "Biến môi trường"
 msgid "Environment variables: {names}"
 msgstr "Biến môi trường: {names}"
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Erase"
+msgstr "Xoá"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Erase computer"
+msgstr "Xoá máy tính"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Erase computer?"
+msgstr "Xoá máy tính?"
+
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "Erasing…"
+msgstr "Đang xoá…"
+
 #: apps/web/src/lib/chat/roster-status.ts
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Error"
@@ -8630,6 +9024,11 @@ msgstr "Lỗi"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Escape"
 msgstr "Thoát"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/routine-event-messages.ts
+msgid "event"
+msgstr "sự kiện"
 
 #: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
@@ -8969,6 +9368,10 @@ msgstr "Trường cần so sánh (tuỳ chọn)"
 msgid "File"
 msgstr "Tệp"
 
+#: apps/mobile/app/search.tsx
+msgid "Files"
+msgstr "Tệp"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Files or folders on the computer"
 msgstr "Tệp hoặc thư mục trên máy tính"
@@ -8991,6 +9394,7 @@ msgid "Filter bots"
 msgstr "Lọc trợ lý"
 
 #: apps/web/src/pages/space/Artifacts.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
 msgid "Filter by bot"
 msgstr "Lọc theo trợ lý"
 
@@ -9013,11 +9417,6 @@ msgstr "Lọc theo người tạo"
 msgid "Filter members"
 msgstr "Lọc thành viên"
 
-#: apps/mobile/app/board.tsx
-#: apps/web/src/pages/space/Board.tsx
-msgid "Filter tasks"
-msgstr "Lọc tác vụ"
-
 #: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
@@ -9033,6 +9432,8 @@ msgstr "Tài chính"
 msgid "Find a page"
 msgstr "Tìm trang"
 
+#: apps/mobile/components/thread/header/thread-header-right.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Find in chat"
@@ -9065,6 +9466,16 @@ msgstr "Hãy hoàn tất đọc chính tả trước khi thêm vào bản nháp.
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 msgid "Finish setting up"
 msgstr "Hoàn tất thiết lập"
+
+#. placeholder {0}: item.name
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "Finish signing in to {0} in the browser window, then try again or continue."
+msgstr "Hãy hoàn tất đăng nhập {0} trong cửa sổ trình duyệt, rồi thử lại hoặc tiếp tục."
+
+#. placeholder {0}: item.name
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
+msgid "Finish signing in to {0} in the browser, then try again or continue."
+msgstr "Hãy hoàn tất đăng nhập {0} trong trình duyệt, rồi thử lại hoặc tiếp tục."
 
 #. placeholder {0}: item.name
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
@@ -9112,6 +9523,10 @@ msgstr "Theo trợ lý"
 msgid "Follow main model"
 msgstr "Theo mô hình chính"
 
+#: packages/i18n/src/workspace-apps.ts
+msgid "Follow-up"
+msgstr "Theo dõi tiếp"
+
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Follows bot"
 msgstr "Đang theo trợ lý"
@@ -9131,6 +9546,10 @@ msgstr "Buộc khởi động lại máy tính"
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
 msgid "Force restart computer?"
 msgstr "Buộc khởi động lại máy tính?"
+
+#: packages/i18n/src/account/ui-theme.ts
+msgid "Forest"
+msgstr "Rừng"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Forget"
@@ -9155,6 +9574,14 @@ msgstr "Miễn phí"
 msgid "Free access"
 msgstr "Truy cập miễn phí"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Free at least {size} from the workspace. Save a copy elsewhere first."
+msgstr "Hãy giải phóng ít nhất {size} khỏi không gian làm việc. Hãy lưu một bản sao ở nơi khác trước."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Free at least {size}, starting with old archives. Save a copy elsewhere first."
+msgstr "Hãy giải phóng ít nhất {size}, bắt đầu từ các bản lưu trữ cũ. Hãy lưu một bản sao ở nơi khác trước."
+
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Free months"
 msgstr "Tháng miễn phí"
@@ -9175,10 +9602,9 @@ msgstr "Miễn phí đến {date}"
 msgid "Friday"
 msgstr "Thứ Sáu"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
-msgid "Friend, X, search…"
-msgstr "Bạn bè, X, tìm kiếm…"
+#: packages/i18n/src/account/signup-survey.ts
+msgid "Friend or colleague"
+msgstr "Bạn bè hoặc đồng nghiệp"
 
 #: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/web/src/components/audit/AuditFilters.tsx
@@ -9211,16 +9637,21 @@ msgstr "Toàn quyền, không mất phí"
 msgid "Full name"
 msgstr "Họ và tên"
 
+#: apps/web/src/components/messages/ArtifactFileCard.tsx
 #: apps/web/src/components/WindowChrome.tsx
 msgid "Fullscreen"
 msgstr "Toàn màn hình"
+
+#: apps/mobile/components/media/video-attachment.tsx
+msgid "Fullscreen {name}"
+msgstr "Toàn màn hình {name}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Gardener"
 msgstr "Người làm vườn"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-routing-fields.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Gateway ID"
@@ -9257,6 +9688,11 @@ msgstr "Tạo một bộ"
 msgid "Generated"
 msgstr "Đã tạo"
 
+#: apps/mobile/components/media/pending-video-card.tsx
+#: apps/web/src/components/messages/PendingVideoCard.tsx
+msgid "Generating video…"
+msgstr "Đang tạo video…"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "Nhận một tháng miễn phí cho mỗi người bạn bắt đầu dùng thử."
@@ -9266,7 +9702,7 @@ msgstr "Nhận một tháng miễn phí cho mỗi người bạn bắt đầu d�
 msgid "Get a new code"
 msgstr "Lấy mã mới"
 
-#: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/auth/FirstAccountSetup.tsx
 msgid "Get a setup link"
 msgstr "Lấy liên kết thiết lập"
 
@@ -9279,20 +9715,44 @@ msgstr "Lấy mã đăng nhập"
 msgid "Get an email address"
 msgstr "Lấy địa chỉ email"
 
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
+msgid "Get code"
+msgstr "Lấy mã"
+
+#: apps/mobile/components/inbox/onboarding-checklist.tsx
+#: apps/web/src/components/account/OnboardingChecklist.tsx
+msgid "Get desktop app"
+msgstr "Tải ứng dụng máy tính"
+
+#: apps/web/src/components/account/OnboardingChecklist.tsx
+msgid "Get mobile app"
+msgstr "Tải ứng dụng di động"
+
 #: apps/mobile/app/bot-profile.tsx
-msgid "Get notified when this Bot finishes or needs input"
-msgstr "Nhận thông báo khi trợ lý này xong việc hoặc cần bạn nhập thêm"
+msgid "Get notified when this bot finishes or needs input"
+msgstr "Nhận thông báo khi trợ lý này hoàn tất hoặc cần bạn nhập thêm"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Get permission to record and transcribe. Saved locally."
+msgstr "Hãy xin phép trước khi ghi âm và phiên âm. Được lưu trên thiết bị."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: apps/web/src/components/account/PlanIntro.tsx
 msgid "Get started"
 msgstr "Bắt đầu"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Get the mobile app"
 msgstr "Tải ứng dụng di động"
+
+#: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/integrations/add-custom-integration.tsx
+#: apps/web/src/pages/plugins/source-form.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
+msgid "Get your API key"
+msgstr "Lấy khóa API của bạn"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Getting ready"
@@ -9307,6 +9767,7 @@ msgstr "Quà tặng"
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
+#: apps/web/src/pages/shell/chat/routine-event-row.tsx
 msgid "Git event"
 msgstr "Sự kiện Git"
 
@@ -9380,6 +9841,10 @@ msgstr "Grok Bot"
 msgid "Group"
 msgstr "Nhóm"
 
+#: apps/mobile/app/search.tsx
+msgid "Group Chats"
+msgstr "Hội thoại nhóm"
+
 #: apps/mobile/app/group-settings.tsx
 msgid "Group name"
 msgstr "Tên nhóm"
@@ -9443,7 +9908,7 @@ msgid "Hang up first, then enter the code on screen."
 msgstr "Gác máy trước, rồi nhập mã trên màn hình."
 
 #: apps/mobile/lib/calls/call-session.ts
-#: apps/web/src/lib/calls/call-session.ts
+#: apps/web/src/lib/calls/call-thread.ts
 msgid "Hang up, then enter the code on screen."
 msgstr "Gác máy, rồi nhập mã trên màn hình."
 
@@ -9562,6 +10027,7 @@ msgid "Hidden from the bot"
 msgstr "Ẩn với trợ lý"
 
 #: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Hide"
 msgstr "Ẩn"
 
@@ -9573,9 +10039,17 @@ msgstr "Ẩn {field}"
 msgid "Hide {label}"
 msgstr "Ẩn {label}"
 
+#: apps/web/src/pages/shell/computers/computer-overlay.tsx
+msgid "Hide chat"
+msgstr "Ẩn hội thoại"
+
 #: apps/mobile/components/inbox/inbox-header.tsx
 msgid "Hide chats"
 msgstr "Ẩn hội thoại"
+
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "Hide full list"
+msgstr "Ẩn danh sách đầy đủ"
 
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 msgid "Hide key"
@@ -9621,9 +10095,7 @@ msgstr "Ẩn cài đặt kích hoạt"
 msgid "Hide webhook key"
 msgstr "Ẩn key webhook"
 
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
-#: apps/web/src/pages/space/ticket-priority.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "High"
 msgstr "Cao"
@@ -9685,10 +10157,6 @@ msgstr "Tần suất"
 msgid "How other bots see it"
 msgstr "Các trợ lý khác thấy nó thế nào"
 
-#: apps/mobile/app/computer.tsx
-msgid "How to fix"
-msgstr "Cách khắc phục"
-
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "Cách nhận quyền truy cập"
@@ -9738,7 +10206,7 @@ msgstr "https://example.com/openapi.json"
 msgid "I’m done"
 msgstr "Tôi xong rồi"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-avatar-modal.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Icon set"
 msgstr "Bộ biểu tượng"
@@ -9777,6 +10245,15 @@ msgstr "Bỏ qua"
 msgid "Image"
 msgstr "Ảnh"
 
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
+msgid "Image and video generation starts when your trial ends."
+msgstr "Tính năng tạo ảnh và video bắt đầu khi bản dùng thử kết thúc."
+
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
+#: apps/web/src/pages/shell/chat/trial-upgrade-card.tsx
+msgid "Image and video generation starts with the paid plan."
+msgstr "Tính năng tạo ảnh và video bắt đầu cùng gói trả phí."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "Image input is not configured for this model."
@@ -9795,10 +10272,9 @@ msgstr "Mô hình ảnh"
 msgid "Image upload area"
 msgstr "Vùng tải ảnh lên"
 
-#: apps/mobile/app/(settings)/account.tsx
-#: apps/web/src/components/billing/PlanUsage.tsx
-msgid "Images and video"
-msgstr "Ảnh và video"
+#: packages/i18n/src/billing.ts
+msgid "Images"
+msgstr "Ảnh"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -9864,17 +10340,10 @@ msgstr "Trong hội thoại"
 msgid "In chat list"
 msgstr "Trong danh sách hội thoại"
 
-#: apps/mobile/lib/board/board.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
-#: apps/web/src/pages/space/ticket-status.ts
 msgid "In progress"
 msgstr "Đang thực hiện"
-
-#: apps/mobile/lib/board/board.ts
-#: apps/web/src/pages/space/ticket-status.ts
-msgid "In review"
-msgstr "Đang xem xét"
 
 #: apps/web/src/components/pages/OpenPage.tsx
 msgid "In sidebar"
@@ -9906,9 +10375,19 @@ msgstr "Đang dùng"
 msgid "In your browser, sign in and paste this code when asked. Then return to Rakazo."
 msgstr "Trong trình duyệt, hãy đăng nhập và dán mã này khi được hỏi. Sau đó quay lại Rakazo."
 
+#: apps/mobile/components/settings/approval-settings-rows.tsx
+#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+msgid "In your chats, asks only before purchases and the first use of your computer."
+msgstr "Trong các cuộc trò chuyện của bạn, chỉ hỏi trước khi mua hàng và lần đầu sử dụng máy tính của bạn."
+
 #: apps/mobile/app/meetings.tsx
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "In-person meeting"
 msgstr "Cuộc họp trực tiếp"
+
+#: apps/mobile/app/meetings.tsx
+msgid "In-person recording is unavailable."
+msgstr "Không thể ghi âm trực tiếp."
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Inactive"
@@ -9938,9 +10417,14 @@ msgstr "Bao gồm API key"
 msgid "Include status field"
 msgstr "Thêm trường trạng thái"
 
+#: apps/web/src/components/models/ProviderSettingsForm.tsx
+msgid "Include tool excerpts"
+msgstr "Kèm trích đoạn từ công cụ"
+
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
+#: packages/i18n/src/billing.ts
 msgid "Included"
 msgstr "Đã bao gồm"
 
@@ -10159,6 +10643,7 @@ msgstr "Các trợ lý và nhóm của nó được giữ lại và rời khỏi
 msgid "Its conversation, files, and routines will be permanently deleted. Bots it created stay in your list."
 msgstr "Hội thoại, tệp và tác vụ định kỳ của nó sẽ bị xoá vĩnh viễn. Các trợ lý nó tạo vẫn ở trong danh sách của bạn."
 
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 msgid "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
 msgstr "Hội thoại, tệp và tác vụ định kỳ của nó sẽ bị xoá vĩnh viễn. Xử lý bộ nhớ của nó thế nào?"
@@ -10236,10 +10721,6 @@ msgstr "Đi tới tin nhắn được trích dẫn: {0}"
 msgid "Jump to quoted message: {excerpt}"
 msgstr "Đi tới tin nhắn được trích dẫn: {excerpt}"
 
-#: apps/web/src/pages/shell/chat/chat-context.tsx
-msgid "Jump to replied message: {excerpt}"
-msgstr "Đến tin nhắn được trả lời: {excerpt}"
-
 #: apps/mobile/components/integrations/connection-owner-picker.tsx
 #: apps/web/src/components/integrations/connection-owner-picker.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -10249,10 +10730,6 @@ msgstr "Chỉ mình tôi"
 #: packages/i18n/src/activity.ts
 msgid "just now"
 msgstr "vừa xong"
-
-#: apps/web/src/pages/space/Board.tsx
-msgid "Kanban"
-msgstr "Kanban"
 
 #. Keeps the account's current timezone instead of switching
 #: apps/mobile/lib/i18n/device-timezone.ts
@@ -10268,10 +10745,16 @@ msgstr "Giữ máy tính luôn thức"
 msgid "Keep inline"
 msgstr "Giữ trong dòng"
 
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Keep memories"
 msgstr "Giữ bộ nhớ"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Keep my text"
+msgstr "Giữ văn bản của tôi"
 
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Keep recording"
@@ -10312,6 +10795,12 @@ msgstr "Key"
 #: apps/mobile/app/(settings)/vault.tsx
 msgid "Kind"
 msgstr "Loại"
+
+#: apps/mobile/app/(settings)/team-conversation.tsx
+#: apps/web/src/pages/settings/ExternalConversationSettings.tsx
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Knowledge & apps"
+msgstr "Kiến thức và ứng dụng"
 
 #: apps/mobile/components/vault/login-fields-editor.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
@@ -10356,6 +10845,10 @@ msgstr "Lớn"
 #: packages/i18n/src/computer-usage.ts
 msgid "Large (uses {rate}× hours)"
 msgstr "Lớn (tính {rate}× số giờ)"
+
+#: packages/i18n/src/computer-usage.ts
+msgid "Large computer"
+msgstr "Máy tính lớn"
 
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Large paste"
@@ -10576,6 +11069,10 @@ msgstr "Đang nghe…"
 msgid "Lists"
 msgstr "Danh sách"
 
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Lists in sidebar"
+msgstr "Danh sách trong thanh bên"
+
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Live"
 msgstr "Trực tiếp"
@@ -10589,9 +11086,9 @@ msgstr "Quyền phê duyệt Live trên thiết bị này"
 msgid "Live control"
 msgstr "Điều khiển trực tiếp"
 
-#: apps/web/src/pages/space/Board.tsx
-msgid "Live task updates are unavailable."
-msgstr "Cập nhật tác vụ trực tiếp hiện không khả dụng."
+#: apps/web/src/components/models/ProviderSettingsForm.tsx
+msgid "Live thoughts"
+msgstr "Suy nghĩ trực tiếp"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Live update settings"
@@ -10611,6 +11108,7 @@ msgstr "Trạng thái làm việc trực tiếp"
 
 #: apps/mobile/components/thread/thread-list-controls.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
 msgid "Load earlier messages"
 msgstr "Tải tin nhắn cũ hơn"
 
@@ -10642,6 +11140,10 @@ msgstr "Đang tải hoạt động…"
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Loading calendar…"
 msgstr "Đang tải lịch…"
+
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "Loading events…"
+msgstr "Đang tải sự kiện…"
 
 #: apps/mobile/components/media/image-artifact-viewer.tsx
 #: apps/mobile/components/media/image-attachment-deck.tsx
@@ -10697,6 +11199,10 @@ msgstr "Đang tải xem trước…"
 msgid "Loading recordings…"
 msgstr "Đang tải bản ghi âm…"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Loading recordings…"
+msgstr "Đang tải bản ghi âm…"
+
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
@@ -10728,6 +11234,7 @@ msgstr "Đang tải nhà cung cấp giọng nói…"
 #: apps/mobile/app/(settings)/memory.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/skill.tsx
+#: apps/mobile/app/(settings)/skill/changes.tsx
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/paywall.tsx
@@ -10827,9 +11334,7 @@ msgstr "Nhấn giữ để ghim, di chuyển hoặc tắt thông báo"
 msgid "Looks like it contains a key"
 msgstr "Có vẻ chứa một key"
 
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
-#: apps/web/src/pages/space/ticket-priority.ts
 #: packages/i18n/src/thinking-level.ts
 msgid "Low"
 msgstr "Thấp"
@@ -10930,9 +11435,11 @@ msgstr "Quản lý quyền truy cập"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Manage billing"
 msgstr "Quản lý thanh toán"
 
@@ -11087,13 +11594,17 @@ msgid "Medium"
 msgstr "Trung bình"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: apps/web/src/components/account/PlanIntro.tsx
 msgid "Meet your AI team"
 msgstr "Gặp đội ngũ AI của bạn"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Meeting"
 msgstr "Cuộc họp"
+
+#: packages/i18n/src/billing.ts
+msgid "Meeting bots"
+msgstr "Bot họp"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -11115,7 +11626,7 @@ msgid "Meeting link"
 msgstr "Link cuộc họp"
 
 #: apps/mobile/app/(settings)/profile.tsx
-#: apps/mobile/app/meetings.tsx
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 msgid "Meeting recordings"
@@ -11130,6 +11641,7 @@ msgid "Meetings"
 msgstr "Cuộc họp"
 
 #: packages/i18n/src/account/member-usage.ts
+#: packages/i18n/src/bots/skill-editor.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Thành viên"
@@ -11283,6 +11795,10 @@ msgstr "Nhắn tin…"
 msgid "Messaged {peer}"
 msgstr "Đã nhắn tin cho {peer}"
 
+#: apps/mobile/app/search.tsx
+msgid "Messages"
+msgstr "Tin nhắn"
+
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
 msgid "Messages can be up to {limit} characters."
@@ -11306,6 +11822,7 @@ msgstr "Tin nhắn, tệp, chỉ dẫn của trợ lý, bộ nhớ và nội dun
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Messaging"
 msgstr "Nhắn tin"
@@ -11366,6 +11883,7 @@ msgstr "Chế độ"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
+#: apps/mobile/components/models/model-picker-list.tsx
 #: apps/mobile/components/settings/space-policy-group.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -11386,8 +11904,10 @@ msgid "Model id"
 msgstr "ID mô hình"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
+#: apps/mobile/components/models/voice-call-model-field.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
+#: apps/web/src/pages/settings/voice-call-model-row.tsx
 msgid "Model ID"
 msgstr "ID mô hình"
 
@@ -11512,7 +12032,9 @@ msgid "More actions"
 msgstr "Thao tác khác"
 
 #: apps/mobile/components/cards/AskTitle.tsx
+#: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/AskCard.tsx
+#: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "More approval options"
 msgstr "Tuỳ chọn phê duyệt khác"
 
@@ -11520,13 +12042,21 @@ msgstr "Tuỳ chọn phê duyệt khác"
 msgid "More apps"
 msgstr "Ứng dụng khác"
 
+#: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
+msgid "More apps…"
+msgstr "Thêm ứng dụng…"
+
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "More models"
 msgstr "Thêm mô hình"
 
 #: apps/mobile/app/(settings)/models.tsx
+#: apps/mobile/components/models/model-picker-list.tsx
+#: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/model-settings/role-model-picker.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/pages/shell/chat/chat-model-picker.tsx
 msgid "More providers"
 msgstr "Nhà cung cấp khác"
 
@@ -11551,7 +12081,6 @@ msgstr "Chuyển chúng vào bộ nhớ dùng chung."
 
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
-#: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Move to"
 msgstr "Chuyển đến"
@@ -11572,6 +12101,12 @@ msgstr "Chuyển vào hộp thư đến (e)"
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Move up"
 msgstr "Chuyển lên"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Multi-account client"
+msgstr "Client nhiều tài khoản"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx
@@ -11654,11 +12189,11 @@ msgstr "Đặt tên tác vụ định kỳ."
 
 #: apps/mobile/app/new-bot.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
-msgid "Name your Bot"
-msgstr "Đặt tên trợ lý"
+msgid "Name your bot"
+msgstr "Đặt tên cho trợ lý của bạn"
 
-#: apps/mobile/app/(settings)/voice.tsx
-#: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/mobile/components/voice/voice-transcription-fields.tsx
+#: apps/web/src/components/settings/VoiceTranscriptionFields.tsx
 msgid "Names and terms (optional)"
 msgstr "Tên riêng và thuật ngữ (tuỳ chọn)"
 
@@ -11690,6 +12225,7 @@ msgstr "Cần nhập ít nhất 2 trợ lý."
 #: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
+#: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "Needs attention"
 msgstr "Cần chú ý"
@@ -11874,6 +12410,10 @@ msgstr "Không gian riêng mới"
 msgid "New record"
 msgstr "Bản ghi mới"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "New recording"
+msgstr "Bản ghi âm mới"
+
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
@@ -11881,6 +12421,7 @@ msgid "New routine"
 msgstr "Tác vụ định kỳ mới"
 
 #: apps/mobile/app/_layout.tsx
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
 #: apps/mobile/lib/inbox/create-chooser.ts
@@ -11903,12 +12444,6 @@ msgstr "Kỹ năng mới"
 msgid "New space"
 msgstr "Không gian mới"
 
-#: apps/mobile/app/board.tsx
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
-#: apps/web/src/pages/space/Board.tsx
-msgid "New task"
-msgstr "Tác vụ mới"
-
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New variable"
 msgstr "Biến mới"
@@ -11923,7 +12458,7 @@ msgstr "Bình luận mới nhất"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/new-group.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: apps/web/src/components/account/PlanIntro.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Next"
 msgstr "Tiếp"
@@ -11932,6 +12467,7 @@ msgstr "Tiếp"
 msgid "Next image"
 msgstr "Ảnh tiếp theo"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Next match"
 msgstr "Kết quả tiếp theo"
@@ -11970,6 +12506,18 @@ msgstr "Cập nhật sau"
 msgid "Next week"
 msgstr "Tuần sau"
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
+msgid "Nickname"
+msgstr "Biệt danh"
+
+#: apps/mobile/components/cards/AppConnectCard.tsx
+msgid "Nickname (optional)"
+msgstr "Biệt danh (không bắt buộc)"
+
+#: apps/mobile/components/cards/AppConnectCard.tsx
+msgid "Nickname, e.g. Work"
+msgstr "Biệt danh, ví dụ: Công việc"
+
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/components/views/board-view.tsx
 #: apps/web/src/components/views/list-view.tsx
@@ -11984,6 +12532,10 @@ msgstr "Không"
 msgid "No accessory"
 msgstr "Không phụ kiện"
 
+#: apps/web/src/pages/space/Mail.tsx
+msgid "No active address"
+msgstr "Không có địa chỉ đang hoạt động"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "Chưa cấu hình dịch vụ AI nào."
@@ -11991,10 +12543,6 @@ msgstr "Chưa cấu hình dịch vụ AI nào."
 #: packages/i18n/src/phone-call.ts
 msgid "No answer"
 msgstr "Không trả lời"
-
-#: apps/web/src/components/billing/CreditChoice.tsx
-msgid "No API key needed. AI usage included."
-msgstr "Không cần khoá API. Đã kèm mức dùng AI."
 
 #: apps/web/src/pages/routines/routine-editor/app-trigger-card.tsx
 msgid "No app accounts connected yet."
@@ -12053,6 +12601,11 @@ msgstr "Không có trợ lý nào"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "Không có trợ lý nào khớp"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "No changes yet"
+msgstr "Chưa có thay đổi nào"
 
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "No chat app connected"
@@ -12123,6 +12676,7 @@ msgstr "Không còn hoạt động"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -12152,6 +12706,10 @@ msgstr "Không có trợ lý phù hợp"
 msgid "No matching events"
 msgstr "Không có sự kiện phù hợp"
 
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "No matching integrations"
+msgstr "Không có tích hợp phù hợp"
+
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -12165,11 +12723,6 @@ msgstr "Không có mô hình phù hợp"
 #: apps/web/src/components/views/table-view.tsx
 msgid "No matching records"
 msgstr "Không có bản ghi phù hợp"
-
-#: apps/mobile/app/board.tsx
-#: apps/web/src/pages/space/Board.tsx
-msgid "No matching tasks"
-msgstr "Không có tác vụ phù hợp"
 
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -12217,6 +12770,10 @@ msgstr "Chưa ghép nối máy tính nào"
 msgid "No password"
 msgstr "Không có mật khẩu"
 
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "No pending cards from this bot."
+msgstr "Không có thẻ đang chờ từ trợ lý này."
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/video-preview.tsx
 msgid "No preview for this file type."
@@ -12250,6 +12807,15 @@ msgstr "Không có phản hồi để chẩn đoán"
 #: packages/i18n/src/billing.ts
 msgid "No reset"
 msgstr "Không đặt lại"
+
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "No resolved cards from this bot yet."
+msgstr "Chưa có thẻ đã xử lý nào từ trợ lý này."
+
+#: apps/mobile/app/dashboard/index.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "No resolved cards yet"
+msgstr "Chưa có thẻ nào được xử lý"
 
 #: apps/mobile/app/search.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
@@ -12332,14 +12898,6 @@ msgstr "Chưa có bài gửi"
 msgid "No subscription found"
 msgstr "Không tìm thấy gói đăng ký"
 
-#: apps/web/src/pages/space/Board.tsx
-msgid "No tasks yet"
-msgstr "Chưa có tác vụ"
-
-#: apps/mobile/app/board.tsx
-msgid "No tasks yet."
-msgstr "Chưa có tác vụ."
-
 #: apps/web/src/pages/routines/RoutineList.tsx
 msgid "No trigger"
 msgstr "Không có kích hoạt"
@@ -12374,14 +12932,14 @@ msgstr "Không có"
 #: apps/web/src/components/messages/ToolQuestionCard.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-skills-row.tsx
 #: packages/i18n/src/routine-approval.ts
 msgid "None"
 msgstr "Không có"
 
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
-#: apps/web/src/pages/space/ticket-priority.ts
-msgid "Normal"
-msgstr "Bình thường"
+#: packages/i18n/src/account/ui-theme.ts
+msgid "Nord"
+msgstr "Nord"
 
 #: packages/i18n/src/import-need.ts
 msgid "Not a valid skill"
@@ -12453,14 +13011,17 @@ msgstr "Không có trong danh mục của Rakazo"
 msgid "Not in the plugin catalog"
 msgstr "Không có trong danh mục tiện ích mở rộng"
 
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/auth/passkey.ts
 #: apps/mobile/lib/billing/self-hosted-support.ts
 #: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/mobile/lib/thread/thread-voice.ts
+#: apps/web/src/pages/onboarding/apps-step.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/composer/github-star-prompt.tsx
+#: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
 msgid "Not now"
 msgstr "Để sau"
 
@@ -12495,6 +13056,10 @@ msgstr "Chưa được lưu. Hãy giữ ứng dụng mở để gửi."
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 msgid "Not sent"
 msgstr "Chưa gửi"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Not sent to chat"
+msgstr "Không gửi vào hội thoại"
 
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 msgid "Not sent. No model"
@@ -12562,6 +13127,11 @@ msgstr "Chưa lưu gì."
 msgid "Nothing scheduled"
 msgstr "Chưa có lịch"
 
+#: apps/mobile/app/dashboard/index.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "Nothing waiting on you. Bot approvals and questions will land here."
+msgstr "Không có gì đang chờ bạn. Các yêu cầu duyệt và câu hỏi từ trợ lý sẽ xuất hiện ở đây."
+
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Notification settings"
 msgstr "Cài đặt thông báo"
@@ -12575,6 +13145,7 @@ msgstr "Âm thanh thông báo"
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
+#: apps/web/src/main.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -12633,6 +13204,10 @@ msgstr "OAuth client secret (tuỳ chọn)"
 msgid "OAuth connection failed"
 msgstr "Kết nối OAuth thất bại"
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
+msgid "OAuth setup"
+msgstr "Thiết lập OAuth"
+
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 #: packages/i18n/src/routine-approval.ts
@@ -12644,6 +13219,20 @@ msgstr "Tắt"
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Offline"
 msgstr "Ngoại tuyến"
+
+#: apps/mobile/lib/composer/composer-dictation.ts
+#: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
+msgid "Offline dictation"
+msgstr "Đọc chính tả ngoại tuyến"
+
+#: apps/mobile/components/voice/tinyasr-settings-section.tsx
+#: apps/web/src/pages/settings/TinyAsrSettingsRow.tsx
+msgid "Offline speech model"
+msgstr "Mô hình giọng nói ngoại tuyến"
+
+#: apps/mobile/app/chat-model.tsx
+msgid "OK"
+msgstr "OK"
 
 #: apps/mobile/lib/calls/call-session.ts
 msgid "OK, switching to {name}."
@@ -12710,8 +13299,8 @@ msgid "One-time purchase. Credits do not expire."
 msgstr "Mua một lần. Tín dụng không hết hạn."
 
 #: apps/web/src/components/billing/ModelCredits.tsx
-msgid "One-time purchase. Used after your monthly usage and does not expire."
-msgstr "Mua một lần. Dùng sau khi hết mức dùng hằng tháng và không hết hạn."
+msgid "One-time purchase. Used after your monthly allowance and never expires."
+msgstr "Mua một lần. Được dùng sau khi hết hạn mức hằng tháng và không bao giờ hết hạn."
 
 #: apps/web/src/pages/routines/routine-editor/access-note.tsx
 msgid "Only {name} can change this routine."
@@ -12857,6 +13446,11 @@ msgstr "Mở trợ lý"
 msgid "Open call"
 msgstr "Mở cuộc gọi"
 
+#: apps/mobile/app/dashboard/index.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "Open chat"
+msgstr "Mở hội thoại"
+
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Open chat with {0}"
@@ -12952,18 +13546,12 @@ msgid "Open settings"
 msgstr "Mở cài đặt"
 
 #: apps/mobile/lib/thread/send/thread-send.ts
-#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 msgid "Open Side chat first to attach files or reply."
 msgstr "Hãy mở Hội thoại phụ trước để đính kèm tệp hoặc trả lời."
 
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "Mở Cài đặt hệ thống"
-
-#: apps/mobile/app/board.tsx
-#: apps/web/src/pages/space/Board.tsx
-msgid "Open tasks"
-msgstr "Tác vụ đang mở"
 
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
@@ -12974,7 +13562,7 @@ msgstr "Hãy mở khung soạn tin nhắn trước khi thanh toán."
 msgid "Open the main chat to send to a group or run a routine."
 msgstr "Hãy mở hội thoại chính để gửi đến một nhóm hoặc chạy một tác vụ định kỳ."
 
-#: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/auth/FirstAccountSetup.tsx
 msgid "Open the setup link from your server."
 msgstr "Mở liên kết thiết lập từ máy chủ của bạn."
 
@@ -13007,6 +13595,10 @@ msgstr "OpenAPI JSON"
 msgid "Opening recording…"
 msgstr "Đang mở bản ghi âm…"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Opening recording…"
+msgstr "Đang mở bản ghi âm…"
+
 #: apps/web/src/components/pages/DownloadPdfButton.tsx
 msgid "Opens your browser's print dialog. Choose Save as PDF as the destination."
 msgstr "Mở hộp thoại in của trình duyệt. Chọn Lưu dạng PDF làm đích."
@@ -13015,7 +13607,9 @@ msgstr "Mở hộp thoại in của trình duyệt. Chọn Lưu dạng PDF làm 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/components/models/voice-speech-model-field.tsx
+#: apps/mobile/components/voice/voice-transcription-fields.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
+#: apps/web/src/components/settings/VoiceTranscriptionFields.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -13054,6 +13648,10 @@ msgstr "Hoặc dán API key"
 msgid "Or use a voice ID"
 msgstr "Hoặc dùng ID giọng nói"
 
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Or use an API key"
+msgstr "Hoặc dùng khoá API"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/integrations.tsx
@@ -13075,6 +13673,7 @@ msgstr "Hoặc dùng ID giọng nói"
 #: apps/web/src/pages/settings/settings-nav.ts
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
+#: packages/i18n/src/billing.ts
 msgid "Organization"
 msgstr "Tổ chức"
 
@@ -13130,6 +13729,10 @@ msgstr "OTA {id}, {date}"
 msgid "Other"
 msgstr "Khác"
 
+#: packages/i18n/src/account/signup-survey.ts
+msgid "Other"
+msgstr "Khác"
+
 #: packages/i18n/src/approval-action.ts
 msgid "Other actions"
 msgstr "Thao tác khác"
@@ -13153,6 +13756,11 @@ msgstr "Máy tính khác"
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 msgid "Other model…"
 msgstr "Mô hình khác…"
+
+#: apps/mobile/app/(settings)/team-conversation.tsx
+#: apps/web/src/pages/settings/ExternalConversationSettings.tsx
+msgid "Others can use"
+msgstr "Người khác có thể dùng"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -13191,13 +13799,10 @@ msgstr "Hình dạng riêng"
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/space-members.tsx
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
-#: apps/web/src/pages/space/board-views.tsx
-#: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Owner"
@@ -13296,6 +13901,10 @@ msgstr "Các trang nhóm này dựng cho bạn sẽ hiện ở đây."
 msgid "Pages this group builds for you appear here. Ask for a dashboard, tracker or plan to make one."
 msgstr "Các trang nhóm này dựng cho bạn sẽ hiện ở đây. Hãy nhờ nhóm làm một dashboard, bảng theo dõi hoặc kế hoạch."
 
+#: packages/i18n/src/billing.ts
+msgid "Paid services"
+msgstr "Dịch vụ trả phí"
+
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Pair"
@@ -13341,6 +13950,10 @@ msgstr "Ghép nối dành cho Rakazo chạy trên máy tính của bạn. Với 
 msgid "Pairing link"
 msgstr "Liên kết ghép nối"
 
+#: packages/i18n/src/account/ui-theme.ts
+msgid "Paper"
+msgstr "Giấy"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 msgid "Passkey"
@@ -13363,6 +13976,7 @@ msgstr "Passkey"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/auth/FirstAccountSetup.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
@@ -13376,6 +13990,10 @@ msgstr "Nhãn trường mật khẩu"
 #: packages/i18n/src/user-error.ts
 msgid "Password must be {max} characters or fewer"
 msgstr "Mật khẩu tối đa {max} ký tự"
+
+#: packages/i18n/src/user-error.ts
+msgid "Password must be at least {min} characters"
+msgstr "Mật khẩu phải có tối thiểu {min} ký tự"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -13484,12 +14102,35 @@ msgid "Payment failed"
 msgstr "Thanh toán thất bại"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/app/dashboard/index.tsx
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
 msgid "Pending"
 msgstr "Đang chờ"
+
+#: apps/mobile/app/dashboard/index.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "Pending ({pendingCount})"
+msgstr "Đang chờ ({pendingCount})"
+
+#: apps/mobile/app/(settings)/team-conversation.tsx
+msgid "People in this room can read {bot}’s memory, skills, and pages, and use its connected apps."
+msgstr "Mọi người trong phòng này có thể đọc bộ nhớ, kỹ năng và trang của {bot}, đồng thời dùng các ứng dụng đã kết nối của trợ lý."
+
+#: apps/mobile/app/(settings)/team-conversation.tsx
+msgid "People in this room can read {bot}’s memory, skills, and pages."
+msgstr "Mọi người trong phòng này có thể đọc bộ nhớ, kỹ năng và trang của {bot}."
+
+#: apps/web/src/pages/settings/ExternalConversationSettings.tsx
+msgid "People in this room can read {botName}’s memory, skills, and pages, and use its connected apps."
+msgstr "Mọi người trong phòng này có thể đọc bộ nhớ, kỹ năng và trang của {botName}, đồng thời dùng các ứng dụng đã kết nối của trợ lý."
+
+#: apps/web/src/pages/settings/ExternalConversationSettings.tsx
+msgid "People in this room can read {botName}’s memory, skills, and pages."
+msgstr "Mọi người trong phòng này có thể đọc bộ nhớ, kỹ năng và trang của {botName}."
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -13522,6 +14163,10 @@ msgstr "Cá nhân"
 msgid "Personal access token"
 msgstr "Token truy cập cá nhân"
 
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+msgid "Personal client"
+msgstr "Client cá nhân"
+
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
@@ -13541,6 +14186,10 @@ msgstr "Chế độ truy cập từ điện thoại"
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "Phone call"
+msgstr "Cuộc gọi điện thoại"
+
+#: packages/i18n/src/billing.ts
+msgid "Phone calls"
 msgstr "Cuộc gọi điện thoại"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
@@ -13658,9 +14307,15 @@ msgid "Plain HTTP does not pair this computer. Use HTTPS, or a loopback server."
 msgstr "HTTP thường không ghép nối được máy tính này. Dùng HTTPS hoặc máy chủ loopback."
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 msgid "Plan"
 msgstr "Gói"
+
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
+#: apps/web/src/pages/shell/chat/trial-upgrade-card.tsx
+msgid "Plan started"
+msgstr "Đã bắt đầu gói"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
@@ -13686,6 +14341,7 @@ msgstr "Tốc độ phát: {label}"
 msgid "Playing…"
 msgstr "Đang phát…"
 
+#: apps/mobile/app/dashboard/index.tsx
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/cards/AskTitle.tsx
 #: apps/mobile/components/cards/ChoiceCard.tsx
@@ -13775,6 +14431,10 @@ msgstr "Tuỳ chỉnh"
 msgid "Preparing transcript…"
 msgstr "Đang chuẩn bị bản ghi lời…"
 
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Preps you for meetings"
+msgstr "Chuẩn bị cho bạn trước các cuộc họp"
+
 #: apps/web/src/pages/settings/PointShortcut.tsx
 msgid "Press keys…"
 msgstr "Nhấn phím…"
@@ -13829,6 +14489,7 @@ msgstr "Ảnh trước"
 msgid "Previous instructions"
 msgstr "Chỉ dẫn trước"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Previous match"
 msgstr "Kết quả trước"
@@ -13853,11 +14514,10 @@ msgstr "Cập nhật trước"
 msgid "Previously: {value}"
 msgstr "Trước đây: {value}"
 
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
-#: apps/web/src/pages/space/board-views.tsx
-#: apps/web/src/pages/space/Board.tsx
-msgid "Priority"
-msgstr "Độ ưu tiên"
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
+msgid "Primary bot"
+msgstr "Trợ lý chính"
 
 #: apps/mobile/lib/billing/self-hosted-support.ts
 msgid "Priority support for $100 / month"
@@ -13880,6 +14540,10 @@ msgstr "Chính sách quyền riêng tư"
 msgid "Private"
 msgstr "Riêng tư"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Private chat with {name}"
+msgstr "Hội thoại riêng với {name}"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Private chats stay private."
@@ -13897,6 +14561,11 @@ msgstr "Riêng tư cho từng thành viên"
 #: apps/web/src/pages/shell/bots/bot-picker.tsx
 msgid "Private workspace with its own bots and groups."
 msgstr "Không gian làm việc riêng với trợ lý và nhóm riêng."
+
+#: apps/mobile/components/bots/bot-permissions-group.tsx
+#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
+msgid "Proactive suggestions"
+msgstr "Gợi ý chủ động"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
@@ -13916,11 +14585,16 @@ msgstr "Hồ sơ"
 msgid "Program: {name}"
 msgstr "Chương trình: {name}"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-routing-fields.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Project ID"
 msgstr "ID dự án"
+
+#: apps/mobile/app/chat-model.tsx
+#: apps/web/src/pages/shell/composer/composer-model-picker.tsx
+msgid "Prompt cache reset"
+msgstr "Đã đặt lại cache lời nhắc"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Prompt copied"
@@ -14021,6 +14695,10 @@ msgstr "Đang tổng hợp"
 msgid "QR code to open {app}"
 msgstr "Mã QR để mở {app}"
 
+#: packages/i18n/src/workspace-apps.ts
+msgid "Question"
+msgstr "Câu hỏi"
+
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Questions, approvals, takeover"
 msgstr "Câu hỏi, phê duyệt, tiếp quản"
@@ -14057,6 +14735,10 @@ msgstr "Mũ đi mưa"
 msgid "Rakazo"
 msgstr "Rakazo"
 
+#: apps/web/src/components/billing/CreditChoice.tsx
+msgid "Rakazo Cloud"
+msgstr "Rakazo Cloud"
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
@@ -14065,6 +14747,10 @@ msgstr "Tín dụng Rakazo"
 #: apps/mobile/lib/billing/self-hosted-support.ts
 msgid "Rakazo is free to self-host. If you'd like to support it, subscribers can email support@rakazo.com for help."
 msgstr "Rakazo miễn phí khi tự lưu trữ. Nếu bạn muốn ủng hộ, người đăng ký có thể email support@rakazo.com để được hỗ trợ."
+
+#: apps/mobile/app/paywall.tsx
+msgid "Rakazo Standard"
+msgstr "Rakazo Standard"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "rakazo-shared and IDs starting with bot- are reserved for Rakazo."
@@ -14124,6 +14810,10 @@ msgstr "Đọc, trả lời và phê duyệt các cuộc trò chuyện qua email
 msgid "Reads"
 msgstr "Lượt đọc"
 
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Reads and creates files"
+msgstr "Đọc và tạo tệp"
+
 #: apps/web/src/pages/shell/bots/import-status.ts
 msgid "Ready"
 msgstr "Sẵn sàng"
@@ -14148,6 +14838,10 @@ msgstr "Tự truy xuất"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Recall depth"
 msgstr "Độ sâu truy xuất"
+
+#: apps/web/src/components/models/ProviderSettingsForm.tsx
+msgid "Recall details while the bot works. The session keeps your request, tool names and outcomes even if you stop the bot."
+msgstr "Xem lại chi tiết khi trợ lý đang làm việc. Phiên sẽ giữ yêu cầu của bạn, tên công cụ và kết quả ngay cả khi bạn dừng trợ lý."
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Recall from banks"
@@ -14196,6 +14890,7 @@ msgid "Recipient email"
 msgstr "Email người nhận"
 
 #: apps/web/src/pages/plugins/plugin-browse.tsx
+#: apps/web/src/pages/shell/chat/chat-model-picker.tsx
 msgid "Recommended"
 msgstr "Đề xuất"
 
@@ -14246,6 +14941,7 @@ msgstr "Kết nối lại sẽ không khôi phục lựa chọn mô hình chính
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Reconnecting…"
 msgstr "Đang kết nối lại…"
@@ -14338,8 +15034,12 @@ msgstr "Đổi một mã"
 msgid "Redirect URI"
 msgstr "Redirect URI"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Redo"
+msgstr "Làm lại"
+
 #: apps/mobile/app/(settings)/account.tsx
-#: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
@@ -14374,14 +15074,13 @@ msgstr "Làm mới giao diện"
 msgid "Refreshing…"
 msgstr "Đang làm mới…"
 
-#: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/models/model-routing-fields.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Region"
 msgstr "Khu vực"
 
-#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Register an OAuth client with this redirect URI, then enter its client ID."
 msgstr "Đăng ký client OAuth với Redirect URI này, rồi nhập Client ID của nó."
@@ -14421,11 +15120,6 @@ msgstr "Đang từ chối…"
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
 msgid "Reload"
 msgstr "Tải lại"
-
-#: apps/mobile/app/routine.tsx
-#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
-msgid "Remember reported and skipped items"
-msgstr "Ghi nhớ các mục đã báo cáo và đã bỏ qua"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Remote MCP server"
@@ -14606,6 +15300,11 @@ msgstr "Gỡ kích hoạt khi thay đổi"
 msgid "Remove client for {0}"
 msgstr "Gỡ client cho {0}"
 
+#: apps/mobile/components/voice/tinyasr-settings-section.tsx
+#: apps/web/src/pages/settings/TinyAsrSettingsRow.tsx
+msgid "Remove downloaded model"
+msgstr "Gỡ mô hình đã tải"
+
 #: apps/mobile/components/routines/routine-email-trigger.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove email trigger"
@@ -14645,7 +15344,7 @@ msgstr "Gỡ tiện ích Màn hình chính?"
 msgid "Remove message trigger"
 msgstr "Gỡ kích hoạt qua tin nhắn"
 
-#: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/bots/bot-avatar-modal.tsx
 msgid "Remove photo"
 msgstr "Gỡ ảnh"
 
@@ -14719,6 +15418,7 @@ msgstr "Đang gỡ…"
 msgid "Rename"
 msgstr "Đổi tên"
 
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
@@ -14893,6 +15593,7 @@ msgstr "Yêu cầu mã mới"
 msgid "Request cancelled"
 msgstr "Đã huỷ yêu cầu"
 
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/computers/use-computer-boot.ts
 msgid "Request timed out"
 msgstr "Yêu cầu quá thời gian"
@@ -14911,9 +15612,15 @@ msgstr "Trường bắt buộc: {0}"
 msgid "Research & writing"
 msgstr "Nghiên cứu & viết"
 
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/account/AccountAccess.tsx
+msgid "Resend code"
+msgstr "Gửi lại mã"
+
+#: apps/mobile/app/(settings)/appearance/custom-theme.tsx
 #: apps/mobile/app/(settings)/team-conversation.tsx
+#: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Reset"
 msgstr "Đặt lại"
 
@@ -14935,17 +15642,11 @@ msgstr "Đặt lại mặc định"
 msgid "Reset your password"
 msgstr "Đặt lại mật khẩu của bạn"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
 #: apps/mobile/components/cards/run-error-sheet.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 msgid "Resets"
 msgstr "Đặt lại"
-
-#. placeholder {0}: formatBillingDate(status.computerHoursResetAt, i18n.locale || "en")
-#: apps/web/src/components/billing/ModelCredits.tsx
-msgid "Resets {0}"
-msgstr "Đặt lại {0}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Resets {date}"
@@ -14973,6 +15674,8 @@ msgstr "Đổi kích thước bảng"
 msgid "Resolve"
 msgstr "Giải quyết"
 
+#: apps/mobile/app/dashboard/index.tsx
+#: apps/web/src/pages/space/Dashboard.tsx
 #: packages/i18n/src/page-review.ts
 msgid "Resolved"
 msgstr "Đã giải quyết"
@@ -15052,12 +15755,6 @@ msgstr "Khôi phục bản lưu gần nhất?"
 msgid "Restore purchases"
 msgstr "Khôi phục giao dịch mua"
 
-#: apps/mobile/lib/board/board-list.ios.tsx
-#: apps/mobile/lib/board/board-list.tsx
-#: apps/web/src/pages/space/board-views.tsx
-msgid "Restore task"
-msgstr "Khôi phục tác vụ"
-
 #: apps/mobile/components/cards/change-undo.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Restored"
@@ -15116,6 +15813,7 @@ msgstr "Bật lại thông báo"
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Retry"
 msgstr "Thử lại"
 
@@ -15167,6 +15865,10 @@ msgstr "Quay lại Rakazo"
 msgid "Review {0}"
 msgstr "Xem xét {0}"
 
+#: packages/i18n/src/workspace-apps.ts
+msgid "Review and answer pending approval cards across your bots in one place"
+msgstr "Xem và trả lời các thẻ chờ duyệt từ tất cả trợ lý của bạn ở một nơi"
+
 #: apps/mobile/app/page.tsx
 msgid "Review page"
 msgstr "Xem xét trang"
@@ -15217,6 +15919,16 @@ msgstr "Tên lửa"
 msgid "Role for {0}"
 msgstr "Vai trò của {0}"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Roll back"
+msgstr "Khôi phục"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Rolled back"
+msgstr "Đã khôi phục"
+
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Root filesystem"
 msgstr "Hệ thống tệp gốc"
@@ -15240,6 +15952,7 @@ msgstr "Định tuyến địa chỉ HTTPS đến 127.0.0.1:{0}, chẳng hạn b
 #: apps/web/src/pages/space/Calendar.tsx
 #: packages/i18n/src/identity-display.ts
 #: packages/i18n/src/search.ts
+#: packages/i18n/src/workspace-apps.ts
 msgid "Routine"
 msgstr "Tác vụ định kỳ"
 
@@ -15260,6 +15973,7 @@ msgstr "Đã bắt đầu tác vụ định kỳ"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/bot-profile.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Routines"
@@ -15269,6 +15983,11 @@ msgstr "Tác vụ định kỳ"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "Tác vụ định kỳ chạy cả khi bạn vắng mặt"
+
+#: apps/mobile/components/settings/approval-settings-rows.tsx
+#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+msgid "Routines, webhooks, and messages from others."
+msgstr "Tác vụ định kỳ, webhook và tin nhắn từ người khác."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -15420,8 +16139,10 @@ msgstr "Thứ Bảy"
 #: apps/mobile/app/server.tsx
 #: apps/mobile/components/bots/profile-edit-dialog.tsx
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/models/cli-connection-section.tsx
+#: apps/mobile/components/models/daybreak-connection-section.tsx
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/thread/ask-block.tsx
@@ -15455,10 +16176,10 @@ msgstr "Thứ Bảy"
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
-#: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -15557,6 +16278,10 @@ msgstr "Đã lưu trên thiết bị. Sẽ thử lại khi có kết nối."
 msgid "Saved on this device"
 msgstr "Đã lưu trên thiết bị này"
 
+#: apps/mobile/lib/api/mobile-types.ts
+msgid "Saved skill: {name}"
+msgstr "Đã lưu kỹ năng: {name}"
+
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
 msgid "Saved to Photos"
@@ -15606,7 +16331,9 @@ msgid "Saving…"
 msgstr "Đang lưu…"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/mobile/components/models/cli-connection-section.tsx
+#: apps/mobile/components/models/daybreak-connection-section.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -15655,7 +16382,7 @@ msgid "Schedule an event on my calendar for "
 msgstr "Lên lịch một sự kiện trên lịch của tôi cho "
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: apps/web/src/components/account/PlanIntro.tsx
 msgid "Schedule daily briefs, inbox triage, and recurring tasks."
 msgstr "Lên lịch bản tin hằng ngày, phân loại hộp thư và tác vụ định kỳ."
 
@@ -15700,7 +16427,6 @@ msgstr "Ghi màn hình"
 #: apps/mobile/components/ui/list-search-input.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/models/FoundModelPicker.tsx
-#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
@@ -15713,6 +16439,7 @@ msgstr "Ghi màn hình"
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-header.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Search"
 msgstr "Tìm kiếm"
 
@@ -15744,6 +16471,10 @@ msgstr "Tìm trợ lý, thao tác và cài đặt"
 #: apps/web/src/pages/plugins/domain-search.tsx
 msgid "Search by domain"
 msgstr "Tìm theo tên miền"
+
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "Search integrations"
+msgstr "Tìm tích hợp"
 
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 msgid "Search integrations.sh"
@@ -15797,8 +16528,8 @@ msgstr "Tìm kỹ năng"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-msgid "Search tools"
-msgstr "Tìm công cụ"
+msgid "Search tools or commands"
+msgstr "Tìm công cụ hoặc lệnh"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Search Vault"
@@ -15808,6 +16539,10 @@ msgstr "Tìm trong Quản lý khoá"
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "Search: {0}"
 msgstr "Tìm: {0}"
+
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Searches and updates notes"
+msgstr "Tìm kiếm và cập nhật ghi chú"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/app/search.tsx
@@ -15857,6 +16592,15 @@ msgstr "Bảo mật & Vận hành"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Security code"
 msgstr "Mã bảo mật"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "See edit history"
+msgstr "Xem lịch sử chỉnh sửa"
+
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "See the full list"
+msgstr "Xem danh sách đầy đủ"
 
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -15923,6 +16667,7 @@ msgstr "Thiết lập tự lưu trữ: cài CLI trên máy tính đang chạy Ra
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/mobile/components/composer/thread-composer.tsx
 #: apps/mobile/components/media/image-markup.tsx
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -15951,13 +16696,17 @@ msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "Gửi <0>{code}</0> tới <1>{address}</1> từ {app} trong vòng 10 phút."
 
 #: apps/mobile/lib/thread/send/thread-send.ts
-#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 msgid "Send a message before starting a side chat."
 msgstr "Hãy gửi một tin nhắn trước khi bắt đầu hội thoại phụ."
 
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Gửi mã mới"
+
+#: apps/mobile/app/(settings)/model-settings.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
+msgid "Send a sample request to the saved model. Your provider may charge for it. No tools will run."
+msgstr "Gửi một yêu cầu mẫu tới mô hình đã lưu. Nhà cung cấp của bạn có thể tính phí. Sẽ không có công cụ nào chạy."
 
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -16074,6 +16823,7 @@ msgstr "Tách khỏi hội thoại này"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/server.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Server"
 msgstr "Máy chủ"
 
@@ -16171,7 +16921,7 @@ msgid "Set on its server."
 msgstr "Được thiết lập trên máy chủ của tài khoản."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: apps/web/src/components/account/PlanIntro.tsx
 msgid "Set routines, stay in flow"
 msgstr "Đặt tác vụ định kỳ, giữ nhịp làm việc"
 
@@ -16203,7 +16953,6 @@ msgstr "Hãy thiết lập các ứng dụng chat của máy chủ trong ứng d
 #: apps/mobile/components/inbox/inbox-footer.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/components/call/CallCard.tsx
-#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
@@ -16274,6 +17023,7 @@ msgid "Shape"
 msgstr "Hình dạng"
 
 #. placeholder {0}: index + 1
+#. placeholder {0}: index + 1 + organicIdentities.length
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Shape {0}"
 msgstr "Hình dạng {0}"
@@ -16384,6 +17134,10 @@ msgstr "Đã chia sẻ"
 msgid "Shared bots"
 msgstr "Trợ lý đã chia sẻ"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Shared chat with {name}"
+msgstr "Hội thoại chung với {name}"
+
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Shared logins"
@@ -16410,6 +17164,15 @@ msgstr "Đã chia sẻ với khách"
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "Chia sẻ tên, mô tả, chỉ dẫn, tác vụ định kỳ và kỹ năng. Cuộc trò chuyện, bộ nhớ, tệp và kết nối vẫn được giữ riêng tư. Quản trị viên sẽ duyệt trước."
 
+#: packages/i18n/src/account/ui-theme.ts
+msgid "Sharp"
+msgstr "Sắc nét"
+
+#: apps/mobile/app/(settings)/approval-rule-add.tsx
+#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+msgid "Shell commands"
+msgstr "Lệnh shell"
+
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
@@ -16435,6 +17198,7 @@ msgstr "Hãy rút ngắn bản nháp hoặc gỡ bớt một mục trước khi 
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Show"
 msgstr "Hiện"
 
@@ -16461,14 +17225,17 @@ msgstr "Hiện tất cả"
 msgid "Show all accounts in inbox"
 msgstr "Hiện tất cả tài khoản trong hộp thư đến"
 
-#: apps/mobile/app/board.tsx
-#: apps/web/src/pages/space/Board.tsx
-msgid "Show all tasks"
-msgstr "Hiện tất cả tác vụ"
+#: apps/web/src/pages/space/Dashboard.tsx
+msgid "Show all bots"
+msgstr "Hiện tất cả trợ lý"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-header.tsx
 msgid "Show bots"
 msgstr "Hiện trợ lý"
+
+#: apps/web/src/pages/shell/computers/computer-overlay.tsx
+msgid "Show chat"
+msgstr "Hiện hội thoại"
 
 #: apps/mobile/components/thread/header/chat-route-header.tsx
 msgid "Show chats"
@@ -16514,6 +17281,7 @@ msgstr "Hiện danh sách"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/pages/model-settings/role-model-picker.tsx
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 #: apps/web/src/pages/shell/chat/chat-model-picker.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -16603,6 +17371,7 @@ msgstr "Mật độ thanh bên"
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/models/model-sign-in-action.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/lib/models/localized-provider-hint.ts
 #: apps/web/src/pages/auth/Auth.tsx
@@ -16697,10 +17466,6 @@ msgstr "Đăng ký"
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Sign up for a free <0>Linq account<1/></0> to connect your own number."
 msgstr "Đăng ký <0>tài khoản Linq<1/></0> miễn phí để kết nối số điện thoại của riêng bạn."
-
-#: apps/mobile/app/sign-in.tsx
-msgid "Sign up for Rakazo"
-msgstr "Đăng ký Rakazo"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Sign-in button label"
@@ -16802,13 +17567,19 @@ msgstr "Kỹ năng {name}"
 msgid "Skill {position}"
 msgstr "Kỹ năng {position}"
 
+#: apps/mobile/lib/api/mobile-types.ts
+msgid "Skill draft: {name}"
+msgstr "Bản nháp kỹ năng: {name}"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
+#: apps/mobile/components/bots/bot-skills-group.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: apps/web/src/pages/shell/bots/bot-skills-row.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
@@ -16818,6 +17589,7 @@ msgstr "Kỹ năng"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
+#: apps/web/src/components/account/PlanIntro.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
@@ -16874,6 +17646,7 @@ msgstr "Vuốt lên để khoá"
 msgid "Snooze"
 msgstr "Tạm hoãn"
 
+#: apps/mobile/components/inbox/account-inboxes.tsx
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/pages/shell/sidebar/snoozed-chats.tsx
 msgid "Snoozed"
@@ -17055,6 +17828,11 @@ msgstr "Mô hình giọng nói"
 msgid "Speech recognition fell behind. Restart Live to use the microphone again."
 msgstr "Nhận dạng giọng nói bị chậm trễ. Hãy khởi động lại Live để dùng lại micro."
 
+#: apps/mobile/components/models/voice-model-connection-actions.tsx
+#: apps/web/src/pages/settings/voice-model-connection-actions.tsx
+msgid "Speech server"
+msgstr "Máy chủ giọng nói"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
 #: apps/mobile/components/settings/spending-limit-row.tsx
@@ -17088,6 +17866,10 @@ msgstr "SSO tạm thời không khả dụng. Thử lại."
 msgid "Standard"
 msgstr "Tiêu chuẩn"
 
+#: packages/i18n/src/computer-usage.ts
+msgid "Standard computer"
+msgstr "Máy tính tiêu chuẩn"
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ComputerUsage.tsx
 msgid "Standard hours by computer"
@@ -17120,13 +17902,17 @@ msgid "Start over"
 msgstr "Làm lại từ đầu"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
+#: apps/web/src/pages/shell/chat/trial-upgrade-card.tsx
 msgid "Start plan"
 msgstr "Bắt đầu gói"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
 #: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/billing/ModelCredits.tsx
+#: apps/web/src/pages/shell/chat/trial-upgrade-card.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Start plan now"
 msgstr "Bắt đầu gói ngay"
@@ -17149,12 +17935,14 @@ msgstr "Bắt đầu dùng Rakazo"
 msgid "Start voice chat"
 msgstr "Bắt đầu trò chuyện bằng giọng nói"
 
-#: packages/i18n/src/computer-preview.ts
-msgid "Start with old archives. Back them up elsewhere before removing them."
-msgstr "Hãy bắt đầu với các kho lưu trữ cũ. Sao lưu chúng ở nơi khác trước khi xoá."
+#: apps/web/src/pages/shell/chat/trial-upgrade-card.tsx
+msgid "Start your plan in the mobile app's Billing settings."
+msgstr "Hãy bắt đầu gói trong phần cài đặt Thanh toán của ứng dụng di động."
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
+#: apps/web/src/pages/shell/chat/trial-upgrade-card.tsx
 msgid "Start your plan now?"
 msgstr "Bắt đầu gói ngay bây giờ?"
 
@@ -17199,8 +17987,6 @@ msgstr "Tỉnh/bang hoặc khu vực"
 #: apps/mobile/components/cards/run-error-sheet.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
-#: apps/web/src/pages/space/board-views.tsx
-#: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 #: packages/i18n/src/routine-approval.ts
@@ -17349,13 +18135,9 @@ msgstr "Đăng ký với {price} / tháng"
 msgid "Subscribe on the web"
 msgstr "Đăng ký trên web"
 
-#: apps/web/src/components/billing/CreditChoice.tsx
-msgid "Subscribe to AI included"
-msgstr "Đăng ký gói kèm AI"
-
-#: apps/web/src/components/billing/CreditChoice.tsx
-msgid "Subscribe with your own AI"
-msgstr "Đăng ký bằng AI của riêng bạn"
+#: packages/i18n/src/billing.ts
+msgid "Subscription"
+msgstr "Gói đăng ký"
 
 #: apps/mobile/lib/auth/use-subscription-sign-in.ts
 msgid "Subscription connected."
@@ -17414,6 +18196,11 @@ msgstr "Ủng hộ Rakazo"
 msgid "Supports images"
 msgstr "Hỗ trợ ảnh"
 
+#: apps/mobile/app/(settings)/appearance/custom-theme.tsx
+#: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
+msgid "Surface"
+msgstr "Bề mặt"
+
 #. Switches the account's timezone to this device's
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/components/settings/space-bots-model.tsx
@@ -17432,6 +18219,7 @@ msgstr "Chuyển tài khoản, đã đăng nhập bằng {0}"
 msgid "Switch anyway"
 msgstr "Vẫn chuyển"
 
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Switch model"
 msgstr "Đổi mô hình"
@@ -17482,6 +18270,11 @@ msgstr "Chuyển sang theo năm?"
 msgid "Switching accounts deletes unsent messages."
 msgstr "Chuyển tài khoản sẽ xoá các tin nhắn chưa gửi."
 
+#: apps/mobile/app/chat-model.tsx
+#: apps/web/src/pages/shell/composer/composer-model-picker.tsx
+msgid "Switching models means the next reply may take longer and use more tokens."
+msgstr "Đổi mô hình có nghĩa là phản hồi tiếp theo có thể mất nhiều thời gian hơn và dùng nhiều token hơn."
+
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Switching servers deletes unsent messages."
 msgstr "Đổi máy chủ sẽ xoá các tin nhắn chưa gửi."
@@ -17515,7 +18308,6 @@ msgid "Tab"
 msgstr "Tab"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
-#: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Table"
 msgstr "Bảng"
@@ -17546,24 +18338,9 @@ msgstr "Chạm để mở"
 msgid "Target"
 msgstr "Đích"
 
-#: apps/web/src/pages/space/board-views.tsx
-msgid "Task"
-msgstr "Tác vụ"
-
-#: apps/mobile/lib/board/board-list.tsx
-msgid "Task actions"
-msgstr "Thao tác tác vụ"
-
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/board.tsx
-#: apps/web/src/pages/space/Board.tsx
-#: packages/i18n/src/workspace-apps.ts
 msgid "Tasks"
 msgstr "Tác vụ"
-
-#: apps/web/src/pages/space/Board.tsx
-msgid "Tasks view"
-msgstr "Chế độ xem tác vụ"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -17582,10 +18359,6 @@ msgstr "Nhóm"
 msgid "Team Computer"
 msgstr "Máy tính nhóm"
 
-#: apps/mobile/components/cards/run-error-sheet.tsx
-msgid "Technical details"
-msgstr "Chi tiết kỹ thuật"
-
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Template"
 msgstr "Mẫu"
@@ -17598,6 +18371,20 @@ msgstr "Điều khoản"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Test connection"
 msgstr "Kiểm tra kết nối"
+
+#: apps/mobile/app/(settings)/model-settings.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
+msgid "Test model"
+msgstr "Kiểm tra mô hình"
+
+#: apps/mobile/app/(settings)/model-settings.tsx
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
+msgid "Test model?"
+msgstr "Kiểm tra mô hình?"
+
+#: apps/web/src/pages/model-settings/model-settings-panel.tsx
+msgid "Testing…"
+msgstr "Đang kiểm tra…"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Thanks for being an early user. Running Rakazo in the cloud has real costs, so it's now paid. It's still free if you <0>self-host</0>."
@@ -17616,6 +18403,12 @@ msgstr "Cảm ơn bạn đã góp ý"
 #: apps/web/src/components/BotEmailAddressField.tsx
 msgid "That address isn't available"
 msgstr "Địa chỉ đó không khả dụng"
+
+#: apps/mobile/app/paywall.tsx
+#: apps/web/src/components/billing/CreditChoice.tsx
+#: apps/web/src/pages/auth/Paywall.tsx
+msgid "That card isn’t eligible for a free trial, so your trial was cancelled at $0. Choose a plan below to subscribe immediately."
+msgstr "Thẻ đó không đủ điều kiện dùng thử miễn phí, nên bản dùng thử của bạn đã bị hủy với mức phí $0. Hãy chọn một gói bên dưới để đăng ký ngay."
 
 #: apps/mobile/app/pair.tsx
 msgid "That doesn’t look like a Rakazo pairing link."
@@ -17665,26 +18458,6 @@ msgstr "Mô hình dự phòng không thể trả lời. Hãy kiểm tra tín d�
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "The bot can use the file but won't see the picture."
 msgstr "Trợ lý dùng được tệp nhưng sẽ không thấy hình ảnh."
-
-#: apps/mobile/lib/cards/run-error-presentation.ts
-msgid "The bot couldn't finish its reply. Technical details includes the reported error."
-msgstr "Trợ lý không trả lời xong được. Chi tiết kỹ thuật có kèm lỗi được báo."
-
-#: apps/mobile/lib/cards/run-error-presentation.ts
-msgid "The bot couldn't reply because its provider's daily limit was reached."
-msgstr "Trợ lý không trả lời được vì nhà cung cấp đã chạm giới hạn ngày."
-
-#: apps/mobile/lib/cards/run-error-presentation.ts
-msgid "The bot couldn't reply because its provider's monthly limit was reached."
-msgstr "Trợ lý không trả lời được vì nhà cung cấp đã chạm giới hạn tháng."
-
-#: apps/mobile/lib/cards/run-error-presentation.ts
-msgid "The bot couldn't reply because its provider's usage limit was reached."
-msgstr "Trợ lý không trả lời được vì nhà cung cấp đã chạm giới hạn sử dụng."
-
-#: apps/mobile/lib/cards/run-error-presentation.ts
-msgid "The bot couldn't reply because its provider's weekly limit was reached."
-msgstr "Trợ lý không trả lời được vì nhà cung cấp đã chạm giới hạn tuần."
 
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
@@ -17764,10 +18537,22 @@ msgstr "Nhà cung cấp mô hình đã từ chối yêu cầu vì quá lớn. H�
 msgid "The model provider returned an error."
 msgstr "Nhà cung cấp mô hình trả về lỗi."
 
+#: packages/i18n/src/model-provider.ts
+msgid "The model replied without the expected tool call."
+msgstr "Mô hình đã trả lời nhưng không có lệnh gọi công cụ như mong đợi."
+
+#: packages/i18n/src/model-provider.ts
+msgid "The model returned a valid tool call."
+msgstr "Mô hình đã trả về một lệnh gọi công cụ hợp lệ."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "The model returned an unusable response. Try again."
 msgstr "Mô hình trả về phản hồi không dùng được. Thử lại."
+
+#: packages/i18n/src/model-provider.ts
+msgid "The model test timed out."
+msgstr "Kiểm tra mô hình đã hết thời gian chờ."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "The owner may have turned off its link or deleted it."
@@ -17777,17 +18562,13 @@ msgstr "Chủ sở hữu có thể đã tắt link hoặc đã xoá nó."
 msgid "The page and selected comment are sent to draft a revision."
 msgstr "Trang và bình luận đã chọn được gửi đi để soạn bản sửa."
 
-#: apps/mobile/lib/cards/run-error-presentation.ts
-msgid "The provider couldn't serve the model selected for this bot."
-msgstr "Nhà cung cấp không phục vụ được mô hình đã chọn cho trợ lý này."
+#: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+msgid "The provider rejected your credentials or quota. Check your key or billing, then save to reconnect."
+msgstr "Nhà cung cấp đã từ chối thông tin xác thực hoặc hạn mức của bạn. Hãy kiểm tra khóa hoặc thanh toán, rồi lưu để kết nối lại."
 
-#: apps/mobile/lib/cards/run-error-presentation.ts
-msgid "The provider received too many requests to answer this bot."
-msgstr "Nhà cung cấp nhận quá nhiều yêu cầu nên không trả lời được trợ lý này."
-
-#: apps/mobile/lib/cards/run-error-presentation.ts
-msgid "The provider refused the key this bot used for its reply."
-msgstr "Nhà cung cấp từ chối key mà trợ lý này dùng để trả lời."
+#: apps/mobile/lib/api/endpoint.ts
+msgid "The proxy at this address could not reach your computer"
+msgstr "Proxy tại địa chỉ này không thể kết nối tới máy tính của bạn"
 
 #: packages/i18n/src/bots/agent-import-errors.ts
 msgid "The reply looks cut off. Ask the Bot for the rest, then paste both."
@@ -17818,10 +18599,18 @@ msgstr "Link màn hình đã hết hạn."
 msgid "The selected memory provider is not available in this build."
 msgstr "Nhà cung cấp bộ nhớ đã chọn không có trong bản dựng này."
 
+#: packages/i18n/src/model-provider.ts
+msgid "The server accepted the request but the reply was incomplete."
+msgstr "Máy chủ đã chấp nhận yêu cầu nhưng phản hồi chưa đầy đủ."
+
 #: apps/mobile/lib/api/api.ts
 #: apps/mobile/lib/devices/paired-phone.ts
 msgid "The server changed while starting the request"
 msgstr "Máy chủ đã thay đổi khi đang bắt đầu yêu cầu"
+
+#: packages/i18n/src/model-provider.ts
+msgid "The server denied access. Check the connection credentials."
+msgstr "Máy chủ từ chối truy cập. Hãy kiểm tra thông tin xác thực kết nối."
 
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -17836,6 +18625,10 @@ msgstr "Máy chủ gặp sự cố"
 #: apps/mobile/lib/api/user-error.ts
 msgid "The server had a problem. Try again in a moment."
 msgstr "Máy chủ gặp sự cố. Thử lại sau giây lát."
+
+#: packages/i18n/src/model-provider.ts
+msgid "The server returned an error. Check the model, thinking level and protocol or try again later."
+msgstr "Máy chủ trả về lỗi. Hãy kiểm tra mô hình, mức độ suy luận và giao thức, hoặc thử lại sau."
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "The server's environment sets these clients until you add one here."
@@ -17864,7 +18657,10 @@ msgstr "Mô hình riêng của chúng đã bị xoá. Bạn có thể chọn l�
 msgid "Them"
 msgstr "Người kia"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/settings/ThemePicker.tsx
 msgid "Theme"
 msgstr "Giao diện"
 
@@ -17945,6 +18741,11 @@ msgstr "Đang suy luận…"
 msgid "This account is deactivated"
 msgstr "Tài khoản này đã bị vô hiệu hoá"
 
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept."
+msgstr "Địa chỉ này sẽ ngừng nhận thư và không thể được nhận lại. Trợ lý và các thư hiện có vẫn được giữ lại."
+
 #: apps/mobile/app/routine.tsx
 msgid "This also removes its message filter."
 msgstr "Thao tác này cũng gỡ bộ lọc tin nhắn của nó."
@@ -17975,22 +18776,6 @@ msgstr "Trợ lý này chưa có tên. Hãy xem lại để đặt tên."
 #: apps/web/src/pages/shell/computers/computer-view.tsx
 msgid "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
 msgstr "Trợ lý này chạy trên máy tính này, không phải máy Linux. Shell và tệp dùng thư mục home của bạn."
-
-#: apps/mobile/lib/cards/run-error-presentation.ts
-msgid "This bot's reply stopped at its key's daily limit. Your own key has its own limits."
-msgstr "Câu trả lời của trợ lý dừng vì key chạm giới hạn ngày. Key riêng của bạn có giới hạn riêng."
-
-#: apps/mobile/lib/cards/run-error-presentation.ts
-msgid "This bot's reply stopped at its key's monthly limit. Your own key has its own limits."
-msgstr "Câu trả lời của trợ lý dừng vì key chạm giới hạn tháng. Key riêng của bạn có giới hạn riêng."
-
-#: apps/mobile/lib/cards/run-error-presentation.ts
-msgid "This bot's reply stopped at its key's usage limit. Your own key has its own limits."
-msgstr "Câu trả lời của trợ lý dừng vì key chạm giới hạn sử dụng. Key riêng của bạn có giới hạn riêng."
-
-#: apps/mobile/lib/cards/run-error-presentation.ts
-msgid "This bot's reply stopped at its key's weekly limit. Your own key has its own limits."
-msgstr "Câu trả lời của trợ lý dừng vì key chạm giới hạn tuần. Key riêng của bạn có giới hạn riêng."
 
 #: apps/web/src/lib/calls/dictation.ts
 msgid "This browser can't detect when you stop talking. Use Chrome, the desktop app, or hold-to-talk in the composer."
@@ -18124,6 +18909,12 @@ msgstr "Link mời này không còn hiệu lực."
 msgid "This item is blocked for bots. Allow it in the Vault, or dismiss the request."
 msgstr "Mục này bị chặn với trợ lý. Hãy cho phép trong Quản lý khoá, hoặc bỏ qua yêu cầu."
 
+#: apps/mobile/components/voice/tinyasr-settings-section.tsx
+#: apps/web/src/pages/settings/TinyAsrSettingsRow.tsx
+#: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
+msgid "This language is not supported by the offline speech model yet."
+msgstr "Mô hình giọng nói ngoại tuyến chưa hỗ trợ ngôn ngữ này."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This limits only this Space's bots. Your other Spaces choose for their own."
@@ -18216,6 +19007,10 @@ msgstr "Mã ghép nối này không hợp lệ. Hãy tạo mã mới trên máy 
 msgid "This password appeared in a data breach. Choose another."
 msgstr "Mật khẩu này đã xuất hiện trong một vụ rò rỉ dữ liệu. Chọn mật khẩu khác."
 
+#: apps/web/src/components/computers/ComputerRestartButton.tsx
+msgid "This permanently deletes everything on this computer, including website sign-ins, for every bot that uses it. Chats stay."
+msgstr "Thao tác này xoá vĩnh viễn mọi thứ trên máy tính này, kể cả các phiên đăng nhập trang web, đối với mọi bot dùng máy tính này. Các cuộc trò chuyện vẫn được giữ lại."
+
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 msgid "This permanently deletes the routine and its run history."
@@ -18239,6 +19034,18 @@ msgstr "Thao tác này xoá vĩnh viễn mọi tin nhắn và dừng việc đan
 msgid "This phone"
 msgstr "Điện thoại này"
 
+#: packages/i18n/src/billing.ts
+msgid "This plan's included usage is used up until {date}."
+msgstr "Mức sử dụng đi kèm gói này đã dùng hết cho đến {date}."
+
+#: packages/i18n/src/billing.ts
+msgid "This plan's included usage is used up until {date}. Added credits still pay for it."
+msgstr "Mức sử dụng đi kèm gói này đã dùng hết cho đến {date}. Tín dụng đã thêm vẫn được dùng để thanh toán."
+
+#: apps/mobile/app/dashboard/index.tsx
+msgid "This prompt is no longer awaiting an answer."
+msgstr "Yêu cầu này không còn chờ câu trả lời nữa."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
 msgid "This recording is already open. Close it there first."
@@ -18253,6 +19060,7 @@ msgstr "Thao tác này xoá mọi tin nhắn và dừng việc đang làm. Trợ
 msgid "This removes the connection from every space."
 msgstr "Thao tác này gỡ kết nối khỏi mọi không gian."
 
+#: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "This removes the entry from your calendar."
 msgstr "Thao tác này sẽ xóa mục khỏi lịch của bạn."
@@ -18283,6 +19091,11 @@ msgstr "Yêu cầu này quá lớn đối với mô hình. Hãy gửi ít nội 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "This reset link is invalid or expired"
 msgstr "Link đặt lại này không hợp lệ hoặc đã hết hạn"
+
+#: apps/mobile/app/(settings)/team-conversation.tsx
+#: apps/web/src/pages/settings/ExternalConversationSettings.tsx
+msgid "This room only"
+msgstr "Chỉ phòng này"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "This routine checks a connected service for new events and runs when it finds a match."
@@ -18335,6 +19148,16 @@ msgstr "Liên kết thiết lập này không hợp lệ hoặc đã hết hạn
 msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
 msgstr "Phương thức đăng nhập này chưa được liên kết. Hãy tiếp tục bằng email và để trống mật khẩu để nhận mã."
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "This skill has a newer version. Saving your text replaces it."
+msgstr "Kỹ năng này có phiên bản mới hơn. Lưu văn bản của bạn sẽ thay thế phiên bản đó."
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "This skill no longer exists"
+msgstr "Kỹ năng này không còn tồn tại"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -18374,7 +19197,11 @@ msgstr "Đã suy luận"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/components/thread/header/chat-header-title.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
 #: apps/mobile/components/thread/thread-header.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/chat/chat-header.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
 msgid "Thread"
 msgstr "Luồng"
 
@@ -18386,6 +19213,10 @@ msgstr "Đến"
 #: packages/i18n/src/cron.ts
 msgid "Thursday"
 msgstr "Thứ Năm"
+
+#: packages/i18n/src/workspace-apps.ts
+msgid "Ticket"
+msgstr "Phiếu"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Tie"
@@ -18415,11 +19246,9 @@ msgstr "Thời gian có thể khác"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/components/views/table-view.tsx
-#: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Title"
@@ -18443,11 +19272,6 @@ msgstr "Đến {0}"
 #: packages/i18n/src/vault.ts
 msgid "To add"
 msgstr "Để thêm"
-
-#: apps/mobile/lib/board/board.ts
-#: apps/web/src/pages/space/ticket-status.ts
-msgid "To do"
-msgstr "Cần làm"
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "To turn this off, use Withdraw all permissions in Account → AI data sharing."
@@ -18536,10 +19360,15 @@ msgstr "Tên công cụ"
 msgid "Tool permissions"
 msgstr "Quyền công cụ"
 
+#: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Tools"
 msgstr "Công cụ"
+
+#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+msgid "Tools and commands"
+msgstr "Công cụ và lệnh"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/web/src/pages/plugins/parts.tsx
@@ -18562,6 +19391,10 @@ msgstr "Tổng"
 #: packages/i18n/src/workspace-apps.ts
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "Theo dõi liên hệ, giao dịch, dự án và các danh sách tuỳ chỉnh do trợ lý của bạn cập nhật"
+
+#: packages/i18n/src/account/onboarding-apps.ts
+msgid "Tracks issues and PRs"
+msgstr "Theo dõi issue và PR"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -18597,13 +19430,13 @@ msgstr "Bản ghi lời đã sẵn sàng"
 msgid "Transcript turns"
 msgstr "Lượt lời trong bản ghi"
 
-#: apps/mobile/app/(settings)/voice.tsx
-#: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/mobile/components/voice/voice-transcription-fields.tsx
+#: apps/web/src/components/settings/VoiceTranscriptionFields.tsx
 msgid "Transcription API key"
 msgstr "API key chuyển giọng nói thành chữ"
 
-#: apps/mobile/app/(settings)/voice.tsx
-#: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/mobile/components/voice/voice-transcription-fields.tsx
+#: apps/web/src/components/settings/VoiceTranscriptionFields.tsx
 msgid "Transcription model"
 msgstr "Mô hình chuyển giọng nói thành chữ"
 
@@ -18615,13 +19448,13 @@ msgstr "Yêu cầu chuyển giọng nói thành chữ quá thời gian."
 msgid "Transcription response is too large."
 msgstr "Kết quả chuyển giọng nói thành chữ quá lớn."
 
-#: apps/mobile/app/(settings)/voice.tsx
-#: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/mobile/components/voice/voice-transcription-fields.tsx
+#: apps/web/src/components/settings/VoiceTranscriptionFields.tsx
 msgid "Transcription server URL"
 msgstr "URL máy chủ chuyển giọng nói thành chữ"
 
-#: apps/mobile/app/(settings)/voice.tsx
-#: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/mobile/components/voice/voice-transcription-fields.tsx
+#: apps/web/src/components/settings/VoiceTranscriptionFields.tsx
 msgid "Transcription vocabulary"
 msgstr "Từ vựng chuyển giọng nói thành chữ"
 
@@ -18647,6 +19480,10 @@ msgstr "Đối xử như một người"
 msgid "Trial"
 msgstr "Dùng thử"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Trial ends"
+msgstr "Dùng thử kết thúc"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/billing.ts
 msgid "Nlt+k3"
@@ -18656,6 +19493,11 @@ msgstr "Bản dùng thử kết thúc vào {day}"
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Trials get fewer hours to prevent abuse."
 msgstr "Bản dùng thử được ít giờ hơn để tránh lạm dụng."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/routine-event-messages.ts
+msgid "trigger"
+msgstr "điều kiện kích hoạt"
 
 #: apps/web/src/components/ErrorNotice.tsx
 msgid "Troubleshoot"
@@ -18691,6 +19533,7 @@ msgstr "Trang tin cậy"
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/onboarding/first-bot.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 #: apps/web/src/pages/routines/RoutineRunHistory.tsx
 #: apps/web/src/pages/SharedPage.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
@@ -18700,13 +19543,16 @@ msgstr "Trang tin cậy"
 msgid "Try again"
 msgstr "Thử lại"
 
+#: apps/mobile/lib/composer/composer-dictation.ts
+msgid "Try again later."
+msgstr "Hãy thử lại sau."
+
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/app/artifacts.tsx
-#: apps/mobile/app/board.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/calendar/index.tsx
 #: apps/mobile/app/collections/index.tsx
@@ -18720,6 +19566,7 @@ msgstr "Thử lại"
 #: apps/mobile/app/search.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
+#: apps/mobile/components/inbox/account-inbox-actions.ts
 #: apps/mobile/components/inbox/account-switching.ts
 #: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
@@ -18734,7 +19581,6 @@ msgstr "Thử lại"
 #: apps/mobile/components/thread/thread-header.tsx
 #: apps/mobile/components/thread/thread-pins.ts
 #: apps/mobile/components/thread/thread-screen.tsx
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
@@ -18754,7 +19600,6 @@ msgstr "Thử lại."
 msgid "Try it"
 msgstr "Dùng thử"
 
-#: apps/mobile/app/paywall.tsx
 #: apps/mobile/components/models/starter-credit-recovery-button.tsx
 #: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
@@ -18817,15 +19662,21 @@ msgstr "Chưa gán"
 msgid "Unavailable"
 msgstr "Không khả dụng"
 
+#: packages/i18n/src/voice.ts
+msgid "Unavailable connection"
+msgstr "Kết nối không khả dụng"
+
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Unavailable organization model"
 msgstr "Mô hình tổ chức không khả dụng"
 
+#: apps/mobile/app/chat-model.tsx
 #: apps/mobile/components/cards/change-undo.tsx
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
+#: apps/web/src/pages/shell/composer/composer-model-picker.tsx
 msgid "Undo"
 msgstr "Hoàn tác"
 
@@ -18844,9 +19695,24 @@ msgid "Unit"
 msgstr "Đơn vị"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Unlink"
 msgstr "Huỷ liên kết"
+
+#: apps/mobile/components/bots/bot-email.tsx
+msgid "Unlink {address}?"
+msgstr "Hủy liên kết {address}?"
+
+#: apps/web/src/components/BotEmailAddressField.tsx
+msgid "Unlink {unlinking}?"
+msgstr "Hủy liên kết {unlinking}?"
+
+#: apps/mobile/components/bots/bot-email.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Unlink email address"
+msgstr "Hủy liên kết địa chỉ email"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
@@ -19069,14 +19935,13 @@ msgstr "Nâng cấp"
 msgid "Upgrade now"
 msgstr "Nâng cấp ngay"
 
+#: apps/web/src/components/billing/ModelCredits.tsx
+msgid "Upgrade your plan, add extra credits, or connect your own AI for unlimited usage."
+msgstr "Nâng cấp gói, thêm tín dụng hoặc kết nối AI của riêng bạn để dùng không giới hạn."
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Upload"
 msgstr "Tải lên"
-
-#: apps/mobile/lib/board/new-ticket-sheet.tsx
-#: apps/web/src/pages/space/ticket-priority.ts
-msgid "Urgent"
-msgstr "Khẩn cấp"
 
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 msgid "URL"
@@ -19108,9 +19973,16 @@ msgstr "USD (để trống nếu không giới hạn)"
 
 #. Switches the saved timezone to this device's, e.g. 'Use Pacific/Auckland'
 #. placeholder {0}: deviceTimezone.replaceAll("_", " ")
+#. placeholder {0}: offer.label
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/shell/composer/composer-model-picker.tsx
 msgid "Use {0}"
 msgstr "Dùng {0}"
+
+#: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
+msgid "Use {account}"
+msgstr "Dùng {account}"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Use {hostLabel}"
@@ -19161,10 +20033,6 @@ msgstr "Dùng cài đặt tài khoản cho {label}"
 msgid "Use an account with the same email address"
 msgstr "Dùng tài khoản có cùng địa chỉ email"
 
-#: apps/mobile/app/paywall.tsx
-msgid "Use an AI subscription or API key."
-msgstr "Dùng gói đăng ký AI hoặc khoá API."
-
 #: apps/mobile/app/meeting-calendar.tsx
 msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
 msgstr "Dùng mật khẩu ứng dụng tạo riêng cho Rakazo. Rakazo đọc các cuộc họp sắp tới của bạn, và bạn chọn những cuộc họp mà trợ lý của bạn tham gia."
@@ -19177,14 +20045,18 @@ msgstr "Dùng URL http hoặc https"
 msgid "Use cloud only"
 msgstr "Chỉ dùng đám mây"
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
+msgid "Use connected account"
+msgstr "Dùng tài khoản đã kết nối"
+
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Use default"
+msgstr "Dùng mặc định"
+
 #: apps/mobile/app/server.tsx
 msgid "Use default server"
 msgstr "Dùng máy chủ mặc định"
-
-#: apps/mobile/components/cards/AppConnectCard.tsx
-#: apps/web/src/pages/shell/chat/message-cards.tsx
-msgid "Use existing"
-msgstr "Dùng tài khoản hiện có"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -19223,6 +20095,16 @@ msgstr "Dùng máy tính của tôi"
 msgid "Use my subscription or API key"
 msgstr "Dùng gói đăng ký hoặc API key của tôi"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Use newer version"
+msgstr "Dùng phiên bản mới hơn"
+
+#: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
+msgid "Use original account"
+msgstr "Dùng tài khoản gốc"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Use Protected input for passwords."
 msgstr "Dùng Ô nhập được bảo vệ cho mật khẩu."
@@ -19239,6 +20121,15 @@ msgstr "Dùng phiên"
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "Use space default"
 msgstr "Dùng mặc định của không gian"
+
+#: apps/mobile/lib/composer/composer-dictation.ts
+#: apps/web/src/pages/shell/composer/TinyAsrSetupDialog.tsx
+msgid "Use system speech"
+msgstr "Dùng giọng nói của hệ thống"
+
+#: apps/mobile/components/cards/AppConnectCard.tsx
+msgid "Use this account"
+msgstr "Dùng tài khoản này"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Use up to {ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most {ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each."
@@ -19258,7 +20149,7 @@ msgid "Use your bots from scripts and other agents"
 msgstr "Dùng trợ lý của bạn từ script và các trợ lý khác"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: apps/web/src/components/account/PlanIntro.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "Dùng gói đăng ký ChatGPT hoặc Claude của bạn, thêm khoá API hoặc mua tín dụng AI."
 
@@ -19267,7 +20158,7 @@ msgid "Use your own AI account or API key. You can also try Rakazo with free sta
 msgstr "Dùng tài khoản AI hoặc khoá API của riêng bạn. Bạn cũng có thể dùng thử Rakazo với tín dụng khởi đầu miễn phí, sau đó kết nối AI của bạn hoặc mua thêm tín dụng."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: apps/web/src/components/account/PlanIntro.tsx
 msgid "Use your own AI or ours"
 msgstr "Dùng AI của bạn hoặc của chúng tôi"
 
@@ -19332,6 +20223,14 @@ msgstr "Dùng thông tin đăng nhập {hostCredentialSource} của chính máy 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Uses this server's own {source} credentials to access {provider}."
 msgstr "Dùng thông tin đăng nhập {source} của chính máy chủ này để truy cập {provider}."
+
+#: apps/web/src/components/billing/ModelCredits.tsx
+msgid "Using Rakazo credits"
+msgstr "Đang dùng tín dụng Rakazo"
+
+#: apps/web/src/components/billing/ModelCredits.tsx
+msgid "Using Rakazo credits. Free plan ends {freeUntil}."
+msgstr "Đang dùng tín dụng Rakazo. Gói miễn phí kết thúc {freeUntil}."
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Using your API key"
@@ -19423,6 +20322,7 @@ msgstr "Phiên bản"
 msgid "Via {0}"
 msgstr "Qua {0}"
 
+#: packages/i18n/src/billing.ts
 #: packages/i18n/src/model-provider.ts
 msgid "Video"
 msgstr "Video"
@@ -19469,6 +20369,14 @@ msgstr "Xem hồ sơ"
 msgid "View source"
 msgstr "Xem nguồn"
 
+#: apps/mobile/components/thread/reply-line.tsx
+msgid "View thread"
+msgstr "Xem chuỗi tin nhắn"
+
+#: apps/web/src/pages/shell/chat/chat-context.tsx
+msgid "View thread: {excerpt}"
+msgstr "Xem chuỗi tin nhắn: {excerpt}"
+
 #: apps/mobile/app/meetings.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "View transcript"
@@ -19493,6 +20401,7 @@ msgstr "Trợ lý xem được"
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
+#: packages/i18n/src/billing.ts
 msgid "Voice"
 msgstr "Giọng nói"
 
@@ -19553,6 +20462,10 @@ msgstr "Đang chờ Chrome ghép nối. Hãy dán mã kết nối vào tiện í
 msgid "Waiting for microphone audio…"
 msgstr "Đang chờ âm thanh từ micro…"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Waiting for microphone audio…"
+msgstr "Đang chờ âm thanh từ micrô…"
+
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Waiting for this bot’s response."
 msgstr "Đang chờ trợ lý này phản hồi."
@@ -19593,6 +20506,10 @@ msgstr "Đánh thức"
 msgid "Wallet"
 msgstr "Ví"
 
+#: packages/i18n/src/billing.ts
+msgid "Web search"
+msgstr "Tìm kiếm trên web"
+
 #: packages/i18n/src/chat/working-label.ts
 msgid "Web searches · {count}"
 msgstr "Tìm kiếm trên web · {count}"
@@ -19609,6 +20526,8 @@ msgstr "Ứng dụng web, máy tính và di động"
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/shell/chat/routine-event-row.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Webhook"
 msgstr "Webhook"
 
@@ -19771,6 +20690,11 @@ msgstr "Khi nào trợ lý hỏi bạn trước khi hành động."
 msgid "When enabled, audio stays on this Mac. Your voice provider receives text and screen context."
 msgstr "Khi bật, âm thanh sẽ ở lại trên máy Mac này. Nhà cung cấp giọng nói của bạn nhận văn bản và ngữ cảnh màn hình."
 
+#: apps/mobile/app/(settings)/onboarding/apps.tsx
+#: apps/web/src/pages/onboarding/apps-step.tsx
+msgid "When Google asks, check “Select all”."
+msgstr "Khi Google hỏi, hãy chọn “Chọn tất cả”."
+
 #: apps/mobile/app/bot-settings.tsx
 msgid "When it finishes or needs input"
 msgstr "Khi nó xong việc hoặc cần bạn nhập thêm"
@@ -19799,6 +20723,16 @@ msgstr "Khi nào dùng"
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "When to use it"
 msgstr "Khi nào dùng nó"
+
+#: apps/mobile/components/settings/approval-settings-rows.tsx
+#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+msgid "When you’re away"
+msgstr "Khi bạn vắng mặt"
+
+#: apps/mobile/app/(settings)/signup-survey.tsx
+#: apps/web/src/components/account/SignupSurvey.tsx
+msgid "Where did you hear about us?"
+msgstr "Bạn biết đến chúng tôi từ đâu?"
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Where it runs"
@@ -19861,14 +20795,14 @@ msgstr "Mũ phù thuỷ"
 msgid "Woke"
 msgstr "Đã đánh thức"
 
-#: apps/mobile/lib/board/board.ts
-#: apps/web/src/pages/space/ticket-status.ts
-msgid "Won't do"
-msgstr "Sẽ không làm"
-
 #: packages/i18n/src/account/signup-survey.ts
 msgid "Work"
 msgstr "Công việc"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/routine-event-messages.ts
+msgid "workflow"
+msgstr "quy trình"
 
 #: apps/mobile/components/bots/bot-avatar.tsx
 #: apps/mobile/components/inbox/inbox-activity.tsx
@@ -19908,10 +20842,6 @@ msgstr "Hoạt động khi điện thoại này kết nối cùng mạng Wi-Fi v
 msgid "Works with"
 msgstr "Dùng được với"
 
-#: apps/web/src/components/billing/CreditChoice.tsx
-msgid "Works with your ChatGPT or Claude plan."
-msgstr "Dùng được với gói ChatGPT hoặc Claude của bạn."
-
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Workspace"
 msgstr "Không gian làm việc"
@@ -19938,6 +20868,10 @@ msgstr "Viết thủ công"
 #: apps/mobile/app/routine.tsx
 msgid "Write what this routine should do."
 msgstr "Viết việc tác vụ định kỳ này cần làm."
+
+#: packages/i18n/src/computer-usage.ts
+msgid "XL computer"
+msgstr "Máy tính XL"
 
 #: packages/i18n/src/billing.ts
 msgid "year"
@@ -20030,6 +20964,24 @@ msgstr "Bạn đã sẵn sàng"
 msgid "You're not a server admin"
 msgstr "Bạn không phải quản trị viên máy chủ"
 
+#: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're out of Rakazo credits, which pay for computer time."
+msgstr "Bạn đã hết credit Rakazo, vốn dùng để trả cho thời gian sử dụng máy tính."
+
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're out of Rakazo credits."
+msgstr "Bạn đã hết credit Rakazo."
+
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're out of this month's included AI usage."
+msgstr "Bạn đã dùng hết lượng AI đi kèm của tháng này."
+
+#: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're out of this month's included usage, which pays for computer time."
+msgstr "Bạn đã dùng hết lượng sử dụng đi kèm của tháng này, vốn dùng để trả cho thời gian sử dụng máy tính."
+
 #: apps/mobile/lib/models/model-sign-in.ts
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "You're signed in again."
@@ -20116,6 +21068,7 @@ msgid "Your card is charged the prorated difference today."
 msgstr "Thẻ của bạn bị trừ phần chênh lệch theo tỷ lệ hôm nay."
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your card was not charged"
 msgstr "Thẻ của bạn chưa bị trừ tiền"
@@ -20187,10 +21140,6 @@ msgstr "OpenRouter của bạn"
 msgid "Your other spaces stay private"
 msgstr "Các không gian khác của bạn vẫn riêng tư"
 
-#: apps/web/src/components/billing/CreditChoice.tsx
-msgid "Your own AI"
-msgstr "AI của riêng bạn"
-
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your plan becomes {annualPrice} / year when your trial ends."
 msgstr "Gói của bạn sẽ là {annualPrice} / năm khi hết dùng thử."
@@ -20237,6 +21186,7 @@ msgid "Your recordings are sent for transcription, and text you play is sent to 
 msgstr "Bản ghi âm được gửi đi để chuyển thành chữ, và văn bản bạn phát được gửi đi để tạo giọng nói."
 
 #: apps/mobile/components/inbox/inbox-error-state.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 msgid "Your session expired"
 msgstr "Phiên của bạn đã hết hạn"
 
@@ -20270,12 +21220,21 @@ msgid "Your team of AI bots"
 msgstr "Đội trợ lý AI của bạn"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
+msgid "Your trial ends and Google Play charges {price} today."
+msgstr "Bản dùng thử của bạn kết thúc và Google Play sẽ tính phí {price} hôm nay."
+
+#: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
+#: apps/web/src/pages/shell/chat/trial-upgrade-card.tsx
 msgid "Your trial ends and your card is charged {price} today."
 msgstr "Bản dùng thử kết thúc và thẻ của bạn bị trừ {price} hôm nay."
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/components/cards/TrialUpgradeCard.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
+#: apps/web/src/pages/shell/chat/trial-upgrade-card.tsx
 msgid "Your trial ends and your card is charged today."
 msgstr "Bản dùng thử kết thúc và thẻ của bạn bị trừ tiền hôm nay."
 
@@ -20296,6 +21255,30 @@ msgstr "Nhà cung cấp giọng nói của bạn đã hết tín dụng."
 #: packages/i18n/src/user-error.ts
 msgid "Your voice provider key was rejected."
 msgstr "Key của nhà cung cấp giọng nói bị từ chối."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Your workspace backup was skipped ({used} of {max} files). Find where the most files are in the workspace so we can remove at least {excessCount}. Do not delete anything until I confirm."
+msgstr "Bản sao lưu không gian làm việc của bạn đã bị bỏ qua ({used}/{max} tệp). Hãy tìm nơi có nhiều tệp nhất trong không gian làm việc để chúng ta có thể xoá ít nhất {excessCount}. Đừng xoá bất cứ thứ gì cho đến khi tôi xác nhận."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Your workspace backup was skipped ({used} of {max} files). Find where the most files are, starting with old archives, so we can remove at least {excessCount}. Do not delete anything until I confirm."
+msgstr "Bản sao lưu không gian làm việc của bạn đã bị bỏ qua ({used}/{max} tệp). Hãy tìm nơi có nhiều tệp nhất, bắt đầu từ các bản lưu trữ cũ, để chúng ta có thể xoá ít nhất {excessCount}. Đừng xoá bất cứ thứ gì cho đến khi tôi xác nhận."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Your workspace backup was skipped ({used} of {max} limit). List the largest files and folders in the workspace so we can free at least {size}. Do not delete anything until I confirm."
+msgstr "Bản sao lưu không gian làm việc của bạn đã bị bỏ qua ({used}/{max} giới hạn). Hãy liệt kê các tệp và thư mục lớn nhất trong không gian làm việc để chúng ta có thể giải phóng ít nhất {size}. Đừng xoá bất cứ thứ gì cho đến khi tôi xác nhận."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Your workspace backup was skipped ({used} of {max} limit). List the largest files and old archives in the workspace so we can free at least {size}. Do not delete anything until I confirm."
+msgstr "Bản sao lưu không gian làm việc của bạn đã bị bỏ qua ({used}/{max} giới hạn). Hãy liệt kê các tệp lớn nhất và các bản lưu trữ cũ trong không gian làm việc để chúng ta có thể giải phóng ít nhất {size}. Đừng xoá bất cứ thứ gì cho đến khi tôi xác nhận."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Your workspace backup was skipped because there are too many files. Find where the most files are in the workspace and list what we can move or remove. Do not delete anything until I confirm."
+msgstr "Bản sao lưu không gian làm việc của bạn đã bị bỏ qua vì có quá nhiều tệp. Hãy tìm nơi có nhiều tệp nhất trong không gian làm việc và liệt kê những gì chúng ta có thể di chuyển hoặc xoá. Đừng xoá bất cứ thứ gì cho đến khi tôi xác nhận."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Your workspace backup was skipped. Check the workspace for large files or folders we can move or remove, and list them before deleting anything."
+msgstr "Bản sao lưu không gian làm việc của bạn đã bị bỏ qua. Hãy kiểm tra không gian làm việc để tìm các tệp hoặc thư mục lớn mà chúng ta có thể di chuyển hoặc xoá, và liệt kê chúng trước khi xoá bất cứ thứ gì."
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx

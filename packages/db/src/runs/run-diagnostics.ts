@@ -1,6 +1,8 @@
 import { BUILTIN_TOOL_NAMES, RunStatus } from "@rakazo/contracts";
 import {
   formatCompactDuration,
+  keysetPage,
+  keysetTake,
   normalizeRunError,
   PERSON_RUN_TRIGGERS,
   POPULAR_MODEL_PROVIDER_IDS,
@@ -70,7 +72,7 @@ export async function readRunDiagnostics(
       where: { spaceId, threadId, runId: run.id, type: "agent.tool.completed" },
       select: { id: true, payload: true },
       orderBy: { seq: "desc" },
-      take: limit + 1,
+      take: keysetTake(limit),
     }),
     prisma.usageRecord.aggregate({
       where: { spaceId, userId, runId: run.id, createdAt: { gte: run.createdAt } },
@@ -105,7 +107,8 @@ export async function readRunDiagnostics(
     );
   }
   if (usage._sum.totalTokens !== null) lines.push(`Tokens: ${usage._sum.totalTokens}`);
-  const calls = events.slice(0, limit).flatMap(({ id, payload }) => {
+  const { items: sampledEvents, hasMore } = keysetPage(events, limit);
+  const calls = sampledEvents.flatMap(({ id, payload }) => {
     const call = readJsonColumn(
       toolCompletion.nullable(),
       payload,
@@ -116,7 +119,7 @@ export async function readRunDiagnostics(
   });
   if (calls.length) {
     lines.push(
-      `Tool calls${events.length > limit ? " (latest sample)" : ""}: ${calls.length} · Errors: ${calls.filter((c) => c.outcome === "error").length}`,
+      `Tool calls${hasMore ? " (latest sample)" : ""}: ${calls.length} · Errors: ${calls.filter((c) => c.outcome === "error").length}`,
     );
     lines.push("Longest calls (may overlap):");
     for (const call of calls.sort((a, b) => b.durationMs - a.durationMs).slice(0, 3)) {

@@ -27,8 +27,8 @@ export function McpAppFrame({
       inert={empty}
       data-testid="mcp-app"
     >
-      <div className="mb-1.5 px-1 text-label text-muted-foreground" dir="auto">
-        {block.server}
+      <div className="mb-1.5 px-1 text-label text-muted-foreground wrap-anywhere">
+        <span dir="auto">{block.server}</span>
       </div>
       <BuiCard
         className={cn(

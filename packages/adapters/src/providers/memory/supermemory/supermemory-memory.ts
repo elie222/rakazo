@@ -8,13 +8,13 @@ import {
 } from "../../../memory/memory-provider-descriptor.js";
 import {
   classifyLocalServiceSettings,
+  localServiceRequiresPrivateEndpoint,
   revalidateLocalServiceSettings,
 } from "../../../network/local-service-endpoint.js";
 import {
   createSupermemoryProvider,
   decodeLegacySupermemoryCredentials,
   prepareSupermemoryConnection,
-  supermemoryRequiresPrivateEndpoint,
 } from "./supermemory-memory-provider.js";
 
 function apiKey(label: string, mode: string): ProviderSettingsField {
@@ -40,7 +40,7 @@ export const supermemoryMemory: MemoryProviderDefinition = {
     connectionLabel: (settings) =>
       settings.mode === "cloud" ? "Supermemory Cloud" : selfHostedLabel(settings),
   },
-  requiresPrivateEndpoint: supermemoryRequiresPrivateEndpoint,
+  requiresPrivateEndpoint: localServiceRequiresPrivateEndpoint,
   classifySettings: classifyLocalServiceSettings,
   revalidate: revalidateLocalServiceSettings,
   prepare: prepareSupermemoryConnection,

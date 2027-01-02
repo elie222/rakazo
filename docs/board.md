@@ -1,22 +1,26 @@
-# Tasks
+# Lists
 
 > [!NOTE]
-> Tasks is a Labs feature. Each account turns it on in **Settings → Labs**, or a
-> self-hosted server turns it on for everyone with `TICKET_BOARD_ENABLED=true` on the API and
-> worker. See [Configuration](./self-host-configuration.md).
+> Lists replaced the earlier Tasks board. It is available to every account without a
+> **Settings → Labs** toggle, and the `TICKET_BOARD_ENABLED` environment variable has been removed.
 
-Tasks is a shared task list and kanban board that you and your bots both work from. In a wide web
-or desktop window, choose **Tasks** next to **Chats** in the navigation rail. On a narrow web
-screen, choose **Tasks** from the account menu instead. In the iOS and Android apps, choose
-**Tasks** in the **Apps** menu or Settings.
+Lists lets you and your bots keep structured records—such as trackers, inventories, contacts, or
+plans—and view or update them in one place.
 
-Select **New task**, enter a **Title**, choose a bot under **Owner**, and select **Create**.
+- **On web and desktop**, **Lists** is in the navigation rail once you have a list. Change that with
+  **Lists in sidebar** in **Settings → General**. In a narrow window or a phone browser, where there
+  is no rail, go to `/app/collections`. Show a list as a **Table**, **Board**, **Calendar** or
+  **List**.
+- **In the iOS and Android apps**, open **Lists** from your account screen, or from the apps menu once
+  you have a list.
 
-Tasks move through **To do**, **In progress**, **In review**, **Blocked**, **Done** and
-**Won't do**. Each has a title, description, owner, priority and comments. You (and your bots) can
-archive and restore tasks, and filter by **All tasks**, **Open tasks**, or **Archived**. On web
-and desktop, you can also switch between **Kanban** and **Table** views outside **Archived**.
+To start one, select **New list** or ask a bot.
 
-Assign a task to a bot and it starts working on it. Bots can also create, update and comment on
-tasks themselves. Task work stays out of your chats, but a bot that needs you still posts a card in
-its chat.
+Bots can read and update lists directly, and [Pages](./pages.md#apps-built-on-your-lists) can build
+interactive apps backed by your lists.
+
+## Your old tasks
+
+If you had any tasks, updating moved them to a list, with their status, priority, assignee,
+description, comments and archived state. It opens as a board on web and desktop. The assignee is now
+plain text, so setting it doesn't start a bot. Ask the bot in chat instead.

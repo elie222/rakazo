@@ -9,9 +9,14 @@ import {
 } from "@rakazo/adapters";
 import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import type { Actor } from "@rakazo/contracts";
-import { LIFECYCLE_EMAIL_KINDS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, billingAccountForOrganization, claimProductEmail, createDb } from "@rakazo/db";
+import {
+  asSystem,
+  billingAccountForOrganization,
+  billingConfiguration,
+  claimProductEmail,
+  createDb,
+} from "@rakazo/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBillingService } from "../billing/billing.js";
 import {
@@ -22,7 +27,12 @@ import {
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 const WEB_ORIGIN = "https://app.example.test";
+/** The mails this file covers; note-emails.postgres.test.ts has the others. */
+const KINDS = ["model-credit", "agent-import"] as const;
 type LifecycleJob = BackgroundJobPayloads["email.lifecycle"];
+const { plans: PLANS } = billingConfiguration()!;
+const STARTER_MICROS = BigInt(PLANS.trial.includedCreditCents) * 10_000n;
+const PLAN_CREDIT_MICROS = BigInt(PLANS.standard.includedCreditCents) * 10_000n;
 
 dbTests("model connection email", () => {
   const stamp = `connect-${process.pid}-${Date.now()}`;
@@ -56,7 +66,7 @@ dbTests("model connection email", () => {
       stores: [new GooglePlayBillingProvider(play.config())],
       webOrigin: WEB_ORIGIN,
       scheduleLifecycleEmail: lifecycleEmailScheduler({
-        kinds: LIFECYCLE_EMAIL_KINDS,
+        kinds: KINDS,
         prisma,
         jobs,
         webOrigin: WEB_ORIGIN,
@@ -65,7 +75,7 @@ dbTests("model connection email", () => {
       }),
     });
     send = createLifecycleEmailSender({
-      kinds: LIFECYCLE_EMAIL_KINDS,
+      kinds: KINDS,
       prisma,
       email,
       jobs,
@@ -153,7 +163,7 @@ dbTests("model connection email", () => {
     ]);
     expect(await balance(id)).toBe(0n);
     await send(added[0]!.payload as LifecycleJob);
-    expect(await balance(id)).toBe(2_000_000n);
+    expect(await balance(id)).toBe(STARTER_MICROS);
   });
 
   it("queues one job a day after an own-key plan starts, grants the credit and mails it once", async () => {
@@ -179,7 +189,7 @@ dbTests("model connection email", () => {
 
     const [message, ...extra] = sentTo(id);
     expect(extra).toHaveLength(0);
-    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS + 2_000_000n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS + STARTER_MICROS);
     expect(message!.subject).toBe("Test subject");
     expect(message!.text).toContain(`${WEB_ORIGIN}/app`);
     expect(message!.text).toContain(`${WEB_ORIGIN}/sign-in?next=%2Fonboarding%2Fmodel`);
@@ -197,7 +207,7 @@ dbTests("model connection email", () => {
 
   it("skips the reminder after the trial owner has tried the starter credits", async () => {
     const { id, job } = await subscriber("tried", billing, true);
-    expect(await balance(id)).toBe(2_000_000n);
+    expect(await balance(id)).toBe(STARTER_MICROS);
     await prisma.modelCreditLot.updateMany({
       where: { organizationId: id },
       data: { usedMicros: 1n, availableMicros: 1_999_999n },
@@ -221,8 +231,7 @@ dbTests("model connection email", () => {
       message: { subject: "Test", text: "Test", html: "<p>Test</p>" },
     });
     expect(sentTo(id)).toHaveLength(0);
-    // Keeps its $5 monthly unified allowance without adding a BYOK starter grant.
-    expect(await balance(id)).toBe(5_000_000n);
+    expect(await balance(id)).toBe(PLAN_CREDIT_MICROS);
   });
 
   it("drops the job once the owner has connected a model", async () => {
@@ -301,7 +310,7 @@ dbTests("model connection email", () => {
     });
     await send(job);
     expect(sentTo(id)).toHaveLength(1);
-    expect(await balance(id)).toBe(2_000_001n);
+    expect(await balance(id)).toBe(STARTER_MICROS + 1n);
   });
 
   it("writes only to a verified, active owner who has not opted out, of an organization that is staying", async () => {
@@ -356,7 +365,7 @@ dbTests("model connection email", () => {
     await send(job);
     expect(sentTo(id)).toHaveLength(1);
     // The credit came with the first try; the mail that announces it followed after the gap.
-    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS + 2_000_000n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS + STARTER_MICROS);
   });
 
   it("lets only one of two different mails racing for the same person through", async () => {

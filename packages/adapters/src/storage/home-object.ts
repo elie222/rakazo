@@ -422,3 +422,21 @@ export async function confirmUnchanged(
   });
   return { revision: stored.revision };
 }
+
+export function isMissingObjectError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as {
+    name?: unknown;
+    code?: unknown;
+    statusCode?: unknown;
+    $metadata?: { httpStatusCode?: unknown };
+  };
+  return (
+    candidate.name === "NoSuchKey" ||
+    candidate.code === "NoSuchKey" ||
+    candidate.name === "NotFound" ||
+    candidate.code === "NotFound" ||
+    candidate.statusCode === 404 ||
+    candidate.$metadata?.httpStatusCode === 404
+  );
+}

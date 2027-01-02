@@ -1105,7 +1105,7 @@ describe("releaseUserControl", () => {
   function controlTx(cleared: number, recordings: string[] = []) {
     return {
       $queryRaw: vi.fn().mockResolvedValue(recordings.map((id) => ({ id }))),
-      $executeRaw: vi.fn().mockResolvedValue(0),
+      $executeRaw: vi.fn().mockResolvedValue(cleared),
       message: { create: vi.fn(async () => ({ id: "draft-message" })) },
       taughtSkill: {
         findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => ({
@@ -1154,16 +1154,12 @@ describe("releaseUserControl", () => {
 
     await expect(releaseUserControl(prisma, input, fanout)).resolves.toBe(true);
 
-    expect(tx.computer.updateMany).toHaveBeenCalledWith({
-      where: { id: "computer-1", spaceId: "workspace-1", controlLeaseId: "lease-1" },
-      data: {
-        controlHolder: "none",
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
-      },
-    });
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    const [sqlStrings, ...sqlParams] = tx.$executeRaw.mock.calls[0]!;
+    expect(sqlStrings.join("?")).toContain(
+      `CASE WHEN state = 'booting' THEN "updatedAt" ELSE NOW() END`,
+    );
+    expect(sqlParams).toEqual(["computer-1", "workspace-1", "lease-1"]);
     expect(tx.event.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -3308,7 +3304,7 @@ describe("answerRunInput approvals", () => {
             : [{ id: "thread-1" }],
         ),
       ),
-      mcpServer: { findUnique: vi.fn().mockResolvedValue({ organizationId }) },
+      mcpServer: { findUnique: vi.fn().mockResolvedValue({ organizationId, revision: 2 }) },
       message: {
         findFirst: vi.fn().mockResolvedValue({
           id: "message-1",
@@ -4900,37 +4896,6 @@ describe("queue admission beside pending cards", () => {
 });
 
 describe("sendUserMessage", () => {
-  it("replays a message stored under an earlier nonce instead of sending it again", async () => {
-    const findUnique = vi.fn(
-      async ({ where }: { where: { threadId_clientNonce: { clientNonce: string } } }) =>
-        where.threadId_clientNonce.clientNonce === "old"
-          ? { id: "message-1", seq: 4, runId: null }
-          : null,
-    );
-    const $transaction = vi.fn();
-    const prisma = {
-      message: { findUnique },
-      prunedMessageNonce: { findUnique: vi.fn(async () => null) },
-      run: { findFirst: vi.fn(async () => ({ id: "run-1", taskId: null })) },
-      $transaction,
-    } as unknown as PrismaClient;
-
-    await expect(
-      sendUserMessage(prisma, {
-        spaceId: "workspace-1",
-        threadId: "thread-1",
-        botId: "bot-1",
-        userId: "user-1",
-        blocks: [{ kind: "text", text: "hello" }],
-        prompt: "hello",
-        trigger: "messaging",
-        clientNonce: "new",
-        replayClientNonces: ["old"],
-      }),
-    ).resolves.toEqual({ messageId: "message-1", seq: 4, taskId: null, runId: "run-1" });
-    expect($transaction).not.toHaveBeenCalled();
-  });
-
   it("creates the message, run, and event in one transaction and publishes once", async () => {
     const createdAt = new Date("2026-01-01T00:00:00Z");
     let committed = false;
@@ -5912,7 +5877,7 @@ describe("claimSteering", () => {
     "marks a message from %s by its sender",
     async (_, originTrigger, userId, blocks, origin) => {
       const tx = {
-        $queryRaw: vi.fn(),
+        $queryRaw: vi.fn(async () => []),
         run: {
           findFirst: vi
             .fn()
@@ -5958,7 +5923,7 @@ describe("claimSteering", () => {
 
   it("claims pending messages for the fenced run in message order", async () => {
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
       run: {
         findFirst: vi.fn().mockResolvedValue({ id: "run-1", spaceId: "space-1", userId: "user-1" }),
         findUnique: vi.fn().mockResolvedValue({ status: "running", startedAt: null }),
@@ -6056,7 +6021,7 @@ describe("claimSteering", () => {
 
   it("does not claim steering into a tool-free creation intro", async () => {
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
       run: { findFirst: vi.fn().mockResolvedValue({ id: "intro-run", trigger: "created" }) },
       steeringMessage: {
         findMany: vi.fn(),
@@ -6085,7 +6050,7 @@ describe("claimSteering", () => {
     "leaves pending user messages alone while a %s turn is running",
     async (trigger) => {
       const tx = {
-        $queryRaw: vi.fn(),
+        $queryRaw: vi.fn(async () => []),
         run: { findFirst: vi.fn().mockResolvedValue({ id: "run-routine", trigger }) },
         steeringMessage: {
           findMany: vi.fn().mockResolvedValue([]),
@@ -6119,7 +6084,7 @@ describe("claimSteering", () => {
     "keeps held webhook deliveries out of a %s turn",
     async (trigger) => {
       const tx = {
-        $queryRaw: vi.fn(),
+        $queryRaw: vi.fn(async () => []),
         run: {
           findFirst: vi.fn(async () => ({
             id: "run-1",
@@ -6155,7 +6120,7 @@ describe("claimSteering", () => {
 
   it("leaves channel and in-app pending rows for a direct-message run", async () => {
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
       run: {
         findFirst: vi.fn().mockResolvedValue({
           id: "run-dm",
@@ -6196,7 +6161,7 @@ describe("claimSteering", () => {
 
   it("retries a claim whose transaction could not get a connection in time", async () => {
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => []),
       run: { findFirst: vi.fn().mockResolvedValue(null) },
     };
     const $transaction = vi

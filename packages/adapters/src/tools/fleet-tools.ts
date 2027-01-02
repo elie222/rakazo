@@ -7,6 +7,7 @@ import {
   TimeZoneSchema,
 } from "@rakazo/contracts";
 import {
+  asRecord,
   ClientError,
   messagingProviderNamed,
   ONCE_ROUTINE_CRON,
@@ -25,7 +26,6 @@ import {
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
 import { argumentGiven } from "../bots/update-bot-patch.js";
-import { asRecord } from "../integrations/connector-http.js";
 import { resolveModelChoice } from "../models/model-choice.js";
 import type { BotModelChangeDeps } from "../models/model-selection.js";
 import { validateBotModelChange } from "../models/model-selection.js";
@@ -358,7 +358,7 @@ async function prepareChildInstructions(
   const instructions = text(args.instructions) ? (args.instructions as string) : undefined;
   const expectedVersion = text(args.expected_version);
   if (instructions === undefined) return refuse("instructions is required.");
-  if (!expectedVersion) return refuse("Pass expected_version from list_fleet.");
+  if (!expectedVersion) return refuse("Pass expected_version from list_bots.");
   if (instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
     return refuse(`instructions must be at most ${BOT_INSTRUCTIONS_MAX_LENGTH} characters.`);
   }
@@ -398,7 +398,7 @@ async function prepareChildInstructions(
   };
 }
 
-const CHILD_CHANGED = "child changed; read it again with list_fleet";
+const CHILD_CHANGED = "child changed; read it again with list_bots";
 
 /** Replace the approved child's instructions, checking ownership and the version again. */
 export async function setChildInstructions(

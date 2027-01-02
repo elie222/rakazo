@@ -1,6 +1,7 @@
 import { isPrivateNetworkAddress } from "@rakazo/contracts/network-host";
+import { requestDeadline, withAbort } from "@rakazo/core";
 import type { DatabaseOutage, PrismaClient } from "@rakazo/db";
-import { databaseOutage, isPoolCheckoutTimeout } from "@rakazo/db";
+import { databaseOutage, isLocalPoolWaitTimeout } from "@rakazo/db";
 import { logSinkHealth } from "@rakazo/logging";
 import { Hono } from "hono";
 import { socketPeer } from "./socket-peer.js";
@@ -90,31 +91,15 @@ function unmapped(address: string): string {
 async function withinDeadline(
   check: Promise<"ok" | "failed">,
 ): Promise<"ok" | "failed" | "timeout"> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), DATABASE_CHECK_TIMEOUT_MS);
-  });
+  const deadline = requestDeadline(DATABASE_CHECK_TIMEOUT_MS, "Database check timed out");
   try {
-    return await Promise.race([check, timeout]);
+    return await withAbort(check, deadline.signal);
+  } catch (error) {
+    if (deadline.signal.aborted) return "timeout";
+    throw error;
   } finally {
-    clearTimeout(timer);
+    deadline.dispose();
   }
-}
-
-/** Whether a probe failed waiting for a local pool connection rather than reaching Postgres. */
-function isLocalPoolWaitTimeout(error: unknown): boolean {
-  const seen = new Set<unknown>();
-  const pending: unknown[] = [error];
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (!current || typeof current !== "object" || seen.has(current)) continue;
-    seen.add(current);
-    if (isPoolCheckoutTimeout(current)) return true;
-    const fields = current as Record<string, unknown>;
-    if (fields.code === "P2024") return true;
-    pending.push(fields.cause, fields.meta, fields.driverAdapterError);
-  }
-  return false;
 }
 
 /** The statement timeout ends a stuck probe on the server too, freeing its connection. */

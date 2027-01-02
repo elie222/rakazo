@@ -1,3 +1,4 @@
+import { createListeners } from "@rakazo/core";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 
 const STATE_MESSAGE = "rakazo-page:state";
@@ -6,14 +7,10 @@ const SEND_DELAY_MS = 400;
 const SEND_MAX_KEYS = 100;
 
 const values = new Map<string, unknown>();
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 let saving = false;
 const unsent = new Map<string, unknown>();
 let timer: ReturnType<typeof setTimeout> | undefined;
-
-function notify() {
-  for (const listener of listeners) listener();
-}
 
 function send() {
   const entries = [...unsent];
@@ -53,7 +50,7 @@ function asJson(value: unknown): unknown {
 
 function setValue(key: string, value: unknown) {
   values.set(key, value);
-  notify();
+  listeners.emit();
   if (!saving || !SAVED_KEY.test(key)) return;
   const saved = asJson(value);
   if (saved === undefined) return;
@@ -69,11 +66,6 @@ function sameShape(saved: unknown, initial: unknown): boolean {
   return Array.isArray(saved) === Array.isArray(initial) && typeof saved === typeof initial;
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
 export function usePageState<T>(
   key: string,
   initial: T,
@@ -82,7 +74,7 @@ export function usePageState<T>(
   const fallback = useRef(initial);
   fallback.current = initial;
   const read = () => values.get(name);
-  const stored = useSyncExternalStore(subscribe, read, read);
+  const stored = useSyncExternalStore(listeners.subscribe, read, read);
   const value = values.has(name) && sameShape(stored, initial) ? (stored as T) : initial;
   const set = useCallback(
     (next: T | ((current: T) => T)) => {

@@ -1,13 +1,13 @@
 import { computerControlExpireJobKey } from "@rakazo/adapter-kit";
 import {
-  assertComputerStartAllowance,
+  assertComputerStartFunded,
   ComputerBusyError,
   EXECUTION_LEASE_MS,
   endTeachingWithLease,
   hasLiveForeignRunLease,
   isAbandonedLifecycleClaim,
   isSandboxGoneError,
-  needsOriginalDisk,
+  lostComputerDiskUpdate,
   rateLimitEnds,
   scheduleComputerSleep,
   toComputerRef,
@@ -135,8 +135,8 @@ export async function restartComputer(
         : await hasLiveForeignRunLease(deps.prisma, computer);
     if (provisionStillLive) throw new ClientError("CONFLICT", "Computer is busy");
   }
-  // Check before interrupting the guest. Boot checks again in case the allowance changed.
-  await assertComputerStartAllowance(deps, computer);
+  // Check before interrupting the guest. Boot checks again in case the credits changed.
+  await assertComputerStartFunded(deps, computer, computer.size);
   // Advance past the observed stamp so a second claim from the same read cannot also match,
   // even when the clock is still in that millisecond or behind the stored stamp.
   const claimStamp = new Date(Math.max(Date.now(), previousStamp.getTime() + 1));
@@ -246,21 +246,15 @@ export async function restartComputer(
       }
     }
     const stopped = await (gone
-      ? deps.prisma.$transaction(async (tx) => {
-          // Refusals preserve updatedAt, so lock before reading the recovery decision.
-          await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
-          const latest = await tx.computer.findUnique({ where: { id: computer.id } });
-          return tx.computer.updateMany({
+      ? deps.prisma.$transaction(async (tx) =>
+          tx.computer.updateMany({
             where: ownClaim,
             data: {
-              ...stoppedComputer({
-                machine: needsOriginalDisk(latest ?? computer) ? "kept" : "gone",
-                control: "release",
-              }),
+              ...(await lostComputerDiskUpdate(tx, computer, { control: "release" })),
               updatedAt: claimStamp,
             },
-          });
-        })
+          }),
+        )
       : deps.prisma.computer.updateMany({
           where: ownClaim,
           // Only a provider-confirmed loss clears the reference: a normal stop keeps the machine

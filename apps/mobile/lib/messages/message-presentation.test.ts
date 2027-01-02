@@ -214,6 +214,15 @@ describe("mobile message presentation", () => {
     expect(hasVisibleMessagePresentation([{ ...checklist, undone: true }])).toBe(false);
     expect(hasVisibleMessagePresentation([{ kind: "import_setup", items: [] }])).toBe(false);
   });
+
+  it("hides text blocks made only of invisible characters or whitespace", () => {
+    const zeroWidth: MessageBlock = { kind: "text", text: "\u200B\uFEFF" };
+    expect(hasVisibleMessagePresentation([zeroWidth])).toBe(false);
+    expect(messagePresentationSegments([zeroWidth])).toEqual([]);
+    expect(messagePresentationSegments([zeroWidth, { kind: "text", text: "Hi." }])).toEqual([
+      { kind: "content", blocks: [{ kind: "text", text: "Hi." }] },
+    ]);
+  });
 });
 
 describe("quotableMessageSegments", () => {

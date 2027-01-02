@@ -5,7 +5,7 @@ import type {
   ConnectorProvider,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
-import { connectedContextFor, declaredRead } from "@rakazo/adapters";
+import { connectedContextFor, declaredRead, UnknownCatalogToolError } from "@rakazo/adapters";
 import type {
   PageLiveBinding,
   PageSourceError,
@@ -24,6 +24,7 @@ import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
   deadlineSignal,
+  MINUTE_MS,
   watchToolRefusal,
   withAbort,
 } from "@rakazo/core";
@@ -35,12 +36,12 @@ import { windowCounter } from "../http/window-counter.js";
 import { readPageReview } from "./page-collaboration.js";
 
 type Viewer = { userId: string; spaceId: string };
+type StoredBinding = PageLiveBinding & { botId?: string };
 
 const READ_TIMEOUT_MS = 20_000;
 /** Per viewer and page, so one open page cannot use up the reads of another. */
 /** Counted per viewer and page, so one open page cannot use up another's reads. */
 const READS_PER_MINUTE = 60;
-const MINUTE_MS = 60_000;
 const encoder = new TextEncoder();
 
 const REFUSALS: Record<PageSourceError, { kind: ClientErrorKind; message: string }> = {
@@ -66,19 +67,24 @@ function refuse(error: PageSourceError): ClientError {
  * taken from it. Null when the version or source has no valid declaration. Writes nothing.
  */
 export function storedPageBinding(prisma: PrismaClient) {
-  return async (viewer: Viewer, input: PageSourceReadInput): Promise<PageLiveBinding | null> => {
+  return async (viewer: Viewer, input: PageSourceReadInput): Promise<StoredBinding | null> => {
     const stored = await readPageReview(prisma, viewer, input.pageId, async (tx, access) => {
       const version = input.version ?? access.page.currentVersion;
       if (version < (access.grant?.firstVersion ?? 1)) throw new IsolationError();
-      return tx.pageVersion.findUnique({
+      const saved = await tx.pageVersion.findUnique({
         where: { pageId_version: { pageId: input.pageId, version } },
         select: { source: true },
       });
+      return saved && { ...saved, botId: access.owner ? access.page.bot?.id : undefined };
     });
     if (!stored) return null;
     try {
       const bindings = pageLiveBindings(stored.source);
-      return Object.hasOwn(bindings, input.sourceId) ? bindings[input.sourceId]! : null;
+      if (!Object.hasOwn(bindings, input.sourceId)) return null;
+      const binding = bindings[input.sourceId]!;
+      // Custom MCP servers are turned on per bot. Only the owner reads through the page's bot, so
+      // a shared page never reaches a viewer's own servers.
+      return binding.tool.startsWith("mcp__") ? { ...binding, botId: stored.botId } : binding;
     } catch {
       return null;
     }
@@ -89,7 +95,7 @@ type Reader = Pick<ConnectorProvider, "discoverTools" | "execute" | "resolveCall
 
 type PageSourceDeps = {
   connector: Reader;
-  binding: (viewer: Viewer, input: PageSourceReadInput) => Promise<PageLiveBinding | null>;
+  binding: (viewer: Viewer, input: PageSourceReadInput) => Promise<StoredBinding | null>;
   /** The connected apps the viewer may use in their own Space. */
   context: (viewer: Viewer) => Promise<Pick<AdapterContext, "connectedConnections">>;
   /** The viewer's own approval rules. */
@@ -113,24 +119,27 @@ export function createPageSourceReader(
   async function run(
     viewer: Viewer,
     input: PageSourceReadInput,
-    binding: PageLiveBinding,
+    binding: StoredBinding,
   ): Promise<PageSourceRead> {
+    const customMcp = binding.tool.startsWith("mcp__");
+    if (customMcp && !binding.botId) throw refuse("not_connected");
     const operationId = `page-source:${input.pageId}:${Date.now()}`;
     const signal = deadlineSignal(timeoutMs);
     const connected = await deps.context(viewer);
-    if (!connected.connectedConnections?.length) throw refuse("not_connected");
     const ctx: AdapterContext = {
       operationId,
       traceId: operationId,
       spaceId: viewer.spaceId,
       userId: viewer.userId,
+      botId: binding.botId,
       signal,
       ...connected,
     };
     const args = binding.args ?? {};
     let tools: ConnectorTool[];
     try {
-      tools = await withAbort(deps.connector.discoverTools(ctx), signal);
+      // A custom MCP tool is looked up by name below, which asks only its own server.
+      tools = customMcp ? [] : await withAbort(deps.connector.discoverTools(ctx), signal);
     } catch {
       throw refuse("failed");
     }
@@ -146,6 +155,7 @@ export function createPageSourceReader(
           signal,
         );
       } catch (error) {
+        if (error instanceof UnknownCatalogToolError) throw refuse("not_connected");
         getLogger().warn("page source lookup failed", {
           "page.id": input.pageId,
           "source.id": input.sourceId,

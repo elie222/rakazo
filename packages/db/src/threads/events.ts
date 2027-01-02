@@ -1,15 +1,10 @@
 import type { ProductAnalytics, RealtimeFanout } from "@rakazo/adapter-kit";
 import type { ChatAlert, MessageBlock, ProductEvent, SpaceChangeKind } from "@rakazo/contracts";
-import {
-  hasThinkingActivityMarker,
-  STEP_SCREENSHOT_MIME_TYPES,
-  ThreadActivityPayloadSchema,
-} from "@rakazo/contracts";
+import { STEP_SCREENSHOT_MIME_TYPES } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
   isConversationalRun,
-  isRunTerminalEvent,
   messageBypassesTakeoverWait,
   messageSteersRun,
   messagingChannelId,
@@ -29,8 +24,8 @@ import { draftRecordingsOfLease } from "../bots/teaching-recordings.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
-import { isRecordNotFound } from "../database/prisma-errors.js";
 import { createRowId } from "../database/row-id.js";
+import { lockRows } from "../database/row-locks.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -51,6 +46,12 @@ import {
 } from "../spaces/organization-changes.js";
 import { followSpaceChanges, publishSpaceChange } from "../spaces/space-changes.js";
 import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.js";
+import type { AppendEventInput } from "./append-event.js";
+import {
+  appendEventInTransaction,
+  isActivityEvent,
+  transientRunEventsWhere,
+} from "./append-event.js";
 import type { ChatAlerts } from "./chat-alerts.js";
 import { createChatAlerts } from "./chat-alerts.js";
 import { completedRunBlocks, pinRoutineReply } from "./completed-reply.js";
@@ -63,10 +64,8 @@ import {
   notifyRealtime,
 } from "./event-stream.js";
 import { readMessageBlocks } from "./message-blocks.js";
-import type { RunLease } from "./messages.js";
 import {
   assertRunCanWriteHistory,
-  assertRunIsCancelled,
   createThreadMessageInTransaction,
   loadMessageAuthor,
   partialReplyClientNonce,
@@ -96,31 +95,12 @@ import {
   releaseUserControl,
 } from "./thread-takeover.js";
 
-export { THREAD_LOCK_TRANSACTION_OPTIONS };
-
-export interface AppendEventInput {
-  spaceId: string;
-  threadId: string;
-  botId: string;
-  type: ProductEvent["type"];
-  payload: Record<string, unknown>;
-  runId?: string;
-  /** Terminal echo after the run is already cancelled. Every other event stays rejected. */
-  allowCancelledRun?: boolean;
-  /** The executing attempt's lease; a superseded attempt cannot write. Never serialized. */
-  lease?: RunLease;
-}
-
-/** Exact transient lifecycle payloads only: unrelated thread metadata must survive. */
-export function transientRunEventsWhere(): Prisma.EventWhereInput {
-  return {
-    OR: [
-      { type: "thread.progress" },
-      { type: "thread.meta", payload: { equals: { activity: { thinking: true } } } },
-      { type: "thread.meta", payload: { equals: { activity: { thinking: false } } } },
-    ],
-  };
-}
+export {
+  type AppendEventInput,
+  appendEventInTransaction,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  transientRunEventsWhere,
+};
 
 export interface ThreadEvents {
   notifyIncomingCalls?(userId: string): Promise<void>;
@@ -228,8 +208,6 @@ export interface SendUserMessageInput {
   prompt: string;
   trigger: "user" | "follow_up" | "webhook" | "messaging";
   clientNonce?: string;
-  /** Other nonces an earlier delivery of the same message may have been stored under. */
-  replayClientNonces?: string[];
   linkMessageToRun?: boolean;
   /** Internal bot sender: enforce both bots' cross-space policy in the write transaction. */
   crossSpaceSenderBotId?: string;
@@ -330,13 +308,11 @@ export async function clearThread(
   realtime?: RealtimeFanout,
 ): Promise<ClearThreadResult> {
   const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    // Group before thread, the order every group writer uses (see lockSpaceGroup).
-    if (input.groupId) {
-      await tx.$queryRaw`
-        SELECT id FROM chat_groups
-        WHERE id = ${input.groupId} AND "spaceId" = ${input.spaceId}
-        FOR NO KEY UPDATE`;
-    }
+    await lockRows(
+      tx,
+      { chat_groups: input.groupId },
+      { mode: "noKeyUpdate", spaceId: input.spaceId },
+    );
     const thread = await tx.thread.update({
       where: {
         id: input.threadId,
@@ -465,14 +441,12 @@ export async function sendUserMessage(
 ): Promise<SendUserMessageResult> {
   const replay = async (): Promise<SendUserMessageResult | null> => {
     if (!input.clientNonce) return null;
-    const keys = [input.clientNonce, ...(input.replayClientNonces ?? [])].map((clientNonce) => ({
-      threadId_clientNonce: { threadId: input.threadId, clientNonce },
-    }));
-    let message = null;
-    for (const where of keys) message ??= await prisma.message.findUnique({ where });
+    const where = {
+      threadId_clientNonce: { threadId: input.threadId, clientNonce: input.clientNonce },
+    };
+    const message = await prisma.message.findUnique({ where });
     if (!message) {
-      let pruned = null;
-      for (const where of keys) pruned ??= await prisma.prunedMessageNonce.findUnique({ where });
+      const pruned = await prisma.prunedMessageNonce.findUnique({ where });
       return pruned
         ? {
             messageId: pruned.messageId,
@@ -829,7 +803,7 @@ async function finalizeRunOnce(
 } | null> {
   await loadSpaceContentKeys(prisma, input.spaceId);
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: input.threadId });
     let writableRun: Awaited<ReturnType<typeof assertRunCanWriteHistory>>;
     try {
       writableRun = await assertRunCanWriteHistory(tx, input.runId);
@@ -957,81 +931,4 @@ async function finalizeRunOnce(
       messageId,
     };
   }, FINALIZE_TRANSACTION_OPTIONS);
-}
-
-export async function appendEventInTransaction(
-  tx: Prisma.TransactionClient,
-  input: AppendEventInput & { visibleTurnCache?: string },
-) {
-  const activity = isActivityEvent(input);
-  const thread = await tx.thread
-    .update({
-      where: { id: input.threadId },
-      data: {
-        nextEventSeq: { increment: 1 },
-        ...(input.visibleTurnCache ? { visibleTurnCacheJson: input.visibleTurnCache } : {}),
-      },
-      select: { nextEventSeq: true },
-    })
-    .catch((error: unknown) => {
-      if (input.runId && isRecordNotFound(error)) throw new RunHistoryWriteError();
-      throw error;
-    });
-  // run.cancelled is appended after the run row already reads cancelled, so it
-  // asserts the terminal status where every other event needs a writable run.
-  const run =
-    input.type === "run.cancelled"
-      ? await assertRunIsCancelled(tx, input.runId)
-      : await assertRunCanWriteHistory(tx, input.runId, {
-          allowCancelled: input.allowCancelledRun,
-          lease: input.lease,
-        });
-  if (activity && (run?.status !== "running" || run.leaseOwner !== input.lease?.owner))
-    throw new RunHistoryWriteError();
-  const firstResponseAt = run?.firstResponseAt;
-  // A queued run can end before clients see it start. Sweeps can also append out of end order.
-  const terminal = isRunTerminalEvent(input);
-  const waiting =
-    input.type === "run.waiting_input" || input.type === "computer.takeover.requested";
-  const payload = sanitizeJsonValue(
-    run && (terminal || waiting) && run.createdAt
-      ? {
-          ...input.payload,
-          trigger: run.trigger,
-          runCreatedAt: run.createdAt.toISOString(),
-          ...(terminal ? { completedAt: run.completedAt?.toISOString() ?? null } : {}),
-        }
-      : input.payload,
-  );
-  const event = await tx.event.create({
-    data: {
-      spaceId: input.spaceId,
-      threadId: input.threadId,
-      botId: input.botId,
-      seq: thread.nextEventSeq - 1,
-      type: input.type,
-      payload: payload as Prisma.InputJsonValue,
-      runId: input.runId,
-    },
-  });
-  const firstResponse = Boolean(
-    input.runId &&
-      !firstResponseAt &&
-      isRunResponse(input.type, input.payload) &&
-      (
-        await tx.run.updateMany({
-          where: { id: input.runId, firstResponseAt: null },
-          data: { firstResponseAt: event.createdAt },
-        })
-      ).count === 1,
-  );
-  return { ...event, firstResponse };
-}
-
-/** Thinking markers come only from the run's current lease holder. */
-function isActivityEvent(input: AppendEventInput): boolean {
-  if (input.type !== "thread.meta" || !hasThinkingActivityMarker(input.payload)) return false;
-  ThreadActivityPayloadSchema.parse(input.payload);
-  if (!input.runId || !input.lease) throw new RunHistoryWriteError();
-  return true;
 }

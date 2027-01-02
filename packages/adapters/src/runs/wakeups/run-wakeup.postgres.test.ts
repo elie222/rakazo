@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import type { BackgroundJobHandlers, JobPublisher, JobQueueOrder } from "@rakazo/adapter-kit";
 import { runContinueJob } from "@rakazo/adapter-kit";
 import { stuckWorkStatusMessage } from "@rakazo/core";
+import { modelGraph } from "@rakazo/core/node/test-model";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -12,6 +13,7 @@ import {
   createDb,
   createThreadEvents,
   finalizeRun,
+  memberComputerScopeKey,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
@@ -64,6 +66,7 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
       leaseExpiresAt?: Date;
       trigger?: string;
       botId?: string;
+      threadId?: string;
     } = {},
   ) {
     const { userId, spaceId, botId, threadId } = identity;
@@ -90,6 +93,37 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     }) as unknown as JobPublisher & JobQueueOrder;
   const wait = async (assertion: () => Promise<void> | void) =>
     vi.waitFor(assertion, { timeout: 5_000, interval: 20 });
+  /**
+   * A queue check that settles only after stop() drops its result without logging, so a fixed
+   * sleep cannot prove a quiet phase stays quiet. The queue check is the host's only raw query:
+   * wait for it to settle while its host still runs, then stop.
+   */
+  function queueCheckRuns() {
+    const queryRaw = db.prisma.$queryRaw.bind(db.prisma);
+    let settled = 0;
+    const spy = vi.spyOn(db.prisma, "$queryRaw").mockImplementation((async (
+      query: unknown,
+      ...values: unknown[]
+    ) => {
+      const result = queryRaw(query as never, ...(values as never[]));
+      const settle = () => {
+        settled += 1;
+      };
+      // A failed check counts too, and this side branch must not leave an
+      // unhandled rejection: the host catches the error on its own branch.
+      void Promise.resolve(result).then(settle, settle);
+      return result;
+    }) as never);
+    return {
+      spy,
+      async run(host: RunWorkerHost) {
+        const before = settled;
+        await host.start({} as BackgroundJobHandlers);
+        await wait(() => expect(settled).toBeGreaterThan(before));
+        await host.stop();
+      },
+    };
+  }
 
   it("reports runs left unstarted, not retry backoff, fresh resumes, or waits on the bot's own earlier run", async () => {
     const now = Date.now();
@@ -130,34 +164,10 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     const waitingOnBot = host();
     const handoff = host();
     const unblocked = host();
-    // A queue check that settles only after stop() drops its result without logging,
-    // so a fixed sleep cannot prove the quiet phases below stay quiet. The queue
-    // check is the host's only raw query; wait for it to settle while its host
-    // still runs, then stop and assert.
-    const queryRaw = db.prisma.$queryRaw.bind(db.prisma);
-    let queueChecksSettled = 0;
-    const querySpy = vi.spyOn(db.prisma, "$queryRaw").mockImplementation((async (
-      query: unknown,
-      ...values: unknown[]
-    ) => {
-      const result = queryRaw(query as never, ...(values as never[]));
-      const settle = () => {
-        queueChecksSettled += 1;
-      };
-      // A failed check counts too, and this side branch must not leave an
-      // unhandled rejection: the host catches the error on its own branch.
-      void Promise.resolve(result).then(settle, settle);
-      return result;
-    }) as never);
-    const runOneQueueCheck = async (host: RunWorkerHost) => {
-      const settled = queueChecksSettled;
-      await host.start({} as BackgroundJobHandlers);
-      await wait(() => expect(queueChecksSettled).toBeGreaterThan(settled));
-      await host.stop();
-    };
+    const checks = queueCheckRuns();
     try {
       // Waiting for the bot's own earlier run is expected, not a failure to start.
-      await runOneQueueCheck(waitingOnBot);
+      await checks.run(waitingOnBot);
       expect(sink.events.some((event) => event.message === "run.queue_delayed")).toBe(false);
 
       // A release moments ago is the handoff to the bot's next run.
@@ -165,7 +175,7 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
         where: { id: lease.id },
         data: { expiresAt: new Date(0) },
       });
-      await runOneQueueCheck(handoff);
+      await checks.run(handoff);
       expect(sink.events.some((event) => event.message === "run.queue_delayed")).toBe(false);
 
       await system.computerExecutionLease.update({
@@ -183,7 +193,7 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
       expect(warning["queue.oldest_wait_ms"]).toBeGreaterThanOrEqual(45_000);
       expect(warning["queue.oldest_wait_ms"]).toBeLessThan(60_000);
     } finally {
-      querySpy.mockRestore();
+      checks.spy.mockRestore();
       await waitingOnBot.stop();
       await handoff.stop();
       await unblocked.stop();
@@ -193,6 +203,105 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
         data: { status: "cancelled" },
       });
       await system.computerExecutionLease.delete({ where: { id: lease.id } });
+    }
+  });
+
+  it("does not report a run waiting for its chat or for its member's own computer", async () => {
+    const now = Date.now();
+    // A member's own chat with a private bot: its own thread, and the member's own computer
+    // beside the bot's.
+    const memberThread = await system.thread.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        memberBotId: identity.botId,
+        memberUserId: identity.userId,
+      },
+    });
+    const memberComputer = await system.computer.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        scope: "member",
+        memberBotId: identity.botId,
+        scopeKey: memberComputerScopeKey(identity.botId, identity.userId),
+        homeKey: `member-chat-${randomUUID()}`,
+        kind: "fake",
+      },
+    });
+    const holder = await createRun({ status: "waiting_takeover", threadId: memberThread.id });
+    await system.run.update({
+      where: { id: holder.id },
+      data: { startedAt: new Date(now - 60_000) },
+    });
+    const waiter = await createRun({ trigger: "bot_message", threadId: memberThread.id });
+    const due = async () =>
+      system.run.update({
+        where: { id: waiter.id },
+        data: {
+          status: "queued",
+          startedAt: null,
+          wakeAt: null,
+          updatedAt: new Date(now - 45_000),
+        },
+      });
+    await system.run.update({
+      where: { id: waiter.id },
+      data: { createdAt: new Date(now - 3_600_000) },
+    });
+    await due();
+    const lease = await system.computerExecutionLease.create({
+      data: {
+        computerId: memberComputer.id,
+        botId: identity.botId,
+        runId: holder.id,
+        expiresAt: new Date(now + 60_000),
+      },
+    });
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    const realtime = new InMemoryRealtimeFanout();
+    const checks = queueCheckRuns();
+    const checkOnce = async () => {
+      await due();
+      await checks.run(new RunWorkerHost(db.prisma, realtime, new RunStarter(realtime)));
+    };
+    const reported = () => sink.events.some((event) => event.message === "run.queue_delayed");
+    try {
+      // The run holding the chat holds the member's computer too.
+      await checkOnce();
+      expect(reported()).toBe(false);
+
+      // The chat is free, but the earlier run still holds the member's own computer.
+      await system.run.update({ where: { id: holder.id }, data: { status: "cancelled" } });
+      await checkOnce();
+      expect(reported()).toBe(false);
+
+      // The computer is free, but the run holding the chat still is not.
+      await system.run.update({ where: { id: holder.id }, data: { status: "waiting_takeover" } });
+      await system.computerExecutionLease.delete({ where: { id: lease.id } });
+      await checkOnce();
+      expect(reported()).toBe(false);
+
+      // Nothing holds it, so the late start is reported.
+      await system.run.update({ where: { id: holder.id }, data: { status: "cancelled" } });
+      const unblocked = new RunWorkerHost(db.prisma, realtime, new RunStarter(realtime));
+      await unblocked.start({} as BackgroundJobHandlers);
+      await wait(() => expect(reported()).toBe(true));
+      const warning = sink.events.find((event) => event.message === "run.queue_delayed")!;
+      expect(warning["queue.delayed_runs"]).toBe(1);
+      expect(warning["queue.oldest_run_id"]).toBe(waiter.id);
+      await unblocked.stop();
+    } finally {
+      checks.spy.mockRestore();
+      installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
+      await system.run.updateMany({
+        where: { id: { in: [holder.id, waiter.id] } },
+        data: { status: "cancelled" },
+      });
+      await system.computerExecutionLease.deleteMany({ where: { computerId: memberComputer.id } });
+      await system.computer.delete({ where: { id: memberComputer.id } });
+      await system.thread.delete({ where: { id: memberThread.id } });
     }
   });
 
@@ -680,6 +789,47 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
       error: expect.any(String),
     });
     expect(enqueue).toHaveBeenCalledOnce();
+  });
+
+  it("fences both stale writes after takeover (NoStaleFinalize, NoStaleRequeue)", async () => {
+    const { initial, follow } = await modelGraph("run-lease");
+    const first = follow(initial(), "ClaimRun(1)", "PromoteToRunning(1)");
+    const takeover = follow(first, "ExpireLease", "ClaimRun(2)", "PromoteToRunning(2)");
+    const deps = { prisma: system, jobs: { enqueue: vi.fn() } } as unknown as ExecutorDeps;
+    for (const action of ["FinalizeRun(1)", "ShutdownRequeue(1)"]) {
+      const run = await createRun();
+      const lease = await claimRun(deps, run, "1");
+      expect(lease?.fence).toBe(first.state.leaseFence);
+      const attempt = await system.attempt.create({
+        data: { runId: run.id, fence: lease!.fence, status: "running" },
+      });
+      const expired = await system.run.update({
+        where: { id: run.id },
+        data: { leaseExpiresAt: new Date(0) },
+      });
+      const next = await claimRun(deps, expired, "2");
+      expect(next?.fence).toBe(takeover.state.leaseFence);
+      const expected = follow(takeover, action).state;
+      const result =
+        action === "FinalizeRun(1)"
+          ? await finalizeRun(system, {
+              ...identity,
+              runId: run.id,
+              taskId: run.taskId,
+              attemptId: attempt.id,
+              leaseOwner: "1",
+              leaseFence: lease!.fence,
+              outcome: "completed",
+              blocks: [],
+            })
+          : await requeueInterruptedRun(deps, run.id, "1", lease!.fence);
+      expect(result, action).toBe(false);
+      expect(await system.run.findUniqueOrThrow({ where: { id: run.id } }), action).toMatchObject({
+        status: expected.status,
+        leaseOwner: String(expected.leaseOwner),
+        leaseFence: expected.leaseFence,
+      });
+    }
   });
 
   it("refuses an interrupted attempt's requeue after the same worker has reclaimed the run", async () => {

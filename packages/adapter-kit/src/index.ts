@@ -17,6 +17,7 @@ export * from "./email-errors.js";
 export * from "./ingress.js";
 export * from "./interfaces.js";
 export * from "./jobs/media.js";
+export * from "./jobs/messaging.js";
 export * from "./jobs/phone-calls.js";
 export * from "./mail/index.js";
 export * from "./media-generation.js";

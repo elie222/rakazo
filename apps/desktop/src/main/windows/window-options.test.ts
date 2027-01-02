@@ -1,27 +1,52 @@
-import { describe, expect, it } from "vitest";
+import { EventEmitter } from "node:events";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   APP_WINDOW_MIN_HEIGHT,
   APP_WINDOW_MIN_WIDTH,
   appWindowBackground,
+  attachMacosTrafficLightSync,
+  attachWindowReveal,
   browserWindowOptions,
   DEFAULT_WARM_WINDOW_TTL_MS,
   developmentIconFile,
+  macosTrafficLightPosition,
   parseSavedBackground,
   parseSavedWindowBounds,
   restorableWindowBounds,
   serverSavedBackground,
   setupWindowOptions,
+  WINDOW_REVEAL_FALLBACK_MS,
   warmWindowTtlMs,
 } from "./window-options.js";
 
 const laptop = { width: 1440, height: 875 };
 
 describe("desktop window chrome", () => {
-  it("uses native traffic lights on macOS", () => {
+  it("uses native traffic lights and disables auto-hide cursor on macOS", () => {
     const opts = browserWindowOptions("darwin", laptop);
     expect(opts.frame).toBe(true);
     expect(opts.titleBarStyle).toBe("hiddenInset");
     expect(opts.trafficLightPosition).toEqual({ x: 16, y: 19 });
+    expect(opts.disableAutoHideCursor).toBe(true);
+  });
+
+  it("centers macOS traffic lights vertically across zoom levels", () => {
+    expect(macosTrafficLightPosition(1)).toEqual({ x: 16, y: 19 });
+    expect(macosTrafficLightPosition(1.5)).toEqual({ x: 16, y: 32 });
+    expect(macosTrafficLightPosition(0.5)).toEqual({ x: 16, y: 8 });
+  });
+
+  it("moves macOS traffic lights to the zoom a page loads with", () => {
+    const webContents = Object.assign(new EventEmitter(), { getZoomFactor: () => 1.5 });
+    const win = Object.assign(new EventEmitter(), {
+      webContents,
+      isDestroyed: () => false,
+      isFullScreen: () => false,
+      setWindowButtonPosition: vi.fn(),
+    });
+    attachMacosTrafficLightSync(win);
+    webContents.emit("did-finish-load");
+    expect(win.setWindowButtonPosition).toHaveBeenCalledExactlyOnceWith({ x: 16, y: 32 });
   });
 
   it.each(["win32", "linux"] as const)(
@@ -217,5 +242,71 @@ describe("saved window bounds", () => {
     const onExternal = { ...saved, x: 2000 };
     expect(restorableWindowBounds(onExternal, [primary])).toBeNull();
     expect(restorableWindowBounds({ ...saved, x: 1100 }, [primary])).toBeNull();
+  });
+});
+
+describe("window reveal", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function makeWindow() {
+    const emitter = new EventEmitter();
+    let visible = false;
+    const setBackgroundThrottling = vi.fn();
+    const show = vi.fn(() => {
+      visible = true;
+      emitter.emit("show");
+    });
+    const maximize = vi.fn();
+    return {
+      emitter,
+      setBackgroundThrottling,
+      show,
+      maximize,
+      win: {
+        isDestroyed: () => false,
+        isVisible: () => visible,
+        show,
+        maximize,
+        once: (event: "ready-to-show" | "show" | "closed", listener: () => void) =>
+          emitter.once(event, listener),
+        webContents: { setBackgroundThrottling },
+      },
+    };
+  }
+
+  it("reveals on ready-to-show, restores background throttling, and maximizes once shown", () => {
+    const { emitter, setBackgroundThrottling, show, maximize, win } = makeWindow();
+    const onReadyToShow = vi.fn();
+    attachWindowReveal(win, { hidden: false, maximized: true, onReadyToShow });
+
+    emitter.emit("ready-to-show");
+
+    expect(onReadyToShow).toHaveBeenCalledTimes(1);
+    expect(setBackgroundThrottling).toHaveBeenCalledWith(true);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(maximize).toHaveBeenCalledTimes(1);
+  });
+
+  it("reveals after the fallback deadline when ready-to-show is delayed", () => {
+    vi.useFakeTimers();
+    const { setBackgroundThrottling, show, win } = makeWindow();
+    attachWindowReveal(win, { hidden: false, maximized: false });
+
+    vi.advanceTimersByTime(WINDOW_REVEAL_FALLBACK_MS);
+
+    expect(setBackgroundThrottling).toHaveBeenCalledWith(true);
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps hidden-launch windows hidden while still restoring throttling", () => {
+    const { emitter, setBackgroundThrottling, show, win } = makeWindow();
+    attachWindowReveal(win, { hidden: true, maximized: false });
+
+    emitter.emit("ready-to-show");
+
+    expect(setBackgroundThrottling).toHaveBeenCalledWith(true);
+    expect(show).not.toHaveBeenCalled();
   });
 });
