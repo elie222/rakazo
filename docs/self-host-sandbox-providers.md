@@ -14,15 +14,15 @@ Use local Docker computers only for personal, single-user installs. For shared o
 instances, choose a remote provider such as [Boat](https://boat.dev) and verify that its isolation
 and resource limits meet your needs. Bots on the same Team Computer still share that computer.
 
-| Goal                                                    | Set                                                                                       | Also need                                                                                                                             |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Local Docker computers                                  | `SANDBOX_PROVIDER=docker`                                                                 | `SANDBOX_SUPERVISOR_TOKEN`, computer image, Docker socket for supervisor                                                              |
-| UI only, no computers                                   | `SANDBOX_PROVIDER=none`                                                                   | No provider credential; published-images Compose still requires `SANDBOX_SUPERVISOR_TOKEN`                                            |
-| Managed remote desktop                                  | `e2b` / `novita` / `daytona` / `createos` / `boat` / `boxd` / `instabox` / `digitalocean` | `SANDBOX_SUPERVISOR_TOKEN` (published-images Compose), matching API key (and optional URL knobs for Daytona/CreateOS/Boat)            |
-| One pod per computer on your own cluster                | `SANDBOX_PROVIDER=kubernetes`                                                             | API and worker running in the cluster, a namespace and a Role that can create, read, delete and exec into pods                        |
-| One app container per computer on your own Incus server | `SANDBOX_PROVIDER=incus`                                                                  | Incus API address, a client certificate restricted to one project, and a route from the API, worker and web to the computers' network |
-| One VM per computer on exe.dev                          | `SANDBOX_PROVIDER=exe`                                                                    | A tag-scoped exe.dev API token or SSH private key                                                                                     |
-| One VM per computer on an Apple silicon Mac             | `SANDBOX_PROVIDER=local-vm`                                                               | macOS 26 or newer and Apple's `container` runtime with its system service started                                                     |
+| Goal                                                    | Set                                                                                                   | Also need                                                                                                                             |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Local Docker computers                                  | `SANDBOX_PROVIDER=docker`                                                                             | `SANDBOX_SUPERVISOR_TOKEN`, computer image, Docker socket for supervisor                                                              |
+| UI only, no computers                                   | `SANDBOX_PROVIDER=none`                                                                               | No provider credential; published-images Compose still requires `SANDBOX_SUPERVISOR_TOKEN`                                            |
+| Managed remote desktop                                  | `e2b` / `novita` / `daytona` / `createos` / `boat` / `boxd` / `instabox` / `cubicle` / `digitalocean` | `SANDBOX_SUPERVISOR_TOKEN` (published-images Compose), matching API key (and optional URL knobs for Daytona/CreateOS/Boat)            |
+| One pod per computer on your own cluster                | `SANDBOX_PROVIDER=kubernetes`                                                                         | API and worker running in the cluster, a namespace and a Role that can create, read, delete and exec into pods                        |
+| One app container per computer on your own Incus server | `SANDBOX_PROVIDER=incus`                                                                              | Incus API address, a client certificate restricted to one project, and a route from the API, worker and web to the computers' network |
+| One VM per computer on exe.dev                          | `SANDBOX_PROVIDER=exe`                                                                                | A tag-scoped exe.dev API token or SSH private key                                                                                     |
+| One VM per computer on an Apple silicon Mac             | `SANDBOX_PROVIDER=local-vm`                                                                           | macOS 26 or newer and Apple's `container` runtime with its system service started                                                     |
 
 Published-images [Compose](../infra/compose/docker-compose.images.yml) defaults to **`docker`**.
 It always starts the supervisor and requires `SANDBOX_SUPERVISOR_TOKEN`, including for `none`
@@ -590,6 +590,7 @@ Set `SANDBOX_PROVIDER` to exactly one of:
 | `boat`         | `BOAT_API_KEY`                                   | Optional `BOAT_API_URL` (see `.env.example`)                                                                                                                                                                                                              |
 | `boxd`         | `BOXD_API_KEY`                                   | Optional `BOXD_ORG` to create computers in a boxd organization                                                                                                                                                                                            |
 | `instabox`     | `INSTABOX_API_KEY`                               | Computers start in the key's organization; see [instabox computers](#instabox-computers)                                                                                                                                                                  |
+| `cubicle`      | `CUBICLE_API_KEY`                                | A key with write access; computers start in its organization; see [Cubicle computers](#cubicle-computers)                                                                                                                                                 |
 | `createos`     | `CREATEOS_SANDBOX_API_KEY`                       | Optional `CREATEOS_SANDBOX_BASE_URL`, `CREATEOS_SANDBOX_SHAPE`, `CREATEOS_SANDBOX_ROOTFS`                                                                                                                                                                 |
 | `digitalocean` | `DIGITALOCEAN_TOKEN`                             | DigitalOcean Harness Runtime sandboxes; see [DigitalOcean computers](#digitalocean-computers)                                                                                                                                                             |
 | `railway`      | `RAILWAY_API_TOKEN` and `RAILWAY_ENVIRONMENT_ID` | Optional `RAILWAY_SANDBOX_REGION`; `RAILWAY_MAX_WORKSPACE_FILE_BYTES` (default 64 MiB) caps each workspace file Rakazo reads or saves. Railway supplies the environment ID when Rakazo runs there; see the [Railway template](../infra/railway/README.md) |
@@ -849,6 +850,29 @@ Large and xlarge need an instabox plan that offers that size; otherwise the comp
 the size it can have. A stopped computer moves to its plan's size when it next starts, which
 restarts it, so its running programs end. A running computer keeps its size.
 
+### Cubicle computers
+
+Cubicle computers are full VMs that start from Cubicle's own desktop image, which already has
+Chromium; the first start installs the rest of the desktop tools. No Cubicle environment is
+attached to them, so secrets saved in the account never reach a bot's computer. Cubicle keeps
+command records for 7 days and command output for 48 hours (readable only with `boxes:exec`);
+Rakazo passes command text in environment variables or a temporary file rather than command
+arguments.
+
+The desktop is served on the computer's public HTTPS address; every screen and terminal still
+needs its own token, which the desktop gateway checks. Stopping a computer pauses it with its
+memory and closes that address until the next start, so a screen left open in a browser does not
+start it again. Cubicle also pauses a computer after 3 idle hours (commands, file calls and screen
+traffic all count as activity), which applies both if Rakazo goes away and when `SANDBOX_IDLE_MS`
+is `0` or above 3 hours. On Cubicle's pay-as-you-go plan a computer that stays paused for 14 days
+is deleted with its disk; the next start then creates a new one from the last saved workspace.
+
+New computers start at the computer size of the space's plan. Large and xlarge need a Cubicle
+plan that offers that size; otherwise the computer starts at the size it can have. A stopped
+computer moves to a larger size when it next starts, which restarts it, so its running programs
+end. It cannot move to a smaller one, because its disk cannot shrink. A running computer keeps
+its size.
+
 ### DigitalOcean computers
 
 DigitalOcean computers are Harness Runtime sandboxes with no agent harness, on DigitalOcean's
@@ -881,7 +905,7 @@ docker compose --env-file .env -f docker-compose.images.yml up -d
 curl -fsS http://127.0.0.1:3100/internal/health
 ```
 
-Confirm `sandbox` equals the intended provider (`e2b`, `novita`, `daytona`, `boat`, `boxd`, `instabox`, or `digitalocean`).
+Confirm `sandbox` equals the intended provider (`e2b`, `novita`, `daytona`, `boat`, `boxd`, `instabox`, `cubicle`, or `digitalocean`).
 HTTP 200 alone does not verify a remote provider: a missing API key falls back to `sandbox: "none"`.
 A present but invalid key still reports the selected provider. Open a bot's computer to verify
 provisioning and desktop access.

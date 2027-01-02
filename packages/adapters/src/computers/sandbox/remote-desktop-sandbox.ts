@@ -68,7 +68,7 @@ const REMOTE_ARCHIVE_PREFIX = "/tmp/rakazo-workspace-export-";
 const REMOTE_ARCHIVE_PART_BYTES = 32 * 1024 * 1024;
 const REMOTE_ARCHIVE_TIMEOUT_MS = 30 * 60_000;
 
-/** Common boundary used by the E2B, Novita and instabox desktop SDKs. */
+/** Common boundary used by the E2B, Novita, instabox and Cubicle desktop SDKs. */
 export interface CommandResult {
   exitCode: number;
   stdout: string;

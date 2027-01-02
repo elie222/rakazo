@@ -83,6 +83,13 @@ describe("resolveSandboxProvider", () => {
     });
   });
 
+  it("keeps Cubicle when its API key is set", () => {
+    expect(resolveSandboxProvider({ SANDBOX_PROVIDER: "cubicle" })).toBe("none");
+    const env = { SANDBOX_PROVIDER: "cubicle", CUBICLE_API_KEY: "test-cubicle-key" };
+    expect(resolveSandboxProvider(env)).toBe("cubicle");
+    expect(sandboxProviderOptionsFromEnv(env)).toMatchObject({ cubicleApiKey: "test-cubicle-key" });
+  });
+
   it("keeps CreateOS when its API key is set", () => {
     expect(
       resolveSandboxProvider({

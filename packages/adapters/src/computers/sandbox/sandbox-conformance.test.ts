@@ -9,6 +9,7 @@ import {
 } from "../../providers/computer/boat/boat-sandbox.test-support.js";
 import { fakeBoxdProvider } from "../../providers/computer/boxd/boxd-sandbox.test-support.js";
 import { emulatedCreateOS } from "../../providers/computer/createos/createos-sandbox.test-support.js";
+import { emulatedCubicle } from "../../providers/computer/cubicle/cubicle-sandbox.test-support.js";
 import { emulatedDaytona } from "../../providers/computer/daytona/daytona-sandbox.test-support.js";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
 import { emulatedDigitalOcean } from "../../providers/computer/digitalocean/digitalocean-sandbox.test-support.js";
@@ -89,6 +90,7 @@ const fixtures: Record<KnownSandboxKind, SandboxConformanceFixture> = {
   boxd: { provider: () => fakeBoxdProvider(), workspace: true, unsetEnv: true },
   novita: { provider: () => emulatedNovita().provider(), workspace: true, unsetEnv: true },
   instabox: { provider: () => emulatedInstabox().provider(), workspace: true, unsetEnv: true },
+  cubicle: { provider: () => emulatedCubicle().provider(), workspace: true, unsetEnv: true },
   desktop: {
     provider: () => new DesktopSandboxProvider({ root: temporaryRoot() }),
     workspace: true,
