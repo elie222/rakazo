@@ -88,6 +88,43 @@ function withQueries(ui: ReactNode, client = new QueryClient()) {
   return <QueryClientProvider client={client}>{ui}</QueryClientProvider>;
 }
 
+it("offers provider dictation only where the browser would dictate and the provider can", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  voice.catalog
+    .mockReset()
+    .mockResolvedValue([
+      { id: "fish-audio", name: "Fish Audio", description: "", transcribe: true },
+    ]);
+  voice.credentials.mockReset().mockResolvedValue([fish]);
+  voice.voices.mockReset().mockResolvedValue([{ id: "voice-1", label: "Voice" }]);
+  const offered = async (transcribe: boolean, scope: "account" | "space" = "account") => {
+    voice.status.mockReset().mockResolvedValue({ ready: true, provider: "fish-audio", transcribe });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          withQueries(<VoiceSettingsOverlay embedded scope={scope} onClose={() => {}} />),
+        );
+      });
+      await vi.waitFor(() =>
+        expect(container.querySelectorAll('[role="combobox"]').length).toBeGreaterThan(0),
+      );
+      return container.textContent.includes("Dictate with the voice provider");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  };
+  expect(await offered(true)).toBe(false);
+  vi.stubGlobal("webkitSpeechRecognition", class {});
+  expect(await offered(true)).toBe(true);
+  expect(await offered(false)).toBe(false);
+  // A Space can have its own provider, so its settings offer the choice too.
+  expect(await offered(true, "space")).toBe(true);
+});
+
 it("offers the speech models a provider lists and follows the new model's voices", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const router = {
