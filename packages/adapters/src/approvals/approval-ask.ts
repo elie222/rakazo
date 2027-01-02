@@ -32,6 +32,7 @@ import {
   BOT_EMAIL_SEND_RECIPIENTS_MAX,
   BOT_EMAIL_SUBJECT_MAX_CHARS,
 } from "../providers/mail/bot/bot-mail-limits.js";
+import { computerActionSteps } from "./computer-action-steps.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -502,8 +503,11 @@ function formatApprovalDetail(
     ]);
     lines.push(...rest.first, ...rest.last);
   } else {
-    const { first, last } = shown(args);
-    lines.push(...first, ...last);
+    // Desktop steps stand in for the raw list and the screenshot settings beside it.
+    const { actions, observe, settle_ms, ...rest } = args;
+    const steps = computerActionSteps(toolName, redactLeaves(actions, secrets));
+    const { first, last } = shown(steps ? rest : args);
+    lines.push(...first, ...(steps ? [steps] : []), ...last);
   }
   if (lines.length === 0) return undefined;
   return lines.join("\n");
