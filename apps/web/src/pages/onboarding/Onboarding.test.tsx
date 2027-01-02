@@ -581,3 +581,40 @@ it("offers featured apps after model setup and advances to firstBot on Not now",
   expect(rpc.onboarding.firstBot).toHaveBeenCalledTimes(1);
   expect(path).toBe("/app/bot-1");
 });
+
+it("shows an app that needs no sign-in as connected, even once another app was tapped", async () => {
+  const app = { connectorId: "composio", connected: false, logo: null };
+  vi.mocked(rpc.connections.catalog).mockResolvedValueOnce([
+    { ...app, slug: "gmail", name: "Gmail", noAuth: false },
+    { ...app, slug: "hackernews", name: "Hacker News", noAuth: true },
+  ] as never);
+  vi.mocked(rpc.connections.list).mockResolvedValueOnce([]);
+  const begun = deferred<unknown>();
+  vi.mocked(rpc.connections.begin)
+    .mockReturnValueOnce(begun.promise as never)
+    .mockReturnValueOnce(new Promise(() => {}) as never);
+
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = mountRoot(host);
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: false, needsSignupSurvey: false, billingEnabled: false }),
+  );
+  const button = (text: string) =>
+    [...host.querySelectorAll("button")].find((entry) => entry.textContent?.includes(text));
+  await act(async () => button("See the full list")!.click());
+  await act(async () => button("Hacker News")!.click());
+  await act(async () => button("Gmail")!.click());
+  await act(async () => begun.resolve({ connectionId: "c-1", authorizationUrl: null }));
+
+  expect(button("Hacker News")!.disabled).toBe(true);
+  expect(button("Continue")).toBeDefined();
+});

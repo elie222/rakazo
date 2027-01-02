@@ -188,9 +188,15 @@ export function OnboardingPage() {
           <AppsStep
             catalog={appsCatalog}
             connections={appConnections}
-            onConnectionAdded={(row) =>
-              setAppConnections((rows) => [...rows.filter((entry) => entry.id !== row.id), row])
-            }
+            onConnected={(item, row) => {
+              // An app without sign-in connects at once and answers without its row.
+              if (!row)
+                setAppsCatalog((catalog) =>
+                  catalog.map((entry) => (entry === item ? { ...entry, connected: true } : entry)),
+                );
+              else
+                setAppConnections((rows) => [...rows.filter((entry) => entry.id !== row.id), row]);
+            }}
             onContinue={() => goTo("bot")}
           />
         ) : null}
