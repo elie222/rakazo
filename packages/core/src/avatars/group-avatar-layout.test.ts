@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupAvatarLayout } from "./group-avatar-layout.js";
+import { groupAvatarLayout, resolveGroupAvatar } from "./group-avatar-layout.js";
 
 describe("groupAvatarLayout", () => {
   const slots = (count: number) =>
@@ -25,5 +25,20 @@ describe("groupAvatarLayout", () => {
     const layout = slots(5);
     expect(layout.shown.map((entry) => entry.member)).toEqual([0, 1]);
     expect(layout.more).toBe(3);
+  });
+
+  it("uses a valid custom avatar value and falls back to the member layout otherwise", () => {
+    expect(resolveGroupAvatar("  #3b82f6  ", ["a", "b"])).toEqual({
+      kind: "custom",
+      value: "#3b82f6",
+    });
+    expect(resolveGroupAvatar(null, ["a", "b"])).toEqual({
+      kind: "members",
+      layout: groupAvatarLayout(["a", "b"]),
+    });
+    expect(resolveGroupAvatar("not-a-valid-avatar-value", ["a", "b"])).toEqual({
+      kind: "members",
+      layout: groupAvatarLayout(["a", "b"]),
+    });
   });
 });

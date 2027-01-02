@@ -1,3 +1,5 @@
+import { isBotAvatarValue } from "@rakazo/contracts";
+
 /** Where a member's avatar sits inside a group avatar, along each axis. */
 export type GroupAvatarSlot = { x: "start" | "center" | "end"; y: "start" | "end" };
 
@@ -36,4 +38,21 @@ export function groupAvatarLayout<Member>(members: readonly Member[]): {
   return members.length === 3 && third !== undefined
     ? { scale: 0.54, shown: [...shown, { member: third, slot: BOTTOM_END }], more: 0 }
     : { scale: 0.54, shown, more: members.length - 2 };
+}
+
+/**
+ * Resolve a group chat's avatar: use a validated custom avatar value (same format and size
+ * rules as bot avatars) when set, otherwise fall back to the member-collage layout.
+ */
+export function resolveGroupAvatar<Member>(
+  avatar: string | null | undefined,
+  members: readonly Member[],
+):
+  | { kind: "custom"; value: string }
+  | { kind: "members"; layout: ReturnType<typeof groupAvatarLayout<Member>> } {
+  const trimmed = avatar?.trim();
+  if (trimmed && isBotAvatarValue(trimmed)) {
+    return { kind: "custom", value: trimmed };
+  }
+  return { kind: "members", layout: groupAvatarLayout(members) };
 }
