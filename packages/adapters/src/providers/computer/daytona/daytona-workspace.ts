@@ -9,8 +9,8 @@ import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save
 import { daytonaRateLimitError } from "./daytona-rate-limit.js";
 import type { DaytonaSandbox } from "./daytona-sandbox.js";
 
-export function isDaytonaExecutable(mode: string, permissions: string): boolean {
-  return /x/.test(permissions) || (Number.parseInt(mode, 8) & 0o100) !== 0;
+export function isDaytonaExecutable(permissions: string): boolean {
+  return (Number.parseInt(permissions, 8) & 0o100) !== 0;
 }
 
 export async function* walkDaytonaWorkspace(
@@ -49,7 +49,7 @@ export async function* walkDaytonaWorkspace(
         return {
           path: relative,
           content: new Uint8Array(content.buffer, content.byteOffset, content.byteLength),
-          executable: isDaytonaExecutable(entry.mode, entry.permissions),
+          executable: isDaytonaExecutable(entry.permissions),
         };
       }),
     );
