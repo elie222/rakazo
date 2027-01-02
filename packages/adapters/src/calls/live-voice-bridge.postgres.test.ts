@@ -223,6 +223,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
     const open = (query: string) => {
       const socket = new WebSocket(
         `ws://127.0.0.1:${(http.address() as AddressInfo).port}/api/voice/live?${target}&callId=call-1&language=pl-PL${query}`,
+        { origin: "https://app.example.test" },
       );
       const got: LiveVoiceServerMessage[] = [];
       socket.on("message", (raw) => got.push(JSON.parse(raw.toString())));
