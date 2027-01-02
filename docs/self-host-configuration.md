@@ -198,10 +198,16 @@ The API and worker each keep a pool of 8 Postgres connections by default. `DB_PO
 to the same value, so size it for the worker: Graphile Worker needs at least 6, and the worker also
 holds three listening connections and a leadership connection.
 
-Idle pooled connections stay open by default, so a burst of work never waits on new connections.
 `DB_POOL_IDLE_MS` closes a connection after it has been idle that many milliseconds, in the API and
-the worker. Set it (for example `30000`) when many quiet deployments share one Postgres and their
-idle connections count against `max_connections`.
+the worker. The Compose files set it to `15000`, so a quiet server gives back the memory Postgres
+holds per connection. Elsewhere idle connections stay open, so a burst of work never waits on new
+ones; set it there when many quiet deployments share one Postgres and their idle connections count
+against `max_connections`.
+
+`DB_NAMED_STATEMENTS=true` prepares repeated SQL once per connection, which saves Postgres from
+planning it on every call. The Compose files turn it on. Leave it off when `DATABASE_URL` goes
+through a transaction pooler, where a statement can run on a connection that never prepared it.
+
 On migrated databases, billing uses durable seat updates even with in-memory run wakeups.
 With billing enabled, each API reserves one additional connection for the seat worker’s
 listener. When `REALTIME_DATABASE_URL` differs, only that listener uses the separate address.

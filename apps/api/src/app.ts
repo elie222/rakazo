@@ -239,6 +239,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     : createDb(env.databaseUrl, {
         poolMax: poolMax + seatListener,
         idleTimeoutMillis: parsePositiveInteger(process.env.DB_POOL_IDLE_MS, 0),
+        nameStatements: process.env.DB_NAMED_STATEMENTS === "true",
         applicationName: "rakazo-api",
         keyProvider: contentKeyProviderFromEnv(),
         encryptContent: env.contentEncryption,

@@ -40,6 +40,8 @@ export interface DbClientOptions {
   keyProvider?: KeyProvider;
   /** Encrypt new content. Defaults to CONTENT_ENCRYPTION (see resolveContentEncryption). */
   encryptContent?: boolean;
+  /** Prepare repeated statements once per connection. Needs direct connections, not a transaction pooler. */
+  nameStatements?: boolean;
   /** Called after each scoped Prisma query succeeds against Postgres. */
   onQuerySuccess?: () => void;
 }
@@ -195,7 +197,13 @@ export function createDb(
     new PgSpaceKeyStore(keyPool),
     { encryptWrites },
   );
-  const adapter = withAdapterQuerySuccess(new PrismaPg(pool), options.onQuerySuccess);
+  const adapter = withAdapterQuerySuccess(
+    new PrismaPg(
+      pool,
+      options.nameStatements ? { statementNameGenerator: createStatementNames() } : undefined,
+    ),
+    options.onQuerySuccess,
+  );
   // A transaction waits for a connection as long as any other query does. Prisma's 2s
   // default failed runs whenever a busy pool took a few seconds to free a connection.
   const rawClient = new PrismaClient({
@@ -213,6 +221,34 @@ export function createDb(
     ),
   );
   return { prisma: withDeploymentConfigTransactionTracking(prisma), pool, contentKeys };
+}
+
+/** Enough for every statement the app repeats; past it, one-off texts stay unnamed. */
+const NAMED_STATEMENTS_MAX = 500;
+
+/**
+ * Names each SQL text so Postgres parses and plans it once per connection instead of on every
+ * call. Connections keep named statements until they close, so the number of names is bounded.
+ */
+export function createStatementNames(max = NAMED_STATEMENTS_MAX) {
+  const names = new Map<string, string>();
+  const seen = new Set<string>();
+  return ({ sql }: { sql: string }): string => {
+    const known = names.get(sql);
+    if (known) return known;
+    // Postgres refuses to reuse a prepared `SELECT *` once a migration has added a column.
+    if (/\*(?!\))/.test(sql)) return "";
+    // Lists of ids give a new text per length; only a text that comes back is worth a name.
+    if (!seen.delete(sql)) {
+      if (seen.size >= max) seen.clear();
+      seen.add(sql);
+      return "";
+    }
+    if (names.size >= max) return "";
+    const name = `p${names.size}`;
+    names.set(sql, name);
+    return name;
+  };
 }
 
 type AdapterQueryable = Pick<Awaited<ReturnType<PrismaPg["connect"]>>, "queryRaw" | "executeRaw">;
