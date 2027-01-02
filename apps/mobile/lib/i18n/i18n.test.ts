@@ -33,6 +33,7 @@ describe("mobile i18n", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("falls back to the English source message when a translation is missing", async () => {
@@ -170,6 +171,28 @@ describe("mobile i18n", () => {
     expect(
       new Intl.DateTimeFormat(dateLocaleForUi(), { timeStyle: "short" }).resolvedOptions(),
     ).toMatchObject({ locale: "en-GB-u-hc-h23", hourCycle: "h23" });
+  });
+
+  it.each([
+    ["ar", "US", "ar"],
+    ["ar", "EG", "ar-EG"],
+    ["en", "TR", "en"],
+    ["en", "GB", "en-GB"],
+    ["es", "US", "es-US"],
+    ["zh-CN", "US", "zh-Hans-CN"],
+    ["zh-TW", "US", "zh-Hant-TW"],
+  ] as const)("formats %s dates on an Android phone in %s as %s", async (locale, region, tag) => {
+    // Android lists these and formats any other tag in the phone's language.
+    const listed = ["ar", "ar-EG", "en", "en-GB", "es", "es-US", "zh-Hans-CN", "zh-Hant-TW"];
+    vi.spyOn(Intl.DateTimeFormat, "supportedLocalesOf").mockImplementation((tags) =>
+      [tags ?? []]
+        .flat()
+        .map(String)
+        .filter((requested) => listed.includes(requested)),
+    );
+    const { dateLocaleForUi, setDeviceDateFormatForTests } = await import("./i18n");
+    setDeviceDateFormatForTests({ region, hourCycle: "h23" });
+    expect(dateLocaleForUi(locale)).toBe(`${tag}-u-hc-h23`);
   });
 
   it("normalizes a regional German stored locale before activation", async () => {

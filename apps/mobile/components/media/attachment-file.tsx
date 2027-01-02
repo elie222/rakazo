@@ -8,6 +8,7 @@ import { Alert, Pressable, Text } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
+import { useDateLocale } from "../../lib/i18n/i18n";
 
 const VideoAttachment = lazy(() => import("./video-attachment"));
 
@@ -28,9 +29,9 @@ export function AttachmentFile({
   pressableProps?: Omit<ComponentProps<typeof Pressable>, "onPress" | "children">;
   onPreviewFile: (artifactId: string) => void;
 }) {
-  const { i18n, t } = useLingui();
+  const { t } = useLingui();
   const { artifactId, mimeType, name = t`File` } = attachment;
-  const size = formatFileSize(attachment.size, i18n.locale);
+  const size = formatFileSize(attachment.size, useDateLocale());
   const open = () => {
     if (!artifactId) return;
     if (artifactPreviewKind(mimeType ?? "") !== "none") {

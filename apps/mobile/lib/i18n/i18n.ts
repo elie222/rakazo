@@ -120,6 +120,22 @@ type DeviceDateFormat = { region: string | null; hourCycle: "h12" | "h23" | null
 const NO_DEVICE_DATE_FORMAT: DeviceDateFormat = { region: null, hourCycle: null };
 let deviceDateFormat = NO_DEVICE_DATE_FORMAT;
 
+const SCRIPT_TAGS: Partial<Record<UiLocale, string>> = {
+  "zh-CN": "zh-Hans-CN",
+  "zh-TW": "zh-Hant-TW",
+};
+/** Every rendered date asks, and one lookup costs Android as much as building a formatter. */
+const listedTags = new Map<string, boolean>();
+
+function isListed(tag: string): boolean {
+  let listed = listedTags.get(tag);
+  if (listed === undefined) {
+    listed = Intl.DateTimeFormat.supportedLocalesOf(tag).length > 0;
+    listedTags.set(tag, listed);
+  }
+  return listed;
+}
+
 /**
  * The locale dates, times and numbers are formatted in: the app language written the way the
  * phone's region writes it, on the phone's 12- or 24-hour clock (`en-GB-u-hc-h23`).
@@ -133,6 +149,9 @@ export function dateLocaleForUi(locale: UiLocale = activeLocale): string {
     if (region) base = `${language}-${region}`;
     else if (locale === "en") base = "en-US";
   }
+  // Hermes on Android formats a tag Android does not list (ar-US, zh-CN) in the phone's language,
+  // although it has the app's: drop the region, or name the Chinese script.
+  if (!isListed(base)) base = SCRIPT_TAGS[locale] ?? locale;
   return hourCycle ? `${base}-u-hc-${hourCycle}` : base;
 }
 

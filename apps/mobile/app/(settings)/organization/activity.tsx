@@ -16,6 +16,7 @@ import {
 } from "../../../components/settings/settings-group";
 import { LoadFailure } from "../../../components/ui/load-failure";
 import { errorText } from "../../../lib/api/user-error";
+import { useDateLocale } from "../../../lib/i18n/i18n";
 import { useSideInsets } from "../../../lib/layout/side-insets";
 import { queryClient, rpcQuery } from "../../../lib/query/query";
 import { shareAuditExport } from "../../../lib/spaces/audit-export";
@@ -28,7 +29,8 @@ export default function Activity() {
 
 function ActivityPage() {
   const sideInsets = useSideInsets();
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
+  const dateLocale = useDateLocale();
   const [draft, setDraft] = useState<AuditFilterDraft>({});
   const [filter, setFilter] = useState<AuditEventFilter>({});
   const [open, setOpen] = useState(false);
@@ -151,7 +153,7 @@ function ActivityPage() {
                   event.targetLabel,
                   auditRoleChange(event),
                   event.spaceName,
-                  new Date(event.createdAt).toLocaleString(i18n.locale),
+                  new Date(event.createdAt).toLocaleString(dateLocale),
                 ]
                   .filter(Boolean)
                   .join("\n")}
