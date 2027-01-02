@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { tryParseUrl } from "@rakazo/contracts";
+import { mcpCredentialBlank } from "@rakazo/core";
 import {
   Button,
   Field,
@@ -40,6 +41,21 @@ const EMPTY: Draft = {
   authorizationParams: "",
 };
 
+/** The default-client save a draft sends. A blank secret is left out so the stored one stays. */
+export function mcpDefaultClientSaveInput(next: Draft) {
+  return {
+    issuer: next.issuer.trim(),
+    clientId: next.clientId.trim(),
+    ...(mcpCredentialBlank(next.clientSecret) ? {} : { clientSecret: next.clientSecret }),
+    servers: next.servers
+      .split(/\s+/)
+      .map((server) => server.trim())
+      .filter(Boolean),
+    scope: next.scope.trim(),
+    authorizationParams: next.authorizationParams.trim(),
+  };
+}
+
 function host(url: string): string {
   const parsed = tryParseUrl(url);
   return parsed ? parsed.host : url;
@@ -56,18 +72,7 @@ export function McpDefaultClientsSettings() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const save = useSave({
     failed: t`Could not save the client`,
-    save: (next: Draft, client) =>
-      client.mcp.defaultClients.save({
-        issuer: next.issuer.trim(),
-        clientId: next.clientId.trim(),
-        ...(next.clientSecret ? { clientSecret: next.clientSecret } : {}),
-        servers: next.servers
-          .split(/\s+/)
-          .map((server) => server.trim())
-          .filter(Boolean),
-        scope: next.scope.trim(),
-        authorizationParams: next.authorizationParams.trim(),
-      }),
+    save: (next: Draft, client) => client.mcp.defaultClients.save(mcpDefaultClientSaveInput(next)),
     // Servers a default now covers no longer ask for a client.
     stale: [queries.mcp.key()],
     onSaved: () => {

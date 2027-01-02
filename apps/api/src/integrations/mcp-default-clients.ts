@@ -13,7 +13,7 @@ import {
   savedSecretIn,
 } from "@rakazo/adapters";
 import type { Actor, McpDefaultOAuthClientInput, McpDefaultOAuthClients } from "@rakazo/contracts";
-import { ClientError, errorMessage } from "@rakazo/core";
+import { ClientError, errorMessage, mcpCredentialBlank } from "@rakazo/core";
 import { recordSecurityEvent, transaction } from "@rakazo/db";
 import { requireAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
@@ -61,8 +61,9 @@ export async function saveMcpDefaultClient(
     const rest = Object.fromEntries(Object.entries(clients).filter(([key]) => key !== issuer));
     // A blank secret keeps the saved one for the same client, which still goes only to this issuer.
     const previous = Object.hasOwn(clients, issuer) ? clients[issuer] : undefined;
+    const incomingSecret = mcpCredentialBlank(input.clientSecret) ? undefined : input.clientSecret;
     const secret =
-      input.clientSecret ||
+      incomingSecret ??
       (previous?.client_id === input.clientId ? previous.client_secret : undefined);
     return {
       ...rest,

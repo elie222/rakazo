@@ -154,6 +154,90 @@ describe("buildMcpUpdateMaterial", () => {
     });
   });
 
+  it("keeps a stored bearer token when the update sends a whitespace-only secret", () => {
+    expect(
+      buildMcpUpdateMaterial(
+        { secret: "stored-bearer-token" },
+        {
+          transport: "streamable_http",
+          slug: "x",
+          name: "x",
+          endpoint: "https://mcp.example.test",
+          headers: {},
+          secret: "   ",
+        },
+      ),
+    ).toEqual({ action: "store", material: { secret: "stored-bearer-token" } });
+    expect(
+      buildMcpUpdateMaterial(
+        { secret: "stored-bearer-token" },
+        {
+          transport: "streamable_http",
+          slug: "x",
+          name: "x",
+          endpoint: "https://mcp.example.test",
+          headers: {},
+          secret: "\t\n  ",
+        },
+      ),
+    ).toEqual({ action: "store", material: { secret: "stored-bearer-token" } });
+  });
+
+  it("keeps stored header, env and file values sent back as whitespace", () => {
+    const stored = {
+      env: { API_KEY: "stored-key" },
+      files: { CREDS: "stored-file" },
+      headers: { Authorization: "stored-header" },
+    };
+    expect(
+      buildMcpUpdateMaterial(stored, {
+        transport: "stdio",
+        slug: "x",
+        name: "x",
+        command: "/bin/mcp",
+        env: { API_KEY: "\t  " },
+        files: { CREDS: "\n" },
+      }),
+    ).toEqual({
+      action: "store",
+      material: {
+        env: { API_KEY: "stored-key" },
+        files: { CREDS: "stored-file" },
+        headers: { Authorization: "stored-header" },
+      },
+    });
+    expect(
+      buildMcpUpdateMaterial(
+        { headers: { Authorization: "stored-header" } },
+        {
+          transport: "streamable_http",
+          slug: "x",
+          name: "x",
+          endpoint: "https://mcp.example.test",
+          headers: { Authorization: "   " },
+        },
+      ),
+    ).toMatchObject({
+      action: "store",
+      material: { headers: { Authorization: "stored-header" } },
+    });
+  });
+
+  it("does not store a whitespace-only credential at a new endpoint", () => {
+    const existing = { secret: "stored-token", headers: { "X-Api-Key": "stored-header" } };
+    const moved = {
+      transport: "streamable_http" as const,
+      slug: "x",
+      name: "x",
+      endpoint: "https://other.example.test",
+      headers: { "X-Api-Key": "\t" },
+      secret: "   ",
+    };
+    expect(
+      buildMcpUpdateMaterial(existing, moved, { clearOAuth: true, endpointChanged: true }),
+    ).toEqual({ action: "store", material: {} });
+  });
+
   it("does not store a blank header value when nothing is stored to keep", () => {
     expect(
       buildMcpUpdateMaterial(
@@ -391,6 +475,21 @@ describe("buildMcpUpdateMaterial", () => {
     it("keeps the stored secret and grant when the same client ID is resent without one", () => {
       expect(
         buildMcpUpdateMaterial(connected, { ...remote, oauthClient: { clientId: "client-a" } }),
+      ).toEqual({ action: "store", material: { ...connected } });
+    });
+
+    it("keeps the stored client secret and grant when the same client is resent with a whitespace-only secret", () => {
+      expect(
+        buildMcpUpdateMaterial(connected, {
+          ...remote,
+          oauthClient: { clientId: "client-a", clientSecret: "   " },
+        }),
+      ).toEqual({ action: "store", material: { ...connected } });
+      expect(
+        buildMcpUpdateMaterial(connected, {
+          ...remote,
+          oauthClient: { clientId: "client-a", clientSecret: "\t\n" },
+        }),
       ).toEqual({ action: "store", material: { ...connected } });
     });
 

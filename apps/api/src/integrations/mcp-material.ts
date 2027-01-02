@@ -1,4 +1,5 @@
 import type { McpServerConfigInput } from "@rakazo/contracts";
+import { mcpCredentialBlank } from "@rakazo/core";
 
 type McpOAuthClient = {
   client_id: string;
@@ -96,20 +97,22 @@ export function buildMcpUpdateMaterial(
       },
     };
   }
-  const secret = "secret" in config && config.secret ? config.secret : undefined;
+  const secret =
+    "secret" in config && !mcpCredentialBlank(config.secret) ? config.secret : undefined;
   // Clients never read stored values back, so a blank one keeps what is stored under its
   // name, unless that would send it to a different endpoint.
   const keepBlank = (next: Record<string, string>, stored: Record<string, string> = {}) =>
-    options.endpointChanged
-      ? next
-      : Object.fromEntries(
-          Object.entries(next).map(([name, value]) => [name, value || (stored[name] ?? "")]),
-        );
+    Object.fromEntries(
+      Object.entries(next).map(([name, value]) => [
+        name,
+        !mcpCredentialBlank(value) ? value : options.endpointChanged ? "" : (stored[name] ?? ""),
+      ]),
+    );
   const env = "env" in config ? keepBlank(config.env, material.env) : undefined;
   // A header sent blank keeps its stored value unless the endpoint moved. A header with
   // neither a typed nor a stored value is not a credential, so drop it rather than store "".
   const nonEmpty = (values: Record<string, string>) =>
-    Object.fromEntries(Object.entries(values).filter(([, value]) => value));
+    Object.fromEntries(Object.entries(values).filter(([, value]) => !mcpCredentialBlank(value)));
   const headers =
     "headers" in config
       ? nonEmpty(
@@ -202,7 +205,8 @@ function nextOAuthClient(
     sameClient &&
     (authorizationServer === undefined || authorizationServer === existing?.authorization_server);
   const boundTo = authorizationServer ?? (inherits ? existing?.authorization_server : undefined);
-  const secret = input.clientSecret ?? (inherits ? existing?.client_secret : undefined);
+  const incomingSecret = mcpCredentialBlank(input.clientSecret) ? undefined : input.clientSecret;
+  const secret = incomingSecret ?? (inherits ? existing?.client_secret : undefined);
   const scope =
     input.scope === undefined ? (inherits ? existing?.scope : undefined) : input.scope || undefined;
   const authorizationParams =
