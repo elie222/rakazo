@@ -33,6 +33,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -88,7 +89,6 @@ const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 export const Transcript = memo(function Transcript({
   scrollRef,
   floatingHeader = false,
-  besideComputer = false,
   scrollRequest,
   onScrollRequestHandled,
   followRequest,
@@ -141,8 +141,6 @@ export const Transcript = memo(function Transcript({
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   floatingHeader?: boolean;
-  /** The chat is in its narrower place beside the fullscreen computer. */
-  besideComputer?: boolean;
   scrollRequest: { messageId: string; nonce: number } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
@@ -221,7 +219,6 @@ export const Transcript = memo(function Transcript({
   const jumpScrolling = useRef(false);
   const autoScrolling = useRef(false);
   const touchScrollTop = useRef<number | null>(null);
-  const lastWidth = useRef(0);
   const lastScrollTop = useRef<number | null>(null);
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
@@ -498,6 +495,7 @@ export const Transcript = memo(function Transcript({
     autoScrolling.current = false;
     setAtEnd(true);
     element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
+    lastScrollTop.current = element.scrollTop;
   }, [scrollRef]);
 
   const jumpToLatest = useCallback(() => {
@@ -614,7 +612,7 @@ export const Transcript = memo(function Transcript({
     width: number;
     value: number;
   } | null>(null);
-  useLayoutEffect(() => {
+  const followLatest = useEffectEvent(() => {
     const element = scrollRef.current;
     const replyRow =
       element && following.current
@@ -653,7 +651,16 @@ export const Transcript = memo(function Transcript({
     else if (element && atEndRef.current) {
       setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
     }
-  }, [messages, running, showTail, besideComputer, scrollRef, snapToEnd, virtual.totalSize]);
+  });
+  useLayoutEffect(() => followLatest(), [messages, running, showTail, virtual.totalSize]);
+  // A panel, the window or the composer can resize the chat with no commit here.
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => followLatest());
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [scrollRef]);
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
@@ -745,9 +752,7 @@ export const Transcript = memo(function Transcript({
           onScroll={(event) => {
             virtual.syncViewportHeight();
             const top = event.currentTarget.scrollTop;
-            // Text wrapping to a new width moves the scroll too; that is not the reader leaving.
-            const rewrapped = lastWidth.current !== event.currentTarget.clientWidth;
-            lastWidth.current = event.currentTarget.clientWidth;
+            const scrolledUp = lastScrollTop.current !== null && top < lastScrollTop.current;
             const scrolledDown = transcriptMovedDown(lastScrollTop.current, top);
             const wheelTop = previewWheelTop.current;
             if (wheelTop !== null && top < wheelTop) pauseFollowing(top);
@@ -771,7 +776,8 @@ export const Transcript = memo(function Transcript({
                 autoScrolling.current = false;
                 setAutoScrollFallback(null);
               }
-            } else if (!autoScrolling.current && !rewrapped) {
+            } else if (!autoScrolling.current && scrolledUp) {
+              // Text wrapping to a new width never moves the chat up from its end; only a reader does.
               following.current = false;
             }
           }}

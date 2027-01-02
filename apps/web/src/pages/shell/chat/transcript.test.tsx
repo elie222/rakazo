@@ -614,20 +614,41 @@ it("follows later messages to the end once a reply that fit has finished", () =>
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 5_000, behavior: "auto" });
 });
 
-it("goes back to the end when the chat moves beside the computer, unless the reader scrolled up", () => {
-  const props = baseProps(history());
-  render(props);
+it("stays at the end when the chat is resized, unless the reader scrolled up", () => {
+  const observers: { callback: () => void; element?: Element }[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      entry: (typeof observers)[number];
+      constructor(callback: () => void) {
+        this.entry = { callback };
+        observers.push(this.entry);
+      }
+      observe(element: Element) {
+        this.entry.element = element;
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  render(baseProps(history()));
   const { transcript, size, scrollTo } = measuredTranscript({});
-  // The side panel the computer opens from has narrowed the chat by now.
-  size.content = 4_000;
-  Object.defineProperty(transcript, "clientWidth", { configurable: true, value: 580 });
-  act(() => transcript.dispatchEvent(new Event("scroll", { bubbles: true })));
-  render({ ...props, besideComputer: true });
+  const narrow = (width: number, content: number) => {
+    Object.defineProperty(transcript, "clientWidth", { configurable: true, value: width });
+    size.content = content;
+    // The browser can report a scroll before the resize that caused it.
+    act(() => transcript.dispatchEvent(new Event("scroll", { bubbles: true })));
+    act(() => {
+      for (const { callback, element } of observers) if (element === transcript) callback();
+    });
+  };
+  narrow(580, 4_000);
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 4_000, behavior: "auto" });
 
+  // A keyboard scroll arrives only as a scroll event, here while the chat is still narrowing.
   scrollTo.mockClear();
-  act(() => transcript.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 })));
-  render(props);
+  transcript.scrollTop = 2_000;
+  narrow(560, 4_200);
   expect(scrollTo).not.toHaveBeenCalled();
 });
 
