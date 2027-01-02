@@ -3,8 +3,20 @@ import { requestDeadline, withAbort } from "@rakazo/core";
 import type { DatabaseOutage, PrismaClient } from "@rakazo/db";
 import { databaseOutage, isLocalPoolWaitTimeout } from "@rakazo/db";
 import { logSinkHealth } from "@rakazo/logging";
+import type { Context } from "hono";
 import { Hono } from "hono";
 import { socketPeer } from "./socket-peer.js";
+
+/**
+ * True when a request arrived directly from the deployment's own network (loopback or private
+ * bridge) without proxy forwarding headers. An in-process request has no socket peer.
+ */
+export function isInternalRequest(c: Context): boolean {
+  if (c.req.header("x-forwarded-for") || c.req.header("forwarded")) return false;
+  const peer = socketPeer(c);
+  if (peer !== undefined && !isPrivateNetworkAddress(unmapped(peer))) return false;
+  return true;
+}
 
 interface ReadinessDatabaseCheck {
   check: () => Promise<unknown>;
@@ -67,11 +79,7 @@ export function healthRoutes(
   });
   app.get("/health", (c) => c.json({ ok: true }));
   app.get("/internal/health", (c) => {
-    if (c.req.header("x-forwarded-for") || c.req.header("forwarded")) return c.notFound();
-    // The peer check also covers a proxy that adds no forwarding header. An in-process request
-    // (a test, or the app asking itself) has no peer.
-    const peer = socketPeer(c);
-    if (peer !== undefined && !isPrivateNetworkAddress(unmapped(peer))) return c.notFound();
+    if (!isInternalRequest(c)) return c.notFound();
     return c.json({ ok: true, ...details(), instanceId, telemetry: logSinkHealth() });
   });
   return app;

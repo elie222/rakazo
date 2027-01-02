@@ -104,4 +104,6 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /ready": "public: readiness, no deployment details",
   "GET /internal/health":
     "operators on the deployment's own network: 404 for a public or proxy-forwarded caller",
+  "GET /internal/metrics":
+    "operators on the deployment's own network: Prometheus text metrics, 404 for a public or proxy-forwarded caller",
 };
