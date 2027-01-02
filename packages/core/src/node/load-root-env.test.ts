@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadRootEnv } from "./load-root-env.js";
+import { keepAllocatorOutOfChildren, loadRootEnv } from "./load-root-env.js";
 
 let root: string;
 beforeEach(() => {
@@ -52,5 +52,19 @@ describe("root environment loading", () => {
     vi.stubEnv("NODE_ENV", "test");
     loadRootEnv({ allowInTests: true });
     expect(process.env.RAKAZO_TEST_ENV_SENTINEL).toBe("fixture");
+  });
+});
+
+describe("keepAllocatorOutOfChildren", () => {
+  it("drops the preload Compose sets and leaves any other one alone", () => {
+    vi.stubEnv("LD_PRELOAD", "/opt/other.so");
+    keepAllocatorOutOfChildren();
+    expect(process.env.LD_PRELOAD).toBe("/opt/other.so");
+
+    vi.stubEnv("LD_PRELOAD", "libjemalloc.so.2");
+    vi.stubEnv("MALLOC_CONF", "narenas:2");
+    keepAllocatorOutOfChildren();
+    expect(process.env.LD_PRELOAD).toBeUndefined();
+    expect(process.env.MALLOC_CONF).toBeUndefined();
   });
 });

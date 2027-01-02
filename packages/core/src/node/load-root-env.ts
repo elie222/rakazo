@@ -25,3 +25,13 @@ export function loadRootEnv(options: { allowInTests?: boolean } = {}) {
   }
   config();
 }
+
+/**
+ * Compose preloads jemalloc into the API and worker. Programs they start inherit the environment but
+ * keep their own allocator, so drop the setting once this process has it.
+ */
+export function keepAllocatorOutOfChildren(): void {
+  if (process.env.LD_PRELOAD !== "libjemalloc.so.2") return;
+  delete process.env.LD_PRELOAD;
+  delete process.env.MALLOC_CONF;
+}

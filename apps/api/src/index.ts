@@ -1,7 +1,7 @@
 import type { Server } from "node:http";
 import { createIngressProvider, ingressPort, unwrapEnvFromKeyManager } from "@rakazo/adapters";
 import { deadlineSignal } from "@rakazo/core";
-import { loadRootEnv } from "@rakazo/core/node/load-root-env";
+import { keepAllocatorOutOfChildren, loadRootEnv } from "@rakazo/core/node/load-root-env";
 import {
   exitOnShutdownSignalsDuringStartup,
   stopOnShutdownSignals,
@@ -9,6 +9,7 @@ import {
 
 exitOnShutdownSignalsDuringStartup();
 loadRootEnv();
+keepAllocatorOutOfChildren();
 await unwrapEnvFromKeyManager();
 
 import { serve } from "@hono/node-server";
