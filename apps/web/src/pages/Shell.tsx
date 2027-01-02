@@ -888,8 +888,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         refreshBots={refreshBots}
         refreshGroupThread={refreshGroupThread}
         discardChatAttachments={composer.discardThreadAttachments}
-        onCoversChat={rightPanel.setPanelCoversChat}
-        onOverlays={rightPanel.setPanelOverlays}
+        {...rightPanel.sidePanelProps}
         computerOpen={computerOpen}
         computerPanel={
           active ? (

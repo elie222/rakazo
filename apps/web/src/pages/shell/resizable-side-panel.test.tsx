@@ -24,6 +24,7 @@ function Shell({ open }: { open: boolean }) {
       <ResizableSidePanel
         open={open}
         panel="settings"
+        slides={false}
         onCoversChat={setCovered}
         onOverlays={(value) => overlays.push(value)}
       >
@@ -125,6 +126,7 @@ describe("ResizableSidePanel keyboard", () => {
         <ResizableSidePanel
           open={open}
           panel={panel}
+          slides={false}
           onEscape={panel === "settings" ? () => setOpen(false) : undefined}
         >
           {open ? (

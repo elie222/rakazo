@@ -1,6 +1,6 @@
 import type { Routine } from "@rakazo/contracts";
 import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
 import type { Panel, RightPanelState } from "./right-panel-state";
 import {
@@ -20,6 +20,8 @@ export function useRightPanel({
 }) {
   const [modelFocusRequest, setModelFocusRequest] = useState(0);
   const [panel, setPanelState] = useState<Panel>(null);
+  // The panel slides when someone opens or closes it. One a chat opens with is simply there.
+  const [panelSlides, setPanelSlides] = useState(false);
   const [panelCoversChat, setPanelCoversChat] = useState(false);
   const [panelOverlays, setPanelOverlays] = useState(false);
   const [restoredPanelKey, setRestoredPanelKey] = useState<string | null>(null);
@@ -36,6 +38,7 @@ export function useRightPanel({
     pendingExplicitPanel.current = panelStorageKeyRef.current === null;
     setRestoredPanelKey(panelStorageKeyRef.current);
     setModelFocusRequest(0);
+    setPanelSlides(true);
     setPanelState(next);
     const currentSearch = panelSearch.current;
     if (currentSearch.searchParams.has("routine")) {
@@ -51,6 +54,7 @@ export function useRightPanel({
     pendingPanelRestore.current = null;
     navigateToChat();
     // Mark the destination key restored so we do not write settings onto the source chat.
+    setPanelSlides(true);
     setPanelState(next);
     setRestoredPanelKey(destKey);
   }
@@ -69,10 +73,14 @@ export function useRightPanel({
     panel,
     setPanel,
     setPanelState,
+    setPanelSlides,
     panelCoversChat,
-    setPanelCoversChat,
     panelOverlays,
-    setPanelOverlays,
+    sidePanelProps: {
+      slides: panelSlides,
+      onCoversChat: setPanelCoversChat,
+      onOverlays: setPanelOverlays,
+    },
     dismissPanel,
     openPanelInChat,
     modelFocusRequest,
@@ -120,6 +128,7 @@ export function useRightPanelRestore({
   const {
     panel,
     setPanelState,
+    setPanelSlides,
     restoredPanelKey,
     setRestoredPanelKey,
     panelStorageKeyRef,
@@ -140,20 +149,24 @@ export function useRightPanelRestore({
     }
   }, [panel]);
 
-  useEffect(() => {
+  const shownPanelKey = useRef<string | null>(null);
+  // Before paint, so the chat never shows at the other panel's width first.
+  useLayoutEffect(() => {
     if (!panelStorageKey) return;
+    const waited = observedPanelKey.current === panelStorageKey;
     if (observedPanelKey.current !== panelStorageKey || pendingExplicitPanel.current) {
       observedPanelKey.current = panelStorageKey;
       if (pendingExplicitPanel.current || explicitPanelTarget.current === panelStorageKey) {
         pendingExplicitPanel.current = false;
         explicitPanelTarget.current = null;
         pendingPanelRestore.current = null;
-        setRestoredPanelKey(panelStorageKey);
+        shownPanelKey.current = panelStorageKey;
         return;
       }
       explicitPanelTarget.current = null;
       // Each chat opens with its own saved panel, closed unless the user left it open there.
       pendingPanelRestore.current = readRightPanelState(panelStorageKey);
+      setPanelSlides(false);
     }
     const saved = pendingPanelRestore.current;
     if (!saved) return;
@@ -175,9 +188,18 @@ export function useRightPanelRestore({
       restoreRoutine(routine ?? null);
     }
     pendingPanelRestore.current = null;
+    // A routine's panel can wait for its data while the chat is already on screen.
+    if (waited) setPanelSlides(true);
     setPanelState(next);
-    setRestoredPanelKey(panelStorageKey);
+    shownPanelKey.current = panelStorageKey;
   }, [panelStorageKey, activeId, routinesBotId, routines, searchParams]);
+
+  // Only saving needs this, so it must not make the whole shell render again before it paints.
+  useEffect(() => {
+    if (!shownPanelKey.current) return;
+    setRestoredPanelKey(shownPanelKey.current);
+    shownPanelKey.current = null;
+  });
 
   useEffect(() => {
     // Do not gate writes on ?routine= staying in the URL — a stuck/failed routine

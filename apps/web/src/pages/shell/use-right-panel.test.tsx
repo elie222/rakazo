@@ -72,3 +72,20 @@ it("consumes a panel choice when the same chat regains its key", () => {
     expect(render("bot", true).panel).toBe("routines");
   });
 });
+
+it("slides the panel for the person using it, not for a chat that opens with it", () => {
+  withPanel((render) => {
+    const shown = (target: string, loaded?: boolean) => {
+      const { panel, sidePanelProps } = render(target, loaded);
+      return [panel, sidePanelProps.slides];
+    };
+    expect(shown("group")).toEqual(["group-settings", false]);
+    act(() => render("group").setPanel(null));
+    expect(shown("group")).toEqual([null, true]);
+    act(() => render("group").setPanel("group-settings"));
+    // The bot's saved routine is still loading, so its panel arrives after the chat is on screen.
+    expect(shown("bot")).toEqual([null, false]);
+    expect(shown("bot", true)).toEqual(["routines", true]);
+    expect(shown("group")).toEqual(["group-settings", false]);
+  });
+});

@@ -190,7 +190,8 @@ export function useMessageJump({
   // The routine panel copies a routine's data into local draft state at click time
   // rather than deriving it from `active`, so it goes stale across a bot switch —
   // without this, Save on bot B could silently update bot A's routine.
-  useEffect(() => {
+  // A layout effect, so it runs before `useRightPanelRestore` opens the next bot's saved routine.
+  useLayoutEffect(() => {
     resetRoutineTarget();
     setPanelState((current) => (current === "routine" ? null : current));
   }, [active?.id]);

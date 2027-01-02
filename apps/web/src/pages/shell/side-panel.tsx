@@ -61,6 +61,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   modelFocusRequest,
   onClearBot,
   discardChatAttachments,
+  slides,
   onCoversChat,
   onOverlays,
 }: {
@@ -88,6 +89,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   onClearBot: (bot: Bot) => void;
   /** Drops a deleted chat's pending attachments with their previews. */
   discardChatAttachments: (threadKey: string) => void;
+  slides: boolean;
   onCoversChat: (covers: boolean) => void;
   onOverlays: (overlays: boolean) => void;
 }) {
@@ -109,6 +111,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
     <ResizableSidePanel
       open={open}
       panel={panel ?? "closed"}
+      slides={slides}
       onCoversChat={onCoversChat}
       onOverlays={onOverlays}
       onEscape={panelClosesOnEscape(panel, computerOpen) ? () => setPanel(null) : undefined}
