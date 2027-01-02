@@ -453,6 +453,7 @@ export * from "./tools/builtin-tool-bridge.js";
 export * from "./tools/fleet-tools.js";
 export { isLazyCatalogControlRoute, UnknownCatalogToolError } from "./tools/lazy-tool-catalog.js";
 export * from "./tools/schedule-tools.js";
+export * from "./tools/skill-edits.js";
 export * from "./tools/skill-tools.js";
 export { AppTriggerService } from "./triggers/app-triggers.js";
 export { formatAppTriggerPrompt } from "./triggers/app-triggers.prompt.js";
