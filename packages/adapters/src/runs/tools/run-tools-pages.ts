@@ -28,6 +28,7 @@ import {
   isPrivateBot,
   isUniqueViolation,
   lockRows,
+  lockSpacePolicy,
   pageImageNames,
   pageImagesNamedIn,
   pageVersionImages,
@@ -548,15 +549,19 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     const { kept: keptFiles, ...committed } = await deps.prisma.$transaction(async (tx) => {
       if (!page) {
         let shareWithSpace = false;
-        if (eligibleForSpaceShare && (await readSpacePolicy(tx, run.spaceId)).sharePagesWithSpace) {
-          // Serialize with concurrent bot access/mode changes before publishing to the Space.
-          await lockRows(tx, { bots: bot.id }, { mode: "share", spaceId: run.spaceId });
-          const liveBot = await tx.bot.findUnique({
-            where: { id: bot.id },
-            select: { access: true, conversationMode: true },
-          });
-          shareWithSpace =
-            liveBot !== null && !isPrivateBot(liveBot) && botAccessOf(liveBot) === "space";
+        if (eligibleForSpaceShare) {
+          // Hold the Space policy in shared mode so a concurrent policy disable serializes with the save.
+          await lockSpacePolicy(tx, run.spaceId);
+          if ((await readSpacePolicy(tx, run.spaceId)).sharePagesWithSpace) {
+            // Serialize with concurrent bot access/mode changes before publishing to the Space.
+            await lockRows(tx, { bots: bot.id }, { mode: "share", spaceId: run.spaceId });
+            const liveBot = await tx.bot.findUnique({
+              where: { id: bot.id },
+              select: { access: true, conversationMode: true },
+            });
+            shareWithSpace =
+              liveBot !== null && !isPrivateBot(liveBot) && botAccessOf(liveBot) === "space";
+          }
         }
         const visibility = shareWithSpace ? "people" : "private";
         const created = await tx.page.create({

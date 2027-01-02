@@ -5,7 +5,7 @@ import { pageRevisionJob } from "@rakazo/adapters";
 import type { AiConsentStatus, PageDetail, PageReview } from "@rakazo/contracts";
 import { MAX_SIDEBAR_PINS, SHARED_PAGE_PATH_PREFIX } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import { pageRevisionPendingCutoff } from "@rakazo/db";
+import { lockSpacePolicy, pageRevisionPendingCutoff } from "@rakazo/db";
 import { pageViewerCode } from "@rakazo/page-kit/compile";
 import { expect, it, vi } from "vitest";
 import type { App, PagesHandles } from "./pages-harness.js";
@@ -1009,5 +1009,48 @@ describePages("pages", () => {
       visibility: "private",
       spaceAccess: null,
     });
+
+    // A concurrent policy disable holds the exclusive Space policy lock so save_page observes it.
+    let concurrentSave: Promise<unknown> | undefined;
+    await db().$transaction(
+      async (tx) => {
+        await lockSpacePolicy(tx, owner.spaceId, true);
+        await tx.spacePolicy.deleteMany({ where: { spaceId: owner.spaceId } });
+        concurrentSave = sendAndWait(
+          app,
+          ownerCookie,
+          bot.id,
+          {
+            text: `call save_page with ${JSON.stringify({ title: "After Disable", source: page("Private") })}`,
+          },
+          owner.spaceId,
+        );
+        concurrentSave.catch(() => undefined);
+        await vi.waitFor(
+          async () => {
+            const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS(
+                SELECT FROM pg_locks WHERE NOT granted AND locktype='advisory'
+                  AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+              ) AS waiting`;
+            expect(row?.waiting).toBe(true);
+          },
+          { timeout: 20_000, interval: 25 },
+        );
+      },
+      { timeout: 30_000 },
+    );
+    await concurrentSave;
+    const afterDisable = (await lastResult(bot.id)) as {
+      pageId: string;
+      sharedWithPeople?: boolean;
+    };
+    expect(afterDisable.sharedWithPeople).toBeUndefined();
+    expect(await db().page.findUniqueOrThrow({ where: { id: afterDisable.pageId } })).toMatchObject(
+      {
+        visibility: "private",
+        spaceAccess: null,
+      },
+    );
   });
 });

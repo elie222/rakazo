@@ -46,7 +46,11 @@ function context(
     pageReaderState: { findUnique: vi.fn(async () => null) },
     pageComment: { findMany: vi.fn(async () => comments) },
     $transaction: vi.fn(async (work: (client: unknown) => unknown) =>
-      work({ spacePolicy: { findUnique: vi.fn(async () => null) }, ...tx }),
+      work({
+        $queryRaw: vi.fn(async () => []),
+        spacePolicy: { findUnique: vi.fn(async () => null) },
+        ...tx,
+      }),
     ),
   };
   return {
@@ -159,7 +163,14 @@ describe("save_page", () => {
       sharedCtx,
       call({ title: "Shared plan", source: source("Shared plan") }),
     )) as Record<string, unknown>;
-    expect(sharedTx.$queryRaw).toHaveBeenCalledOnce();
+    // Locks Space policy before reading it, then locks the bot row FOR SHARE before publishing.
+    expect(sharedTx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(sharedTx.$queryRaw.mock.invocationCallOrder[0]!).toBeLessThan(
+      sharedTx.spacePolicy.findUnique.mock.invocationCallOrder[0]!,
+    );
+    expect(sharedTx.spacePolicy.findUnique.mock.invocationCallOrder[0]!).toBeLessThan(
+      sharedTx.$queryRaw.mock.invocationCallOrder[1]!,
+    );
     expect(sharedTx.page.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         visibility: "people",
@@ -171,13 +182,14 @@ describe("save_page", () => {
     expect(publishSpaceChange).toHaveBeenCalledWith("pages:user-1", "pages");
     expect(publishSpaceChange).toHaveBeenCalledWith("pages:user-2", "pages");
 
-    // Policy row present with sharePagesWithSpace off stays private without locking the bot.
+    // Policy row present with sharePagesWithSpace off holds the policy lock but does not lock the bot.
     const policyOffTx = makeTx(false);
     await pageTools.save_page!(
       context(policyOffTx),
       call({ title: "Private", source: source("Private") }),
     );
-    expect(policyOffTx.$queryRaw).not.toHaveBeenCalled();
+    expect(policyOffTx.$queryRaw).toHaveBeenCalledOnce();
+    expect(policyOffTx.bot.findUnique).not.toHaveBeenCalled();
     expect(policyOffTx.page.create.mock.calls[0]?.[0]?.data.visibility).toBeUndefined();
 
     // Bot restricted mid-run stays private because live bot access is re-checked under FOR SHARE.
@@ -186,7 +198,7 @@ describe("save_page", () => {
       context(restrictedMidRunTx),
       call({ title: "Mid-run", source: source("Mid-run") }),
     );
-    expect(restrictedMidRunTx.$queryRaw).toHaveBeenCalledOnce();
+    expect(restrictedMidRunTx.$queryRaw).toHaveBeenCalledTimes(2);
     expect(restrictedMidRunTx.page.create.mock.calls[0]?.[0]?.data.visibility).toBeUndefined();
 
     // Private contexts and owner-only page features stay private even when the policy is on.
