@@ -515,10 +515,10 @@
     "@observablehq/plot": "0.6.19",
     "@rakazo/contracts": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
-    "@tanstack/query-core": "5.108.7",
-    "croner": "10.0.1",
+    "@tanstack/query-core": "5.109.0",
+    "croner": "11.2.1",
     "d3-dsv": "3.0.2",
-    "dotenv": "17.4.2",
+    "dotenv": "18.0.10",
     "fflate": "0.8.3",
     "hast-util-to-html": "9.0.7",
     "hast-util-to-text": "4.0.5",
@@ -528,17 +528,17 @@
     "remark-breaks": "4.0.0",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
-    "tldts": "7.6.9",
+    "tldts": "7.6.10",
     "unbash": "6.0.6",
     "unicode-segmenter": "0.17.3",
-    "unified": "11.0.5",
+    "unified": "11.0.6",
     "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/d3-dsv": "3.0.7",
     "@types/hast": "3.0.5",
-    "fast-check": "4.10.2",
-    "typescript": "7.0.2",
+    "fast-check": "5.0.1",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

@@ -142,10 +142,12 @@ describe("call session", () => {
 
   it("goes on turn by turn, saying why, when a live call is refused", async () => {
     const live = await liveCall();
+    live.onUpdate({ endsAt: new Date(Date.now() + 60_000).toISOString() });
     live.onFallback("No access to this model.");
     expect(getSnapshot()).toMatchObject({
       phase: "listening",
       caption: "No access to this model.",
+      endsAt: undefined,
     });
     expect(listen).toHaveBeenCalledOnce();
   });

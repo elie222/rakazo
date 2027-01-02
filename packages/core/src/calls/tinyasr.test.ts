@@ -5,6 +5,11 @@ import {
   formatTinyAsrWords,
   localTranscriptionPreference,
   resolveTinyAsrTarget,
+  TINYASR_ARTIFACTS,
+  TINYASR_MAX_DECOMPRESSED_BYTES,
+  TINYASR_MODEL_REVISION,
+  TINYASR_VAD_FILE,
+  tinyAsrModelArtifact,
   tinyAsrModelUrl,
 } from "./tinyasr.js";
 
@@ -58,13 +63,28 @@ describe("tinyasr", () => {
     expect(resolveTinyAsrTarget("")).toBeNull();
   });
 
-  it("builds gzipped HuggingFace model URLs without double .gz", () => {
+  it("builds pinned gzipped HuggingFace model URLs without double .gz", () => {
+    expect(TINYASR_MODEL_REVISION).toMatch(/^[0-9a-f]{40}$/);
     expect(tinyAsrModelUrl("en-ru-uk.tzf")).toBe(
-      "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-ru-uk.tzf.gz",
+      `https://huggingface.co/TelegramMessenger/TinyASR/resolve/${TINYASR_MODEL_REVISION}/models/en-ru-uk.tzf.gz`,
     );
     expect(tinyAsrModelUrl("silero_vad.onnx.gz")).toBe(
-      "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz",
+      `https://huggingface.co/TelegramMessenger/TinyASR/resolve/${TINYASR_MODEL_REVISION}/models/silero_vad.onnx.gz`,
     );
+  });
+
+  it("declares SHA-256 integrity metadata and bounded decompression limits for every artifact", () => {
+    expect(TINYASR_ARTIFACTS.length).toBeGreaterThanOrEqual(38);
+    for (const artifact of TINYASR_ARTIFACTS) {
+      expect(artifact.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(artifact.gzipBytes).toBeGreaterThan(0);
+      expect(artifact.maxDecompressedBytes).toBeGreaterThan(artifact.gzipBytes);
+      expect(artifact.maxDecompressedBytes).toBeLessThanOrEqual(TINYASR_MAX_DECOMPRESSED_BYTES);
+    }
+    expect(tinyAsrModelArtifact(TINYASR_VAD_FILE)?.file).toBe("silero_vad.onnx");
+    expect(tinyAsrModelArtifact("/silero_vad.onnx.gz")?.file).toBe("silero_vad.onnx");
+    expect(tinyAsrModelArtifact("en-ru-uk.tzf.gz")?.file).toBe("en-ru-uk.tzf");
+    expect(tinyAsrModelArtifact("nonexistent.tzf")).toBeNull();
   });
 
   it("reduces streaming partial, commit, replace, and eou events with join support", () => {

@@ -1,4 +1,5 @@
 import type { SpeechRecognizer } from "./dictation";
+import { createSinceLastFinal } from "./since-last-final";
 
 type NativeAppleSpeechModule = {
   isLocaleAvailable(lang: string): Promise<boolean>;
@@ -115,13 +116,15 @@ export function getAppleSpeechRecognizer(): SpeechRecognizer {
         return;
       }
       const mine = ++runToken;
+      const sinceLastFinal = createSinceLastFinal();
       detachNative();
       nativeSubs = [
         native.addListener("onResult", (payload) => {
           if (mine !== runToken) return;
-          const text = typeof payload.text === "string" ? payload.text : "";
           const isFinal = payload.isFinal === true;
-          if (text) emit("result", { isFinal, results: [{ transcript: text }] });
+          const words = typeof payload.text === "string" ? payload.text : "";
+          const text = sinceLastFinal(words, isFinal);
+          if (text !== null) emit("result", { isFinal, results: [{ transcript: text }] });
         }),
         native.addListener("onVolume", (payload) => {
           if (mine !== runToken) return;
@@ -153,9 +156,16 @@ export function getAppleSpeechRecognizer(): SpeechRecognizer {
     },
 
     abort() {
-      runToken += 1;
+      const running = nativeSubs.length > 0;
+      const aborted = ++runToken;
       detachNative();
       getNativeAppleSpeech()?.abort();
+      // The native "end" has no listener left, and dictation starts again only after one.
+      if (running) {
+        queueMicrotask(() => {
+          if (aborted === runToken) emit("end", null);
+        });
+      }
     },
   };
 

@@ -24,6 +24,11 @@ export function sentCardsNote(blocks: MessageBlock[]): string | undefined {
   const notes: string[] = [];
   for (const block of blocks) {
     switch (block.kind) {
+      case "bot_message_sent":
+        notes.push(
+          `You messaged the bot ${JSON.stringify(block.toBotName)}: ${JSON.stringify(block.text)}.`,
+        );
+        break;
       case "image":
         notes.push(`You sent an image named ${JSON.stringify(block.name)}.`);
         break;

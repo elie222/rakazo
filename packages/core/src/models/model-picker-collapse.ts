@@ -255,12 +255,20 @@ export function collapseOlderModels<
   });
 }
 
-function sectionMakerRank(section: { heading?: string; data: readonly ChatModelChoice[] }): number {
+export function sectionMakerRank(section: {
+  heading?: string;
+  data: readonly ChatModelChoice[];
+}): number {
   const first = section.data[0];
   const vendorPrefix = first?.modelId?.includes("/")
     ? first.modelId.split("/")[0]?.replace(/^~/, "")
     : undefined;
-  const headingVendor = section.heading?.replace(/\s*\([^)]*\)\s*$/, "");
+  const trimmedHeading = section.heading?.trimEnd();
+  const openParen = trimmedHeading?.endsWith(")") ? trimmedHeading.lastIndexOf("(") : -1;
+  const headingVendor =
+    trimmedHeading && openParen !== -1
+      ? trimmedHeading.slice(0, openParen).trimEnd()
+      : trimmedHeading;
   for (const candidate of [vendorPrefix, headingVendor]) {
     if (!candidate) continue;
     const maker = VENDOR_MAKER_ALIASES[candidate.toLowerCase().replace(/[^a-z0-9]/g, "")];
@@ -272,7 +280,7 @@ function sectionMakerRank(section: { heading?: string; data: readonly ChatModelC
   return FEATURED_MAKER_ORDER.length;
 }
 
-function sectionHasPrimaryModel(section: { data: readonly ChatModelChoice[] }): boolean {
+export function sectionHasPrimaryModel(section: { data: readonly ChatModelChoice[] }): boolean {
   return section.data.some((choice) => {
     if (!choice.modelId || choice.preserveModelOrder) return true;
     const release = parseModelRelease(choice.modelId);

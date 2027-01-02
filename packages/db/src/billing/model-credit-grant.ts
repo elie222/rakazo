@@ -1,5 +1,6 @@
 import type { PrismaClient } from "../database/client.js";
 import { lockRows } from "../database/row-locks.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { hasBillingAccess, isOwnerRole } from "./billing.js";
 import { trialTerms } from "./billing-configuration.js";
 import { prepareCreditLots, syncLotBalance } from "./model-credit-lots.js";
@@ -84,7 +85,7 @@ export async function grantModelCredit(
     // A balance below zero (a lost dispute's debt) is repaid from the grant like any other credit.
     await syncLotBalance(tx, organizationId, withheldMicros);
     return "granted";
-  });
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }
 
 /** Whether an own-key organization has some of its grant left to spend. */

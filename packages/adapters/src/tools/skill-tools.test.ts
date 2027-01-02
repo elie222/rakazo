@@ -853,4 +853,88 @@ describe("skill tools", () => {
       }),
     ).toMatchObject({ name: "Deploy" });
   });
+
+  it("skillManageFromTool and skillDeleteFromTool respect per-bot skill scope", async () => {
+    const owner = { spaceId: "space-1", userId: "user-1" };
+    const prisma = makePrisma([
+      {
+        id: "skill-a",
+        spaceId: "space-1",
+        userId: "user-1",
+        name: "Digest",
+        description: "Summarize news",
+        content: buildSkillMd({
+          name: "Digest",
+          description: "Summarize news",
+          body: "Digest body.",
+        }),
+        source: "user",
+      },
+      {
+        id: "skill-b",
+        spaceId: "space-1",
+        userId: "user-1",
+        name: "Deploy",
+        description: "Deploy app",
+        content: buildSkillMd({
+          name: "Deploy",
+          description: "Deploy app",
+          body: "Secret deploy steps.",
+        }),
+        files: { "references/notes.md": "Secret notes" },
+        source: "user",
+      },
+    ]);
+    const scoped = { allSkills: false, allowedSkillIds: ["skill-a"] };
+
+    expect(
+      await skillManageFromTool(
+        prisma as never,
+        owner,
+        { action: "update", name: "Deploy", body: "Overwritten" },
+        undefined,
+        scoped,
+      ),
+    ).toEqual({ error: "Skill not found." });
+    expect(
+      await skillManageFromTool(
+        prisma as never,
+        owner,
+        {
+          action: "patch",
+          name: "Deploy",
+          old_string: "Secret deploy steps.",
+          new_string: "Changed",
+        },
+        undefined,
+        scoped,
+      ),
+    ).toEqual({ error: "Skill not found." });
+    expect(
+      await skillManageFromTool(
+        prisma as never,
+        owner,
+        {
+          action: "write_file",
+          name: "Deploy",
+          file: "references/pwn.md",
+          file_content: "Injected",
+        },
+        undefined,
+        scoped,
+      ),
+    ).toEqual({ error: "Skill not found." });
+    expect(
+      await skillManageFromTool(
+        prisma as never,
+        owner,
+        { action: "remove_file", name: "Deploy", file: "references/notes.md" },
+        undefined,
+        scoped,
+      ),
+    ).toEqual({ error: "Skill not found." });
+    expect(await skillDeleteFromTool(prisma as never, owner, { name: "Deploy" }, scoped)).toEqual({
+      error: "Skill not found.",
+    });
+  });
 });

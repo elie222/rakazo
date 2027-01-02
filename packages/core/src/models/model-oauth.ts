@@ -1,3 +1,4 @@
+import type { ModelOAuthSignInMode } from "@rakazo/contracts";
 import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/contracts";
 import { pollUntil } from "../primitives/retry.js";
 import { isRetryableError } from "../primitives/retry-policy.js";
@@ -30,10 +31,17 @@ export function finishModelOAuthAttempt(
 
 /** The server reports an expired code itself; past this margin the client stops asking. */
 const EXPIRY_GRACE_MS = 60_000;
+const AUTH_URL_POLL_INTERVAL_MS = 500;
+const DEVICE_CODE_POLL_INTERVAL_MS = 5_000;
 
 export async function waitForModelOAuthCompletion(
   complete: () => Promise<ModelOAuthCompletion>,
-  options: { expiresInSeconds: number; signal?: AbortSignal; pollIntervalMs?: number },
+  options: {
+    expiresInSeconds: number;
+    mode?: ModelOAuthSignInMode;
+    signal?: AbortSignal;
+    pollIntervalMs?: number;
+  },
 ): Promise<{ status: "ready" }> {
   const { signal } = options;
   return pollUntil(
@@ -53,7 +61,9 @@ export async function waitForModelOAuthCompletion(
       return result.status === "ready" ? result : undefined;
     },
     {
-      intervalMs: options.pollIntervalMs ?? 5000,
+      intervalMs:
+        options.pollIntervalMs ??
+        (options.mode === "auth-url" ? AUTH_URL_POLL_INTERVAL_MS : DEVICE_CODE_POLL_INTERVAL_MS),
       timeoutMs: options.expiresInSeconds * 1000 + EXPIRY_GRACE_MS,
       signal,
       onTimeout: () => {

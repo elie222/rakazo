@@ -12,8 +12,10 @@ export function mountScreenTarget(app: Hono, prisma: PrismaClient, secret: strin
     if (!secret || !secretEquals(c.req.header("authorization"), `Bearer ${secret}`))
       return c.body(null, 403);
     const body = await c.req.json().catch(() => null);
-    if (typeof body?.path !== "string") return c.body(null, 403);
-    const capability = openScreenCapability(body.path, secret);
+    const path =
+      typeof body === "object" && body !== null && "path" in body ? body.path : undefined;
+    if (typeof path !== "string") return c.body(null, 403);
+    const capability = openScreenCapability(path, secret);
     if (!capability) return c.body(null, 403);
     const { scope, target } = capability;
     // The sealed capability, not a session, names the bot and computer.

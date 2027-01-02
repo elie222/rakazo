@@ -3,7 +3,6 @@ import { useNavigation } from "expo-router";
 import type { ReactNode } from "react";
 import { Alert } from "react-native";
 import { saveApiBase } from "../../lib/api/api-server";
-import { probeApiBase } from "../../lib/api/endpoint";
 import type { SavedServer } from "../../lib/api/saved-servers";
 import { savedServers } from "../../lib/api/saved-servers";
 import {
@@ -44,14 +43,8 @@ export function ServerRowMenu({
     switchLock.run(async (stillCurrent) => {
       const listed = () =>
         stillCurrent() && serverMenuTarget(target.apiBase, savedServers()) === target;
-      const probed = await probeApiBase(target.apiBase, fetch, target.headers);
-      if (!listed()) return;
-      if (!probed.ok) {
-        Alert.alert(t`Could not switch servers`, probed.error);
-        return;
-      }
       if (!(await confirmUnsentSendLoss("server-switch")) || !listed()) return;
-      const saved = await saveApiBase(probed.url, target.headers);
+      const saved = await saveApiBase(target.apiBase, target.headers);
       if (!navigation.isFocused()) return;
       if (saved.ok) onSwitched?.();
       else Alert.alert(t`Could not switch servers`, saved.error);

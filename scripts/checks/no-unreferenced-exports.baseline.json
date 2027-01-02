@@ -580,7 +580,6 @@
   "packages/contracts/src/threads/external-conversations.ts:AutomatedSenderPolicyModeSchema",
   "packages/contracts/src/threads/external-conversations.ts:AutomatedSenderPolicySchema",
   "packages/contracts/src/threads/external-conversations.ts:AutomatedSenderSchema",
-  "packages/contracts/src/threads/search.ts:SearchHitKindSchema",
   "packages/contracts/src/threads/thread-message.ts:ReplyQuoteSchema",
   "packages/core/src/account/browser-signup-attribution.ts:rememberPartnerClickId",
   "packages/core/src/account/first-bot.ts:FirstBotNavigation",
@@ -848,7 +847,6 @@
   "packages/testkit/src/screenshots/playwright-report-dashboard.ts:PlaywrightScreenshotManifest",
   "packages/testkit/src/screenshots/playwright-report-dashboard.ts:PlaywrightScreenshotMetadata",
   "packages/ui-tokens/src/index.ts:APPEARANCE_PREFERENCES",
-  "packages/ui-tokens/src/index.ts:RADIUS",
   "packages/ui-tokens/src/index.ts:ResolveAppearancePreferenceOptions",
   "packages/ui-tokens/src/index.ts:isAppearancePreference",
   "packages/ui-web/src/bot-avatar.tsx:BOT_SHAPES"

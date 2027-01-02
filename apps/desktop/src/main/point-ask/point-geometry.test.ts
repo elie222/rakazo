@@ -135,6 +135,16 @@ describe("display changes during a session", () => {
     expect(overlayInPlace(reported, second, null)).toBe(false);
     expect(overlayInPlace(second, second, null)).toBe(true);
   });
+
+  it("tolerates DPI rounding without a placer but rejects a mismatched overlay", () => {
+    const bounds = box(-3413, 0, 3413, 960);
+    expect(overlayInPlace({ ...bounds, width: 3414 }, bounds, null)).toBe(true);
+    expect(overlayInPlace({ ...bounds, height: 959 }, bounds, null)).toBe(true);
+    expect(overlayInPlace({ ...bounds, x: bounds.x + 100 }, bounds, null)).toBe(false);
+    expect(overlayInPlace({ ...bounds, y: 100 }, bounds, null)).toBe(false);
+    expect(overlayInPlace({ ...bounds, width: 3513 }, bounds, null)).toBe(false);
+    expect(overlayInPlace({ ...bounds, height: 860 }, bounds, null)).toBe(false);
+  });
 });
 
 describe("regions", () => {

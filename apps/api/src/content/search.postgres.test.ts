@@ -141,6 +141,28 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       }
     }));
 
+  it("finds a word people wrote behind newer messages that only hold it as a block's kind", () =>
+    system(async () => {
+      const target = await createThreadMessage(off.prisma, {
+        threadId,
+        role: "bot",
+        botId,
+        blocks: [{ kind: "choice", question: "Which text?", options: [] }],
+      });
+      await off.prisma.message.createMany({
+        data: Array.from({ length: 30 }, (_, index) => ({
+          threadId,
+          seq: 40_000 + index,
+          role: "bot",
+          botId,
+          blocks: [{ kind: "text", text: "hello" }],
+          createdAt: new Date(target.createdAt.getTime() + index + 1),
+        })),
+      });
+      expect(await messageIds(off.prisma, "text")).toEqual([target.id]);
+      expect(await messageIds(off.prisma, "kind")).toEqual([]);
+    }));
+
   it("finds Chinese and mixed-script interiors while preserving old prefixes across rotation", () =>
     system(async () => {
       const legacy = await sayWithOriginalIndex("我们今天讨论部署方案");
@@ -226,5 +248,52 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       expect(tokens.length - original.length).toBeLessThanOrEqual(32);
       // Check the actual tail without assuming every pair fits in a diverse long message.
       expect(await messageIds(on.prisma, "999部署API")).toEqual([target.id]);
+    }));
+
+  it("filters by kind and by single chat and allows up to 100 filtered hits", () =>
+    system(async () => {
+      const otherBot = await on.prisma.bot.create({
+        data: { spaceId, userId, name: "Lantern Bot", color: "ink" },
+      });
+      const otherThread = await on.prisma.thread.create({
+        data: { spaceId, userId, botId: otherBot.id },
+      });
+      await on.prisma.routine.create({
+        data: {
+          spaceId,
+          userId,
+          botId,
+          name: "Lantern check",
+          prompt: "Check lantern status",
+          crons: [],
+        },
+      });
+      const targetIds: string[] = [];
+      for (let i = 0; i < 30; i++) {
+        const m = await createThreadMessage(on.prisma, {
+          threadId,
+          role: "bot",
+          botId,
+          blocks: [{ kind: "text", text: `Lantern note ${i}` }],
+        });
+        targetIds.push(m.id);
+      }
+      const otherMsg = await createThreadMessage(on.prisma, {
+        threadId: otherThread.id,
+        role: "bot",
+        botId: otherBot.id,
+        blocks: [{ kind: "text", text: "Lantern in other chat" }],
+      });
+
+      const routines = await querySpaceSearch(on.prisma, actor, "lantern", undefined, {
+        kind: "routine",
+      });
+      expect(routines.map((h) => h.kind)).toEqual(["routine"]);
+
+      const inBot = await querySpaceSearch(on.prisma, actor, "lantern", undefined, { botId });
+      expect(inBot).toHaveLength(30);
+      expect(inBot.every((h) => h.kind === "message" && h.botId === botId)).toBe(true);
+      expect(inBot.some((h) => h.messageId === otherMsg.id)).toBe(false);
+      expect(new Set(inBot.map((h) => h.messageId))).toEqual(new Set(targetIds));
     }));
 });

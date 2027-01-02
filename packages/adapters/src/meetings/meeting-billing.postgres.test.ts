@@ -99,13 +99,16 @@ describe.skipIf(!databaseUrl)("meeting bot credits in PostgreSQL", () => {
         runAsTenant(actor, () =>
           service.join(actor, botId, "https://meet.google.com/abc-defg-hij"),
         );
+      const list = () => runAsTenant(actor, () => service.list(actor, botId));
 
       // A cent funds 100 seconds, short of the two minutes a bot needs.
       await buy(1);
+      await expect(list()).resolves.not.toHaveProperty("availableSeconds");
       await expect(join()).rejects.toMatchObject({ kind: "TOO_MANY_REQUESTS" });
       expect(await prisma.meetingSession.count({ where: { spaceId } })).toBe(0);
 
       await buy(2);
+      await expect(list()).resolves.toMatchObject({ availableSeconds: 299 });
       await join();
       const session = await prisma.meetingSession.findFirstOrThrow({ where: { spaceId } });
       expect(session).toMatchObject({ status: "joined", hourlyPriceMicros: 360_000n });

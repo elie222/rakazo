@@ -19,6 +19,7 @@ import {
   MAX_VOICE_AUDIO_JSON_BYTES,
   readVoiceJson,
   VoiceProviderRefusedError,
+  VoiceProviderUnavailableError,
   verifyVoiceHttpGet,
   voiceLanguageHint,
   voiceRequestError,
@@ -52,7 +53,9 @@ interface GenerateContentResponse {
   usageMetadata?: {
     promptTokensDetails?: { modality?: string; tokenCount?: number }[];
   };
+  promptFeedback?: { blockReason?: string };
   candidates?: {
+    finishReason?: string;
     content?: {
       parts?: {
         text?: string;
@@ -214,9 +217,20 @@ export class GoogleVoiceProvider implements VoiceProvider {
       (part) => part.inlineData?.data,
     )?.inlineData;
     if (!inline?.data) {
-      throw voiceRequestError(502, PROVIDER, "speaking", body);
+      const blocked =
+        body?.promptFeedback?.blockReason || body?.candidates?.[0]?.finishReason === "SAFETY";
+      throw new VoiceProviderUnavailableError(undefined, {
+        providerStatus: res.status,
+        failureReason: blocked ? "blocked" : "missing_audio",
+      });
     }
-    const raw = Uint8Array.from(Buffer.from(inline.data, "base64"));
+    const raw = typeof inline.data === "string" ? Buffer.from(inline.data, "base64") : undefined;
+    if (!raw?.length) {
+      throw new VoiceProviderUnavailableError(undefined, {
+        providerStatus: res.status,
+        failureReason: "invalid_audio",
+      });
+    }
     // Gemini 3.8+ TTS returns complete RIFF/WAVE files (including trailing C2PA metadata chunks);
     // wrapping them in another WAV header plays those metadata bytes as static.
     if (isRiffWave(raw)) {

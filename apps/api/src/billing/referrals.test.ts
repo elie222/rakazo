@@ -164,14 +164,17 @@ function createSettleFixture(modelCredits: { mode: string | null; balanceMicros:
     grantBalanceCredit: vi.fn(async () => undefined),
   } as unknown as BillingProvider;
 
+  const onCreditsAdded = vi.fn();
   const referrals = createReferrals({
     prisma,
     provider,
     webOrigin: "https://app.example.test",
+    onCreditsAdded,
   });
 
   return {
     referrals,
+    onCreditsAdded,
     state: () => ({ storedOutcome, rewardedAt, balanceMicros, extendedFreePeriod }),
   };
 }
@@ -190,6 +193,7 @@ describe("createReferrals.settle", () => {
       balanceMicros: startingBalance + BigInt(rewardCents) * 10_000n,
       extendedFreePeriod: false,
     });
+    expect(fixture.onCreditsAdded).toHaveBeenCalledExactlyOnceWith("org-referrer");
   });
 
   it("does not pick credits for a byok referrer who still has a credit balance", async () => {

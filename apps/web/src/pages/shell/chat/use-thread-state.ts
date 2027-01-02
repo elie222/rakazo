@@ -48,6 +48,8 @@ export function useThreadState(streamResponses: boolean) {
     liveListenersRef.current.add(listener);
     return () => {
       liveListenersRef.current.delete(listener);
+      // React state catches up on the progress it skipped while this reader was subscribed.
+      setSnapshot(withLiveStreamingProgress(snapshotRef.current, streamResponsesRef.current));
     };
   }, []);
 

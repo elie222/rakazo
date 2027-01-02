@@ -65,6 +65,12 @@ function isOpen(block: ApprovalBlock): boolean {
   return block.status !== "connected" && block.status !== "dismissed";
 }
 
+/** The bot's chats this member can answer in, side chats included. Callers add its groups. */
+function botChats(actor: Actor, botId: string): Prisma.ThreadWhereInput[] {
+  const chats = [{ botId }, { memberBotId: botId, memberUserId: actor.userId }];
+  return [...chats, { memberUserId: actor.userId, sideChatOfMessage: { thread: { OR: chats } } }];
+}
+
 async function threadsForDecision(
   deps: McpApprovalDeps,
   actor: Actor,
@@ -83,8 +89,7 @@ async function threadsForDecision(
       id: input.threadId,
       spaceId: actor.spaceId,
       OR: [
-        { botId: input.botId },
-        { memberBotId: input.botId, memberUserId: actor.userId },
+        ...botChats(actor, input.botId),
         { group: { members: { some: { botId: input.botId } } } },
       ],
     },
@@ -131,11 +136,7 @@ async function threadsForBot(
           },
         },
       }),
-      OR: [
-        { botId },
-        { memberBotId: botId, memberUserId: actor.userId },
-        { groupId: { not: null }, messages: { some: { botId } } },
-      ],
+      OR: [...botChats(actor, botId), { groupId: { not: null }, messages: { some: { botId } } }],
     },
     select: { id: true, botId: true },
     orderBy: { id: "asc" },
@@ -495,8 +496,7 @@ export async function queueMcpConnectedRun(
       id: input.threadId,
       spaceId: actor.spaceId,
       OR: [
-        { botId: input.botId },
-        { memberBotId: input.botId, memberUserId: actor.userId },
+        ...botChats(actor, input.botId),
         { group: { archivedAt: null, members: { some: { botId: input.botId } } } },
       ],
     },

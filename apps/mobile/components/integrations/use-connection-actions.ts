@@ -19,15 +19,13 @@ import { rpc } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { captureSessionScope } from "../../lib/api/verified-scope";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
+import { ConnectStopped } from "../../lib/integrations/connect-stopped";
 import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
 import { queryClient, useSave } from "../../lib/query/query";
 
 type ConnectInput = { item: ConnectionCatalogItem; target: CatalogConnectionTarget };
 
 type Read<T> = { queryKey: DataTag<QueryKey, T, Error> };
-
-/** A connection stopped before it finished; nothing to report and nothing to read again. */
-class ConnectStopped extends Error {}
 
 /**
  * The Integrations screen's account and server actions. Each one belongs to the Space it was

@@ -27,7 +27,7 @@ export function KeyboardShortcutsDialog({
   // Browsers keep some chords for themselves, so those rows show only in the desktop app.
   const rows: (Row | false)[] = [
     { label: t`Command menu`, keys: [[mod, "K"]] },
-    { label: t`New`, keys: [[mod, "N"]] },
+    host.desktop && { label: t`New`, keys: [[mod, "N"]] },
     host.desktop && { label: t`New group chat`, keys: [[mod, shift, "N"]] },
     host.desktop && { label: t`Find in chat`, keys: [[mod, "F"]] },
     host.desktop && { label: t`Search bots`, keys: [[mod, shift, "F"]] },

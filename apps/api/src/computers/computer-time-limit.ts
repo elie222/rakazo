@@ -2,7 +2,12 @@ import type { SandboxProvider } from "@rakazo/adapter-kit";
 import { sandboxHourlyPriceMicros, sandboxKindCapabilities } from "@rakazo/adapters";
 import type { ComputerStatus } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { computerFundedSeconds, computerRunEndsAt } from "@rakazo/db";
+import {
+  COMPUTER_START_MIN_SECONDS,
+  computerFundedSeconds,
+  computerRunEndsAt,
+  planComputerSize,
+} from "@rakazo/db";
 
 /** Below this, the time a stopped computer's credits allow is worth showing before it starts. */
 const SHOWN_BELOW_SECONDS = 60 * 60;
@@ -23,17 +28,23 @@ export async function computerTimeLimit(
     runningSize: string | null;
   },
 ): Promise<Pick<ComputerStatus, "endsAt" | "availableSeconds">> {
-  const sized = sandboxKindCapabilities(computer.kind).sizedUsage;
+  const running = computer.state === "running";
+  if (!running && computer.state !== "stopped" && computer.state !== "suspended") return {};
+  // A stopped computer starts at the size its Space or owner chose, whatever its last one was.
+  const size = running
+    ? (computer.runningSize ?? computer.size)
+    : await planComputerSize(deps.prisma, computer.id);
   const hourMicros = sandboxHourlyPriceMicros(deps.sandbox, {
     ...computer,
-    size: sized ? (computer.runningSize ?? computer.size) : null,
+    size: sandboxKindCapabilities(computer.kind).sizedUsage ? size : null,
   });
   if (hourMicros <= 0) return {};
-  if (computer.state === "running") {
+  if (running) {
     const endsAt = await computerRunEndsAt(deps.prisma, computer.id);
     return endsAt ? { endsAt: endsAt.toISOString() } : {};
   }
-  if (computer.state !== "stopped" && computer.state !== "suspended") return {};
   const funded = await computerFundedSeconds(deps.prisma, scope, hourMicros);
-  return funded !== null && funded < SHOWN_BELOW_SECONDS ? { availableSeconds: funded } : {};
+  return funded !== null && funded >= COMPUTER_START_MIN_SECONDS && funded < SHOWN_BELOW_SECONDS
+    ? { availableSeconds: funded }
+    : {};
 }

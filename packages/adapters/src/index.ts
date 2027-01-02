@@ -154,6 +154,7 @@ export * from "./meetings/calendar/calendar-accounts.js";
 export * from "./meetings/calendar/calendar-notifications.js";
 export * from "./meetings/calendar/calendar-service.js";
 export * from "./meetings/meeting-provider.js";
+export * from "./meetings/meeting-recap.js";
 export * from "./meetings/meeting-service.js";
 export { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "./meetings/meeting-transcript.js";
 export * from "./memory/account-memory-provider.js";
@@ -360,6 +361,7 @@ export type {
   PiOAuthMeasure,
   PiOAuthPending,
 } from "./runtime/pi/models/pi-oauth-ended.js";
+export { createModelOAuthLogin } from "./runtime/pi/models/pi-oauth-login.js";
 export * from "./runtime/pi/models/pi-openai-compatible-provider.js";
 export * from "./runtime/pi/pi-runtime.js";
 export { TOOL_RESULT_TEXT_LIMIT } from "./runtime/pi/pi-runtime-limits.js";
@@ -450,7 +452,7 @@ export * from "./tools/builtin.tool-definition.js";
 export * from "./tools/builtin-skills.prompt.js";
 export * from "./tools/builtin-tool-bridge.js";
 export * from "./tools/fleet-tools.js";
-export { isLazyCatalogControlRoute } from "./tools/lazy-tool-catalog.js";
+export { isLazyCatalogControlRoute, UnknownCatalogToolError } from "./tools/lazy-tool-catalog.js";
 export * from "./tools/schedule-tools.js";
 export * from "./tools/skill-tools.js";
 export { AppTriggerService } from "./triggers/app-triggers.js";

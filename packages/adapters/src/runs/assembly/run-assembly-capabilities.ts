@@ -458,9 +458,10 @@ export async function prepareRunComputer(
     await workspaceCheckpoint.flush().catch(() => undefined);
     throw error;
   }
+  const { maxFileBytes } = sandboxKindCapabilities(computerKind);
   const attachedFilesPrompt = [
-    currentTurnFilesInstruction(currentTurnFiles),
-    recentThreadFilesInstruction(recentThreadFiles),
+    currentTurnFilesInstruction(currentTurnFiles, maxFileBytes),
+    recentThreadFilesInstruction(recentThreadFiles, maxFileBytes),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -766,7 +767,7 @@ export async function selectRunTools(
     // Groups use their own roster.
     parts.preloaded
       ? parts.preloaded.teammates
-      : loadRunTeammates(deps.prisma, run.spaceId, bot.id, conversationThread.groupId),
+      : loadRunTeammates(deps.prisma, run.spaceId, bot, conversationThread.groupId),
     // Another group the bot belongs to, which message_group can post into.
     parts.preloaded
       ? parts.preloaded.otherGroups

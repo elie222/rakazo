@@ -27,8 +27,10 @@ import {
   roleModelLabel,
   withConnectionName,
 } from "@rakazo/contracts";
+import type { ConnectableModelProvider } from "@rakazo/core";
 import {
   catalogEntryFor,
+  connectableProviderKey,
   connectionForModelChoice,
   createModelRoleSettings,
   modelDefaultThinkingLevel,
@@ -68,7 +70,7 @@ import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 import { ErrorText } from "../ui/error-text";
 import { ModelMarkIcon } from "./model-mark";
 
-export type ConnectableProvider = { id: string; name: string; baseUrl?: string; auth?: string };
+export type ConnectableProvider = ConnectableModelProvider;
 
 export type ModelConnectIntent = {
   /** Only the main model's empty first slot takes the new connection's model on connect. */
@@ -79,8 +81,7 @@ export type ModelConnectIntent = {
 
 type Slot = ModelRoleChoice | "primary" | "empty" | "add";
 
-const connectKey = (provider: ConnectableProvider) =>
-  `connect:${provider.id}:${provider.baseUrl ?? ""}`;
+const connectKey = (provider: ConnectableProvider) => `connect:${connectableProviderKey(provider)}`;
 
 /** One ordered list per model purpose: the first row runs, the rest take over in order. */
 export function ModelRoleSettings({
@@ -224,7 +225,7 @@ export function ModelRoleSettings({
   const locked = busy || selectOrganization.pending || organizationUnknown;
 
   const thinkingLevelsFor = (choice: ModelRoleChoice) =>
-    role === "main"
+    role === "main" || role === "approval"
       ? modelThinkingLevels(connectionFor(choice), entryFor(choice), choice.modelId).filter(
           (level) => level !== "off",
         )
@@ -345,6 +346,7 @@ export function ModelRoleSettings({
         ? undefined
         : filterRoleConnectProviders(providers, state.catalog, includeCli).map((provider) => ({
             key: connectKey(provider),
+            provider: provider.id,
             label: provider.name,
             modelLabel: provider.name,
           })),

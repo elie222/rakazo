@@ -23,6 +23,7 @@ import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { Chevron } from "../../components/ui/row-accessories";
+import { WorkspaceAppIllustration } from "../../components/ui/workspace-app-illustration";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CreateListSheet, RecordSheet } from "../../lib/collections/crm-sheets";
@@ -249,6 +250,7 @@ export default function CollectionsScreen() {
           }
         >
           <EmptyState
+            media={<WorkspaceAppIllustration app="collections" />}
             title={t`No lists yet`}
             action={{
               label: t`New list`,
