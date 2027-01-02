@@ -11,8 +11,8 @@ import {
   selectable,
   size,
 } from "@expo/ui/jetpack-compose/modifiers";
-import { tokensForAppearance } from "@rakazo/ui-tokens";
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { mobileTokens } from "../../lib/appearance/appearance";
 import {
   dismissMessageActionSheet,
   getMessageActionSheet,
@@ -30,7 +30,7 @@ export default function AndroidMessageActionSheetHost() {
   const ref = useRef<ModalBottomSheetRef>(null);
   useEffect(mountMessageActionSheetHost, []);
   if (!sheet) return null;
-  const tokens = tokensForAppearance(sheet.colorScheme);
+  const tokens = mobileTokens(sheet.colorScheme);
   return (
     <Host
       useViewportSizeMeasurement

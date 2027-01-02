@@ -1,5 +1,6 @@
 // @vitest-environment ctrl-dom
 
+import { tokensForAppearance } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -32,6 +33,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("../../lib/native/native", () => ({
   useResolvedAppearance: () => state.scheme,
+  useMobileTokens: () => tokensForAppearance(state.scheme),
   systemGreen: (scheme: string) => (scheme === "dark" ? "#30D158" : "#34C759"),
 }));
 vi.mock("@expo/ui/jetpack-compose", () => {
@@ -107,7 +109,7 @@ describe("guarded Android Compose switch", () => {
   );
 
   it.each([
-    ["light", "#34C759", "#7676801F", "#F2F2F1", "#6C6C70"],
+    ["light", "#34C759", "#7676801F", "#F2F2F1", "#3C3C43B3"],
     ["dark", "#30D158", "#7676803D", "#EBEBF599", "transparent"],
   ] as const)(
     "uses green and neutral colors in %s with a compact host",
