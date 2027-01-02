@@ -1,12 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { MeetingProvider } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
+import type { Prisma } from "@rakazo/db";
 import { createDb, createThreadEvents, runAsSystem, runAsTenant } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { MeetingEmulator } from "../providers/meeting/emulator/meeting-emulator.js";
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
 import { createArtifactStore } from "../storage/artifact-store-factory.js";
-import { listChatTranscripts, readChatMeeting, recentChatMeetings } from "./meeting-chat.js";
+import {
+  listChatTranscripts,
+  meetingChatOf,
+  readChatMeeting,
+  recentChatMeetings,
+} from "./meeting-chat.js";
 import { ATTENDANCE_DEADLINE, MeetingService } from "./meeting-service.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
@@ -248,6 +254,101 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         { id: removed.id, createdAt: day(8).getTime() },
         { id: byHand.id, createdAt: day(5).getTime() },
       ]);
+    } finally {
+      await jobs.close();
+      await pool.end();
+    }
+  });
+
+  it("sends one recap message with the transcript in the sender's chat, for shared speech only", async () => {
+    const { prisma, pool } = createDb(databaseUrl!);
+    const jobs = new GraphileJobPublisher(pool);
+    const provider = new MeetingEmulator();
+    const events = createThreadEvents(prisma);
+    const service = new MeetingService({ prisma, jobs, provider, events });
+    const userId = randomUUID();
+    const spaceId = randomUUID();
+    const botId = randomUUID();
+    const email = `${userId}@meeting.example.test`;
+    const actor = { userId, spaceId, email, isDeploymentOwner: false };
+    try {
+      const shared = await runAsSystem("seed meeting recap fixture", async () => {
+        const member = { organizationId: spaceId, userId, role: "owner", createdAt: new Date() };
+        await prisma.user.create({ data: { id: userId, email, name: "Fixture" } });
+        await prisma.organization.create({
+          data: { id: spaceId, name: "Fixture", slug: spaceId, createdAt: new Date() },
+        });
+        await prisma.space.create({
+          data: { id: spaceId, organizationId: spaceId, name: "Fixture" },
+        });
+        await prisma.member.create({ data: { ...member, id: randomUUID() } });
+        await prisma.spaceMember.create({ data: { ...member, id: randomUUID(), spaceId } });
+        await prisma.bot.create({
+          data: { id: botId, userId, spaceId, color: "ink", name: "Atlas" },
+        });
+        return prisma.thread.create({ data: { spaceId, botId, userId } });
+      });
+      const attend = async (share: boolean, beforeLeave?: () => Promise<unknown>) => {
+        await service.join(actor, botId, "https://meet.google.com/abc-defg-hij", share);
+        const { id } = (await service.list(actor, botId)).meetings[0]!;
+        await beforeLeave?.();
+        await service.leave(actor, id);
+        await service.work({ sessionId: id, action: "transcript" });
+        await service.work({ sessionId: id, action: "transcript" });
+        expect((await service.transcript(actor, id)).turns).toBeDefined();
+        const messages = await prisma.message.findMany({
+          where: { clientNonce: `meeting-recap:${id}` },
+          select: { id: true, threadId: true, blocks: true },
+        });
+        const runs = messages.length
+          ? await prisma.run.findMany({
+              where: { sourceMessageId: { in: messages.map((m) => m.id) } },
+            })
+          : [];
+        return { id, messages, runs };
+      };
+      await runAsTenant(actor, async () => {
+        const first = await attend(true);
+        expect(first.messages).toHaveLength(1);
+        expect(first.messages[0]!.threadId).toBe(shared.id);
+        expect(first.runs).toMatchObject([
+          { userId, threadId: shared.id, trigger: "user", status: "queued" },
+        ]);
+
+        expect((await attend(false)).messages).toEqual([]);
+
+        const silent = vi.spyOn(provider, "downloadTranscript").mockResolvedValue([]);
+        expect((await attend(true)).messages).toEqual([]);
+        silent.mockRestore();
+
+        const setBot = (data: Prisma.BotUpdateInput) =>
+          prisma.bot.update({ where: { id: botId }, data });
+        await setBot({ disabledBuiltinTools: ["read_meeting_transcript"] });
+        expect((await attend(true)).messages).toEqual([]);
+
+        await setBot({ disabledBuiltinTools: [] });
+        expect((await attend(true, () => setBot({ archivedAt: new Date() }))).messages).toEqual([]);
+
+        await setBot({ archivedAt: null, conversationMode: "private" });
+        const own = await attend(true);
+        expect(own.runs).toHaveLength(1);
+        const chat = await prisma.thread.findUniqueOrThrow({
+          where: { id: own.runs[0]!.threadId },
+        });
+        expect(chat).toMatchObject({ memberBotId: botId, memberUserId: userId });
+
+        // Private-chat transcript reads stay scoped to the person who sent the bot.
+        const asking = { ...actor, botId, trigger: "user" };
+        const mine = meetingChatOf(asking, chat, null)!;
+        expect((await recentChatMeetings(prisma, mine))[0]?.id).toBe(own.id);
+        expect((await readChatMeeting(prisma, mine, own.id, 0))?.transcript).toContain("Friday");
+        const other = { ...asking, userId: randomUUID() };
+        expect(meetingChatOf(other, chat, null)).toBeUndefined();
+        const theirs = meetingChatOf(other, { ...chat, memberUserId: other.userId }, null)!;
+        expect(await recentChatMeetings(prisma, theirs)).toEqual([]);
+        expect((await listChatTranscripts(prisma, theirs)).meetings).toEqual([]);
+        expect(await readChatMeeting(prisma, theirs, own.id, 0)).toBeNull();
+      });
     } finally {
       await jobs.close();
       await pool.end();

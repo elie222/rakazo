@@ -47,6 +47,7 @@ import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.
 import type { UnchangedVisualStreak } from "../../computers/screens/computer-tools.js";
 import type { selectRunConnections } from "../../integrations/connection-context.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
+import type { MeetingChat } from "../../meetings/meeting-chat.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
@@ -319,7 +320,8 @@ export interface RunComputerContext {
 
 export interface RunSource {
   ownerStartedRun: boolean;
-  meetingChat: boolean;
+  /** The meetings this run may read. */
+  meetingChat: MeetingChat | undefined;
   messagingChannelRun: boolean;
   /** True when the run came from a shared messaging channel or a non-owner in team chat. */
   nonOwnerMessagingRun?: boolean;
