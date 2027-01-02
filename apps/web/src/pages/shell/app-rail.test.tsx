@@ -8,6 +8,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { appRailLabelsPreference } from "../../lib/preferences/app-rail-labels-pref";
 import type { Organization } from "../../lib/spaces/organizations";
 import { AppRailLayout, isWideAppRail } from "./app-rail";
 import { SidebarHeader } from "./sidebar/sidebar-header";
@@ -31,6 +32,8 @@ beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
   organizations.list = [];
+  localStorage.clear();
+  appRailLabelsPreference.set("icons");
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -206,4 +209,88 @@ it("shows rail tooltips promptly without waiting for the app-wide delay", async 
     await vi.advanceTimersByTimeAsync(100);
   });
   expect(document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe("Calendar");
+});
+
+it("shows vertical section names and marks the current one", async () => {
+  appRailLabelsPreference.set("vertical");
+  await render("/app/calendar", WORKSPACE_APPS);
+  const rail = host.querySelector('[data-testid="app-rail"]')!;
+  expect(rail.textContent).toContain("Chats");
+  expect(rail.textContent).toContain("Mail");
+  expect(rail.textContent).toContain("Calendar");
+  expect(rail.textContent).toContain("Lists");
+  expect(current()).toBe("Calendar");
+});
+
+it("falls back to icons when vertical labels cannot fit", async () => {
+  const clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight")!;
+  const scrollHeight = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
+  Object.defineProperty(Element.prototype, "clientHeight", {
+    configurable: true,
+    get() {
+      return this.getAttribute("data-testid") === "app-rail" ? 64 : clientHeight.get!.call(this);
+    },
+  });
+  Object.defineProperty(Element.prototype, "scrollHeight", {
+    configurable: true,
+    get() {
+      return this.getAttribute("data-testid") === "app-rail" ? 480 : scrollHeight.get!.call(this);
+    },
+  });
+  try {
+    appRailLabelsPreference.set("vertical");
+    await render("/app/calendar", WORKSPACE_APPS);
+    const rail = host.querySelector('[data-testid="app-rail"]')!;
+    expect(rail.textContent).not.toContain("Calendar");
+    expect(rail.querySelector("svg")).not.toBeNull();
+    expect(current()).toBe("Calendar");
+  } finally {
+    Object.defineProperty(Element.prototype, "clientHeight", clientHeight);
+    Object.defineProperty(Element.prototype, "scrollHeight", scrollHeight);
+  }
+});
+
+it("falls back to icons when a shorter window makes vertical labels overflow", async () => {
+  const clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight")!;
+  const scrollHeight = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
+  const previousObserver = globalThis.ResizeObserver;
+  let railHeight = 480;
+  let notifyResize: (() => void) | undefined;
+  Object.defineProperty(Element.prototype, "clientHeight", {
+    configurable: true,
+    get() {
+      return this.getAttribute("data-testid") === "app-rail"
+        ? railHeight
+        : clientHeight.get!.call(this);
+    },
+  });
+  Object.defineProperty(Element.prototype, "scrollHeight", {
+    configurable: true,
+    get() {
+      return this.getAttribute("data-testid") === "app-rail" ? 240 : scrollHeight.get!.call(this);
+    },
+  });
+  globalThis.ResizeObserver = class {
+    constructor(callback: ResizeObserverCallback) {
+      notifyResize = () => callback([] as unknown as ResizeObserverEntry[], this);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as typeof ResizeObserver;
+  try {
+    appRailLabelsPreference.set("vertical");
+    await render("/app/calendar", WORKSPACE_APPS);
+    const rail = host.querySelector('[data-testid="app-rail"]')!;
+    expect(rail.textContent).toContain("Calendar");
+    railHeight = 64;
+    await act(async () => notifyResize?.());
+    expect(rail.textContent).not.toContain("Calendar");
+    expect(rail.querySelector("svg")).not.toBeNull();
+    expect(current()).toBe("Calendar");
+  } finally {
+    globalThis.ResizeObserver = previousObserver;
+    Object.defineProperty(Element.prototype, "clientHeight", clientHeight);
+    Object.defineProperty(Element.prototype, "scrollHeight", scrollHeight);
+  }
 });

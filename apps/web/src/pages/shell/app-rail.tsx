@@ -4,12 +4,13 @@ import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
 import { Button, buttonVariants, cn, TooltipProvider } from "@rakazo/ui-web";
 import { Calendar, LayoutDashboard, Mail, MessagesSquare, Table2 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
-import { createContext, Suspense, use, useLayoutEffect, useMemo, useRef } from "react";
+import { createContext, Suspense, use, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, matchPath, Outlet, useLocation } from "react-router-dom";
 import { IconTooltip } from "../../components/IconTooltip";
 import { PageLoading } from "../../components/PageLoading";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
+import { appRailLabelsPreference } from "../../lib/preferences/app-rail-labels-pref";
 import { useQueryUserId } from "../../lib/query/query";
 import type { Organization } from "../../lib/spaces/organizations";
 import { switchOrganization, useOrganizations } from "../../lib/spaces/organizations";
@@ -91,6 +92,57 @@ export function isWideAppRail(desktop = desktopBridge()) {
   return windowChromeKind(desktop) === "controls";
 }
 
+/** CJK stays upright in vertical type. Other scripts read upward, like the issue mockup. */
+function uprightVerticalLabels(locale: string) {
+  return /^(zh|ja|ko)\b/i.test(locale);
+}
+
+function railLabelsOverflow(nav: HTMLElement) {
+  return nav.clientHeight > 0 && nav.scrollHeight > nav.clientHeight + 1;
+}
+
+/**
+ * Prefer vertical labels when that appearance is on, but drop back to icons when the translated
+ * names would not fit in the window rather than clipping or scrolling them.
+ */
+function useVerticalRailLabels(
+  navRef: RefObject<HTMLElement | null>,
+  enabled: boolean,
+  revision: string,
+) {
+  const [fits, setFits] = useState(true);
+  const [layoutTick, setLayoutTick] = useState(0);
+  const lastHeight = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    setFits(true);
+    lastHeight.current = navRef.current?.clientHeight ?? null;
+  }, [enabled, revision, navRef]);
+
+  useLayoutEffect(() => {
+    if (!enabled || !fits) return;
+    const nav = navRef.current;
+    if (!nav) return;
+    if (railLabelsOverflow(nav)) setFits(false);
+  }, [enabled, fits, revision, navRef, layoutTick]);
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const height = nav.clientHeight;
+      if (lastHeight.current === height) return;
+      lastHeight.current = height;
+      setFits(true);
+      setLayoutTick((tick) => tick + 1);
+    });
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [navRef]);
+
+  return enabled && fits;
+}
+
 /** Narrow icon rail; on macOS the native traffic lights span past its border, while frameless controls widen it to fit. */
 function AppRail({
   apps,
@@ -103,12 +155,14 @@ function AppRail({
   activeOrganizationId: string | null;
   openSpaceChat: RefObject<OpenSpaceChat | undefined>;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const userId = useQueryUserId();
   const { pathname } = useLocation();
   const desktop = desktopBridge();
   const hasWindowChrome = windowChromeKind(desktop) !== "none";
   const hasApps = apps.length > 0;
+  const navRef = useRef<HTMLElement>(null);
+  const labelPreference = appRailLabelsPreference.use();
   const appMeta: Record<WorkspaceAppId, { label: string; icon: ReactNode }> = {
     dashboard: {
       label: workspaceAppLabel("dashboard"),
@@ -118,8 +172,17 @@ function AppRail({
     calendar: { label: workspaceAppLabel("calendar"), icon: <Calendar strokeWidth={1.75} /> },
     collections: { label: workspaceAppLabel("collections"), icon: <Table2 strokeWidth={1.75} /> },
   };
+  const chatsLabel = t`Chats`;
+  const sectionLabels = [chatsLabel, ...apps.map((app) => appMeta[app.id as WorkspaceAppId].label)];
   const activeAppId =
     apps.find((app) => matchPath({ path: app.webPath, end: false }, pathname) !== null)?.id ?? null;
+  const wantVertical = labelPreference === "vertical" && hasApps;
+  const vertical = useVerticalRailLabels(
+    navRef,
+    wantVertical,
+    `${i18n.locale}:${sectionLabels.join("\0")}:${organizations.length}:${activeAppId ?? ""}`,
+  );
+  const upright = uprightVerticalLabels(i18n.locale);
   const railSizing = isWideAppRail(desktop)
     ? "w-18 pt-5"
     : hasWindowChrome
@@ -128,6 +191,7 @@ function AppRail({
   return (
     <TooltipProvider delay={SIDEBAR_TOOLTIP_DELAY_MS}>
       <nav
+        ref={navRef}
         data-testid="app-rail"
         aria-label={t`Sections`}
         className={`app-drag hidden shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-e border-sidebar-border bg-sidebar pb-3 md:flex ${railSizing}`}
@@ -146,7 +210,13 @@ function AppRail({
         ) : null}
         {hasApps ? (
           <>
-            <RailLink to="/app" label={t`Chats`} active={activeAppId === null}>
+            <RailLink
+              to="/app"
+              label={chatsLabel}
+              active={activeAppId === null}
+              vertical={vertical}
+              upright={upright}
+            >
               <MessagesSquare strokeWidth={1.75} />
             </RailLink>
             {apps.map((app) => {
@@ -157,6 +227,8 @@ function AppRail({
                   to={app.webPath}
                   label={meta.label}
                   active={activeAppId === app.id}
+                  vertical={vertical}
+                  upright={upright}
                 >
                   {meta.icon}
                 </RailLink>
@@ -216,13 +288,35 @@ function RailLink({
   to,
   label,
   active,
+  vertical,
+  upright,
   children,
 }: {
   to: string;
   label: string;
   active: boolean;
+  vertical: boolean;
+  upright: boolean;
   children: ReactNode;
 }) {
+  if (vertical) {
+    return (
+      <Link
+        to={to}
+        aria-label={label}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "app-no-drag flex w-9 items-center justify-center rounded-full px-1 py-2.5 text-label font-medium whitespace-nowrap focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
+          upright ? "[writing-mode:vertical-rl]" : "[writing-mode:vertical-rl] rotate-180",
+          active
+            ? "bg-sidebar-accent text-sidebar-accent-foreground"
+            : "text-muted-foreground hover:text-foreground",
+        )}
+      >
+        {label}
+      </Link>
+    );
+  }
   return (
     <IconTooltip label={label} side="inline-end">
       <Link
