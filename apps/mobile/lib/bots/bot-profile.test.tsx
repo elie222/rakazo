@@ -955,6 +955,17 @@ describe("routines screen", () => {
     );
   });
 
+  it("opens the form instead of switching on a one-time routine that needs a run time", async () => {
+    profileRpc(async () => [{ ...digest(), crons: ["@once"], active: false, nextRunAt: null }]);
+    await render(createElement(RoutinesScreen));
+    await act(async () => switchFor("Morning digest")!.click());
+    expect(push).toHaveBeenCalledWith({
+      pathname: "/routine",
+      params: expect.objectContaining({ routineId: "r1", turnOn: "1" }),
+    });
+    expect(rpc).not.toHaveBeenCalledWith("routines/update", expect.anything(), expect.anything());
+  });
+
   it("drops a save when the session changes between the tap and the send", async () => {
     let captured!: Deferred<unknown>;
     const updateRoutine = vi.fn(async () => ({ ...digest(), active: false }));

@@ -8,16 +8,22 @@ import {
 import type { RoutineDraft } from "@rakazo/core";
 import {
   cronFromPreset,
+  DAY_MS,
+  defaultArmRunAtLocal,
   draftFromRoutine,
   isOneShotRoutineCrons,
+  ROUTINE_SCHEDULE_TIMES,
   routineCanEnd,
   routineComputerUpdate,
   routineDraftEndsAt,
   routineEndUpdate,
   routineEventTriggered,
+  routineNeedsOneShotArm,
   routinePreferenceUpdate,
   routineSubscriptionUpdate,
+  zonedDateTime,
 } from "@rakazo/core";
+import { dayOfUtcDate } from "../native/calendar-day";
 import type { RoutineWebTrigger } from "./routine";
 import { routineWebTriggers } from "./routine";
 
@@ -35,6 +41,9 @@ type MobileSpaceEventDraft = {
   where?: RoutineEventWhere;
 };
 
+/** A day and a time of day such as "9:00 AM", in the routine's time zone. */
+export type RoutineRunTime = { day: string; time: string };
+
 /**
  * The editor's draft. A web-only trigger is left out until the person changes it here: a draft
  * turns any of them off, and can turn a webhook, Space event, or chat app on.
@@ -43,6 +52,8 @@ export type MobileRoutineDraft = RoutineDraft &
   Partial<Pick<Routine, RoutineWebTrigger>> & {
     /** Set once the owner flips "Use my computer"; see Routine.useComputer. */
     useComputer?: boolean;
+    /** When a one-time routine that never ran will run, once Active is on. */
+    runAt?: RoutineRunTime;
     /** Space event subscriptions edited on mobile; undefined keeps whatever the routine already has. */
     spaceEvents?: MobileSpaceEventDraft[];
     /** External app push trigger subscriptions; undefined keeps whatever the routine already has. */
@@ -154,6 +165,36 @@ export function routineScheduleLocked(routine: Routine | null): boolean {
   return Boolean(routine && isOneShotRoutineCrons(routine.crons));
 }
 
+/** A schedule time ("9:00 PM") as a 24-hour clock ("21:00"). */
+function clockOf(time: string): string {
+  const [minute = "", hour = ""] = cronFromPreset({ freq: "Every day", time }).split(" ");
+  return `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
+}
+
+/** An hour from now, as on the web, moved up to the next time the menu offers. */
+function defaultRunTime(timezone: string): RoutineRunTime {
+  const [day = "", clock = ""] = defaultArmRunAtLocal(timezone).split("T");
+  const time = ROUTINE_SCHEDULE_TIMES.find((item) => clockOf(item) >= clock);
+  return time
+    ? { day, time }
+    : { day: dayOfUtcDate(new Date(Date.parse(day) + DAY_MS)), time: ROUTINE_SCHEDULE_TIMES[0] };
+}
+
+/** Paused before it ran, a one-time routine has no run time left. */
+function needsRunTime(routine: Routine): boolean {
+  return !routine.active && routineNeedsOneShotArm(routine, routine.crons);
+}
+
+/**
+ * The draft Edit opens. A paused one-time routine that never ran also gets a run time, and its
+ * switch opens the form with `turnOn`.
+ */
+export function routineEditDraft(routine: Routine, turnOn: boolean): MobileRoutineDraft {
+  const draft = draftFromRoutine(routine);
+  if (!needsRunTime(routine)) return draft;
+  return { ...draft, active: turnOn, runAt: defaultRunTime(routine.timezone) };
+}
+
 function sameCrons(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((cron, index) => cron === b[index]);
 }
@@ -252,7 +293,7 @@ export function routineDraftChanged(draft: MobileRoutineDraft, routine: Routine 
 }
 
 export type RoutineSaveRequest =
-  | { error: "name" | "prompt" | "trigger" | "topic" }
+  | { error: "name" | "prompt" | "trigger" | "topic" | "runAt" }
   | { create: RpcInput<"routines/create"> }
   | { update: RpcInput<"routines/update"> }
   | { unchanged: true };
@@ -358,6 +399,14 @@ export function routineSaveRequest(
     };
   }
   const update = routineChanges(draft, routine);
+  // The server turns such a routine on only together with its run time.
+  if (draft.active && needsRunTime(routine)) {
+    const { runAt: picked } = draft;
+    const runAt =
+      picked && zonedDateTime(`${picked.day}T${clockOf(picked.time)}`, routine.timezone);
+    if (!runAt || runAt.getTime() <= Date.now()) return { error: "runAt" };
+    return { update: { routineId: routine.id, ...update, runAt: runAt.toISOString() } };
+  }
   if (!Object.keys(update).length) return { unchanged: true };
   return { update: { routineId: routine.id, ...update } };
 }

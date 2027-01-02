@@ -1,6 +1,6 @@
 import { ph, t } from "@lingui/core/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
-import { formatCron, formatRoutineEnd } from "@rakazo/core";
+import { formatCron, formatRoutineEnd, routineNeedsOneShotArm } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { routineEventFilterText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { dateLocaleForUi, getActiveUiLocale } from "../i18n/i18n";
@@ -95,6 +95,11 @@ export function routineRowDetail(routine: Routine, deviceTimeZone: string | unde
   ]
     .filter(Boolean)
     .join(", ");
+}
+
+/** Another member's one-time routine that never ran: only its owner sets when it runs. */
+export function routineRunTimeLocked(routine: Routine): boolean {
+  return routine.editable === false && routineNeedsOneShotArm(routine, routine.crons);
 }
 
 /** A list row's name for screen readers, with whether its switch is on. */

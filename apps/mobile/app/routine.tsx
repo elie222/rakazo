@@ -15,6 +15,7 @@ import {
   routineCanEnd,
   routineCopy,
   routineMessagingApp,
+  routineNeedsOneShotArm,
   wallClock,
 } from "@rakazo/core";
 import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
@@ -26,6 +27,7 @@ import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { RoutineEmailTrigger } from "../components/routines/routine-email-trigger";
 import { RoutineEndDate } from "../components/routines/routine-end-date";
+import { RoutineRunAt } from "../components/routines/routine-run-at";
 import { RoutineScheduleEditor } from "../components/routines/routine-schedule-editor";
 import {
   SettingsGroup,
@@ -49,6 +51,7 @@ import type { RoutineWebTrigger } from "../lib/routines/routine";
 import {
   deviceTimeZone,
   newRoutineTimeZone,
+  routineRunTimeLocked,
   routineTriggerRows,
   routineWebTriggers,
 } from "../lib/routines/routine";
@@ -58,6 +61,7 @@ import {
   routineAppTriggers,
   routineDraftChanged,
   routineDraftEventTriggered,
+  routineEditDraft,
   routineSaveRequest,
   routineScheduleLocked,
   routineSpaceEvents,
@@ -75,13 +79,15 @@ export default function RoutineDetail() {
   const sideInsets = useSideInsets();
   const tokens = useMobileTokens();
   const { t } = useLingui();
-  const { botId, botName, routineId, origin, copyOf } = useLocalSearchParams<{
+  const { botId, botName, routineId, origin, copyOf, turnOn } = useLocalSearchParams<{
     botId?: string;
     botName?: string;
     routineId?: string;
     origin?: string;
     /** A new routine that starts as a copy of this one, usually another member's. */
     copyOf?: string;
+    /** Opens the form that turns on a one-time routine, which needs a run time. */
+    turnOn?: string;
   }>();
   const router = useRouter();
   const deletionContext = useMemo(() => ({ active: false }), [botId, routineId]);
@@ -101,7 +107,7 @@ export default function RoutineDetail() {
     readSinceShown,
     failedSinceShown,
   } = useBotRoutines(botId ?? "");
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<false | "edit" | "turnOn">(turnOn ? "turnOn" : false);
   const routine = routines?.find((item) => item.id === routineId) ?? null;
   const copySource = (copyOf && routines?.find((item) => item.id === copyOf)) || null;
   const template = copySource
@@ -139,6 +145,7 @@ export default function RoutineDetail() {
           botName={botName ?? ""}
           routine={routine}
           template={template}
+          turnOn={editing === "turnOn"}
           onCancel={() => {
             if (creating) router.back();
             else setEditing(false);
@@ -158,7 +165,8 @@ export default function RoutineDetail() {
           routine={routine}
           editable={editable}
           showConversation={origin !== "profile"}
-          onEdit={() => setEditing(true)}
+          onEdit={() => setEditing("edit")}
+          onTurnOn={() => setEditing("turnOn")}
           onCopy={() =>
             router.push({
               pathname: "/routine",
@@ -179,15 +187,20 @@ function RoutineView({
   editable,
   showConversation,
   onEdit,
+  onTurnOn,
   onCopy,
 }: {
   botId: string;
   botName: string | undefined;
   routine: Routine;
-  /** False for another member's routine: only its owner changes it, anyone may turn it on or off. */
+  /**
+   * False for another member's routine: only its owner changes it, anyone may turn it on or off
+   * unless turning it on sets a run time.
+   */
   editable: boolean;
   showConversation: boolean;
   onEdit: () => void;
+  onTurnOn: () => void;
   onCopy: () => void;
 }) {
   const tokens = useMobileTokens();
@@ -257,11 +270,13 @@ function RoutineView({
           key="active"
           label={t`Active`}
           value={routine.active}
-          onChange={(active) =>
+          disabled={routineRunTimeLocked(routine)}
+          onChange={(active) => {
+            if (active && routineNeedsOneShotArm(routine, routine.crons)) return onTurnOn();
             setRoutineActive(botId, routine, active, (cause) =>
               Alert.alert(t`Could not update routine`, errorText(cause, t`Try again.`)),
-            )
-          }
+            );
+          }}
         />
         {routine.runsAs && !routine.runsAs.isViewer ? (
           <SettingsRow key="owner" title={t`Owner`} value={routine.runsAs.name} />
@@ -368,6 +383,7 @@ function RoutineEditor({
   botName,
   routine,
   template,
+  turnOn,
   onCancel,
   onSaved,
   onDeleted,
@@ -377,6 +393,8 @@ function RoutineEditor({
   routine: Routine | null;
   /** For a new routine: the one it starts as a copy of. */
   template: Routine | null;
+  /** Opened by the switch of a one-time routine, so Active starts on. */
+  turnOn: boolean;
   onCancel: () => void;
   onSaved: (routine: Routine) => void;
   onDeleted: () => void;
@@ -386,7 +404,11 @@ function RoutineEditor({
   // The routine as it was when Edit opened; a save sends only what changed since.
   const [base] = useState(routine);
   const [draft, setDraft] = useState<MobileRoutineDraft>(() =>
-    base ? draftFromRoutine(base) : template ? draftFromRoutine(template) : emptyRoutineDraft(),
+    base
+      ? routineEditDraft(base, turnOn)
+      : template
+        ? draftFromRoutine(template)
+        : emptyRoutineDraft(),
   );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -441,7 +463,9 @@ function RoutineEditor({
             ? t`Write what this routine should do.`
             : request.error === "topic"
               ? t`Enter a valid event topic.`
-              : t`Add a trigger to run this routine.`,
+              : request.error === "runAt"
+                ? t`Run time must be in the future.`
+                : t`Add a trigger to run this routine.`,
       );
       return;
     }
@@ -617,6 +641,13 @@ function RoutineEditor({
           fontSize={17}
         />
       </View>
+      {base && draft.active && draft.runAt ? (
+        <RoutineRunAt
+          value={draft.runAt}
+          timezone={base.timezone}
+          onChange={(runAt) => update({ runAt })}
+        />
+      ) : null}
       {/* A one-shot's schedule is fixed, but web triggers on it can still be removed. */}
       {locked && !webTriggers.length ? null : (
         <View style={{ gap: 12 }}>

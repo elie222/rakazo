@@ -12,11 +12,12 @@ const state = vi.hoisted(() => ({
   useBotRoutines: vi.fn(),
   saveBotRoutine: vi.fn(),
   removeBotRoutine: vi.fn(),
+  setRoutineActive: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
   blur: undefined as (() => void) | undefined,
   hardwareBack: undefined as (() => boolean) | undefined,
-  params: { botId: "bot-1", routineId: "routine-1", origin: "profile" },
+  params: { botId: "bot-1", routineId: "routine-1", origin: "profile" } as Record<string, string>,
 }));
 const element =
   (tag: string) =>
@@ -27,7 +28,7 @@ vi.mock("./routine-store", () => ({
   useBotRoutines: state.useBotRoutines,
   saveBotRoutine: state.saveBotRoutine,
   removeBotRoutine: state.removeBotRoutine,
-  setRoutineActive: vi.fn(),
+  setRoutineActive: state.setRoutineActive,
 }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../api/api", () => ({
@@ -74,9 +75,33 @@ vi.mock("../../components/settings/settings-group", () => ({
     createElement("button", { key: "row", type: "button", onClick: onPress }, title, value),
     trailing,
   ],
-  SettingsSwitch: () => null,
+  SettingsSwitch: ({
+    label,
+    value,
+    disabled,
+    onChange,
+  }: {
+    label: string;
+    value: boolean;
+    disabled?: boolean;
+    onChange: (value: boolean) => void;
+  }) =>
+    createElement("input", {
+      type: "checkbox",
+      "aria-label": label,
+      checked: value,
+      disabled,
+      onChange: () => onChange(!value),
+    }),
+}));
+vi.mock("../../components/settings/settings-date-row", () => ({
+  SettingsDateRow: ({ title, day }: { title: string; day: string }) =>
+    createElement("span", null, title, day),
+  settingsDateRowAvailable: () => true,
 }));
 vi.mock("../../components/ui/menu-picker", () => ({
+  MenuPicker: ({ label, value }: { label: string; value: string }) =>
+    createElement("span", null, label, value),
   MenuPickerMenu: ({
     choices,
     onChange,
@@ -172,6 +197,7 @@ beforeEach(async () => {
   state.back.mockReset();
   state.alert.mockReset();
   state.removeBotRoutine.mockReset();
+  state.setRoutineActive.mockReset();
   state.saveBotRoutine.mockReset().mockImplementation(async () => routine);
   state.params = { botId: "bot-1", routineId: "routine-1", origin: "profile" };
   state.useBotRoutines
@@ -217,6 +243,43 @@ it("names no owner on the viewer's own routine", async () => {
   await act(async () => root.render(createElement(RoutineDetail)));
   expect(container.textContent).not.toContain("Owner");
   expect(container.textContent).toContain("Edit routine");
+});
+
+const oneTime = { ...routine, crons: ["@once"], active: false, nextRunAt: null, timezone: "UTC" };
+const activeSwitch = () => container.querySelector<HTMLInputElement>('[aria-label="Active"]')!;
+
+it("opens the form with a run time to turn on a paused one-time routine", async () => {
+  vi.setSystemTime("2026-11-05T10:15:00.000Z");
+  state.useBotRoutines.mockReturnValue({ routines: [oneTime] });
+  await act(async () => root.render(createElement(RoutineDetail)));
+  await act(async () => activeSwitch().click());
+  expect(state.setRoutineActive).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("Date2026-11-05Time of day12:00 PM");
+  await press("Save");
+  expect(state.saveBotRoutine).toHaveBeenCalledWith(
+    "bot-1",
+    { update: { routineId: "routine-1", active: true, runAt: "2026-11-05T12:00:00.000Z" } },
+    { addsWebhook: false },
+  );
+  vi.useRealTimers();
+});
+
+it("leaves the routine paused when the list's form is cancelled", async () => {
+  state.params = { ...state.params, turnOn: "1" };
+  state.useBotRoutines.mockReturnValue({ routines: [{ ...oneTime, timezone: "Asia/Tokyo" }] });
+  await act(async () => root.render(createElement(RoutineDetail, { key: "from the list" })));
+  expect(container.textContent).toContain("Asia/Tokyo");
+  act(() => state.hardwareBack?.());
+  await press("Edit routine");
+  expect(container.textContent).not.toContain("Time of day");
+  await press("Save");
+  expect(state.saveBotRoutine).not.toHaveBeenCalled();
+});
+
+it("leaves the run time of another member's one-time routine to them", async () => {
+  state.useBotRoutines.mockReturnValue({ routines: [{ ...oneTime, editable: false }] });
+  await act(async () => root.render(createElement(RoutineDetail)));
+  expect(activeSwitch().disabled).toBe(true);
 });
 
 it("uses the shared routine store with focus-scoped polling enabled", () => {

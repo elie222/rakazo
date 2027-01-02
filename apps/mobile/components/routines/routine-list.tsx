@@ -4,7 +4,11 @@ import type { Routine } from "@rakazo/contracts";
 import { ScrollView, StyleSheet } from "react-native";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
-import { routineRowDetail, routineRowLabel } from "../../lib/routines/routine";
+import {
+  routineRowDetail,
+  routineRowLabel,
+  routineRunTimeLocked,
+} from "../../lib/routines/routine";
 import { NativeSwitch } from "../native/native-switch";
 import { SettingsGroup, SettingsRow, useStackedSettings } from "../settings/settings-group";
 
@@ -41,6 +45,7 @@ export function RoutineList({
         {routines.map((routine) => {
           const deleteLabel = t`Delete ${ph({ name: routine.name })}`;
           const switchLabel = t`Active: ${ph({ name: routine.name })}`;
+          const locked = routineRunTimeLocked(routine);
           return (
             <SettingsRow
               key={routine.id}
@@ -48,7 +53,7 @@ export function RoutineList({
               accessibilityLabel={routineRowLabel(routine)}
               // The row is one element for screen readers, so its switch and delete are actions.
               accessibilityActions={[
-                { name: "toggle", label: switchLabel },
+                ...(locked ? [] : [{ name: "toggle", label: switchLabel }]),
                 ...(canDelete ? [{ name: "delete", label: deleteLabel }] : []),
               ]}
               onAccessibilityAction={({ nativeEvent }) =>
@@ -63,6 +68,7 @@ export function RoutineList({
               trailing={
                 <NativeSwitch
                   accessibilityLabel={switchLabel}
+                  disabled={locked}
                   value={routine.active}
                   onValueChange={(active) => onToggle(routine, active)}
                 />

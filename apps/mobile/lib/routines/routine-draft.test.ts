@@ -1,7 +1,7 @@
 import type { Routine } from "@rakazo/contracts";
 import { defaultCronPreset, draftFromRoutine, emptyRoutineDraft, routineCopy } from "@rakazo/core";
-import { describe, expect, it } from "vitest";
-import { routineDraftChanged, routineSaveRequest } from "./routine-draft";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { routineDraftChanged, routineEditDraft, routineSaveRequest } from "./routine-draft";
 
 const routine: Routine = {
   id: "routine-1",
@@ -416,6 +416,41 @@ describe("chat app swaps", () => {
     const kept = routineSaveRequest(draftFromRoutine(chatted), null, "bot-1", "UTC", chatted);
     expect(kept).toMatchObject({
       create: { subscriptions: [{ kind: "chat", provider: "slack", where: { from: ["U123"] } }] },
+    });
+  });
+});
+
+describe("turning on a one-time routine that never ran", () => {
+  const paused: Routine = { ...routine, crons: ["@once"], active: false };
+  afterEach(() => void vi.useRealTimers());
+
+  it("sends the run time its form shows, read in the routine's time zone", () => {
+    // 10:15 in Berlin, so the first offered time an hour or more away is noon there.
+    vi.setSystemTime("2026-11-05T09:15:00.000Z");
+    const draft = routineEditDraft(paused, true);
+    expect(draft).toMatchObject({ active: true, runAt: { day: "2026-11-05", time: "12:00 PM" } });
+    expect(routineSaveRequest(draft, paused, "bot-1", "UTC")).toEqual({
+      update: { routineId: paused.id, active: true, runAt: "2026-11-05T11:00:00.000Z" },
+    });
+    expect(
+      routineSaveRequest(
+        { ...draft, runAt: { day: "2026-11-05", time: "9:00 AM" } },
+        paused,
+        "bot-1",
+        "UTC",
+      ),
+    ).toEqual({ error: "runAt" });
+  });
+
+  it("starts on the next day once the last offered time is less than an hour away", () => {
+    vi.setSystemTime("2026-11-05T19:30:00.000Z");
+    expect(routineEditDraft(paused, true).runAt).toEqual({ day: "2026-11-06", time: "6:00 AM" });
+  });
+
+  it("leaves it paused, with no run time, when only edited", () => {
+    const draft = routineEditDraft(paused, false);
+    expect(routineSaveRequest({ ...draft, name: "Mail" }, paused, "bot-1", "UTC")).toEqual({
+      update: { routineId: paused.id, name: "Mail" },
     });
   });
 });
