@@ -68,6 +68,7 @@ export function serverBuildOptions(entry, outfile) {
     chunkNames: `${path.parse(outfile).name}-[hash]`,
     splitting: true,
     bundle: true,
+    minifyWhitespace: true,
     platform: "node",
     format: "esm",
     target: "node24",
