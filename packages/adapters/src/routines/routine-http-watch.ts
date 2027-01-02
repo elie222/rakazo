@@ -45,17 +45,18 @@ export async function readHttp(
     throw new RoutineWatchError(`HTTPS check returned status ${response.status}.`);
   if (response.truncated) throw new RoutineWatchError("HTTPS check response is too large.");
   const text = new TextDecoder().decode(response.body);
-  return httpReading(text, watch);
+  const type = response.headers.get("content-type") ?? "";
+  return httpReading(text, watch, /^(?:text\/html|application\/xhtml\+xml)\b/i.test(type));
 }
 
-function httpReading(text: string, watch: RoutineWatch): Reading {
+function httpReading(text: string, watch: RoutineWatch, isPage = false): Reading {
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
     if (watch.track) throw new RoutineWatchError("Tracked HTTP fields require a JSON response.");
     // Markup such as a script nonce changes on every load, so a web page counts by its text.
-    const pageText = /^\s*<(?:!doctype html|html)\b/i.test(text) ? htmlTextLines(text) : "";
+    const pageText = isPage ? htmlTextLines(text) : "";
     return { fingerprint: sha256(pageText || text), detail: null, ...(pageText && { pageText }) };
   }
   // Bound recursion in the shared JSON comparators before handing them external data.
