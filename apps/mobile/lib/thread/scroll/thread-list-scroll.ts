@@ -276,6 +276,12 @@ export function useThreadListScroll({
       clearTimeout(scrollIdleTimer.current);
       follow(behavior.current.onUserMomentumEnd());
     },
+    // An iOS status bar tap scrolls to the top without a drag.
+    onScrollToTop: (event: ScrollEvent) => {
+      behavior.current.onUserDragStart();
+      updateUserScroll(event);
+      behavior.current.onUserDragEnd();
+    },
     onLayout: (event: LayoutChangeEvent) => {
       liveScrollMetrics.current.viewport = event.nativeEvent.layout.height;
       follow(behavior.current.onLayout(event.nativeEvent.layout.height));

@@ -1,11 +1,16 @@
 // @vitest-environment ctrl-dom
 
-import type { ComponentProps, ReactNode } from "react";
+import type { LegendListRef } from "@legendapp/list/react-native";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
+import type { ScrollViewProps } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { threadColumnPadding } from "../../lib/thread/scroll/thread-edges";
 import type { ThreadListScroll } from "../../lib/thread/scroll/thread-list-scroll";
+import { useThreadListScroll } from "../../lib/thread/scroll/thread-list-scroll";
+import { latestThreadRowKey } from "../../lib/thread/scroll/thread-scroll";
+import type { ThreadHistory } from "../../lib/thread/thread-history";
 import { ThreadMessageList } from "./thread-message-list";
 
 const native = vi.hoisted(() => ({
@@ -46,9 +51,13 @@ vi.mock("react-native", async () => {
   };
 });
 
-vi.mock("@rakazo/core", () => ({
+vi.mock("@rakazo/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/core")>()),
   threadWindowMessages: (messages: unknown[]) => messages,
 }));
+
+vi.mock("react-native-keyboard-controller", () => ({ KeyboardController: {} }));
+vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => false }));
 
 vi.mock("./thread-scroll-surface", () => ({
   ThreadScrollSurface: ({ children }: { children: ReactNode }) => children,
@@ -242,5 +251,106 @@ it("remounts the pinned list when re-jumping to the same message after dragging 
     ),
   );
   expect(native.scrollMounts).toBe(2);
+  await act(async () => root.unmount());
+});
+
+it.each([false, true])(
+  "leaves a reader at the top after an iOS status bar tap (own send followed: %s)",
+  async (ownSend) => {
+    vi.useFakeTimers();
+    const history = {
+      snap: { threadId: "thread-1" },
+      expandedHistoryThread: { current: null },
+      pinnedAroundRef: { current: null },
+      jumpScrollTarget: { current: null },
+      jumpAnchor: { current: { release: () => undefined } },
+      joinPinnedAfterLayout: { current: null },
+      loadingOlderContent: { current: false },
+    } as unknown as ThreadHistory;
+    let live!: ThreadListScroll;
+    function LiveList({ messageId }: { messageId: string }) {
+      live = useThreadListScroll({
+        history,
+        threadKey: "thread-1",
+        anchor: 0,
+        visibleBottomInset: 0,
+        latestRowKey: latestThreadRowKey(messageId),
+      });
+      return createElement(ThreadMessageList, listProps({ scroll: live }));
+    }
+    const list = () => native.legend as unknown as ScrollViewProps;
+    const atTop = {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 0 },
+        contentSize: { width: 400, height: 1800 },
+        layoutMeasurement: { width: 400, height: 600 },
+      },
+    } as never;
+    const scrollToEnd = vi.fn();
+    const root = createRoot(container);
+    await act(async () => root.render(createElement(LiveList, { messageId: "m1" })));
+    live.list.current = { scrollToEnd } as unknown as LegendListRef;
+    await act(async () => {
+      list().onLayout?.({ nativeEvent: { layout: { height: 600 } } } as never);
+      list().onContentSizeChange?.(400, 1800);
+    });
+    if (ownSend) await act(async () => live.follow(live.behavior.current.onOwnSend()));
+    scrollToEnd.mockClear();
+
+    await act(async () => {
+      // iOS scrolls without a drag, then reports that it reached the top.
+      list().onScroll?.(atTop);
+      list().onScrollToTop?.(atTop);
+      vi.runAllTimers();
+    });
+    await act(async () => root.render(createElement(LiveList, { messageId: "m2" })));
+    await act(async () => list().onContentSizeChange?.(400, 1900));
+
+    expect(scrollToEnd).not.toHaveBeenCalled();
+    expect(live.state).toEqual({ detached: true, unread: true });
+    await act(async () => root.unmount());
+  },
+);
+
+it("keeps a used row mounted in its chat, not one a scroll dragged over", async () => {
+  type Touch = (event: { nativeEvent: { pageX: number; pageY: number } }) => void;
+  type Row = ReactElement<{
+    onTouchStart?: Touch;
+    onTouchEnd?: Touch;
+    onFocusCapture?: () => void;
+    onClickCapture?: () => void;
+  }>;
+  const liveItems = ["tapped", "scrolled", "focused", "clicked"].map((id) => ({
+    kind: "message",
+    message: { id, role: "bot" },
+  })) as unknown as ListProps["liveItems"];
+  const root = createRoot(container);
+  const renderItem = () => createElement("div");
+  const show = (threadKey: string) =>
+    act(async () =>
+      root.render(
+        createElement(ThreadMessageList, listProps({ threadKey, liveItems, renderItem })),
+      ),
+    );
+  const renderRow = (index: number) => {
+    const render = native.legend?.renderItem as (info: unknown) => Row;
+    return render({ item: liveItems[index], index });
+  };
+  const touch = (index: number, endY: number) =>
+    act(async () => {
+      const row = renderRow(index);
+      row.props.onTouchStart?.({ nativeEvent: { pageX: 40, pageY: 300 } });
+      row.props.onTouchEnd?.({ nativeEvent: { pageX: 40, pageY: endY } });
+    });
+
+  await show("thread-1");
+  await touch(0, 303);
+  await touch(1, 180);
+  await act(async () => renderRow(2).props.onFocusCapture?.());
+  await act(async () => renderRow(3).props.onClickCapture?.());
+  expect(native.legend?.alwaysRender).toEqual({ keys: ["tapped", "focused", "clicked"] });
+
+  await show("thread-2");
+  expect(native.legend?.alwaysRender).toEqual({ keys: [] });
   await act(async () => root.unmount());
 });

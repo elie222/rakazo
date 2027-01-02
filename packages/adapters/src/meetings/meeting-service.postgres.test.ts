@@ -199,4 +199,58 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
       await pool.end();
     }
   });
+
+  it("dates and orders meetings by when they took place", async () => {
+    const { prisma, pool } = createDb(databaseUrl!);
+    const jobs = new GraphileJobPublisher(pool);
+    const service = new MeetingService({ prisma, jobs, events: createThreadEvents(prisma) });
+    const organizationId = randomUUID();
+    const userId = randomUUID();
+    const spaceId = randomUUID();
+    const botId = randomUUID();
+    const email = `${userId}@meeting.example.test`;
+    const actor = { userId, spaceId, email, isDeploymentOwner: false };
+    const day = (date: number) => new Date(Date.UTC(2026, 11, date, 12));
+    const session = { spaceId, userId, botId, provider: "emulator", platform: "google_meet" };
+    const byHand = { ...session, id: randomUUID(), status: "ready", createdAt: day(5) };
+    const booked = { ...byHand, id: randomUUID(), createdAt: day(1), scheduledFor: day(10) };
+    // The provider reported this one, then it was removed before its start.
+    const removed = { ...booked, id: randomUUID(), status: "ended", scheduledFor: day(20) };
+    try {
+      await runAsSystem("seed meeting history fixture", async () => {
+        await prisma.user.create({ data: { id: userId, email, name: "Fixture" } });
+        await prisma.organization.create({
+          data: { id: organizationId, name: "Fixture", slug: organizationId, createdAt: day(1) },
+        });
+        await prisma.space.create({ data: { id: spaceId, organizationId, name: "Fixture" } });
+        await prisma.bot.create({
+          data: { id: botId, userId, spaceId, color: "ink", name: "Atlas" },
+        });
+        await prisma.meetingSession.createMany({
+          data: [
+            { ...byHand, expiresAt: day(6) },
+            { ...booked, receivedAt: day(11), expiresAt: day(11) },
+            { ...removed, receivedAt: day(8), expiresAt: day(21) },
+            // Enough newer starts to push the booked one out of a cut made by start alone.
+            ...Array.from({ length: 49 }, () => ({
+              ...removed,
+              id: randomUUID(),
+              receivedAt: day(4),
+              expiresAt: day(21),
+            })),
+          ],
+        });
+      });
+      const { meetings } = await runAsTenant(actor, () => service.list(actor, botId));
+      expect(meetings).toHaveLength(50);
+      expect(meetings.slice(0, 3)).toMatchObject([
+        { id: booked.id, createdAt: day(10).getTime() },
+        { id: removed.id, createdAt: day(8).getTime() },
+        { id: byHand.id, createdAt: day(5).getTime() },
+      ]);
+    } finally {
+      await jobs.close();
+      await pool.end();
+    }
+  });
 });

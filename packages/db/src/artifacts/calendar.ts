@@ -277,8 +277,8 @@ function createMeetingsCalendarSource(prisma: PrismaClient): CalendarSource {
           continue;
         }
         const status = meetingSessionCalendarStatus(session.status);
-        if (!query.includeCancelled && status === "cancelled") continue;
         seenSessionIds.add(session.id);
+        if (!query.includeCancelled && status === "cancelled") continue;
         entries.push({
           id: `meeting:${session.id}`,
           source: "meeting",

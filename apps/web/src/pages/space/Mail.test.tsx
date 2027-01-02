@@ -195,6 +195,13 @@ function popover() {
   return document.querySelector<HTMLElement>('[data-slot="popover-content"]');
 }
 
+/** Puts text in an input or textarea the way typing does. */
+function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = Object.getPrototypeOf(field) as object;
+  Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 /** The checkbox a person ticks for a label in the open Labels popover. */
 function checkbox(name: string) {
   const text = Array.from(popover()!.querySelectorAll("label")).find(
@@ -525,14 +532,13 @@ it("sends to the address inside a pasted name and address", async () => {
   await renderMail();
   await click(() => container.querySelector('button[aria-label="Compose"]'));
   await onScreen(() => document.body.querySelector('input[placeholder="name@example.com"]'));
-  const fill = (index: number, value: string) => {
-    const field = document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
-      '[role="dialog"] input, [role="dialog"] textarea',
-    )[index]!;
-    const proto = Object.getPrototypeOf(field) as object;
-    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(field, value);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  };
+  const fill = (index: number, value: string) =>
+    typeInto(
+      document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        '[role="dialog"] input, [role="dialog"] textarea',
+      )[index]!,
+      value,
+    );
   act(() => {
     fill(0, 'Jane Doe <jane@example.com>, "Smith, Bo" <bo@example.com>');
     fill(1, "sam@example.com ana@example.com");
@@ -550,6 +556,27 @@ it("sends to the address inside a pasted name and address", async () => {
     subject: "Plan",
     text: "Draft attached.",
   });
+});
+
+it("keeps reply text typed while the reply is sending", async () => {
+  const held = deferred<unknown>();
+  api.mail.send.mockReturnValueOnce(held.promise);
+  await renderMail();
+  await openConversation(first.subject);
+  const box = () => container.querySelector("textarea")!;
+  const type = (value: string) => act(() => typeInto(box(), value));
+  const send = () => act(async () => box().form!.requestSubmit());
+
+  type("See you then.");
+  await send();
+  type("See you then. One more thing");
+  await act(async () => held.resolve({}));
+  await settle();
+  expect(box().value).toBe("See you then. One more thing");
+
+  await send();
+  await settle();
+  expect(box().value).toBe("");
 });
 
 it("keeps the open mailbox through reorder and clears its label and reader on removal", async () => {

@@ -3,7 +3,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import type { ThreadItem } from "@rakazo/core";
 import { threadWindowMessages } from "@rakazo/core";
 import type { ReactElement, ReactNode } from "react";
-import { useMemo } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -15,6 +15,7 @@ import {
   threadMediaViewport,
 } from "../../lib/thread/scroll/thread-media-viewport";
 import type { useThreadPaging } from "../../lib/thread/thread-paging";
+import { TAP_SLOP } from "../ui/drag-safe-pressable";
 import { JumpToLatestButton } from "./thread-list-controls";
 import { ThreadScrollSurface } from "./thread-scroll-surface";
 
@@ -132,6 +133,38 @@ export function ThreadMessageList({
     }),
     [headerClearance.padding, bottomInset, columnPadding],
   );
+  // A used row holds what the person did in it (a draft, picks, playback), so it stays mounted.
+  // A touch that travelled was scrolling. Focus and click cover typing and presses without a
+  // touch, as a screen reader makes them.
+  const [used, setUsed] = useState({ threadKey, keys: [] as string[] });
+  const touchStart = useRef({ x: 0, y: 0 });
+  const renderListRow = useCallback(
+    (info: LegendListRenderItemProps<ThreadItem<MobileMessage>>) => {
+      const keepRow = () => {
+        const key = threadItemKey(info.item);
+        setUsed((last) => {
+          const keys = last.threadKey === threadKey ? last.keys : [];
+          return keys.includes(key) ? last : { threadKey, keys: [...keys, key] };
+        });
+      };
+      return (
+        <View
+          onFocusCapture={keepRow}
+          onClickCapture={keepRow}
+          onTouchStart={({ nativeEvent }) => {
+            touchStart.current = { x: nativeEvent.pageX, y: nativeEvent.pageY };
+          }}
+          onTouchEnd={({ nativeEvent }) => {
+            const { x, y } = touchStart.current;
+            if (Math.hypot(nativeEvent.pageX - x, nativeEvent.pageY - y) <= TAP_SLOP) keepRow();
+          }}
+        >
+          {renderItem(info)}
+        </View>
+      );
+    },
+    [renderItem, threadKey],
+  );
 
   return (
     // The floor keeps a tall suggestion list from sliding under the transparent header.
@@ -198,12 +231,13 @@ export function ThreadMessageList({
               maintainVisibleContentPosition
               estimatedItemSize={120}
               drawDistance={500}
+              alwaysRender={{ keys: used.threadKey === threadKey ? used.keys : [] }}
               scrollEventThrottle={16}
               {...scroll.liveListHandlers}
               {...mediaHandlers}
               ListHeaderComponent={loadEarlierControl ?? undefined}
               ListFooterComponent={listFooter}
-              renderItem={renderItem}
+              renderItem={renderListRow}
             />
           </ThreadScrollSurface>
         )}
