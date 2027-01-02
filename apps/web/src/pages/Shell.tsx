@@ -265,7 +265,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const live = voiceStatus?.ready && voiceStatus.realtime && !voiceStatus.realtimeOnly;
   const pointAsk = usePointAsk({ bots, activeBotId: active?.id, navigate, me: bootstrapMe, live });
   const view = useTranscriptView({
-    snapshot,
+    thread,
     inGroup,
     groupId,
     active,
@@ -476,7 +476,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     editRoutine,
     resetRoutineTarget,
   });
-  const helper = useHelperDetails(activeSnapshot?.messages, topPanel, setPanel, jumpToReplyMessage);
+  const { viewMessages } = view.composerOptions;
+  const helper = useHelperDetails(viewMessages, topPanel, setPanel, jumpToReplyMessage);
   const computerControls = useComputerControls({
     rpc,
     state: computerState,
@@ -497,7 +498,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const chatFits = !isMobileSidebar && !recordingSkill;
   const computerChat = useComputerChat(computerOpen ? computerBot : undefined, active, chatFits);
   const composerOptions = {
-    chainReplyId: view.chainReplyId,
+    ...view.composerOptions,
     rpc,
     queries,
     spaceId: openSpaceId,
@@ -510,7 +511,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     botsRef,
     bootstrapMe,
     pointAsk,
-    activeSnapshot,
     navigate,
     refreshBots,
     refreshThreadRef,

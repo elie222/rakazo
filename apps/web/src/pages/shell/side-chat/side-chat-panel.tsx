@@ -82,7 +82,7 @@ export function SideChatPanel({
   }, [sideThreadId, rpc]);
   const view = useTranscriptView({
     sideThreadId,
-    snapshot,
+    thread,
     inGroup: false,
     groupId: undefined,
     active: bot,
@@ -93,10 +93,9 @@ export function SideChatPanel({
   });
   const composer = useComposerActions({
     ...composerOptions,
-    chainReplyId: view.chainReplyId,
+    ...view.composerOptions,
     sideThreadId,
     pointAsk: null,
-    activeSnapshot: snapshot,
     refreshThreadRef,
     updateSnapshot: thread.updateSnapshot,
     clearReadBoundary: NOOP,
