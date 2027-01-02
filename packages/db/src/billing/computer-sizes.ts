@@ -1,4 +1,4 @@
-import type { ByokTier, ComputerBrowser, ComputerSize } from "@rakazo/contracts";
+import type { ByokTier, ComputerBrowser, ComputerSize, LocalComputerSize } from "@rakazo/contracts";
 import {
   ByokTierSchema,
   ComputerBrowserSchema,
@@ -79,7 +79,12 @@ export function chosenComputerSize(computer: {
 export async function planComputerStart(
   prisma: Pick<PrismaClient, "computer" | "user">,
   computerId: string,
-): Promise<{ size: ComputerSize; trial: boolean; browser?: ComputerBrowser }> {
+): Promise<{
+  size: ComputerSize;
+  trial: boolean;
+  browser?: ComputerBrowser;
+  localSize?: LocalComputerSize;
+}> {
   const computer = await prisma.computer.findUnique({
     where: { id: computerId },
     select: {
@@ -95,13 +100,10 @@ export async function planComputerStart(
     },
   });
   if (!computer) return { size: "standard", trial: false };
-  const owner =
-    computer.size === "standard" && computer.space.computerSize === null
-      ? await prisma.user.findUnique({
-          where: { id: computer.userId },
-          select: { computerSize: true },
-        })
-      : null;
+  const owner = await prisma.user.findUnique({
+    where: { id: computer.userId },
+    select: { computerSize: true, localComputerMemoryGb: true, localComputerCpus: true },
+  });
   const chosen = chosenComputerSize({
     size: computer.size,
     spaceSize: computer.space.computerSize,
@@ -110,6 +112,10 @@ export async function planComputerStart(
   const browser = computer.space.computerBrowser;
   return {
     ...(browser ? { browser: ComputerBrowserSchema.safeParse(browser).data } : {}),
+    localSize: {
+      memoryGb: owner?.localComputerMemoryGb ?? null,
+      cpus: owner?.localComputerCpus ?? null,
+    },
     size: effectiveComputerSize(chosen, allowedComputerSizes(computer.space.organization)),
     trial: computer.space.organization?.billing?.status === "trialing",
   };

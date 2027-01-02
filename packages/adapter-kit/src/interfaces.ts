@@ -1,4 +1,4 @@
-import type { ComputerSize } from "@rakazo/contracts";
+import type { ComputerSize, LocalComputerSize } from "@rakazo/contracts";
 import type {
   AgentRunRequest,
   AgentRuntimeCapabilities,
@@ -178,6 +178,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
        * the provider cannot move to throws `SandboxSizeUnavailableError`.
        */
       size?: ComputerSize;
+      /** For a provider with `localSizes`: a new VM's memory and CPUs, null for its default. */
+      localSize?: LocalComputerSize;
       trial?: boolean;
       /**
        * The owner's IANA time zone (`Europe/Warsaw`) and app language (`pl`, `pt-BR`), for the

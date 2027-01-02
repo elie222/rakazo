@@ -512,12 +512,12 @@ computer image by Apple's [`container`](https://github.com/apple/container) runt
 (Virtualization.framework). It needs Apple silicon and macOS 26 or newer, with the `container`
 system service started; no Docker, supervisor or socket is involved.
 
-| Variable                  | Default                                | Notes                                        |
-| ------------------------- | -------------------------------------- | -------------------------------------------- |
-| `LOCAL_VM_CLI`            | `container`                            | Path to the `container` CLI                  |
-| `LOCAL_VM_COMPUTER_IMAGE` | `ghcr.io/elie222/rakazo/computer:edge` | Must include `nft`; older images are refused |
-| `LOCAL_VM_CPUS`           | `2`                                    | CPUs of each VM                              |
-| `LOCAL_VM_MEMORY`         | `2g`                                   | Memory of each VM                            |
+| Variable                  | Default                                | Notes                                                                       |
+| ------------------------- | -------------------------------------- | --------------------------------------------------------------------------- |
+| `LOCAL_VM_CLI`            | `container`                            | Path to the `container` CLI                                                 |
+| `LOCAL_VM_COMPUTER_IMAGE` | `ghcr.io/elie222/rakazo/computer:edge` | Must include `nft`; older images are refused                                |
+| `LOCAL_VM_CPUS`           | `2`                                    | CPUs of each VM, unless the account chose its own in Settings > Computers   |
+| `LOCAL_VM_MEMORY`         | `2g`                                   | Memory of each VM, unless the account chose its own in Settings > Computers |
 
 Each start creates a VM and a network of its own, both named `rakazo-<uuid>`, labelled
 `rakazo.bot-id=<bot id>`; one carrying another bot's id is never reused or removed. The image's

@@ -915,6 +915,8 @@ describeAuthorization("API authorization and resource isolation", () => {
       ["billing/accountDeletion"],
       ["cloudComputers/size/get", { scope: "account" }],
       ["cloudComputers/size/set", { scope: "account", size: "standard" }],
+      ["localComputers/size/get"],
+      ["localComputers/size/set", { memoryGb: 4, cpus: 2 }],
       ["billing/refresh"],
       ["billing/selectFunding"],
       ["billing/purchaseCredits"],

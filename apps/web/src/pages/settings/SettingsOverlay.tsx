@@ -24,6 +24,10 @@ import {
   useThisComputer,
 } from "../../components/computers/ComputerDeviceSettings";
 import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
+import {
+  LocalComputerSize,
+  useLocalComputerSize,
+} from "../../components/computers/LocalComputerSize";
 import { PhonePairingSettings } from "../../components/computers/PhonePairingSettings";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
@@ -151,6 +155,7 @@ export function SettingsOverlay({
       keepComputerRecovery ||
       computersAreUnavailable(sandboxProvider));
   const cloud = useCloudComputers();
+  const { data: localComputerSize } = useLocalComputerSize();
   const devices = useQuery(userDevicesQuery(useQueryUserId()));
   const { thisComputer, plainHttp } = useThisComputer();
   // With computer settings on, the tab always shows, so someone with none can see how to add one.
@@ -159,6 +164,7 @@ export function SettingsOverlay({
     showComputerSetup ||
     Boolean(cloud.data) ||
     cloud.isError ||
+    Boolean(localComputerSize) ||
     (devices.data?.devices.length ?? 0) > 0 ||
     (devices.data?.phones.length ?? 0) > 0 ||
     devices.isError ||
@@ -575,6 +581,7 @@ export function SettingsOverlay({
                           onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
                         />
                       </ComputerSettingsPanel>
+                      <LocalComputerSize />
                       <ComputerDeviceSettings />
                     </div>
                   ) : null}

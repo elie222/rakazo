@@ -1,4 +1,10 @@
-import type { ComputerBrowser, ComputerSize, DevSandboxSize, SandboxKind } from "@rakazo/contracts";
+import type {
+  ComputerBrowser,
+  ComputerSize,
+  DevSandboxSize,
+  LocalComputerSizeOptions,
+  SandboxKind,
+} from "@rakazo/contracts";
 import type { AdapterContext } from "./types.js";
 
 export interface BrowserEgressRoute {
@@ -376,4 +382,6 @@ export interface SandboxCapabilities {
   persistentHome: boolean;
   /** Distinct graphical screens for concurrent Team bots on one computer. */
   multiScreen?: boolean;
+  /** Memory and CPUs an account may choose for its computers on this machine. */
+  localSizes?: LocalComputerSizeOptions;
 }

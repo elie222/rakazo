@@ -62,7 +62,7 @@ it("marks only the reads a change kind covers as stale", async () => {
   ]);
 });
 
-it("marks applied main-role reads stale after a preferences signal, but not scoped ones", async () => {
+it("marks the account's reads and applied main-role reads stale after a preferences signal, but not scoped ones", async () => {
   const client = new QueryClient();
   const role = (input: Record<string, unknown>) => [
     ["user:user-1", "space:space-1", "models", "role"],
@@ -72,9 +72,13 @@ it("marks applied main-role reads stale after a preferences signal, but not scop
   const scoped = role({ role: "main", expectedUserId: "user-1", scope: "account" });
   const bots = key("bots", "list");
   const generation = key("botAvatars", "generation");
-  for (const queryKey of [applied, scoped, bots, generation]) client.setQueryData(queryKey, {});
+  const size = [["user:user-1", "space:space-1", "localComputers", "size", "get"]];
+  for (const queryKey of [applied, scoped, bots, generation, size])
+    client.setQueryData(queryKey, {});
 
   await spaceChanged("preferences", client);
+
+  expect(client.getQueryState(size)?.isInvalidated).toBe(true);
 
   expect(client.getQueryState(applied)?.isInvalidated).toBe(true);
   expect(client.getQueryState(generation)?.isInvalidated).toBe(true);
