@@ -72,7 +72,7 @@ export async function aiConsentStatus(
     voices,
     memory,
     settings,
-    { scope, choices },
+    { scope, liveScope, choices },
   ] = await Promise.all([
     modelsEnabled
       ? deps.prisma.userModelPreference.findMany({
@@ -331,6 +331,7 @@ export async function aiConsentStatus(
   }
   return {
     scope,
+    liveScope,
     version: AI_DISCLOSURE_VERSION,
     privacyUrl: deps.env.privacyPolicyUrl ?? AI_PRIVACY_URL,
     recipients: [...recipients.values()],

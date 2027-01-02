@@ -137,6 +137,31 @@ describePostgres("AI data sharing decisions", () => {
     });
   });
 
+  it("keeps the Live scope through new answers and changes it on a withdrawal or new membership", () =>
+    runAsTenant(owner, async () => {
+      const live = async () => (await read()).liveScope;
+      const first = await live();
+      // Before any answer the two could be the same, and devices hold approvals of the other one.
+      await db.prisma.aiDataDecision.deleteMany({ where: owner });
+      expect((await read()).scope).not.toBe(first);
+      await answer((await read()).scope, "voice");
+      await answer((await read()).scope, "helper", "DECLINED");
+      expect(await live()).toBe(first);
+
+      await revoke("voice");
+      const second = await live();
+      expect(second).not.toBe(first);
+      await revoke(null);
+      const third = await live();
+      expect([first, second]).not.toContain(third);
+
+      const where = { spaceId_userId: owner };
+      const { id } = await db.prisma.spaceMember.findUniqueOrThrow({ where });
+      await db.prisma.spaceMember.update({ where, data: { id: `${id}-again` } });
+      expect([first, second, third]).not.toContain(await live());
+      await db.prisma.spaceMember.update({ where, data: { id } });
+    }));
+
   it("invalidates pending prompts for unanswered recipients on individual and bulk withdrawal", () =>
     runAsTenant(owner, async () => {
       const first = await read();

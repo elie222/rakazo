@@ -41,6 +41,8 @@ export async function readAiDecisions(db: PrismaClient, actor: Owner, pageId?: s
   const rows = await decisions(db, actor);
   return {
     scope: scope(member, latest(rows), pageId),
+    // In a page's place, so that no approval saved under an earlier scope matches it.
+    liveScope: scope(member, 0, "live"),
     choices: new Map(
       rows
         .filter((row) => row.version === AI_DISCLOSURE_VERSION)
@@ -67,17 +69,19 @@ export async function writeAiDecision(db: PrismaClient, { userId, spaceId }: Own
       SELECT id, "aiConsentReset" FROM space_members
       WHERE "userId" = ${userId} AND "spaceId" = ${spaceId} FOR NO KEY UPDATE`;
     if (!member) consentChanged();
-    if (input.decision === "UNANSWERED" && input.key === null) {
-      // Invalidate outstanding prompts even when there were no saved choices.
+    if (input.decision === "UNANSWERED") {
+      // Invalidate outstanding prompts and Live approvals, even when there were no saved choices.
       await tx.spaceMember.update({
         where: { id: member.id },
         data: { aiConsentReset: { increment: 1 } },
       });
-      await tx.aiDataDecision.updateMany({
-        where: owner,
-        data: { decision: "UNANSWERED", revision: { increment: 1 } },
-      });
-      return;
+      if (input.key === null) {
+        await tx.aiDataDecision.updateMany({
+          where: owner,
+          data: { decision: "UNANSWERED", revision: { increment: 1 } },
+        });
+        return;
+      }
     }
     const rows = await decisions(tx, owner);
     const revision = latest(rows);
