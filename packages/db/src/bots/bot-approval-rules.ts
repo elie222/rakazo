@@ -4,6 +4,8 @@ import { withSavedApprovalRule } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { lockRows } from "../database/row-locks.js";
 import { IsolationError } from "../database/scope.js";
+import { transaction } from "../database/transaction-retry.js";
+import { requireSpaceMember } from "../spaces/space-members.js";
 import {
   botApprovalRulesFor,
   checkedApprovalRule,
@@ -47,18 +49,26 @@ async function updateBotApprovalRules(
   });
 }
 
-export async function saveBotApprovalRule(
-  tx: Prisma.TransactionClient,
+/** Serializable, as leaving the Space is, so neither misses the other's write. */
+export function saveBotApprovalRule(
+  prisma: PrismaClient,
   scope: BotScope,
   input: Pick<ActionApprovalRule, "effect" | "matchKind" | "matchValue">,
 ): Promise<ActionApprovalRule> {
-  const saved = {
-    ...(await checkedApprovalRule(tx, scope, input)),
-    id: randomUUID(),
-    createdAt: new Date().toISOString(),
-  };
-  await updateBotApprovalRules(tx, scope, (rules) => withSavedApprovalRule(rules, saved));
-  return saved;
+  return transaction(
+    prisma,
+    async (tx) => {
+      await requireSpaceMember(tx, scope);
+      const saved = {
+        ...(await checkedApprovalRule(tx, scope, input)),
+        id: randomUUID(),
+        createdAt: new Date().toISOString(),
+      };
+      await updateBotApprovalRules(tx, scope, (rules) => withSavedApprovalRule(rules, saved));
+      return saved;
+    },
+    { serializable: true, contendedAttempts: 6 },
+  );
 }
 
 export function removeBotApprovalRule(tx: Prisma.TransactionClient, scope: BotScope, id: string) {

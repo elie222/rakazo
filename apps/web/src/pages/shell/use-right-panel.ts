@@ -10,6 +10,9 @@ import {
   writeRightPanelState,
 } from "./right-panel-state";
 
+/** Unfolds a bot's Settings. A number, as the model link sends, also focuses the model. */
+export type SettingsRequest = number | { focusModel: false };
+
 /** The panel beside the chat. Each chat remembers its own; see `useRightPanelRestore`. */
 export function useRightPanel({
   searchParams,
@@ -18,7 +21,7 @@ export function useRightPanel({
   searchParams: URLSearchParams;
   setSearchParams: SetURLSearchParams;
 }) {
-  const [modelFocusRequest, setModelFocusRequest] = useState(0);
+  const [modelFocusRequest, setModelFocusRequest] = useState<SettingsRequest>(0);
   const [panel, setPanelState] = useState<Panel>(null);
   const [panelCoversChat, setPanelCoversChat] = useState(false);
   const [panelOverlays, setPanelOverlays] = useState(false);
@@ -225,8 +228,7 @@ export function chatSettingsOpener(
       return;
     }
     rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
-    // The model link's signal is what unfolds a bot's Settings.
-    if (unfold) rightPanel.setModelFocusRequest(Date.now());
+    if (unfold) rightPanel.setModelFocusRequest({ focusModel: false });
   };
 }
 

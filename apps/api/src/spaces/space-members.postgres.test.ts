@@ -3,6 +3,7 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { FakeSandboxProvider, listVaultItems } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { pollUntil } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -14,6 +15,8 @@ import {
   installAuditEventStore,
   leaveInvitedSpaces,
   leaveOrganizationSpaces,
+  lockRows,
+  lockSpaceDeletion,
   MAX_OPEN_SPACE_INVITES,
   organizationForMember,
   organizationSeatCount,
@@ -662,6 +665,54 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       expect(after.updatedAt).toEqual(before.updatedAt);
       await join();
       expect((await call(inHome, "approvalRules/list", { botId: bot.id })).json).toEqual([]);
+    },
+  );
+
+  it.each(["save", "departure"])(
+    "keeps no rule for a bot when its %s is overtaken by the other",
+    async (overtaken) => {
+      const owner = await person("owner");
+      const invitee = await person("invitee");
+      const home = await sharedSpace(owner, "Home");
+      const inHome = inSpace(invitee.actor, home);
+      await call(invitee.actor, "spaces/invites/accept", { token: await invite(owner, home) });
+      const bot = await system.bot.create({
+        data: { spaceId: home, userId: owner.id, name: "Helper", color: "test" },
+      });
+      const save = () =>
+        call(inHome, "approvalRules/set", {
+          botId: bot.id,
+          effect: "always_allow",
+          matchKind: "tool",
+          matchValue: "shell",
+        });
+      const leave = () => call(inHome, "spaces/members/leave", { spaceId: home });
+      const [slow, fast] = overtaken === "save" ? [save, leave] : [leave, save];
+
+      // Holds the first lock the slow one takes, so the fast one commits in between.
+      const waiting = await system.$transaction(async (tx) => {
+        if (overtaken === "save") await lockRows(tx, { bots: bot.id });
+        else await lockSpaceDeletion(tx, home);
+        const result = slow();
+        await pollUntil(
+          async () => {
+            const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted
+                AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`;
+            return row?.waiting === true;
+          },
+          { intervalMs: 20, timeoutMs: 3000, waitingFor: `the ${overtaken} to wait` },
+        );
+        expect((await fast()).status).toBe(200);
+        return { result };
+      });
+      expect((await waiting.result).status).toBe(overtaken === "save" ? 403 : 200);
+
+      expect(await system.spaceMember.count({ where: { spaceId: home, userId: invitee.id } })).toBe(
+        0,
+      );
+      const after = await system.bot.findUniqueOrThrow({ where: { id: bot.id } });
+      expect(after.approvalRules).toEqual([]);
     },
   );
 

@@ -472,13 +472,13 @@ export function accountRoutes(ctx: RouterContext) {
       }),
       set: authed.approvalRules.set.handler(async ({ context, input }) => {
         const { scope, expectedTarget, botId, ...rule } = input;
-        const saved = await deps.prisma.$transaction(async (tx) =>
-          botId
-            ? saveBotApprovalRule(tx, { ...context.actor, botId }, rule)
-            : approvalRuleDto(
+        const saved = botId
+          ? await saveBotApprovalRule(deps.prisma, { ...context.actor, botId }, rule)
+          : await deps.prisma.$transaction(async (tx) =>
+              approvalRuleDto(
                 await saveApprovalRule(tx, context.actor, rule, scope, expectedTarget),
               ),
-        );
+            );
         await preferencesChanged(context.actor.userId);
         return saved;
       }),

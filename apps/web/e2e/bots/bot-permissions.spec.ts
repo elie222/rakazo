@@ -86,11 +86,14 @@ test("a card a bot's own rule raised opens that bot's rules", async ({ page }, t
     await page.getByRole("button", { name: "More approval options" }).click();
     await page.getByRole("menuitem", { name: "Approval settings…" }).click();
   };
-  const rule = page.getByTestId("bot-settings").getByRole("group", { name: "Shell", exact: true });
+  const settings = page.getByTestId("bot-settings");
+  const rule = settings.getByRole("group", { name: "Shell", exact: true });
+  const model = settings.getByRole("button", { name: /^Model/ });
 
   // With the panel closed, then already open with Settings folded away.
   await openRules();
   await expect(rule).toBeVisible();
+  await expect(model).not.toBeFocused();
   await captureScreenshot(page, testInfo, "bot-rule-card-panel-closed");
   await page
     .getByTestId("bot-settings-advanced")
@@ -99,5 +102,6 @@ test("a card a bot's own rule raised opens that bot's rules", async ({ page }, t
   await expect(rule).toHaveCount(0);
   await openRules();
   await expect(rule).toBeVisible();
+  await expect(model).not.toBeFocused();
   await captureScreenshot(page, testInfo, "bot-rule-card-panel-open");
 });

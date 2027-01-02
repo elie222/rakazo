@@ -15,6 +15,7 @@ import { ResizableSidePanel } from "./resizable-side-panel";
 import type { Panel } from "./right-panel-state";
 import { panelClosesOnEscape } from "./right-panel-state";
 import type { SideChatProps } from "./side-chat/side-chat-panel";
+import type { SettingsRequest } from "./use-right-panel";
 import { firstThreadRoute } from "./use-shell-navigation";
 
 const PagesList = lazyComponent(() =>
@@ -84,7 +85,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   routineEditorProps: ComponentProps<typeof RoutineEditorComponent> | null;
   openBot: (botId: string) => void;
   onConnectModelProvider?: (provider: string) => void;
-  modelFocusRequest: number;
+  modelFocusRequest: SettingsRequest;
   onClearBot: (bot: Bot) => void;
   /** Drops a deleted chat's pending attachments with their previews. */
   discardChatAttachments: (threadKey: string) => void;

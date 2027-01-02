@@ -115,7 +115,7 @@ export function BotSettings({
   onClose?: () => void;
   computer?: ReactNode;
   routines?: Omit<ComponentProps<typeof RoutineList>, "preview">;
-  focusModel?: number;
+  focusModel?: number | { focusModel: false };
   onSave: (patch: {
     name?: string;
     description?: string;
@@ -153,7 +153,7 @@ export function BotSettings({
   const modelFocusPending = useRef(false);
   useEffect(() => {
     if (focusModel && view === "settings") {
-      modelFocusPending.current = true;
+      modelFocusPending.current = typeof focusModel === "number";
       setSettingsOpen(true);
     }
   }, [view, focusModel]);
