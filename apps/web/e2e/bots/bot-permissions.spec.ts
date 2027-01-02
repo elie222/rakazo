@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  activeBotId,
   captureScreenshot,
   completeOnboarding,
   openBotSettings,
@@ -68,4 +69,35 @@ test("a bot's own approval rules stay out of the account's", async ({ page }, te
 
   await rules.getByRole("button", { name: "Remove Every site" }).click();
   await expect(everySite).toHaveCount(0);
+});
+
+test("a card a bot's own rule raised opens that bot's rules", async ({ page }, testInfo) => {
+  await signup(page, `bot-rule-card-${Date.now()}@rakazo.test`, "password12", "Tester");
+  await completeOnboarding(page);
+  await rpc(page, "approvalRules/set", {
+    botId: activeBotId(page),
+    effect: "require_approval",
+    matchKind: "tool",
+    matchValue: "shell",
+  });
+  await page.getByPlaceholder(/Message/).fill("run the shell command touch note.txt");
+  await page.keyboard.press("Enter");
+  const openRules = async () => {
+    await page.getByRole("button", { name: "More approval options" }).click();
+    await page.getByRole("menuitem", { name: "Approval settings…" }).click();
+  };
+  const rule = page.getByTestId("bot-settings").getByRole("group", { name: "Shell", exact: true });
+
+  // With the panel closed, then already open with Settings folded away.
+  await openRules();
+  await expect(rule).toBeVisible();
+  await captureScreenshot(page, testInfo, "bot-rule-card-panel-closed");
+  await page
+    .getByTestId("bot-settings-advanced")
+    .getByRole("button", { name: "Settings", exact: true })
+    .click();
+  await expect(rule).toHaveCount(0);
+  await openRules();
+  await expect(rule).toBeVisible();
+  await captureScreenshot(page, testInfo, "bot-rule-card-panel-open");
 });

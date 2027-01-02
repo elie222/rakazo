@@ -781,6 +781,14 @@ async function departSpace(
         await tx.messagingInstallation.deleteMany({ where: own });
         await tx.messagingInstallSession.deleteMany({ where: own });
         await tx.actionApprovalRule.deleteMany({ where: { spaceId, createdByUserId: userId } });
+        // Their rules for single bots are in one list with everyone else's.
+        await tx.$executeRaw`
+            UPDATE bots
+            SET "approvalRules" = jsonb_path_query_array("approvalRules", '$[*] ? (@.userId != $userId)',
+              jsonb_build_object('userId', ${userId}::text))
+            WHERE "spaceId" = ${spaceId}
+              AND "approvalRules" @> jsonb_build_array(jsonb_build_object('userId', ${userId}::text))
+          `;
         await tx.actionAutoReviewPreference.deleteMany({ where: own });
         await tx.notificationPreference.deleteMany({ where: own });
         await tx.secret.deleteMany({ where: own });

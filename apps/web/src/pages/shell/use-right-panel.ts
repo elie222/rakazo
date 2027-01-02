@@ -210,7 +210,12 @@ export function chatSettingsOpener(
   openSpaceChat: (spaceId: string, path: string) => void,
   navigate: (path: string) => void,
 ) {
-  return function openChatSettings(kind: "bot" | "group", id: string, spaceId = currentSpaceId) {
+  return function openChatSettings(
+    kind: "bot" | "group",
+    id: string,
+    spaceId = currentSpaceId,
+    unfold = false,
+  ) {
     const destKey = userId && spaceId ? rightPanelStorageKey(userId, spaceId, kind, id) : null;
     const nextPanel = kind === "bot" ? "settings" : "group-settings";
     const path = kind === "bot" ? `/app/${id}` : `/app/g/${id}`;
@@ -220,6 +225,8 @@ export function chatSettingsOpener(
       return;
     }
     rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
+    // The model link's signal is what unfolds a bot's Settings.
+    if (unfold) rightPanel.setModelFocusRequest(Date.now());
   };
 }
 

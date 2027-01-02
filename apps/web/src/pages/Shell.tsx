@@ -394,7 +394,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openImportSetup,
     openAgentImport,
   } = useShellSettings({
-    openBotSettings: (botId) => openChatSettings("bot", botId),
+    openBotSettings: (botId) => openChatSettings("bot", botId, undefined, true),
     approvalOverrides: () => queryClient.fetchQuery(queries.spaceSettings.overrides.queryOptions()),
     overlay,
     setOverlay,

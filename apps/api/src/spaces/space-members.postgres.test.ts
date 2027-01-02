@@ -13,6 +13,7 @@ import {
   ensureComputerRecord,
   installAuditEventStore,
   leaveInvitedSpaces,
+  leaveOrganizationSpaces,
   MAX_OPEN_SPACE_INVITES,
   organizationForMember,
   organizationSeatCount,
@@ -614,6 +615,55 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     ]);
     expect(await items(fresh.id)).toEqual([]);
   });
+
+  it.each(["is removed from the Space", "leaves the Space", "is removed from the organization"])(
+    "drops only their own rules for its bots when someone %s",
+    async (way) => {
+      const owner = await person("owner");
+      const invitee = await person("invitee");
+      const home = await sharedSpace(owner, "Home");
+      const inHome = inSpace(invitee.actor, home);
+      const join = async () =>
+        call(invitee.actor, "spaces/invites/accept", { token: await invite(owner, home) });
+      await join();
+      const bot = await system.bot.create({
+        data: { spaceId: home, userId: owner.id, name: "Helper", color: "test" },
+      });
+      const allow = (actor: Actor, matchValue: string) =>
+        call(actor, "approvalRules/set", {
+          botId: bot.id,
+          effect: "always_allow",
+          matchKind: "tool",
+          matchValue,
+        });
+      expect((await allow(inHome, "shell")).status).toBe(200);
+      expect((await allow(inHome, "send_email")).status).toBe(200);
+      expect((await allow(inSpace(owner.actor, home), "web_fetch")).status).toBe(200);
+      const before = await system.bot.findUniqueOrThrow({ where: { id: bot.id } });
+
+      if (way === "is removed from the Space")
+        await call(inSpace(owner.actor, home), "spaces/members/remove", {
+          spaceId: home,
+          userId: invitee.id,
+        });
+      else if (way === "leaves the Space")
+        await call(inHome, "spaces/members/leave", { spaceId: home });
+      else
+        await leaveOrganizationSpaces(
+          departing(),
+          { organizationId: owner.organizationId, userId: invitee.id, removedBy: owner.id },
+          async () => undefined,
+        );
+
+      const after = await system.bot.findUniqueOrThrow({ where: { id: bot.id } });
+      expect(after.approvalRules).toEqual([
+        expect.objectContaining({ userId: owner.id, matchValue: "web_fetch" }),
+      ]);
+      expect(after.updatedAt).toEqual(before.updatedAt);
+      await join();
+      expect((await call(inHome, "approvalRules/list", { botId: bot.id })).json).toEqual([]);
+    },
+  );
 
   it("cancels a removed member's unfinished runs so nothing keeps running as them", async () => {
     const owner = await person("owner");
