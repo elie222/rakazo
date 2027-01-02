@@ -355,7 +355,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
         return row;
       };
 
-      keep(
+      const run = keep(
         "run",
         await o.run.create({
           data: {
@@ -366,6 +366,20 @@ describePostgres("row-level security (PostgreSQL)", () => {
             userId: t.userId,
             status: "queued",
             trigger: "created",
+          },
+        }),
+      );
+      keep(
+        "attachmentUpload",
+        await o.attachmentUpload.create({
+          data: {
+            id: `upload-${tag}`,
+            runId: run.id,
+            name: "report.txt",
+            mimeType: "text/plain",
+            version: 1,
+            bytes: new Uint8Array([1]),
+            sealed: false,
           },
         }),
       );

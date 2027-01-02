@@ -21,7 +21,7 @@ export const connectRemoteApp: ConnectorTool = {
 const attachFileTool = {
   name: "attach_file",
   description:
-    "Attach a workspace file from this bot's home to the chat for the user to see. Read a file you did not make before attaching it, and say plainly if it does not hold what the user expects. Give anything meant to be viewed on its own, such as an HTML page or document, a name (title) and a one-line description; skip them for a log or export. Attaching again with the exact same name makes a new version of that artifact; a different name starts a new one.",
+    "Attach a workspace file from this bot's home to the chat for the user to see. While uploading, continue working without resending or claiming delivery. Read a file you did not make before attaching it, and say plainly if it does not hold what the user expects. Give anything meant to be viewed on its own, such as an HTML page or document, a name (title) and a one-line description; skip them for a log or export. Attaching again with the exact same name makes a new version of that artifact; a different name starts a new one.",
   inputSchema: {
     type: "object",
     properties: {

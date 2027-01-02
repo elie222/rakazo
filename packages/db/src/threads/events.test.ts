@@ -610,6 +610,7 @@ describe("thread lock transaction budget", () => {
 
   it("clears a thread with the explicit budget", async () => {
     const tx = {
+      attachmentUpload: { deleteMany: vi.fn() },
       $queryRaw: vi.fn(async () => []),
       $executeRaw: vi.fn(async () => 0),
       threadRead: {
@@ -6190,6 +6191,7 @@ describe("clearThread", () => {
     const fanout = new TestFanout();
     const publish = vi.spyOn(fanout, "publish");
     const tx = {
+      attachmentUpload: { deleteMany: vi.fn() },
       $queryRaw: vi.fn(async () => []),
       $executeRaw: vi.fn(async () => 0),
       threadRead: {
@@ -6281,6 +6283,7 @@ describe("clearThread", () => {
   it("scopes group clear lease cleanup to cancelled run ids", async () => {
     const fanout = new TestFanout();
     const tx = {
+      attachmentUpload: { deleteMany: vi.fn() },
       $executeRaw: vi.fn(async () => 0),
       threadRead: {
         deleteMany: vi.fn(async () => ({ count: 0 })),
