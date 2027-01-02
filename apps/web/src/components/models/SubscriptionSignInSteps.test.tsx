@@ -38,7 +38,7 @@ const onPageOpened = vi.fn();
 
 function render(
   oauth: ModelOAuthBegin | null,
-  options: { setup?: typeof setup; pasteCode?: string } = {},
+  options: { setup?: typeof setup & { noteUrl?: string }; pasteCode?: string } = {},
 ) {
   act(() =>
     root.render(
@@ -88,6 +88,9 @@ it("puts the provider's setup before starting, and marks it done once a code arr
   expect(steps().map((step) => step.dataset.status)).toEqual(["current", "upcoming"]);
   expect(link("Open settings")?.getAttribute("href")).toBe(setup.url);
   expect(steps()[0]?.textContent).toContain(setup.note);
+  const noteUrl = "https://example.test/permissions";
+  render(null, { setup: { ...setup, noteUrl } });
+  expect(link(setup.note)?.getAttribute("href")).toBe(noteUrl);
   render(deviceCode, { setup });
   expect(steps().map((step) => step.dataset.status)).toEqual(["complete", "current", "upcoming"]);
 });

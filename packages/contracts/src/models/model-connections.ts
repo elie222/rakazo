@@ -539,7 +539,12 @@ export const ModelCatalogEntrySchema = z.object({
   signIn: ModelOAuthSignInModeSchema.optional(),
   /** A setting the provider makes the user turn on before its sign-in can work; shown before the sign-in starts. */
   signInSetup: z
-    .object({ label: z.string(), url: z.string().url(), note: z.string().optional() })
+    .object({
+      label: z.string(),
+      url: z.string().url(),
+      note: z.string().optional(),
+      noteUrl: z.string().url().optional(),
+    })
     .optional(),
   /** Terminal command the user runs to sign in to a local CLI provider. */
   cliSetup: z.object({ signInCommand: z.string() }).optional(),

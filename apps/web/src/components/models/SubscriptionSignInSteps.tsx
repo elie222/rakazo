@@ -74,7 +74,22 @@ export function SubscriptionSignInSteps({
           title: setup.label,
           description: (
             <>
-              {setup.note ? <span className="block">{setup.note}</span> : null}
+              {setup.note ? (
+                <span className="block">
+                  {setup.noteUrl ? (
+                    <a
+                      href={setup.noteUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline underline-offset-2"
+                    >
+                      {setup.note}
+                    </a>
+                  ) : (
+                    setup.note
+                  )}
+                </span>
+              ) : null}
               <a
                 href={setup.url}
                 target="_blank"

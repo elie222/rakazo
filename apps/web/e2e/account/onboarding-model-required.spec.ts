@@ -214,7 +214,9 @@ test("a device-code sign-in shows its setup before issuing the code", async ({
     "href",
     "https://chatgpt.com/#settings/Security",
   );
-  await expect(page.getByText("Workspace accounts need an admin to turn this on.")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Workspace accounts need an admin to turn this on." }),
+  ).toHaveAttribute("href", "https://chatgpt.com/admin/permissions");
   // The setting comes first, so the code's clock starts only once the person is ready.
   expect(codesIssued).toBe(0);
   await expectBeforeKeyChoices(page, page.getByRole("button", { name: "Get code" }));
