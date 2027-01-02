@@ -42,7 +42,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -136,6 +136,7 @@ export function CalendarPage() {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<CalendarMode>("month");
   const [anchor, setAnchor] = useState(() => startOfDayLocal(new Date()));
+  const focusDay = useRef<string | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<CalendarEntry | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -264,6 +265,7 @@ export function CalendarPage() {
             value={[mode]}
             onValueChange={(values) => {
               const next = values[0];
+              focusDay.current = null;
               if (next === "month" || next === "agenda") setMode(next);
             }}
           >
@@ -316,12 +318,14 @@ export function CalendarPage() {
                 </div>
               ))}
             </div>
-            <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 divide-x divide-y divide-border overflow-y-auto">
+            <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-[repeat(6,minmax(min-content,1fr))] divide-x divide-y divide-border overflow-y-auto">
               {range.days.map((day) => {
                 const key = localDateKey(day);
                 const inMonth = day.getMonth() === anchor.getMonth();
                 const isToday = key === todayKey;
                 const dayEntries = entriesByDay.get(key) ?? [];
+                const hidden = dayEntries.length - 4;
+                const date = i18n.date(day, { weekday: "long", month: "long", day: "numeric" });
                 return (
                   <div
                     key={key}
@@ -349,10 +353,19 @@ export function CalendarPage() {
                           <span className="truncate">{entry.title}</span>
                         </button>
                       ))}
-                      {dayEntries.length > 4 ? (
-                        <span className="px-1 text-caption text-muted-foreground">
-                          +{dayEntries.length - 4}
-                        </span>
+                      {hidden > 0 ? (
+                        <button
+                          type="button"
+                          aria-label={t`+${hidden}: show all entries on ${date}`}
+                          onClick={() => {
+                            focusDay.current = key;
+                            setAnchor(day);
+                            setMode("agenda");
+                          }}
+                          className="rounded-sm px-1.5 py-0.5 text-start text-caption text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          +{hidden}
+                        </button>
                       ) : null}
                     </div>
                   </div>
@@ -386,7 +399,15 @@ export function CalendarPage() {
               if (dayEntries.length === 0) return null;
               return (
                 <section key={key} className="flex flex-col gap-2">
-                  <div className="text-label font-medium text-muted-foreground">
+                  <div
+                    ref={(heading) => {
+                      if (!heading || focusDay.current !== key) return;
+                      focusDay.current = null;
+                      if (document.activeElement === document.body) heading.focus();
+                    }}
+                    tabIndex={-1}
+                    className="text-label font-medium text-muted-foreground outline-none"
+                  >
                     {i18n.date(day, {
                       weekday: "long",
                       month: "short",

@@ -195,6 +195,53 @@ it("names weekdays in the app's language and statuses by their label", async () 
   }
 });
 
+it("opens every entry of a busy day from its overflow count", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 10, 9) });
+  const entry = (id: number, title: string, startsAt: Date): CalendarEntry => ({
+    id: `rec:${id}`,
+    source: "collection",
+    title,
+    startsAt: startsAt.toISOString(),
+    endsAt: null,
+    allDay: false,
+    status: "planned",
+    notes: null,
+    editable: true,
+    collectionId: null,
+    recordId: String(id),
+    routineId: null,
+    botId: null,
+    meetingSessionId: null,
+  });
+  api.calendar.range.mockResolvedValue([
+    entry(0, "Earlier", new Date(2026, 5, 11, 9)),
+    ...[1, 2, 3, 4, 5, 6, 7].map((n) => entry(n, `Task ${n}`, new Date(2026, 5, 17, 8 + n))),
+  ]);
+  const unmount = await mount();
+  try {
+    await vi.waitFor(() => expect(buttons("Task 4")).toHaveLength(1));
+    expect(buttons("Task 5")).toHaveLength(0);
+    expect(buttons("+3")[0]?.getAttribute("aria-label")).toContain("June 17");
+    await click("+3");
+    const rows = () =>
+      [...document.querySelectorAll("main button")].map(
+        (row) => row.textContent?.match(/Earlier|Task \d/)?.[0],
+      );
+    await vi.waitFor(() => expect(rows()).toEqual([1, 2, 3, 4, 5, 6, 7].map((n) => `Task ${n}`)));
+    expect(document.activeElement?.textContent).toBe("Wednesday, Jun 17");
+    await click("Month");
+    await click("Agenda");
+    await vi.waitFor(() => expect(rows()).toHaveLength(7));
+    expect(document.activeElement).toBe(document.body);
+    await act(async () =>
+      [...document.querySelectorAll<HTMLButtonElement>("main button")].at(-1)!.click(),
+    );
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Task 7");
+  } finally {
+    unmount();
+  }
+});
+
 async function openEntry() {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 10, 9) });
   const entry: CalendarEntry = {
