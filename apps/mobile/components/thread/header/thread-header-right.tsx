@@ -18,12 +18,14 @@ export function chatMenuLead(
     threadId,
     name,
     canInvite,
+    onFind,
     onShowPins,
   }: {
     botId: string;
     threadId?: string;
     name: string;
     canInvite: boolean;
+    onFind?: () => void;
     onShowPins?: () => void;
   },
 ): BotProfileAction[] {
@@ -44,6 +46,9 @@ export function chatMenuLead(
       icon: "person.crop.circle",
       onPress: () => router.push({ pathname: "/bot-profile", params: { botId, name } }),
     },
+    ...(onFind
+      ? [{ id: "find", text: t`Find in chat`, icon: "magnifyingglass" as const, onPress: onFind }]
+      : []),
     {
       id: "record-meeting",
       text: t`Record in-person meeting`,
@@ -59,13 +64,14 @@ export function chatMenuLead(
 
 /**
  * Chat actions keep their shape from the route's first frame through the live header. A
- * one-to-one chat gathers its actions, pinned messages among them, in one "…" menu.
+ * chat that can be written in gathers its actions, pinned messages among them, in one "…" menu.
  */
 export function threadHeaderRight({
   inGroup,
   readOnly,
   color,
   onGroupSettings,
+  onFind,
   onShowPins,
   menu: chatActions,
   pinnedPages,
@@ -76,40 +82,49 @@ export function threadHeaderRight({
   readOnly: boolean;
   color: string;
   onGroupSettings: () => void;
+  onFind?: () => void;
   onShowPins?: () => void;
   pinnedPages?: readonly BotProfileAction[];
   menu?: readonly BotProfileAction[];
   cart?: { count: number; onPress: () => void };
   restore?: { onPress: () => void; pending?: boolean };
 }): NativeStackNavigationOptions {
-  const menu: readonly BotProfileAction[] | undefined = pinnedPages?.length
-    ? [
-        ...pinnedPages,
-        ...(chatActions ?? []),
-        ...(inGroup && !readOnly
-          ? [
-              {
-                id: "settings",
-                text: t`Group settings`,
-                icon: "gearshape" as const,
-                onPress: onGroupSettings,
-              },
-            ]
-          : []),
-        ...(!chatActions && onShowPins
-          ? [{ id: "pins", text: t`Pinned messages`, icon: "pin" as const, onPress: onShowPins }]
-          : []),
-      ]
-    : chatActions;
-  const groupAction =
-    inGroup && !readOnly && !menu
-      ? ({
-          title: t`Group settings`,
-          ios: "gearshape",
-          android: "settings-outline",
-          onPress: onGroupSettings,
-        } as const)
-      : null;
+  const groupMenu: readonly BotProfileAction[] | undefined =
+    inGroup && !readOnly
+      ? [
+          ...(pinnedPages ?? []),
+          ...(onFind
+            ? [
+                {
+                  id: "find",
+                  text: t`Find in chat`,
+                  icon: "magnifyingglass" as const,
+                  onPress: onFind,
+                },
+              ]
+            : []),
+          ...(onShowPins
+            ? [{ id: "pins", text: t`Pinned messages`, icon: "pin" as const, onPress: onShowPins }]
+            : []),
+          {
+            id: "settings",
+            text: t`Group settings`,
+            icon: "gearshape" as const,
+            onPress: onGroupSettings,
+          },
+        ]
+      : undefined;
+  const menu: readonly BotProfileAction[] | undefined =
+    groupMenu ??
+    (pinnedPages?.length
+      ? [
+          ...pinnedPages,
+          ...(chatActions ?? []),
+          ...(!chatActions && onShowPins
+            ? [{ id: "pins", text: t`Pinned messages`, icon: "pin" as const, onPress: onShowPins }]
+            : []),
+        ]
+      : chatActions);
   const pinsAction =
     onShowPins && !menu
       ? ({
@@ -128,7 +143,7 @@ export function threadHeaderRight({
         badge: String(cart.count),
       } as const)
     : null;
-  const actions = [groupAction, pinsAction, cartAction].filter((action) => action !== null);
+  const actions = [pinsAction, cartAction].filter((action) => action !== null);
   const restoreOptions = restore
     ? trailingHeaderOptions(t`Restore`, restore.onPress, restore.pending)
     : undefined;
