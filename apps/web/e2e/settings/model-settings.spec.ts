@@ -123,6 +123,8 @@ test("model settings cleanup frames", { tag: "@nightly" }, async ({ page }, test
   await addFallback.click();
   await expect(options).toBeVisible();
   await captureScreenshot(page, testInfo, "model-settings-cleanup-4-backup-menu-open");
+  // Router models sit behind a drill-down row; searching lists them directly.
+  await search.fill("gpt");
   const backupItem = options.getByRole("option").first();
   const backupLabel = (await backupItem.innerText()).trim();
   await backupItem.click();
@@ -741,6 +743,8 @@ test("image and video models are chosen from the connections that make them", as
     "OpenAI: Sora 2OpenRouter",
   );
   await image.click();
+  await page.getByRole("option", { name: /^OpenRouter/ }).click();
+  await page.getByRole("option", { name: "Google", exact: true }).click();
   await page.getByRole("option", { name: "Gemini 2.5 Flash Image", exact: true }).click();
   await expect(image).toHaveText("Google: Gemini 2.5 Flash ImageOpenRouter");
   expect(view.image.selected).toEqual({
