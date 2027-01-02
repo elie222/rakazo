@@ -39,7 +39,6 @@ import { routineHomeThreadId } from "../../routines/routine-thread.js";
 import {
   nextRoutineWatchAt,
   parseRoutineWatch,
-  postRoutineWatchMessage,
   tickRoutineWatch,
 } from "../../routines/routine-watch.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -389,14 +388,6 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   }
   // Enqueue continuation first so a thread-signal failure cannot strand the run.
   await wakeRun(deps.jobs, claimed.id, { keepExisting: claimed.coalesced });
-  if (watchTick?.run && watchTick.notice && nextRunAt)
-    await postRoutineWatchMessage(deps, {
-      spaceId: routine.spaceId,
-      threadId: thread.id,
-      botId: bot.id,
-      role: "system",
-      text: watchTick.notice,
-    });
   if ("superseded" in claimed && claimed.superseded) {
     if (claimed.superseded.continuationRunId) {
       await wakeRun(deps.jobs, claimed.superseded.continuationRunId);

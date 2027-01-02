@@ -67,12 +67,9 @@ const scheduleTimingSpecs = {
   watch: {
     type: "object",
     description:
-      "One resource, no timing or startAt. Quiet checks use no model, so to report a change prefer this to a repeat that looks for it. everyMinutes 5–1440, default 15. Prefer read-only tool (args allow {{today}}, {{today+2d}}) or public HTTPS url, which you look up when not given: webpage (any page whose text shows the change), http (JSON, no redirects or headers), restock (product back in stock, optional variant). files: computer paths. command: runs in your folder without per-run approval. mcp: find schedule_events. Filter items as for on.",
+      "One resource, no timing or startAt. Quiet checks use no model. everyMinutes 5–1440, default 15. Prefer read-only tool (args allow {{today}}, {{today+2d}}) or public HTTPS GET without redirects or headers. files: computer paths. command: runs in your folder without per-run approval. mcp: find schedule_events. restock: product URL, optional variant. Filter items as for on.",
     properties: {
-      kind: {
-        type: "string",
-        enum: ["files", "command", "tool", "http", "mcp", "restock", "webpage"],
-      },
+      kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp", "restock"] },
       paths: { type: "array", items: { type: "string" } },
       command: { type: "string" },
       url: { type: "string" },

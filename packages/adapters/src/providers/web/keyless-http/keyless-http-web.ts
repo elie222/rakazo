@@ -408,7 +408,7 @@ export async function htmlTextWithOmissions(
 
 // These scans give the same result as the obvious regexes (/<title[^>]*>([\s\S]*?)<\/title>/i,
 // /<script[^>]*>[\s\S]*?<\/script>/gi, /<[^>]+>/g), which backtrack quadratically on unclosed tags.
-function stripHtmlFallback(html: string): { title: string; text: string } {
+export function stripHtmlFallback(html: string): { title: string; text: string } {
   const titleOpen = forwardSearch(html, "<title")(0);
   const titleEnd = titleOpen === -1 ? -1 : html.indexOf(">", titleOpen);
   const titleClose = titleEnd === -1 ? -1 : forwardSearch(html, "</title>")(titleEnd + 1);

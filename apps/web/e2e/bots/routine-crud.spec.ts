@@ -612,7 +612,7 @@ test("change-trigger screenshot walkthrough", { tag: "@nightly" }, async ({ page
   await expect(card.getByRole("textbox", { name: "Files or folders, one per line" })).toBeEmpty();
   await captureScreenshot(page, testInfo, "routine-watch-04-empty-card");
   await kind.click();
-  await expect(page.getByRole("option")).toHaveCount(7);
+  await expect(page.getByRole("option")).toHaveCount(6);
   await captureScreenshot(page, testInfo, "routine-watch-05-kind-menu");
   await page.keyboard.press("Escape");
   await card
@@ -689,9 +689,6 @@ test("an HTTPS change trigger saves and reopens", async ({ page }, testInfo) => 
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "When something changes" }).click();
   const card = page.getByTestId("routine-watch-card");
-  await chooseOption(card.getByRole("combobox", { name: "What to watch" }), "A web page");
-  await expect(card.getByRole("textbox", { name: "HTTPS URL" })).toBeVisible();
-  await captureScreenshot(page, testInfo, "routine-webpage-watch");
   await chooseOption(card.getByRole("combobox", { name: "What to watch" }), "An HTTPS endpoint");
   await card.getByRole("textbox", { name: "HTTPS URL" }).fill("https://example.com/status");
   await card.getByRole("spinbutton", { name: "Check every" }).fill("5");

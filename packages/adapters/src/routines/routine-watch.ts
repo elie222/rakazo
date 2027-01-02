@@ -79,7 +79,6 @@ import {
   watchRouteKey,
 } from "./routine-watch-binding.js";
 import {
-  REMOTE_CHECKS,
   RoutineWatchError,
   RoutineWatchRetry,
   RoutineWatchToolFailure,
@@ -94,7 +93,6 @@ import {
   toolResultText,
 } from "./routine-watch-reading.js";
 import { CHECK_TIMEOUT_MS } from "./routine-watch-sleep.js";
-import { checkWebpage, keptPageReading } from "./routine-webpage-watch.js";
 
 export {
   RoutineWatchError,
@@ -159,8 +157,6 @@ export type RoutineWatchOutcome = {
   changed: boolean;
   batch?: RoutineMcpEventBatch;
   delayMs?: number;
-  /** What the owner should hear once about what this check could read. */
-  notice?: string;
 };
 
 export function parseRoutineWatch(value: unknown): RoutineWatch | null {
@@ -206,7 +202,6 @@ export function describeRoutineWatch(watch: RoutineWatch): string {
   if (watch.kind === "command") return `\`${watch.command}\``;
   // A status URL can contain an access token, so do not copy it into messages.
   if (watch.kind === "http") return "HTTPS endpoint";
-  if (watch.kind === "webpage") return "web page";
   if (watch.kind === "restock")
     return watch.variant ? `product restock (${watch.variant})` : "product restock";
   return watch.tool;
@@ -237,7 +232,6 @@ export async function checkRoutineWatch(
       await checkRestockPage(deps.http, watch, routine.id),
       now,
     );
-  if (watch.kind === "webpage") return checkWebpage(deps.http, watch, previous, now, routine.id);
   const reading: WatchReading & WatchBinding =
     watch.kind === "http"
       ? await readHttp(deps, watch, routine.id)
@@ -537,14 +531,7 @@ type TickRoutine = RoutineWatchTarget & {
 
 export type RoutineWatchTick =
   | { run: false }
-  | {
-      run: true;
-      state: StoredRoutineWatchState;
-      nextRunAt: Date;
-      note: string;
-      /** A line for the chat once the run is claimed. */
-      notice?: string;
-    };
+  | { run: true; state: StoredRoutineWatchState; nextRunAt: Date; note: string };
 
 /**
  * The owner's part of a routine run's task prompt, as saved when it fired: the routine's
@@ -614,7 +601,8 @@ export async function tickRoutineWatch(
       if (error instanceof VaultKeyUnavailableError)
         getLogger().warn("routine.watch_deferred", { "routine.id": routine.id, error });
       // Retry once at the normal interval. Never poll faster than the owner requested.
-      const remoteCheck = watch && REMOTE_CHECKS[watch.kind];
+      const remoteCheck =
+        watch?.kind === "http" || watch?.kind === "mcp" || watch?.kind === "restock";
       const retryMinutes =
         remoteCheck && previous?.retrying
           ? Math.max(
@@ -642,7 +630,7 @@ export async function tickRoutineWatch(
                   ...(toolState?.installId ? { installId: toolState.installId } : {}),
                   ...(toolState?.routeKey ? { routeKey: toolState.routeKey } : {}),
                   ...(oneMoreCheck && previous?.entries ? { entries: previous.entries } : {}),
-                  ...keptPageReading(previous),
+                  ...(previous?.restock ? { restock: previous.restock } : {}),
                   detail: error.message,
                 } satisfies StoredRoutineWatchState,
               }
@@ -652,11 +640,13 @@ export async function tickRoutineWatch(
       if (deferred.count === 1) {
         await deps.jobs.enqueue(routineWakeupJob(routine.id, retryAt));
         if (remoteCheck && previous?.retrying !== true) {
+          const label =
+            watch.kind === "http" ? "HTTPS" : watch.kind === "restock" ? "restock" : "MCP event";
           await postRoutineWatchMessage(deps, {
             spaceId: routine.spaceId,
             ...target,
             role: "system",
-            text: `The **${routine.name}** routine's ${remoteCheck} check failed: ${error.message} I'll keep checking.`,
+            text: `The **${routine.name}** routine's ${label} check failed: ${error.message} I'll keep checking.`,
           });
         }
       }
@@ -676,7 +666,7 @@ export async function tickRoutineWatch(
           ...(toolState?.installId ? { installId: toolState.installId } : {}),
           ...(toolState?.routeKey ? { routeKey: toolState.routeKey } : {}),
           ...(!corruptState && previous?.entries ? { entries: previous.entries } : {}),
-          ...keptPageReading(previous),
+          ...(previous?.restock ? { restock: previous.restock } : {}),
           detail: reason,
         } satisfies StoredRoutineWatchState,
       },
@@ -697,7 +687,6 @@ export async function tickRoutineWatch(
   const interval = watch.everyMinutes * 60_000;
   const delay = Math.max(interval, outcome.delayMs ?? 0);
   const nextRunAt = new Date(base + delay);
-  const notice = outcome.notice && `${routine.name} routine: ${outcome.notice} I'll keep checking.`;
   if (outcome.changed) {
     const consecutiveChanges = (previous?.consecutiveChanges ?? 0) + 1;
     const baseNote = outcome.batch
@@ -705,10 +694,9 @@ export async function tickRoutineWatch(
       : watch.kind === "restock"
         ? routineRestockNote(watch.variant, outcome.state.detail)
         : routineWatchNote(
-            // The run may open the page, so it needs to know which one.
-            watch.kind === "webpage" ? `web page ${watch.url}` : describeRoutineWatch(watch),
+            describeRoutineWatch(watch),
             outcome.state.detail,
-            watch.kind === "tool" || watch.kind === "webpage",
+            watch.kind === "tool",
           );
     const noisyHint =
       watch.kind === "http" && !watch.track?.length && consecutiveChanges >= 3
@@ -716,15 +704,9 @@ export async function tickRoutineWatch(
         : "";
     return {
       run: true,
-      // Older workers omit pageText from listings but still expose detail.
-      state: {
-        ...outcome.state,
-        consecutiveChanges,
-        ...(watch.kind === "webpage" ? { detail: null } : {}),
-      },
+      state: { ...outcome.state, consecutiveChanges },
       nextRunAt,
       note: `${baseNote}${noisyHint}`,
-      notice,
     };
   }
   if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };
@@ -733,16 +715,15 @@ export async function tickRoutineWatch(
     data: { nextRunAt, watchState: outcome.state },
   });
   if (claimed.count !== 1) return { run: false };
-  if (notice || watch.loud) {
+  if (watch.loud) {
     await postRoutineWatchMessage(deps, {
       spaceId: routine.spaceId,
       ...target,
       role: "system",
       text:
-        notice ??
-        (outcome.state.outcome === "baseline"
+        outcome.state.outcome === "baseline"
           ? `${routine.name} routine: watching for changes`
-          : `${routine.name} routine: no changes`),
+          : `${routine.name} routine: no changes`,
     });
   }
   await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));

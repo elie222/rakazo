@@ -132,6 +132,34 @@ describe("computer-free HTTP watches", () => {
     await expect(checkRoutineWatch(deps, routine, now)).rejects.toThrow("response is too large");
   });
 
+  it("compares a web page by its text, not its markup", async () => {
+    const page = (nonce: string, body: string) =>
+      `<!DOCTYPE html><html><head><script nonce="${nonce}">load("${nonce}")</script></head><body class="${nonce}">${body}</body></html>`;
+    const { deps, routine, fetch } = setup(page("a1", "<p>Pro: $10</p>"));
+    const baseline = await checkRoutineWatch(deps, routine, now);
+    const check = async (body: string) => {
+      fetch.mockImplementationOnce(async () => new Response(body));
+      const { state } = await checkRoutineWatch(
+        deps,
+        { ...routine, watchState: baseline.state },
+        now,
+      );
+      return state.outcome;
+    };
+    expect(await check(page("b2", "<p>Pro: $10</p>"))).toBe("unchanged");
+    expect(await check(page("b2", "<p>Pro: $12</p>"))).toBe("changed");
+  });
+
+  it("still compares a page without text by its markup", async () => {
+    const shell = (script: string) => `<html><script src="${script}"></script></html>`;
+    const { deps, routine, fetch } = setup(shell("v1.js"));
+    const baseline = await checkRoutineWatch(deps, routine, now);
+    fetch.mockImplementationOnce(async () => new Response(shell("v2.js")));
+    expect(
+      (await checkRoutineWatch(deps, { ...routine, watchState: baseline.state }, now)).changed,
+    ).toBe(true);
+  });
+
   it("requires JSON when tracking fields", async () => {
     const { deps, routine } = setup();
     routine.watch = { kind: "http", url: "https://example.com/status", track: ["id"] };

@@ -1210,9 +1210,6 @@ importers:
       novita-sandbox:
         specifier: 2.1.8
         version: 2.1.8
-      parse5:
-        specifier: 8.1.1
-        version: 8.1.1
       pg:
         specifier: 8.23.1
         version: 8.23.1
@@ -1225,9 +1222,6 @@ importers:
       railway:
         specifier: 3.26.0
         version: 3.26.0(@opentelemetry/api@1.10.0)
-      saxes:
-        specifier: 6.0.0
-        version: 6.0.0
       sendblue:
         specifier: 3.24.20
         version: 3.24.20

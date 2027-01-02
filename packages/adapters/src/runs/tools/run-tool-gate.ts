@@ -186,11 +186,8 @@ export async function gateToolCall(
   const approvalToolNames = batch?.actions.length
     ? batch.actions
     : [approvalName, ...(attachesScreenshot ? ["computer_observe"] : [])];
-  const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
   const explicitApproval =
-    toolRequiresExplicitApproval(name) ||
-    connectorTool?.explicitApproval === true ||
-    watch?.kind === "webpage";
+    toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
   const { toolDiscoveryRead, declaredReadOnlyFor, vettedReadFor, vettedRead } =
     await connectorReads(ctx, connectorCall, connectorTool, batch, approvalName, name);
   const personal = isPersonalCheckIn(run);
@@ -212,7 +209,8 @@ export async function gateToolCall(
   }
   const connectorProviders = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
   const connectorKind = connectorKindFromToolName(approvalName, connectorProviders);
-  const urlWatch = watch?.kind === "http" || watch?.kind === "restock" || watch?.kind === "webpage";
+  const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
+  const urlWatch = watch?.kind === "http" || watch?.kind === "restock";
   // paid_request with only a purchase id sends the request its approval already named.
   const paidRequestToSite = name === "paid_request" && args.url !== undefined;
   const sendsToSite =
