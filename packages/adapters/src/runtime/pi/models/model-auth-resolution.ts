@@ -276,7 +276,9 @@ export class RetiredModelCredentialError extends Error {
   }
 }
 
-export function isRetiredModelCredentialError(error: unknown): boolean {
+export function isRetiredModelCredentialError(
+  error: unknown,
+): error is RetiredModelCredentialError {
   return error instanceof RetiredModelCredentialError;
 }
 
@@ -329,7 +331,7 @@ export function codexComputeResidency(accessToken: string | undefined): string |
 export function loadProviderOAuth(providerId: string): OAuthAuth | undefined {
   // pi 1.3 adds ChatGPT OAuth to OpenAI; keep subscription sign-in on Codex.
   if (providerId === "openai") return undefined;
-  return providerCatalog().getProvider(canonicalPiProviderId(providerId))?.auth.oauth;
+  return providerCatalog().getProvider?.(canonicalPiProviderId(providerId))?.auth.oauth;
 }
 
 let cachedProviderCatalog: ReturnType<typeof builtinModels> | undefined;
@@ -347,6 +349,12 @@ export type ResolveModelOpts = {
   signedInAt?: Date;
   oauth?: Pick<OAuthAuth, "refresh" | "toAuth">;
   signal?: AbortSignal;
+  /**
+   * Access token the provider already rejected before its stored `expires`.
+   * Forces a refresh only while the stored credential still holds this token,
+   * so concurrent callers share one refresh instead of spending a rotated one.
+   */
+  rejectedAccessToken?: string;
 };
 
 export async function resolveModelAuth(
@@ -372,7 +380,10 @@ export async function resolveModelAuth(
   const now = opts?.now ?? Date.now();
   let credential = parsed.credential;
   const kept = keptModelSettings(parsed);
-  if (credential.expires - now < MIN_OAUTH_VALIDITY_MS) {
+  const refreshDue =
+    credential.expires - now < MIN_OAUTH_VALIDITY_MS ||
+    (Boolean(opts?.rejectedAccessToken) && credential.access === opts?.rejectedAccessToken);
+  if (refreshDue) {
     const ageMs =
       opts?.signedInAt !== undefined ? Math.max(0, now - opts.signedInAt.getTime()) : undefined;
     try {
