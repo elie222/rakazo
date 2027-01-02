@@ -20,12 +20,12 @@ import { ConnectorIcon } from "../plugins/parts";
 export function AppsStep({
   catalog,
   connections,
-  onConnectionAdded,
+  onConnected,
   onContinue,
 }: {
   catalog: ConnectionCatalogItem[];
   connections: Connection[];
-  onConnectionAdded: (row: Connection) => void;
+  onConnected: (item: ConnectionCatalogItem, row?: Connection) => void;
   onContinue: () => void;
 }) {
   const { t } = useLingui();
@@ -76,12 +76,12 @@ export function AppsStep({
         begin: (input) => rpc.connections.begin(input),
         complete: (input) => rpc.connections.complete(input),
         openUrl: (url) => window.open(url, "rakazo-plugin-connect", "noopener,noreferrer"),
-        signal: controller.signal,
+        // Without a sign-in to wait for, the tap already connected it, whatever was tapped next.
+        signal: item.noAuth ? new AbortController().signal : controller.signal,
       });
-      if (controller.signal.aborted || result.status === "aborted") return;
-      if (result.status === "connected" && result.row) {
-        onConnectionAdded(result.row);
-      } else if (result.status === "pending") {
+      if (result.status === "connected") {
+        onConnected(item, result.row);
+      } else if (result.status === "pending" && !controller.signal.aborted) {
         setPendingNotice(
           t`Finish signing in to ${item.name} in the browser window, then try again or continue.`,
         );
