@@ -64,16 +64,14 @@ function ReviewPage({
   onClose,
 }: {
   pageId: string;
-  initialRevision?: { version: number; anchor: PageSectionAnchor };
+  initialRevision?: { version: number; anchor?: PageSectionAnchor };
   initialDraftId?: string;
   onClose: () => void;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const compact = useMedia("(pointer: coarse)");
-  const [revision, setRevision] = useState<
-    { version: number; anchor: PageSectionAnchor } | undefined
-  >(initialRevision);
+  const [revision, setRevision] = useState(initialRevision);
   const version = revision?.version;
   const [comments, setCommentsOpen] = useState<boolean | (PageSelection & { version: number })>(
     false,

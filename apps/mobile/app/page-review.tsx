@@ -32,15 +32,17 @@ import { useScreenQuery } from "../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../lib/query/settings-target";
 
 export default function PageReviewScreen() {
-  const { pageId } = useLocalSearchParams<{ pageId: string }>();
-  return <Review key={pageId} pageId={pageId} />;
+  const { pageId, version } = useLocalSearchParams<{ pageId: string; version?: string }>();
+  return <Review key={pageId} pageId={pageId} initialVersion={version} />;
 }
 
-function Review({ pageId }: { pageId: string }) {
+function Review({ pageId, initialVersion }: { pageId: string; initialVersion?: string }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const theme = useResolvedAppearance();
-  const [revision, setRevision] = useState<{ version: number; anchor: PageSectionAnchor }>();
+  const [revision, setRevision] = useState<
+    { version: number; anchor?: PageSectionAnchor } | undefined
+  >(initialVersion ? { version: Number(initialVersion) } : undefined);
   const version = revision?.version;
   const { tappedAt, touchHandlers } = usePageTap();
   const [comment, setComment] = useState(() => takePageComment(pageId));
@@ -89,8 +91,8 @@ function Review({ pageId }: { pageId: string }) {
         pageDocument(apiBase, { ...shown!, pageId }, theme, runtimeError, {
           review: !draftId,
           commentLabel: !draftId && page?.version === page?.currentVersion ? t`Comment` : undefined,
-          reviewAnchor: revision?.anchor.section,
-          reviewAnchorOccurrence: revision?.anchor.sectionOccurrence,
+          reviewAnchor: revision?.anchor?.section,
+          reviewAnchorOccurrence: revision?.anchor?.sectionOccurrence,
           state: savedState.current,
           lists: true,
         }),

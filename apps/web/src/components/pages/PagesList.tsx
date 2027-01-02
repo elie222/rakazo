@@ -22,6 +22,7 @@ import { pageMutationOptions } from "../../lib/pages/page-actions";
 import { useOpenPage } from "../../lib/pages/pages";
 import { useSpaceQueries } from "../../lib/query/query";
 import { DeleteItemDialog } from "../../pages/shell/create-delete-dialogs";
+import { RestorePageDialog } from "./RestorePageDialog";
 
 function PageAudience({ visibility, spaceWide }: Pick<PageSummary, "visibility" | "spaceWide">) {
   const label = pageSharingLabel(visibility, spaceWide);
@@ -98,6 +99,7 @@ function OwnerPages({
   const remove = useMutation(actions.remove);
   const rename = useMutation(actions.rename);
   const [deleting, setDeleting] = useState<PageSummary | null>(null);
+  const [restoring, setRestoring] = useState<PageSummary | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; draft: string; original: string } | null>(
     null,
   );
@@ -233,6 +235,11 @@ function OwnerPages({
           >
             {page.pinned ? <Trans>Unpin from sidebar</Trans> : <Trans>Pin to sidebar</Trans>}
           </DropdownMenuItem>
+          {page.currentVersion > 1 ? (
+            <DropdownMenuItem onClick={() => setRestoring(page)}>
+              <Trans>Restore earlier version</Trans>
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem variant="destructive" onClick={() => setDeleting(page)}>
             <Trans>Delete</Trans>
           </DropdownMenuItem>
@@ -240,7 +247,9 @@ function OwnerPages({
       </DropdownMenu>
     </li>
   );
-  const deleteDialog = deleting ? (
+  const dialog = restoring ? (
+    <RestorePageDialog page={restoring} onClose={() => setRestoring(null)} />
+  ) : deleting ? (
     <DeleteItemDialog
       item={{ name: deleting.title }}
       noun="page"
@@ -300,7 +309,7 @@ function OwnerPages({
         {actionError}
         <ul className="flex flex-col">{[...pinned, ...rest].slice(0, PREVIEW_COUNT).map(row)}</ul>
         {laterReadError}
-        {deleteDialog}
+        {dialog}
       </section>
     );
   }
@@ -346,7 +355,7 @@ function OwnerPages({
           <Trans>Show more</Trans>
         </Button>
       ) : null}
-      {deleteDialog}
+      {dialog}
     </div>
   );
 }

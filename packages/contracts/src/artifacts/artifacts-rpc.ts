@@ -1,6 +1,6 @@
 import { eventIterator, oc } from "@orpc/contract";
 import * as z from "zod";
-import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
+import { hasNoNulByte, Id, IsoDate, NO_NUL_MESSAGE } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import {
   ARTIFACT_DESCRIPTION_MAX_LENGTH,
@@ -230,6 +230,16 @@ export const artifactsRpc = {
         }),
       )
       .output(PageDetailSchema),
+    /** Earlier saved versions of the owner's page, newest first. */
+    versions: oc
+      .input(z.strictObject({ pageId: Id }))
+      .output(
+        z.array(z.strictObject({ id: Id, version: z.number().int().positive(), savedAt: IsoDate })),
+      ),
+    /** Saves a copy of an earlier version as the newest one. */
+    restoreVersion: oc
+      .input(z.strictObject({ pageId: Id, versionId: Id }))
+      .output(z.strictObject({ ok: z.literal(true) })),
     rename: oc
       .input(z.strictObject({ pageId: Id, title: PageTitleSchema }))
       .output(PageSummarySchema),

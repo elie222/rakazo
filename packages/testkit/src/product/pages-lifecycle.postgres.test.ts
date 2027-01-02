@@ -428,6 +428,61 @@ describePages("pages: lifecycle, ownership, and sharing", () => {
     expect(newest).toBeDefined();
   });
 
+  it("restores an earlier version as the newest, only for its owner", async () => {
+    const cookie = await signup(app, `pages-restore-${stamp}@rakazo.test`, "Restorer");
+    const other = await signup(app, `pages-restore-other-${stamp}@rakazo.test`, "Other");
+    const bot = await createBot(app, cookie, "Builder");
+    const save = (args: unknown) =>
+      sendAndWait(app, cookie, bot.id, { text: `call save_page with ${JSON.stringify(args)}` });
+    await save({ title: "Golf day", source: page("Golf") });
+    const pageId = (await lastResult(bot.id))!.pageId as string;
+    await save({ pageId, source: page("Hike") });
+    await rpc(app, cookie, "pages/rename", { pageId, title: "Our day" });
+    const [first] = await rpc<{ id: string; version: number }[]>(app, cookie, "pages/versions", {
+      pageId,
+    });
+    expect(first).toMatchObject({ version: 1 });
+    const restore = { pageId, versionId: first!.id };
+    expect((await raw(app, other, "pages/versions", { pageId })).status).toBe(404);
+    expect((await raw(app, other, "pages/restoreVersion", restore)).status).toBe(404);
+
+    await rpc(app, cookie, "pages/restoreVersion", restore);
+    const versions = await db().pageVersion.findMany({
+      where: { pageId },
+      orderBy: { version: "asc" },
+      select: { version: true, title: true, source: true },
+    });
+    expect(versions).toEqual([
+      { version: 1, title: "Golf day", source: page("Golf") },
+      { version: 2, title: "Golf day", source: page("Hike") },
+      { version: 3, title: "Our day", source: page("Golf") },
+    ]);
+    expect(await rpc(app, cookie, "pages/get", { pageId })).toMatchObject({
+      title: "Our day",
+      version: 3,
+    });
+
+    // The bot restores one through its own save.
+    await save({ pageId, restore: 2 });
+    expect(await lastResult(bot.id)).toMatchObject({ version: 4 });
+    expect(await rpc(app, cookie, "pages/get", { pageId })).toMatchObject({ title: "Our day" });
+    await save({ pageId });
+    expect(await lastResult(bot.id)).toMatchObject({
+      source: page("Hike"),
+      earlierVersions: [{ version: 3 }, { version: 2 }, { version: 1 }],
+    });
+    await save({ pageId, version: 1 });
+    expect(await lastResult(bot.id)).toMatchObject({ version: 1, source: page("Golf") });
+
+    // A version that shows lists cannot come back to a page anyone with the link can open.
+    await db().pageVersion.update({
+      where: { id: first!.id },
+      data: { source: `/* page-sources {"deals":{"collection":"list-1"}} */\n${page("Deals")}` },
+    });
+    await rpc(app, cookie, "pages/setVisibility", { pageId, visibility: "link" });
+    expect((await raw(app, cookie, "pages/restoreVersion", restore)).status).toBe(409);
+  });
+
   it("keeps one live link under racing share changes and deletes it with the page's group", async () => {
     const cookie = await signup(app, `pages-race-${stamp}@rakazo.test`, "Race Owner");
     const userId = (await me(app, cookie)).id;

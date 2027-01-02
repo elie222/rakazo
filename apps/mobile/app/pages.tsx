@@ -13,11 +13,19 @@ import { SettingsGroup, SettingsRow } from "../components/settings/settings-grou
 import { ErrorText } from "../components/ui/error-text";
 import { LongPressMenu } from "../components/ui/long-press-menu";
 import { rpc } from "../lib/api/api";
+import { errorText } from "../lib/api/user-error";
 import { formatActivityRelativeTime } from "../lib/inbox/activity";
 import { useSideInsets } from "../lib/layout/side-insets";
+import { presentMessageActionSheet } from "../lib/messages/message-action-sheet";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
-import { getLatestPage, removePage, renamePage } from "../lib/pages/pages";
+import {
+  getLatestPage,
+  readPageVersions,
+  removePage,
+  renamePage,
+  restorePageVersion,
+} from "../lib/pages/pages";
 import { usePagedPages } from "../lib/pages/use-paged-pages";
 
 /** The bot's pages, pinned first and then most recently updated. */
@@ -65,6 +73,37 @@ export default function PagesScreen() {
     setProblem(message);
     refresh();
   };
+  const confirmRestore = (page: PageSummary, versionId: string, version: number, label: string) =>
+    Alert.alert(t`Restore ${label}?`, t`The current version stays restorable.`, [
+      { text: t`Cancel`, style: "cancel" },
+      {
+        text: t`View`,
+        onPress: () =>
+          router.push({ pathname: "/page-review", params: { pageId: page.id, version } }),
+      },
+      {
+        text: t`Restore`,
+        onPress: () =>
+          void restorePageVersion(page.id, versionId).then(refresh, (error: unknown) =>
+            failed(errorText(error, t`Could not restore this page`))(),
+          ),
+      },
+    ]);
+  const pickVersion = (page: PageSummary) =>
+    readPageVersions(page.id).then(
+      (versions) =>
+        presentMessageActionSheet({
+          title: t`Restore earlier version`,
+          cancel: t`Cancel`,
+          more: t`More`,
+          colorScheme,
+          actions: versions.map(({ id, version, savedAt }) => {
+            const text = `v${version} (${formatActivityRelativeTime(savedAt)})`;
+            return { text, onPress: () => confirmRestore(page, id, version, text) };
+          }),
+        }),
+      () => setProblem(t`Could not load earlier versions`),
+    );
   const act = (page: PageSummary, action: string) => {
     setProblem(null);
     if (action === "open") open(page);
@@ -89,7 +128,8 @@ export default function PagesScreen() {
         refresh,
         failed(t`Could not pin the page.`),
       );
-    } else if (action === "delete") {
+    } else if (action === "restore") void pickVersion(page);
+    else if (action === "delete") {
       Alert.alert(
         t`Delete ${ph({ name: page.title })}?`,
         t`Its link stops working. This cannot be undone.`,
@@ -125,6 +165,15 @@ export default function PagesScreen() {
             title: page.pinned ? t`Unpin from chat list` : t`Pin to chat list`,
             image: page.pinned ? "pin.slash" : "pin",
           },
+          ...(page.currentVersion > 1
+            ? [
+                {
+                  id: "restore",
+                  title: t`Restore earlier version`,
+                  image: "clock.arrow.circlepath" as const,
+                },
+              ]
+            : []),
           { id: "delete", title: t`Delete`, image: "trash", attributes: { destructive: true } },
         ]}
         onPressAction={(event) => act(page, event.nativeEvent.event)}

@@ -19,6 +19,8 @@ import {
 import { pageAbilities } from "@rakazo/page-kit/validate";
 import type { RouterDeps } from "../router.js";
 import { readPageReview, StalePageReviewError, writePageReview } from "./page-collaboration.js";
+import { connectsToCollections } from "./page-collection-sharing.js";
+import { PageListsLinkError } from "./pages.js";
 
 type DraftInput = { pageId: string; requestId: string };
 type Services = { prisma: PrismaClient; events: ThreadEvents };
@@ -26,6 +28,62 @@ type Services = { prisma: PrismaClient; events: ThreadEvents };
 const MAX_OWNER_REQUESTS_PER_DAY = 10;
 const MAX_SHARED_REQUESTS_PER_DAY = 5;
 const MAX_REQUESTS_PER_REVIEWER_PER_DAY = 3;
+const VERSION_LIST_SIZE = 20;
+
+export function listPageVersions(prisma: PrismaClient, actor: Actor, pageId: string) {
+  return readPageReview(
+    prisma,
+    actor,
+    pageId,
+    async (tx, { page }) => {
+      const versions = await tx.pageVersion.findMany({
+        where: { pageId, version: { lt: page.currentVersion } },
+        orderBy: { version: "desc" },
+        take: VERSION_LIST_SIZE,
+        select: { id: true, version: true, createdAt: true },
+      });
+      return versions.map(({ id, version, createdAt }) => ({
+        id,
+        version,
+        savedAt: createdAt.toISOString(),
+      }));
+    },
+    true,
+  );
+}
+
+/** The page keeps its current name, as when a draft is published. */
+export async function restorePageVersion(
+  { prisma, events }: Services,
+  actor: Actor,
+  { pageId, versionId }: { pageId: string; versionId: string },
+) {
+  await writePageReview(
+    prisma,
+    actor,
+    pageId,
+    async (tx, { page }) => {
+      const chosen = await tx.pageVersion.findFirst({
+        where: { id: versionId, pageId },
+        select: { source: true, code: true, images: true, abilities: true },
+      });
+      if (!chosen) throw new IsolationError();
+      if (page.visibility === "link" && connectsToCollections(chosen.source))
+        throw new PageListsLinkError();
+      const version = page.currentVersion + 1;
+      await tx.pageVersion.create({
+        data: { ...chosen, images: chosen.images ?? undefined, pageId, version, title: page.title },
+      });
+      await tx.page.update({
+        where: { id: pageId },
+        data: { currentVersion: version, updatedAt: new Date() },
+      });
+    },
+    true,
+  );
+  await signalPage(prisma, events, pageId);
+  return { ok: true as const };
+}
 
 export async function getPageRevisionRecipient(deps: RouterDeps, actor: Actor, pageId: string) {
   if (!deps.pageRevisions)

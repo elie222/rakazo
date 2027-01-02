@@ -52,6 +52,17 @@ describe("pages eval", () => {
     ]);
   });
 
+  it("passes the golf version back as the newest and fails a page left on the hike", () => {
+    const plan = (currentVersion: number, source: string) => [
+      { title: "Saturday plan", currentVersion, source },
+    ];
+    expect(failed("restore-page-version", plan(3, "Golf at 10:40 at Pine Hill"))).toEqual([]);
+    expect(failed("restore-page-version", plan(2, "Hike at 9:15 on Mill Ridge"))).toEqual([
+      "golf-version-back",
+      "saved-as-newest",
+    ]);
+  });
+
   it("rejects creating an unrelated page", () => {
     expect(failed("new-page-when-asked", [page(1), page(1, "Another dashboard")])).toEqual([
       "new-page-created",

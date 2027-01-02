@@ -310,6 +310,15 @@ export const conversationTools: ConnectorTool[] = [
         pageId: { type: "string", description: "The page to read or update." },
         title: { type: "string", description: "Page title; required for a new page." },
         source: { type: "string", description: "The whole page as JSX." },
+        version: {
+          type: "integer",
+          description:
+            "With only pageId: read this saved version. A plain read lists earlierVersions.",
+        },
+        restore: {
+          type: "integer",
+          description: "With pageId: save this earlier version again as the newest.",
+        },
         edits: {
           type: "array",
           description: "Changes to the current source; each find must occur exactly once.",

@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pin } from "lucide-react";
+import { History, Pin } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { pageHeader } from "../../lib/pages/page-header";
@@ -30,11 +30,13 @@ import {
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode } from "../../lib/query/user-error";
+import { IconTooltip } from "../IconTooltip";
 import { PageAppButton } from "./PageAppButton";
 import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
 import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
+import { RestorePageDialog } from "./RestorePageDialog";
 import { SharePopover } from "./SharePopover";
 import { usePageRoutineAction } from "./use-page-routine-action";
 
@@ -85,6 +87,7 @@ export default function OpenPage({
   const canRunRoutine = !!page.data && pageOffersRoutine(page.data);
   const routineVersion = canRunRoutine ? page.data?.version : undefined;
   const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
+  const [restoring, setRestoring] = useState(false);
   const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
   const viewer = usePageDocument(
     content,
@@ -272,6 +275,22 @@ export default function OpenPage({
         data ? (
           <>
             <PageAppButton page={data} />
+            {data.owner && data.currentVersion > 1 ? (
+              <IconTooltip label={t`Restore earlier version`}>
+                <Button
+                  variant="floating"
+                  size="icon-lg"
+                  className="max-sm:hidden"
+                  aria-label={t`Restore earlier version`}
+                  onClick={() => setRestoring(true)}
+                >
+                  <History className="size-4" strokeWidth={1.75} />
+                </Button>
+              </IconTooltip>
+            ) : null}
+            {restoring ? (
+              <RestorePageDialog page={data} onClose={() => setRestoring(false)} />
+            ) : null}
             <DropdownMenu>
               <DropdownMenuTrigger
                 aria-label={t`Pin page`}

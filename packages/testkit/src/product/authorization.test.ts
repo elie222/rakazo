@@ -802,6 +802,8 @@ describeAuthorization("API authorization and resource isolation", () => {
       ["pages/list"],
       ["pages/chatPins"],
       ["pages/get"],
+      ["pages/versions"],
+      ["pages/restoreVersion", { pageId: "missing-page", versionId: "missing-version" }],
       ["pages/rename"],
       ["pages/setVisibility"],
       ["pages/pin"],

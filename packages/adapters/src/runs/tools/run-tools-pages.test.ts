@@ -44,6 +44,10 @@ function context(
       ),
     },
     pageReaderState: { findUnique: vi.fn(async () => null) },
+    pageVersion: {
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => ({ version: 1, title: "Plan", source: source("Golf") })),
+    },
     pageComment: { findMany: vi.fn(async () => comments) },
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(tx)),
   };
@@ -451,6 +455,61 @@ describe("saving a shared page", () => {
     const leaking = request({ pageId: "page-1", edits: [{ find: "Hi", replace: secret }] });
     await holdSharedPageSave(context({}, shared, [secret]), leaking as never);
     expect(leaking.heldForApproval).toBe(false);
+  });
+
+  it("holds a restore of a shared page with what it changes", async () => {
+    const held = request({ pageId: "page-1", restore: 1 });
+    const ctx = context({}, { currentVersion: 2, visibility: "people" });
+    expect(await holdSharedPageSave(ctx as RunContext, held as never)).toBeUndefined();
+    expect(held.fleetSummary?.lines).toEqual(
+      expect.arrayContaining(["Restore version 1", expect.stringContaining("Golf")]),
+    );
+    expect(held.args).toMatchObject({ restore: 1, approvedVersion: 2 });
+  });
+
+  it("names each picture a restore swaps, brings back or drops, and a sent one once", async () => {
+    const show = (...names: string[]) =>
+      source("Plan").replace(
+        "<Text>Hi</Text>",
+        names.map((name) => `<Image src="image:${name}" alt="${name}" />`).join(""),
+      );
+    const pictureLines = async (
+      current: { source: string; images: Record<string, string> },
+      earlier: { source: string; images: Record<string, string> },
+      images?: Record<string, string>,
+    ) => {
+      const ctx = context({}, { currentVersion: 4, visibility: "link" }) as RunContext;
+      vi.mocked(ctx.deps.prisma.page.findFirst).mockResolvedValue({
+        title: "Plan",
+        visibility: "link",
+        currentVersion: 4,
+        versions: [{ id: "v-4", ...current }],
+      } as never);
+      vi.mocked(ctx.deps.prisma.pageVersion.findFirst).mockResolvedValue({
+        id: "v-3",
+        version: 3,
+        title: "Plan",
+        ...earlier,
+      } as never);
+      Object.assign(ctx.deps.prisma, { artifact: { findMany: async () => [] } });
+      const held = request({ pageId: "page-1", restore: 3, ...(images ? { images } : {}) });
+      expect(await holdSharedPageSave(ctx, held as never)).toBeUndefined();
+      return held.fleetSummary?.lines.filter((line) => /^[+-] Image /.test(line));
+    };
+    const swapped = [
+      { source: show("photo", "logo"), images: { photo: "new", logo: "same" } },
+      { source: show("photo", "logo"), images: { photo: "old", logo: "same" } },
+    ] as const;
+    expect(await pictureLines(...swapped)).toEqual(["+ Image photo: from version 3"]);
+    expect(
+      await pictureLines(
+        { source: show("chart"), images: { chart: "chart" } },
+        { source: show("map"), images: { map: "map" } },
+      ),
+    ).toEqual(["- Image chart", "+ Image map: from version 3"]);
+    expect(await pictureLines(...swapped, { photo: "https://example.com/photo.png" })).toEqual([
+      "+ Image photo: https://example.com/photo.png",
+    ]);
   });
 
   it("refuses a change too long to show on the card", async () => {

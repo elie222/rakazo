@@ -177,7 +177,7 @@ export function PageView({
               </DialogClose>
             </IconTooltip>
             <div
-              className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center print:hidden ${topOffsetClass} ${compact ? "pl-[50px] pr-[224px]" : macChrome ? "pl-[128px] pr-[264px]" : "pl-[56px] pr-[264px]"}`}
+              className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center print:hidden ${topOffsetClass} ${compact ? "pl-[50px] pr-[224px] sm:pr-[268px]" : macChrome ? "pl-[128px] pr-[264px] sm:pr-[308px]" : "pl-[56px] pr-[264px] sm:pr-[308px]"}`}
             >
               <div className="flex min-w-0 flex-col items-center gap-1">
                 {title ? (
