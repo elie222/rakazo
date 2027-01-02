@@ -53,19 +53,33 @@ export const COMPOSER_GROW_TIMING = {
   easing: "cubic-bezier(0.22, 0.61, 0.36, 1)",
 } as const;
 
-type ComposerLayout = { barHeight: number; fieldX: number; fieldY: number };
+type ComposerLayout = { height: number; barHeight: number; fieldX: number; fieldY: number };
 
-/** Screen coordinates; the bar grows upward from its bottom edge. */
+/** `height` is the whole composer's. The bar grows upward, so `fieldY` is from its bottom edge. */
 function readComposerLayout(
   bar: HTMLElement | null,
   field: HTMLElement | null,
 ): ComposerLayout | null {
-  if (!bar || !field) return null;
+  if (!bar?.parentElement || !field) return null;
+  const barBox = bar.getBoundingClientRect();
   const fieldBox = field.getBoundingClientRect();
   return {
-    barHeight: bar.getBoundingClientRect().height,
+    height: bar.parentElement.getBoundingClientRect().height,
+    barHeight: barBox.height,
     fieldX: fieldBox.left,
-    fieldY: fieldBox.top,
+    fieldY: fieldBox.top - barBox.bottom,
+  };
+}
+
+/**
+ * Keeps the composer from shrinking until released. A chat resting at its end is scrolled up if it
+ * does, even only for a layout read or until the animation starts.
+ */
+function holdComposer(bar: HTMLElement | null, layout: ComposerLayout | null) {
+  const composer = bar?.parentElement;
+  if (composer && layout) composer.style.minHeight = `${layout.height}px`;
+  return () => {
+    if (composer) composer.style.minHeight = "";
   };
 }
 
@@ -115,17 +129,12 @@ export function useComposerLayout(draft: string, hasChips: boolean, placeholder?
   const composerExpandedRef = useRef(composerExpanded);
   composerExpandedRef.current = composerExpanded;
 
-  const syncHeight = useCallback(() => {
+  const fitText = useCallback(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
     const currentDraft = draftRef.current;
     const currentPlaceholder = placeholderRef.current;
     const bar = composerBarRef.current;
-    // A chip can switch the grid in this commit; keep the previous box as the animation start.
-    if ((bar?.dataset.expanded === "true") === previousExpandedRef.current) {
-      const layout = readComposerLayout(bar, composerFieldRef.current);
-      if (layout) composerLayoutRef.current = layout;
-    }
     const contentHeight = measureTextareaHeight(textarea);
     textarea.style.height = `${contentHeight}px`;
     syncMirror(textarea, mirrorRef.current);
@@ -172,6 +181,18 @@ export function useComposerLayout(draft: string, hasChips: boolean, placeholder?
     }
   }, []);
 
+  const syncHeight = useCallback(() => {
+    const bar = composerBarRef.current;
+    // A chip can switch the grid in this commit; keep the previous box as the animation start.
+    if ((bar?.dataset.expanded === "true") === previousExpandedRef.current) {
+      const layout = readComposerLayout(bar, composerFieldRef.current);
+      if (layout) composerLayoutRef.current = layout;
+    }
+    const release = holdComposer(bar, composerLayoutRef.current);
+    fitText();
+    release();
+  }, [fitText]);
+
   useLayoutEffect(() => {
     syncHeight();
   }, [draft, placeholder, syncHeight]);
@@ -212,9 +233,11 @@ export function useComposerLayout(draft: string, hasChips: boolean, placeholder?
     const textarea = textareaRef.current;
     const start = composerLayoutRef.current;
     if (!bar || !field || !textarea) return;
+    const release = holdComposer(bar, start);
     textarea.style.height = `${measureTextareaHeight(textarea)}px`;
     syncMirror(textarea, mirrorRef.current);
     const resting = readComposerLayout(bar, field);
+    if (resting && start) resting.height = start.height + resting.barHeight - start.barHeight;
     // A send or a cleared draft snaps back; nothing is left to follow.
     if (
       !start ||
@@ -222,9 +245,10 @@ export function useComposerLayout(draft: string, hasChips: boolean, placeholder?
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       if (resting) composerLayoutRef.current = resting;
+      release();
       return;
     }
-    if (!resting) return;
+    if (!resting) return release();
     composerLayoutRef.current = resting;
     // Grow from the fixed bottom edge so the controls stay put.
     const timing = COMPOSER_GROW_TIMING;
@@ -246,6 +270,7 @@ export function useComposerLayout(draft: string, hasChips: boolean, placeholder?
         timing,
       ),
     ];
+    release();
     return () => {
       const animations = composerAnimationsRef.current;
       // A chip removed mid-transition must shrink from the box on screen, not the finished target.
