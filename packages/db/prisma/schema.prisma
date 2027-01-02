@@ -1771,6 +1771,8 @@ model Run {
   routinePromptPluginFree Boolean @default(false) @map("routinePromptRaw")
   /// Manual runs already resolved skill references before queueing.
   routinePromptSnapshot Boolean @default(false)
+  /// Requested provider, model and effort for Run now, independent of the model that takes over.
+  routineModelSnapshot String?
   /// UTF-16 length of the saved instructions before any watch data was appended.
   routinePromptLength  Int?
   routineScript        String?

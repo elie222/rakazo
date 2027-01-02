@@ -2,7 +2,7 @@ import * as z from "zod";
 import { BotSectionSchema, ListedBotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { NavLinkSchema } from "../clients/nav-links.js";
-import { Id } from "../ids.js";
+import { Id, ThinkingLevelSchema } from "../ids.js";
 import { LabFeatureSchema } from "../labs.js";
 import { RoutineSchema } from "../routines/routine.js";
 import { GroupSchema } from "../spaces/groups.js";
@@ -56,6 +56,8 @@ export const MeSchema = z.object({
   starterCredits: z.boolean().optional(),
   defaultProvider: z.string().nullable(),
   defaultModel: z.string().nullable(),
+  /** Effort picked for the main role, ahead of the model's own default. */
+  defaultThinkingLevel: ThinkingLevelSchema.nullable().optional(),
   /** The member's own connection the default model runs on. Absent from older servers. */
   defaultCredentialId: z.string().nullable().optional(),
   /** Provider the active default runs on with the server's own credentials, without a key. */

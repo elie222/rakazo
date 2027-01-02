@@ -39,6 +39,7 @@ import type { RoutineListProps } from "./routine-list";
 /** A SwiftUI inset list, for the system switch and swipe to delete. */
 export function RoutineList({
   routines,
+  models,
   timeZone,
   canDelete,
   onOpen,
@@ -59,7 +60,8 @@ export function RoutineList({
       <Section modifiers={edges.modifiers} header={edges.header} footer={edges.footer}>
         <List.ForEach>
           {routines.map((routine, index) => {
-            const detail = routineRowDetail(routine, timeZone);
+            const model = models?.display(routine);
+            const detail = routineRowDetail(routine, timeZone, model?.status);
             const switchLabel = t`Active: ${ph({ name: routine.name })}`;
             return (
               <SwipeActions
@@ -92,7 +94,7 @@ export function RoutineList({
                       onPress={() => onOpen(routine)}
                       modifiers={[
                         buttonStyle("plain"),
-                        accessibilityLabel(routineRowLabel(routine)),
+                        accessibilityLabel(routineRowLabel(routine, model)),
                       ]}
                     >
                       <VStack
@@ -115,6 +117,17 @@ export function RoutineList({
                             ]}
                           >
                             {detail}
+                          </Text>
+                        ) : null}
+                        {model ? (
+                          <Text
+                            modifiers={[
+                              lineLimit(2),
+                              font({ textStyle: "footnote" }),
+                              foregroundStyle({ type: "hierarchical", style: "secondary" }),
+                            ]}
+                          >
+                            {model.summary}
                           </Text>
                         ) : null}
                       </VStack>

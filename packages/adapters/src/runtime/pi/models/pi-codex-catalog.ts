@@ -634,7 +634,7 @@ export function applyCodexLiveCatalog(
   );
 }
 
-function withLiveFields(
+export function withLiveFields(
   entry: PiCatalogEntry,
   model: CodexCatalogModel,
   isAddition: boolean,

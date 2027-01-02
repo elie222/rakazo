@@ -48,6 +48,7 @@ describe("routine live Codex model validation", () => {
       const client = createRouterClient(
         createRouter({
           prisma: {
+            spacePolicy: { findUnique: async () => null },
             spaceMember: {
               findMany: vi.fn(async () => [
                 {
@@ -326,7 +327,7 @@ describe("routines.update", () => {
           { userId: "user-1", member: { user: { name: "Riley", email: "riley@example.test" } } },
         ]),
       },
-      secret: { findFirst: vi.fn(async () => null) },
+      secret: { findFirst: vi.fn(async () => ({ id: "secret-1", ciphertext: "fixture" })) },
       userModelPreference: {
         findMany: vi.fn(async () => []),
         findFirst: vi.fn(async () => ({ id: "preference-1" })),
@@ -336,7 +337,8 @@ describe("routines.update", () => {
           {
             id: "credential-1",
             provider: "openai-compatible",
-            apiKey: "fake-key",
+            secretId: "secret-1",
+            label: "Test server",
             userId: actor.userId,
           },
         ]),
@@ -365,6 +367,17 @@ describe("routines.update", () => {
         ],
       },
       prisma,
+      secrets: {
+        load: async () =>
+          JSON.stringify({
+            kind: "openai_compatible",
+            baseUrl: "https://models.example.test/v1",
+            apiKey: "fixture-key",
+            reasoning: true,
+            enabledModelIds: ["old-model", "new-model"],
+            listedModels: { "old-model": { thinkingLevels: ["low", "high"] } },
+          }),
+      },
       env: { sandboxProvider: "fake" },
       events: { append: vi.fn(async () => undefined) },
       jobs: { enqueue, cancel },
@@ -629,6 +642,12 @@ describe("routines.update", () => {
     modelId: "old-model",
     thinkingLevel: "high",
   };
+
+  it("checks a thinking-only edit against the saved model's levels", async () => {
+    const { call, update } = fixture(false, false, ownModel);
+    expect((await call({ thinkingLevel: "max" })).status).toBe(400);
+    expect(update).not.toHaveBeenCalled();
+  });
 
   it("leaves model columns out of unrelated updates", async () => {
     const { call, update } = fixture(false, false, ownModel);

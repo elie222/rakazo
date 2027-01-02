@@ -1,5 +1,6 @@
 import type { Routine, RoutineEmailSenders, RoutineSubscription } from "@rakazo/contracts";
 import { subscriptionsFromLegacyRoutine } from "@rakazo/contracts";
+import { parseModelOptionKey } from "../models/model-providers.js";
 import {
   DAY_MS,
   isEndOfZonedDay,
@@ -27,6 +28,28 @@ export type RoutineDraft = {
 /** What a routine saved with a blank name or instruction is given. */
 export const ROUTINE_DEFAULT_NAME = "Routine";
 export const ROUTINE_DEFAULT_PROMPT = "Check in.";
+
+/** Both editors reset thinking with the model and omit an unchanged choice from updates. */
+export function routineModelUpdate(
+  draft: { modelKey?: string; thinkingLevel?: string },
+  routine?: Routine | null,
+) {
+  if (draft.modelKey === undefined) return {};
+  const model = parseModelOptionKey(draft.modelKey);
+  const modelProvider = model?.provider ?? null;
+  const modelId = model?.modelId ?? null;
+  const thinkingLevel = (
+    model && draft.thinkingLevel ? draft.thinkingLevel : null
+  ) as Routine["thinkingLevel"];
+  if (
+    routine &&
+    modelProvider === (routine.modelProvider ?? null) &&
+    modelId === (routine.modelId ?? null)
+  ) {
+    return thinkingLevel === (routine.thinkingLevel ?? null) ? {} : { thinkingLevel };
+  }
+  return { modelProvider, modelId, thinkingLevel };
+}
 
 export function routineSubscriptionUpdate(routine: Routine, subscriptions: RoutineSubscription[]) {
   return {

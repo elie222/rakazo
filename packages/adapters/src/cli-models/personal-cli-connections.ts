@@ -144,13 +144,29 @@ type InFlightProbe = {
 
 const inFlightPersonalCliProbes = new Map<string, InFlightProbe>();
 
+/** The operator's CLI is a connection even when there is no per-user credential row. */
+export function deploymentCliModels(deployment?: { provider: string; model: string } | null) {
+  if (deployment === undefined) {
+    const configured = resolveDeploymentModel();
+    if (!configured.hostCredentials) return [];
+    deployment = configured;
+  }
+  return deployment?.provider === CLAUDE_CODE_PROVIDER_ID
+    ? claudeCodeCatalogEntries(deployment.model)
+    : [];
+}
+
 /**
  * Validates a model chosen on a deployment running with host-authenticated Claude Code CLI
  * credentials (no personal connection row needed), or returns `null` when that deployment mode
  * does not apply.
  */
 export async function validateDeploymentClaudeCodeModel(
-  deps: { prisma: PrismaClient; hostedProvider?: string },
+  deps: {
+    prisma: PrismaClient;
+    hostedProvider?: string;
+    deployment?: { provider: string; model: string } | null;
+  },
   input: {
     provider: string;
     model: string;
@@ -165,17 +181,11 @@ export async function validateDeploymentClaudeCodeModel(
   if (input.credentialId || deps.hostedProvider || input.provider !== CLAUDE_CODE_PROVIDER_ID) {
     return null;
   }
-  const deployment = resolveDeploymentModel();
-  if (
-    !deployment.configured ||
-    !deployment.hostCredentials ||
-    deployment.provider !== CLAUDE_CODE_PROVIDER_ID
-  ) {
-    return null;
-  }
+  const models = deploymentCliModels(deps.deployment);
+  if (!models.length) return null;
   const refusal = await personalCliAccessCheck({ prisma: deps.prisma, billingEnabled: false })();
   if (refusal) return { ok: false, error: refusal };
-  const entry = claudeCodeCatalogEntries(deployment.model).find((item) => item.id === input.model);
+  const entry = models.find((item) => item.id === input.model);
   if (!entry) return { ok: false, error: "Choose a model offered by that provider" };
   if (
     input.thinkingLevel &&
@@ -216,15 +226,8 @@ export function missingCredentialThinkingLevels(
   isPersonalCli: boolean,
 ): string[] | undefined {
   if (!credentialId && provider === CLAUDE_CODE_PROVIDER_ID) {
-    const deployment = resolveDeploymentModel();
-    if (
-      deployment.configured &&
-      deployment.hostCredentials &&
-      deployment.provider === CLAUDE_CODE_PROVIDER_ID
-    ) {
-      return claudeCodeCatalogEntries(deployment.model).find((item) => item.id === modelId)
-        ?.thinkingLevels;
-    }
+    const models = deploymentCliModels();
+    if (models.length) return models.find((entry) => entry.id === modelId)?.thinkingLevels;
   }
   return isPersonalCli ? undefined : ["off"];
 }

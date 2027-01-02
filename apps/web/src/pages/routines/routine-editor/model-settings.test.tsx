@@ -10,7 +10,11 @@ import { RoutineModelSettings } from "./model-settings";
 
 const credentials = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 vi.mock("../../../lib/query/rpc", () => {
-  const rpc = { models: { credentials, list: async () => [] } };
+  const rpc = {
+    me: async () => null,
+    spacePolicy: { get: async () => null },
+    models: { credentials, list: async () => [] },
+  };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });
 
@@ -133,6 +137,13 @@ it("uses the serving server's thinking default when the Space displays a differe
     ...emptyRoutineDraftState(),
     modelKey: "openai-compatible::shared",
   });
-  expect(document.getElementById("routine-thinking")?.textContent).toContain("Default (High)");
+  // The picker appears once the connection queries settle.
+  await act(async () =>
+    vi.waitFor(() =>
+      expect(document.getElementById("routine-thinking")?.textContent ?? "").toContain(
+        "Default (High)",
+      ),
+    ),
+  );
   await act(async () => root.unmount());
 });

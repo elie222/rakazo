@@ -11,7 +11,7 @@ import {
   catalogEntryFor,
   connectedModelChoices,
   connectionForModelChoice,
-  modelThinkingLevels,
+  modelPickerThinkingLevels,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
@@ -216,13 +216,13 @@ function SpaceModels({
     ];
   }
   const levelsFor = (model: Model, inherited = false) =>
-    modelThinkingLevels(
+    modelPickerThinkingLevels(
       inherited
         ? credentials.find((credential) => credential.id === model.credentialId)
         : servingConnection(model),
       catalogEntryFor(catalog, model.provider, model.modelId),
       model.modelId,
-    ).filter((level) => level !== "off");
+    );
 
   const me = meQuery.data;
   // Without a usable main model the defaults are only built-in names, so nothing inherits them.
@@ -312,7 +312,11 @@ function SpaceModels({
                 current={current}
                 thinking={bot.thinkingLevel}
                 displayedThinking={botThinking}
-                levels={botModel && !locked ? levelsFor(botModel, !own) : []}
+                levels={
+                  botModel && !locked
+                    ? levelsFor(botModel, !own).filter((level) => level !== "off")
+                    : []
+                }
                 target={{ botId: bot.id }}
               />
               {(routinesByBot.get(bot.id) ?? []).map((routine: Routine) => {

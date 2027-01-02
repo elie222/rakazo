@@ -13,6 +13,8 @@ type ListedRoutine = {
   active: boolean;
   lastCheck?: unknown;
   inThisChat?: boolean;
+  model?: { provider: string; id: string };
+  thinkingLevel?: string | null;
 };
 type RoutineList<Routine> = { note?: string; routines: Routine[] };
 
@@ -38,6 +40,7 @@ const named = (routine: ListedRoutine) => ({
   // A routine made by a tool call may carry a longer name than the limit its edits hold it to.
   name: sliceWellFormed(routine.name, ROUTINE_NAME_MAX_LENGTH),
   active: routine.active,
+  ...(routine.model ? { model: routine.model, thinkingLevel: routine.thinkingLevel } : {}),
   promptLength: routine.prompt.length,
   ...(routine.inThisChat === undefined ? {} : { inThisChat: routine.inThisChat }),
 });

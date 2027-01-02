@@ -556,6 +556,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           routinePromptLength: failed.routinePromptLength,
           routinePromptPluginFree: failed.routinePromptPluginFree,
           routinePromptSnapshot: failed.routinePromptSnapshot,
+          routineModelSnapshot: failed.routineModelSnapshot,
           userId: failed.userId,
           status: "queued",
           trigger: "routine",

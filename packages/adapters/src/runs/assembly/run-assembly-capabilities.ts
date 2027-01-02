@@ -118,6 +118,7 @@ export async function startTurnModel(
   const { pinnedTurnFailure, pinnedTurnModels } = parts.saved;
   const { bot, main, modelChoice, modelLocked, lockedTurnError, overrideCredential, settings } =
     parts.records;
+  const modelPinned = run.modelPinned && !parts.records.routineFallback;
   const runDeployment = deps.deploymentModelConfigured ? resolveDeploymentModel() : null;
   const billingEnabled = deps.billingEnabled ?? settings?.modelCreditsEnabled === true;
   const defaults = {
@@ -128,7 +129,8 @@ export async function startTurnModel(
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
   const pinError =
     !pinnedTurnModels &&
-    (run.modelPinned || modelLocked) &&
+    (modelPinned || modelLocked) &&
+    !parts.records.routineDeployment &&
     !(
       billingEnabled &&
       (modelChoice.modelProvider === runDeployment?.provider ||
@@ -151,7 +153,11 @@ export async function startTurnModel(
         override: modelChoice,
         overrideCredential,
         main,
-        hostedProvider: billingEnabled ? resolveDeploymentModel().provider : undefined,
+        hostedProvider: parts.records.routineDeployment
+          ? runDeployment?.provider
+          : billingEnabled
+            ? resolveDeploymentModel().provider
+            : undefined,
         defaults,
       });
   const selectedProvider = selected.provider ?? runtimeFallback?.provider;
@@ -186,7 +192,7 @@ export async function startTurnModel(
   }
   if (
     !pinnedTurnModels &&
-    (run.modelPinned || modelLocked) &&
+    (modelPinned || modelLocked) &&
     (selected.provider !== modelChoice.modelProvider || selected.id !== modelChoice.modelId)
   ) {
     await failRunBeforeModel(PINNED_PROVIDER_NOT_CONNECTED, true);
@@ -198,7 +204,7 @@ export async function startTurnModel(
     run.trigger === "user" && !parts.records.thread.groupId && parts.records.composerModelPicker;
   const backups = runModelBackups(
     deps,
-    { ...run, modelPinned: run.modelPinned || modelLocked },
+    { ...run, modelPinned: modelPinned || modelLocked },
     defaults,
     scripted,
     registerRunSecrets,
@@ -236,14 +242,16 @@ export async function startTurnModel(
     resolved,
   } = started.start;
   runSecrets.push(...resolved.redact);
-  // A pin stays as it was created. Unpinned runs still record the model they
-  // used; modelPinned is what keeps that record from becoming the next choice.
-  // Start the write now and await it before opening the model stream so it overlaps later reads.
-  const recordModelWrite: Promise<void> = !run.modelPinned
+  // Record the model used without turning it into a pin for a later attempt.
+  const recordModelWrite: Promise<void> = !modelPinned
     ? deps.prisma.run
         .updateMany({
           where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
-          data: { modelProvider: runModelProvider, modelId: runModelId },
+          data: {
+            modelProvider: runModelProvider,
+            modelId: runModelId,
+            ...(parts.records.routineFallback ? { modelPinned: false, thinkingLevel: null } : {}),
+          },
         })
         .then(() => undefined)
     : Promise.resolve();

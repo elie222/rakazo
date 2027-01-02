@@ -135,15 +135,56 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
     expect(await runNow()).toBe(changed);
   });
 
-  it("returns the working run after a backup model took over", async () => {
-    const model = { modelProvider: "example", modelId: "example-model" };
-    await system.routine.update({ where: { id: routineId }, data: model });
-    const runId = await runNow();
-    await system.run.update({ where: { id: runId }, data: { modelId: "example-backup" } });
-    expect(await runNow()).toBe(runId);
-    await system.routine.update({ where: { id: routineId }, data: { modelId: "example-other" } });
-    expect(await runNow()).not.toBe(runId);
-  });
+  it.each([
+    { modelProvider: "bot", modelId: "actual" },
+    { thinkingLevel: "low" },
+    { modelProvider: null, modelId: null, thinkingLevel: null },
+  ])(
+    "reuses a disconnected manual run until its requested model or effort changes: %o",
+    async (edit) => {
+      await system.routine.update({
+        where: { id: routineId },
+        data: { modelProvider: "example", modelId: "offline", thinkingLevel: "high" },
+      });
+      const runId = await runNow();
+      // What startTurnModel records once the bot takes over.
+      const actual = {
+        modelProvider: "bot",
+        modelId: "actual",
+        modelPinned: false,
+        thinkingLevel: null,
+      };
+      await system.run.update({ where: { id: runId }, data: { status: "running", ...actual } });
+      expect(await runNow()).toBe(runId);
+      expect(await runCount()).toBe(1);
+      await system.routine.update({ where: { id: routineId }, data: { name: "Renamed" } });
+      expect(await runNow()).toBe(runId);
+      await system.routine.update({ where: { id: routineId }, data: edit });
+      const changed = await runNow();
+      expect(changed).not.toBe(runId);
+      expect(await runNow()).toBe(changed);
+      expect(await system.run.findUnique({ where: { id: runId } })).toMatchObject(actual);
+    },
+  );
+
+  it.each([true, false])(
+    "returns the working run after a backup took over (legacy run: %s)",
+    async (legacy) => {
+      const model = { modelProvider: "example", modelId: "example-model" };
+      await system.routine.update({ where: { id: routineId }, data: model });
+      const runId = await runNow();
+      await system.run.update({
+        where: { id: runId },
+        data: {
+          modelId: "example-backup",
+          ...(legacy ? { routineModelSnapshot: null } : {}),
+        },
+      });
+      expect(await runNow()).toBe(runId);
+      await system.routine.update({ where: { id: routineId }, data: { modelId: "example-other" } });
+      expect(await runNow()).not.toBe(runId);
+    },
+  );
 
   it("gives a request id its own run, even when repeated after that run finished", async () => {
     const working = await runNow();

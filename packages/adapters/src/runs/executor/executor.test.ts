@@ -2,7 +2,12 @@ import { normalizeContext } from "@earendil-works/pi-ai";
 import { routineWakeupJob, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, isOwnerStartedRun, ONCE_ROUTINE_CRON } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  isOwnerStartedRun,
+  MISSING_MODEL_RUN_ERROR,
+  ONCE_ROUTINE_CRON,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
@@ -3599,7 +3604,7 @@ describe("createRunExecutor", () => {
     },
   );
 
-  it("fails a pinned routine run instead of falling back to the space default", async () => {
+  it("reports missing setup when neither the routine nor its bot has a connected model", async () => {
     const runtimeRun = vi.fn();
     const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
     const run = {
@@ -3707,7 +3712,7 @@ describe("createRunExecutor", () => {
     expect(finalizeRun).toHaveBeenCalledWith(
       expect.objectContaining({
         outcome: "failed",
-        error: "Connect that model provider first",
+        error: MISSING_MODEL_RUN_ERROR,
       }),
     );
     expect(runtimeRun).not.toHaveBeenCalled();
@@ -4212,19 +4217,85 @@ describe("createRunExecutor", () => {
     });
   });
 
-  it.each([
-    ["a model missing from the enabled list", compatibleSecret(["space-model", "second-model"])],
-  ])("fails a pinned routine run on %s before the model call", async (_case, plaintext) => {
-    const { finalizeRun, runtimeRun, enqueue } = await continuePinnedRoutineRun(
-      plaintext,
-      "removed-model",
+  it("keeps a routine on a deployment CLI without a personal credential", async () => {
+    vi.stubEnv("PI_DEFAULT_PROVIDER", "claude-code");
+    vi.stubEnv("PI_DEFAULT_MODEL", "fixture-cli");
+    vi.stubEnv("PI_DEFAULT_CREDENTIALS", "host");
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const count = vi.fn(async () => 1);
+    const { finalizeRun, append } = await continuePinnedRoutineRun(
+      compatibleSecret(),
+      "fixture-cli",
+      {
+        executor: { deploymentModelConfigured: true, billingEnabled: false },
+        prisma: (base) => ({
+          user: { ...base.user, count },
+          run: {
+            ...base.run,
+            updateMany,
+            findUnique: async () => ({
+              ...(await base.run.findUnique()),
+              modelProvider: "claude-code",
+            }),
+          },
+        }),
+      },
     );
+    expect(count).toHaveBeenCalled();
+    expect(finalizeRun).not.toHaveBeenCalled();
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({ type: "run.started" }));
+    expect(updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ modelPinned: false }),
+      }),
+    );
+  });
 
+  it("records the bot default without the routine's old effort when its model is no longer enabled", async () => {
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const { finalizeRun } = await continuePinnedRoutineRun(
+      compatibleSecret(["space-model", "second-model"]),
+      "removed-model",
+      {
+        prisma: (base) => ({
+          run: {
+            ...base.run,
+            updateMany,
+            findUnique: async () => ({ ...(await base.run.findUnique()), thinkingLevel: "high" }),
+          },
+          bot: {
+            findUniqueOrThrow: async (args: { select?: { computerId?: boolean } }) => ({
+              ...(await base.bot.findUniqueOrThrow(args)),
+              modelProvider: COMPATIBLE_PROVIDER,
+              modelId: "second-model",
+              thinkingLevel: "low",
+            }),
+          },
+        }),
+      },
+    );
+    expect(finalizeRun).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          modelPinned: false,
+          modelProvider: COMPATIBLE_PROVIDER,
+          modelId: "second-model",
+          thinkingLevel: null,
+        }),
+      }),
+    );
+  });
+
+  it("keeps an explicit user pin strict when its model disappears", async () => {
+    const { finalizeRun } = await continuePinnedRoutineRun(
+      compatibleSecret(["space-model"]),
+      "removed-model",
+      { trigger: "user" },
+    );
     expect(finalizeRun).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "failed", error: "Unknown model for that provider" }),
     );
-    expect(runtimeRun).not.toHaveBeenCalled();
-    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("backs off a routine when its bot's chosen key disappears despite a usable backup", async () => {

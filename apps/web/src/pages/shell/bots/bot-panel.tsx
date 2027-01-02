@@ -18,6 +18,7 @@ import {
 } from "@rakazo/contracts";
 import { botModelKey, botModelState, composerDraftKey } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { routineModels } from "@rakazo/i18n/routine-model";
 import {
   Button,
   DropdownMenu,
@@ -249,7 +250,7 @@ export function BotSettings({
   const catalogQuery = useQuery({ ...queries.models.list.queryOptions(), ...refresh });
   const meQuery = useQuery({ ...queries.me.queryOptions(), ...refresh });
   const credentials = credentialsQuery.data ?? NO_CREDENTIALS;
-  const catalog = catalogQuery.data ?? NO_CATALOG;
+  const catalog = (catalogQuery.data ?? NO_CATALOG).map(localizeModelEntry);
   const me = meQuery.data ?? null;
   // A failed catalog load must not clear an existing thinkingLevel override on save.
   const modelMetaReady =
@@ -340,19 +341,19 @@ export function BotSettings({
     defaultThinkingLevel,
     pickedModelKey,
     savedThinkingLevel,
-  } = botModelState({
-    credentials,
-    catalog: catalog.map(localizeModelEntry),
-    me,
-    modelKey,
-  });
+  } = botModelState({ credentials, catalog, me, modelKey });
   const lockedModel = useMemberLimits().model;
+  const models = routineModels({
+    bot,
+    me,
+    credentials: credentialsQuery.data,
+    catalog: catalogQuery.data,
+    locked: lockedModel,
+  });
   const lockedModelLabel = lockedModel
-    ? (catalog
-        .map(localizeModelEntry)
-        .find(
-          (entry) => entry.provider === lockedModel.provider && entry.id === lockedModel.modelId,
-        )?.label ?? lockedModel.modelId)
+    ? (catalog.find(
+        (entry) => entry.provider === lockedModel.provider && entry.id === lockedModel.modelId,
+      )?.label ?? lockedModel.modelId)
     : undefined;
 
   async function executeSave(
@@ -651,7 +652,7 @@ export function BotSettings({
           {headerButtons}
         </PanelHeader>
       ) : null}
-      {view === "routines" && routines ? <RoutineList {...routines} /> : null}
+      {view === "routines" && routines ? <RoutineList {...routines} models={models} /> : null}
       {view === "pages" ? <PagesList botId={bot.id} /> : null}
       {/* Stays mounted so drafts and the open sections survive a visit to a whole list. */}
       <div hidden={view !== "settings"}>
@@ -782,7 +783,7 @@ export function BotSettings({
                 ) : null
               }
             >
-              <RoutineList {...routines} preview />
+              <RoutineList {...routines} models={models} preview />
             </PanelSection>
           ) : null}
           <PagesList botId={bot.id} preview={{ onOpenAll: () => onViewChange?.("pages") }} />

@@ -30,6 +30,40 @@ const routine: Routine = {
 };
 
 describe("routineSaveRequest", () => {
+  it("creates a model override, leaves it out of unrelated edits and clears it with its effort", () => {
+    const saved = {
+      ...routine,
+      modelProvider: "example",
+      modelId: "small",
+      thinkingLevel: "off" as const,
+    };
+    const draft = { ...draftFromRoutine(saved), modelKey: "example::small", thinkingLevel: "off" };
+    expect(routineSaveRequest(draft, null, "bot-1", "UTC")).toMatchObject({
+      create: {
+        modelProvider: "example",
+        modelId: "small",
+        thinkingLevel: "off",
+      },
+    });
+    expect(routineDraftChanged(draft, saved)).toBe(false);
+    expect(routineSaveRequest({ ...draft, thinkingLevel: "" }, saved, "bot-1", "UTC")).toEqual({
+      update: { routineId: saved.id, thinkingLevel: null },
+    });
+    expect(routineSaveRequest({ ...draft, name: "New" }, saved, "bot-1", "UTC")).toEqual({
+      update: { routineId: saved.id, name: "New" },
+    });
+    const cleared = { ...draft, modelKey: "" };
+    expect(routineDraftChanged(cleared, saved)).toBe(true);
+    expect(routineSaveRequest(cleared, saved, "bot-1", "UTC")).toEqual({
+      update: {
+        routineId: saved.id,
+        modelProvider: null,
+        modelId: null,
+        thinkingLevel: null,
+      },
+    });
+  });
+
   it("clears the end when an email trigger is added, which takes no end", () => {
     const ending = { ...routine, endsAt: "2031-11-30T17:00:00.000Z" };
     const draft = draftFromRoutine(ending);

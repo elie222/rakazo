@@ -22,6 +22,8 @@ export function describeRoutineTiming(row: {
 
 /** How a routine reads in a change report: the fields the schedule tools compare. */
 export type RoutineView = {
+  model?: { provider: string; id: string };
+  thinkingLevel?: string | null;
   name: string;
   prompt: string;
   sendToMessagingApp: boolean;
@@ -41,6 +43,8 @@ export function routineChanges(before: RoutineView, after: RoutineView) {
   for (const key of [
     "name",
     "prompt",
+    "model",
+    "thinkingLevel",
     "sendToMessagingApp",
     "inChat",
     "active",
@@ -51,7 +55,7 @@ export function routineChanges(before: RoutineView, after: RoutineView) {
     "everyMinutes",
     "on",
   ] as const) {
-    if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) {
+    if (JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null)) {
       changes[key] = { before: before[key] ?? null, after: after[key] ?? null };
     }
   }
