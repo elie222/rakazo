@@ -135,9 +135,55 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       chat.receiveImage(key, data: data)
     case .sent(let id, let nonce, let seq):
       chat.sent(botId: id, nonce: nonce, seq: seq)
+    case .link(let url, let prompt):
+      guard chat.stage.visible else { return }
+      guard let prompt else { return visit(url) }
+      // A menu runs its own event loop. Opened from here, it would hold up later updates.
+      RunLoop.main.perform { MainActor.assumeIsolated { self.ask(prompt, about: url) } }
     case .error(let id, let nonce, let message, let older):
       chat.failed(botId: id, nonce: nonce, message: message, older: older)
     }
+  }
+
+  private func ask(_ prompt: LinkPrompt, about url: URL) {
+    let menu = NSMenu()
+    menu.addItem(.sectionHeader(title: prompt.title))
+    let open = menu.addItem(
+      withTitle: prompt.open, action: #selector(openLink(_:)), keyEquivalent: "")
+    open.subtitle = Self.address(of: url)
+    if let always = prompt.always {
+      menu.addItem(withTitle: always, action: #selector(trustLink(_:)), keyEquivalent: "")
+    }
+    for item in menu.items {
+      item.target = self
+      item.representedObject = url
+    }
+    menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+  }
+
+  /// Shows where a link leads: the whole host, without a sign-in name that could pass for one.
+  private static func address(of url: URL) -> String {
+    var parts = URLComponents(url: url, resolvingAgainstBaseURL: true)
+    parts?.user = nil
+    parts?.password = nil
+    let text = parts?.string ?? url.absoluteString
+    let limit = max(56, (url.host()?.count ?? 0) + 12)
+    return text.count > limit ? text.prefix(limit) + "…" : text
+  }
+
+  @objc private func openLink(_ item: NSMenuItem) {
+    if let url = item.representedObject as? URL { visit(url) }
+  }
+
+  @objc private func trustLink(_ item: NSMenuItem) {
+    guard let url = item.representedObject as? URL else { return }
+    chat?.trust(url)
+    visit(url)
+  }
+
+  private func visit(_ url: URL) {
+    NSWorkspace.shared.open(url)
+    chat?.dismiss()
   }
 
   @objc private func screenChanged(_ notification: Notification) { chat?.dismiss() }

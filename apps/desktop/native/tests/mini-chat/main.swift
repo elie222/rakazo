@@ -1,4 +1,4 @@
-// Compile with Composer.swift, Conversation.swift, MenuFlight.swift, PanelSwipe.swift and Protocol.swift on macOS 26+.
+// Compile with Composer.swift, Conversation.swift, MarkdownText.swift, MenuFlight.swift, PanelSwipe.swift and Protocol.swift on macOS 26+.
 import SwiftUI
 
 let labels = Labels(
@@ -731,4 +731,51 @@ do {
   precondition(latest == 200)
   let earlier = rows.start(before: latest)
   precondition(earlier < latest && latest - earlier < 40 && rows.start(before: 3) == 0)
+}
+
+// Markdown keeps what the author wrote on separate lines and only links to websites.
+do {
+  func text(_ block: MarkdownBlock) -> String {
+    switch block.content {
+    case .text(let text), .heading(let text): String(text.characters)
+    case .code(let code): code
+    case .table(_, let rows):
+      rows.map { $0.map { String($0.characters) }.joined(separator: "|") }.joined(separator: "\n")
+    case .rule: "-"
+    }
+  }
+  func shown(_ source: String) -> [String] { MarkdownBlock.parse(source).map(text) }
+  func links(_ source: String) -> [String] {
+    MarkdownBlock.parse(source).flatMap { block -> [String] in
+      guard case .text(let text) = block.content else { return [] }
+      return text.runs.compactMap { $0.link?.absoluteString }
+    }
+  }
+  precondition(shown("One\ntwo\n\nThree") == ["One\ntwo\n\nThree"])
+  precondition(shown("# Title\nText\n```sh\nls\n\npwd\n```") == ["Title", "Text", "ls\n\npwd"])
+  precondition(shown("a <b>b</b><br>c") == ["a b\nc"] && shown("<p>only</p>") == ["<p>only</p>"])
+
+  let list = MarkdownBlock.parse("1. One\n\n   more\n   - [x] Two\n2. Three")
+  precondition(list.map(text) == ["One\n\nmore", "Two", "Three"])
+  precondition(list.allSatisfy { $0.marker != nil } && list[1].indent > list[0].indent)
+  precondition(list[2].indent == list[0].indent)
+
+  // Text beside a full-width colon still ends a bold label, and no helper character stays behind.
+  let label = MarkdownBlock.parse("**重点：**后面")
+  guard case .text(let words) = label[0].content else { preconditionFailure() }
+  precondition(String(words.characters) == "重点：后面" && words.runs.count == 2)
+  precondition(shown("`**a**`") == ["**a**"])
+
+  precondition(
+    links("[a](https://a.example) [b](javascript:x) [c](page:x) [d](file:///x) ![e](http://e.example)")
+      == ["https://a.example", "http://e.example"])
+  precondition(links("**https://a.example/b**") == ["https://a.example/b"])
+  precondition(links("（<https://a.example/b>）。**后**") == ["https://a.example/b"])
+  precondition(shown("（<https://a.example/b>）。**后**") == ["（https://a.example/b）。后"])
+  precondition(shown("![](https://e.example/x.png)") == ["e.example"])
+
+  precondition(shown("| a | b |\n|---|---|\n| | 2 |\n| 3 | |") == ["a|b\n|2\n3|"])
+  precondition(
+    shown("| a | b | c | d |\n|---|---|---|---|\n| 1 | | 3 | 4 |\n| 5 | 6 | 7 | 8 |")
+      == ["a: 1\nc: 3\nd: 4\n\na: 5\nb: 6\nc: 7\nd: 8"])
 }

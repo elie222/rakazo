@@ -11,8 +11,9 @@ import {
   plainTextFromMarkdown,
   sliceWellFormed,
 } from "@rakazo/core";
+import { urlSite } from "@rakazo/core/egress";
 import { bestEffort } from "@rakazo/logging";
-import { miniChatError, miniChatLabels } from "./labels.js";
+import { miniChatError, miniChatLabels, miniLinkPrompt } from "./labels.js";
 import type { MiniChatPipe } from "./panel.js";
 import { loadMessageImage, loadPhoto } from "./photos.js";
 import type { MenuAnchor, MiniChatAction, MiniChatUpdate } from "./protocol.js";
@@ -272,6 +273,21 @@ export function createMiniChat(options: Options) {
       if (current()) error(botId, { nonce });
     }
   }
+  /** Follow the web app's rule: ask before a link leaves for a site the reader has not trusted. */
+  async function checkLink({ rpc }: ReturnType<typeof bindAccount>, url: string) {
+    const site = urlSite(url);
+    // Past this, ask rather than leave the click unanswered.
+    const linkSignal = deadlineSignal(2000, signal);
+    const trusted = await Promise.all([
+      rpc.me(undefined, { signal: linkSignal }),
+      rpc.trustedLinkSites.list(undefined, { signal: linkSignal }),
+    ]).then(
+      ([{ chatPreferences }, sites]) =>
+        chatPreferences?.openLinksWithoutPrompt || (site !== undefined && sites.includes(site)),
+      () => false,
+    );
+    write({ type: "link", session, url, ...(!trusted && { prompt: miniLinkPrompt(site) }) });
+  }
   function receive(action: MiniChatAction) {
     if (action.type === "tray") {
       options.coverTray(action.covered);
@@ -299,6 +315,13 @@ export function createMiniChat(options: Options) {
     const target = selection ?? pages.notice;
     if (target?.botId !== botId || target.threadId !== threadId) return;
     if (action.type === "open") return options.reveal(botId);
+    if (action.type === "link") return void checkLink(account, action.url);
+    if (action.type === "trust")
+      return void bestEffort(
+        "trust menu bar link site",
+        rpc.trustedLinkSites.trust({ url: action.url }, { signal }),
+        signal,
+      );
     if (action.type === "image")
       return void target.image(action, (signal) =>
         loadMessageImage(options, scope, botId, action.artifactId, signal),

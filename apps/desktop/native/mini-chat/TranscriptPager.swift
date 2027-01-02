@@ -96,7 +96,8 @@ private struct TranscriptPage: View {
       // A click can beat the first snapshot. Land on the excerpt until the
       // real message arrives, without drawing it under the moving bubble.
       ScrollView {
-        Text(verbatim: chat.preview(for: bot).text)
+        let preview = chat.preview(for: bot)
+        MessageText(text: preview.text, markdown: preview.message?.markdown == true)
           .modifier(MessageBubble(outgoing: false))
           .onGeometryChange(for: CGFloat.self) {
             $0.size.height

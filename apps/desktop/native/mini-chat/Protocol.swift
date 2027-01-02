@@ -35,6 +35,7 @@ struct Bot: Decodable, Identifiable {
 struct Message: Decodable, Identifiable, Equatable {
   let id, text: String
   let outgoing: Bool
+  var markdown: Bool?
   var images: [String]?
   var overflow: Bool?
   var seq: Int?
@@ -49,6 +50,12 @@ struct Message: Decodable, Identifiable, Equatable {
 struct ImageKey: Hashable, Decodable {
   let botId, threadId, messageId, artifactId: String
   var conversation: ConversationKey { ConversationKey(bot: botId, thread: threadId) }
+}
+
+/// What to ask before opening a link to a site the reader has not trusted.
+struct LinkPrompt: Decodable {
+  let title, open: String
+  var always: String?
 }
 
 struct Transcript: Decodable, Equatable {
@@ -79,6 +86,7 @@ struct Update: Decodable {
     case thread(Transcript)
     case image(ImageKey, String?)
     case sent(String, String, Int)
+    case link(URL, LinkPrompt?)
     case error(String, String?, String, Bool)
   }
 
@@ -87,7 +95,7 @@ struct Update: Decodable {
 
   private enum Keys: CodingKey {
     case type, sound, session, bots, labels, anchor, botId, threadId, text, nonce, message, data, older,
-      seq
+      seq, url, prompt
   }
 
   init(from decoder: Decoder) throws {
@@ -117,6 +125,10 @@ struct Update: Decodable {
     case "sent":
       event = .sent(
         try string(.botId), try string(.nonce), try fields.decode(Int.self, forKey: .seq))
+    case "link":
+      event = .link(
+        try fields.decode(URL.self, forKey: .url),
+        try fields.decodeIfPresent(LinkPrompt.self, forKey: .prompt))
     case "error":
       event = .error(
         try string(.botId), try fields.decodeIfPresent(String.self, forKey: .nonce),
@@ -129,7 +141,7 @@ struct Update: Decodable {
 }
 
 struct Action: Encodable {
-  enum Kind: String, Encodable { case ready, select, close, send, older, read, open, tray, image }
+  enum Kind: String, Encodable { case ready, select, close, send, older, read, open, tray, image, link, trust }
   let type: Kind
   var session: String?
   var botId: String?
@@ -137,6 +149,7 @@ struct Action: Encodable {
   var messageId: String?
   var artifactId: String?
   var text: String?
+  var url: URL?
   var nonce: String?
   var displayedSeq: Int?
   var covered: Bool?

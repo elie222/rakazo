@@ -51,6 +51,8 @@ async function connect({ spaceId = "design", streamReplies = false, paused = fal
   }[] = [];
   const nextPage = new Map<string, Response | Promise<Response | undefined>>();
   const history = vi.fn<() => Response>();
+  const trustedSites = vi.fn<() => Promise<string[]>>(async () => []);
+  let openAll = false;
   const head = vi.fn<(botId: string) => Promise<string>>(
     async (id) => bots.find((b) => b.id === id)!.threadId,
   );
@@ -109,7 +111,11 @@ async function connect({ spaceId = "design", streamReplies = false, paused = fal
         const result = reply({
           userId: "viewer",
           spaceId: "design",
-          chatPreferences: { streamReplies, notificationSounds: true },
+          chatPreferences: {
+            streamReplies,
+            notificationSounds: true,
+            openLinksWithoutPrompt: openAll,
+          },
         });
         const pending = delayedSettings;
         delayedSettings = undefined;
@@ -131,6 +137,8 @@ async function connect({ spaceId = "design", streamReplies = false, paused = fal
           { cursor: 4, messages: [textMessage(4, "ready", bot.threadId)] },
         );
       }
+      if (path === "trustedLinkSites/list") return reply(await trustedSites());
+      if (path === "trustedLinkSites/trust") return reply({ site: "saved" });
       if (path === "threads/send") return reply({ seq: await send() });
       return reply({ ok: true });
     },
@@ -161,6 +169,10 @@ async function connect({ spaceId = "design", streamReplies = false, paused = fal
     history,
     head,
     send,
+    trustedSites,
+    openAllLinks: () => {
+      openAll = true;
+    },
     ready: () => receive({ type: "ready" }),
     coverTray,
     crash: () => crash(),
@@ -281,6 +293,39 @@ it("uses the signed-in Space without a web client and pins reads and sends to th
   expect(f.reveal).toHaveBeenCalledWith("a");
   f.action({ type: "close" });
   expect(f.calls("threads/subscribe")[0]?.signal.aborted).toBe(true);
+});
+
+it("asks before opening a link unless the reader trusts its site or turned the prompt off", async () => {
+  const f = await readyPanel();
+  f.action({ type: "select", ...studio });
+  await flush();
+  const open = async (url: string) => {
+    f.action({ type: "link", ...studio, url });
+    await flush();
+    return f.updates("link").at(-1);
+  };
+  const url = "https://docs.example.com/plan";
+  const prompt = {
+    title: "Open external link?",
+    open: "Open",
+    always: "Always open example.com",
+  };
+  expect(await open(url)).toMatchObject({ url, prompt });
+  f.trustedSites.mockRejectedValueOnce(new Error("offline"));
+  expect(await open(url)).toMatchObject({ url, prompt });
+
+  f.trustedSites.mockResolvedValue(["example.com"]);
+  expect(await open(url)).not.toHaveProperty("prompt");
+  expect(await open("https://example.com.attacker.test/")).toHaveProperty("prompt");
+  f.openAllLinks();
+  expect(await open("https://elsewhere.test/")).not.toHaveProperty("prompt");
+
+  const answered = f.updates("link").length;
+  await open("file:///etc/hosts");
+  expect(f.updates("link")).toHaveLength(answered);
+  f.action({ type: "trust", ...studio, url });
+  await flush();
+  expect(f.calls("trustedLinkSites/trust").map((call) => call.input)).toEqual([{ url }]);
 });
 
 it("delivers a retry receipt to the original bot after switching chats", async () => {
