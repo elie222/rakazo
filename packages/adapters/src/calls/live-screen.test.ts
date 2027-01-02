@@ -21,6 +21,7 @@ it("requires the caller's private bot with computer access and no deny rule", as
   devices.pairedSince = async (_, id) => (id === device.deviceId ? new Date(0) : null);
   const target = { app: "Notes", deviceId: device.deviceId, liveGrant: "grant" };
   const rules: { effect: string; matchKind: string; matchValue: string }[] = [];
+  let botRules: unknown[] = [];
   let owner = "owner";
   let disabledBuiltinTools: string[] = [];
   const prisma = {
@@ -29,6 +30,7 @@ it("requires the caller's private bot with computer access and no deny rule", as
         where.userId === owner && where.conversationMode === "private"
           ? { id: "bot", disabledBuiltinTools }
           : null,
+      findUnique: async () => ({ id: "bot", approvalRules: botRules }),
     },
     space: {
       findUniqueOrThrow: async () => ({
@@ -48,6 +50,21 @@ it("requires the caller's private bot with computer access and no deny rule", as
   disabledBuiltinTools = ["user_computer_act"];
   expect(await check()).toBeUndefined();
   disabledBuiltinTools = [];
+
+  // A block for this bot alone stops its live control, and no one else's.
+  botRules = [
+    {
+      id: "rule",
+      userId: "owner",
+      effect: "deny",
+      matchKind: "tool",
+      matchValue: "user_computer_act",
+      createdAt: new Date(0).toISOString(),
+    },
+  ];
+  expect(await check()).toBeUndefined();
+  expect(await liveScreenApprovalId(prisma, devices, actor, undefined, target)).toBe("grant");
+  botRules = [];
 
   // Non-owner bot is denied.
   owner = "other";

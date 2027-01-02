@@ -257,6 +257,7 @@ describe("tickRoutineWatch", () => {
         bot: {
           findUnique: vi.fn(async () => ({
             id: "bot-1",
+            approvalRules: [],
             computer: { id: "computer-1", scope: "team", kind: "vm" },
           })),
         },
@@ -982,6 +983,7 @@ describe("tool results", () => {
           spaceSettingOverride: { findUnique: vi.fn(async () => null) },
           actionApprovalRule: { findMany: vi.fn(async () => []) },
           userActionApprovalRule: { findMany: vi.fn(async () => []) },
+          bot: { findUnique: vi.fn(async () => ({ id: "bot-1", approvalRules: [] })) },
         },
         connector: {
           discoverTools: vi.fn(async () => [
@@ -1048,6 +1050,7 @@ describe("tickRoutineWatch on a computer", () => {
         bot: {
           findUnique: vi.fn(async () => ({
             id: "bot-1",
+            approvalRules: [],
             computer,
           })),
         },
@@ -2407,6 +2410,7 @@ describe("watch tool guard", () => {
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => rules) },
+        bot: { findUnique: vi.fn(async () => ({ id: "bot-1", approvalRules: [] })) },
       },
       connector: {
         discoverTools: vi.fn(async () => [
@@ -2614,6 +2618,7 @@ describe("watch tool guard", () => {
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => []) },
+        bot: { findUnique: vi.fn(async () => ({ id: "bot-1", approvalRules: [] })) },
         capabilityInstall: {
           findMany: vi.fn().mockResolvedValue([install]),
           findFirst: vi.fn().mockResolvedValue(install),
@@ -2718,6 +2723,7 @@ it("loads authorized connection context for discovery, creation validation and c
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
       actionApprovalRule: { findMany: vi.fn(async () => []) },
       userActionApprovalRule: { findMany: vi.fn(async () => rules) },
+      bot: { findUnique: vi.fn(async () => ({ id: "bot-1", approvalRules: [] })) },
     },
     connector: { discoverTools, execute },
   } as unknown as RoutineWatchTickDeps;

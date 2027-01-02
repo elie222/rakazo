@@ -11,7 +11,6 @@ import {
   APPROVAL_RULE_EFFECTS,
   approvalRuleApplies,
   approvalRuleChoiceGroups,
-  approvalRuleChoices,
   approvalRuleEffectChoices,
   approvalRulePath,
   awayModeChoices,
@@ -20,7 +19,7 @@ import {
   withSavedApprovalRule,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
-import { approvalRuleTitle } from "@rakazo/i18n/approval-action";
+import { approvalRulePickerChoices, approvalRuleTitle } from "@rakazo/i18n/approval-action";
 import {
   Button,
   Command,
@@ -52,13 +51,17 @@ type Change =
   | { kind: "rule"; rule: Pick<ActionApprovalRule, "effect" | "matchKind" | "matchValue"> }
   | { kind: "remove"; rule: ActionApprovalRule };
 
-/** Approvals for the account, or for the bound Space when it customizes them. */
-export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
+/**
+ * Approvals for the account, or for the bound Space when it customizes them. With a bot, only the
+ * rules the person sets for that bot.
+ */
+export function ApprovalRulesSettings({ scope, botId }: { scope?: SettingsScope; botId?: string }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const input = { scope };
-  const rulesQuery = useQuery(queries.approvalRules.list.queryOptions({ input }));
+  const ruleInput = { scope, botId };
+  const rulesQuery = useQuery(queries.approvalRules.list.queryOptions({ input: ruleInput }));
   const autoReviewQuery = useQuery(queries.autoReview.get.queryOptions({ input }));
   const rules = rulesQuery.data ?? [];
   const autoReview = autoReviewQuery.data ?? null;
@@ -82,7 +85,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
         return setAutoReview(await rpc.autoReview.set({ scope, awayMode: next.awayMode }));
       }
       if (next.kind === "rule") return putRule(next.rule, rpc);
-      await rpc.approvalRules.remove({ scope, id: next.rule.id });
+      await rpc.approvalRules.remove({ ...ruleInput, id: next.rule.id });
       await setRules((current) => current.filter((other) => other.id !== next.rule.id));
     },
   });
@@ -110,8 +113,10 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
     : [];
 
   function setRules(update: (current: ActionApprovalRule[]) => ActionApprovalRule[]) {
-    return writeSaved(queryClient, queries.approvalRules.list.queryKey({ input }), (current) =>
-      update(current ?? []),
+    return writeSaved(
+      queryClient,
+      queries.approvalRules.list.queryKey({ input: ruleInput }),
+      (current) => update(current ?? []),
     );
   }
 
@@ -125,7 +130,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
   ) {
     if (rule.matchKind === "category") return;
     const saved = await rpc.approvalRules.set({
-      scope,
+      ...ruleInput,
       effect: rule.effect,
       matchKind: rule.matchKind,
       matchValue: rule.matchValue,
@@ -154,57 +159,28 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
 
   return (
     <div data-testid="approval-settings" className="space-y-8">
-      <SettingsGroup>
-        <SettingsRow
-          label={<Trans>Mode</Trans>}
-          control={
-            <ToggleGroup
-              aria-label={t`Mode`}
-              data-testid="approval-mode"
-              value={autoReview ? [autoReview.mode] : []}
-              onValueChange={([next]) => {
-                if (next && autoReview && next !== autoReview.mode) {
-                  const nextMode = next as ApprovalMode;
-                  change.run({
-                    kind: "mode",
-                    mode: nextMode,
-                    awayMode: nextAwayModeForModeChange(
-                      autoReview.mode,
-                      autoReview.awayMode,
-                      nextMode,
-                      autoReview.checkerAvailable,
-                    ),
-                  });
-                }
-              }}
-              disabled={loading || saving || !autoReview}
-              spacing={1}
-              variant="segmented"
-              size="sm"
-            >
-              {modes.map(({ mode, label }) => (
-                <ToggleGroupItem key={mode} value={mode}>
-                  {label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          }
-        >
-          {modeDetail ? (
-            <p className="mt-1 text-body-sm text-muted-foreground">{modeDetail}</p>
-          ) : null}
-        </SettingsRow>
-        {awayChoices.length > 0 ? (
+      {botId ? null : (
+        <SettingsGroup>
           <SettingsRow
-            label={<Trans>When you’re away</Trans>}
+            label={<Trans>Mode</Trans>}
             control={
               <ToggleGroup
-                aria-label={t`When you’re away`}
-                data-testid="approval-away-mode"
-                value={resolvedAwayMode ? [resolvedAwayMode] : []}
+                aria-label={t`Mode`}
+                data-testid="approval-mode"
+                value={autoReview ? [autoReview.mode] : []}
                 onValueChange={([next]) => {
-                  if (next && next !== resolvedAwayMode) {
-                    change.run({ kind: "awayMode", awayMode: next as ApprovalMode });
+                  if (next && autoReview && next !== autoReview.mode) {
+                    const nextMode = next as ApprovalMode;
+                    change.run({
+                      kind: "mode",
+                      mode: nextMode,
+                      awayMode: nextAwayModeForModeChange(
+                        autoReview.mode,
+                        autoReview.awayMode,
+                        nextMode,
+                        autoReview.checkerAvailable,
+                      ),
+                    });
                   }
                 }}
                 disabled={loading || saving || !autoReview}
@@ -212,7 +188,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
                 variant="segmented"
                 size="sm"
               >
-                {awayChoices.map(({ mode, label }) => (
+                {modes.map(({ mode, label }) => (
                   <ToggleGroupItem key={mode} value={mode}>
                     {label}
                   </ToggleGroupItem>
@@ -220,21 +196,52 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
               </ToggleGroup>
             }
           >
-            <p className="mt-1 text-body-sm text-muted-foreground">
-              <Trans>Routines, webhooks, and messages from others.</Trans>
-            </p>
+            {modeDetail ? (
+              <p className="mt-1 text-body-sm text-muted-foreground">{modeDetail}</p>
+            ) : null}
           </SettingsRow>
-        ) : null}
-      </SettingsGroup>
+          {awayChoices.length > 0 ? (
+            <SettingsRow
+              label={<Trans>When you’re away</Trans>}
+              control={
+                <ToggleGroup
+                  aria-label={t`When you’re away`}
+                  data-testid="approval-away-mode"
+                  value={resolvedAwayMode ? [resolvedAwayMode] : []}
+                  onValueChange={([next]) => {
+                    if (next && next !== resolvedAwayMode) {
+                      change.run({ kind: "awayMode", awayMode: next as ApprovalMode });
+                    }
+                  }}
+                  disabled={loading || saving || !autoReview}
+                  spacing={1}
+                  variant="segmented"
+                  size="sm"
+                >
+                  {awayChoices.map(({ mode, label }) => (
+                    <ToggleGroupItem key={mode} value={mode}>
+                      {label}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              }
+            >
+              <p className="mt-1 text-body-sm text-muted-foreground">
+                <Trans>Routines, webhooks, and messages from others.</Trans>
+              </p>
+            </SettingsRow>
+          ) : null}
+        </SettingsGroup>
+      )}
       {/* Spending is the person's own across every Space, so it is set with the account's approvals. */}
       {scope === "account" ? <SpendingLimitSettings /> : null}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <SectionHeading variant="heading">
-            <Trans>Rules</Trans>
+          <SectionHeading variant={botId ? "label" : "heading"}>
+            {botId ? <Trans>Approval rules</Trans> : <Trans>Rules</Trans>}
           </SectionHeading>
           <AddRulePicker
-            choices={approvalRuleChoices(rules)}
+            choices={approvalRulePickerChoices(rules, Boolean(botId))}
             disabled={loading || Boolean(loadFailed) || saving}
             // An app or tool that already has a rule is not offered, so a pick always adds one.
             onPick={({ matchKind, matchValue }) =>
@@ -245,6 +252,11 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
             }
           />
         </div>
+        {botId && !approvalRuleApplies(autoReview?.mode, "always_allow", resolvedAwayMode) ? (
+          <p className="text-body-sm text-muted-foreground">
+            <Trans>Only Block rules apply in Never ask.</Trans>
+          </p>
+        ) : null}
         <div className="space-y-6">
           {groups.map(({ effect, title }) => {
             const matching = rules.filter((rule) => rule.effect === effect);
@@ -257,7 +269,11 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
                 data-unused={unused || undefined}
                 className={unused ? "opacity-50" : undefined}
               >
-                <SettingsGroup title={title} data-testid={`approval-rules-${effect}`}>
+                <SettingsGroup
+                  // Each row shows its effect, and the bot's panel has no room for more headings.
+                  title={botId ? undefined : title}
+                  data-testid={`approval-rules-${effect}`}
+                >
                   {matching.map((rule) => {
                     const path = approvalRulePath(rule);
                     return (
@@ -311,7 +327,8 @@ function AddRulePicker({
     text: (choice) => [choice.label, choice.matchValue],
   });
   const groups = approvalRuleChoiceGroups(visible);
-  const headings: Record<ApprovalRuleChoice["matchKind"], string> = {
+  const headings: Record<ApprovalRuleChoice["matchKind"], string | undefined> = {
+    site: undefined,
     command: t`Shell commands`,
     tool: t`Tools`,
   };

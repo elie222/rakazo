@@ -12,6 +12,9 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../../../components/settings/ApprovalRulesSettings", () => ({
+  ApprovalRulesSettings: () => null,
+}));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     // No earlier versions of the computer's files to restore.

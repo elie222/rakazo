@@ -394,6 +394,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openImportSetup,
     openAgentImport,
   } = useShellSettings({
+    openBotSettings: (botId) => openChatSettings("bot", botId, undefined, true),
     approvalOverrides: () => queryClient.fetchQuery(queries.spaceSettings.overrides.queryOptions()),
     overlay,
     setOverlay,
@@ -450,7 +451,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     (inGroup
       ? Boolean(activeGroup && activeSnapshot)
       : bots.length === 0 || Boolean(active && activeSnapshot));
-
   useShellReadyMarks({
     botsLoaded: initialBotsLoaded,
     active,

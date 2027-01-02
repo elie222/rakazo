@@ -934,6 +934,19 @@ describe("watchToolRefusal", () => {
 });
 
 describe("every-site rules", () => {
+  it("lets one bot open pages too, but nothing that pays or watches", () => {
+    const decide = (toolName: string, ownBot?: true) =>
+      resolveActionApprovalDetail({
+        toolName,
+        site: "example.com",
+        rules: [{ ...everySite("always_allow"), ...(ownBot && { ownBot }) }],
+      }).source;
+    expect(decide("web_fetch", true)).toBe("always_allow");
+    expect(decide("browser_navigate", true)).toBe("always_allow");
+    expect(decide("browser_navigate")).toBe("default");
+    expect(decide("paid_request", true)).toBe("default");
+  });
+
   const everySite = (effect: ActionApprovalRule["effect"]): ActionApprovalRule => ({
     effect,
     matchKind: "site",

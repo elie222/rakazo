@@ -147,6 +147,9 @@ vi.mock("./avatar-studio-popover", () => ({
     ) : null,
 }));
 vi.mock("../../../components/pages/PagesList", () => ({ PagesList: () => null }));
+vi.mock("../../../components/settings/ApprovalRulesSettings", () => ({
+  ApprovalRulesSettings: ({ botId }: { botId: string }) => <div data-rules-for={botId} />,
+}));
 
 import { BotSettings } from "./bot-panel";
 
@@ -294,6 +297,9 @@ describe("BotSettings rarely changed settings", () => {
     await renderSettings(onSave, { ...bot, disabledBuiltinTools: [] });
     for (const row of rows) expect(container.querySelector(`[id$="${row}"]`)).toBeNull();
     expect(container.querySelector('[data-testid="bot-settings-tools"]')).toBeNull();
+    await vi.waitFor(() =>
+      expect(container.querySelector(`[data-rules-for="${bot.id}"]`)).not.toBeNull(),
+    );
     const toggle = container.querySelector<HTMLButtonElement>('button[id$="-fleet-management"]')!;
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     await act(async () => toggle.click());

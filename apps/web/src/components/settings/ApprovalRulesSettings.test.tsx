@@ -124,7 +124,7 @@ beforeEach(() => {
   rpcMock.spendingLimit.get.mockResolvedValue({ limit: null, spent: 0, shown: false });
 });
 
-async function render(scope: "account" | "space" = "account") {
+async function render(scope: "account" | "space" = "account", botId?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const container = document.createElement("div");
   document.body.append(container);
@@ -132,7 +132,7 @@ async function render(scope: "account" | "space" = "account") {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <ApprovalRulesSettings scope={scope} />
+        <ApprovalRulesSettings {...(botId ? { botId } : { scope })} />
       </QueryClientProvider>,
     );
   });
@@ -257,6 +257,44 @@ it("moves an allowed tool to Blocked, then removes it", async () => {
       id: "rule-2",
     });
     await vi.waitFor(() => expect(container.querySelector(group("deny"))).toBeNull());
+    await act(async () => root.unmount());
+  } finally {
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("edits one bot's rules, every site included, without the mode, which stays the account's", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const site = { id: "a", effect: "require_approval", matchKind: "site", matchValue: "*" };
+  rpcMock.approvalRules.list.mockResolvedValue([]);
+  rpcMock.approvalRules.set.mockResolvedValue(site);
+  rpcMock.autoReview.get.mockResolvedValue({ ...settings, mode: "never", skipApprovals: true });
+  const { container, root } = await render(undefined, "bot-1");
+  try {
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("Only Block rules apply in Never ask."),
+    );
+    expect(container.querySelector('[data-testid="approval-mode"]')).toBeNull();
+    await act(async () => button(container, "Every site")!.click());
+    expect(rpcMock.approvalRules.list).toHaveBeenCalledWith({ botId: "bot-1" }, expect.anything());
+    const target = { botId: "bot-1", matchKind: "site", matchValue: "*" };
+    expect(rpcMock.approvalRules.set).toHaveBeenLastCalledWith({
+      ...target,
+      effect: "require_approval",
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelector(group("require_approval"))?.textContent).toContain(
+        "Every site",
+      ),
+    );
+    await act(async () => button(container, "Allow", group("require_approval"))?.click());
+    expect(rpcMock.approvalRules.set).toHaveBeenLastCalledWith({
+      ...target,
+      effect: "always_allow",
+    });
+    await act(async () => button(container, "Remove Every site")?.click());
+    expect(rpcMock.approvalRules.remove).toHaveBeenLastCalledWith({ botId: "bot-1", id: "a" });
     await act(async () => root.unmount());
   } finally {
     container.remove();

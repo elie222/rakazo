@@ -13,7 +13,7 @@ import {
   PushSessionEndedError,
   validateCreditOfferingChoice,
 } from "@rakazo/adapters";
-import type { ActionApprovalRule, Actor, Me, SettingsScope } from "@rakazo/contracts";
+import type { Actor, Me, SettingsScope } from "@rakazo/contracts";
 import { SpaceChangeKind, toggleStoredLab } from "@rakazo/contracts";
 import {
   abortableDelay,
@@ -38,22 +38,26 @@ import {
   isRecordNotFound,
   listApprovalRules,
   listAuditEvents,
+  listBotApprovalRules,
   listVoicePreferences,
   newestVoiceCredentialOrder,
   pageChangesScope,
   personalModelIn,
   readEffectiveApprovalRules,
   removeApprovalRule,
+  removeBotApprovalRule,
   runAsSystem,
   runAsTenant,
   saveApprovalRule,
   saveAutoReviewPreference,
+  saveBotApprovalRule,
   vaultChangesScope,
   voicePreferenceTarget,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
 import { writeAiDecision } from "../account/ai-decisions.js";
+import { approvalRuleDto } from "../account/approval-rules.js";
 import { desktopPresence, registerDesktopPush } from "../account/desktop-push.js";
 import { submitFeedback } from "../account/feedback.js";
 import { analyticsRoutes } from "../analytics/analytics-routes.js";
@@ -461,20 +465,29 @@ export function accountRoutes(ctx: RouterContext) {
         };
       }),
       list: authed.approvalRules.list.handler(async ({ context, input }) => {
+        if (input?.botId)
+          return listBotApprovalRules(deps.prisma, { ...context.actor, botId: input.botId });
         const rows = await listApprovalRules(deps.prisma, context.actor, input?.scope);
         return rows.map(approvalRuleDto);
       }),
       set: authed.approvalRules.set.handler(async ({ context, input }) => {
-        const { scope, expectedTarget, ...rule } = input;
-        const saved = await deps.prisma.$transaction((tx) =>
-          saveApprovalRule(tx, context.actor, rule, scope, expectedTarget),
-        );
+        const { scope, expectedTarget, botId, ...rule } = input;
+        const saved = botId
+          ? await saveBotApprovalRule(deps.prisma, { ...context.actor, botId }, rule)
+          : await deps.prisma.$transaction(async (tx) =>
+              approvalRuleDto(
+                await saveApprovalRule(tx, context.actor, rule, scope, expectedTarget),
+              ),
+            );
         await preferencesChanged(context.actor.userId);
-        return approvalRuleDto(saved);
+        return saved;
       }),
       remove: authed.approvalRules.remove.handler(async ({ context, input }) => {
+        const { id, botId, scope, expectedTarget } = input;
         await deps.prisma.$transaction((tx) =>
-          removeApprovalRule(tx, context.actor, input.id, input.scope, input.expectedTarget),
+          botId
+            ? removeBotApprovalRule(tx, { ...context.actor, botId }, id)
+            : removeApprovalRule(tx, context.actor, id, scope, expectedTarget),
         );
         await preferencesChanged(context.actor.userId);
         return { ok: true as const };
@@ -862,22 +875,6 @@ export function accountRoutes(ctx: RouterContext) {
         prepareVoice(deps, context.actor, { ...input, signal: context.signal }),
       ),
     },
-  };
-}
-
-function approvalRuleDto(row: {
-  id: string;
-  effect: string;
-  matchKind: string;
-  matchValue: string;
-  createdAt: Date;
-}): ActionApprovalRule {
-  return {
-    id: row.id,
-    effect: row.effect as ActionApprovalRule["effect"],
-    matchKind: row.matchKind as ActionApprovalRule["matchKind"],
-    matchValue: row.matchValue,
-    createdAt: row.createdAt.toISOString(),
   };
 }
 

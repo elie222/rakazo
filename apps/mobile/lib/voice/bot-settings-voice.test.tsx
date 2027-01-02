@@ -447,6 +447,15 @@ describe("bot settings device voice menu", () => {
     ])
       expect(container.querySelector(`[aria-label="${label}"]`)).toBeNull();
     expect(container.textContent).toContain("Permissions");
+    await act(async () =>
+      [...container.querySelectorAll<HTMLElement>("button")]
+        .find((node) => node.textContent === "Approval rules")!
+        .click(),
+    );
+    expect(mocks.push).toHaveBeenCalledWith({
+      pathname: "/approvals",
+      params: { botId: "bot-fixture", name: expect.any(String) },
+    });
     const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]')!;
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     await act(async () => toggle.click());

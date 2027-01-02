@@ -1,5 +1,11 @@
-import type { ApprovalMode, EffectiveApprovalTarget, SettingsScope } from "@rakazo/contracts";
+import type {
+  ActionApprovalRule,
+  ApprovalMode,
+  EffectiveApprovalTarget,
+  SettingsScope,
+} from "@rakazo/contracts";
 import {
+  ActionApprovalRuleSchema,
   ANY_SITE_RULE_VALUE,
   APPROVAL_RULES_CHANGED,
   connectionToolRuleValue,
@@ -27,6 +33,7 @@ type Scope = { userId: string; spaceId: string };
 type ConfirmationsTx = ConfirmationsClient & Pick<Prisma.TransactionClient, "$queryRaw">;
 type ConfirmationsClient = Pick<
   PrismaClient,
+  | "bot"
   | "space"
   | "spaceSettingOverride"
   | "actionApprovalRule"
@@ -178,25 +185,69 @@ export function readEffectiveApprovalRules(prisma: PrismaClient, actor: Scope) {
   );
 }
 
+/** The person's rules, and with `botId` the ones they set for that bot too. */
 export async function listApprovalRules(
   prisma: ConfirmationsClient,
-  scope: Scope,
+  scope: Scope & { botId?: string },
   requested?: SettingsScope,
 ) {
   const orderBy = { createdAt: "asc" } as const;
   const target = await confirmationsTarget(prisma, scope, requested);
-  const rows =
+  const [rows, bot] = await Promise.all([
     target === "account"
-      ? await prisma.userActionApprovalRule.findMany({ where: { userId: scope.userId }, orderBy })
-      : await prisma.actionApprovalRule.findMany({
+      ? prisma.userActionApprovalRule.findMany({ where: { userId: scope.userId }, orderBy })
+      : prisma.actionApprovalRule.findMany({
           where: { spaceId: scope.spaceId, createdByUserId: scope.userId },
           orderBy,
-        });
-  // Account rules can also apply outside this organization. Keep the stored copy intact.
-  if (!rows.some((rule) => rule.effect === "always_allow")) return rows;
-  return (await organizationPolicyForSpace(prisma, scope.spaceId)).allowPermanentApprovals
-    ? rows
-    : rows.filter((rule) => rule.effect !== "always_allow");
+        }),
+    scope.botId
+      ? prisma.bot.findUnique({
+          where: { id: scope.botId, spaceId: scope.spaceId },
+          select: { id: true, approvalRules: true },
+        })
+      : null,
+  ]);
+  const botRules = bot ? botApprovalRulesFor(bot, scope.userId) : [];
+  return withoutRevokedAllows(prisma, scope.spaceId, [
+    ...rows,
+    ...botRules.map((rule) => ({
+      ...rule,
+      createdAt: new Date(rule.createdAt),
+      ownBot: true as const,
+    })),
+  ]);
+}
+
+/** Account rules can also apply outside this organization. Keep the stored copy intact. */
+export async function withoutRevokedAllows<Rule extends { effect: string }>(
+  prisma: ConfirmationsClient,
+  spaceId: string,
+  rules: Rule[],
+) {
+  if (!rules.some((rule) => rule.effect === "always_allow")) return rules;
+  return (await organizationPolicyForSpace(prisma, spaceId)).allowPermanentApprovals
+    ? rules
+    : rules.filter((rule) => rule.effect !== "always_allow");
+}
+
+/** Each person's rules for the bot, in one list on it. */
+const StoredBotRulesSchema = z.array(ActionApprovalRuleSchema.extend({ userId: z.string() }));
+type StoredBotRules = { id: string; approvalRules: unknown };
+
+export function storedBotRules(bot: StoredBotRules) {
+  return readJsonColumn(
+    StoredBotRulesSchema,
+    bot.approvalRules,
+    { table: "bots", column: "approvalRules", id: bot.id },
+    "reject",
+  );
+}
+
+/** The rules this person set for the bot, which hold for their own runs alone. */
+export function botApprovalRulesFor(bot: StoredBotRules, userId: string): ActionApprovalRule[] {
+  return storedBotRules(bot).flatMap(({ userId: setBy, ...rule }) =>
+    setBy === userId ? [rule] : [],
+  );
 }
 
 /**
@@ -227,19 +278,12 @@ export async function lockAccountApprovals(
   await advisoryLock(tx, approvalAccountLock(scope.userId));
 }
 
-/**
- * Saves a rule once and drops any other effect on the same match in the same copy, so a match
- * has one rule. Tool paths on a connection match exactly, other targets ignore case, and the lock
- * keeps concurrent saves of different effects from both landing. Runs in the caller's transaction.
- */
-export async function saveApprovalRule(
-  tx: ConfirmationsTx,
+/** The rule as it is stored, refused when nobody may save it. */
+export async function checkedApprovalRule<Input extends ApprovalRuleInput>(
+  tx: ConfirmationsClient,
   scope: Scope,
-  input: ApprovalRuleInput,
-  requested?: SettingsScope,
-  expected?: EffectiveApprovalTarget,
-  keepStricter = false,
-) {
+  input: Input,
+): Promise<Input> {
   // The row stores the match value repaired, so the lock, the comparison and the save go by that.
   const cleanedMatchValue = storedText(input.matchValue, "matchValue");
   const normalizedCommand =
@@ -276,6 +320,23 @@ export async function saveApprovalRule(
     !(await organizationPolicyForSpace(tx, scope.spaceId)).allowPermanentApprovals
   )
     throw new OrganizationApprovalError("permanent approvals");
+  return rule;
+}
+
+/**
+ * Saves a rule once and drops any other effect on the same match in the same copy, so a match
+ * has one rule. Tool paths on a connection match exactly, other targets ignore case, and the lock
+ * keeps concurrent saves of different effects from both landing. Runs in the caller's transaction.
+ */
+export async function saveApprovalRule(
+  tx: ConfirmationsTx,
+  scope: Scope,
+  input: ApprovalRuleInput,
+  requested?: SettingsScope,
+  expected?: EffectiveApprovalTarget,
+  keepStricter = false,
+) {
+  const rule = await checkedApprovalRule(tx, scope, input);
   const target = await approvalWriteTarget(tx, scope, requested, expected);
   const account = target === "account";
   const value = approvalRuleTargetKey(rule.matchKind, rule.matchValue);

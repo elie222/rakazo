@@ -223,9 +223,9 @@ export function withSavedApprovalRule(
   ];
 }
 
-/** A built-in tool or shell command a person can add a rule for. */
+/** A built-in tool, a shell command, or every site for one bot, that a person can add a rule for. */
 export type ApprovalRuleChoice = {
-  matchKind: "tool" | "command";
+  matchKind: "site" | "command" | "tool";
   matchValue: string;
   label: string;
 };
@@ -264,18 +264,15 @@ export function approvalRuleChoices(
 }
 
 type ApprovalRuleChoiceGroup = {
-  kind: "command" | "tool";
+  kind: ApprovalRuleChoice["matchKind"];
   choices: ApprovalRuleChoice[];
 };
 
-/** Split filtered rule choices into non-empty shell command and built-in tool groups. */
+/** Split filtered rule choices into non-empty groups: every site, shell commands, built-in tools. */
 export function approvalRuleChoiceGroups(
   choices: ReadonlyArray<ApprovalRuleChoice>,
 ): ApprovalRuleChoiceGroup[] {
-  const commands = choices.filter((choice) => choice.matchKind === "command");
-  const tools = choices.filter((choice) => choice.matchKind === "tool");
-  return [
-    ...(commands.length > 0 ? [{ kind: "command" as const, choices: commands }] : []),
-    ...(tools.length > 0 ? [{ kind: "tool" as const, choices: tools }] : []),
-  ];
+  return (["site", "command", "tool"] as const)
+    .map((kind) => ({ kind, choices: choices.filter((choice) => choice.matchKind === kind) }))
+    .filter((group) => group.choices.length > 0);
 }

@@ -62,6 +62,13 @@ changes until you choose **Apply now**. It can suggest allowing, asking first, b
 removing your rule for one tool or one site. In **Never ask** only a block takes effect, so there
 it only suggests adding or removing a block.
 
+To trust one bot more or less than your others, open its settings and add **Approval rules** there,
+for a tool, a shell command or **Every site**. They are checked together with the rules above: a
+block anywhere wins, then the more specific rule, and between equals **Ask** beats **Allow**. For
+example, set **Every site** to **Allow** for a research bot and it fetches and opens pages without a
+card; paid requests and watches still ask. These rules are yours alone, even on a bot you share. A
+duplicate of the bot keeps them, and a bot it creates keeps only the ones that ask or block.
+
 To stop one bot from ever using a tool, open the bot's settings, expand **Advanced**, and use
 **Disable a tool** under **Tools**.
 

@@ -123,7 +123,7 @@ export async function liveScreenApprovalId(
         }),
     devices.connected(actor.userId, deviceId),
     devices.pairedSince(actor.userId, deviceId),
-    listApprovalRules(prisma, actor),
+    listApprovalRules(prisma, { ...actor, botId }),
   ]);
   if (
     (botId !== undefined &&

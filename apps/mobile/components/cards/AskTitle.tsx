@@ -19,8 +19,12 @@ import { NativeSymbol } from "../native/native-symbol";
 
 const APPROVAL_SETTINGS = "approval-settings";
 
-/** The card's answers save to the Space's own approvals when it keeps its own. */
-async function openApprovalSettings(router: ReturnType<typeof useRouter>) {
+/**
+ * The card's answers save to the Space's own approvals when it keeps its own. A card the person's
+ * rule for one bot asked for names that bot.
+ */
+async function openApprovalSettings(router: ReturnType<typeof useRouter>, botId?: string) {
+  if (botId) return router.push({ pathname: "/approvals", params: { botId } });
   const spaceId = selectedSpaceId();
   const overrides = await bestEffort(
     "read the Space's own settings",
@@ -38,11 +42,13 @@ async function openApprovalSettings(router: ReturnType<typeof useRouter>) {
  */
 export function AskTitle({
   block,
+  botId,
   muted,
   textProps,
   onAnswer,
 }: {
   block: Extract<MessageBlock, { kind: "ask" }>;
+  botId?: string;
   muted: boolean;
   textProps: TextProps;
   /** Given while the viewer can answer the card. */
@@ -71,16 +77,18 @@ export function AskTitle({
             ? t`Update instructions?`
             : plainAskTitle(block.text ?? "")}
       </Text>
-      {menu ? <ApprovalMenu block={block} onAnswer={onAnswer} /> : null}
+      {menu ? <ApprovalMenu block={block} botId={botId} onAnswer={onAnswer} /> : null}
     </View>
   );
 }
 
 function ApprovalMenu({
   block,
+  botId,
   onAnswer,
 }: {
   block: Extract<MessageBlock, { kind: "ask" }>;
+  botId?: string;
   onAnswer: (answer: string) => Promise<void>;
 }) {
   const { t } = useLingui();
@@ -105,7 +113,7 @@ function ApprovalMenu({
       colorScheme={appearance}
       onPressAction={({ nativeEvent }) =>
         nativeEvent.event === APPROVAL_SETTINGS
-          ? void openApprovalSettings(router)
+          ? void openApprovalSettings(router, block.botRule && botId)
           : onAnswer(nativeEvent.event).catch((error: unknown) =>
               Alert.alert(t`Could not submit answer`, errorText(error, t`Please try again.`)),
             )

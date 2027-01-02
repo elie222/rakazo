@@ -204,7 +204,7 @@ export const Transcript = memo(function Transcript({
   ) => Promise<void>;
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
   onOpenAgentImport?: () => void;
-  onOpenApprovalSettings?: () => void;
+  onOpenApprovalSettings?: (botId?: string) => void;
   rpc: ReturnType<typeof createSpaceRpc>;
 }) {
   const { t } = useLingui();

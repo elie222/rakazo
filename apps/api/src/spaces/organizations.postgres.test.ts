@@ -1463,6 +1463,39 @@ describePostgres("organizations (PostgreSQL)", () => {
     expect(sandbox.destroyed).toEqual([`sb-account-${suffix}`]);
   });
 
+  it("takes a deleted account's rules off other people's bots", async () => {
+    const ada = await signup();
+    const grace = await signup();
+    const work = await client(grace).organizations.create({ name: "Work" });
+    // Joining an organization also joins its default Space.
+    await system.member.create({
+      data: {
+        id: randomUUID(),
+        organizationId: work.id,
+        userId: ada.userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    const bot = await system.bot.create({
+      data: { spaceId: work.id, userId: grace.userId, name: "Helper", color: "blue" },
+    });
+    for (const actor of [ada, grace])
+      await client(asUser(actor, work.id)).approvalRules.set({
+        botId: bot.id,
+        effect: "deny",
+        matchKind: "tool",
+        matchValue: "shell",
+      });
+
+    await runAsSystem("organizations test", () =>
+      deleteAccountContent(deps() as Parameters<typeof deleteAccountContent>[0], ada.userId),
+    );
+
+    const { approvalRules } = await system.bot.findUniqueOrThrow({ where: { id: bot.id } });
+    expect(approvalRules).toEqual([expect.objectContaining({ userId: grace.userId })]);
+  });
+
   it("recounts the seats of a surviving co-owned organization when an owner is deleted", async () => {
     const ada = await signup();
     const grace = await signup();

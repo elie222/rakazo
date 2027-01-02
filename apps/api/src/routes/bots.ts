@@ -56,6 +56,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   assertCanChangeBot,
   assertCanRestoreLockedBot,
+  botApprovalRulesFor,
   botAsSeenBy,
   botProfileLabelsChanged,
   commitBotUpdate,
@@ -384,6 +385,7 @@ export function botsRoutes(ctx: RouterContext) {
           disabledBuiltinTools: source.disabledBuiltinTools,
           allSkills: source.allSkills,
           allowedSkillIds: source.allowedSkillIds,
+          approvalRules: botApprovalRulesFor(source, context.actor.userId),
           replyMode: source.replyMode,
           conversationMode: conversationModeOf(source),
         });

@@ -5,8 +5,9 @@ import {
   ALWAYS_ALLOW_COMMANDS_LABEL,
   ANY_SITE_RULE_VALUE,
 } from "@rakazo/contracts";
-import type { AppPermissionTool } from "@rakazo/core";
+import type { AppPermissionTool, ApprovalRuleChoice } from "@rakazo/core";
 import {
+  approvalRuleChoices,
   approvalRuleLabel,
   appToolLabel,
   appToolPermissionActions,
@@ -33,6 +34,16 @@ export function allowEverySiteLabel(): string {
 export function approvalRuleTitle(rule: ActionApprovalRule): string {
   if (rule.matchKind === "site" && rule.matchValue === ANY_SITE_RULE_VALUE) return t`Every site`;
   return approvalRuleLabel(rule);
+}
+
+/** What the rule picker lists. One bot's rules can also cover every site it opens. */
+export function approvalRulePickerChoices(
+  rules: readonly ActionApprovalRule[],
+  forBot: boolean,
+): ApprovalRuleChoice[] {
+  const choices = approvalRuleChoices(rules);
+  if (!forBot || rules.some((rule) => rule.matchValue === ANY_SITE_RULE_VALUE)) return choices;
+  return [{ matchKind: "site", matchValue: ANY_SITE_RULE_VALUE, label: t`Every site` }, ...choices];
 }
 
 export function toolApprovalSource(source: string, provider?: string) {

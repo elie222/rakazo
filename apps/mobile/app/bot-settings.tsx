@@ -814,6 +814,12 @@ function BotSettings() {
                   onCrossSpaceCommunicationChange={savePermission(crossSpace)}
                   fleetManagement={fleet.value}
                   onFleetManagementChange={savePermission(fleet)}
+                  onOpenApprovalRules={() =>
+                    router.push({
+                      pathname: "/approvals",
+                      params: { botId: bot.id, name: bot.name },
+                    })
+                  }
                   disabled={saving.pending || !canEdit}
                 />
                 <BotSkillsGroup

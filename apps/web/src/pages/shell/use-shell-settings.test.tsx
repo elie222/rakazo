@@ -10,10 +10,12 @@ import { useShellSettings } from "./use-shell-settings";
 let root: Root;
 let settings: ReturnType<typeof useShellSettings>;
 const setOverlay = vi.fn<(overlay: ShellOverlay) => void>();
+const openBotSettings = vi.fn<(botId: string) => void>();
 
 function Probe({ overrides }: { overrides: string[] }) {
   settings = useShellSettings({
     approvalOverrides: () => Promise.resolve(overrides),
+    openBotSettings,
     overlay: null,
     setOverlay,
     searchParams: new URLSearchParams(),
@@ -48,6 +50,13 @@ it("keeps one openApprovalSettings across renders and still reads the latest sta
   });
 });
 
+it("opens one bot's settings for a card its own rule asked for", async () => {
+  await act(() => root.render(<Probe overrides={[]} />));
+  await act(async () => settings.openApprovalSettings("bot-1"));
+  expect(openBotSettings).toHaveBeenCalledWith("bot-1");
+  expect(setOverlay).not.toHaveBeenCalled();
+});
+
 it("keeps a settings link missing from cache until the roster refreshes", async () => {
   const space = (id: string) => ({
     id,
@@ -65,6 +74,7 @@ it("keeps a settings link missing from cache until the roster refreshes", async 
   function LinkedSettings({ refreshed }: { refreshed: boolean }) {
     settings = useShellSettings({
       approvalOverrides: async () => [],
+      openBotSettings,
       overlay: { kind: "settings", section: "general", spaceId: work.id },
       setOverlay,
       searchParams: new URLSearchParams(),

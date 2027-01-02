@@ -3,6 +3,7 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { FakeSandboxProvider, listVaultItems } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { pollUntil } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -13,6 +14,9 @@ import {
   ensureComputerRecord,
   installAuditEventStore,
   leaveInvitedSpaces,
+  leaveOrganizationSpaces,
+  lockRows,
+  lockSpaceDeletion,
   MAX_OPEN_SPACE_INVITES,
   organizationForMember,
   organizationSeatCount,
@@ -614,6 +618,103 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     ]);
     expect(await items(fresh.id)).toEqual([]);
   });
+
+  it.each(["is removed from the Space", "leaves the Space", "is removed from the organization"])(
+    "drops only their own rules for its bots when someone %s",
+    async (way) => {
+      const owner = await person("owner");
+      const invitee = await person("invitee");
+      const home = await sharedSpace(owner, "Home");
+      const inHome = inSpace(invitee.actor, home);
+      const join = async () =>
+        call(invitee.actor, "spaces/invites/accept", { token: await invite(owner, home) });
+      await join();
+      const bot = await system.bot.create({
+        data: { spaceId: home, userId: owner.id, name: "Helper", color: "test" },
+      });
+      const allow = (actor: Actor, matchValue: string) =>
+        call(actor, "approvalRules/set", {
+          botId: bot.id,
+          effect: "always_allow",
+          matchKind: "tool",
+          matchValue,
+        });
+      expect((await allow(inHome, "shell")).status).toBe(200);
+      expect((await allow(inHome, "send_email")).status).toBe(200);
+      expect((await allow(inSpace(owner.actor, home), "web_fetch")).status).toBe(200);
+      const before = await system.bot.findUniqueOrThrow({ where: { id: bot.id } });
+
+      if (way === "is removed from the Space")
+        await call(inSpace(owner.actor, home), "spaces/members/remove", {
+          spaceId: home,
+          userId: invitee.id,
+        });
+      else if (way === "leaves the Space")
+        await call(inHome, "spaces/members/leave", { spaceId: home });
+      else
+        await leaveOrganizationSpaces(
+          departing(),
+          { organizationId: owner.organizationId, userId: invitee.id, removedBy: owner.id },
+          async () => undefined,
+        );
+
+      const after = await system.bot.findUniqueOrThrow({ where: { id: bot.id } });
+      expect(after.approvalRules).toEqual([
+        expect.objectContaining({ userId: owner.id, matchValue: "web_fetch" }),
+      ]);
+      expect(after.updatedAt).toEqual(before.updatedAt);
+      await join();
+      expect((await call(inHome, "approvalRules/list", { botId: bot.id })).json).toEqual([]);
+    },
+  );
+
+  it.each(["save", "departure"])(
+    "keeps no rule for a bot when its %s is overtaken by the other",
+    async (overtaken) => {
+      const owner = await person("owner");
+      const invitee = await person("invitee");
+      const home = await sharedSpace(owner, "Home");
+      const inHome = inSpace(invitee.actor, home);
+      await call(invitee.actor, "spaces/invites/accept", { token: await invite(owner, home) });
+      const bot = await system.bot.create({
+        data: { spaceId: home, userId: owner.id, name: "Helper", color: "test" },
+      });
+      const save = () =>
+        call(inHome, "approvalRules/set", {
+          botId: bot.id,
+          effect: "always_allow",
+          matchKind: "tool",
+          matchValue: "shell",
+        });
+      const leave = () => call(inHome, "spaces/members/leave", { spaceId: home });
+      const [slow, fast] = overtaken === "save" ? [save, leave] : [leave, save];
+
+      // Holds the first lock the slow one takes, so the fast one commits in between.
+      const waiting = await system.$transaction(async (tx) => {
+        if (overtaken === "save") await lockRows(tx, { bots: bot.id });
+        else await lockSpaceDeletion(tx, home);
+        const result = slow();
+        await pollUntil(
+          async () => {
+            const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted
+                AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`;
+            return row?.waiting === true;
+          },
+          { intervalMs: 20, timeoutMs: 3000, waitingFor: `the ${overtaken} to wait` },
+        );
+        expect((await fast()).status).toBe(200);
+        return { result };
+      });
+      expect((await waiting.result).status).toBe(overtaken === "save" ? 403 : 200);
+
+      expect(await system.spaceMember.count({ where: { spaceId: home, userId: invitee.id } })).toBe(
+        0,
+      );
+      const after = await system.bot.findUniqueOrThrow({ where: { id: bot.id } });
+      expect(after.approvalRules).toEqual([]);
+    },
+  );
 
   it("cancels a removed member's unfinished runs so nothing keeps running as them", async () => {
     const owner = await person("owner");

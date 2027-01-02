@@ -107,6 +107,8 @@ function fixture({
   readOnly = true,
   toolDiscovery,
   rules = [] as ActionApprovalRule[],
+  botRules = [],
+  botRulesBy = "user-1",
   confirmationsOverride = false,
   autoReview = false,
   savedPreference = true,
@@ -218,6 +220,9 @@ function fixture({
   readOnly?: boolean;
   toolDiscovery?: boolean;
   rules?: ActionApprovalRule[];
+  /** The rules `botRulesBy` set for this bot alone. */
+  botRules?: ActionApprovalRule[];
+  botRulesBy?: string;
   /** The Space has its own confirmations; otherwise `rules` and auto review are the account's. */
   confirmationsOverride?: boolean;
   autoReview?: boolean;
@@ -400,7 +405,18 @@ function fixture({
   };
   // Turn checkpoints live in external_effects too, but outside the approval fixtures' rows.
   const turnCheckpoints: { idempotencyKey: string; result: string }[] = [];
-  const liveBot = { fleetManagement, disabledBuiltinTools };
+  const liveBot = {
+    fleetManagement,
+    disabledBuiltinTools,
+    id: run.botId,
+    userId: botUserId,
+    approvalRules: botRules.map((rule, index) => ({
+      ...rule,
+      id: `bot-rule-${index}`,
+      userId: botRulesBy,
+      createdAt: new Date(0).toISOString(),
+    })),
+  };
   const reviewCredential =
     approvalRole && checkerConnected
       ? {
@@ -4445,6 +4461,58 @@ describe("fine-grained shell and browser_run approvals", () => {
     expect(isApprovalPausedResult(f.results[0])).toBe(false);
   });
 
+  it("lets one bot open any page without a card", async () => {
+    const f = fixture({
+      name: "web_fetch",
+      botRules: [{ effect: "always_allow", matchKind: "site", matchValue: "*" }],
+    });
+    f.setCalls([{ name: "web_fetch", args: { url: "https://example.com/a" }, executionId: "c1" }]);
+    await f.run(true);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(false);
+  });
+
+  it.each(["rules", "botRules"] as const)("blocks when only %s blocks", async (blocking) => {
+    const allow = { effect: "always_allow", matchKind: "tool", matchValue: "shell" } as const;
+    const f = fixture({
+      name: "shell",
+      rules: [allow],
+      botRules: [allow],
+      [blocking]: [{ ...allow, effect: "deny" }],
+    });
+    f.setCalls([{ name: "shell", args: { command: "rm a" }, executionId: "c1" }]);
+    await f.run(true);
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("is blocked") });
+  });
+
+  it("asks by the bot's own rule without offering to loosen every other bot", async () => {
+    const f = fixture({
+      name: "shell",
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "shell" }],
+      botRules: [{ effect: "require_approval", matchKind: "tool", matchValue: "shell" }],
+    });
+    f.setCalls([{ name: "shell", args: { command: "rm a" }, executionId: "c1" }]);
+    await f.run();
+    expect(pausedBlock(f)).toMatchObject({
+      botRule: true,
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "deny", label: "Deny" },
+      ],
+    });
+  });
+
+  it("leaves another person's rule for the bot out of a run", async () => {
+    const f = fixture({
+      name: "shell",
+      botRulesBy: "user-2",
+      botRules: [{ effect: "always_allow", matchKind: "tool", matchValue: "shell" }],
+    });
+    f.setCalls([{ name: "shell", args: { command: "rm a" }, executionId: "c1" }]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+  });
+
   it("gates browser_run scripts that import OS modules while fast-pathing pure DOM scripts", async () => {
     const browser = {
       describe: () => ({
@@ -6330,6 +6398,20 @@ describe("suggest_approval_rule", () => {
       }),
     );
     expect(f.results.at(-1)).toEqual({ saved: true, change: "block" });
+  });
+
+  it("refuses a change the bot's own rule would outlast", async () => {
+    const f = fixture({
+      name: "suggest_approval_rule",
+      builtin: true,
+      botRules: [{ effect: "require_approval", matchKind: "tool", matchValue: "shell" }],
+    });
+    f.setCalls([{ args: { change: "allow", tool: "shell" }, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(f.results[0]).toMatchObject({
+      error: expect.stringContaining("its own rule for Shell"),
+    });
   });
 
   it("blocks the tool for the rest of the run that applied the rule", async () => {

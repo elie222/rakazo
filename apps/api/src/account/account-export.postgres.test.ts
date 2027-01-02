@@ -273,7 +273,18 @@ describePostgres("account export (PostgreSQL)", () => {
       });
       await prisma.bot.update({
         where: { id: `mine-${suffix}` },
-        data: { allSkills: false, allowedSkillIds: [`skill-${suffix}`, "builtin:Rakazo"] },
+        data: {
+          allSkills: false,
+          allowedSkillIds: [`skill-${suffix}`, "builtin:Rakazo"],
+          approvalRules: [exporter, other].map((userId) => ({
+            userId,
+            id: `rule-${userId}`,
+            effect: userId === exporter ? "deny" : "always_allow",
+            matchKind: "tool",
+            matchValue: "shell",
+            createdAt: new Date(0).toISOString(),
+          })),
+        },
       });
     }),
   );
@@ -649,6 +660,7 @@ describePostgres("account export (PostgreSQL)", () => {
               return [
                 `bot ${record.name} ${record.instructions} ${record.conversationMode}`,
                 `skills ${record.allSkills} ${record.allowedSkillIds?.map((id) => skills.get(id) ?? id)}`,
+                `rules ${record.approvalRules?.map((rule) => `${rule.effect} ${rule.matchValue}`)}`,
               ];
             case "thread":
               // Every imported bot gets its thread; the fixture's bots were inserted without one.
@@ -699,6 +711,7 @@ describePostgres("account export (PostgreSQL)", () => {
         ),
       ).toEqual(["private"]);
       expect(content(records(archive, ownedSpace))).toContain("skills false Mine,builtin:Rakazo");
+      expect(content(records(archive, ownedSpace))).toContain("rules deny shell");
       const again = await download(importer);
       const imported = new Map(result.spaces.map((space) => [space.name, space.id]));
       expect(content(records(again, imported.get("Mine")!))).toEqual(

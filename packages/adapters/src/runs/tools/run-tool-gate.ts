@@ -649,6 +649,9 @@ export async function gateToolCall(
     bypassApproval: gateDecision === "allow" && gated,
     spend: spends,
   });
+  const botRule = approvalResolved.decisiveRules.some(
+    (rule) => rule.ownBot && rule.effect === "require_approval",
+  );
   const card = {
     ...(emailPreview ? { emailPreview } : {}),
     reviewReason,
@@ -661,7 +664,10 @@ export async function gateToolCall(
       explicitApproval ||
       attachesScreenshot ||
       (name === "shell" && !shellVerdict?.allowsStandingCommandRule) ||
-      browserRunConsequential,
+      browserRunConsequential ||
+      // The bot's own rule would still ask, while every other bot stopped asking.
+      botRule,
+    botRule,
     shellCommands:
       name === "shell" && shellVerdict?.allowsStandingCommandRule
         ? shellVerdict.consequentialCommandKeys

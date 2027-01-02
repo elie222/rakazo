@@ -61,6 +61,7 @@ function executorFixture(
       },
     },
     bot: {
+      findUnique: async () => null,
       findUniqueOrThrow: async () => ({
         id: "bot",
         name: "Researcher",

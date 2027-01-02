@@ -1445,6 +1445,8 @@ model Bot {
   /// When true (default), the bot sees every visible skill in the Space. When false, only `allowedSkillIds`.
   allSkills            Boolean  @default(true)
   allowedSkillIds      String[] @default([])
+  /// Each person's approval rules for this bot alone, added to their other rules.
+  approvalRules        Json     @default("[]")
   webhookSecretId   String?
   teamChatAmbientEnabled Boolean @default(false)
   teamChatRules          String  @default("")

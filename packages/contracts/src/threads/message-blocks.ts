@@ -211,6 +211,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
       .optional(),
     emailRecipients: z.array(BotEmailRecipientSchema).min(1).max(10).optional(),
     anySite: z.literal(true).optional(),
+    /** The person's rule for this bot alone asked, so the card's settings are that bot's rules. */
+    botRule: z.literal(true).optional(),
     status: z.enum(["pending", "answered"]).optional(),
     answer: z.string().optional(),
     /** Composer message that durably records this answer; absent on older or card-only replies. */

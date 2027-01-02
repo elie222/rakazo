@@ -14,6 +14,7 @@ import {
   crossSpaceCommunicationAllowed,
   getBotAccess,
   IsolationError,
+  listApprovalRules,
   removeSpaceMember,
   runAsTenant,
   setBotAccess,
@@ -379,6 +380,79 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     await expect(
       runAsTenant(actor(carol), () => getBotAccess(db, actor(carol), botId)),
     ).rejects.toBeInstanceOf(IsolationError);
+  });
+
+  it("keeps each person's approval rules for one bot their own", async () => {
+    const { botId } = await seedBot(`bot-rules-${suffix}`);
+    const { updatedAt } = await system.bot.findUniqueOrThrow({ where: { id: botId } });
+    const set = (userId: string, effect: "always_allow" | "deny", matchValue: string) =>
+      as(userId).approvalRules.set({ botId, effect, matchKind: "tool", matchValue });
+    const rulesFor = async (userId: string, id?: string) =>
+      (
+        await runAsTenant(actor(userId), () =>
+          listApprovalRules(db, { ...actor(userId), botId: id }),
+        )
+      )
+        .map((rule) => `${rule.effect} ${rule.matchValue}`)
+        .sort();
+
+    // Saves that land together are all kept, and a target has one rule.
+    await Promise.all([
+      set(alice, "always_allow", "web_fetch"),
+      set(alice, "deny", "shell"),
+      set(alice, "deny", "send_email"),
+      set(bob, "always_allow", "shell"),
+    ]);
+    const email = await set(alice, "always_allow", "send_email");
+    const own = ["always_allow send_email", "always_allow web_fetch", "deny shell"];
+    expect(await rulesFor(alice, botId)).toEqual(own);
+    expect(await rulesFor(bob, botId)).toEqual(["always_allow shell"]);
+    expect(await rulesFor(alice)).toEqual([]);
+    expect(await as(alice).approvalRules.list({ scope: "account" })).toEqual([]);
+    const shared = await system.bot.findUniqueOrThrow({ where: { id: botId } });
+    expect(shared.updatedAt).toEqual(updatedAt);
+
+    // No one removes another person's rule, sees one, or allows what always asks.
+    await as(bob).approvalRules.remove({ botId, id: email.id });
+    expect(await rulesFor(alice, botId)).toEqual(own);
+    expect(await as(bob).approvalRules.list({ botId })).toEqual([
+      expect.objectContaining({ effect: "always_allow", matchValue: "shell" }),
+    ]);
+    await expect(set(alice, "always_allow", "suggest_approval_rule")).rejects.toThrow();
+
+    // A copy keeps the person's own rules; a bot this bot makes, only what asks or blocks.
+    const copy = await as(alice).bots.duplicate({ botId });
+    expect(await rulesFor(alice, copy.id)).toEqual(own);
+    expect(await rulesFor(bob, copy.id)).toEqual([]);
+    const child = await runAsTenant(actor(alice), () =>
+      createRepos(db).createBot(actor(alice), {
+        name: "Helper",
+        description: "",
+        instructions: "",
+        notifyOnFinish: false,
+        parentBotId: botId,
+      }),
+    );
+    expect(await rulesFor(alice, child.id)).toEqual(["deny shell"]);
+
+    await as(alice).approvalRules.remove({ botId, id: email.id });
+    await system.organization.update({
+      where: { id: orgId },
+      data: { allowPermanentApprovals: false },
+    });
+    expect(await rulesFor(alice, botId)).toEqual(["deny shell"]);
+    await expect(set(alice, "always_allow", "send_email")).rejects.toThrow("permanent approvals");
+    await system.organization.update({
+      where: { id: orgId },
+      data: { allowPermanentApprovals: true },
+    });
+
+    // Someone who cannot reach the bot can neither read nor set rules for it.
+    await runAsTenant(actor(alice), () =>
+      setBotAccess(db, actor(alice), { botId, access: "selected", members: [] }),
+    );
+    await expect(as(carol).approvalRules.list({ botId })).rejects.toThrow();
+    await expect(set(carol, "deny", "shell")).rejects.toThrow();
   });
 
   it("enforces visibility across multi-Space nav, avatars, search, artifacts, and revocation", async () => {

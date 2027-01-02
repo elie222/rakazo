@@ -2413,6 +2413,7 @@ describe("MCP connector session cache", () => {
         spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
         actionApprovalRule: { findMany: vi.fn().mockResolvedValue([]) },
         userActionApprovalRule: { findMany: vi.fn().mockResolvedValue([]) },
+        bot: { findUnique: vi.fn().mockResolvedValue({ id: "bot-1", approvalRules: [] }) },
       };
       const mcp = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
       const secrets = new EncryptedSecretStore("test-encryption-key");

@@ -202,7 +202,7 @@ async function runRoutine(
           homeKey: "home-1",
         },
       })),
-      findUnique: vi.fn(async () => ({ name: "Assistant" })),
+      findUnique: vi.fn(async () => ({ name: "Assistant", approvalRules: [] })),
       findMany: vi.fn(async () => []),
     },
     attempt: {

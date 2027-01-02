@@ -13,8 +13,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo } from "react";
 import { StyleSheet } from "react-native";
-import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import {
+  SettingsFooter,
+  SettingsGroup,
+  SettingsRow,
+} from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { EmptyState } from "../../components/ui/empty-state";
 import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
@@ -28,17 +33,22 @@ type RuleAction = ActionApprovalRule["effect"] | "remove";
 /**
  * The apps, tools and sites allowed, asked about or blocked, grouped by which. Rules come from
  * approval cards or are picked from a list; the approval mode itself is a row in settings. Opened
- * with a Space, it edits that Space's override instead of the account's.
+ * with a Space, it edits that Space's override instead of the account's; with a bot, the rules for
+ * that bot alone.
  */
 export default function ApprovalRules() {
-  const { spaceId } = useLocalSearchParams<{ spaceId?: string }>();
+  const { spaceId, botId, name } = useLocalSearchParams<{
+    spaceId?: string;
+    botId?: string;
+    name?: string;
+  }>();
   const target = useMemo(() => settingsTarget(spaceId), [spaceId]);
-  const scope = target.scope;
+  const scope = botId ? undefined : target.scope;
   const { t } = useLingui();
   const router = useRouter();
   const colorScheme = useResolvedAppearance();
   const styles = useThemedStyles(createStyles);
-  const rulesRead = targetRpcQuery(target, "approvalRules/list", { scope });
+  const rulesRead = targetRpcQuery(target, "approvalRules/list", { scope, botId });
   const rulesQuery = useQuery(rulesRead, queryClient);
   const modeQuery = useQuery(targetRpcQuery(target, "autoReview/get", { scope }), queryClient);
   // Null until the first load lands.
@@ -72,7 +82,7 @@ export default function ApprovalRules() {
       // Keeping the rules shown also clears a failed refresh's error.
       setRules((current) => current);
       if (action === "remove") {
-        await send("approvalRules/remove", { scope, id: rule.id });
+        await send("approvalRules/remove", { scope, botId, id: rule.id });
         setRules((current) => current.filter((entry) => entry.id !== rule.id));
         return;
       }
@@ -84,6 +94,7 @@ export default function ApprovalRules() {
         return;
       const saved = await send("approvalRules/set", {
         scope,
+        botId,
         effect: action,
         matchKind: rule.matchKind,
         matchValue: rule.matchValue,
@@ -96,6 +107,7 @@ export default function ApprovalRules() {
 
   const canAdd = rules !== null && !loadError;
   useScreenHeader({
+    title: name && t`Rules for ${name}`,
     action: canAdd
       ? {
           label: t`Add rule`,
@@ -103,7 +115,7 @@ export default function ApprovalRules() {
           onPress: () =>
             router.push({
               pathname: "/approval-rule-add",
-              params: target.scope === "space" ? { spaceId: target.spaceId } : {},
+              params: { spaceId, botId },
             }),
         }
       : null,
@@ -133,6 +145,10 @@ export default function ApprovalRules() {
       ) : shownError ? (
         <ErrorText>{shownError}</ErrorText>
       ) : null}
+      {botId && !approvalRuleApplies(mode, "always_allow", awayMode) ? (
+        <SettingsFooter>{t`Only Block rules apply in Never ask.`}</SettingsFooter>
+      ) : null}
+      {botId && rules?.length === 0 ? <EmptyState message={t`No rules yet`} /> : null}
       {groups.map(({ effect, title: groupTitle }) => (
         <SettingsGroup key={effect} label={groupTitle}>
           {rules

@@ -216,7 +216,7 @@ async function runLoop(
         memoryScope: null,
         computer: { id: "computer-1", scope: "dedicated", kind: "e2b", homeKey: "home-1" },
       })),
-      findUnique: vi.fn(async () => ({ name: "Assistant" })),
+      findUnique: vi.fn(async () => ({ name: "Assistant", approvalRules: [] })),
       findMany: vi.fn(async () => []),
     },
     attempt: {

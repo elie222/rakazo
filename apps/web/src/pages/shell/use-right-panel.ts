@@ -10,6 +10,9 @@ import {
   writeRightPanelState,
 } from "./right-panel-state";
 
+/** Unfolds a bot's Settings. A number, as the model link sends, also focuses the model. */
+export type SettingsRequest = number | { focusModel: false };
+
 /** The panel beside the chat. Each chat remembers its own; see `useRightPanelRestore`. */
 export function useRightPanel({
   searchParams,
@@ -18,7 +21,7 @@ export function useRightPanel({
   searchParams: URLSearchParams;
   setSearchParams: SetURLSearchParams;
 }) {
-  const [modelFocusRequest, setModelFocusRequest] = useState(0);
+  const [modelFocusRequest, setModelFocusRequest] = useState<SettingsRequest>(0);
   const [panel, setPanelState] = useState<Panel>(null);
   const [panelCoversChat, setPanelCoversChat] = useState(false);
   const [panelOverlays, setPanelOverlays] = useState(false);
@@ -210,7 +213,12 @@ export function chatSettingsOpener(
   openSpaceChat: (spaceId: string, path: string) => void,
   navigate: (path: string) => void,
 ) {
-  return function openChatSettings(kind: "bot" | "group", id: string, spaceId = currentSpaceId) {
+  return function openChatSettings(
+    kind: "bot" | "group",
+    id: string,
+    spaceId = currentSpaceId,
+    unfold = false,
+  ) {
     const destKey = userId && spaceId ? rightPanelStorageKey(userId, spaceId, kind, id) : null;
     const nextPanel = kind === "bot" ? "settings" : "group-settings";
     const path = kind === "bot" ? `/app/${id}` : `/app/g/${id}`;
@@ -220,6 +228,7 @@ export function chatSettingsOpener(
       return;
     }
     rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
+    if (unfold) rightPanel.setModelFocusRequest({ focusModel: false });
   };
 }
 

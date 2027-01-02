@@ -191,6 +191,7 @@ async function runTurn({
       },
       chatGroup: { findMany: vi.fn(async () => []) },
       bot: {
+        findUnique: async () => null,
         findUniqueOrThrow: vi.fn(async () => ({
           id: "bot-1",
           name: "Assistant",

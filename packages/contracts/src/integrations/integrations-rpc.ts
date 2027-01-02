@@ -93,6 +93,9 @@ const approvalWriteInput = settingsScopeInput.extend({
   expectedTarget: EffectiveApprovalTargetSchema.optional(),
 });
 
+/** With a bot, the call reads or edits the rules the caller set for that bot alone. */
+const ruleBot = { botId: Id.optional() };
+
 const AppPermissionToolSchema = z.object({
   name: z.string(),
   description: z.string(),
@@ -479,7 +482,9 @@ export const integrationsRpc = {
     },
   },
   approvalRules: {
-    list: oc.input(settingsScopeInput.optional()).output(z.array(ActionApprovalRuleSchema)),
+    list: oc
+      .input(settingsScopeInput.extend(ruleBot).optional())
+      .output(z.array(ActionApprovalRuleSchema)),
     effective: oc.input(z.object({})).output(
       z.object({
         target: EffectiveApprovalTargetSchema,
@@ -492,6 +497,7 @@ export const integrationsRpc = {
       .input(
         approvalWriteInput
           .extend({
+            ...ruleBot,
             effect: z.enum(["always_allow", "require_approval", "deny"]),
             matchKind: z.enum(["tool", "connector", "site", "connection_tool", "command"]),
             matchValue: z.string().trim().min(1),
@@ -509,7 +515,7 @@ export const integrationsRpc = {
       )
       .output(ActionApprovalRuleSchema),
     remove: oc
-      .input(approvalWriteInput.extend({ id: Id }))
+      .input(approvalWriteInput.extend({ ...ruleBot, id: Id }))
       .output(z.object({ ok: z.literal(true) })),
   },
   /**

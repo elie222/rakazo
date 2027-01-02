@@ -65,7 +65,10 @@ const PURCHASE_CONNECTOR_SLUGS = new Set(["stripe", "shopify", "paypal", "square
 export type ActionApprovalRule = Pick<
   StoredActionApprovalRule,
   "effect" | "matchKind" | "matchValue"
->;
+> & {
+  /** Set for this bot alone; a card's answers save for every bot, so none changes it. */
+  ownBot?: true;
+};
 
 export function connectorKindFromToolName(toolName: string, connectorKinds: string[] = []): string {
   const normalizedTool = toolName.toLowerCase();
@@ -335,8 +338,9 @@ export function standingApprovalCommands(effect: {
 }
 
 /**
- * An every-site allow covers only fetches: other tools send the run's data to the site, which an
- * approval for reading pages does not cover. Blocking or asking about every site covers them all.
+ * An every-site allow covers only fetches, and for one bot opening pages too: other tools send the
+ * run's data to the site, which an approval for reading pages does not cover. Blocking or asking
+ * about every site covers them all.
  */
 function siteRuleCovers(
   rule: ActionApprovalRule,
@@ -345,7 +349,11 @@ function siteRuleCovers(
 ): boolean {
   const value = rule.matchValue.toLowerCase();
   if (value !== ANY_SITE_RULE_VALUE) return value === site;
-  return rule.effect !== "always_allow" || toolName === "web_fetch";
+  return (
+    rule.effect !== "always_allow" ||
+    toolName === "web_fetch" ||
+    (rule.ownBot === true && toolName === "browser_navigate")
+  );
 }
 
 function categoryMatches(

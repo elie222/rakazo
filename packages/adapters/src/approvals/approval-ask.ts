@@ -80,6 +80,8 @@ export type ApprovalCardOptions = {
   batch?: ToolBatch;
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
+  /** The person's rule for this bot alone asked. */
+  botRule?: boolean;
   /** Consequential shell command keys eligible for a narrow `matchKind: "command"` rule. */
   shellCommands?: string[];
   outgoingDraft?: ConnectorTool["outgoingDraft"];
@@ -96,6 +98,7 @@ export function buildApprovalAskBlock(...input: Parameters<typeof approvalAskBlo
     ...block,
     text: markCardText(block.text),
     detail: block.detail && markCardText(block.detail),
+    ...(input[4]?.botRule ? { botRule: true } : {}),
   };
 }
 

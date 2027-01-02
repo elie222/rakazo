@@ -1,4 +1,5 @@
 import type {
+  ActionApprovalRule,
   Actor,
   Bot,
   BotAvatarSet,
@@ -49,6 +50,7 @@ import {
 } from "../threads/thread-listing.js";
 import type { ThreadReadState } from "../threads/thread-reads.js";
 import { mutedFor, readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
+import { botApprovalRulesFor } from "./approval-settings.js";
 import {
   botAccessOf,
   canEditBotRecord,
@@ -667,6 +669,7 @@ export function createRepos(
         disabledBuiltinTools?: string[];
         allSkills?: boolean;
         allowedSkillIds?: string[];
+        approvalRules?: ActionApprovalRule[];
         initialMessage?: {
           role: "user" | "bot" | "system";
           blocks: MessageBlock[];
@@ -686,6 +689,7 @@ export function createRepos(
       let disabledBuiltinTools = input.disabledBuiltinTools ?? [];
       let allSkills = input.allSkills ?? true;
       let allowedSkillIds = input.allowedSkillIds ?? [];
+      let approvalRules = input.approvalRules ?? [];
       if (input.parentBotId) {
         const spaceOwner = await safeIsSpaceOwner(prisma, actor);
         const parent = await prisma.bot.findFirst({
@@ -710,6 +714,12 @@ export function createRepos(
         }
         if (input.allowedSkillIds === undefined) {
           allowedSkillIds = parent.allowedSkillIds;
+        }
+        if (input.approvalRules === undefined) {
+          // What the person allowed this bot, they did not allow the bots it makes.
+          approvalRules = botApprovalRulesFor(parent, actor.userId).filter(
+            (rule) => rule.effect !== "always_allow",
+          );
         }
       }
       const computerMode = input.computerMode ?? resolveDefaultComputerMode();
@@ -808,6 +818,7 @@ export function createRepos(
               disabledBuiltinTools,
               allSkills,
               allowedSkillIds,
+              approvalRules: approvalRules.map((rule) => ({ ...rule, userId: actor.userId })),
             },
           });
           const thread = await tx.thread.create({

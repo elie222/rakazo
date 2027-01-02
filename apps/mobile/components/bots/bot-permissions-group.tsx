@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { botAllowsUserComputer, withBotUserComputer } from "@rakazo/contracts";
 import type { usePrimaryBotSettings } from "../../lib/bots/bot-setting";
-import { SettingsGroup, SettingsSwitch } from "../settings/settings-group";
+import { SettingsGroup, SettingsRow, SettingsSwitch } from "../settings/settings-group";
 
 export function BotPermissionsGroup({
   disabledBuiltinTools,
@@ -16,6 +16,7 @@ export function BotPermissionsGroup({
   onCrossSpaceCommunicationChange,
   fleetManagement,
   onFleetManagementChange,
+  onOpenApprovalRules,
   disabled,
 }: {
   disabledBuiltinTools: readonly string[];
@@ -30,6 +31,7 @@ export function BotPermissionsGroup({
   onCrossSpaceCommunicationChange: (value: boolean) => void;
   fleetManagement: boolean;
   onFleetManagementChange: (value: boolean) => void;
+  onOpenApprovalRules: () => void;
   disabled: boolean;
 }) {
   const { t } = useLingui();
@@ -81,6 +83,7 @@ export function BotPermissionsGroup({
         disabled={disabled}
         onChange={onFleetManagementChange}
       />
+      <SettingsRow title={t`Approval rules`} chevron="right" onPress={onOpenApprovalRules} />
     </SettingsGroup>
   );
 }

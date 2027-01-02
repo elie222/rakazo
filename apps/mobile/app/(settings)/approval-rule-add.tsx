@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ApprovalRuleChoice } from "@rakazo/core";
-import { approvalRuleChoiceGroups, approvalRuleChoices, listSearch } from "@rakazo/core";
+import { approvalRuleChoiceGroups, listSearch } from "@rakazo/core";
+import { approvalRulePickerChoices } from "@rakazo/i18n/approval-action";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useLayoutEffect, useMemo, useState } from "react";
 import { StyleSheet } from "react-native";
@@ -20,19 +21,19 @@ import { settingsTarget } from "../../lib/query/settings-target";
  * name. The rule starts as Always ask; the rules screen moves it.
  */
 export default function AddApprovalRule() {
-  const { spaceId } = useLocalSearchParams<{ spaceId?: string }>();
+  const { spaceId, botId } = useLocalSearchParams<{ spaceId?: string; botId?: string }>();
   const target = useMemo(() => settingsTarget(spaceId), [spaceId]);
-  const scope = target.scope;
+  const scope = botId ? undefined : target.scope;
   const { t } = useLingui();
   const router = useRouter();
   const navigation = useNavigation();
   const styles = useThemedStyles(createStyles);
-  const rulesRead = targetRpcQuery(target, "approvalRules/list", { scope });
+  const rulesRead = targetRpcQuery(target, "approvalRules/list", { scope, botId });
   // Shows the list the rules screen holds, and reads it again as the picker opens.
   const rulesQuery = useScreenQuery(rulesRead);
   const choices = useMemo(
-    () => (rulesQuery.data ? approvalRuleChoices(rulesQuery.data) : null),
-    [rulesQuery.data],
+    () => (rulesQuery.data ? approvalRulePickerChoices(rulesQuery.data, Boolean(botId)) : null),
+    [rulesQuery.data, botId],
   );
   const [query, setQuery] = useState("");
   const add = useSave({
@@ -40,6 +41,7 @@ export default function AddApprovalRule() {
     save: (choice: ApprovalRuleChoice, send) =>
       send("approvalRules/set", {
         scope,
+        botId,
         effect: "require_approval",
         matchKind: choice.matchKind,
         matchValue: choice.matchValue,
@@ -49,7 +51,7 @@ export default function AddApprovalRule() {
     onSaved: () => {
       // Opened by a link as the first screen, there is nothing to go back to.
       if (router.canGoBack()) router.back();
-      else router.replace({ pathname: "/approvals", params: spaceId ? { spaceId } : {} });
+      else router.replace({ pathname: "/approvals", params: { spaceId, botId } });
     },
     closesScreen: true,
   });
@@ -77,7 +79,8 @@ export default function AddApprovalRule() {
     text: (choice) => [choice.label, choice.matchValue],
   });
   const groups = approvalRuleChoiceGroups(visible);
-  const labels: Record<ApprovalRuleChoice["matchKind"], string> = {
+  const labels: Record<ApprovalRuleChoice["matchKind"], string | undefined> = {
+    site: undefined,
     command: t`Shell commands`,
     tool: t`Tools`,
   };

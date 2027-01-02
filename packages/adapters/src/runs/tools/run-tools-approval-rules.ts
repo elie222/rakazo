@@ -148,8 +148,8 @@ function siteValue(site: string): string | undefined {
   return /^[\p{L}\p{N}.-]+(:\d+)?$/u.test(site) ? urlSite(`https://${site}`) : undefined;
 }
 
-function rulesFor(
-  rules: ReadonlyArray<{ id: string; matchKind: string; matchValue: string; effect: string }>,
+function rulesFor<Rule extends { matchKind: string; matchValue: string }>(
+  rules: readonly Rule[],
   matchKind: string,
   names: readonly string[],
 ) {
@@ -244,6 +244,12 @@ export async function prepareApprovalRuleSuggestion(
     return {
       code: "approval_rule_shared_name",
       error: `The user's rule for ${label} also covers other apps' actions with that name. Tell them to change it in Settings → Approvals.`,
+    };
+  // The card changes the rule for every bot, which a rule for this bot alone would outlast.
+  if (rulesFor(await ctx.trust.loadApprovalRules(), matchKind, names).some((rule) => rule.ownBot))
+    return {
+      code: "approval_rule_own_bot",
+      error: `This bot has its own rule for ${label}. Tell the user to change it under Approval rules in this bot's settings.`,
     };
   const now = currentEffect(shown);
   const mode = preference ? approvalModeFromPreference(preference) : undefined;

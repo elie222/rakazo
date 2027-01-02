@@ -123,6 +123,7 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
       }),
     },
     bot: {
+      findUnique: async () => null,
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.botId,
         name: "Assistant",

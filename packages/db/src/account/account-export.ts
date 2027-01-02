@@ -6,6 +6,7 @@ import {
   RoutineEventFilterSchema,
   RoutineSubscriptionsSchema,
 } from "@rakazo/contracts";
+import { botApprovalRulesFor } from "../bots/approval-settings.js";
 import { conversationModeOf } from "../bots/member-threads.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
@@ -196,6 +197,7 @@ async function* spaceRecords(
       disabledBuiltinTools: bot.disabledBuiltinTools,
       allSkills: bot.allSkills,
       allowedSkillIds: bot.allowedSkillIds,
+      approvalRules: botApprovalRulesFor(bot, userId),
       teamChatAmbientEnabled: bot.teamChatAmbientEnabled,
       teamChatRules: bot.teamChatRules,
       crossSpaceCommunication: bot.crossSpaceCommunication,
