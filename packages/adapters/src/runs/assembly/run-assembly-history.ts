@@ -21,7 +21,7 @@ import { loadAgentMemory } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
 import { runRecallQuery } from "../../memory/recall-query.js";
-import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
+import { PARTIAL_REPLY_NOTE, STOPPED_RUN_NOTE } from "../../messaging/automated-messages.prompt.js";
 import {
   historyWindowSize,
   selectCompactedHistory,
@@ -188,7 +188,14 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
             : undefined;
         const text = neutral(replay?.text ?? messageToAgentHistoryText(m));
         const partial = isPartialReplyClientNonce(m.clientNonce);
-        const content = partial ? `${text}\n\n${PARTIAL_REPLY_NOTE}` : text;
+        const stopped = !partial && m.role === "user" && m.runStatus === "cancelled";
+        const content = partial
+          ? `${text}\n\n${PARTIAL_REPLY_NOTE}`
+          : stopped
+            ? text
+              ? `${text}\n\n${STOPPED_RUN_NOTE}`
+              : STOPPED_RUN_NOTE
+            : text;
         // Runs for someone other than the owner replay replies as everyone saw them.
         const segments = !speakers
           ? replay?.segments

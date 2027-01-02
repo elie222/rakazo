@@ -16,6 +16,11 @@ export const PARTIAL_REPLY_NOTE = automated(
   "This reply was cut off by an error before it was finished.",
 );
 
+/** Follows a stopped user request in later history, so the model knows the user stopped it. */
+export const STOPPED_RUN_NOTE = automated(
+  "The user stopped the run for this request before it finished. Some of its work may already have run.",
+);
+
 /** What pi-ai writes before screenshots it moves out of a tool result into a user message. */
 export const TOOL_IMAGES_TEXT = "Attached image(s) from tool result:";
 export const TOOL_IMAGES_LABEL = automated(

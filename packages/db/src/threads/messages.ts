@@ -200,10 +200,10 @@ export async function loadRunHistoryMessages(
   };
   const cache =
     !routine && !groupTurn && recentLimit > 0 ? historyMessageCacheFor(prisma) : undefined;
-  const preloadedRunOwners =
-    cache && typeof prisma.$queryRaw === "function" ? new Map<string, string | null>() : undefined;
+  const usesCachedHistory = Boolean(cache && typeof prisma.$queryRaw === "function");
+  const preloadedRunOwners = usesCachedHistory ? new Map<string, string | null>() : undefined;
   const recent =
-    cache && typeof prisma.$queryRaw === "function"
+    usesCachedHistory && cache
       ? await loadCachedThreadHistory(
           prisma,
           cache,
@@ -214,12 +214,14 @@ export async function loadRunHistoryMessages(
           preloadedRunOwners,
         )
       : includeToolHistory
-        ? await prisma.message.findMany({
-            where: recentWhere,
-            orderBy: { seq: "desc" },
-            take: recentLimit,
-            select: HISTORY_MESSAGE_SELECT(run.botId),
-          })
+        ? (
+            await prisma.message.findMany({
+              where: recentWhere,
+              orderBy: { seq: "desc" },
+              take: recentLimit,
+              select: HISTORY_MESSAGE_SELECT(run.botId),
+            })
+          ).map((message) => ({ ...message, runStatus: null as string | null }))
         : (
             await prisma.message.findMany({
               where: recentWhere,
@@ -227,7 +229,11 @@ export async function loadRunHistoryMessages(
               take: recentLimit,
               select: HISTORY_MESSAGE_SELECT_BASE(run.botId),
             })
-          ).map((message) => ({ ...message, toolHistory: null as string | null }));
+          ).map((message) => ({
+            ...message,
+            toolHistory: null as string | null,
+            runStatus: null as string | null,
+          }));
   const earlier = routine?.earlierResults
     ? await earlierRoutineResults(prisma, run, {
         source: routine,
@@ -247,9 +253,11 @@ export async function loadRunHistoryMessages(
       // A result already in the recent window uses that window's replay budget.
       earlierRoutineResult: !recentIds.has(message.id),
     }));
-  return includeToolHistory
-    ? withOwnToolHistory(prisma, run, messages, preloadedRunOwners)
-    : messages;
+  return withRunHistoryMetadata(prisma, run, messages, {
+    includeToolHistory,
+    preloadedRunOwners,
+    hasPreloadedRunStatus: usesCachedHistory,
+  });
 }
 
 /**
@@ -282,11 +290,13 @@ async function earlierRoutineResults(
   if (!latest.length) return [];
   const ids = latest.map(({ id }) => id);
   if (earlier.includeToolHistory) {
-    return prisma.message.findMany({
-      where: { id: { in: ids } },
-      orderBy: { seq: "desc" },
-      select: HISTORY_MESSAGE_SELECT(run.botId),
-    });
+    return (
+      await prisma.message.findMany({
+        where: { id: { in: ids } },
+        orderBy: { seq: "desc" },
+        select: HISTORY_MESSAGE_SELECT(run.botId),
+      })
+    ).map((message) => ({ ...message, runStatus: null as string | null }));
   }
   return (
     await prisma.message.findMany({
@@ -294,7 +304,11 @@ async function earlierRoutineResults(
       orderBy: { seq: "desc" },
       select: HISTORY_MESSAGE_SELECT_BASE(run.botId),
     })
-  ).map((message) => ({ ...message, toolHistory: null as string | null }));
+  ).map((message) => ({
+    ...message,
+    toolHistory: null as string | null,
+    runStatus: null as string | null,
+  }));
 }
 
 async function loadCachedThreadHistory(
@@ -320,6 +334,7 @@ async function loadCachedThreadHistory(
       replyToMessageId: string | null;
       runId: string | null;
       runUserId: string | null;
+      runStatus: string | null;
       steeringId: string | null;
     }>
   >`
@@ -327,6 +342,7 @@ async function loadCachedThreadHistory(
       m."replyToMessageId" AS "replyToMessageId",
       m."runId" AS "runId",
       rn."userId" AS "runUserId",
+      rn.status AS "runStatus",
       (
         SELECT s.id FROM steering_messages s
         WHERE s."messageId" = m.id AND s."botId" = ${run.botId} AND s."runId" IS NULL
@@ -354,7 +370,7 @@ async function loadCachedThreadHistory(
     if (!ref.steeringId) {
       const hit = cache.getMessage(run.threadId, ref.id, ref.ver, ref.replyVer, includeToolHistory);
       if (hit) {
-        resolved.set(ref.id, hit);
+        resolved.set(ref.id, { ...hit, runStatus: ref.runStatus ?? null });
         continue;
       }
     }
@@ -394,6 +410,7 @@ async function loadCachedThreadHistory(
         ...scalar,
         replyTo: scalar.replyToMessageId ? (replyById.get(scalar.replyToMessageId) ?? null) : null,
         steeringMessages: ref?.steeringId ? [{ id: ref.steeringId }] : [],
+        runStatus: ref?.runStatus ?? null,
       };
       resolved.set(row.id, row);
       if (ref && !ref.steeringId) {
@@ -413,22 +430,40 @@ async function loadCachedThreadHistory(
 /**
  * Keeps a reply's tool history only for runs of the same bot started by the same person: in a
  * shared space another member's run of the bot sees the reply as everyone does, never what its
- * tools read (an owner's inbox, say).
+ * tools read (an owner's inbox, say). Also hydrates live run status for user messages when the
+ * uncached loader path did not already join `runs`.
  */
-async function withOwnToolHistory<
-  M extends { runId: string | null; botId: string | null; toolHistory: string | null },
+async function withRunHistoryMetadata<
+  M extends {
+    role: string;
+    runId: string | null;
+    botId: string | null;
+    toolHistory: string | null;
+    runStatus: string | null;
+  },
 >(
   prisma: PrismaClient,
   run: { botId: string; userId: string },
   messages: M[],
-  preloadedRunOwners?: ReadonlyMap<string, string | null>,
+  options: {
+    includeToolHistory: boolean;
+    preloadedRunOwners?: ReadonlyMap<string, string | null>;
+    hasPreloadedRunStatus: boolean;
+  },
 ): Promise<M[]> {
-  const runIds = [...new Set(messages.flatMap((m) => (m.toolHistory && m.runId ? [m.runId] : [])))];
-  if (!runIds.length) return messages;
+  const { includeToolHistory, preloadedRunOwners, hasPreloadedRunStatus } = options;
+  const ownerRunIds = includeToolHistory
+    ? [...new Set(messages.flatMap((m) => (m.toolHistory && m.runId ? [m.runId] : [])))]
+    : [];
+  const statusRunIds = hasPreloadedRunStatus
+    ? []
+    : [...new Set(messages.flatMap((m) => (m.role === "user" && m.runId ? [m.runId] : [])))];
+  if (!ownerRunIds.length && !statusRunIds.length) return messages;
   const cache = historyMessageCacheFor(prisma);
   const owners = new Map<string, string>();
-  const missedRunIds: string[] = [];
-  for (const runId of runIds) {
+  const statuses = new Map<string, string>();
+  const missedOwnerRunIds: string[] = [];
+  for (const runId of ownerRunIds) {
     if (preloadedRunOwners?.has(runId)) {
       const preloaded = preloadedRunOwners.get(runId);
       if (preloaded != null) owners.set(runId, preloaded);
@@ -436,22 +471,40 @@ async function withOwnToolHistory<
     }
     const cachedOwner = cache?.getRunOwner(runId);
     if (cachedOwner !== undefined) owners.set(runId, cachedOwner);
-    else missedRunIds.push(runId);
+    else missedOwnerRunIds.push(runId);
   }
-  if (missedRunIds.length > 0) {
+  const missedRunIds = [...new Set([...missedOwnerRunIds, ...statusRunIds])];
+  if (missedRunIds.length > 0 && typeof prisma.run?.findMany === "function") {
     for (const row of await prisma.run.findMany({
       where: { id: { in: missedRunIds } },
-      select: { id: true, userId: true },
+      select: { id: true, userId: true, status: true },
     })) {
-      owners.set(row.id, row.userId);
-      cache?.setRunOwner(row.id, row.userId);
+      if (row.userId !== undefined) {
+        owners.set(row.id, row.userId);
+        cache?.setRunOwner(row.id, row.userId);
+      }
+      if (row.status !== undefined) {
+        statuses.set(row.id, row.status);
+      }
     }
   }
-  return messages.map((m) =>
-    m.toolHistory && !(m.botId === run.botId && m.runId && owners.get(m.runId) === run.userId)
-      ? { ...m, toolHistory: null }
-      : m,
-  );
+  return messages.map((m) => {
+    const clearToolHistory =
+      includeToolHistory &&
+      Boolean(m.toolHistory) &&
+      !(m.botId === run.botId && m.runId && owners.get(m.runId) === run.userId);
+    const runStatus = hasPreloadedRunStatus
+      ? m.runStatus
+      : m.role === "user" && m.runId
+        ? (statuses.get(m.runId) ?? null)
+        : null;
+    if (!clearToolHistory && runStatus === m.runStatus) return m;
+    return {
+      ...m,
+      ...(clearToolHistory ? { toolHistory: null } : {}),
+      runStatus,
+    };
+  });
 }
 
 /**

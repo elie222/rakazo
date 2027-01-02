@@ -29,6 +29,7 @@ export interface CachedHistoryMessage {
   clientNonce: string | null;
   steeringMessages: Array<{ id: string }>;
   toolHistory: string | null;
+  runStatus: string | null;
 }
 
 interface CacheEntry<T> {
@@ -83,10 +84,10 @@ export class HistoryMessageLru {
   ): CachedHistoryMessage | undefined {
     const exactKey = messageKey(threadId, id, ver, replyVer, includeToolHistory);
     const exact = this.touchMessage(exactKey);
-    if (exact) return { ...exact, steeringMessages: [] };
+    if (exact) return { ...exact, steeringMessages: [], runStatus: null };
     if (!includeToolHistory) {
       const full = this.touchMessage(messageKey(threadId, id, ver, replyVer, true));
-      if (full) return { ...full, toolHistory: null, steeringMessages: [] };
+      if (full) return { ...full, toolHistory: null, steeringMessages: [], runStatus: null };
     }
     return undefined;
   }
@@ -106,7 +107,7 @@ export class HistoryMessageLru {
       this.totalBytes -= existing.bytes;
       this.messages.delete(key);
     }
-    this.messages.set(key, { value: { ...row, steeringMessages: [] }, bytes });
+    this.messages.set(key, { value: { ...row, steeringMessages: [], runStatus: null }, bytes });
     this.totalBytes += bytes;
     while (this.messages.size > this.maxMessages || this.totalBytes > this.maxBytes) {
       const oldestKey = this.messages.keys().next().value;
