@@ -10,6 +10,11 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./release-notes": {
+      "types": "./src/changelog/release-notes.ts",
+      "development": "./src/changelog/release-notes.ts",
+      "default": "./src/changelog/release-notes.ts"
+    },
     "./composer-slash": {
       "types": "./src/composer/composer-slash.ts",
       "development": "./src/composer/composer-slash.ts",

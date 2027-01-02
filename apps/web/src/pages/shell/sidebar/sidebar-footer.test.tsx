@@ -1,6 +1,6 @@
 // @vitest-environment ctrl-dom
 import type { DesktopUpdateState, WorkspaceAppDescriptor } from "@rakazo/contracts";
-import { CHANGELOG_URL, WORKSPACE_APPS } from "@rakazo/contracts";
+import { WORKSPACE_APPS } from "@rakazo/contracts";
 import { Toaster } from "@rakazo/ui-web";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -51,6 +51,7 @@ async function render(
           onWorkspaceApp={workspaceApps ? vi.fn() : undefined}
           onArtifacts={() => {}}
           onSettings={() => {}}
+          onWhatsNew={() => {}}
           onLogOut={() => {}}
           signingOut={false}
           logOutError={null}
@@ -177,13 +178,8 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Lists",
     "Get the mobile app",
     "Docs",
-    "Changelog",
     "Log out",
   ]);
-  const changelog = [...menu.querySelectorAll("a")].find(
-    (link) => link.textContent === "Changelog",
-  );
-  expect(changelog?.getAttribute("href")).toBe(CHANGELOG_URL);
   expect(host.querySelector('[data-testid="user-menu-trigger"]')?.getAttribute("aria-label")).toBe(
     "Account menu for Demo User",
   );
@@ -203,6 +199,7 @@ it("triggers onFeedback when Send feedback is clicked", async () => {
           onSkills={() => {}}
           onArtifacts={() => {}}
           onSettings={() => {}}
+          onWhatsNew={() => {}}
           onFeedback={onFeedback}
           onLogOut={() => {}}
           signingOut={false}
@@ -378,6 +375,7 @@ async function renderOrganizations(
           onSkills={() => {}}
           onArtifacts={() => {}}
           onSettings={() => {}}
+          onWhatsNew={() => {}}
           onLogOut={() => {}}
           signingOut={false}
           logOutError={null}
@@ -439,6 +437,7 @@ it("switches to another signed-in account or adds one from the account row", asy
           onSkills={() => {}}
           onArtifacts={() => {}}
           onSettings={() => {}}
+          onWhatsNew={() => {}}
           onLogOut={() => {}}
           signingOut={false}
           logOutError={null}
@@ -483,6 +482,7 @@ it("lists the desktop app's other servers even where accounts cannot be switched
           onSkills={() => {}}
           onArtifacts={() => {}}
           onSettings={() => {}}
+          onWhatsNew={() => {}}
           onLogOut={() => {}}
           signingOut={false}
           logOutError={null}
@@ -524,6 +524,7 @@ it("ends with Quit and stop bots where the desktop app offers it", async () => {
           onSkills={() => {}}
           onArtifacts={() => {}}
           onSettings={() => {}}
+          onWhatsNew={() => {}}
           onLogOut={() => {}}
           signingOut={false}
           logOutError={null}

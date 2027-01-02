@@ -90,7 +90,7 @@ RUN find . -name node_modules -type d -prune -exec rm -rf {} +
 FROM build-base AS build-web
 # Copy only the packages apps/web imports (and the single adapters file lingui extracts from)
 # so edits to server-only packages or apps do not bust the web build.
-COPY --chmod=755 tsconfig.base.json lingui.config.ts ./
+COPY --chmod=755 tsconfig.base.json lingui.config.ts CHANGELOG.md ./
 COPY --chmod=755 packages/chat-ui packages/chat-ui
 COPY --chmod=755 packages/contracts packages/contracts
 COPY --chmod=755 packages/core packages/core
