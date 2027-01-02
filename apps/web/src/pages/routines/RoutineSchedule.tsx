@@ -10,7 +10,7 @@ import {
   routineScheduleUsesTime,
   russianIntervalUnit,
 } from "@rakazo/core";
-import { cronUnitLabel } from "@rakazo/i18n/cron";
+import { cronUnitLabel, cronUnitLabelSingular } from "@rakazo/i18n/cron";
 import { Button, Input, OptionSelect } from "@rakazo/ui-web";
 import { Clock, X } from "lucide-react";
 import { cronFreqLabel } from "../../lib/routines/cron";
@@ -59,7 +59,13 @@ export function RoutineSchedule({
       aria-label={t`Interval unit`}
       options={UNITS.map((unit) => ({
         value: unit,
-        label: i18n.locale === "ru" ? russianIntervalUnit(value.n, unit) : cronUnitLabel(unit),
+        label:
+          i18n.locale === "ru"
+            ? russianIntervalUnit(value.n, unit)
+            : // Polish needs the accusative here, which the singular labels do not hold.
+              value.n === 1 && i18n.locale !== "pl"
+              ? cronUnitLabelSingular(unit)
+              : cronUnitLabel(unit),
       }))}
       onValueChange={(unit) => patch({ unit, n: clampIntervalAmount(value.n, unit) })}
     />
