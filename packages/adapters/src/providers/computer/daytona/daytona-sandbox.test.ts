@@ -11,7 +11,6 @@ import {
   DISABLED,
   GoneError,
   NotFoundError,
-  ProcessExecutionTimeoutError,
   RateLimitError,
   RequestTimeoutError,
   SandboxTerminalStateError,
@@ -189,7 +188,7 @@ describe("DaytonaSandboxProvider", () => {
           command.includes("/usr/local/bin/rakazo-page-browser snapshot")
         ) {
           dispatched++;
-          if (failure === "timeout") throw new ProcessExecutionTimeoutError("timed out");
+          if (failure === "timeout") return { ...processResult(137, ""), reason: "timed_out" };
           throw new Error("fake-vault-password");
         }
         return original(command, opts);
@@ -417,6 +416,26 @@ describe("DaytonaSandboxProvider", () => {
     fixture.runCommand.mockResolvedValueOnce(processResult(1, "could not start Xvfb"));
 
     await expect(provider.observe(computer, context)).rejects.toThrow("could not start Xvfb");
+  });
+
+  it("reports a command stopped at its time limit, after the output it wrote", async () => {
+    const fixture = daytonaFixture();
+    const provider = new DaytonaSandboxProvider({}, fixture.client);
+    const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    await provider.prepare(computer, context);
+    fixture.runCommand.mockResolvedValueOnce({
+      ...processResult(137, "half done\n"),
+      reason: "timed_out",
+    });
+
+    const events = [];
+    const request = { argv: ["sleep", "600"], timeoutMs: 1_000 };
+    for await (const event of provider.execute(computer, request, context)) events.push(event);
+    expect(events).toEqual([
+      { type: "stdout", data: "half done\n" },
+      { type: "stderr", data: "command timed out after 1000 ms\n" },
+      { type: "exit", code: 124 },
+    ]);
   });
 
   it("implements the portable command, file, screen, and computer-use contract", async () => {

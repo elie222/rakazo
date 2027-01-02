@@ -181,10 +181,9 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
             timeoutSeconds: timeout,
           });
           context.signal.throwIfAborted();
-          return { code: result.exitCode ?? 1, stdout: result.output };
-        } catch (error) {
-          if (error instanceof (await daytonaV2Sdk()).ProcessExecutionTimeoutError)
-            return { code: 124, stdout: "" };
+          const code = result.reason === "timed_out" ? 124 : (result.exitCode ?? 1);
+          return { code, stdout: result.output };
+        } catch {
           context.signal.throwIfAborted();
           throw new Error(PAGE_BROWSER_INTERRUPTED);
         }
@@ -339,36 +338,32 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     const root = await this.workspaceRoot(sandbox);
     const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
     const timeoutSeconds = Math.max(1, Math.ceil(timeoutMs / 1_000));
-    try {
-      const result = await sandbox.process.run(
-        sandboxCommandArgv(request).map(shellQuote).join(" "),
-        {
-          cwd: request.outsideWorkspace
-            ? "/tmp"
-            : workspaceCwd(root, request.cwd, ["/home/user", "/home/daytona"]),
-          env: request.env,
-          executionTimeoutSeconds: timeoutSeconds,
-          timeoutSeconds,
-        },
-      );
-      if (context.signal.aborted) {
-        yield* abortedCommandEvents();
-        return;
-      }
-      if (result.stdout || result.stderr) {
-        if (result.stdout) yield { type: "stdout", data: result.stdout };
-        if (result.stderr) yield { type: "stderr", data: result.stderr };
-      } else if (result.output) {
-        yield { type: "stdout", data: result.output };
-      }
-      yield { type: "exit", code: result.exitCode ?? 1 };
-    } catch (error) {
-      if (error instanceof (await daytonaV2Sdk()).ProcessExecutionTimeoutError) {
-        yield* timedOutCommandEvents(timeoutMs);
-        return;
-      }
-      throw error;
+    const result = await sandbox.process.run(
+      sandboxCommandArgv(request).map(shellQuote).join(" "),
+      {
+        cwd: request.outsideWorkspace
+          ? "/tmp"
+          : workspaceCwd(root, request.cwd, ["/home/user", "/home/daytona"]),
+        env: request.env,
+        executionTimeoutSeconds: timeoutSeconds,
+        timeoutSeconds,
+      },
+    );
+    if (context.signal.aborted) {
+      yield* abortedCommandEvents();
+      return;
     }
+    if (result.reason === "timed_out") {
+      yield* timedOutCommandEvents(timeoutMs, result);
+      return;
+    }
+    if (result.stdout || result.stderr) {
+      if (result.stdout) yield { type: "stdout", data: result.stdout };
+      if (result.stderr) yield { type: "stderr", data: result.stderr };
+    } else if (result.output) {
+      yield { type: "stdout", data: result.output };
+    }
+    yield { type: "exit", code: result.exitCode ?? 1 };
   }
 
   async pageBrowser(
