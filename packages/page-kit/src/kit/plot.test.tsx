@@ -50,6 +50,31 @@ describe("Plot in a Page", () => {
     act(() => root.unmount());
   });
 
+  it("keeps both ends of long names that would read alike cut at the end", () => {
+    const labels = (names: string[]) => {
+      const root = mount(
+        <Plot
+          spec={{ marks: [{ type: "barY", options: { x: "name", y: "orders" } }] }}
+          data={names.map((name) => ({ name, orders: 1 }))}
+        />,
+      );
+      return [...root.querySelectorAll('[aria-label="x-axis tick label"] text')].map(
+        (label) => label.textContent,
+      );
+    };
+    expect(
+      labels([
+        "Warehouse 🇪🇬 monthly orders, 2025",
+        "Warehouse 🇪🇬 monthly orders, 2026",
+        "Customer acquisition cost",
+      ]),
+    ).toEqual([
+      "Customer acquisition co…",
+      "Warehouse 🇪🇬…orders, 2025",
+      "Warehouse 🇪🇬…orders, 2026",
+    ]);
+  });
+
   it("tilts names that would collide and leaves ones that fit flat", () => {
     // The test DOM has no layout, so stand in for the width of a line of text.
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
