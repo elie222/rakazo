@@ -5,6 +5,9 @@ struct TranscriptView: View {
   let thread: Transcript
   let rows: TranscriptRows
   let send: SendFlight
+  // Already interpolated for this frame. Animating the content height itself
+  // would leave the scroll position behind when a send changes it too.
+  let composerGrowth: CGFloat
   let movingID: String?
   let excerptHeight: CGFloat?
   let followLatest: Bool
@@ -35,7 +38,8 @@ struct TranscriptView: View {
     let top = Top(
       id: messages[start...].first?.id,
       older: start == 0 && thread.hasMore && chat.thread?.key == thread.key)
-    let bottomInset = MenuFlight.chatFooter + 1
+    let footer = MenuFlight.chatFooter + composerGrowth
+    let bottomInset = footer + 1
     let sending = rows.sendingID
     let leaveRoom =
       thread.running || rows.awaitingEcho || (sending != nil && sending == messages.last?.id)
@@ -60,7 +64,8 @@ struct TranscriptView: View {
           let departing = sending == message.id
           let start =
             latest && !arrived && !message.outgoing && movingID == nil
-              && message.images == nil && !thread.running ? excerptHeight : nil
+              && message.images == nil && message.files == nil && !thread.running
+            ? excerptHeight : nil
           MessageRow(
             chat: chat, key: thread.key, message: message,
             moving: movingID == message.id, excerptHeight: start,
@@ -102,6 +107,11 @@ struct TranscriptView: View {
         }
         if let failure = chat.draft(thread.key).error {
           Text(verbatim: failure).font(.callout).foregroundStyle(.red).padding(.bottom, 10)
+          if chat.draft(thread.key).imageRefused {
+            Button(chat.labels.sendAsFile) { chat.send(thread.key, asFile: true) }
+              .buttonStyle(.glass)
+              .padding(.bottom, 10)
+          }
         }
         // Use the same one-point tolerance as scroll gestures. Text passing
         // behind the composer alone must not trigger a read receipt.
@@ -114,7 +124,7 @@ struct TranscriptView: View {
       .padding(.top, MenuFlight.chatFade)
     }
     .contentMargins(.top, MenuFlight.chatHeader, for: .scrollIndicators)
-    .contentMargins(.bottom, MenuFlight.chatFooter, for: .scrollIndicators)
+    .contentMargins(.bottom, footer, for: .scrollIndicators)
     .onAppear {
       firstID = top.id
       withAnimation(chat.reduceMotion ? nil : .easeOut(duration: 0.16)) { arrived = true }
@@ -205,9 +215,24 @@ private struct MessageRow: View {
   private var bubble: some View {
     let alignment: Alignment = message.outgoing ? .trailing : .leading
     return VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 5) {
-      ForEach(message.attachments(in: key), id: \.self) { key in
-        MessageImage(chat: chat, key: key, active: chat.showsTranscript)
+      // Attachments fly in with the message. Until then they only hold its space.
+      let flying = departure != nil
+      Group {
+        ForEach(Array(message.attachments(in: key).enumerated()), id: \.element) { index, key in
+          MessageImage(
+            chat: chat, key: key, active: chat.showsTranscript, alignment: alignment,
+            slot: flying ? Message.pictureSlot(index) : nil)
+        }
+        ForEach(Array((message.files ?? []).enumerated()), id: \.offset) { index, name in
+          Button(action: chat.open) { FileTile(name: name) }
+            .buttonStyle(.plain)
+            .help(chat.labels.open)
+            .anchorPreference(key: BubbleBounds.self, value: .bounds) {
+              .init(landed: flying ? [Message.fileSlot(index): $0] : [:])
+            }
+        }
       }
+      .opacity(flying ? 0 : 1)
       if message.overflow == true {
         Button(chat.labels.open) { chat.open() }.buttonStyle(.glass)
       } else if !message.text.isEmpty {

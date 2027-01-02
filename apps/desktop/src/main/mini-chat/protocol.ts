@@ -1,4 +1,8 @@
-import { BOT_AVATAR_VALUE_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  ARTIFACT_NAME_MAX_LENGTH,
+  BOT_AVATAR_VALUE_MAX_LENGTH,
+  LEGACY_RPC_ATTACHMENT_MAX_BYTES,
+} from "@rakazo/contracts";
 import * as z from "zod";
 
 // A fresh local scope for each signed-in account and Space. Never a credential.
@@ -17,7 +21,7 @@ export type MenuAnchor = z.infer<typeof anchor>;
 export const miniBotLimit = 200;
 export const miniSnippetLength = 160;
 export const miniImageMaxBytes = 4 * 1024 * 1024;
-export const miniImageMaxCount = 10;
+export const miniAttachmentMaxCount = 10;
 export const miniTranscriptBytes = 1024 * 1024;
 export const miniTranscriptRows = 200;
 const bot = z.object({
@@ -37,7 +41,8 @@ const message = z.object({
   seq: seq.optional(),
   text: z.string().max(miniTranscriptBytes),
   outgoing: z.boolean(),
-  images: z.array(id).max(miniImageMaxCount).optional(),
+  images: z.array(id).max(miniAttachmentMaxCount).optional(),
+  files: z.array(z.string().max(ARTIFACT_NAME_MAX_LENGTH)).max(miniAttachmentMaxCount).optional(),
   overflow: z.literal(true).optional(),
 });
 const image = { type: z.literal("image"), ...thread, messageId: id, artifactId: id };
@@ -53,7 +58,22 @@ const labels = z.object({
   retry: label,
   unread: label,
   typing: label,
+  attach: label,
+  remove: label,
+  sendAsFile: label,
+  // The panel fills in the file names.
+  skipped: label,
+  tooLarge: label,
+  tooMany: label,
 });
+const attachments = z.object({
+  types: z.record(z.string(), z.string()),
+  maxBytes: z.number().int().positive(),
+  maxCount: z.number().int().positive(),
+  imageEdge: z.number().int().positive(),
+  imageQuality: z.number().positive().max(1),
+});
+export type MiniAttachments = z.infer<typeof attachments>;
 
 const transcript = {
   ...thread,
@@ -77,6 +97,7 @@ export const miniChatUpdate = z.discriminatedUnion("type", [
     session: id,
     bots: z.array(bot).max(miniBotLimit),
     labels,
+    attachments,
   }),
   z.object({
     type: z.literal("thread"),
@@ -94,12 +115,14 @@ export const miniChatUpdate = z.discriminatedUnion("type", [
     hasMore: z.literal(false),
   }),
   z.object({ type: z.literal("sent"), ...target, nonce: id.max(200), seq }),
+  z.object({ type: z.literal("uploaded"), ...target, nonce: id.max(200), artifactId: id }),
   z.object({
     type: z.literal("error"),
     ...target,
     message: z.string().min(1).max(1024),
     nonce: id.max(200).optional(),
     older: z.literal(true).optional(),
+    imageRefused: z.literal(true).optional(),
   }),
   z.object({
     type: z.literal("alert"),
@@ -115,11 +138,24 @@ export const miniChatAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("tray"), session: id, covered: z.boolean(), nonce: id.optional() }),
   z.object({ type: z.literal("select"), ...thread }),
   z.object({ type: z.literal("close"), session: id }),
+  // A send names the attachments that came before it.
+  z.object({
+    type: z.literal("attach"),
+    ...thread,
+    nonce: id.max(200),
+    name: z.string().min(1).max(ARTIFACT_NAME_MAX_LENGTH),
+    data: z
+      .string()
+      .min(1)
+      .max(Math.ceil(LEGACY_RPC_ATTACHMENT_MAX_BYTES / 3) * 4),
+  }),
   z.object({
     type: z.literal("send"),
     ...thread,
-    text: z.string().trim().min(1).max(32000),
+    text: z.string().trim().max(32000),
     nonce: id.max(200),
+    files: z.array(id.max(200)).max(miniAttachmentMaxCount).optional(),
+    asFile: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("older"), ...thread }),
   z.object({ type: z.literal("read"), ...thread, displayedSeq: seq }),

@@ -3,7 +3,20 @@ import SwiftUI
 
 let labels = Labels(
   expand: "Expand", empty: "Empty", reply: "Reply", send: "Send", loading: "Loading",
-  older: "Older", open: "Open", retry: "Retry", unread: "Unread", typing: "Working")
+  older: "Older", open: "Open", retry: "Retry", unread: "Unread", typing: "Working",
+  attach: "Attach", remove: "Remove", sendAsFile: "Send as file", skipped: "Skipped {items}",
+  tooLarge: "{name} (large)", tooMany: "{name} (max)")
+let limits = AttachmentRules(
+  types: [".png": "image/png", ".pdf": "application/pdf"], maxBytes: 100, maxCount: 3,
+  imageEdge: 1600, imageQuality: 0.7)
+extension Conversation {
+  convenience init(
+    session: String, bots: [Bot], labels: Labels, emit: @escaping (Action) -> Void
+  ) {
+    self.init(session: session, bots: bots, labels: labels, rules: limits, emit: emit)
+  }
+  func roster(_ list: [Bot], labels: Labels) { roster(list, labels: labels, rules: rules) }
+}
 let bots = ["First", "Second", "Last"].map {
   Bot(id: $0, name: $0, unread: false, icon: nil, threadId: $0.lowercased() + "-chat")
 }
@@ -731,4 +744,89 @@ do {
   precondition(latest == 200)
   let earlier = rows.start(before: latest)
   precondition(earlier < latest && latest - earlier < 40 && rows.start(before: 3) == 0)
+}
+
+// Clicking the icon focuses the reply field at once. Text typed before the
+// conversation loads stays in the draft, but it cannot be sent yet.
+do {
+  var sent: [Action] = []
+  let panel = Conversation(session: "focus", bots: bots, labels: labels) { sent.append($0) }
+  panel.toggle()
+  precondition(panel.stage == .chat && panel.focusRequest == 1)
+  panel.binding(bots[0].key).wrappedValue = "Early"
+  panel.send(bots[0].key)
+  precondition(panel.draft(bots[0].key).text == "Early" && !sent.contains { $0.type == .send })
+}
+
+// Attachments belong to one draft. They travel ahead of their message, survive
+// a failed send and disappear once it is accepted.
+do {
+  var sent: [Action] = []
+  let panel = Conversation(session: "files", bots: bots, labels: labels) { sent.append($0) }
+  let page = snapshot(1)
+  let key = page.key
+  let pixel = CGContext(
+    data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
+    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    .makeImage()!
+  let picture = Attachment(name: "chart.png", data: Data([1]), thumbnail: pixel)
+  let report = Attachment(name: "report.pdf", data: Data([2]), thumbnail: nil)
+  func sends() -> [Action] { sent.filter { $0.type == .send } }
+
+  // A resting composer adds no height. Files push the page up, within its limits.
+  panel.present(.reply, bot: bots[1])
+  panel.receive(page)
+  let resting = panel.flight.height
+  precondition(panel.canAttach(key) && panel.flight.composerGrowth == 0)
+
+  // Return can beat the files it should carry.
+  panel.beginReading(key)
+  panel.send(key)
+  precondition(sends().isEmpty)
+  panel.finishReading(key, files: [report, picture], skipped: [])
+  precondition(sends().count == 1 && sent.suffix(3).map(\.type) == [.attach, .attach, .send])
+  precondition(sends()[0].files == [report.id, picture.id] && sends()[0].text == "")
+  precondition(sent.suffix(3).first?.data == report.data && panel.stage == .chat)
+  precondition(panel.draft(key).attachments.isEmpty && !panel.canAttach(key))
+  let local = panel.rows(for: page).messages.last!
+  precondition(local.images == [picture.id] && local.files == ["report.pdf"])
+
+  // The stored picture has another ID. It reuses the copy that was sent.
+  panel.uploaded(nonce: picture.id, artifactId: "stored")
+  precondition(panel.preview("stored") != nil)
+  let nonce = sends()[0].nonce!
+  panel.failed(botId: key.bot, nonce: nonce, message: "No images", imageRefused: true)
+  precondition(panel.draft(key).attachments.count == 2 && panel.draft(key).imageRefused)
+  precondition(panel.flight.composerGrowth == MenuFlight.attachmentRow)
+  panel.send(key, asFile: true)
+  precondition(sends().count == 2 && sends()[1].nonce == nonce && sends()[1].asFile == true)
+
+  // Only an echo with the same attachments stands in for the local row.
+  var echo = snapshot(2)
+  echo.messages.append(Message(id: "text", text: "", outgoing: true, files: ["report.pdf"], seq: 2))
+  precondition(panel.rows(for: echo).awaitingEcho)
+  echo.messages[1].images = ["stored"]
+  precondition(!panel.rows(for: echo).awaitingEcho && panel.rows(for: echo).messages.count == 2)
+  panel.sent(botId: key.bot, nonce: nonce, seq: 2)
+  precondition(panel.draft(key).files.isEmpty && panel.flight.composerGrowth == 0)
+
+  // Name what was left out, and don't send without it.
+  panel.beginReading(key)
+  panel.send(key)
+  let more = (1...4).map { Attachment(name: "\($0).pdf", data: Data([3]), thumbnail: nil) }
+  panel.finishReading(key, files: more, skipped: ["notes.key"])
+  precondition(panel.draft(key).attachments.count == 3 && sends().count == 2)
+  precondition(panel.notice(key) == "Skipped notes.key, 4.pdf (max)")
+  panel.binding(key).wrappedValue = "Text"
+  precondition(panel.notice(key) == nil && panel.draft(key).attachments.count == 3)
+
+  // The compact panel grows by the same amount, and another draft stays its own.
+  panel.present(.reply)
+  precondition(panel.flight.height == resting + MenuFlight.attachmentRow)
+  precondition(panel.flight.composerInset == MenuFlight.composerInset + MenuFlight.attachmentRow)
+  panel.present(.reply, bot: bots[0])
+  precondition(panel.draft(bots[0].key).attachments.isEmpty && panel.flight.composerGrowth == 0)
+  panel.present(.reply, bot: bots[1])
+  for file in more.prefix(3) { panel.detach(file.id, from: key) }
+  precondition(panel.draft(key).text == "Text" && panel.flight.height == resting)
 }

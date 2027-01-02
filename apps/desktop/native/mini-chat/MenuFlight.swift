@@ -15,6 +15,11 @@ import SwiftUI
   static let padding: CGFloat = 11
   static let composerHeight: CGFloat = 42
   static let composerInset = composerHeight + padding
+  static let editorLine: CGFloat = 17
+  static let editorInset = (composerHeight - editorLine) / 2
+  static let attachmentHeight: CGFloat = 52
+  static let attachmentRow = attachmentHeight + 9
+  static let noticeRow: CGFloat = 24
   static let chatHeader: CGFloat = 76
   // The blur behind the portraits has faded out by here.
   static let chatFade = chatHeader + 36
@@ -36,6 +41,8 @@ import SwiftUI
   var expanded: CGFloat = 0
   var composing: CGFloat = 0
   var extraHeight: CGFloat = 0
+  // Attachments and extra lines extend the composer upward.
+  var composerGrowth: CGFloat = 0
   var position: CGFloat = 0
   @AnimatableIgnored var chatHeight = MenuFlight.maxHeight
 
@@ -62,13 +69,17 @@ import SwiftUI
     height - Self.replySpace
   }
   var previewHeight: CGFloat {
-    min(Self.previewLimit(in: chatHeight), Self.minPreviewHeight + extraHeight)
+    min(
+      Self.previewLimit(in: chatHeight) - composerGrowth * composer,
+      Self.minPreviewHeight + extraHeight)
   }
-  var transcriptHeight: CGFloat { chatHeight - Self.chatHeader - Self.chatFooter }
-  var composerSpace: CGFloat { Self.composerInset * composer }
+  var footer: CGFloat { Self.chatFooter + composerGrowth }
+  var transcriptHeight: CGFloat { chatHeight - Self.chatHeader - footer }
+  var composerInset: CGFloat { Self.composerInset + composerGrowth }
+  var composerSpace: CGFloat { composerInset * composer }
   var composerTop: CGFloat { height - 26 * (1 - composer) - composerSpace }
   var height: CGFloat {
-    let compact = previewHeight + Self.replySpace * composer
+    let compact = previewHeight + (Self.replySpace + composerGrowth) * composer
     return compact + (chatHeight - compact) * expansion
   }
 
@@ -99,7 +110,7 @@ import SwiftUI
   func bubbleFrame(from source: CGRect, to row: CGRect?) -> CGRect {
     // The transcript is bottom-aligned in a growing viewport. Resolve the
     // destination at full size before applying the finger's progress once.
-    let lastBottom = chatHeight - Self.chatFooter - Self.padding
+    let lastBottom = chatHeight - footer - Self.padding
     let end =
       row?.offsetBy(
         dx: (Self.chatWidth - width) / 2, dy: chatHeight - height

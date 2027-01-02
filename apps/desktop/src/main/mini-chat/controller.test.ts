@@ -57,7 +57,8 @@ async function connect({ spaceId = "design", streamReplies = false, paused = fal
   let previewSource: "page" | "background" | undefined;
   let notifications!: ReadableStreamDefaultController<Uint8Array>;
   let threadEvents!: ReadableStreamDefaultController<Uint8Array>;
-  const send = vi.fn<() => Promise<number>>();
+  const send = vi.fn<() => Promise<number | Response>>();
+  const upload = vi.fn<() => Promise<void>>();
   const chat = createMiniChat({
     origin: "https://chat.example.test",
     spaceId,
@@ -131,7 +132,14 @@ async function connect({ spaceId = "design", streamReplies = false, paused = fal
           { cursor: 4, messages: [textMessage(4, "ready", bot.threadId)] },
         );
       }
-      if (path === "threads/send") return reply({ seq: await send() });
+      if (path === "threads/send") {
+        const seq = await send();
+        return seq instanceof Response ? seq : reply({ seq });
+      }
+      if (path === "artifacts/create") {
+        await upload();
+        return reply({ id: `stored-${input.clientNonce}` });
+      }
       return reply({ ok: true });
     },
   });
@@ -161,6 +169,7 @@ async function connect({ spaceId = "design", streamReplies = false, paused = fal
     history,
     head,
     send,
+    upload,
     ready: () => receive({ type: "ready" }),
     coverTray,
     crash: () => crash(),
@@ -281,6 +290,81 @@ it("uses the signed-in Space without a web client and pins reads and sends to th
   expect(f.reveal).toHaveBeenCalledWith("a");
   f.action({ type: "close" });
   expect(f.calls("threads/subscribe")[0]?.signal.aborted).toBe(true);
+});
+
+it("sends attachments with their message and offers a refused picture as a file", async () => {
+  const f = await readyPanel();
+  expect(f.updates("roster")[0]?.attachments).toMatchObject({
+    types: { ".png": "image/png" },
+    maxBytes: 10 * 1024 * 1024,
+    maxCount: 4,
+  });
+  f.action({ type: "select", ...studio });
+  await flush();
+  const attach = {
+    ...studio,
+    type: "attach",
+    nonce: "picture",
+    name: "chart.png",
+    data: "AAAA",
+  };
+  const send = { ...studio, type: "send", nonce: "n", text: "", files: ["picture"] };
+  f.send.mockResolvedValueOnce(
+    Response.json(
+      {
+        json: {
+          defined: false,
+          code: "CONFLICT",
+          status: 409,
+          message: "Refused",
+          data: { reason: "model_image_input_unsupported" },
+        },
+      },
+      { status: 409 },
+    ),
+  );
+  f.action(attach);
+  f.action(send);
+  await flush();
+  expect(f.calls("artifacts/create").map((r) => r.input)).toEqual([
+    {
+      botId: "a",
+      expectedThreadId: "one",
+      clientNonce: "picture",
+      name: "chart.png",
+      mimeType: "image/png",
+      contentBase64: "AAAA",
+    },
+  ]);
+  expect(f.updates("uploaded")).toMatchObject([{ nonce: "picture", artifactId: "stored-picture" }]);
+  expect(f.updates("error")).toMatchObject([{ nonce: "n", imageRefused: true }]);
+  f.send.mockResolvedValueOnce(5);
+  f.action(attach);
+  f.action({ ...send, asFile: true });
+  await flush();
+  const message = { botId: "a", expectedThreadId: "one", clientNonce: "n", text: "" };
+  expect(f.calls("threads/send").map((r) => r.input)).toEqual([
+    { ...message, artifactIds: ["stored-picture"], imageHandling: "confirm" },
+    { ...message, artifactIds: ["stored-picture"], imageHandling: "file" },
+  ]);
+  expect(f.updates("sent")).toHaveLength(1);
+});
+
+it("never sends a message without one of its attachments", async () => {
+  const f = await readyPanel();
+  f.action({ type: "select", ...studio });
+  await flush();
+  f.upload.mockRejectedValueOnce(new Error("offline"));
+  f.action({ ...studio, type: "attach", nonce: "lost", name: "report.pdf", data: "AAAA" });
+  f.action({ ...studio, type: "send", nonce: "first", text: "Hello", files: ["lost"] });
+  f.action({ ...studio, type: "attach", nonce: "tool", name: "tool.exe", data: "AAAA" });
+  f.action({ ...studio, type: "send", nonce: "second", text: "Hello", files: ["tool"] });
+  await flush();
+  expect(f.calls("artifacts/create")).toHaveLength(1);
+  expect(f.calls("threads/send")).toHaveLength(0);
+  expect(f.updates("error").map((packet) => packet.nonce)).toEqual(
+    expect.arrayContaining(["first", "second"]),
+  );
 });
 
 it("delivers a retry receipt to the original bot after switching chats", async () => {

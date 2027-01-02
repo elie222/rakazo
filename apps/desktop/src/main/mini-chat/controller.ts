@@ -1,11 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { ListedBot } from "@rakazo/contracts";
+import type { ListedBot, Me } from "@rakazo/contracts";
 import {
+  ATTACHMENT_IMAGE_MAX_EDGE,
+  ATTACHMENT_IMAGE_QUALITY,
+  attachmentMaxBytes,
+  attachmentMaxCount,
+  LEGACY_RPC_ATTACHMENT_MAX_BYTES,
+} from "@rakazo/contracts";
+import {
+  ATTACHMENT_EXTENSION_MIME_TYPES,
   createRefreshCoalescer,
   deadlineSignal,
   errorCode,
   followStream,
+  inferAttachmentMimeType,
+  isImageInputConfirmation,
   isRetryableError,
   nextChatWake,
   plainTextFromMarkdown,
@@ -15,8 +25,8 @@ import { bestEffort } from "@rakazo/logging";
 import { miniChatError, miniChatLabels } from "./labels.js";
 import type { MiniChatPipe } from "./panel.js";
 import { loadMessageImage, loadPhoto } from "./photos.js";
-import type { MenuAnchor, MiniChatAction, MiniChatUpdate } from "./protocol.js";
-import { miniChatAction, miniChatUpdate } from "./protocol.js";
+import type { MenuAnchor, MiniAttachments, MiniChatAction, MiniChatUpdate } from "./protocol.js";
+import { miniAttachmentMaxCount, miniChatAction, miniChatUpdate } from "./protocol.js";
 import type { MenuBot } from "./roster.js";
 import { cachePhoto, panelBots, rosterForSpace } from "./roster.js";
 import { createMiniRpc } from "./rpc.js";
@@ -35,6 +45,17 @@ type Options = {
   failed: () => void;
   start: (receive: (value: unknown) => void, failed: () => void) => MiniChatPipe;
 };
+
+/** The panel passes files over a pipe and uploads them in one RPC, which has its own limit. */
+function attachmentRules(me: Me): MiniAttachments {
+  return {
+    types: ATTACHMENT_EXTENSION_MIME_TYPES,
+    maxBytes: Math.min(attachmentMaxBytes(me), LEGACY_RPC_ATTACHMENT_MAX_BYTES),
+    maxCount: Math.min(attachmentMaxCount(me), miniAttachmentMaxCount),
+    imageEdge: ATTACHMENT_IMAGE_MAX_EDGE,
+    imageQuality: ATTACHMENT_IMAGE_QUALITY,
+  };
+}
 
 /** A single authenticated Space. A login or Space change retires the entire instance. */
 export function createMiniChat(options: Options) {
@@ -56,17 +77,26 @@ export function createMiniChat(options: Options) {
   type Panel = { state: "closed" } | { state: "starting" | "ready"; pipe: MiniChatPipe };
   let panel: Panel = { state: "closed" };
   let completion: { threadId: string; text: string; lastId?: string } | undefined;
-  let lastRoster: { labels: ReturnType<typeof miniChatLabels>; bots: MenuBot[] } | undefined;
+  let lastRoster:
+    | {
+        labels: ReturnType<typeof miniChatLabels>;
+        attachments: MiniAttachments;
+        bots: MenuBot[];
+      }
+    | undefined;
+  const uploads = new Map<string, Promise<string>>();
 
   function bindAccount(
     userId: string,
     spaceId: string,
     streamReplies: boolean,
     notificationSounds: boolean,
+    attachments: MiniAttachments,
   ) {
     const scope = { session, userId, spaceId, streamReplies };
     const rpc = createMiniRpc(options.origin, options.fetch, spaceId, userId);
-    return { scope, rpc, notificationSounds, pages: miniChatPages(rpc.threads, scope, write) };
+    const pages = miniChatPages(rpc.threads, scope, write);
+    return { scope, rpc, notificationSounds, attachments, pages };
   }
 
   async function readAccount() {
@@ -84,7 +114,10 @@ export function createMiniChat(options: Options) {
     }
     const streamReplies = me.chatPreferences?.streamReplies ?? false;
     const notificationSounds = me.chatPreferences?.notificationSounds === true;
-    if (!account) return bindAccount(me.userId, me.spaceId, streamReplies, notificationSounds);
+    const attachments = attachmentRules(me);
+    if (!account)
+      return bindAccount(me.userId, me.spaceId, streamReplies, notificationSounds, attachments);
+    account.attachments = attachments;
     if (!dirty.has("preferences")) account.notificationSounds = notificationSounds;
     if (!dirty.has("preferences") && account.scope.streamReplies !== streamReplies) {
       account.scope.streamReplies = streamReplies;
@@ -135,7 +168,9 @@ export function createMiniChat(options: Options) {
       if (
         latest &&
         ((completion.lastId && completion.lastId !== latest.id) ||
-          plainTextFromMarkdown(latest.text).startsWith(completion.text))
+          [plainTextFromMarkdown(latest.text), ...(latest.files ?? [])].some((line) =>
+            line.startsWith(completion!.text),
+          ))
       ) {
         completion = undefined;
       } else {
@@ -153,7 +188,7 @@ export function createMiniChat(options: Options) {
   }
   function showRoster() {
     if (signal.aborted) return;
-    if (!bots.size) {
+    if (!account || !bots.size) {
       if (panel.state !== "closed") {
         stopPanel();
         options.changed();
@@ -162,11 +197,16 @@ export function createMiniChat(options: Options) {
     }
     if (panel.state !== "closed") {
       if (panel.state !== "ready") return;
-      const roster = { labels: miniChatLabels(), bots: [...bots.values()] };
+      const { attachments } = account;
+      const roster = {
+        labels: miniChatLabels(attachments),
+        attachments,
+        bots: [...bots.values()],
+      };
       if (isDeepStrictEqual(roster, lastRoster)) return;
       const rows = panelBots(roster.bots, lastRoster?.bots);
       lastRoster = roster;
-      write({ type: "roster", session, labels: roster.labels, bots: rows });
+      write({ type: "roster", session, labels: roster.labels, attachments, bots: rows });
       return;
     }
     try {
@@ -251,25 +291,79 @@ export function createMiniChat(options: Options) {
     void bestEffort("refresh menu bar chat", refreshes.invalidate(), signal);
   }
 
-  function error(botId: string, details: { nonce?: string; older?: true } = {}) {
-    write({ type: "error", session, botId, ...details, message: miniChatError(!!details.nonce) });
+  function error(
+    botId: string,
+    details: { nonce?: string; older?: true; imageRefused?: true } = {},
+  ) {
+    const message = miniChatError(!!details.nonce, details.imageRefused);
+    write({ type: "error", session, botId, ...details, message });
   }
-  async function send({ botId, threadId, nonce, text }: Extract<MiniChatAction, { type: "send" }>) {
+  /** A retry attaches the same files again. Their nonces return the artifacts already stored. */
+  function attach({
+    botId,
+    threadId,
+    nonce,
+    name,
+    data,
+  }: Extract<MiniChatAction, { type: "attach" }>) {
+    const mimeType = inferAttachmentMimeType(name);
+    if (!account || !mimeType) return;
+    const upload = account.rpc.artifacts
+      .create(
+        {
+          botId,
+          expectedThreadId: threadId,
+          clientNonce: nonce,
+          name,
+          mimeType,
+          contentBase64: data,
+        },
+        // Allow a slow connection longer for a larger file, but never hold a send open for good.
+        { signal: deadlineSignal(60_000 + Math.ceil(data.length / 32), signal) },
+      )
+      .then(({ id }) => {
+        write({ type: "uploaded", session, botId, nonce, artifactId: id });
+        return id;
+      });
+    uploads.set(nonce, upload);
+    // The send that names this file tells the user about a failure.
+    void bestEffort("upload menu bar chat attachment", upload, signal);
+  }
+  async function send({
+    botId,
+    threadId,
+    nonce,
+    text,
+    files = [],
+    asFile,
+  }: Extract<MiniChatAction, { type: "send" }>) {
+    const pending = files.map((file) => uploads.get(file));
+    for (const file of files) uploads.delete(file);
     if (!account || !selection?.current?.canSend) return error(botId, { nonce });
     const sender = panel;
     const current = () =>
       sender === panel && !signal.aborted && bots.get(botId)?.threadId === threadId;
     try {
+      const artifactIds = await Promise.all(
+        pending.map((upload) => upload ?? Promise.reject(new Error("Attachment is missing"))),
+      );
       const { seq } = await account.rpc.threads.send(
-        { botId, expectedThreadId: threadId, clientNonce: nonce, text },
+        {
+          botId,
+          expectedThreadId: threadId,
+          clientNonce: nonce,
+          text,
+          ...(artifactIds.length && { artifactIds, imageHandling: asFile ? "file" : "confirm" }),
+        },
         { signal },
       );
       if (current()) {
         write({ type: "sent", session, botId, nonce, seq });
         refresh();
       }
-    } catch {
-      if (current()) error(botId, { nonce });
+    } catch (failure) {
+      if (current())
+        error(botId, { nonce, ...(isImageInputConfirmation(failure) && { imageRefused: true }) });
     }
   }
   function receive(action: MiniChatAction) {
@@ -305,6 +399,7 @@ export function createMiniChat(options: Options) {
       );
     if (!selection) return;
     if (action.type === "older") return void selection.older();
+    if (action.type === "attach") return attach(action);
     if (action.type === "send") return void send(action);
     const { displayedSeq } = action;
     if (displayedSeq !== selection.current?.displayedSeq) return;

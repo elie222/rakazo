@@ -15,6 +15,7 @@ final class Conversation {
   let swipe = PanelSwipe()
   private(set) var bots: [Bot]
   private(set) var labels: Labels
+  private(set) var rules: AttachmentRules
   private(set) var index = 0
   var active: Bot { bots[index] }
   private(set) var stage = Stage.hidden
@@ -22,8 +23,12 @@ final class Conversation {
   // Only the live thread can own the composer, pagination or a read receipt.
   private var recent: [Transcript] = []
   private var images: [(key: ImageKey, source: String)] = []
+  // Pictures sent from here, so their rows never wait for a download.
+  private var previews: [String: CGImage] = [:]
   @ObservationIgnored private var imageQueue: [ImageKey] = []
   private var summaryHeights: [ConversationKey: CGFloat] = [:]
+  private var editorHeights: [ConversationKey: CGFloat] = [:]
+  private var composerGrowth: [ConversationKey: CGFloat] = [:]
   var availableHeight = MenuFlight.maxHeight
   var panelHeight: CGFloat { min(availableHeight, MenuFlight.maxHeight) }
   private var previewLimit: CGFloat { MenuFlight.previewLimit(in: panelHeight) }
@@ -47,17 +52,22 @@ final class Conversation {
   private var composers: [ConversationKey: Composer] = [:]
   var departure: Departure? { composers[active.key]?.departure }
   private var timeout: Task<Void, Never>?
-  private var focusAfterLoad = false
   private var lastRead: Int?
   private var alert: (key: ConversationKey, text: String)?
   private let emit: (Action) -> Void
   var onStageChange: ((Stage) -> Void)?
   var onReturnToTray: (() -> Void)?
+  var onPickFiles: (() -> Void)?
+  var onFocus: (() -> Void)?
 
-  init(session: String, bots: [Bot], labels: Labels, emit: @escaping (Action) -> Void) {
+  init(
+    session: String, bots: [Bot], labels: Labels, rules: AttachmentRules,
+    emit: @escaping (Action) -> Void
+  ) {
     self.session = session
     self.bots = bots
     self.labels = labels
+    self.rules = rules
     self.emit = emit
   }
 
@@ -85,7 +95,42 @@ final class Conversation {
     let t = slot - CGFloat(left)
     let amount: CGFloat = b > a ? 1 - pow(1 - t, 3) : pow(t, 3)
     pose.extraHeight = max(0, a + (b - a) * amount - MenuFlight.minPreviewHeight)
+    let grown = growth(for: bots[left].key)
+    pose.composerGrowth = grown + (growth(for: bots[right].key) - grown) * t
     return pose
+  }
+
+  var acceptsReply: Bool { thread?.canSend != false && error == nil }
+
+  func growth(for key: ConversationKey) -> CGFloat {
+    key == active.key && !acceptsReply ? 0 : composerGrowth[key] ?? 0
+  }
+
+  private func contentGrowth(_ key: ConversationKey) -> CGFloat {
+    guard let composer = composers[key] else { return 0 }
+    var height: CGFloat = 0
+    if !composer.draft.attachments.isEmpty { height += MenuFlight.attachmentRow }
+    if composer.notice != nil { height += MenuFlight.noticeRow }
+    if !composer.draft.input.isEmpty {
+      height += max(0, (editorHeights[key] ?? 0) - MenuFlight.editorLine)
+    }
+    return height
+  }
+
+  // Only the composer's height moves with this animation. A departing message
+  // and the transcript below it keep their own timing.
+  private func resizeComposer(_ key: ConversationKey) {
+    let height = contentGrowth(key)
+    guard height != composerGrowth[key] ?? 0 else { return }
+    withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) {
+      composerGrowth[key] = height
+    }
+  }
+
+  func measureEditor(_ height: CGFloat, for key: ConversationKey) {
+    guard editorHeights[key] != height else { return }
+    editorHeights[key] = height
+    resizeComposer(key)
   }
 
   func measureSummary(_ height: CGFloat, for key: ConversationKey, loaded: Bool) {
@@ -169,14 +214,17 @@ final class Conversation {
     if stage.isNotification { pruneImageQueue() }
   }
 
-  func roster(_ list: [Bot], labels: Labels) {
+  func roster(_ list: [Bot], labels: Labels, rules: AttachmentRules) {
     self.labels = labels
+    self.rules = rules
     let selected = active.key
     let known = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
     func matches(_ key: ConversationKey) -> Bool { known[key.bot]?.key == key }
     if !matches(selected) { dismiss() }
     composers = composers.filter { matches($0.key) }
     summaryHeights = summaryHeights.filter { matches($0.key) }
+    editorHeights = editorHeights.filter { matches($0.key) }
+    composerGrowth = composerGrowth.filter { matches($0.key) }
     images.removeAll { !matches($0.key.conversation) }
     recent.removeAll { page in
       guard matches(page.key) else { return true }
@@ -254,15 +302,13 @@ final class Conversation {
     }
     if select { resetThread() }
     transition(to: next, slot: slot)
-    focusAfterLoad = focus && thread == nil
-    if focus && !focusAfterLoad { focusRequest += 1 }
+    if focus { focusRequest += 1 }
     if select { requestThread() }
   }
 
   private func resetThread() {
     resetSubscription()
     lastRead = nil
-    focusAfterLoad = false
   }
 
   private func resetSubscription() {
@@ -302,7 +348,7 @@ final class Conversation {
   }
 
   func toggle() {
-    if stage == .chat { dismiss() } else { present(.chat) }
+    if stage == .chat { dismiss() } else { present(.chat, focus: true) }
   }
 
   func dismiss() {
@@ -315,6 +361,7 @@ final class Conversation {
     resetThread()
     alert = nil
     images.removeAll()
+    if !composers.values.contains(where: \.draft.pending) { previews.removeAll() }
     emit(Action(type: .close, session: session))
   }
 
@@ -345,15 +392,11 @@ final class Conversation {
       update.messages = messages
       update.retained = nil
     }
-    if !loadingOlder, !focusAfterLoad, error == nil, thread == update { return }
+    if !loadingOlder, error == nil, thread == update { return }
     if thread == nil { recent.removeAll { $0.key == update.key } }
     thread = update
     composers[update.key]?.reconcile(through: update.displayedSeq)
     pruneImageQueue()
-    if focusAfterLoad {
-      focusRequest += 1
-      focusAfterLoad = false
-    }
     error = nil
     loadingOlder = false
   }
@@ -369,6 +412,12 @@ final class Conversation {
 
   func source(for key: ImageKey) -> String? {
     images.first { $0.key == key }?.source
+  }
+
+  func preview(_ artifactId: String) -> CGImage? { previews[artifactId] }
+
+  func uploaded(nonce: String, artifactId: String) {
+    if let picture = previews[nonce] { previews[artifactId] = picture }
   }
 
   var imagePage: Transcript? {
@@ -391,7 +440,7 @@ final class Conversation {
       if imageQueue.first != key { imageQueue.removeAll { $0 == key } }
       return
     }
-    guard allowsImage(key), source(for: key) == nil,
+    guard allowsImage(key), source(for: key) == nil, previews[key.artifactId] == nil,
       !imageQueue.contains(key)
     else { return }
     imageQueue.append(key)
@@ -433,7 +482,8 @@ final class Conversation {
   }
 
   func draft(_ key: ConversationKey) -> Draft {
-    guard stage.subscribed else { return Draft() }
+    // Keep the draft in place while the panel closes. A preview never shows one.
+    guard !stage.isNotification else { return Draft() }
     return composers[key]?.draft ?? Draft()
   }
 
@@ -444,7 +494,35 @@ final class Conversation {
       set: { text in
         guard self.stage.subscribed, self.bots.contains(where: { $0.key == key }) else { return }
         self.composers[key, default: Composer()].edit(text)
+        self.resizeComposer(key)
       })
+  }
+
+  func notice(_ key: ConversationKey) -> String? { composers[key]?.notice }
+
+  func canAttach(_ key: ConversationKey) -> Bool {
+    stage.subscribed && key == active.key && acceptsReply && !draft(key).pending
+  }
+
+  func beginReading(_ key: ConversationKey) { composers[key, default: Composer()].beginReading() }
+
+  func finishReading(_ key: ConversationKey, files: [Attachment], skipped: [String]) {
+    // The conversation can disappear from the roster while its files load.
+    guard bots.contains(where: { $0.key == key }), composers[key] != nil else { return }
+    let extra = composers[key]!.finishReading(files, limit: rules.maxCount)
+    let names = skipped + extra.map { labels.tooMany.replacing("{name}", with: $0.name) }
+    if !names.isEmpty {
+      composers[key]!.warn(
+        labels.skipped.replacing("{items}", with: names.joined(separator: ", ")))
+    }
+    resizeComposer(key)
+    if key == active.key && stage.subscribed { focusRequest += 1 }
+    if names.isEmpty && composers[key]!.sendsWhenRead { send(key) }
+  }
+
+  func detach(_ id: String, from key: ConversationKey) {
+    composers[key]?.remove(id)
+    resizeComposer(key)
   }
 
   // Local rows affect presentation only. Pagination, reads and permissions
@@ -461,15 +539,27 @@ final class Conversation {
     composers[active.key]?.finishSend(through: thread?.displayedSeq)
   }
 
-  func send(_ key: ConversationKey) {
+  func send(_ key: ConversationKey, asFile: Bool = false) {
     guard stage.subscribed, active.key == key, let thread, key == thread.key, thread.canSend,
-      error == nil, let message = composers[key]?.submit(in: thread, animate: !reduceMotion)
+      error == nil, let files = composers[key]?.draft.files,
+      let message = composers[key]?.submit(
+        in: thread, animate: !reduceMotion, growth: composerGrowth[key] ?? 0)
     else { return }
+    for file in files { previews[file.id] = file.thumbnail }
+    // The departure takes over the height it leaves behind.
+    composerGrowth[key] = 0
     if stage == .reply { present(.chat) }
+    for file in files {
+      emit(
+        Action(
+          type: .attach, session: session, botId: key.bot, threadId: key.thread,
+          name: file.name, data: file.data, nonce: file.id))
+    }
     emit(
       Action(
         type: .send, session: session, botId: key.bot, threadId: key.thread,
-        text: message.text, nonce: message.id))
+        text: message.text, files: files.isEmpty ? nil : files.map(\.id),
+        asFile: asFile ? true : nil, nonce: message.id))
   }
 
   func sent(botId: String, nonce: String, seq: Int) {
@@ -480,10 +570,14 @@ final class Conversation {
     if stage == .chat && bot.key == thread?.key { focusRequest += 1 }
   }
 
-  func failed(botId: String, nonce: String? = nil, message: String, older: Bool = false) {
+  func failed(
+    botId: String, nonce: String? = nil, message: String, older: Bool = false,
+    imageRefused: Bool = false
+  ) {
     if let nonce {
       guard let bot = bots.first(where: { $0.id == botId }) else { return }
-      composers[bot.key]?.failed(nonce: nonce, message: message)
+      composers[bot.key]?.failed(nonce: nonce, message: message, imageRefused: imageRefused)
+      resizeComposer(bot.key)
     } else if active.id == botId && stage.subscribed {
       loadingOlder = false
       if older { olderError = message } else { error = message }
