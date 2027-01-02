@@ -74,6 +74,18 @@ test("a chat's pictures open in one lightbox that moves between them", async ({
   await expect(lightbox.getByRole("button", { name: "Show first.png" })).toBeVisible();
   await captureScreenshot(page, testInfo, "chat-image-lightbox");
 
+  const picture = lightbox.getByRole("img", { name: "third.png" });
+  const compact = (await picture.boundingBox())!;
+  await lightbox.getByRole("button", { name: "Maximize" }).click();
+  await expect
+    .poll(async () => (await picture.boundingBox())!.height)
+    .toBeGreaterThan(compact.height);
+  await expect(picture).toHaveCSS("object-fit", "contain");
+  await expect(lightbox.getByRole("button", { name: "Next image" })).toBeInViewport({ ratio: 1 });
+  await captureScreenshot(page, testInfo, "chat-image-lightbox-maximized");
+  await lightbox.getByRole("button", { name: "Restore" }).click();
+  await expect.poll(async () => (await picture.boundingBox())!.height).toBe(compact.height);
+
   await page.keyboard.press("ArrowLeft");
   await expect(page.getByRole("dialog", { name: "second.png" }).getByText("2 / 4")).toBeVisible();
   await page.getByRole("button", { name: "Previous image" }).click();
