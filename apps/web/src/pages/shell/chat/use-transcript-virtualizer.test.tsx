@@ -152,6 +152,60 @@ it("scrolls an unmounted target row into the virtual window on scrollRequest", (
   expect(scroller.scrollTop).toBe(7 * 80 - (600 - 72) / 2);
 });
 
+it("holds the rows in view when a taller one is measured above a reader leaving the end", () => {
+  mockViewportHeight(600);
+  const list = () =>
+    container.querySelector<HTMLElement>('[data-testid="transcript-virtual-list"]');
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() =>
+    Number.parseFloat(list()?.style.height ?? "0"),
+  );
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return { top: 0, height: this.dataset.index === undefined ? 0 : 100 } as DOMRect;
+  });
+  const view = document.defaultView as unknown as { ResizeObserver?: unknown };
+  const original = view.ResizeObserver;
+  const rows = new Map<Element, ResizeObserverCallback>();
+  view.ResizeObserver = class {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe(element: HTMLElement) {
+      if (element.dataset.index !== undefined) rows.set(element, this.callback);
+    }
+    unobserve(element: Element) {
+      rows.delete(element);
+    }
+    disconnect() {}
+  };
+  const measure = () =>
+    act(() => {
+      for (const [target, callback] of [...rows])
+        callback([{ target } as ResizeObserverEntry], {} as ResizeObserver);
+    });
+  try {
+    act(() => root.render(<Transcript {...baseProps(makeMessages(200))} />));
+    measure();
+    const scroller = scrollRef.current!;
+    // This DOM does not clamp a scroll to the end.
+    act(() => scroller.scrollTo({ top: scroller.scrollHeight - 600 }));
+    const lastRowTop = () =>
+      Number(list()!.querySelector<HTMLElement>('[data-index="199"]')!.dataset.virtualTop) -
+      scroller.scrollTop;
+    const mounted = rows.size;
+    const before = lastRowTop();
+
+    act(() => {
+      scroller.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -60 }));
+      scroller.scrollTo({ top: scroller.scrollTop - 540 });
+    });
+    expect(rows.size).toBeGreaterThan(mounted);
+    measure();
+    expect(lastRowTop()).toBe(before + 540);
+  } finally {
+    view.ResizeObserver = original;
+  }
+});
+
 it("keeps a focused row mounted, with what was typed in it, while other rows are windowed", () => {
   mockViewportHeight(600);
   const messages = makeMessages(200);
