@@ -213,6 +213,14 @@ async function signInInPopup(
       : `${MCP_OAUTH_CHANNEL}:${started.sessionId}`,
     "popup,width=560,height=720",
   );
+  // The authorization URL comes from a third-party OAuth server: it must not keep a handle to us.
+  if (popup) {
+    try {
+      popup.opener = null;
+    } catch {
+      // A reused named window that already crossed origins has no writable opener.
+    }
+  }
   if (!popup) {
     // Popup blocked: navigate this tab instead; the callback page returns to /app.
     window.location.assign(started.authorizationUrl);

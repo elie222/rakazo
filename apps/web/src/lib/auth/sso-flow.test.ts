@@ -143,6 +143,7 @@ it.each(["/app", "/onboarding", "/app?settings=account", "/sign-in?error=SSO_UNA
     );
     await vi.advanceTimersByTimeAsync(30_000);
     expect(open).toHaveBeenCalledWith("about:blank", "rakazo-sso-oauth", expect.any(String));
+    expect((popup as { opener?: unknown }).opener).toBeNull();
     expect(popup.location.href).toBe(result.data.url);
     expect(location.assign).not.toHaveBeenCalled();
     if (callback.includes("?error=")) landing += "&error=SSO_UNAVAILABLE";

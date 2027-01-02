@@ -16,7 +16,11 @@ vi.mock("../query/rpc", () => ({
 const authorizationUrl = "https://provider.example.com/authorize?state=session-1";
 
 function openPopup() {
-  const value = { closed: false, close: vi.fn(() => (value.closed = true)) };
+  const value = {
+    closed: false,
+    opener: window as unknown as Window | null,
+    close: vi.fn(() => (value.closed = true)),
+  };
   vi.spyOn(window, "open").mockReturnValue(value as unknown as Window);
   return value;
 }
@@ -297,6 +301,22 @@ it("opens MCP OAuth in the regular system browser on desktop when mcpBrowser.ope
     expect(unsubscribe).toHaveBeenCalled();
   } finally {
     delete window.rakazoDesktop;
+  }
+});
+
+it("severs the OAuth popup's opener before the provider can use it", async () => {
+  const popup = openPopup();
+  const controller = new AbortController();
+  try {
+    const connecting = connectMcpOauth("clx123", undefined, undefined, {
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(window.open).toHaveBeenCalledOnce());
+    expect(popup.opener).toBeNull();
+    controller.abort();
+    await connecting;
+  } finally {
+    controller.abort();
   }
 });
 
