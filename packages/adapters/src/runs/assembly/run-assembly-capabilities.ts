@@ -51,6 +51,7 @@ import { modelAcceptsImageInput } from "../../models/model-vision.js";
 import { paymentWalletConnected } from "../../payments/payment-wallets.js";
 import { macAppsAvailable } from "../../personal-calendar/native-calendar.js";
 import { phoneCallToolAccess } from "../../phone-calls/phone-call-tool-access.js";
+import { desktopScreenDisplay } from "../../providers/computer/desktop/desktop-x11-screen.js";
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
 import {
@@ -467,7 +468,9 @@ export async function prepareRunComputer(
     .join("\n\n");
   const graphical =
     computerAvailable &&
-    !sandboxKindCapabilities(computerKind).runsOnUserMachine &&
+    // A desktop computer is graphical only when opted into a host X11 display.
+    (!sandboxKindCapabilities(computerKind).runsOnUserMachine ||
+      (computerKind === "desktop" && Boolean(desktopScreenDisplay()))) &&
     deps.sandbox.describe().capabilities.graphical;
   // Gate on the pair written to the run row above; re-deriving it would drop the
   // deployment fallback and gate a vision-capable default as text-only.

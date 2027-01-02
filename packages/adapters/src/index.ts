@@ -255,6 +255,8 @@ export {
 } from "./providers/computer/createos/createos-response.js";
 export * from "./providers/computer/createos/createos-sandbox.js";
 export * from "./providers/computer/desktop/desktop-sandbox.js";
+export * from "./providers/computer/desktop/desktop-x11-screen.js";
+export * from "./providers/computer/desktop/desktop-x11-stream.js";
 export * from "./providers/computer/docker/docker-sandbox.js";
 export * from "./providers/computer/e2b/e2b-sandbox.js";
 export * from "./providers/computer/fake/fake-sandbox.js";

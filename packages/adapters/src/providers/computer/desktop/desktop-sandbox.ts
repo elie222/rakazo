@@ -60,6 +60,17 @@ import {
   win32NtRelativeAvailable,
 } from "./desktop-sandbox-win32-path.js";
 import { removeOwnedWorkspaceChildren } from "./desktop-workspace-cleanup.js";
+import {
+  actAndObserveDesktopScreen,
+  actOnDesktopScreen,
+  desktopScreenDisplay,
+  observeDesktopScreen,
+} from "./desktop-x11-screen.js";
+import {
+  connectDesktopScreenStream,
+  desktopScreenStream,
+  setDesktopScreenStreamControl,
+} from "./desktop-x11-stream.js";
 
 const O_NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
@@ -78,13 +89,13 @@ export function assertHostCommandsAllowed(
   );
 }
 
-export function describeDesktopSandbox() {
+export function describeDesktopSandbox(env: NodeJS.ProcessEnv = process.env) {
   return {
     id: "desktop",
     contractVersion: "1",
     adapterVersion: "0.1.0",
     capabilities: {
-      graphical: false,
+      graphical: Boolean(desktopScreenDisplay(env)),
       pty: true,
       snapshots: true,
       takeover: false,
@@ -326,14 +337,26 @@ export class DesktopSandboxProvider implements SandboxProvider {
 
   async connectScreen(
     computer: ComputerRef,
-    _request: ScreenRequest,
+    request: ScreenRequest,
     _context: AdapterContext,
   ): Promise<ScreenSession> {
+    const stream = desktopScreenDisplay() ? desktopScreenStream() : undefined;
+    if (stream) return connectDesktopScreenStream(stream, request);
     return {
       url: `desktop://screen/${computer.id}`,
       mimeType: "text/plain",
       close: async () => undefined,
     };
+  }
+
+  async setScreenControl(
+    _computer: ComputerRef,
+    interactive: boolean,
+    _context: AdapterContext,
+    controlToken?: string,
+  ): Promise<void> {
+    const stream = desktopScreenDisplay() ? desktopScreenStream() : undefined;
+    if (stream) await setDesktopScreenStreamControl(stream, interactive, controlToken);
   }
 
   async sendInput(
@@ -343,16 +366,22 @@ export class DesktopSandboxProvider implements SandboxProvider {
     _context: AdapterContext,
   ): Promise<void> {
     const box = this.boxFor(computer);
-    if (box) applyPlaceholderAction(box, input);
+    const display = desktopScreenDisplay();
+    if (box && display) await actOnDesktopScreen(display, [input], box.home);
+    else if (box) applyPlaceholderAction(box, input);
   }
 
   async observe(computer: ComputerRef) {
-    return placeholderObservation(this.requiredBox(computer).screen);
+    const box = this.requiredBox(computer);
+    const display = desktopScreenDisplay();
+    return display ? observeDesktopScreen(display) : placeholderObservation(box.screen);
   }
 
   async act(computer: ComputerRef, request: ComputerActionRequest, _context: AdapterContext) {
     const box = this.requiredBox(computer);
     const actions = boundedComputerActions(request.actions);
+    const display = desktopScreenDisplay();
+    if (display) return actAndObserveDesktopScreen(display, request, actions, box.home);
     for (const action of actions) applyPlaceholderAction(box, action);
     return {
       completed: actions.length,
