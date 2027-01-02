@@ -1,6 +1,6 @@
 import type { AgentToolExecutionResult } from "@rakazo/adapter-kit";
 import { ModelOutputError } from "@rakazo/adapter-kit";
-import { FLEET_WRITE_TOOL_NAMES } from "@rakazo/contracts";
+import { FLEET_WRITE_TOOL_NAMES, renamedBuiltinToolName } from "@rakazo/contracts";
 import { APPROVED_ACTION_NOT_RUN_ERROR } from "@rakazo/core";
 import { APPROVAL_EXPIRED_RESULT } from "@rakazo/db";
 import { argumentGiven } from "../bots/update-bot-patch.js";
@@ -61,7 +61,10 @@ export interface ApprovedEffectReplayQueue {
 export function createApprovedEffectReplayQueue(
   effects: readonly ApprovedEffectReplay[],
 ): ApprovedEffectReplayQueue {
-  const pending = [...effects];
+  const pending = effects.map((effect) => ({
+    ...effect,
+    kind: renamedBuiltinToolName(effect.kind),
+  }));
 
   return {
     nextToolName() {
@@ -243,6 +246,35 @@ export function boundDirectApprovalDetails(
     route: route as BoundApprovalRoute,
     args: payload.args as Record<string, unknown>,
   };
+}
+
+/** The tool arguments a stored connector request carries. */
+export function approvalRequestArgs(request: unknown, marker: string): Record<string, unknown> {
+  const catalog = catalogApprovalDetails(request, marker);
+  return (
+    (catalog
+      ? catalogApprovalInnerArgs(catalog)
+      : boundDirectApprovalDetails(request, marker)?.args) ?? {}
+  );
+}
+
+/** The same connector request with other tool arguments. */
+export function withApprovalArgs(
+  request: unknown,
+  args: Record<string, unknown>,
+  marker: string,
+): unknown {
+  const bound = boundDirectApprovalDetails(request, marker);
+  if (bound) return boundDirectApprovalRequest(bound.route, args, marker);
+  const catalog = catalogApprovalDetails(request, marker);
+  return catalog
+    ? catalogApprovalRequest(
+        catalog.toolName,
+        { ...catalog.args, arguments: args },
+        marker,
+        catalog.route,
+      )
+    : args;
 }
 
 export function approvalRequestRoute(request: unknown, marker: string) {
@@ -486,7 +518,7 @@ export function resolveDuplicateEffectGate(
 
 export type UncertainEffectResult = { error: string; uncertain: true };
 
-/** Fleet writes, including `update_bot` on a child, are checked with list_fleet. */
+/** Fleet writes, including `update_bot` on a child, are checked with list_bots. */
 function changesTheFleet(toolName: string, args: Record<string, unknown> | undefined): boolean {
   return (
     (FLEET_WRITE_TOOL_NAMES as readonly string[]).includes(toolName) ||
@@ -502,7 +534,7 @@ export function uncertainEffectResult(
     toolName === "set_child_bot_model" || toolName === "create_child_routine"
       ? "Ask the owner to verify the outcome before proposing another change; do not retry automatically."
       : changesTheFleet(toolName, args)
-        ? "Call list_fleet to check whether it happened before retrying."
+        ? "Call list_bots to check whether it happened before retrying."
         : "Verify the destination before proposing another action.";
   return {
     error: `The earlier ${toolName} execution was interrupted, so its outcome is unknown. It was not replayed to avoid a duplicate side effect. ${verify}`,

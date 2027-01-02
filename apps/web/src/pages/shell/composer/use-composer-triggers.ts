@@ -17,16 +17,24 @@ import {
   removeComposerSlashQuery,
 } from "@rakazo/core";
 import type { RefObject } from "react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  readDraftSkills,
+  subscribeDraftSkills,
+  writeDraftSkills,
+} from "../../../lib/composer/composer-draft";
 import { slashActionLabel } from "./composer-mentions";
 
 type Composition = { text: string; bindings: ComposerMentionBinding[] };
+
+const noSkills: AgentSkillCatalogEntry[] = [];
 
 /**
  * What typing `@` or `/` opens in the composer: the mention list, the slash list of skills and
  * actions, and the skills slash picks attach to the message.
  */
 export function useComposerTriggers({
+  draftKey,
   draft,
   mentionBindings,
   selectedMentions,
@@ -36,10 +44,12 @@ export function useComposerTriggers({
   pendingCaret,
   markEdited,
   commitComposition,
+  onMentionOpen,
   onSlashOpen,
   onSlashAction,
   hiddenSlashActions,
 }: {
+  draftKey: string;
   draft: string;
   mentionBindings: ComposerMentionBinding[];
   selectedMentions: ComposerMention[];
@@ -50,6 +60,7 @@ export function useComposerTriggers({
   pendingCaret: RefObject<ComposerMentionRange | null>;
   markEdited: () => void;
   commitComposition: (next: Composition) => void;
+  onMentionOpen?: () => void;
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
   /** Actions the open chat does not support. */
@@ -65,11 +76,39 @@ export function useComposerTriggers({
   const [slashQuery, setSlashQuery] = useState<ComposerMentionQuery | null>(() =>
     composerSlashQuery(draft, draft.length, draft.length, mentionBindings),
   );
-  const [selectedSkills, setSelectedSkills] = useState<AgentSkillCatalogEntry[]>([]);
+  const [selectedSkills, setSelectedSkills] = useState(() => readDraftSkills(draftKey) ?? noSkills);
+  // A send accepted after its chat was left drops the chips of the composer reopened there.
+  useEffect(
+    () =>
+      subscribeDraftSkills(draftKey, () =>
+        setSelectedSkills(readDraftSkills(draftKey) ?? noSkills),
+      ),
+    [draftKey],
+  );
   const mentionListboxId = useId();
   const slashListboxId = useId();
 
-  const knownMentions = [...(mentionTargets ?? []), ...selectedMentions];
+  const knownMentions = useMemo(
+    () =>
+      selectedMentions.length
+        ? [...(mentionTargets ?? []), ...selectedMentions]
+        : (mentionTargets ?? []),
+    [mentionTargets, selectedMentions],
+  );
+
+  const mentionOpenedRef = useRef(false);
+  const onMentionOpenRef = useRef(onMentionOpen);
+  onMentionOpenRef.current = onMentionOpen;
+
+  function notifyMentionOpen() {
+    if (mentionOpenedRef.current) return;
+    mentionOpenedRef.current = true;
+    onMentionOpenRef.current?.();
+  }
+
+  useEffect(() => {
+    if (mentionQuery !== null) notifyMentionOpen();
+  }, [mentionQuery]);
 
   function updatePickers(
     value: string,
@@ -77,11 +116,15 @@ export function useComposerTriggers({
     end: number,
     bindings: ComposerMentionBinding[],
   ) {
-    setMentionQuery(
-      composerMentionQuery(value, caret, end, knownMentions, bindings)?.query ?? null,
-    );
+    const nextMention =
+      composerMentionQuery(value, caret, end, knownMentions, bindings)?.query ?? null;
+    if (nextMention !== null) notifyMentionOpen();
+    setMentionQuery(nextMention);
     updateSlashQuery(value, caret, end, bindings);
   }
+
+  const slashLoadedRef = useRef(Boolean(agentSkills?.length));
+  if (agentSkills?.length) slashLoadedRef.current = true;
 
   function updateSlashQuery(
     value: string,
@@ -90,8 +133,14 @@ export function useComposerTriggers({
     bindings: typeof mentionBindings,
   ) {
     const next = composerSlashQuery(value, start, end, bindings);
-    // Only a menu opened at the start refreshes skills, so a path typed mid-sentence never refetches.
-    if (next?.start === 0 && slashQuery?.start !== 0) onSlashOpen?.();
+    // Load skills once on the first slash trigger (including mid-message); after that, only a
+    // menu opened at the start refreshes skills so a path typed mid-sentence never refetches.
+    if (next && !slashQuery && !slashLoadedRef.current) {
+      slashLoadedRef.current = true;
+      onSlashOpen?.();
+    } else if (next?.start === 0 && slashQuery?.start !== 0) {
+      onSlashOpen?.();
+    }
     setSlashQuery(next);
   }
 
@@ -126,8 +175,25 @@ export function useComposerTriggers({
     return true;
   }
 
+  /** Saves the chips with the chat's words. A send only empties the field until it is accepted. */
+  function keepSkills(skills: AgentSkillCatalogEntry[]) {
+    setSelectedSkills(skills);
+    writeDraftSkills(draftKey, skills);
+  }
+
+  /** Takes the chips an accepted send carried out of the chat, leaving any picked since. */
+  function forgetSentSkills(sent: AgentSkillCatalogEntry[]) {
+    const kept = readDraftSkills(draftKey);
+    if (kept)
+      writeDraftSkills(
+        draftKey,
+        kept.filter((skill) => !sent.includes(skill)),
+      );
+  }
+
   function insertSkill(skill: AgentSkillCatalogEntry) {
-    if (removeSlashQuery()) setSelectedSkills((skills) => [...skills, skill]);
+    // A copy, so the same skill picked again is told apart from the one a send carried.
+    if (removeSlashQuery()) keepSkills([...selectedSkills, { ...skill }]);
   }
 
   function runSlashAction(action: SlashActionId) {
@@ -137,7 +203,7 @@ export function useComposerTriggers({
   /** Removes one skill, or the last one picked when none is named. */
   function removeSkill(skill = selectedSkills.at(-1)) {
     markEdited();
-    setSelectedSkills((skills) => skills.filter((selected) => selected.id !== skill?.id));
+    keepSkills(selectedSkills.filter((selected) => selected.id !== skill?.id));
   }
 
   const mentionOptions = useMemo(() => {
@@ -209,6 +275,8 @@ export function useComposerTriggers({
     setSlashQuery,
     selectedSkills,
     setSelectedSkills,
+    keepSkills,
+    forgetSentSkills,
     updatePickers,
     updateSlashQuery,
     insertMention,

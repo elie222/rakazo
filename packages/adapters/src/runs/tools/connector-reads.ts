@@ -1,5 +1,10 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import type { batchActions } from "@rakazo/core";
+import {
+  connectorKindFromToolName,
+  connectorToolRequiresApproval,
+  featuredConnectorProvidersMatch,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { CATALOG_LOAD, CATALOG_SEARCH } from "../../tools/lazy-tool-catalog.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -14,8 +19,7 @@ export async function connectorReads(
 ) {
   const { deps, context } = ctx;
   const approvalScope = connectorTool?.batch?.approvalScope;
-  // A file attached from the bot's computer goes out with the call, whatever the tool declares.
-  const declaredReadOnly = connectorCall.fileArguments?.length ? false : connectorTool?.readOnly;
+  const declaredReadOnly = connectorTool?.readOnly;
   // Search and load return a list or a schema. They never read or change user data.
   const catalogControlRead =
     !connectorCall.route?.connectionId &&
@@ -46,5 +50,25 @@ export async function connectorReads(
     !batch && (toolName === approvalName || toolName === name)
       ? connectorTool?.readOnlyVetted === true
       : batchReads?.has(toolName) === true;
-  return { toolDiscoveryRead, declaredReadOnlyFor, vettedReadFor };
+  const vettedRead = (tool: string) =>
+    vettedReadFor(tool) && !connectorToolRequiresApproval(tool, declaredReadOnlyFor(tool), true);
+  return { toolDiscoveryRead, declaredReadOnlyFor, vettedReadFor, vettedRead };
+}
+
+// A shared connector can wrap multiple apps. Check every inner action against this run's sources.
+export function personalActionsInScope(
+  ctx: RunContext,
+  tool: ConnectorTool | undefined,
+  actions: string[],
+) {
+  if (!tool) return false;
+  if (tool.route?.connectionId && !tool.batch) return true;
+  const providers = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
+  return (
+    actions.length > 0 &&
+    actions.every((action) => {
+      const kind = connectorKindFromToolName(action, providers);
+      return providers.some((provider) => featuredConnectorProvidersMatch(provider, kind));
+    })
+  );
 }

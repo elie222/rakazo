@@ -1,11 +1,18 @@
 import type { RealtimeVoiceSessionRequest } from "@rakazo/adapter-kit";
 import { LIVE_VOICE_LONGEST_PAUSE_MS } from "@rakazo/contracts/voice-live";
 import { pcmMs } from "../../../voice/pcm-duration.js";
-import { isLoud } from "../../../voice/pcm-loudness.js";
+import { CallerLoudness, isLoud } from "../../../voice/pcm-loudness.js";
 import { hasWords, LiveTranscript } from "./live-transcript.js";
+import { QuietTopUp } from "./quiet-top-up.js";
 
 /** Keeps the pauses inside a sentence. */
 const HANGOVER_MS = 400;
+/** The start of a speech is gathered up to this, so that chunks which come late leave no gap. */
+const RESERVE_MS = 300;
+/** Sustained caller speech required before interrupting an audible bot reply. */
+const BARGE_IN_MS = 120;
+/** With no words this long after the caller was last loud, playback resumes. */
+const BARGE_IN_RESUME_MS = 1_500;
 /** The caller's last words can be transcribed just after the delegation they caused. */
 const LATE_WORDS_MS = 250;
 const MISSING_WORDS_MS = 1_000;
@@ -53,11 +60,26 @@ export class LiveConversation {
   private heldQuiet: Buffer | undefined;
   /** Before the first words of a session, nobody here knows how long the caller heard nothing. */
   private leftOutMs = Number.POSITIVE_INFINITY;
+  /** The start of a speech, until it is long enough for the player to begin with. */
+  private gathered:
+    | { quietSince: number; timer: ReturnType<typeof setTimeout>; chunks: Buffer[]; ms: number }
+    | undefined;
+  /** When the player will have played all it was given. */
+  private playsUntil = 0;
+  /** The same for the last loud chunk: the model's quiet can arrive while its speech still plays. */
+  private loudUntil = 0;
+  private readonly quietTopUp = new QuietTopUp();
   /** Delegations waiting for the words that caused them to finish arriving. */
   private waiting: { callId: string; timer: ReturnType<typeof setTimeout> }[] = [];
   private lastWordAt = Number.NEGATIVE_INFINITY;
   private wordsSinceDelegation = false;
   private callerSpoke = false;
+  private readonly callerLoudness = new CallerLoudness();
+  private bargeInMs = 0;
+  private interrupted = false;
+  private bargeInWordsHeard = false;
+  /** By the clock: a muted caller sends no quiet audio to count. */
+  private callerLoudAt = 0;
   private confirmClosed!: () => void;
   private readonly sessionClosed = new Promise<void>((resolve) => {
     this.confirmClosed = resolve;
@@ -88,24 +110,58 @@ export class LiveConversation {
   play(pcm: Buffer): void {
     if (this.closing) return;
     if (isLoud(pcm)) {
-      // The chunk before the first loud one holds the soft start of the word.
-      if (this.heldQuiet) {
-        const pauseMs = Math.min(Math.round(this.leftOutMs), LIVE_VOICE_LONGEST_PAUSE_MS);
-        this.emitAudio(this.heldQuiet, pauseMs);
+      if (!this.bargeInWordsHeard && Date.now() - this.callerLoudAt >= BARGE_IN_RESUME_MS) {
+        this.interrupted = false;
       }
-      this.leftOutMs = 0;
+      if (this.interrupted) {
+        this.leftOutMs = 0;
+        this.quietMs = 0;
+        this.transcript.agentAudible();
+        return;
+      }
+      if (this.quietMs > HANGOVER_MS) this.gather();
       this.quietMs = 0;
       this.transcript.agentAudible();
     } else {
       this.quietMs += pcmMs(pcm);
       if (this.quietMs > HANGOVER_MS) {
+        // The model went quiet on its own, so clear any active interruption for its next reply.
+        this.interrupted = false;
+        this.bargeInWordsHeard = false;
         if (this.heldQuiet) this.leftOutMs += pcmMs(this.heldQuiet);
         this.heldQuiet = pcm;
         return;
       }
+      if (this.interrupted) return;
     }
     this.heldQuiet = undefined;
     this.emitAudio(pcm);
+  }
+
+  /** Incoming caller PCM16 at 24 kHz; detects barge-in while the bot is audible. */
+  callerAudio(pcm: Buffer): void {
+    if (this.closing) return;
+    if (this.callerLoudness.isSpeech(pcm)) {
+      this.callerLoudAt = Date.now();
+      if (this.interrupted) return;
+      const modelSpeaks = this.quietMs <= HANGOVER_MS;
+      if (modelSpeaks || Date.now() < this.loudUntil) {
+        this.bargeInMs += pcmMs(pcm);
+        if (this.bargeInMs >= BARGE_IN_MS) {
+          // Once the model went quiet, what it says next is a new reply, which is not held back.
+          this.interrupted = modelSpeaks;
+          this.bargeInWordsHeard = false;
+          this.bargeInMs = 0;
+          this.heldQuiet = undefined;
+          this.takeGathered();
+          this.playsUntil = 0;
+          this.loudUntil = 0;
+          this.onEvent({ type: "speech_started" });
+        }
+      }
+      return;
+    }
+    this.bargeInMs = 0;
   }
 
   /** Words of the caller; `at` is their place on the session's clock. */
@@ -115,6 +171,7 @@ export class LiveConversation {
     if (hasWords(text) && !this.transcript.endsInCue("party")) {
       if (!this.callerSpoke) this.options.onFirstWords?.();
       this.callerSpoke = true;
+      this.bargeInWordsHeard = true;
       this.onEvent({ type: "party_speaking" });
     }
     this.lastWordAt = Date.now();
@@ -177,7 +234,50 @@ export class LiveConversation {
     return this.closing;
   }
 
-  private emitAudio(pcm: Buffer, pauseMs?: number): void {
+  /** A new speech begins, and waits for its reserve, though no longer than that lasts. */
+  private gather(): void {
+    this.release();
+    this.gathered = {
+      quietSince: Date.now() - this.leftOutMs,
+      timer: setTimeout(this.release, RESERVE_MS),
+      chunks: [],
+      ms: 0,
+    };
+    this.leftOutMs = 0;
+    // The chunk before the first loud one holds the soft start of the word.
+    if (this.heldQuiet) this.emitAudio(this.heldQuiet);
+  }
+
+  private takeGathered() {
+    const gathered = this.gathered;
+    clearTimeout(gathered?.timer);
+    this.gathered = undefined;
+    return gathered;
+  }
+
+  private readonly release = (): void => {
+    const gathered = this.takeGathered();
+    if (!gathered) return;
+    const pcm = Buffer.concat(gathered.chunks);
+    this.quietTopUp.begin(pcm);
+    // Gathering lengthened the pause on purpose, so a player does not take it for a late network.
+    const pauseMs = Math.round(Date.now() - gathered.quietSince);
+    this.handOver(pcm, Math.min(pauseMs, LIVE_VOICE_LONGEST_PAUSE_MS));
+  };
+
+  private emitAudio(pcm: Buffer): void {
+    if (!this.gathered) {
+      this.handOver(this.quietTopUp.fill(pcm, Math.max(0, this.playsUntil - Date.now())));
+      return;
+    }
+    this.gathered.chunks.push(pcm);
+    this.gathered.ms += pcmMs(pcm);
+    if (this.gathered.ms >= RESERVE_MS) this.release();
+  }
+
+  private handOver(pcm: Buffer, pauseMs?: number): void {
+    this.playsUntil = Math.max(this.playsUntil, Date.now()) + pcmMs(pcm);
+    if (isLoud(pcm)) this.loudUntil = this.playsUntil;
     this.onEvent({
       type: "audio",
       payload: pcm.toString("base64"),
@@ -197,6 +297,7 @@ export class LiveConversation {
   };
 
   private stop(): void {
+    this.release();
     for (const { timer } of this.waiting) clearTimeout(timer);
     this.waiting = [];
     this.transcript.finishAll();

@@ -18,6 +18,7 @@ import { providerRateLimitResetAt } from "@rakazo/contracts";
 import type { ModelBackupOutcome } from "@rakazo/core";
 import {
   abortableDelay,
+  errorMessage,
   isAbortError,
   isMalformedToolCallArguments,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
@@ -40,6 +41,7 @@ import {
   withoutThinkingBlocks,
   withoutThinkingFrom,
 } from "../thinking-signatures.js";
+import { isRetiredModelCredentialError } from "./models/pi-oauth.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
 import { createBackupSelector } from "./pi-runtime-backups.js";
 import { assistantText, messageHasToolCall, sanitizeProviderError } from "./pi-runtime-errors.js";
@@ -300,7 +302,7 @@ export function fallbackAwareModelStream(
     });
   };
   const finishWithThrownError = (target: RuntimeModelTarget, error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     recordFailure(target, message);
     const aborted = signalAborted() || isAbortError(error);
     const stopReason: "aborted" | "error" = aborted ? "aborted" : "error";
@@ -353,6 +355,7 @@ export function fallbackAwareModelStream(
     // Set once this call has been repeated after spending its output budget on nothing visible.
     let lengthRecovered = false;
     let regeneratedToolCall = false;
+    let refreshedAuth = false;
     let emptyRetries = 0;
     let outputBudget = state.nextCallRecovery?.maxTokens;
     let thinkingOverride = state.nextCallRecovery?.thinkingLevel;
@@ -367,6 +370,7 @@ export function fallbackAwareModelStream(
       thinkingOverride = undefined;
       sizingFailure = undefined;
       lengthRecovered = false;
+      refreshedAuth = false;
       emptyRetries = 0;
       buffered = [];
     };
@@ -442,19 +446,23 @@ export function fallbackAwareModelStream(
           });
         }
       }
+      let lastResponseStatus: number | undefined;
       try {
         const apiKey = target.credentials?.accessToken ?? target.apiKey;
         const reasoning = thinkingLevel === "off" ? undefined : thinkingLevel;
-        stream = state.stream(
-          sentTarget,
-          requestContext(),
-          // With backups the switch replaces the SDK's retry, so a hung model is not waited on twice.
-          state.request.fallbackModels?.length
-            ? { ...attemptOptions, apiKey, reasoning, maxRetries: 0 }
-            : thinkingOverride || thinkingLevelMap
-              ? { ...attemptOptions, reasoning }
-              : attemptOptions,
-        );
+        // With backups the switch replaces the SDK's retry, so a hung model is not waited on twice.
+        const streamOptions = state.request.fallbackModels?.length
+          ? { ...attemptOptions, apiKey, reasoning, maxRetries: 0 }
+          : thinkingOverride || thinkingLevelMap
+            ? { ...attemptOptions, reasoning }
+            : attemptOptions;
+        stream = state.stream(sentTarget, requestContext(), {
+          ...streamOptions,
+          onResponse: (response, requestModel) => {
+            lastResponseStatus = response.status;
+            return streamOptions.onResponse?.(response, requestModel);
+          },
+        });
       } catch (error) {
         paceSlot?.release();
         if (
@@ -630,6 +638,47 @@ export function fallbackAwareModelStream(
               restart = true;
               break;
             }
+            const rejectedAuth =
+              lastResponseStatus === 401 ||
+              status === 401 ||
+              isModelCredentialRejected(event.error);
+            if (
+              !sawVisibleOutput &&
+              !hasTerminalVisibleOutput &&
+              event.reason === "error" &&
+              !signalAborted() &&
+              state.isProviderFailure(event.error) &&
+              rejectedAuth &&
+              !refreshedAuth &&
+              target.credentials?.accessToken
+            ) {
+              refreshedAuth = true;
+              const rejectedToken = target.credentials.accessToken;
+              try {
+                if (await target.credentials.refreshRejected(rejectedToken, { signal })) {
+                  getLogger().info("model.oauth_rejected.refreshed", {
+                    runId: state.request.runId,
+                    provider: target.config.provider,
+                    model: target.config.id,
+                  });
+                  buffered = [];
+                  restart = true;
+                  break;
+                }
+              } catch (refreshError) {
+                if (signalAborted() || isAbortError(refreshError)) {
+                  failIfAborted(target);
+                  return;
+                }
+                if (isRetiredModelCredentialError(refreshError)) {
+                  terminalEvent = {
+                    ...event,
+                    error: { ...event.error, errorMessage: refreshError.message },
+                  };
+                  recordFailure(target, refreshError.message);
+                }
+              }
+            }
             const requiresDifferentModel =
               requestLimitTooSmall || requestTooLarge || pausedEndpoint;
             if (
@@ -640,7 +689,7 @@ export function fallbackAwareModelStream(
               state.isProviderFailure(event.error) &&
               (requiresDifferentModel ||
                 isRetryableProviderUnavailable(providerError) ||
-                isModelCredentialRejected(event.error))
+                rejectedAuth)
             ) {
               const reason = terminalEvent.error.errorMessage ?? "Model request failed.";
               // A new rate window supersedes the one we already waited out.
@@ -744,7 +793,6 @@ export function fallbackAwareModelStream(
           }
           if (event.type === "done") {
             sizingFailure = undefined;
-            state.primaryFailure = undefined;
             state.backupOutcomes.delete(modelTargetKey(target.config));
             if (
               event.message.stopReason === "length" &&
@@ -847,6 +895,8 @@ export function fallbackAwareModelStream(
               // attempt is empty does the reply pass through. Its thinking is discarded with
               // `buffered`, so nothing of a repeated call reaches the transcript.
               getLogger().info("model.empty_reply", {
+                outputTokens: event.message.usage.output,
+                contentTypes: event.message.content.map((part) => part.type),
                 runId: state.request.runId,
                 provider: target.config.provider,
                 model: target.config.id,
@@ -865,6 +915,12 @@ export function fallbackAwareModelStream(
                 restart = true;
                 break;
               }
+              const reason = "Provider returned an empty response";
+              if (runsRequestModel) {
+                state.primaryFailure = `${reason} (${target.config.provider} ${target.config.id})`;
+              } else {
+                recordFailure(target, reason);
+              }
               const switched = await switchToNext(target);
               if (failIfAborted(target)) return;
               if (switched) {
@@ -873,6 +929,7 @@ export function fallbackAwareModelStream(
                 break;
               }
             }
+            state.primaryFailure = undefined;
             // A completed tool call or final-only reply can be the first usable output.
             setRetrying(false);
             for (const pending of buffered) output.push(pending);

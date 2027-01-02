@@ -1,5 +1,3 @@
-import type { KeyObject } from "node:crypto";
-import { createPublicKey, verify } from "node:crypto";
 import type {
   AppTriggerOAuthExchangeResult,
   AppTriggerProvider,
@@ -10,11 +8,17 @@ import type {
   AppTriggerWebhookOutcome,
   NormalizedAppTriggerEvent,
 } from "@rakazo/adapter-kit";
+import { cancelResponseBody } from "@rakazo/core";
 import * as z from "zod";
 import type {
   StoredTriggerAccount,
   VerifyWebhookInput,
 } from "../../../triggers/trigger-helpers.js";
+import {
+  decodePubSubPushJson,
+  extractBearerToken,
+  OidcPushVerifier,
+} from "../../../webhooks/oidc-push-verifier.js";
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -26,9 +30,6 @@ const GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly", "openid"
 );
 const PUSH_ISSUERS = new Set(["accounts.google.com", "https://accounts.google.com"]);
 const REQUEST_TIMEOUT_MS = 15_000;
-const CERTS_TTL_MS = 60 * 60 * 1000;
-const CERTS_REFETCH_MS = 60 * 1000;
-const CLOCK_SKEW_MS = 5 * 60 * 1000;
 const MAX_MESSAGES_PER_PUSH = 25;
 
 export interface GmailTriggerConfig {
@@ -85,29 +86,9 @@ const watchResponseSchema = z.object({
   expiration: z.union([z.string(), z.number()]).transform((v) => new Date(Number(v))),
 });
 
-const pubsubPushSchema = z.object({
-  message: z.object({
-    data: z.string().min(1),
-    messageId: z.string().optional(),
-  }),
-});
-
 const gmailNotificationSchema = z.object({
   emailAddress: z.string().email(),
   historyId: z.union([z.string(), z.number()]).transform((v) => String(v)),
-});
-
-const pushClaimsSchema = z.object({
-  iss: z.string(),
-  aud: z.string(),
-  email: z.string().optional(),
-  email_verified: z.boolean().optional(),
-  exp: z.number(),
-  iat: z.number(),
-});
-
-const certsSchema = z.object({
-  keys: z.array(z.object({ kid: z.string() }).passthrough()),
 });
 
 const historyListSchema = z.object({
@@ -149,18 +130,6 @@ const messageMetadataSchema = z.object({
     .optional(),
 });
 
-function parseJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-function base64UrlText(part: string): string {
-  return Buffer.from(part, "base64url").toString("utf8");
-}
-
 function headerValue(
   headers: ReadonlyArray<{ name: string; value: string }> | undefined,
   name: string,
@@ -170,8 +139,7 @@ function headerValue(
 }
 
 export class GmailTriggerProvider implements AppTriggerProvider {
-  private certs: { fetchedAt: number; keys: Map<string, KeyObject> } | undefined;
-  private certsPromise: Promise<Map<string, KeyObject>> | undefined;
+  private readonly pushVerifier: OidcPushVerifier;
 
   constructor(
     private readonly config: GmailTriggerConfig,
@@ -179,14 +147,21 @@ export class GmailTriggerProvider implements AppTriggerProvider {
       fetch?: typeof fetch;
       now?: () => number;
     } = {},
-  ) {}
+  ) {
+    this.pushVerifier = new OidcPushVerifier({
+      certsUrl: GOOGLE_CERTS_URL,
+      issuers: PUSH_ISSUERS,
+      audience: config.pushAudience,
+      serviceAccountEmail: config.pushServiceAccount,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      label: "Google",
+      fetch: options.fetch,
+      now: options.now,
+    });
+  }
 
   private get http(): typeof fetch {
     return this.options.fetch ?? fetch;
-  }
-
-  private now(): number {
-    return this.options.now ? this.options.now() : Date.now();
   }
 
   describe() {
@@ -247,7 +222,7 @@ export class GmailTriggerProvider implements AppTriggerProvider {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!userRes.ok) {
-      await userRes.body?.cancel();
+      cancelResponseBody(userRes);
       throw new Error(`Gmail userinfo request failed (${userRes.status})`);
     }
     const userInfo = userInfoSchema.parse(await userRes.json());
@@ -274,22 +249,18 @@ export class GmailTriggerProvider implements AppTriggerProvider {
       headers: { authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    await response.body?.cancel();
+    cancelResponseBody(response);
     if (!response.ok && response.status !== 404 && response.status !== 401) {
       throw new Error(`Gmail watch stop failed (${response.status})`);
     }
   }
 
   async verifyAndParseWebhook(input: VerifyWebhookInput): Promise<AppTriggerWebhookOutcome> {
-    const bearer = input.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
-    if (!bearer || !(await this.authenticPush(bearer))) {
+    const bearer = extractBearerToken(input.headers);
+    if (!bearer || !(await this.pushVerifier.verify(bearer))) {
       return { kind: "unauthorized" };
     }
-    const push = pubsubPushSchema.safeParse(parseJson(input.rawBody));
-    if (!push.success) return { kind: "ignored" };
-    const decoded = gmailNotificationSchema.safeParse(
-      parseJson(Buffer.from(push.data.message.data, "base64").toString("utf8")),
-    );
+    const decoded = gmailNotificationSchema.safeParse(decodePubSubPushJson(input.rawBody));
     if (!decoded.success) return { kind: "ignored" };
 
     const email = decoded.data.emailAddress.toLowerCase();
@@ -337,11 +308,11 @@ export class GmailTriggerProvider implements AppTriggerProvider {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (historyRes.status === 404) {
-        await historyRes.body?.cancel();
+        cancelResponseBody(historyRes);
         return { events: [], cursor: incomingHistoryId };
       }
       if (!historyRes.ok) {
-        await historyRes.body?.cancel();
+        cancelResponseBody(historyRes);
         throw new Error(`Gmail history.list failed (${historyRes.status})`);
       }
       const history = historyListSchema.parse(await historyRes.json());
@@ -395,7 +366,7 @@ export class GmailTriggerProvider implements AppTriggerProvider {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       throw new Error(`Gmail watch failed (${response.status})`);
     }
     const watched = watchResponseSchema.parse(await response.json());
@@ -417,11 +388,11 @@ export class GmailTriggerProvider implements AppTriggerProvider {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (response.status === 404) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       return null;
     }
     if (!response.ok) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       throw new Error(`Gmail messages.get failed (${response.status})`);
     }
     return messageMetadataSchema.parse(await response.json());
@@ -443,7 +414,7 @@ export class GmailTriggerProvider implements AppTriggerProvider {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       throw new Error(`${errorLabel} (${response.status})`);
     }
     return tokenResponseSchema.parse(await response.json());
@@ -458,64 +429,6 @@ export class GmailTriggerProvider implements AppTriggerProvider {
       "Gmail token refresh failed",
     );
     return token.access_token;
-  }
-
-  private async authenticPush(jwt: string): Promise<boolean> {
-    const [header, payload, signature, ...rest] = jwt.split(".");
-    if (!header || !payload || !signature || rest.length) return false;
-    const parsedHeader = z
-      .object({ alg: z.literal("RS256"), kid: z.string() })
-      .safeParse(parseJson(base64UrlText(header)));
-    if (!parsedHeader.success) return false;
-    const key = await this.signingKey(parsedHeader.data.kid);
-    if (
-      !key ||
-      !verify(
-        "RSA-SHA256",
-        Buffer.from(`${header}.${payload}`),
-        key,
-        Buffer.from(signature, "base64url"),
-      )
-    ) {
-      return false;
-    }
-    const claims = pushClaimsSchema.safeParse(parseJson(base64UrlText(payload)));
-    if (!claims.success) return false;
-    const now = this.now();
-    if (!PUSH_ISSUERS.has(claims.data.iss)) return false;
-    if (claims.data.aud !== this.config.pushAudience) return false;
-    if (claims.data.email !== this.config.pushServiceAccount || !claims.data.email_verified) {
-      return false;
-    }
-    return (
-      claims.data.exp * 1000 > now - CLOCK_SKEW_MS && claims.data.iat * 1000 < now + CLOCK_SKEW_MS
-    );
-  }
-
-  private async signingKey(kid: string): Promise<KeyObject | undefined> {
-    const now = this.now();
-    const cached = this.certs?.keys.get(kid);
-    if (cached && this.certs && now - this.certs.fetchedAt < CERTS_TTL_MS) return cached;
-    if (this.certs && now - this.certs.fetchedAt < CERTS_REFETCH_MS) return cached;
-    this.certsPromise ??= (async () => {
-      const response = await this.http(GOOGLE_CERTS_URL, {
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(`Google signing keys could not be read: ${response.status}`);
-      }
-      const { keys } = certsSchema.parse(await response.json());
-      const map = new Map(
-        keys.map((jwk) => [jwk.kid, createPublicKey({ key: jwk, format: "jwk" })]),
-      );
-      this.certs = { fetchedAt: this.now(), keys: map };
-      return map;
-    })().finally(() => {
-      this.certsPromise = undefined;
-    });
-    const keys = await this.certsPromise;
-    return keys.get(kid);
   }
 }
 

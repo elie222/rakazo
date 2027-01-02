@@ -1,12 +1,18 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { SignupSurvey as SignupSurveyAnswers, SignupWalkthroughStep } from "@rakazo/contracts";
+import type {
+  SignupSurvey as SignupSurveyAnswers,
+  SignupSurveySource,
+  SignupWalkthroughStep,
+} from "@rakazo/contracts";
 import {
+  SIGNUP_SURVEY_SOURCE_MAX,
   SIGNUP_SURVEY_TEAM_SIZE_CHOICES,
   signupSurveyAnswers,
   signupSurveyAsksTeamSize,
+  signupSurveySourceValue,
   signupWalkthrough,
 } from "@rakazo/contracts";
-import { signupUseChoices } from "@rakazo/i18n/signup-survey";
+import { signupSourceChoices, signupUseChoices } from "@rakazo/i18n/signup-survey";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
@@ -46,7 +52,8 @@ function ClassicSignupSurvey({ onDone }: { onDone: () => void }) {
   const [reason, setReason] = useState("");
   const [use, setUse] = useState<Use | null>(null);
   const [teamSize, setTeamSize] = useState<TeamSize | null>(null);
-  const [source, setSource] = useState("");
+  const [sourceChoice, setSourceChoice] = useState<SignupSurveySource | null>(null);
+  const [otherSource, setOtherSource] = useState("");
 
   const queries = useSpaceQueries();
   const survey = useSave<SignupSurveyAnswers>({
@@ -62,7 +69,7 @@ function ClassicSignupSurvey({ onDone }: { onDone: () => void }) {
         survey.run(
           signupSurveyAnswers({
             reason,
-            source,
+            source: signupSurveySourceValue(sourceChoice ?? undefined, otherSource),
             use: use ?? undefined,
             teamSize: teamSize ?? undefined,
           }),
@@ -106,18 +113,16 @@ function ClassicSignupSurvey({ onDone }: { onDone: () => void }) {
           />
         </>
       ) : null}
-      <label
-        htmlFor={`${fieldId}-source`}
-        className="mt-6 block text-body font-medium text-foreground"
-      >
+      <p id={`${fieldId}-source`} className="mt-6 text-body font-medium text-foreground">
         <Trans>How did you hear about us?</Trans>
-      </label>
-      <Input
-        id={`${fieldId}-source`}
-        value={source}
-        onChange={(event) => setSource(event.target.value)}
-        maxLength={500}
-        className="mt-2"
+      </p>
+      <SourcePicker
+        labelId={`${fieldId}-source`}
+        choice={sourceChoice}
+        otherSource={otherSource}
+        onChoiceChange={setSourceChoice}
+        onOtherSourceChange={setOtherSource}
+        density="compact"
       />
       <label
         htmlFor={`${fieldId}-reason`}
@@ -147,7 +152,8 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [use, setUse] = useState<Use | null>(null);
   const [teamSize, setTeamSize] = useState<TeamSize | null>(null);
-  const [source, setSource] = useState("");
+  const [sourceChoice, setSourceChoice] = useState<SignupSurveySource | null>(null);
+  const [otherSource, setOtherSource] = useState("");
   const [reason, setReason] = useState("");
 
   const queries = useSpaceQueries();
@@ -157,11 +163,11 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
     onSaved: () => onDone(),
   });
 
-  const { currentStep, isIntro, nextStep } = signupWalkthrough(
-    searchParams.get("step"),
-    use ?? undefined,
-  );
+  const step = signupWalkthrough(searchParams.get("step"), use ?? undefined);
 
+  const { currentStep, nextStep } = step.isIntro
+    ? signupWalkthrough("use", use ?? undefined)
+    : step;
   const uses = signupUseChoices();
 
   function goTo(step: SignupWalkthroughStep) {
@@ -174,7 +180,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
     survey.run(
       signupSurveyAnswers({
         reason,
-        source,
+        source: signupSurveySourceValue(sourceChoice ?? undefined, otherSource),
         use: use ?? undefined,
         teamSize: teamSize ?? undefined,
       }),
@@ -204,68 +210,6 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
   return (
     <div className="mx-auto flex min-h-[75vh] max-w-[440px] flex-col justify-center py-8">
       <div>
-        {currentStep === "team" ? (
-          <div className="flex flex-col items-center text-center">
-            <div className="mb-8 flex items-end justify-center">
-              <img
-                src="/onboarding/account-manager.webp"
-                alt=""
-                className="-mr-4 h-28 w-28 object-contain"
-              />
-              <img
-                src="/onboarding/chief-of-staff.webp"
-                alt=""
-                className="z-10 h-36 w-36 object-contain"
-              />
-              <img
-                src="/onboarding/coding-agent.webp"
-                alt=""
-                className="-ml-4 h-28 w-28 object-contain"
-              />
-            </div>
-            <SectionHeading as="h2" className="text-display font-semibold">
-              <Trans>Meet your AI team</Trans>
-            </SectionHeading>
-            <p className="mt-3 max-w-[340px] text-body-lg text-muted-foreground">
-              <Trans>Bots that work in their own computer while you're away.</Trans>
-            </p>
-          </div>
-        ) : null}
-
-        {currentStep === "routines" ? (
-          <div className="flex flex-col items-center text-center">
-            <img
-              src="/onboarding/inbox-manager.webp"
-              alt=""
-              className="mb-8 h-40 w-40 object-contain"
-            />
-            <SectionHeading as="h2" className="text-display font-semibold">
-              <Trans>Set routines, stay in flow</Trans>
-            </SectionHeading>
-            <p className="mt-3 max-w-[340px] text-body-lg text-muted-foreground">
-              <Trans>Schedule daily briefs, inbox triage, and recurring tasks.</Trans>
-            </p>
-          </div>
-        ) : null}
-
-        {currentStep === "models" ? (
-          <div className="flex flex-col items-center text-center">
-            <img
-              src="/onboarding/sales-outbound.webp"
-              alt=""
-              className="mb-8 h-40 w-40 object-contain"
-            />
-            <SectionHeading as="h2" className="text-display font-semibold">
-              <Trans>Use your own AI or ours</Trans>
-            </SectionHeading>
-            <p className="mt-3 max-w-[340px] text-body-lg text-muted-foreground">
-              <Trans>
-                Use your ChatGPT or Claude subscription, add an API key, or buy AI credits.
-              </Trans>
-            </p>
-          </div>
-        ) : null}
-
         {currentStep === "use" ? (
           <div>
             <SectionHeading as="h2" className="text-heading1 font-semibold">
@@ -338,21 +282,21 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
               next();
             }}
           >
-            <Field>
-              <FieldLabel htmlFor={`${fieldId}-source`} className="text-heading1 font-semibold">
-                <Trans>How did you hear about us?</Trans>
-              </FieldLabel>
-              <Input
-                id={`${fieldId}-source`}
-                autoFocus
-                size="xl"
-                value={source}
-                onChange={(event) => setSource(event.target.value)}
-                placeholder={t`Friend, X, search…`}
-                maxLength={500}
-                className="mt-5"
-              />
-            </Field>
+            <SectionHeading
+              id={`${fieldId}-source`}
+              as="h2"
+              className="text-heading1 font-semibold"
+            >
+              <Trans>How did you hear about us?</Trans>
+            </SectionHeading>
+            <SourcePicker
+              labelId={`${fieldId}-source`}
+              choice={sourceChoice}
+              otherSource={otherSource}
+              onChoiceChange={setSourceChoice}
+              onOtherSourceChange={setOtherSource}
+              density="spacious"
+            />
           </form>
         ) : null}
 
@@ -376,15 +320,7 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
       </div>
 
       <div className="mt-9">
-        {isIntro ? (
-          <button
-            type="button"
-            onClick={next}
-            className="flex h-13 w-full items-center justify-center rounded-full bg-foreground text-body-lg font-medium text-background transition-opacity hover:opacity-90 active:opacity-80"
-          >
-            {currentStep === "models" ? <Trans>Get started</Trans> : <Trans>Next</Trans>}
-          </button>
-        ) : currentStep === "source" || currentStep === "reason" ? (
+        {currentStep === "source" || currentStep === "reason" ? (
           <button
             type="button"
             onClick={next}
@@ -402,6 +338,64 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+function SourcePicker({
+  labelId,
+  choice,
+  otherSource,
+  onChoiceChange,
+  onOtherSourceChange,
+  density,
+}: {
+  labelId: string;
+  choice: SignupSurveySource | null;
+  otherSource: string;
+  onChoiceChange: (next: SignupSurveySource | null) => void;
+  onOtherSourceChange: (next: string) => void;
+  density: "compact" | "spacious";
+}) {
+  const { t } = useLingui();
+  const choices = signupSourceChoices();
+  const spacious = density === "spacious";
+  return (
+    <div className={spacious ? "mt-6" : "mt-2"}>
+      <fieldset aria-labelledby={labelId} className="flex flex-wrap gap-2">
+        {choices.map((option) => {
+          const active = choice === option.key;
+          return (
+            <button
+              key={option.key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChoiceChange(active ? null : option.key)}
+              className={`rounded-full border font-medium transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
+                spacious ? "px-4 py-2 text-body" : "px-3 py-1.5 text-body-sm"
+              } ${
+                active
+                  ? "border-foreground bg-foreground text-background"
+                  : "border-border bg-transparent text-foreground hover:bg-muted/60"
+              }`}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </fieldset>
+      {choice === "other" ? (
+        <Input
+          autoFocus
+          size={spacious ? "xl" : "default"}
+          value={otherSource}
+          onChange={(event) => onOtherSourceChange(event.target.value)}
+          placeholder={t`Where did you hear about us?`}
+          aria-label={t`Where did you hear about us?`}
+          maxLength={SIGNUP_SURVEY_SOURCE_MAX}
+          className="mt-3"
+        />
+      ) : null}
     </div>
   );
 }

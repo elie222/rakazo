@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import {
   avatarIdentitySeed,
@@ -162,19 +162,21 @@ describe("BotAvatar", () => {
     expect(view.querySelector('[aria-label="Working"]')).toBeNull();
   });
 
-  it("distinguishes an active illustrated bot from its typing dots", () => {
+  it("animates illustrated sets while working, supports tap reactions, and hides the working dot on running marks", () => {
+    nativeMotion.reduced = false;
     const props = {
       status: "running",
       motion: "running" as const,
       avatarSet: "matte" as const,
       color: "#3EC5A8",
+      pokeable: true,
     };
     const view = render(props.color, props.avatarSet, props);
-    expect(view.querySelector('[aria-label="Working"]')).not.toBeNull();
-    act(() => root?.render(<BotAvatar {...props} composing />));
-    expect(view.querySelector("svg")).toBeNull();
     expect(view.querySelector('[aria-label="Working"]')).toBeNull();
-    expect(view.firstElementChild?.childElementCount).toBe(3);
+    const button = view.querySelector("button");
+    expect(button).not.toBeNull();
+    act(() => button!.click());
+    expect(nativeMotion.timings.filter((ms) => ms > 0 && ms < 1000)).toEqual([600, 800]);
   });
 
   const bodies = (view: HTMLElement) =>

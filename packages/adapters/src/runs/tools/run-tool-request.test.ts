@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { REDACTED_MARKER } from "@rakazo/core";
 import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
@@ -8,6 +9,7 @@ import { fakeDatabase } from "../../secrets/bot-secrets.test-support.js";
 import { EncryptedSecretStore } from "../../secrets/secrets.js";
 import { LOGIN_CODE_FIELD, vaultLoginUseOf } from "../../secrets/vault/vault-card-use.js";
 import { attachFileWithScreenshot } from "../../tools/builtin-computer.tool-definition.js";
+import { CATALOG_APPROVAL_TOOL as APPROVAL } from "../lifecycle/run-effects.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval, prepareToolRequest } from "./run-tool-request.js";
 import { taskTools } from "./run-tools-tasks.js";
@@ -199,6 +201,67 @@ describe("private task tools after shared-channel messages", () => {
     });
   });
 
+  it("allows skill_read but still refuses skill writes in rooms sharing knowledge", async () => {
+    const ctx = {
+      deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => null) } } },
+      run: {},
+      bot: {},
+      state: {},
+      runId: "run-1",
+      source: {
+        messagingChannelRun: true,
+        nonOwnerMessagingRun: true,
+        teamChatAccess: "knowledge",
+      },
+    };
+    await expect(
+      prepareToolRequest(
+        ctx as never,
+        {
+          name: "skill_read",
+          args: {},
+          executionId: "call-1",
+        } as ToolRequest,
+      ),
+    ).resolves.toBeUndefined();
+    for (const name of ["skill_manage", "skill_delete"]) {
+      await expect(
+        prepareToolRequest(ctx as never, { name, args: {}, executionId: "call-1" } as ToolRequest),
+      ).resolves.toEqual({ error: "This tool is unavailable after a shared-channel message." });
+    }
+  });
+
+  it("allows connector tools but still refuses local agent-connection tools in knowledge_and_apps rooms", async () => {
+    const ctx = {
+      deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => null) } } },
+      run: {},
+      bot: {},
+      state: {},
+      runId: "run-1",
+      tools: { connector: new Map([["linear_list_issues", { name: "linear_list_issues" }]]) },
+      source: {
+        messagingChannelRun: true,
+        nonOwnerMessagingRun: true,
+        teamChatAccess: "knowledge_and_apps",
+      },
+    };
+    await expect(
+      prepareToolRequest(
+        ctx as never,
+        {
+          name: "linear_list_issues",
+          args: {},
+          executionId: "call-1",
+        } as ToolRequest,
+      ),
+    ).resolves.toBeUndefined();
+    for (const name of ["connect_agent", "respond_agent_connection", "message_agent"]) {
+      await expect(
+        prepareToolRequest(ctx as never, { name, args: {}, executionId: "call-1" } as ToolRequest),
+      ).resolves.toEqual({ error: "This tool is unavailable after a shared-channel message." });
+    }
+  });
+
   it("keeps allowlisted tools available in shared-channel runs", async () => {
     const ctx = {
       deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => ({ id: "claimed" })) } } },
@@ -241,6 +304,77 @@ describe("private task tools after shared-channel messages", () => {
       }
     },
   );
+});
+
+describe("files for an MCP tool", () => {
+  const name = "mcp__files__upload";
+  const route = { connectorId: "mcp", resourceId: "server-1", toolName: "upload" };
+  const args = {
+    content: "/home/rakazo/bots/bot-1/a.pdf",
+    rakazo_file_arguments: [{ argument: "content" }],
+  };
+  const sha256 = createHash("sha256").update("report").digest("hex");
+  const pinned = {
+    content: "a.pdf",
+    rakazo_file_arguments: [{ argument: "content", size: 6, sha256 }],
+  };
+  const setup = (source = {}, offered = true) => {
+    const readFile = vi.fn(async () => new TextEncoder().encode("report"));
+    const properties = offered ? { rakazo_file_arguments: {} } : {};
+    const ctx = {
+      deps: { sandbox: { readFile } },
+      bot: { id: "bot-1" },
+      state: {},
+      source,
+      context: {},
+      computer: { mode: "team", get: async () => ({}) },
+      tools: { connector: new Map([[name, { name, inputSchema: { properties }, route }]]) },
+    };
+    const request = (fields: Partial<ToolRequest>) =>
+      ({ name, args, executionId: "call-1", connectorCall: { route }, ...fields }) as ToolRequest;
+    return { ctx: ctx as never, readFile, request };
+  };
+
+  it.each([
+    [
+      "direct",
+      [APPROVAL, "direct", { route, args }],
+      [APPROVAL, "direct", { route, args: pinned }],
+    ],
+    [
+      "catalog",
+      [APPROVAL, "connectors_execute_tool", { id: "x", arguments: args }, route],
+      [APPROVAL, "connectors_execute_tool", { id: "x", arguments: pinned }, route],
+    ],
+  ])("pins the content in the request a %s approval stores", async (_, effectRequest, stored) => {
+    const { ctx, request } = setup();
+    const call = request({ effectRequest });
+    await expect(prepareToolRequest(ctx, call)).resolves.toBeUndefined();
+    expect(call).toMatchObject({ args: pinned, effectRequest: stored });
+  });
+
+  it("keeps the approved content on a replay", async () => {
+    const { ctx, readFile, request } = setup();
+    const call = request({ args: pinned, nextApprovedTool: name });
+    await expect(prepareToolRequest(ctx, call)).resolves.toBeUndefined();
+    expect(call.args).toEqual(pinned);
+    expect(readFile).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "someone else's message in a room sharing apps",
+      { nonOwnerMessagingRun: true, teamChatAccess: "knowledge_and_apps" },
+      true,
+    ],
+    ["a tool that was not offered them", {}, false],
+  ])("reads nothing for %s", async (_, source, offered) => {
+    const { ctx, readFile, request } = setup(source, offered);
+    await expect(prepareToolRequest(ctx, request({}))).resolves.toEqual({
+      error: "This call cannot send files.",
+    });
+    expect(readFile).not.toHaveBeenCalled();
+  });
 });
 
 describe("schedule tools on another bot's routines", () => {
@@ -1038,7 +1172,7 @@ describe("a schedule_update that needs an approval preview", () => {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
-    eventFilters: {},
+    subscriptions: [],
   };
   /** A watch has no schedule: it checks for changes every so many minutes. */
   const watching = {
@@ -1347,7 +1481,7 @@ describe("a schedule_update that needs an approval preview", () => {
     ],
     [
       "a one-time retime that keeps the routine's events",
-      () => ({ ...weekly, webhookEnabled: true }),
+      () => ({ ...weekly, subscriptions: [{ kind: "webhook" }] }),
       { routineId: "routine-1", runAt: "2027-01-01T09:00:00" },
       "A one-time schedule takes no events; remove them with on {} first.",
     ],

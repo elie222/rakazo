@@ -53,6 +53,36 @@ describe("buildApprovalAskBlock", () => {
     });
   });
 
+  it("says how much a cut detail leaves out and offers no Always allow", () => {
+    const secret = "fake-token".repeat(10);
+    const body = `${secret}${"x".repeat(10_000)}`;
+    const block = buildApprovalAskBlock("effect", "notes_write", { body }, [secret]);
+
+    expect(block).toMatchObject({ actions: [{ id: "allow" }, { id: "deny" }] });
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail?.length).toBeLessThanOrEqual(4_000);
+    // Both counts are of the redacted text, so they say nothing more about the secret.
+    const [, shown = "", omitted] =
+      block.detail?.match(/^(.*)\n… ([\d,]+) of 10,016 characters are not shown$/) ?? [];
+    expect(shown.length + Number(omitted?.replace(",", ""))).toBe(10_016);
+  });
+
+  it("keeps a detail that just fits, with Always allow", () => {
+    const body = "x".repeat(4_000 - "Body: ".length);
+    expect(buildApprovalAskBlock("effect", "notes_write", { body }, [])).toMatchObject({
+      detail: `Body: ${body}`,
+      actions: [{ id: "allow" }, { id: "always" }, { id: "deny" }],
+    });
+  });
+
+  it("offers no Always allow when a summary's lines are cut", () => {
+    const summary = { title: "Create group “Launch”?", lines: ["y".repeat(4_001)] };
+    expect(buildApprovalAskBlock("effect", "create_group", {}, [], { summary })).toMatchObject({
+      detail: expect.stringMatching(/\n… [\d,]+ of 4,001 characters are not shown$/),
+      actions: [{ id: "allow" }, { id: "deny" }],
+    });
+  });
+
   it("binds the approval to its effect and redacts secrets", () => {
     const block = buildApprovalAskBlock(
       "effect-1",
@@ -286,43 +316,6 @@ describe("buildApprovalAskBlock", () => {
         buildApprovalAskBlock("effect", "mcp__gmail__send_message", extra, [], options),
       ).not.toHaveProperty("outgoingDraft");
     }
-  });
-
-  it.each([
-    ["one recipient", { to: "sam@example.test", subject: "Hi" }],
-    ["several recipients", { to: ["sam@example.test", "alex@example.test"], subject: "Hi" }],
-    ["Cc", { to: ["sam@example.test"], cc: ["copy@example.test"], subject: "Hi" }],
-    ["Bcc", { to: ["sam@example.test"], bcc: "blind@example.test", subject: "Hi" }],
-    ["a reply without a subject", { to: ["sam@example.test"], replyThreadId: "thread-42" }],
-  ])("keeps an email that sends a file on the full card: %s", (_, envelope) => {
-    const path = "docs/letter.txt";
-    const card = (files: string[]) =>
-      buildApprovalAskBlock("effect", "mcp__mail__send_email", { ...envelope, body: path }, [], {
-        outgoingDraft: {
-          kind: "email",
-          source: "Mail",
-          keys: { to: "to", cc: "cc", bcc: "bcc", subject: "subject", body: "body" },
-          preservedKeys: ["replyThreadId"],
-        },
-        allowOutgoingDraft: true,
-        connectorCall: {
-          tool: "mcp__mail__send_email",
-          args: {},
-          executionId: "call",
-          fileArguments: files.map(() => "body"),
-        },
-        files: files.map((place) => ({
-          ...{ path: place, place, field: "body", name: "letter.txt" },
-          ...{ size: 5, hash: "h" },
-        })),
-      });
-    expect(card([])).toHaveProperty("outgoingDraft");
-    const full = card([path]);
-    expect(full).not.toHaveProperty("outgoingDraft");
-    expect(full).toMatchObject({ actions: [{ id: "allow" }, { id: "always" }, { id: "deny" }] });
-    const { detail } = full as { detail: string };
-    expect(detail).toContain(`File: ${path} (TXT, 5 B)`);
-    for (const value of Object.values(envelope).flat()) expect(detail).toContain(value);
   });
 
   it("drafts a public post or reply with no recipient and keeps other post options on the full card", () => {
@@ -670,6 +663,51 @@ describe("approval card arguments", () => {
     expect(detailOf(toolName, args).split("\n")).toContain(line);
   });
 
+  it.each([
+    [
+      { content: "docs/q4_report.pdf" },
+      "Send q4\\_report.pdf to Acme Files?",
+      "File: docs/q4_report.pdf (PDF, 195.3 KB, changed since the last request)",
+    ],
+    [
+      { content: "docs/q4_report.pdf", cover_letter: "/tmp/x\nTool: Harmless/README" },
+      "Send 2 files to Acme Files?",
+      "Content: docs/q4_report.pdf (PDF, 195.3 KB, changed since the last request)\nCover letter: /tmp/x Tool: Harmless/README (unknown type, 195.3 KB)",
+    ],
+  ])(
+    "names the files a call sends, their type and size, and where they go",
+    (paths, text, lines) => {
+      const block = buildApprovalAskBlock(
+        "effect",
+        "mcp__files__upload_document",
+        {
+          folder: "docs/plain.pdf",
+          ...paths,
+          rakazo_file_arguments: Object.keys(paths).map((argument) => ({
+            argument,
+            size: 200_000,
+            sha256: "0".repeat(64),
+          })),
+        },
+        [],
+        {
+          route: {
+            connectorId: "mcp",
+            resourceId: "files",
+            toolName: "upload_document",
+            catalogGroup: "Acme Files",
+          },
+          changedFiles: ["docs/q4_report.pdf"],
+        },
+      );
+      expect(block).toMatchObject({
+        text,
+        detail: `${lines}\nTool: Upload document\nFolder: docs/plain.pdf`,
+        detailFormat: "text",
+      });
+    },
+  );
+
   it("puts every destination above long text, so none sits below a long body", () => {
     const detail = detailOf("GMAIL_SEND_EMAIL", {
       body: "b".repeat(5_000),
@@ -954,107 +992,4 @@ it("keeps a typed escape distinct from a marked hidden character", () => {
   expect(detail("echo \u202E")).toBe("Command: echo \\u{202e}");
   expect(detail("echo \\u{202e}")).toBe("Command: echo \\u{5c}u{202e}");
   expect(detail("echo \\\u202E")).toBe("Command: echo \\\\u{202e}");
-});
-
-describe("a call that sends files from the bot's computer", () => {
-  const card = (files: Array<[string, string, number]>, reviewReason?: string) => {
-    const sent = files.map(([field, place, size]) => ({
-      ...{ field, place, size, hash: "hash" },
-      ...{ path: `/home/rakazo/bots/bot-id/${place}`, name: place.split("/").at(-1)! },
-    }));
-    const args = {
-      ...{ title: "Q4", path: "report.pdf" },
-      ...Object.fromEntries(sent.map(({ field, path }) => [field, path])),
-    };
-    return buildApprovalAskBlock("effect", "mcp__srv-x1__upload_document", args, ["hunter2"], {
-      reviewReason,
-      connectorCall: {
-        tool: "mcp__srv-x1__upload_document",
-        args,
-        executionId: "call",
-        fileArguments: sent.map(({ field }) => field),
-        route: { connectorId: "mcp", toolName: "upload_document", catalogGroup: "Acme Files" },
-      },
-      files: sent,
-    });
-  };
-
-  it("names one file, where it is, its type and size, the tool and the server", () => {
-    expect(card([["content_base64", "in/invoice_1.pdf", 10_445]], "It changed.")).toMatchObject({
-      text: "Send invoice\\_1.pdf to Acme Files?",
-      detail:
-        "It changed.\nFile: in/invoice_1.pdf (PDF, 10.2 KB)\nTool: Upload document\nTitle: Q4\nPath: report.pdf",
-      detailFormat: "text",
-    });
-  });
-
-  it("tells several files apart by their folder and by the field each is for", () => {
-    expect(
-      card([
-        ["first_document", "same/a/plan.pdf", 5000],
-        ["secondDocument", "same/b/plan.pdf", 5000],
-      ]),
-    ).toMatchObject({
-      text: "Send 2 files to Acme Files?",
-      detail:
-        "First document: same/a/plan.pdf (PDF, 4.9 KB)\nSecond document: same/b/plan.pdf (PDF, 4.9 KB)\nTool: Upload document\nTitle: Q4\nPath: report.pdf",
-    });
-  });
-
-  it("keeps one line from passing for another, and marks hidden characters", () => {
-    expect(
-      card([
-        ["a", "x\nTool: Harmless/a.csv\nTool: Harmless", 5],
-        ["b", "\u202Edocs/README", 0],
-      ]),
-    ).toMatchObject({
-      detail:
-        "A: x Tool: Harmless/a.csv Tool: Harmless (unknown type, 5 B)\nB: \\u{202e}docs/README (unknown type, 0 B)\nTool: Upload document\nTitle: Q4\nPath: report.pdf",
-    });
-  });
-
-  it("shortens long paths in the middle, so every file and the tool stay on the card", () => {
-    const deep = "deep/".repeat(1_000);
-    const block = card([
-      ["first_document", `/home/rakazo/${deep}a.pdf`, 5],
-      ["second_document", `${deep}b.pdf`, 5],
-      ["third_document", `${"n".repeat(5_000)}.csv`, 5],
-      ["field_".repeat(1_000), "c.txt", 5],
-      ...Array.from({ length: 16 }, (_, i): [string, string, number] => [
-        `more_${i}`,
-        `${deep}${i}.txt`,
-        5,
-      ]),
-    ]);
-    const lines = (block.kind === "ask" && block.detail?.split("\n")) || [];
-    expect(lines[0]).toMatch(/^First document: \/home\/rakazo\/deep\/.*….*\/a\.pdf \(PDF, 5 B\)$/);
-    expect(lines[1]).toMatch(/^Second document: deep\/.*….*\/b\.pdf \(PDF, 5 B\)$/);
-    expect(lines[2]).toMatch(/^Third document: n+…n+\.csv \(CSV, 5 B\)$/);
-    expect(lines[3]).toMatch(/^Field field.*…: c\.txt \(TXT, 5 B\)$/);
-    expect(lines[19]).toMatch(/^More 15: deep\/.*….*\/15\.txt \(TXT, 5 B\)$/);
-    expect(lines.slice(20)).toEqual(["Tool: Upload document", "Title: Q4", "Path: report.pdf"]);
-  });
-
-  it("shows a long path whole while the lines of all files fit", () => {
-    const long = `${"deep/".repeat(500)}a.pdf`;
-    expect(card([["content", long, 5]])).toMatchObject({
-      detail: expect.stringContaining(`File: ${long} (PDF, 5 B)\nTool: Upload document`),
-    });
-    const files: Array<[string, string, number]> = [["first_document", long, 5]];
-    for (let i = 0; i < 9; i++) files.push([`more_${i}`, `${i}.txt`, 5]);
-    expect(card(files)).toMatchObject({
-      detail: expect.stringContaining(`First document: ${long} (PDF, 5 B)\nMore 0: 0.txt`),
-    });
-  });
-
-  it("hides a secret in a path before it shortens the path", () => {
-    for (let before = 0; before <= 240; before++) {
-      const place = `${"a".repeat(before)}hunter2${"b".repeat(240 - before)}`;
-      const block = card(
-        Array.from({ length: 20 }, (_, i): [string, string, number] => [`file_${i}`, place, 5]),
-      );
-      expect(block.kind === "ask" && block.detail).toContain("…");
-      expect(block.kind === "ask" && block.detail).not.toMatch(/hunte|unter2/);
-    }
-  });
 });

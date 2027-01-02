@@ -2,12 +2,11 @@ import dns from "node:dns";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createServer as createNetServer } from "node:net";
-import { ATTACHMENT_MAX_BASE64_LENGTH } from "@rakazo/contracts";
 import { fetch as undiciFetch } from "undici";
 import { describe, expect, it, vi } from "vitest";
 import { toolCompletionAuditPayload } from "../runs/turn/tool-completion-audit.js";
 import { MAX_MCP_RESPONSE_BYTES } from "./mcp-response-limit.js";
-import { liftMcpResultImages } from "./mcp-result-images.js";
+import { liftMcpResultImages, MCP_IMAGE_MAX_BASE64_LENGTH } from "./mcp-result-images.js";
 import { MCP_IMAGE_NOT_ATTACHED } from "./mcp-result-images.prompt.js";
 import {
   assertSafeRemoteUrl,
@@ -877,7 +876,7 @@ describe("remote MCP result limits", () => {
       content: [
         {
           type: "image",
-          data: header + "A".repeat(ATTACHMENT_MAX_BASE64_LENGTH),
+          data: header + "A".repeat(MCP_IMAGE_MAX_BASE64_LENGTH),
           mimeType: "image/jpeg",
         },
       ],

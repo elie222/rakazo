@@ -1,5 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import { GROUP_MEMBER_MIN } from "@rakazo/contracts";
+import { meetingTranscriptMessage } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { querySpaceSearch } from "./search.js";
@@ -76,6 +77,19 @@ describe("artifact search batching", () => {
       { artifactId: "artifact-2", messageId: "message-2", seq: 8 },
       { artifactId: "group-artifact-1", messageId: "group-message", seq: 3 },
     ]);
+  });
+
+  it("describes a file by its short type and readable size", async () => {
+    const { prisma, artifacts, groupArtifacts } = fixture(1);
+    for (const file of [...artifacts, ...groupArtifacts]) {
+      file.mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+      file.size = 48_213;
+    }
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ artifactId: "artifact-0", id: "message-0", seq: 1 }])
+      .mockResolvedValueOnce([{ artifactId: "group-artifact-0", id: "group-message", seq: 2 }]);
+    const hits = await querySpaceSearch(prisma as unknown as PrismaClient, actor, "report");
+    expect(hits.map((hit) => hit.snippet)).toEqual(["XLSX · 47.1 KB", "XLSX · 47.1 KB"]);
   });
 
   it("does not issue artifact queries for empty batches", async () => {
@@ -305,6 +319,62 @@ it("finds text stored beside entries that are not blocks, in a bot chat and in a
     { kind: "message", botId: "bot-1", messageId: "message-1", seq: 3 },
     { kind: "message", groupId: "g-1", messageId: "message-2", seq: 4 },
   ]);
+});
+
+it("finds a meeting transcript by its recorded words, not by the note around them", async () => {
+  const { prisma } = fixture(0);
+  prisma.artifact.findMany.mockResolvedValue([]);
+  prisma.$queryRaw.mockImplementation(async (sql: Prisma.Sql) =>
+    sql.text.includes('b.id AS "botId"')
+      ? [
+          {
+            id: "message-1",
+            threadId: "thread-1",
+            seq: 1,
+            botId: "bot-1",
+            botName: "Bot",
+            blocks: [{ kind: "text", text: meetingTranscriptMessage("R&D ships on Friday") }],
+          },
+        ]
+      : [],
+  );
+  const search = (query: string) =>
+    querySpaceSearch(prisma as unknown as PrismaClient, actor, query);
+  expect(await search("friday")).toMatchObject([{ snippet: "R&D ships on Friday" }]);
+  expect(await search("untrusted")).toEqual([]);
+});
+
+it("finds a word inside a card, but not a message's field names, kinds or ids", async () => {
+  const { prisma } = fixture(0);
+  prisma.artifact.findMany.mockResolvedValue([]);
+  const blocks = {
+    plain: { kind: "text", text: "hello" },
+    file: { kind: "file", artifactId: "kind-text", mimeType: "text/plain", name: "a.md", size: 1 },
+    secret: { kind: "ask", text: "Which one?", detailFormat: "text", input: "text" },
+    choice: { kind: "choice", question: "Which kind of text?", options: [] },
+    point: { kind: "point_source", app: "Notes", label: "Title", role: "text" },
+    receipt: { kind: "feedback_receipt", reportId: "rep-7", reportKind: "bug", description: "" },
+    agent: { kind: "cloud_agent", agentId: "a-1", title: "Fix", status: "finished", url: "" },
+  };
+  prisma.$queryRaw.mockImplementation(async (sql: Prisma.Sql) =>
+    sql.text.includes('b.id AS "botId"')
+      ? Object.entries(blocks).map(([id, block], seq) => ({
+          id,
+          threadId: "thread-1",
+          seq,
+          botId: "bot-1",
+          botName: "Bot",
+          blocks: [block],
+        }))
+      : [],
+  );
+
+  const found = async (query: string) =>
+    (await querySpaceSearch(prisma as never, actor, query)).map((hit) => hit.messageId);
+  expect(await found("text")).toEqual(["choice"]);
+  expect(await found("kind")).toEqual(["choice"]);
+  expect(await found("rep-7")).toEqual(["receipt"]);
+  expect(await found("finished")).toEqual(["agent"]);
 });
 
 it("returns no hits without querying Postgres when the query contains a NUL byte", async () => {

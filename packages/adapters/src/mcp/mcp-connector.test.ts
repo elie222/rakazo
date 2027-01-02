@@ -7,6 +7,7 @@ import {
   ServerError,
   TooManyRequestsError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { sha256Hex } from "@rakazo/core/node/opaque-token";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
@@ -20,7 +21,12 @@ import { migrateSecrets } from "../secrets/secret-migration.js";
 import { ComposedSecretStore } from "../secrets/secret-store-factory.js";
 import { infisicalFake } from "../secrets/secret-store-fake.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
-import { CATALOG_EXECUTE, DIRECT_TOOL_LIMIT } from "../tools/lazy-tool-catalog.js";
+import {
+  assertConnectorToolArgs,
+  CATALOG_EXECUTE,
+  CATALOG_LOAD,
+  DIRECT_TOOL_LIMIT,
+} from "../tools/lazy-tool-catalog.js";
 import { MCP_CLOSE_TIMEOUT_MS } from "./mcp-close.js";
 import { DEFAULT_MCP_STDIO_IDLE_MS, McpConnector } from "./mcp-connector.js";
 import * as installer from "./mcp-package-installer.js";
@@ -204,7 +210,14 @@ function mcpFetch(
 
 describe("MCP connector session cache", () => {
   it("reads an app's view again when a request-mode server forgot the session", async () => {
-    const state = { failNext: false, initializations: 0 };
+    const callResult = {
+      content: [
+        { type: "text", text: '{"high":23}' },
+        { type: "text", text: "Sunny" },
+      ],
+      structuredContent: { high: 23 },
+    };
+    const state = { failNext: false, initializations: 0, callResult };
     const legacy = mcpFetch(state);
     let reads = 0;
     vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
@@ -247,7 +260,18 @@ describe("MCP connector session cache", () => {
         } as never,
       ))
         events.push(event);
-      expect(events).toMatchObject([{ type: "result" }, { type: "app" }]);
+      expect(events).toMatchObject([
+        { type: "result", data: { ...callResult, content: [{ type: "text", text: "Sunny" }] } },
+        {
+          type: "app",
+          app: {
+            result: {
+              content: [{ text: null }, { text: "Sunny" }],
+              structuredContent: { high: 23 },
+            },
+          },
+        },
+      ]);
       expect(state.initializations).toBe(2);
     } finally {
       await connector.close();
@@ -2251,8 +2275,17 @@ describe("MCP connector session cache", () => {
     it("warns when the server does not list its tools in time", async () => {
       vi.stubGlobal(
         "fetch",
-        vi.fn(() => new Promise<Response>(() => undefined)),
+        vi.fn(
+          (_input: string | URL | Request, init?: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              const abort = () =>
+                reject(init?.signal?.reason ?? new DOMException("Aborted", "AbortError"));
+              if (init?.signal?.aborted) abort();
+              else init?.signal?.addEventListener("abort", abort, { once: true });
+            }),
+        ),
       );
+      const controller = new AbortController();
       const connector = new McpConnector(
         {
           spacePolicy: { findUnique: async () => null },
@@ -2265,12 +2298,18 @@ describe("MCP connector session cache", () => {
       const error = vi.spyOn(getLogger(), "error");
       const warn = vi.spyOn(getLogger(), "warn");
       try {
-        expect(await connector.discoverTools(context)).toEqual(unavailableOnly());
+        expect(
+          await connector.discoverTools({
+            ...(context as object),
+            signal: controller.signal,
+          } as never),
+        ).toEqual(unavailableOnly());
         expect(error).not.toHaveBeenCalled();
         expect(warn).toHaveBeenCalledWith("mcp discovery failed for server demo", {
           reason: expect.stringContaining("did not list its tools"),
         });
       } finally {
+        controller.abort();
         vi.restoreAllMocks();
         await connector.close();
       }
@@ -2639,6 +2678,69 @@ describe("MCP connector session cache", () => {
     await connector.close();
   });
 
+  it("fails a listed tool with its server's reason once the server stops listing", async () => {
+    const state = { failNext: false, initializations: 0, ttlMs: 0 };
+    vi.stubGlobal("fetch", mcpFetch(state));
+    const assignment = { ...ASSIGNMENT, server: { ...SERVER, name: "Demo" } };
+    const prisma = {
+      mcpServer: NO_SHARED_SERVERS,
+      spacePolicy: { findUnique: async () => null },
+      botMcpServer: {
+        findMany: async () => [assignment],
+        findFirst: async () => assignment,
+      },
+    };
+    const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+    const context = {
+      spaceId: "w1",
+      userId: "u1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+    } as never;
+    const resolve = (id: string) =>
+      connector.resolveCall(
+        {
+          tool: "mcp_execute_tool",
+          args: { id, arguments: {} },
+          executionId: id,
+          route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
+        },
+        context,
+      );
+    const load = async (withCatalogSchemas?: boolean) => {
+      const events: unknown[] = [];
+      const route = { connectorId: "mcp", toolName: CATALOG_LOAD };
+      const call = { tool: "mcp_load_tool", args: { id: "server-1:echo" }, executionId: "load" };
+      for await (const event of connector.execute({ ...call, route, withCatalogSchemas }, context))
+        events.push(event);
+      return events;
+    };
+    try {
+      await expect(resolve("server-1:echo")).resolves.toMatchObject({
+        tool: { name: "mcp__demo__echo" },
+      });
+
+      state.failNext = true;
+      const unavailable = /^MCP server "Demo" is unavailable: HTTP 500: .*boom/;
+      await expect(resolve("server-1:echo")).rejects.toThrow(unavailable);
+      await expect(resolve("mcp__demo__echo")).rejects.toThrow(unavailable);
+      expect(await load()).toEqual([
+        { type: "error", reason: "unknown", message: expect.stringMatching(unavailable) },
+      ]);
+      // find_tool asks every catalog, so its lookup stays a plain miss.
+      expect(await load(true)).toEqual([
+        {
+          type: "error",
+          reason: "unknown",
+          message: expect.stringContaining("unknown or not authorized"),
+        },
+      ]);
+      await expect(resolve("server-2:echo")).rejects.toThrow("unknown or not authorized");
+    } finally {
+      await connector.close();
+    }
+  });
+
   it("executes authoritative MCP tools whose names match catalog controls", async () => {
     const state = {
       failNext: false,
@@ -2812,6 +2914,7 @@ describe("MCP connector session cache", () => {
         expect(events).toEqual([
           {
             type: "error",
+            reason: "auth_required",
             message: "MCP authorization expired. Reconnect this server in MCP settings.",
           },
         ]);
@@ -4451,10 +4554,10 @@ describe("MCP connector tool list cache", () => {
     },
   );
 
-  function credentialedConnector() {
+  function credentialedConnector(endpoint = SERVER.endpoint) {
     const state: Parameters<typeof mcpFetch>[0] = { failNext: false, initializations: 0 };
-    vi.stubGlobal("fetch", mcpFetch(state));
-    const server = { ...SERVER, secretId: "credential" };
+    vi.stubGlobal("fetch", mcpFetch(state, endpoint));
+    const server = { ...SERVER, endpoint, secretId: "credential" };
     const health: string[] = [];
     const prisma = {
       mcpServer: {
@@ -4513,6 +4616,36 @@ describe("MCP connector tool list cache", () => {
         status: "error",
         message: expect.stringContaining("HTTP 400"),
       });
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("explains a Google MCP 403 that embeds a public tools/list result instead of dumping tool JSON", async () => {
+    const { connector, server, state } = credentialedConnector(
+      "https://drivemcp.googleapis.com/mcp/v1",
+    );
+    state.sessionNotFound = 1;
+    state.sessionNotFoundResponse = {
+      status: 403,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { cacheScope: "public", tools: [{ name: "copy_file" }] },
+      }),
+    };
+    try {
+      const result = await connector.probe(server as never, context);
+      expect(result).toMatchObject({
+        status: "error",
+        message: expect.stringContaining(
+          "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+        ),
+      });
+      expect(result.message).toContain(
+        "https://console.cloud.google.com/apis/library/drivemcp.googleapis.com",
+      );
+      expect(result.message).not.toContain("copy_file");
     } finally {
       await connector.close();
     }
@@ -5906,24 +6039,26 @@ it("refuses dispatch when an organization connection changes during session sele
       ...assignment,
       server: { ...assignment.server, endpoint: "https://changed.example.test/mcp", revision: 2 },
     });
-    const readComputerFile = vi.fn();
     const events = [];
     for await (const event of connector.execute(
       {
         tool: wrapper.name,
-        route: { ...wrapper.route!, fileArguments: ["note"] },
-        args: { calls: { path, input: {} }, note: "note.txt", rakazo_file_arguments: ["note"] },
+        route: wrapper.route,
+        args: { calls: { path, input: {} } },
         executionId: "dispatch",
         approvalBinding,
       },
-      { ...context, readComputerFile },
+      context,
     ))
       events.push(event);
     expect(events).toEqual([
-      { type: "error", message: "MCP connection changed before the call could run" },
+      {
+        type: "error",
+        reason: "permission_denied",
+        message: "MCP connection changed before the call could run",
+      },
     ]);
     expect(toolResult).not.toHaveBeenCalled();
-    expect(readComputerFile).not.toHaveBeenCalled();
   } finally {
     await connector.close();
   }
@@ -5985,7 +6120,11 @@ it.each(["keep", "revoke", "unassign"])(
       if (mode !== "keep") {
         expect(toolResult.mock.calls).toHaveLength(2);
         expect(results).toEqual([
-          { type: "error", message: "MCP connection changed before the call could run" },
+          {
+            type: "error",
+            reason: "permission_denied",
+            message: "MCP connection changed before the call could run",
+          },
         ]);
         return;
       }
@@ -6256,126 +6395,80 @@ it("redacts a default client secret that is not part of the stored credential", 
   await connector.close();
 });
 
-describe("MCP file arguments", () => {
-  const setup = (seen: unknown[]) => {
-    const state = {
-      failNext: false,
-      initializations: 0,
-      tools: [
-        {
-          name: "write",
-          inputSchema: {
-            type: "object",
-            properties: {
-              path: { type: "string" },
-              content: {
-                type: "string",
-                contentEncoding: "base64",
-                pattern: "^[A-Za-z0-9+/]*={0,2}$",
-              },
-            },
-            required: ["path", "content"],
+it("sends a pinned file as base64, and nothing when it changed, has no pin, or the connection changed", async () => {
+  const sent: unknown[] = [];
+  const state = {
+    failNext: false,
+    initializations: 0,
+    tools: [
+      {
+        name: "write",
+        inputSchema: {
+          type: "object",
+          properties: {
+            path: { type: "string" },
+            content: { anyOf: [{ type: "string", format: "base64" }, { type: "null" }] },
           },
+          required: ["path", "content"],
+          additionalProperties: false,
         },
-      ],
-      toolResult: (_name: string | undefined, args: unknown) => {
-        seen.push(args);
-        if (seen.length > 1) throw new Error(`${"x".repeat(1_990)} ${JSON.stringify(args)}`);
-        return { content: [{ type: "text", text: JSON.stringify(args) }] };
       },
-    };
-    vi.stubGlobal("fetch", mcpFetch(state));
-    const prisma = {
-      mcpServer: NO_SHARED_SERVERS,
-      spacePolicy: { findUnique: async () => null },
-      botMcpServer: {
-        findMany: vi.fn().mockResolvedValue([ASSIGNMENT]),
-        findFirst: vi.fn().mockResolvedValue(ASSIGNMENT),
-      },
-    };
-    return new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+      { name: "count", inputSchema: { type: "object", properties: { limit: { type: "number" } } } },
+    ],
+    toolResult: (_name: string | undefined, args: unknown) => {
+      sent.push(args);
+      return { content: [{ type: "text", text: "Saved" }] };
+    },
   };
-  const contextWith = (readComputerFile?: () => Promise<unknown>) =>
-    ({
-      spaceId: "w1",
-      userId: "u1",
-      botId: "bot-1",
-      signal: new AbortController().signal,
-      readComputerFile,
-    }) as never;
-
-  it("sends the file to the server, keeps its base64 out of the result, and spares a missing file the call", async () => {
-    const seen: unknown[] = [];
-    const connector = setup(seen);
-    const [tool] = await connector.discoverTools(contextWith());
-    expect(Object.keys((tool!.inputSchema as { properties: object }).properties)).toContain(
-      "rakazo_file_arguments",
-    );
-    const args = { path: "/a.pdf", content: "invoice.pdf", rakazo_file_arguments: ["content"] };
-    await expect(
-      connector.resolveCall({ tool: tool!.name, args, executionId: "check" }, contextWith()),
-    ).resolves.toMatchObject({ call: { args } });
-    const content = Buffer.from("invoice bytes that are long enough to redact");
-    const encoded = content.toString("base64");
-    const run = async (readComputerFile: () => Promise<unknown>) => {
+  vi.stubGlobal("fetch", mcpFetch(state));
+  const prisma = {
+    mcpServer: NO_SHARED_SERVERS,
+    spacePolicy: { findUnique: async () => null },
+    botMcpServer: {
+      findMany: vi.fn().mockResolvedValue([ASSIGNMENT]),
+      findFirst: vi.fn().mockResolvedValue(ASSIGNMENT),
+    },
+  };
+  const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+  const content = Buffer.from("report");
+  const readComputerFile = vi.fn(async () => ({ name: "a.pdf", mimeType: "", content }));
+  const context = {
+    spaceId: "w1",
+    userId: "u1",
+    botId: "bot-1",
+    signal: new AbortController().signal,
+    readComputerFile,
+  } as never;
+  try {
+    const [write, count] = await connector.discoverTools(context);
+    expect(count!.inputSchema.properties).not.toHaveProperty("rakazo_file_arguments");
+    const file = { argument: "content", size: 6, sha256: sha256Hex(content) };
+    const args = { path: "/a.pdf", content: "a.pdf", rakazo_file_arguments: [file] };
+    expect(() => assertConnectorToolArgs(write!.inputSchema, args)).not.toThrow();
+    const run = async (input: Record<string, unknown>, resourceRevision = 1) => {
+      const events = [];
       const call = {
-        tool: tool!.name,
-        args,
+        tool: write!.name,
+        args: input,
         executionId: "file",
-        route: tool!.route,
+        route: { ...write!.route!, resourceRevision },
+        approvalBinding: resourceRevision === 1 ? undefined : {},
       };
-      const events: unknown[] = [];
-      for await (const event of connector.execute(call as never, contextWith(readComputerFile)))
-        events.push(event);
-      return { events, call };
+      for await (const event of connector.execute(call, context)) events.push(event);
+      return events;
     };
+    await run(args);
+    expect(sent).toEqual([{ path: "/a.pdf", content: content.toString("base64") }]);
 
-    const sent = await run(async () => ({ name: "invoice.pdf", mimeType: "", content }));
-    expect(seen).toEqual([{ path: "/a.pdf", content: encoded }]);
-    expect(JSON.stringify(sent.events)).not.toContain(encoded);
-    expect(sent.call.args).toEqual(args);
-
-    const missing = await run(async () => {
-      throw new Error("invoice.pdf was not found on your computer or could not be read");
-    });
-    expect(missing.events).toMatchObject([
-      { type: "error", message: expect.stringContaining("invoice.pdf") },
-    ]);
-    expect(seen).toHaveLength(1);
-
-    const failed = await run(async () => ({ name: "invoice.pdf", mimeType: "", content }));
-    expect(seen).toHaveLength(2);
-    expect(failed.events).toMatchObject([{ type: "error" }]);
-    expect(JSON.stringify(failed.events)).not.toContain(encoded.slice(0, 8));
+    for (const pin of [{ ...file, sha256: "other" }, { argument: "content" }])
+      expect(await run({ ...args, rakazo_file_arguments: [pin] })).toMatchObject([
+        { type: "error" },
+      ]);
+    readComputerFile.mockClear();
+    expect(await run(args, 2)).toMatchObject([{ type: "error", reason: "permission_denied" }]);
+    expect(readComputerFile).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+  } finally {
     await connector.close();
-  });
-
-  it("names no file and reads none once the connection changed", async () => {
-    const seen: unknown[] = [];
-    const connector = setup(seen);
-    const [tool] = await connector.discoverTools(contextWith());
-    const call = {
-      tool: tool!.name,
-      args: { path: "/a.pdf", content: "invoice.pdf" },
-      fileArguments: ["content"],
-      executionId: "file",
-      route: tool!.route!,
-    };
-    await expect(connector.computerFiles(call, contextWith())).resolves.toMatchObject({
-      files: [{ field: "content", path: "invoice.pdf" }],
-    });
-    const changed = { ...call, route: { ...call.route, resourceRevision: 99 } };
-    await expect(connector.computerFiles(changed, contextWith())).rejects.toThrow(
-      "MCP connection changed",
-    );
-    const read = vi.fn();
-    const events: unknown[] = [];
-    for await (const event of connector.execute(changed, contextWith(read))) events.push(event);
-    expect(events).toEqual([
-      { type: "error", message: "MCP connection changed before the call could run" },
-    ]);
-    expect(read).not.toHaveBeenCalled();
-    expect(seen).toEqual([]);
-    await connector.close();
-  });
+  }
 });

@@ -12,8 +12,10 @@ const actor: Actor = {
 
 function makePrisma(options: {
   createdAt: Date;
+  signupSurface?: string | null;
   billingStatus?: string;
   firstMessage?: boolean;
+  firstUserRun?: boolean;
   connectedApp?: boolean;
   connectedCapability?: boolean;
   connectedMcpServer?: boolean;
@@ -21,6 +23,8 @@ function makePrisma(options: {
   connectedMessagingInstallation?: boolean;
   routine?: boolean;
   extraBot?: boolean;
+  desktopDevice?: boolean;
+  mobilePush?: boolean;
   existingSources?: string[];
 }) {
   const createdEntries: Array<{ source: string; amountMicros: bigint }> = [];
@@ -29,7 +33,7 @@ function makePrisma(options: {
 
   const tx = {
     $queryRaw: vi.fn(async () => []),
-    modelCreditEntry: {
+    billingEntry: {
       findUnique: vi.fn(async ({ where }: { where: { source: string } }) =>
         existing.has(where.source) ? { id: where.source } : null,
       ),
@@ -61,7 +65,12 @@ function makePrisma(options: {
   };
 
   const prisma = {
-    user: { findUnique: vi.fn(async () => ({ createdAt: options.createdAt })) },
+    user: {
+      findUnique: vi.fn(async () => ({
+        createdAt: options.createdAt,
+        signupSurface: options.signupSurface ?? null,
+      })),
+    },
     space: {
       findUnique: vi.fn(async () => ({
         isDefault: true,
@@ -75,6 +84,7 @@ function makePrisma(options: {
       })),
     },
     message: { findFirst: vi.fn(async () => (options.firstMessage ? { id: "m1" } : null)) },
+    run: { findFirst: vi.fn(async () => (options.firstUserRun ? { id: "run-1" } : null)) },
     connection: { findFirst: vi.fn(async () => (options.connectedApp ? { id: "c1" } : null)) },
     capabilityInstall: {
       findFirst: vi.fn(async () => (options.connectedCapability ? { id: "cap1" } : null)),
@@ -92,7 +102,16 @@ function makePrisma(options: {
     },
     routine: { findFirst: vi.fn(async () => (options.routine ? { id: "r1" } : null)) },
     bot: { count: vi.fn(async () => (options.extraBot ? 2 : 1)) },
-    modelCreditEntry: {
+    userDevice: {
+      findFirst: vi.fn(async ({ where }: { where: { kind: string } }) =>
+        where.kind === "computer" && options.desktopDevice ? { id: "dev-1" } : null,
+      ),
+    },
+    desktopPushDevice: { findFirst: vi.fn(async () => null) },
+    pushRegistration: {
+      findFirst: vi.fn(async () => (options.mobilePush ? { id: "push-1" } : null)),
+    },
+    billingEntry: {
       findMany: vi.fn(async () => [...existing].map((source) => ({ source }))),
     },
     modelCreditAccount: { upsert: vi.fn(async () => ({})) },
@@ -134,7 +153,7 @@ describe("getOnboardingChecklist", () => {
     });
   });
 
-  it("grants one-time Cloud rewards for completed milestones totaling $8", async () => {
+  it("grants one-time Cloud rewards for completed milestones totaling $10", async () => {
     const now = new Date("2026-12-11T12:00:00Z");
     const capture = vi.fn();
     const { prisma, createdEntries } = makePrisma({
@@ -159,13 +178,14 @@ describe("getOnboardingChecklist", () => {
     expect(result).toEqual({
       eligible: true,
       creditsEnabled: true,
-      totalRewardCents: 800,
+      totalRewardCents: 1000,
       earnedRewardCents: 400,
       steps: [
         { id: "first_message", completed: true, rewardCents: 200 },
         { id: "connect_app", completed: true, rewardCents: 200 },
         { id: "create_routine", completed: false, rewardCents: 200 },
         { id: "second_bot", completed: false, rewardCents: 200 },
+        { id: "get_app", completed: false, rewardCents: 200 },
       ],
     });
     expect(createdEntries).toEqual([
@@ -208,5 +228,68 @@ describe("getOnboardingChecklist", () => {
       const result = await getOnboardingChecklist({ prisma, billingEnabled: false }, actor, now);
       expect(result.steps.find((step) => step.id === "connect_app")?.completed).toBe(true);
     }
+  });
+
+  it("counts answering an opener ask card as writing a first message", async () => {
+    const now = new Date("2026-12-11T12:00:00Z");
+    const { prisma } = makePrisma({
+      createdAt: new Date("2026-12-10T00:00:00Z"),
+      firstUserRun: true,
+    });
+    const result = await getOnboardingChecklist({ prisma, billingEnabled: false }, actor, now);
+    expect(result.steps.find((step) => step.id === "first_message")?.completed).toBe(true);
+  });
+
+  it("rewards get_app for the native app the user is missing", async () => {
+    const now = new Date("2026-12-11T12:00:00Z");
+    const createdAt = new Date("2026-12-10T00:00:00Z");
+
+    // Web signup completes with desktop (or mobile).
+    const webWithDesktop = await getOnboardingChecklist(
+      {
+        prisma: makePrisma({ createdAt, signupSurface: "web", desktopDevice: true }).prisma,
+        billingEnabled: false,
+      },
+      actor,
+      now,
+    );
+    expect(webWithDesktop.steps.find((step) => step.id === "get_app")?.completed).toBe(true);
+
+    // Desktop signup needs mobile.
+    const desktopOnly = await getOnboardingChecklist(
+      {
+        prisma: makePrisma({ createdAt, signupSurface: "desktop", desktopDevice: true }).prisma,
+        billingEnabled: false,
+      },
+      actor,
+      now,
+    );
+    expect(desktopOnly.steps.find((step) => step.id === "get_app")?.completed).toBe(false);
+
+    const desktopWithMobile = await getOnboardingChecklist(
+      {
+        prisma: makePrisma({
+          createdAt,
+          signupSurface: "desktop",
+          desktopDevice: true,
+          mobilePush: true,
+        }).prisma,
+        billingEnabled: false,
+      },
+      actor,
+      now,
+    );
+    expect(desktopWithMobile.steps.find((step) => step.id === "get_app")?.completed).toBe(true);
+
+    // Mobile signup needs desktop.
+    const mobileOnly = await getOnboardingChecklist(
+      {
+        prisma: makePrisma({ createdAt, signupSurface: "ios", mobilePush: true }).prisma,
+        billingEnabled: false,
+      },
+      actor,
+      now,
+    );
+    expect(mobileOnly.steps.find((step) => step.id === "get_app")?.completed).toBe(false);
   });
 });

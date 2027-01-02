@@ -10,6 +10,7 @@ import {
 } from "@rakazo/contracts/user-devices";
 import { VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
 import type { ProxyOptions } from "vite";
+import { apiAgent } from "./api-connection.js";
 import { appendForwardedFor } from "./forwarded-for.js";
 
 /** Vite treats a proxy key starting with `^` as a pattern for the request's path and query. */
@@ -49,8 +50,12 @@ export function apiProxy(
   target: string,
   allowedHosts: () => readonly string[] | true,
 ): Record<string, ProxyOptions> {
+  const agent = apiAgent(new URL(target));
   const options = (upgrades: boolean): ProxyOptions => ({
     target,
+    agent,
+    // What the proxy sends without an agent; an upgrade needs the caller's own header.
+    ...(upgrades ? {} : { headers: { connection: "close" } }),
     changeOrigin: true,
     ws: upgrades,
     ...(upgrades
@@ -63,9 +68,11 @@ export function apiProxy(
       : {}),
     // Append the hop this proxy saw, so the API never mistakes a caller's own header for its
     // address. The API reads past this hop only when it is listed in TRUSTED_PROXIES.
+    // Set before the request is made: its headers are final once its body starts to arrive, which
+    // can be before it has a connection.
     configure: (proxy) => {
-      proxy.on("proxyReq", (proxyReq, req) => {
-        proxyReq.setHeader("x-forwarded-for", appendForwardedFor(req));
+      proxy.on("start", (req) => {
+        req.headers["x-forwarded-for"] = appendForwardedFor(req);
       });
       // Vite's proxy leaves the caller's response open when the API drops mid-stream, so a client
       // following live updates would never learn to reconnect.

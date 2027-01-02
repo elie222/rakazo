@@ -17,6 +17,11 @@ export function toComputerRef(computer: {
   };
 }
 
+// Releasing a screen runs a command that can resume a sleeping computer.
+export function screenIsAsleep(state: string) {
+  return state === "stopped" || state === "suspended";
+}
+
 const EMPTY_PNG = Uint8Array.from(
   Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -181,14 +186,6 @@ export function resolveBotUploadPath(
   throw new WorkspacePathError("Path escapes the bot workspace");
 }
 
-/** Where a file is, for a person: from the bot's own folder, or the full path of any other place. */
-export function shownWorkspacePath(scope: ComputerMode, botId: string, rawPath: string): string {
-  const stored = normalizeWorkspacePath(resolveBotWorkspacePath(scope, botId, rawPath));
-  if (scope !== "team") return stored;
-  const folder = `${teamBotWorkspaceDirectory(botId)}/`;
-  return stored.startsWith(folder) ? stored.slice(folder.length) : `${VIRTUAL_HOME}/${stored}`;
-}
-
 export function displayBotWorkspacePath(
   scope: ComputerMode,
   botId: string,
@@ -202,6 +199,17 @@ export function displayBotWorkspacePath(
   return normalized.startsWith(`${botDirectory}/`)
     ? normalized.slice(botDirectory.length + 1)
     : normalized;
+}
+
+/** A path inside the bot's own folder without that folder, whose name is an id; others as given. */
+export function shortBotWorkspacePath(
+  scope: ComputerMode,
+  botId: string,
+  requestedPath: string,
+): string {
+  const home = `${resolveBotWorkspacePath(scope, botId, "")}/`;
+  const resolved = resolveBotWorkspacePath(scope, botId, requestedPath);
+  return resolved.startsWith(home) ? resolved.slice(home.length) : requestedPath;
 }
 
 function isBotRelativeRequest(value: string): boolean {

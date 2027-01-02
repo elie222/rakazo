@@ -43,6 +43,8 @@ export type OutgoingDraftDescriptor = {
       recipientAlias?: string;
       /** True when the underlying tool accepts only one email in `keys.to`. */
       singleRecipient?: true;
+      /** True when the tool decides who gets it, so the person reviewing can't change it. */
+      fixedRecipient?: true;
       /** Extra sender limits enforced by both clients and the server before approving. */
       limits?: {
         requireBody?: true;
@@ -92,8 +94,6 @@ export interface ConnectorRoute {
   inlineCatalogSchemas?: boolean;
   /** The `ui://` resource that shows this tool's result; see ConnectorApp. */
   appResourceUri?: string;
-  /** The arguments the tool was offered to fill with a file from the bot's computer. */
-  fileArguments?: string[];
 }
 
 export interface ConnectorCall {
@@ -102,8 +102,6 @@ export interface ConnectorCall {
   connectionId?: string;
   executionId: string;
   route?: ConnectorRoute;
-  /** The arguments that hold the path of a computer file the connector sends in their place. */
-  fileArguments?: string[];
   /** Opaque adapter binding for the connection that resolved the approved actions. */
   approvalBinding?: object;
   /** Read the tool's app after a successful call. Only a caller that shows it asks. */
@@ -121,22 +119,32 @@ export interface ConnectorApp {
   html: string;
   csp: { connectDomains?: string[]; resourceDomains?: string[] };
   prefersBorder?: boolean;
+  /**
+   * The call's result as the server sent it. Text that only repeats the structured part is null
+   * until the card is built, because JSON escaping could hide a secret in it from redaction.
+   */
+  result: unknown;
 }
+
+/** Low-cardinality cause for a failed connector tool call, safe to log without user data. */
+export type ConnectorErrorReason =
+  | "timeout"
+  | "aborted"
+  | "auth_required"
+  | "permission_denied"
+  | "rate_limited"
+  | "not_connected"
+  | "unavailable"
+  | "invalid_request"
+  | "tool_error"
+  | "unknown";
 
 export type ConnectorEvent =
   | { type: "log"; message: string }
   | { type: "result"; data: unknown }
   /** Follows the call's `result` when its tool has an app. */
   | { type: "app"; app: ConnectorApp }
-  | { type: "error"; message: string; logIds?: string[] };
-
-/** The files on the bot's computer that one call sends. */
-export interface ComputerFiles {
-  /** Each file's path, and the field of the call it is for. */
-  files: readonly { path: string; field: string }[];
-  /** The most bytes the call may send over all its files; no limit when absent. */
-  maxTotalBytes?: number;
-}
+  | { type: "error"; message: string; reason?: ConnectorErrorReason; logIds?: string[] };
 
 export interface ConnectorCapabilities {
   discover: boolean;
@@ -165,8 +173,6 @@ export interface ConnectorProvider {
     actions: readonly string[],
     context: AdapterContext,
   ): Promise<ReadonlySet<string>>;
-  /** The files this call would send, once access to its connection is confirmed. */
-  computerFiles?(call: ConnectorCall, context: AdapterContext): Promise<ComputerFiles | undefined>;
   /** Release run-scoped state (open sessions) of a run that ended for good on
    * this worker. A run that ended elsewhere is bounded by the provider itself. */
   endRun?(runId: string): void;

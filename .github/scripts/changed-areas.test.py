@@ -65,16 +65,35 @@ def vitest_config_files(config):
     return sorted(paths)
 
 
-AREAS = ("web", "e2e", "www", "native", "compose", "all_packages", "computer_lifecycle")
+AREAS = (
+    "web",
+    "e2e",
+    "www",
+    "www_screenshots",
+    "native",
+    "windows_package",
+    "desktop_smoke",
+    "compose",
+    "all_packages",
+    "computer_lifecycle",
+    "database_models",
+    "postgres_full",
+)
 EVERY_SHARD = "[1,2,3,4]"
 
 
-def expect(*on, unit=EVERY_SHARD):
-    return {**{area: str(area in on).lower() for area in AREAS}, "unit_shards": unit}
+def expect(*on, unit=EVERY_SHARD, postgres_tests=""):
+    return {
+        **{area: str(area in on).lower() for area in AREAS},
+        "postgres_tests": postgres_tests,
+        "unit_shards": unit,
+    }
 
 
 PRODUCT = ("web", "e2e")
-EVERY_BROWSER_AREA = (*PRODUCT, "www")
+DESKTOP_NATIVE = ("native", "windows_package")
+EVERY_BROWSER_AREA = (*PRODUCT, "www", "www_screenshots")
+CI_NON_NATIVE = ("web", "e2e", "www", "www_screenshots", "compose", "all_packages", "computer_lifecycle", "database_models", "postgres_full")
 
 
 class ChangedAreasTests(unittest.TestCase):
@@ -84,35 +103,39 @@ class ChangedAreasTests(unittest.TestCase):
             (".agents/skills/x/SKILL.md", expect(unit="[]")),
             (".claude/settings.json", expect(unit="[]")),
             ("CHANGELOG.md", expect(unit="[]")),
-            ("docs/getting-started.md", expect("www", unit="[1]")),
-            ("apps/www/src/page.astro", expect("www", unit="[1]")),
-            ("apps/www/package.json", expect(*EVERY_BROWSER_AREA, "all_packages")),
-            ("apps/exact/app.forma", expect("web")),
+            ("docs/getting-started.md", expect("www", "www_screenshots", unit="[1]")),
+            ("apps/www/src/page.astro", expect("www", "www_screenshots", unit="[1]")),
+            ("apps/www/package.json", expect("www", "www_screenshots", "all_packages")),
             ("apps/worker/src/index.ts", expect("web", "computer_lifecycle")),
+            ("apps/worker/package.json", expect("web", "all_packages")),
+            ("apps/api/src/account/ai-decisions.ts", expect(*PRODUCT, "database_models")),
+            ("packages/adapters/src/runs/wakeups/run-wakeup.postgres.test.ts", expect("database_models", postgres_tests="packages/adapters/src/runs/wakeups/run-wakeup.postgres.test.ts")),
+            ("packages/db/src/threads/events.ts", expect(*PRODUCT, "database_models")),
+            ("scripts/formal-models/run-lease.tla", expect("all_packages", "database_models")),
             ("apps/api/src/app.ts", expect(*PRODUCT, "computer_lifecycle")),
-            ("apps/api/src/http/run-drain.postgres.test.ts", expect("computer_lifecycle")),
-            ("packages/adapters/src/runs/lifecycle/run-drain.postgres.test.ts", expect("computer_lifecycle")),
-            ("packages/adapters/src/runs/turn/run-model-turn.ts", expect(*PRODUCT, "computer_lifecycle")),
-            ("packages/adapters/src/slack.ts", expect("web", "e2e")),
-            ("packages/adapters/src/runtime/scripted-runtime.ts", expect("web", "e2e")),
-            ("packages/adapters/src/computers/host/host-computer-runner.ts", expect("web", "e2e", "native")),
-            ("packages/db/prisma/migrations/20260101000000_update/migration.sql", expect(*PRODUCT, "computer_lifecycle")),
+            ("apps/api/src/http/run-drain.postgres.test.ts", expect("computer_lifecycle", postgres_tests="apps/api/src/http/run-drain.postgres.test.ts")),
+            ("packages/adapters/src/runs/lifecycle/run-drain.postgres.test.ts", expect("computer_lifecycle", postgres_tests="packages/adapters/src/runs/lifecycle/run-drain.postgres.test.ts")),
+            ("packages/adapters/src/runs/turn/run-model-turn.ts", expect(*PRODUCT, "desktop_smoke", "computer_lifecycle")),
+            ("packages/adapters/src/slack.ts", expect(*PRODUCT, "desktop_smoke")),
+            ("packages/adapters/src/runtime/scripted-runtime.ts", expect(*PRODUCT, "desktop_smoke")),
+            ("packages/adapters/src/computers/host/host-computer-runner.ts", expect(*PRODUCT, *DESKTOP_NATIVE, "desktop_smoke")),
+            ("packages/db/prisma/migrations/20260101000000_update/migration.sql", expect(*PRODUCT, "computer_lifecycle", "postgres_full")),
             ("apps/api/src/routes/computer.ts", expect("web", "e2e", "computer_lifecycle")),
-            ("apps/api/src/computers/computer-stop.postgres.test.ts", expect("computer_lifecycle")),
-            ("packages/testkit/src/computers/computer-approval.postgres.test.ts", expect("computer_lifecycle")),
-            ("packages/adapters/src/computers/computer-workspace.ts", expect("web", "e2e", "native", "computer_lifecycle")),
-            ("packages/adapters/src/computers/computer-lifecycle.postgres.test.ts", expect("computer_lifecycle")),
-            ("packages/adapters/src/computers/computer-execution-lease.ts", expect(*PRODUCT, "native", "computer_lifecycle")),
-            ("packages/adapters/src/providers/computer/boat/boat-restore.ts", expect(*PRODUCT, "computer_lifecycle")),
-            ("packages/adapters/src/providers/computer/e2b/e2b-sandbox.ts", expect("web", "e2e")),
-            ("packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts", expect("web", "e2e", "native")),
+            ("apps/api/src/computers/computer-stop.postgres.test.ts", expect("computer_lifecycle", postgres_tests="apps/api/src/computers/computer-stop.postgres.test.ts")),
+            ("packages/testkit/src/computers/computer-approval.postgres.test.ts", expect("computer_lifecycle", postgres_tests="packages/testkit/src/computers/computer-approval.postgres.test.ts")),
+            ("packages/adapters/src/computers/computer-workspace.ts", expect(*PRODUCT, *DESKTOP_NATIVE, "desktop_smoke", "computer_lifecycle")),
+            ("packages/adapters/src/computers/computer-lifecycle.postgres.test.ts", expect("computer_lifecycle", postgres_tests="packages/adapters/src/computers/computer-lifecycle.postgres.test.ts")),
+            ("packages/adapters/src/computers/computer-execution-lease.ts", expect(*PRODUCT, *DESKTOP_NATIVE, "desktop_smoke", "computer_lifecycle")),
+            ("packages/adapters/src/providers/computer/boat/boat-restore.ts", expect(*PRODUCT, "desktop_smoke", "computer_lifecycle")),
+            ("packages/adapters/src/providers/computer/e2b/e2b-sandbox.ts", expect(*PRODUCT, "desktop_smoke")),
+            ("packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts", expect(*PRODUCT, *DESKTOP_NATIVE, "desktop_smoke")),
             (
                 "packages/adapters/src/providers/computer/wuying/wuying-screen-policy.ts",
-                expect("web", "e2e", "native"),
+                expect(*PRODUCT, *DESKTOP_NATIVE, "desktop_smoke"),
             ),
-            ("packages/adapters/src/storage/file-handle-path.ts", expect("web", "e2e", "native")),
-            ("packages/adapters/src/storage/workspace-save-policy.ts", expect(*PRODUCT, "native", "computer_lifecycle")),
-            ("packages/core/src/node/desktop-runtime.ts", expect(*EVERY_BROWSER_AREA, "native")),
+            ("packages/adapters/src/storage/file-handle-path.ts", expect(*PRODUCT, *DESKTOP_NATIVE, "desktop_smoke")),
+            ("packages/adapters/src/storage/workspace-save-policy.ts", expect(*PRODUCT, *DESKTOP_NATIVE, "desktop_smoke", "computer_lifecycle")),
+            ("packages/core/src/node/desktop-runtime.ts", expect(*PRODUCT, "www", *DESKTOP_NATIVE, "desktop_smoke")),
             (
                 "infra/compose/docker-compose.prod.yml",
                 expect("web", "compose", "all_packages"),
@@ -123,45 +146,71 @@ class ChangedAreasTests(unittest.TestCase):
             ("packages/adapters/src/computers/host/host-computer.test.ts", expect("native")),
             ("apps/web/e2e/chat/basic.spec.ts", expect("e2e", unit="[]")),
             ("apps/web/e2e/fixtures/app-marks/slack.svg", expect("e2e")),
-            ("infra/sandboxes/computer/start.sh", expect(*PRODUCT, "all_packages")),
-            ("infra/sandboxes/computer/Dockerfile", expect(*PRODUCT, "all_packages")),
-            ("infra/sandboxes/supervisor/Dockerfile", expect(*PRODUCT, "all_packages")),
-            ("infra/updater/Dockerfile", expect(*PRODUCT, "all_packages")),
-            ("infra/updater/src/compose-env.ts", expect(*PRODUCT)),
-            ("apps/mobile/package.json", expect(*PRODUCT, "all_packages")),
-            ("tsconfig.base.json", expect(*EVERY_BROWSER_AREA, "all_packages")),
-            ("scripts/build-server.mjs", expect(*PRODUCT, "native", "all_packages")),
-            ("scripts/build-server-bundle.mjs", expect(*PRODUCT, "native", "all_packages")),
-            ("packages/db/src/database/deferred-migrations.ts", expect(*PRODUCT, "native")),
-            ("apps/api/src/cli/migrate-database.ts", expect(*PRODUCT, "native")),
+            ("infra/sandboxes/computer/start.sh", expect("all_packages")),
+            ("infra/sandboxes/computer/Dockerfile", expect("all_packages")),
+            ("infra/sandboxes/supervisor/Dockerfile", expect("all_packages")),
+            ("infra/updater/Dockerfile", expect("all_packages")),
+            ("infra/updater/src/compose-env.ts", expect()),
+            ("infra/preview/start.sh", expect("all_packages")),
+            ("apps/mobile/package.json", expect("all_packages")),
+            ("tsconfig.base.json", expect(*EVERY_BROWSER_AREA, "desktop_smoke", "all_packages")),
+            ("scripts/build-server.mjs", expect(*PRODUCT, *DESKTOP_NATIVE, "all_packages")),
+            ("scripts/build-server-bundle.mjs", expect(*PRODUCT, *DESKTOP_NATIVE, "all_packages")),
+            ("packages/db/src/database/deferred-migrations.ts", expect(*PRODUCT, *DESKTOP_NATIVE, "postgres_full")),
+            ("packages/db/src/database/row-locks.ts", expect(*PRODUCT, "postgres_full")),
+            ("packages/db/src/spaces/space-members.ts", expect(*PRODUCT, "postgres_full")),
+            ("packages/db/src/billing/computer-holds.postgres.test.ts", expect(postgres_tests="packages/db/src/billing/computer-holds.postgres.test.ts")),
+            ("apps/api/src/cli/migrate-database.ts", expect(*PRODUCT, *DESKTOP_NATIVE)),
             ("scripts/feature-map/feature-map.mjs", expect("web", "all_packages")),
-            (
-                "scripts/setup-worktree.mjs",
-                expect(*PRODUCT, "native", "all_packages"),
-            ),
-            (
-                "scripts/setup-worktree.test.mjs",
-                expect(*PRODUCT, "native", "all_packages"),
-            ),
+            ("scripts/setup-worktree.mjs", expect("native", "all_packages")),
+            ("scripts/setup-worktree.test.mjs", expect("native", "all_packages")),
+            ("scripts/pnpm.mjs", expect("native", "all_packages")),
+            ("scripts/pnpm.test.mjs", expect("native", "all_packages")),
+            ("scripts/release/mobile-ota.mjs", expect("all_packages")),
+            ("scripts/exploratory-qa/run.mjs", expect("all_packages")),
+            ("scripts/dev.mjs", expect("all_packages")),
+            ("scripts/verify-web.mjs", expect("all_packages")),
+            ("scripts/publish-playwright-report.sh", expect("all_packages")),
+            (".github/scripts/ota-base.sh", expect("all_packages")),
+            (".github/scripts/pr-screenshots.test.py", expect("all_packages")),
+            (".gitignore", expect("all_packages")),
+            (".editorconfig", expect("all_packages")),
+            ("biome.json", expect("all_packages")),
+            ("vitest.processes.json", expect("all_packages")),
+            ("LICENSE", expect("all_packages")),
             (".agents/skills/pr-watch/pr-digest", expect("all_packages")),
             (".agents/skills/translate/catalog-gaps.ts", expect("all_packages")),
             ("packages/core/README.md", expect(unit="[]")),
             ("apps/web/README.md", expect(unit="[]")),
             ("apps/cli/README.md", expect("web")),
             ("apps/cli/src/index.ts", expect("web")),
+            ("apps/cli/package.json", expect("web", "all_packages")),
             ("apps/cli/scripts/package-bundle.mjs", expect("web")),
-            ("apps/desktop/src/main/index.ts", expect("web", "native")),
+            ("apps/desktop/src/main/index.ts", expect("web", *DESKTOP_NATIVE, "desktop_smoke")),
+            ("apps/desktop/package.json", expect("web", *DESKTOP_NATIVE, "desktop_smoke", "all_packages")),
+            ("apps/desktop/e2e/setup.spec.ts", expect("web", "native", "desktop_smoke")),
+            ("apps/desktop/native/mini-chat/MiniChat.swift", expect("web", "native", "desktop_smoke")),
+            ("apps/desktop/native/speech/main.swift", expect("web", "native", "desktop_smoke")),
+            ("apps/desktop/native/mac-apps/main.swift", expect("web", "native", "desktop_smoke")),
+            ("apps/desktop/native/point/point-macos.swift", expect("web", "native", "desktop_smoke")),
+            ("apps/desktop/native/point/point-windows.ps1", expect("web", *DESKTOP_NATIVE, "desktop_smoke")),
+            ("apps/desktop/native/point/point-linux.test.py", expect()),
             ("packages/i18n/locales/en/messages.po", expect("web", "e2e")),
             ("packages/i18n/locales/fr/messages.po", expect("web")),
-            ("examples/plugin/SKILL.md", expect("web", "e2e", "all_packages")),
-            ("packages/core/src/runs/run-error.ts", expect(*EVERY_BROWSER_AREA)),
+            ("examples/plugin/SKILL.md", expect("all_packages")),
+            ("packages/core/src/runs/run-error.ts", expect(*PRODUCT, "www", "desktop_smoke")),
+            ("packages/logging/src/logger.ts", expect(*PRODUCT, "desktop_smoke")),
+            ("packages/auth/src/index.ts", expect(*PRODUCT)),
+            ("packages/memory/src/index.ts", expect(*PRODUCT)),
+            ("packages/page-kit/src/index.ts", expect(*PRODUCT)),
             ("pnpm-lock.yaml", expect(*AREAS)),
             (".github/workflows/ci.yml", expect(*AREAS)),
-            (".github/workflows/playwright.yml", expect(*AREAS)),
-            (".github/workflows/test-suites.yml", expect(*AREAS)),
+            (".github/workflows/playwright.yml", expect(*CI_NON_NATIVE)),
+            (".github/workflows/test-suites.yml", expect(*CI_NON_NATIVE, "desktop_smoke")),
+            (".depot/workflows/test-suites.yml", expect(*CI_NON_NATIVE, "desktop_smoke")),
             (".github/actions/setup-workspace/action.yml", expect(*AREAS)),
-            (".github/scripts/restore-postgres-image.sh", expect(*AREAS)),
-            (".github/actions/start-postgres/action.yml", expect(*AREAS)),
+            (".github/scripts/restore-postgres-image.sh", expect(*CI_NON_NATIVE)),
+            (".github/actions/start-postgres/action.yml", expect(*CI_NON_NATIVE)),
         ]
         for path, expected in cases:
             with self.subTest(path=path):
@@ -193,7 +242,7 @@ class ChangedAreasTests(unittest.TestCase):
             write("docs/getting-started.md")(root)
             write("CHANGELOG.md")(root)
 
-        self.assertEqual(areas(change), expect("www", unit="[1]"))
+        self.assertEqual(areas(change), expect("www", "www_screenshots", unit="[1]"))
 
     def test_a_rename_out_of_the_web_app_counts_its_old_path(self):
         def move(root):
@@ -209,11 +258,11 @@ class ChangedAreasTests(unittest.TestCase):
     def test_browser_clients_skip_the_postgres_journeys(self):
         cases = [
             ("apps/web/src/app.ts", expect("web", "e2e")),
-            ("packages/ui-web/src/button.tsx", expect("web", "e2e", "www")),
+            ("packages/ui-web/src/button.tsx", expect(*EVERY_BROWSER_AREA)),
             ("packages/chat-ui/src/thread.tsx", expect("web", "e2e")),
-            ("apps/desktop/src/main/main.ts", expect("web", "native")),
+            ("apps/desktop/src/main/main.ts", expect("web", *DESKTOP_NATIVE, "desktop_smoke")),
             ("apps/web/package.json", expect(*PRODUCT, "all_packages")),
-            ("packages/ui-tokens/src/tokens.ts", expect(*EVERY_BROWSER_AREA)),
+            ("packages/ui-tokens/src/tokens.ts", expect(*EVERY_BROWSER_AREA, "desktop_smoke")),
         ]
         for path, expected in cases:
             with self.subTest(path=path):
@@ -250,8 +299,8 @@ class ChangedAreasTests(unittest.TestCase):
 
     def test_marketing_screenshots_follow_the_packages_the_site_imports(self):
         cases = [
-            ("packages/contracts/src/clients/client-build.ts", expect(*EVERY_BROWSER_AREA)),
-            ("packages/db/src/database/client.ts", expect(*PRODUCT)),
+            ("packages/contracts/src/clients/client-build.ts", expect(*PRODUCT, "www", "desktop_smoke")),
+            ("packages/db/src/database/client.ts", expect(*PRODUCT, "postgres_full")),
             ("apps/api/src/server.ts", expect(*PRODUCT)),
         ]
         for path, expected in cases:

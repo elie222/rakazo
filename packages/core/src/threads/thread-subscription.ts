@@ -1,5 +1,5 @@
 import type { ProductEvent } from "@rakazo/contracts";
-import { abortableDelay } from "../primitives/async.js";
+import { abortableDelay, requestDeadline, withAbort } from "../primitives/async.js";
 import {
   readWhenSpaceAvailable,
   spaceAvailabilityGeneration,
@@ -49,16 +49,11 @@ export async function runThreadSubscription(options: {
     work: Promise<T>,
     abort: AbortSignal,
   ): Promise<T | typeof stopped> => {
-    let onAbort!: () => void;
-    const cancelled = new Promise<typeof stopped>((resolve) => {
-      onAbort = () => resolve(stopped);
-      abort.addEventListener("abort", onAbort, { once: true });
-      if (abort.aborted) onAbort();
-    });
     try {
-      return await Promise.race([work, cancelled]);
-    } finally {
-      abort.removeEventListener("abort", onAbort);
+      return await withAbort(work, abort);
+    } catch (error) {
+      if (abort.aborted) return stopped;
+      throw error;
     }
   };
   const onAbort = () => {
@@ -171,16 +166,17 @@ export async function runThreadSubscription(options: {
           let pending: Promise<IteratorResult<ProductEvent>> | undefined;
           while (!isStopped()) {
             pending ??= iterator.next();
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            const next = await untilAborted(
-              Promise.race([
-                pending,
-                new Promise<"idle">((resolve) => {
-                  timer = setTimeout(() => resolve("idle"), IDLE_TIMEOUT_MS);
-                }),
-              ]),
-              attempt.signal,
-            ).finally(() => clearTimeout(timer));
+            const deadline = requestDeadline(IDLE_TIMEOUT_MS, "Subscription idle", attempt.signal);
+            let next: IteratorResult<ProductEvent> | typeof stopped | "idle";
+            try {
+              next = await withAbort(pending, deadline.signal);
+            } catch (error) {
+              if (attempt.signal.aborted) next = stopped;
+              else if (deadline.signal.aborted) next = "idle";
+              else throw error;
+            } finally {
+              deadline.dispose();
+            }
             if (
               isStopped() ||
               generation !== attemptGeneration ||

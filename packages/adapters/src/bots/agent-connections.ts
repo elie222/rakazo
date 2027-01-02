@@ -15,6 +15,7 @@ import {
   isPrivateBot,
   isSharedBotIdentity,
   isUniqueViolation,
+  lockRows,
   runAsSystem,
   sharedBotMessagingIdentity,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -370,9 +371,7 @@ async function deliverToConnectedAgent(
         });
         if (already) return { replayed: true as const };
       }
-      for (const threadId of [run.threadId, targetThreadId].sort()) {
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-      }
+      await lockRows(tx, { threads: [run.threadId, targetThreadId] });
       const [mode] = await tx.$queryRaw<Array<{ conversationMode: string }>>`
         SELECT "conversationMode" FROM bots WHERE id = ${target.id} FOR SHARE`;
       if (!mode || isPrivateBot(mode))
@@ -421,24 +420,15 @@ async function deliverToConnectedAgent(
         blocks: [outboundBlock],
         botId: run.botId,
         runId: run.id,
+        markUnread: false,
         lease: runLeaseFor(deps, run.id),
-      });
-      const task = await tx.task.create({
-        data: {
-          spaceId: targetIdentity.spaceId,
-          botId: target.id,
-          threadId: targetThreadId,
-          userId: targetIdentity.userId,
-          prompt: wakePrompt,
-          status: "queued",
-        },
       });
       const nextRun = await tx.run.create({
         data: {
           spaceId: targetIdentity.spaceId,
           botId: target.id,
           threadId: targetThreadId,
-          taskId: task.id,
+          prompt: wakePrompt,
           userId: targetIdentity.userId,
           status: "queued",
           trigger: "bot_message",

@@ -8,10 +8,10 @@ import {
   listCollectionRecordRelations,
   listCollectionRecords,
   listCollections,
+  requireSpaceMember,
   saveCollectionRecord,
   updateCollection,
 } from "@rakazo/db";
-import { requireSpaceMembership } from "../content/space-membership.js";
 import type { RouterContext } from "./context.js";
 
 export function collectionsRoutes(ctx: RouterContext) {
@@ -20,23 +20,23 @@ export function collectionsRoutes(ctx: RouterContext) {
   return {
     collections: {
       list: authed.collections.list.handler(async ({ context, input }) => {
-        await requireSpaceMembership(deps.prisma, context.actor);
+        await requireSpaceMember(deps.prisma, context.actor);
         return listCollections(deps.prisma, context.actor, input);
       }),
       get: authed.collections.get.handler(async ({ context, input }) => {
-        await requireSpaceMembership(deps.prisma, context.actor);
+        await requireSpaceMember(deps.prisma, context.actor);
         return getCollection(deps.prisma, context.actor, input.collectionId);
       }),
       create: authed.collections.create.handler(async ({ context, input }) => {
-        await requireSpaceMembership(deps.prisma, context.actor);
+        await requireSpaceMember(deps.prisma, context.actor);
         return createCollection(deps.prisma, context.actor, input, deps.events);
       }),
       update: authed.collections.update.handler(async ({ context, input }) => {
-        await requireSpaceMembership(deps.prisma, context.actor);
+        await requireSpaceMember(deps.prisma, context.actor);
         return updateCollection(deps.prisma, context.actor, input, deps.events);
       }),
       archive: authed.collections.archive.handler(async ({ context, input }) => {
-        await requireSpaceMembership(deps.prisma, context.actor);
+        await requireSpaceMember(deps.prisma, context.actor);
         return archiveCollection(
           deps.prisma,
           context.actor,
@@ -47,11 +47,11 @@ export function collectionsRoutes(ctx: RouterContext) {
       }),
       records: {
         list: authed.collections.records.list.handler(async ({ context, input }) => {
-          await requireSpaceMembership(deps.prisma, context.actor);
+          await requireSpaceMember(deps.prisma, context.actor);
           return listCollectionRecords(deps.prisma, context.actor, input);
         }),
         save: authed.collections.records.save.handler(async ({ context, input }) => {
-          await requireSpaceMembership(deps.prisma, context.actor);
+          await requireSpaceMember(deps.prisma, context.actor);
           return saveCollectionRecord(
             deps.prisma,
             context.actor,
@@ -73,7 +73,7 @@ export function collectionsRoutes(ctx: RouterContext) {
           );
         }),
         archive: authed.collections.records.archive.handler(async ({ context, input }) => {
-          await requireSpaceMembership(deps.prisma, context.actor);
+          await requireSpaceMember(deps.prisma, context.actor);
           return archiveCollectionRecord(
             deps.prisma,
             context.actor,
@@ -84,16 +84,17 @@ export function collectionsRoutes(ctx: RouterContext) {
           );
         }),
         relations: authed.collections.records.relations.handler(async ({ context, input }) => {
-          await requireSpaceMembership(deps.prisma, context.actor);
+          await requireSpaceMember(deps.prisma, context.actor);
           return listCollectionRecordRelations(
             deps.prisma,
             context.actor,
             input.collectionId,
             input.recordId,
+            input.page,
           );
         }),
         activities: authed.collections.records.activities.handler(async ({ context, input }) => {
-          await requireSpaceMembership(deps.prisma, context.actor);
+          await requireSpaceMember(deps.prisma, context.actor);
           return listCollectionRecordActivities(
             deps.prisma,
             context.actor,

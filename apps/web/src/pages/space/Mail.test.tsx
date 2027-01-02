@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { MailLabelDto, MailThreadDetailDto, MailThreadSummaryDto } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -195,6 +195,13 @@ function popover() {
   return document.querySelector<HTMLElement>('[data-slot="popover-content"]');
 }
 
+/** Puts text in an input or textarea the way typing does. */
+function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = Object.getPrototypeOf(field) as object;
+  Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 /** The checkbox a person ticks for a label in the open Labels popover. */
 function checkbox(name: string) {
   const text = Array.from(popover()!.querySelectorAll("label")).find(
@@ -319,6 +326,21 @@ it("archives an open conversation with e while its read receipt is still saving"
   await press("e");
 
   expect(stateChangesSent()).toEqual(readThenArchived(first.id));
+});
+
+it("leaves other conversations alone when e is pressed on one that could not load", async () => {
+  api.mail.threads
+    .mockResolvedValueOnce({ threads: [{ ...first, unread: true }, second] })
+    .mockResolvedValue({ threads: [second] });
+  api.mail.thread.mockRejectedValue(new Error("offline"));
+  await renderMail();
+  await click(() => container.querySelector("li > button"));
+  await act(() => client.invalidateQueries());
+  await settle();
+
+  await press("e");
+
+  expect(stateChangesSent().filter((input) => input.archived)).toEqual([]);
 });
 
 it("archives an open conversation from its header while its read receipt is still saving", async () => {
@@ -510,14 +532,13 @@ it("sends to the address inside a pasted name and address", async () => {
   await renderMail();
   await click(() => container.querySelector('button[aria-label="Compose"]'));
   await onScreen(() => document.body.querySelector('input[placeholder="name@example.com"]'));
-  const fill = (index: number, value: string) => {
-    const field = document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
-      '[role="dialog"] input, [role="dialog"] textarea',
-    )[index]!;
-    const proto = Object.getPrototypeOf(field) as object;
-    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(field, value);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  };
+  const fill = (index: number, value: string) =>
+    typeInto(
+      document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        '[role="dialog"] input, [role="dialog"] textarea',
+      )[index]!,
+      value,
+    );
   act(() => {
     fill(0, 'Jane Doe <jane@example.com>, "Smith, Bo" <bo@example.com>');
     fill(1, "sam@example.com ana@example.com");
@@ -535,6 +556,27 @@ it("sends to the address inside a pasted name and address", async () => {
     subject: "Plan",
     text: "Draft attached.",
   });
+});
+
+it("keeps reply text typed while the reply is sending", async () => {
+  const held = deferred<unknown>();
+  api.mail.send.mockReturnValueOnce(held.promise);
+  await renderMail();
+  await openConversation(first.subject);
+  const box = () => container.querySelector("textarea")!;
+  const type = (value: string) => act(() => typeInto(box(), value));
+  const send = () => act(async () => box().form!.requestSubmit());
+
+  type("See you then.");
+  await send();
+  type("See you then. One more thing");
+  await act(async () => held.resolve({}));
+  await settle();
+  expect(box().value).toBe("See you then. One more thing");
+
+  await send();
+  await settle();
+  expect(box().value).toBe("");
 });
 
 it("keeps the open mailbox through reorder and clears its label and reader on removal", async () => {
@@ -579,4 +621,23 @@ it("keeps the open mailbox through reorder and clears its label and reader on re
   expect(api.mail.threads.mock.lastCall![0].mailboxId).toBe(other.id);
   expect.soft(api.mail.threads.mock.lastCall![0].labelId).toBeUndefined();
   expect(container.querySelector("main")?.textContent ?? "").not.toContain(first.subject);
+});
+
+it("keeps an unlinked mailbox readable while hiding compose and reply", async () => {
+  api.mail.mailboxes.mockResolvedValue([
+    {
+      id: "mailbox-1",
+      provider: "bot",
+      address: null,
+      displayName: "Reports",
+      unreadCount: 1,
+    },
+  ]);
+  await renderMail();
+  expect(container.textContent).toContain("No active address");
+  expect(container.querySelector('[data-testid="mail-compose-button"]')).toBeNull();
+
+  await openConversation(first.subject);
+  expect(container.querySelector("main")?.textContent).toContain(first.subject);
+  expect(container.querySelector("textarea")).toBeNull();
 });

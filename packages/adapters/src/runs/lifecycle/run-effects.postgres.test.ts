@@ -37,23 +37,13 @@ postgres("tool effects under the run lease (PostgreSQL)", () => {
         include: { thread: true },
       });
       const threadId = bot.thread!.id;
-      const task = await prisma.task.create({
-        data: {
-          spaceId,
-          userId,
-          botId: bot.id,
-          threadId,
-          prompt: "Effect test",
-          status: "running",
-        },
-      });
       return prisma.run.create({
         data: {
           spaceId,
           userId,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: "Effect test",
           status: "running",
           trigger: "user_message",
           leaseOwner: "worker-1",

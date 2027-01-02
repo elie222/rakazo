@@ -2,12 +2,14 @@ import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { provisionComputer } from "../computers/computer-lifecycle.js";
 import { egressRefused } from "../network/network-address.js";
+import { mcpWatchEdit } from "../tools/schedule-watch.js";
 import type { RoutineWatchDeps, RoutineWatchTarget } from "./routine-watch.js";
 import {
   checkRoutineWatch,
   describeRoutineWatch,
   RoutineWatchError,
   RoutineWatchRetry,
+  tickRoutineWatch,
 } from "./routine-watch.js";
 
 vi.mock("../computers/computer-lifecycle.js", async (original) => ({
@@ -255,5 +257,77 @@ describe("HTTP watch transport diagnostics", () => {
     await expect(checkRoutineWatch(deps, routine, now)).rejects.toBeInstanceOf(RoutineWatchError);
     const event = sink.events.find((entry) => entry.message === "routine.http_check_failed");
     expect(event?.["http.failure.kind"]).toBe("destination_refused");
+  });
+});
+
+describe("HTTP watch.track editing and noisy-watch self-healing", () => {
+  it("allows schedule_update to set and clear watch.track on an existing http watch", () => {
+    const existing = {
+      kind: "http" as const,
+      url: "https://example.com/status.json",
+      everyMinutes: 5,
+      loud: false,
+    };
+    const added = mcpWatchEdit({ track: ["id", "status"] }, existing);
+    expect(added).toEqual({
+      watch: { ...existing, track: ["id", "status"] },
+      eventChanged: true,
+    });
+    const cleared = mcpWatchEdit({ track: [] }, "watch" in added ? added.watch : null);
+    expect(cleared).toEqual({ watch: existing, eventChanged: true });
+    expect(mcpWatchEdit({ kind: "mcp", track: ["id"] }, existing)).toEqual({
+      error: "Cannot change a http watch to mcp.",
+    });
+  });
+
+  it("appends a watch.track hint after 3 consecutive untracked HTTP watch wakeups", async () => {
+    const { deps, routine, fetch } = setup('{"updated_at":"t1","incidents":[]}');
+    const baseline = await checkRoutineWatch(deps, routine, now);
+    const fullDeps = {
+      ...deps,
+      prisma: {} as never,
+      events: { notify: vi.fn() } as never,
+      jobs: { enqueue: vi.fn(), cancel: vi.fn() } as never,
+    };
+    const baseRoutine = {
+      ...routine,
+      name: "Status",
+      threadId: "thread-1",
+      nextRunAt: now,
+      endsAt: null,
+    };
+
+    const target = { threadId: "thread-1", botId: routine.botId };
+    fetch.mockImplementationOnce(async () => new Response('{"updated_at":"t2","incidents":[]}'));
+    const third = await tickRoutineWatch(
+      fullDeps,
+      { ...baseRoutine, watchState: { ...baseline.state, consecutiveChanges: 2 } },
+      target,
+      now,
+    );
+    expect(third.run).toBe(true);
+    if (third.run) {
+      expect(third.state.consecutiveChanges).toBe(3);
+      expect(third.note).toContain("3 checks in a row without watch.track");
+      expect(third.note).toContain("schedule_update");
+    }
+
+    fetch.mockImplementationOnce(
+      async () => new Response('{"updated_at":"t3","incidents":[{"id":"i1"}]}'),
+    );
+    const tracked = await tickRoutineWatch(
+      fullDeps,
+      {
+        ...baseRoutine,
+        watch: { kind: "http", url: "https://example.com/status", track: ["id"] },
+        watchState: { ...baseline.state, consecutiveChanges: 4 },
+      },
+      target,
+      now,
+    );
+    expect(tracked.run).toBe(true);
+    if (tracked.run) {
+      expect(tracked.note).not.toContain("without watch.track");
+    }
   });
 });

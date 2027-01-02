@@ -4,6 +4,7 @@ import { AccessGrantInputSchema, ByokTierSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  byokTierName,
   extendByokFreePeriod,
   FREE_MONTH_DAYS,
   isUniqueViolation,
@@ -23,7 +24,7 @@ function accessGrantDto(
     email: row.email,
     creditCents: row.creditCents,
     freeMonths: row.freeMonths,
-    ...(byokTier && { byokTier }),
+    ...(byokTier && { byokTier, planName: byokTierName(byokTier) }),
     createdBy: row.createdBy?.email ?? null,
     status: row.revokedAt ? "revoked" : row.appliedAt ? "applied" : "pending",
     createdAt: row.createdAt.toISOString(),
@@ -121,6 +122,7 @@ export async function applyAccessGrants(
       await reconcileCreditPurchase(prisma, organizationId, {
         id: `grant_${grant.id}`,
         amountCents: grant.creditCents,
+        allowedKinds: grant.allowedKinds,
       });
     await prisma.$transaction(async (tx) => {
       const applied = await tx.accessGrant.updateMany({

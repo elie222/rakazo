@@ -17,7 +17,7 @@ import {
   useCopyText,
 } from "@rakazo/ui-web";
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import { useSave } from "../../../lib/query/query";
 import { useSpaceRpc } from "../../../lib/query/space-rpc";
 
@@ -73,9 +73,11 @@ export function PersonalLinqDialog({
     failed: t`Couldn't save Linq connection`,
   });
 
+  // An event, because the bot list is new on every render behind the dialog and must not reset it.
+  const chooseFirstBot = useEffectEvent(() => setBotId(existing?.botId ?? bots[0]?.id ?? ""));
   useEffect(() => {
     if (!provider) return;
-    setBotId(existing?.botId ?? bots[0]?.id ?? "");
+    chooseFirstBot();
     setPhoneNumber(existing?.phoneNumber ?? "");
     setApiKey("");
     setSigningSecret("");
@@ -97,7 +99,7 @@ export function PersonalLinqDialog({
     return () => {
       cancelled = true;
     };
-  }, [provider, existing, bots, rpc, t]);
+  }, [provider, existing, rpc, t]);
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();

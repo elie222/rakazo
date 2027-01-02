@@ -1,7 +1,6 @@
 import path from "node:path";
 import type { ComputerFile, MediaSourceImage } from "@rakazo/adapter-kit";
 import {
-  COMPUTER_FILE_MAX_BYTES,
   isSandboxProviderOutage,
   SandboxFileTooLargeError,
   SandboxProviderAccountError,
@@ -20,6 +19,7 @@ import {
   cloudAgentHttpsUrl,
   containsSecret,
   flatProductText,
+  formatFileSize,
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
   messageBlockForArtifact,
@@ -58,7 +58,7 @@ import {
   mediaVideoProviderForSource,
   readMediaJobSource,
 } from "../../media/media-sources.js";
-import { hostedMediaPrice } from "../../media/media-usage.js";
+import { hostedMediaBilling } from "../../media/media-usage.js";
 import { MEDIA_REFUSALS } from "../../media/media-usage.prompt.js";
 import { mediaDelivery, scheduleMediaPoll } from "../../media/media-video-poll.js";
 import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
@@ -375,9 +375,8 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
       return { error: MEDIA_UNAVAILABLE };
     const pictureIds = named ?? (await attachedPictureIds(ctx));
     if (!pictureIds.length) return { error: "No picture is attached to this message." };
-    const admitted = await hostedMediaPrice(deps.prisma, source, run.spaceId)?.(
+    const admitted = await hostedMediaBilling(deps.prisma, source, run)?.price(
       "image",
-      undefined,
       pictureIds.length,
     );
     if (admitted && "error" in admitted) {
@@ -406,7 +405,7 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
     context,
     run,
     threadGeneration: thread.historyCompactionGeneration,
-    price: hostedMediaPrice(deps.prisma, source, run.spaceId),
+    billing: hostedMediaBilling(deps.prisma, source, run),
     ...mediaDelivery({ ...deps, artifacts: deps.artifacts }, run, {
       providerId: mediaGeneration.id,
       groupId: await artifactGroupId(ctx),
@@ -739,27 +738,32 @@ export async function readWorkspaceFile(
   const { deps, bot, context } = ctx;
   if (ctx.computer.available === false) return { error: "no computer is configured for this bot" };
   if (!deps.artifacts) return { error: "artifact storage unavailable" };
+  const maxBytes = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
   let bytes: Uint8Array;
   try {
     bytes = await deps.sandbox.readFile(
       await ctx.computer.get("tool", call.name),
       resolveBotWorkspacePath(ctx.computer.mode, bot.id, filePath),
       context,
-      { maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES },
+      { maxBytes },
     );
   } catch (error) {
     if (isSandboxProviderOutage(error) || error instanceof SandboxProviderAccountError) {
       return { error: COMPUTER_UNREACHABLE };
     }
-    if (error instanceof SandboxFileTooLargeError) return { error: FILE_TOO_LARGE };
+    if (error instanceof SandboxFileTooLargeError) {
+      return { error: `${FILE_TOO_LARGE}; the limit is ${formatFileSize(maxBytes)}` };
+    }
     return { error: FILE_NOT_READABLE };
   }
   if (!inferAttachmentMimeType(filePath)) return { error: "unsupported attachment type" };
   return { bytes };
 }
 
+export const CONNECTOR_FILE_MAX_BYTES = 50 * 1024 * 1024;
+
 /** Reads a file from this bot's computer that a connector tool takes as a file input. */
-export function connectorFileReader(ctx: RunContext, call: ToolCall) {
+export function connectorFileReader(ctx: RunContext, call: Pick<ToolCall, "name">) {
   return async (filePath: string): Promise<ComputerFile> => {
     const { deps, bot, context } = ctx;
     if (ctx.computer.available === false) {
@@ -772,7 +776,7 @@ export function connectorFileReader(ctx: RunContext, call: ToolCall) {
         computer,
         resolveBotWorkspacePath(ctx.computer.mode, bot.id, filePath),
         context,
-        { maxBytes: COMPUTER_FILE_MAX_BYTES },
+        { maxBytes: CONNECTOR_FILE_MAX_BYTES },
       );
     } catch (error) {
       if (error instanceof SandboxFileTooLargeError) throw error;

@@ -18,6 +18,9 @@ Connector reads with arguments count as consequential because even a lookup send
 
 Creating a routine or editing its instructions or events uses the same approval flow. Changing only the time or pausing the routine normally runs without asking. When the routine runs, its actions still follow your current rules.
 
+Creating a bot normally runs without asking. When the request reaches the bot over SMS or RCS, which
+don't prove who sent it, creating the bot follows the approval flow too.
+
 ## Choose a mode
 
 Open **Settings → Approvals** and pick a **Mode**:
@@ -39,8 +42,8 @@ When a bot needs a yes, it posts a card in the chat showing exactly what it want
 - **Always allow this tool**, or **Always allow** a site: stop asking for it.
 - **Deny**: the bot doesn't do it and carries on.
 
-When a bot sends a file from its computer to a custom MCP tool, the card shows where the file is,
-its type and its size. If the file changes before it is sent, nothing goes out and the bot asks
+When a bot sends a file from its computer to a custom MCP tool, the card names each file and
+where it goes. If the file changes after you allow it, nothing is sent and the bot has to ask
 again.
 
 Cards never block the chat. Keep talking to the bot, and answer the card whenever you're ready. You

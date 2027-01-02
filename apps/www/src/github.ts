@@ -1,26 +1,20 @@
-// Relative source path: Vercel functions cannot resolve the TypeScript exports of @rakazo/core.
-import { readBoundedJsonResponse } from "../../../packages/core/src/primitives/http-response.js";
+// No @rakazo/core here: api/download.ts loads this file as a Vercel function, which cannot resolve
+// that package's TypeScript exports.
 import { GITHUB_API_REPO } from "./site";
 
 export const GITHUB_STARS_TIMEOUT_MS = 5_000;
-export const MAX_GITHUB_STARS_RESPONSE_BYTES = 64 * 1024;
 
 export type DesktopDownloads = Partial<Record<"mac" | "windows" | "linux", string>>;
 
 const DESKTOP_ASSET_SUFFIXES = { mac: ".dmg", windows: ".exe", linux: ".AppImage" } as const;
-export const MAX_GITHUB_RELEASE_RESPONSE_BYTES = 256 * 1024;
 
 async function fetchGithubStars(fetchImpl: typeof fetch = fetch): Promise<number | null> {
-  const payload = await fetchGithubJson<{ stargazers_count?: unknown }>(
-    GITHUB_API_REPO,
-    MAX_GITHUB_STARS_RESPONSE_BYTES,
-    fetchImpl,
-  );
+  const payload = await fetchGithubJson<{ stargazers_count?: unknown }>(GITHUB_API_REPO, fetchImpl);
   return typeof payload?.stargazers_count === "number" ? payload.stargazers_count : null;
 }
 
 // Last known count, shown when the build cannot reach GitHub.
-const GITHUB_STARS_FALLBACK = 8_000;
+const GITHUB_STARS_FALLBACK = 13_000;
 let githubStars: Promise<number> | undefined;
 let latestReleaseVersion: Promise<string | null> | undefined;
 
@@ -36,7 +30,6 @@ export async function fetchLatestReleaseVersion(
 ): Promise<string | null> {
   const payload = await fetchGithubJson<{ tag_name?: unknown }>(
     `${GITHUB_API_REPO}/releases/latest`,
-    MAX_GITHUB_RELEASE_RESPONSE_BYTES,
     fetchImpl,
   );
   if (typeof payload?.tag_name !== "string") return null;
@@ -62,7 +55,6 @@ export async function fetchDesktopDownloads(
 ): Promise<DesktopDownloads> {
   const payload = await fetchGithubJson<{ assets?: unknown }>(
     `${GITHUB_API_REPO}/releases/latest`,
-    MAX_GITHUB_RELEASE_RESPONSE_BYTES,
     fetchImpl,
   );
   const downloads: DesktopDownloads = {};
@@ -78,11 +70,7 @@ export async function fetchDesktopDownloads(
   return downloads;
 }
 
-async function fetchGithubJson<T>(
-  url: string,
-  maxBytes: number,
-  fetchImpl: typeof fetch,
-): Promise<T | null> {
+async function fetchGithubJson<T>(url: string, fetchImpl: typeof fetch): Promise<T | null> {
   if (process.env.RAKAZO_GITHUB_API === "offline") return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GITHUB_STARS_TIMEOUT_MS);
@@ -102,22 +90,14 @@ async function fetchGithubJson<T>(
       controller.signal,
     );
     if (!response.ok) {
-      cancelResponseBody(response);
+      controller.abort();
       return null;
     }
-    return await readBoundedJsonResponse<T>(response, maxBytes, controller.signal);
+    return (await withAbort(response.json(), controller.signal)) as T;
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
-  }
-}
-
-function cancelResponseBody(response: Response): void {
-  try {
-    void Promise.resolve(response.body?.cancel()).catch(() => undefined);
-  } catch {
-    // Best-effort release only; cancellation must not delay static rendering.
   }
 }
 

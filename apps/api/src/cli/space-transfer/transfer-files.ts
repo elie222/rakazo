@@ -12,6 +12,11 @@ import { TransferError } from "./transfer-selection.js";
 
 const OBJECT_ID = /^object:([0-9a-f-]{36})$/;
 
+export function artifactObjectKey(spaceId: string, storageKey: string): string | null {
+  const id = OBJECT_ID.exec(storageKey)?.[1];
+  return id ? `artifacts/${spaceId}/${id}` : null;
+}
+
 const STORAGE_SETUP =
   "To transfer stored files, configure separate object storage on each server. " +
   "On the source, migrate local artifacts with `shared-storage artifacts` and local bot homes " +

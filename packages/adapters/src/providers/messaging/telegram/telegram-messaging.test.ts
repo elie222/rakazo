@@ -272,15 +272,15 @@ describe("Telegram authenticated linking destination", () => {
   });
 });
 
-describe("Telegram deep link start", () => {
-  it("delivers a /start link code as a message instead of a dropped command", async () => {
+describe("Telegram commands", () => {
+  /** The events one message posted to the webhook brings in. */
+  async function receive(message: Record<string, unknown>): Promise<MessagingInboundEvent[]> {
     const { surface } = createSurface();
     const inbound: MessagingInboundEvent[] = [];
     surface.onInbound(async (event) => {
       inbound.push(event);
     });
     await surface.initialize();
-    const text = "/start ABCD2345";
     const response = await surface.handleWebhook(
       "telegram",
       new Request("https://rakazo.test/api/v1/messaging/webhook/telegram", {
@@ -296,15 +296,52 @@ describe("Telegram deep link start", () => {
             date: 1_700_000_000,
             chat: { id: 123, type: "private", first_name: "Ada" },
             from: { id: 123, is_bot: false, first_name: "Ada" },
-            text,
-            entities: [{ type: "bot_command", offset: 0, length: 6 }],
+            ...message,
           },
         }),
       }),
     );
     expect(response?.status).toBe(200);
-    expect(inbound).toMatchObject([{ provider: "telegram", from: "123", content: text }]);
     await surface.shutdown();
+    return inbound;
+  }
+
+  const command = (length: number) => [{ type: "bot_command", offset: 0, length }];
+
+  it.each([
+    ["/start ABCD2345", 6],
+    ["/help", 5],
+    ["/research flights to Oslo", 9],
+  ])("delivers %s as a message instead of a dropped command", async (text, length) => {
+    expect(await receive({ text, entities: command(length) })).toMatchObject([
+      { provider: "telegram", from: "123", content: text },
+    ]);
+  });
+
+  it("delivers a file captioned with a command", async () => {
+    const inbound = await receive({
+      caption: "/help",
+      caption_entities: command(5),
+      photo: [{ file_id: "photo-1", file_unique_id: "p1", file_size: 9, width: 1, height: 1 }],
+    });
+    expect(inbound).toMatchObject([
+      { content: "/help", attachments: [{ mimeType: "image/jpeg" }] },
+    ]);
+  });
+
+  it("counts a group command that names this bot as a mention", async () => {
+    const inbound = await receive({
+      chat: { id: -100123, type: "supergroup", title: "Crew" },
+      text: "/help@testbot",
+      entities: command(13),
+    });
+    expect(inbound).toMatchObject([
+      { isDirect: false, content: "/help@testbot", mentionsBot: true },
+    ]);
+  });
+
+  it("leaves a bare /start unanswered", async () => {
+    expect(await receive({ text: "/start", entities: command(6) })).toEqual([]);
   });
 });
 
@@ -1053,6 +1090,86 @@ describe("Telegram messaging files", () => {
       { method: "sendPhoto", field: "photo", filename: "chart.png", caption: null },
       { method: "sendDocument", field: "document", filename: "report.pdf", caption: null },
     ]);
+  });
+});
+
+describe("Telegram round video messages", () => {
+  it("delivers a video note as an MP4 file", async () => {
+    const { surface } = createSurface();
+    const inbound: MessagingInboundEvent[] = [];
+    surface.onInbound(async (event) => {
+      inbound.push(event);
+    });
+    await surface.initialize();
+    const response = await surface.handleWebhook(
+      "telegram",
+      new Request("https://rakazo.test/api/v1/messaging/webhook/telegram", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-telegram-bot-api-secret-token": "test-webhook-secret",
+        },
+        body: JSON.stringify({
+          update_id: 1,
+          message: {
+            message_id: 7,
+            date: 1_700_000_000,
+            chat: { id: 123, type: "private", first_name: "Ada" },
+            from: { id: 123, is_bot: false, first_name: "Ada" },
+            video_note: {
+              file_id: "note-1",
+              file_unique_id: "n1",
+              file_size: 9,
+              length: 240,
+              duration: 3,
+            },
+          },
+        }),
+      }),
+    );
+    expect(response?.status).toBe(200);
+    expect(inbound).toMatchObject([
+      { attachments: [{ name: "video-note.mp4", mimeType: "video/mp4", size: 9 }] },
+    ]);
+    await surface.shutdown();
+  });
+});
+
+describe("Telegram stickers", () => {
+  it.each([
+    ["an animated sticker", { is_animated: true, emoji: "🎉" }, "🎉"],
+    ["a video sticker without an emoji", { is_video: true }, "sticker"],
+  ])("delivers %s as text, with no file", async (_label, sticker, content) => {
+    const { surface } = createSurface();
+    const inbound: MessagingInboundEvent[] = [];
+    surface.onInbound(async (event) => {
+      inbound.push(event);
+    });
+    await surface.initialize();
+    const response = await surface.handleWebhook(
+      "telegram",
+      new Request("https://rakazo.test/api/v1/messaging/webhook/telegram", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-telegram-bot-api-secret-token": "test-webhook-secret",
+        },
+        body: JSON.stringify({
+          update_id: 1,
+          message: {
+            message_id: 7,
+            date: 1_700_000_000,
+            chat: { id: 123, type: "private", first_name: "Ada" },
+            from: { id: 123, is_bot: false, first_name: "Ada" },
+            sticker: { file_id: "sticker-1", file_unique_id: "s1", file_size: 9, ...sticker },
+          },
+        }),
+      }),
+    );
+    expect(response?.status).toBe(200);
+    expect(inbound).toMatchObject([{ content }]);
+    expect(inbound[0]).not.toHaveProperty("attachments");
+    await surface.shutdown();
   });
 });
 

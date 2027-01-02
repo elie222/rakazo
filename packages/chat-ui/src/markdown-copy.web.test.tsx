@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { deferred } from "@rakazo/core/test-async";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -10,7 +10,7 @@ let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  Reflect.deleteProperty(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -20,6 +20,7 @@ afterEach(() => {
   vi.useRealTimers();
   container.remove();
   Reflect.deleteProperty(document, "execCommand");
+  Reflect.deleteProperty(navigator, "clipboard");
   vi.unstubAllGlobals();
 });
 

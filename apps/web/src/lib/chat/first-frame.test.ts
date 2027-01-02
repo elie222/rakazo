@@ -17,11 +17,11 @@ it("prefers the chat's own cached copy over the Space's", () => {
   expect(firstFrameThread(queries, seed(thread()), bot)).toBe(cached);
 });
 
-it("skips a copy of another chat, or one from before the bot started or stopped working", () => {
+it("skips a copy of another chat, but keeps the cached copy when threadStatus changed", () => {
   expect(firstFrameThread(queries, seed(thread({ botId: "other" })), bot)).toBeUndefined();
   expect(firstFrameThread(queries, seed(thread({ threadId: "old" })), bot)).toBeUndefined();
   expect(
     firstFrameThread(queries, seed(thread()), { ...bot, threadStatus: "running" }),
-  ).toBeUndefined();
+  ).toBeDefined();
   expect(firstFrameThread(queries, seed(thread()), bot)).toBeDefined();
 });

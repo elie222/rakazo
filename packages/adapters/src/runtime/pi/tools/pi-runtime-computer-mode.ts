@@ -1,6 +1,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
+import type { AgentRunModel, AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_THINKING_LEVEL } from "@rakazo/contracts";
+import { computerModeToolUnavailableReason } from "../../../runs/tools/run-tool-selection.prompt.js";
 import type {
   ComputerModeCheckpoint,
   TurnModelSelection,
@@ -12,6 +13,7 @@ import {
   modelForCompletion,
   resolveRuntimeModel,
   sameModelTarget,
+  targetAcceptsImages,
 } from "../pi-runtime-models.js";
 import { parametersFor } from "./pi-runtime-tool-parameters.js";
 
@@ -28,6 +30,38 @@ export const COMPUTER_MODE_TOOLS = new Set([
   "user_computer_observe",
   "user_computer_act",
 ]);
+
+/**
+ * Outside computer mode, offered screen tools are hidden from find_tool and reported as
+ * unavailable with a pointer to enter_computer_mode instead of falling through to unknown.
+ */
+export function computerModeFindTools(
+  deferred: readonly ConnectorTool[],
+  listed: readonly ConnectorTool[],
+  unavailableToolReasons: Readonly<Record<string, string>> | undefined,
+  computerModeAllowed: (() => boolean) | undefined,
+) {
+  if (!computerModeAllowed || computerModeAllowed()) {
+    return { deferred, unavailableToolReasons };
+  }
+  const hidden = [...deferred, ...listed].filter(
+    (candidate) => !candidate.route && COMPUTER_MODE_TOOLS.has(candidate.name),
+  );
+  return {
+    deferred: deferred.filter((candidate) => !COMPUTER_MODE_TOOLS.has(candidate.name)),
+    unavailableToolReasons: hidden.length
+      ? {
+          ...unavailableToolReasons,
+          ...Object.fromEntries(
+            hidden.map((candidate) => [
+              candidate.name,
+              computerModeToolUnavailableReason(candidate.name),
+            ]),
+          ),
+        }
+      : unavailableToolReasons,
+  };
+}
 
 export function turnModelSelection(config: AgentRunModel): TurnModelSelection {
   return {
@@ -105,7 +139,7 @@ export function computerTarget(
     throw new Error("Computer model requires an explicitly authenticated configuration");
   const selected = resolveRuntimeModel(config);
   if (!selected.model) throw new Error("Computer model is unavailable");
-  if (!selected.model.input.includes("image") || config.acceptsImages === false)
+  if (!targetAcceptsImages({ config, model: selected.model }))
     throw new Error("Computer model must support image input");
   return {
     config: { ...config, thinkingLevel: config.thinkingLevel ?? DEFAULT_THINKING_LEVEL },

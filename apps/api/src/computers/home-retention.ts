@@ -4,11 +4,13 @@ import type { RemoteDiskAgentHomeStore } from "@rakazo/adapters";
 import { EMPTY_SAVED_HOME, sandboxKindsWhere } from "@rakazo/adapters";
 import type { HomeDeletionReason } from "@rakazo/auth";
 import { emailLocale, homeDeletionEmail } from "@rakazo/auth";
+import { DAY_MS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertLeaseHeld,
   hasModelAccess,
   LeaseHeldError,
+  lockRows,
   needsBillingPortal,
   Prisma,
   runAsSystem,
@@ -16,7 +18,6 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const PLAN_ENDED_DAYS = 30;
 const UNUSED_DAYS = 90;
 const WARNING_DAYS = 7;
@@ -457,7 +458,7 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
       WHERE c.id = ${computerId} FOR UPDATE OF c, n`;
     if (!locked || (deps.remoteDiskHome && locked.homeDiskMountTokenId)) return undefined;
     const { organizationId } = locked;
-    await tx.$queryRaw`SELECT id FROM organization WHERE id = ${organizationId} FOR UPDATE`;
+    await lockRows(tx, { organization: organizationId });
     await tx.$queryRaw`
       SELECT "organizationId" FROM billing_accounts WHERE "organizationId" = ${organizationId}
       FOR SHARE`;

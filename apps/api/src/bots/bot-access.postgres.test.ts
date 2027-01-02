@@ -525,17 +525,16 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     expect(await system.artifact.findUnique({ where: { id: botlessArtifact.id } })).toBeNull();
 
     // Revocation: create a task owned by bob on restrictedA, verify bob can read it, then revoke bob -> null.
-    const task = await system.task.create({
-      data: {
-        id: `task-${suffix}`,
-        spaceId: spaceA,
-        botId: restrictedA,
-        threadId: threadA,
-        userId: bob,
-        prompt: "hi",
-        status: "completed",
-      },
-    });
+    const task = {
+      id: `task-${suffix}`,
+      spaceId: spaceA,
+      botId: restrictedA,
+      threadId: threadA,
+      userId: bob,
+      prompt: "hi",
+      status: "completed",
+    };
+    await system.run.create({ data: { ...task, taskId: task.id, trigger: "user" } });
     const beforeRevoke = await runAsTenant(actor(bob), () =>
       readPublicTask(db, { taskId: task.id, userId: bob, spaceId: spaceA }),
     );

@@ -1,11 +1,9 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { promisify } from "node:util";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, bootstrapUserSpace, createDb, createRepos } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runAccountStatus } from "./account-status.js";
 
-const run = promisify(execFile);
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const describePostgres = databaseUrl ? describe : describe.skip;
 
@@ -23,13 +21,17 @@ describePostgres("the operator's account status command (PostgreSQL)", { timeout
 
   const scim = { SCIM_BEARER_TOKEN: "test-directory-token-0123456789abcdef" };
   const command = (...args: string[]) => commandWith({}, ...args);
-  function commandWith(env: Record<string, string>, ...args: string[]) {
+  async function commandWith(env: Record<string, string>, ...args: string[]) {
     const { SCIM_BEARER_TOKEN: _off, ...rest } = process.env;
-    return run(
-      "pnpm",
-      ["--filter", "@rakazo/api", "exec", "tsx", "src/cli/account-status.ts", ...args],
-      { env: { ...rest, ...env } },
-    );
+    const result = await runAccountStatus(args, { ...rest, ...env });
+    if (result.status !== 0) {
+      throw Object.assign(new Error(result.stderr || `Exited with ${result.status}`), {
+        code: result.status,
+        stdout: result.stdout,
+        stderr: result.stderr,
+      });
+    }
+    return result;
   }
 
   async function person(email: string) {
@@ -43,11 +45,8 @@ describePostgres("the operator's account status command (PostgreSQL)", { timeout
     );
     const thread = await system.thread.findFirstOrThrow({ where: { botId: bot.id } });
     const ids = { userId: user.id, spaceId, botId: bot.id, threadId: thread.id };
-    const task = await system.task.create({
-      data: { ...ids, prompt: "fixture", status: "queued" },
-    });
     const queued = await system.run.create({
-      data: { ...ids, taskId: task.id, trigger: "chat", status: "queued" },
+      data: { ...ids, prompt: "fixture", trigger: "chat", status: "queued" },
     });
     await system.session.create({
       data: {

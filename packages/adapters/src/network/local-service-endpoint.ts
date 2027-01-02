@@ -91,9 +91,73 @@ export function localServiceTrust(settings: Record<string, string>): LocalServic
   return settings.endpointTrust === "public" ? "public" : "private";
 }
 
+/**
+ * A self-hosted server needs the operator's private-endpoint setting unless it was checked to be
+ * public. Fails closed: any mode other than an absent one or "cloud" needs it too.
+ */
+export function localServiceRequiresPrivateEndpoint(settings: Record<string, string>): boolean {
+  if (settings.mode === undefined || settings.mode === "cloud") return false;
+  return settings.mode !== "local" || localServiceTrust(settings) === "private";
+}
+
 /** The settings a checked connection saves so later requests keep the same trust. */
 export function localServiceTrustSettings(pin?: LocalServicePin): Record<string, string> {
   return pin?.trust === "public" ? { endpointTrust: "public" } : {};
+}
+
+export interface LocalServicePrepareOptions {
+  allowPrivateEndpoint?: boolean;
+  resolveHostname?: ResolveHostname;
+  fetch?: typeof globalThis.fetch;
+  signal?: AbortSignal;
+}
+
+/**
+ * Parses `mode` ("cloud" | "local") and `baseUrl` for a service with both cloud and self-hosted
+ * endpoints, rejecting the cloud origin in local mode and checking sync SSRF guards.
+ */
+export function parseLocalOrCloudBaseUrl(
+  settings: Record<string, string>,
+  options: { cloudBaseUrl: string; cloudLabel: string; defaultMode?: "cloud" },
+): { mode: "cloud" | "local"; local: boolean; baseUrl: string; trust?: LocalServiceTrust } {
+  const mode = settings.mode ?? options.defaultMode;
+  if (mode !== "cloud" && mode !== "local") throw new Error("mode must be cloud or local");
+  const local = mode === "local";
+  const baseUrl = local ? settings.baseUrl?.trim() : options.cloudBaseUrl;
+  if (!baseUrl) throw new Error("baseUrl is required");
+  if (local) {
+    // The cloud origin takes the unpinned cloud transport, so it cannot be a local endpoint.
+    if (parseServiceBaseUrl(baseUrl).origin === new URL(options.cloudBaseUrl).origin) {
+      throw new Error(`Local mode cannot use the ${options.cloudLabel} URL.`);
+    }
+    assertLocalServiceBaseUrlSync(baseUrl);
+  } else {
+    parseServiceBaseUrl(baseUrl);
+  }
+  return {
+    mode,
+    local,
+    baseUrl,
+    ...(local ? { trust: localServiceTrust(settings) } : {}),
+  };
+}
+
+/** Pins a self-hosted host when `local` is true and attaches test seams for a probe request. */
+export async function preparePinnedLocalService<T extends LocalServiceConnection>(
+  connection: T,
+  local: boolean,
+  options?: LocalServicePrepareOptions,
+): Promise<{ pin: LocalServicePin | undefined; probeConnection: T }> {
+  const pin = local ? await pinLocalServiceHost(connection.baseUrl, options) : undefined;
+  return {
+    pin,
+    probeConnection: {
+      ...connection,
+      fetch: options?.fetch,
+      resolveHostname: options?.resolveHostname,
+      ...pin,
+    },
+  };
 }
 
 /** Metadata names and link-local literals. Everything else is classified by its addresses. */

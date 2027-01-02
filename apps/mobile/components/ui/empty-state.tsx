@@ -14,6 +14,7 @@ type EmptyStateAction = {
 };
 
 type EmptyStateProps = {
+  media?: ReactNode;
   title?: string;
   message?: string;
   action?: EmptyStateAction;
@@ -21,8 +22,8 @@ type EmptyStateProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-/** Centered empty state for lists and screens, with an optional title, message, and action. */
-export function EmptyState({ title, message, action, children, style }: EmptyStateProps) {
+/** Centered empty state for lists and screens, with optional media, title, message, and action. */
+export function EmptyState({ media, title, message, action, children, style }: EmptyStateProps) {
   const styles = useThemedStyles(createStyles);
   const { fontScale } = useWindowDimensions();
   const actionLayout = emptyStateActionLayout(fontScale, styles.action);
@@ -36,6 +37,7 @@ export function EmptyState({ title, message, action, children, style }: EmptySta
         style,
       ]}
     >
+      {media ? <View style={styles.media}>{media}</View> : null}
       {title ? <Text style={styles.title}>{title}</Text> : null}
       {message ? <Text style={styles.message}>{message}</Text> : null}
       {action ? (
@@ -62,6 +64,9 @@ function createStyles() {
       paddingHorizontal: 32,
       paddingVertical: 48,
       gap: 10,
+    },
+    media: {
+      marginBottom: 6,
     },
     title: {
       ...typeScale.cardTitle,

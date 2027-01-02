@@ -74,12 +74,13 @@ describe("redaction", () => {
     });
   });
 
-  it("preserves numeric request budgets without exposing token values or content", () => {
+  it("preserves numeric token counts without exposing token values or content", () => {
     expect(
       redactBindings({
         requestedMaxTokens: 2048,
         configuredMaxTokens: 32768,
         fixedTokens: 5000,
+        outputTokens: 32,
         protectedTokens: 2000,
         protectedToolStepTokens: 1000,
         nested: { effective_max_tokens: 512 },
@@ -91,6 +92,7 @@ describe("redaction", () => {
       requestedMaxTokens: 2048,
       configuredMaxTokens: 32768,
       fixedTokens: 5000,
+      outputTokens: 32,
       protectedTokens: 2000,
       protectedToolStepTokens: 1000,
       nested: { effective_max_tokens: 512 },
@@ -110,10 +112,13 @@ describe("redaction", () => {
     Number.NaN,
     Number.POSITIVE_INFINITY,
     Number.MAX_SAFE_INTEGER + 1,
-  ])("redacts non-count values in budget fields: %j", (value) => {
-    expect(redactBindings({ requestedMaxTokens: value, effectiveMaxTokens: value })).toEqual({
+  ])("redacts non-count values in token count fields: %j", (value) => {
+    expect(
+      redactBindings({ requestedMaxTokens: value, effectiveMaxTokens: value, outputTokens: value }),
+    ).toEqual({
       requestedMaxTokens: "[Redacted]",
       effectiveMaxTokens: "[Redacted]",
+      outputTokens: "[Redacted]",
     });
   });
 
@@ -291,6 +296,36 @@ describe("redaction", () => {
       /sk-or-v1-abc123456789|sk-live-secret99|eyJhbGciOiJIUzI1NiJ9|ak_secretvaluehere/,
     );
     expect(redacted).toContain("[Redacted]");
+  });
+
+  it("redacts private keys, passphrases and provider tokens in bindings and free text", () => {
+    const pem =
+      "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAfixture\n-----END RSA PRIVATE KEY-----";
+    const bindings = redactBindings({
+      privateKey: pem,
+      passphrase: "fixture-passphrase",
+      signingKey: "fixture-signing",
+    });
+    expect(bindings).toEqual({
+      privateKey: "[Redacted]",
+      passphrase: "[Redacted]",
+      signingKey: "[Redacted]",
+    });
+    const leaked = [
+      `ghp_${"A1b2".repeat(10)}`,
+      `github_pat_${"A1b2_".repeat(10)}`,
+      "xoxb-1234567890-abcdefgh",
+      `AIza${"A1b2".repeat(10)}`,
+      `rk_live_${"A1b2".repeat(10)}`,
+      `whsec_${"A1b2".repeat(10)}`,
+      pem,
+    ].join(" and ");
+    const redacted = redactSensitiveText(`seen ${leaked} here`);
+    expect(redacted).toBe(`seen ${"[Redacted] and ".repeat(6)}[Redacted] here`);
+    expect(
+      redactSensitiveText('config {"privateKey":"fixture-key","passphrase":"fixture-pass"}'),
+    ).toBe('config {"privateKey":"[Redacted]","passphrase":"[Redacted]"}');
+    expect(redactSensitiveText("signing_key=fixture-signing")).toBe("signing_key=[Redacted]");
   });
 
   it("redacts quoted JSON credential fields", () => {

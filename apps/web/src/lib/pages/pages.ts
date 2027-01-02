@@ -60,10 +60,27 @@ export function useMedia(query: string) {
   return media.matches;
 }
 
+const themeListeners = new Set<() => void>();
+let themeObserver: MutationObserver | null = null;
+
 function subscribeTheme(onChange: () => void) {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  return () => observer.disconnect();
+  if (themeListeners.size === 0) {
+    themeObserver = new MutationObserver(() => {
+      for (const listener of themeListeners) listener();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+  }
+  themeListeners.add(onChange);
+  return () => {
+    themeListeners.delete(onChange);
+    if (themeListeners.size === 0) {
+      themeObserver?.disconnect();
+      themeObserver = null;
+    }
+  };
 }
 
 /** The app's light or dark theme, following changes. */

@@ -1,3 +1,7 @@
+// Subpath imports resolve under Node's native TS loader when Vite loads apps/web/vite.config.ts.
+import { abortableDelay, requestDeadline, withAbort } from "@rakazo/core/async";
+import { cancelResponseBody } from "@rakazo/core/http-response";
+
 /** How long a dropped screen waits before it loads again by itself. */
 export const SCREEN_RECONNECT_DELAY_MS = 1_000;
 /**
@@ -173,24 +177,9 @@ export async function waitForScreenPage(
   const { signal } = options;
   const sleep = (ms: number) => {
     if (signal?.aborted) return Promise.resolve();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let onAbort: () => void = () => {};
-    const pending = options.sleep
-      ? options.sleep(ms)
-      : new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, ms);
-        });
-    if (!signal) return pending;
-    return Promise.race([
-      pending,
-      new Promise<void>((resolve) => {
-        onAbort = resolve;
-        signal.addEventListener("abort", onAbort, { once: true });
-      }),
-    ]).finally(() => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", onAbort);
-    });
+    if (!options.sleep) return abortableDelay(ms, signal);
+    const pending = options.sleep(ms);
+    return signal ? withAbort(pending, signal).catch(() => undefined) : pending;
   };
   const now = options.now ?? Date.now;
   // The limit holds even when a probe never answers: it is raced against the time left.
@@ -200,23 +189,18 @@ export async function waitForScreenPage(
     const left = deadline - now();
     if (left <= 0) return "timeout";
     const attempt = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let onAbort: () => void = () => {};
-    const status = await Promise.race([
-      probe(attempt.signal).catch(() => null),
-      new Promise<"expired">((resolve) => {
-        timer = setTimeout(() => resolve("expired"), left);
-      }),
-      new Promise<"cancelled">((resolve) => {
-        onAbort = () => resolve("cancelled");
-        signal?.addEventListener("abort", onAbort, { once: true });
-      }),
-    ]);
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", onAbort);
-    if (status === "expired" || status === "cancelled") {
+    const waitLimit = requestDeadline(left, "Screen probe timed out", signal);
+    let status: number | null;
+    try {
+      status = await withAbort(
+        probe(attempt.signal).catch(() => null),
+        waitLimit.signal,
+      );
+    } catch {
       attempt.abort();
-      return status === "expired" ? "timeout" : "cancelled";
+      return signal?.aborted ? "cancelled" : "timeout";
+    } finally {
+      waitLimit.dispose();
     }
     if (signal?.aborted) return "cancelled";
     if (status !== null && status >= 200 && status < 300) return "ready";
@@ -258,7 +242,7 @@ export async function screenProbeStatus(
       redirect: "manual",
       signal,
     });
-    void response.body?.cancel().catch(() => undefined);
+    cancelResponseBody(response);
     if (response.type === "opaqueredirect") return 0;
     if (checkResponseUrl && (response.redirected || (response.url && response.url !== url)))
       return 0;

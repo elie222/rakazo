@@ -22,7 +22,7 @@
     "@rakazo/core": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
     "esbuild": "0.28.2",
-    "lucide-react": "1.70.0",
+    "lucide-react": "1.97.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sucrase": "3.35.1"
@@ -30,7 +30,7 @@
   "devDependencies": {
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

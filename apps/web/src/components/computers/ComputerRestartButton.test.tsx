@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { ComputerStatus } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { toast } from "@rakazo/ui-web";

@@ -14,7 +14,7 @@ for (const [name, details, summary] of [
     "Your model provider is overloaded right now. Try again in a moment.",
   ],
 ] as const) {
-  test(`${name} offers Try again beside Choose a model`, async ({ page }, testInfo) => {
+  test(`${name} offers Try again beside Switch model`, async ({ page }, testInfo) => {
     await signup(page, `${name}-${Date.now()}@rakazo.test`, "password12", "Unusable Answer");
     await completeOnboarding(page);
     await page.route("**/rpc/threads/get", async (route) => {
@@ -38,7 +38,7 @@ for (const [name, details, summary] of [
     });
     const chooseModel = error.getByTestId("composer-error-action");
     await expect(chooseModel).toBeVisible();
-    await expect(chooseModel).toHaveText("Choose a model");
+    await expect(chooseModel).toHaveText("Switch model");
     const retry = error.getByTestId("composer-error-retry");
     await expect(retry).toBeVisible();
     await expect(retry).toHaveText("Try again");

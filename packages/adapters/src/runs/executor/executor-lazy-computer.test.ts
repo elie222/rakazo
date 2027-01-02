@@ -153,7 +153,9 @@ async function runRoutine(
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt ? { id: run.taskId, prompt: "Sweep the inbox" } : run,
+      ),
       // No other run of this bot waits for the computer.
       findFirst: vi.fn(async (args?: { where?: { status?: unknown; OR?: unknown } }) =>
         args?.where?.status === "queued" || Array.isArray(args?.where?.OR)
@@ -242,7 +244,7 @@ async function runRoutine(
       findFirst: vi.fn(async () => null),
       count: vi.fn(async () => 0),
     },
-    task: { findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: "Sweep the inbox" })) },
+
     computer: {
       findUnique: vi.fn(async () => COMPUTER_ROW),
       updateMany: vi.fn(async () => ({ count: 1 })),

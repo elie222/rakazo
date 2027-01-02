@@ -1,40 +1,92 @@
-import { Buffer } from "node:buffer";
-import type { ComputerFile, ComputerFiles, ConnectorCall } from "@rakazo/adapter-kit";
-import { COMPUTER_FILE_MAX_BYTES } from "@rakazo/adapter-kit";
-import { readComputerFiles } from "../computers/read-computer-files.js";
-import { FileArgumentError } from "../integrations/file-arguments.js";
+import type { AdapterContext } from "@rakazo/adapter-kit";
+import { formatFileSize } from "@rakazo/core";
+import { sha256Hex } from "@rakazo/core/node/opaque-token";
+import { z } from "zod";
+import { FILE_ARGUMENTS } from "./mcp-connector.tool-definition.js";
 
-/** Below this an encoded file is too short to redact from a result without mangling it. */
-const MIN_REDACTED_LENGTH = 16;
+type FileReader = NonNullable<AdapterContext["readComputerFile"]>;
 
-/** The files a call sends, one for each argument it names. */
-export function mcpComputerFiles(call: ConnectorCall): ComputerFiles | undefined {
-  const files = [...new Set(call.fileArguments)].map((field) => ({
-    path: call.args[field] as string,
-    field,
-  }));
-  return files.length ? { files, maxTotalBytes: COMPUTER_FILE_MAX_BYTES } : undefined;
-}
+const RequestedFiles = z.array(z.object({ argument: z.string() }));
+const PinnedFiles = z.array(
+  z.object({ argument: z.string(), size: z.number(), sha256: z.string() }),
+);
 
 /**
- * Replaces the path in each argument the call names with that file's base64 for the server. The
- * model, the approval card and the stored call only ever hold the path; `secrets` lets the caller
- * keep the base64 out of what comes back.
+ * Pins the content of each file a call attaches in its arguments, so the card, the approval and
+ * the stored call cover exactly those bytes.
  */
-export async function resolveFileArguments(
-  call: ConnectorCall,
-  read: ((path: string) => Promise<ComputerFile>) | undefined,
-): Promise<{ args: Record<string, unknown>; secrets: string[] }> {
-  const files = mcpComputerFiles(call);
-  if (!files) return { args: call.args, secrets: [] };
-  if (!read) throw new FileArgumentError("no computer is configured for this bot");
-  const encoded: Record<string, string> = {};
-  for await (const result of readComputerFiles(files, read)) {
-    if ("error" in result) throw new FileArgumentError(result.error);
-    encoded[result.field] = Buffer.from(result.file.content).toString("base64");
+export async function pinFileArguments(
+  args: Record<string, unknown>,
+  read: FileReader,
+  shortPath: (path: string) => string,
+  maxTotalBytes: number,
+): Promise<Record<string, unknown>> {
+  const { [FILE_ARGUMENTS]: given, ...rest } = args;
+  const requested = RequestedFiles.safeParse(given ?? []).data;
+  if (!requested) throw new Error(`${FILE_ARGUMENTS} must be a list of { "argument": name }.`);
+  if (requested.length === 0) return rest;
+  const files: z.infer<typeof PinnedFiles> = [];
+  let total = 0;
+  for (const { argument } of requested) {
+    const path = rest[argument];
+    if (typeof path !== "string" || !path)
+      throw new Error(`Set ${argument} to the path of a file on your computer.`);
+    rest[argument] = shortPath(path);
+    const { content } = await read(path);
+    total += content.byteLength;
+    if (total > maxTotalBytes)
+      throw new Error(`The files are larger than ${formatFileSize(maxTotalBytes)} together.`);
+    files.push({ argument, size: content.byteLength, sha256: sha256Hex(content) });
   }
+  return { ...rest, [FILE_ARGUMENTS]: files };
+}
+
+/** Splits a pinned call into the files it sends and its other arguments, for the approval card. */
+export function splitFileArguments(args: Record<string, unknown>) {
+  const files = (PinnedFiles.safeParse(args[FILE_ARGUMENTS]).data ?? []).map((file) => ({
+    ...file,
+    path: String(args[file.argument]),
+  }));
+  const sent = new Set([FILE_ARGUMENTS, ...files.map(({ argument }) => argument)]);
   return {
-    args: { ...call.args, ...encoded },
-    secrets: Object.values(encoded).filter((content) => content.length >= MIN_REDACTED_LENGTH),
+    files,
+    rest: files.length
+      ? Object.fromEntries(Object.entries(args).filter(([key]) => !sent.has(key)))
+      : args,
   };
+}
+
+/** Paths of a pinned call's files that differ from the last of the earlier calls, newest first. */
+export function changedFilePaths(
+  args: Record<string, unknown>,
+  earlier: Record<string, unknown>[],
+): string[] {
+  const sentBefore = earlier.flatMap((call) => splitFileArguments(call).files);
+  return splitFileArguments(args)
+    .files.filter(({ path, sha256 }) => {
+      const last = sentBefore.find((file) => file.path === path);
+      return last && last.sha256 !== sha256;
+    })
+    .map(({ path }) => path);
+}
+
+/** Puts each pinned file's base64 in place of its path, or fails when its content has changed. */
+export async function withFileContents(
+  args: Record<string, unknown>,
+  read: FileReader | undefined,
+): Promise<Record<string, unknown>> {
+  const { [FILE_ARGUMENTS]: given, ...sent } = args;
+  if (given === undefined) return args;
+  const files = PinnedFiles.safeParse(given).data;
+  if (!files || !read) throw new Error("Files can only be attached to a tool call in a chat.");
+  for (const { argument, sha256 } of files) {
+    const path = String(args[argument]);
+    const { content } = await read(path);
+    if (sha256Hex(content) !== sha256)
+      throw new Error(
+        `${path} changed after this call was checked, so nothing was sent. Call the tool again to send the new version.`,
+      );
+    sent[argument] = Buffer.from(content).toString("base64");
+  }
+  return sent;
 }

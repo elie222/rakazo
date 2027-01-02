@@ -25,6 +25,7 @@ import {
 } from "@rakazo/core/node/desktop-runtime";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { computerIdleSleepEnabled, sandboxIdleMs } from "../../../computers/computer-idle.js";
+import { describeGraphicalSandbox } from "../../../computers/computer-provider-descriptor.js";
 import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
@@ -117,19 +118,7 @@ export class CreateOSSandboxProvider implements SandboxProvider {
   }
 
   describe() {
-    return {
-      id: "createos",
-      contractVersion: "1",
-      adapterVersion: "0.1.0",
-      capabilities: {
-        graphical: true,
-        pty: false,
-        snapshots: true,
-        takeover: true,
-        persistentHome: true,
-        multiScreen: true,
-      },
-    };
+    return describeGraphicalSandbox("createos");
   }
 
   async provision(

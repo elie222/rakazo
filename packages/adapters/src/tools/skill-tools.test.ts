@@ -46,7 +46,34 @@ function makePrisma(
   routines: Array<{ id: string; userId: string; spaceId: string; prompt: string }> = [],
 ) {
   const store = [...rows];
+  const revisions: Array<Record<string, unknown>> = [];
   const client = {
+    contentRevision: {
+      findFirst: vi.fn(
+        async ({ where }: { where: { targetKind: string; targetId: string } }) =>
+          revisions
+            .filter((r) => r.targetKind === where.targetKind && r.targetId === where.targetId)
+            .sort((a, b) => Number(b.revision) - Number(a.revision))[0] ?? null,
+      ),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { createdAt: new Date(), ...data };
+        revisions.push(row);
+        return row;
+      }),
+      deleteMany: vi.fn(async ({ where }: { where: { targetKind: string; targetId: string } }) => {
+        let count = 0;
+        for (let i = revisions.length - 1; i >= 0; i--) {
+          if (
+            revisions[i]?.targetKind === where.targetKind &&
+            revisions[i]?.targetId === where.targetId
+          ) {
+            revisions.splice(i, 1);
+            count++;
+          }
+        }
+        return { count };
+      }),
+    },
     space: {
       findFirst: vi.fn(async () => ({
         organizationId: "org-1",
@@ -808,5 +835,133 @@ describe("skill tools", () => {
         file: "templates/report.md",
       }),
     ).toMatchObject({ ok: true, removed: "templates/report.md" });
+  });
+
+  it("skillReadFromTool respects per-bot skill scope", async () => {
+    const owner = { spaceId: "space-1", userId: "user-1" };
+    const prisma = makePrisma([
+      {
+        id: "skill-a",
+        spaceId: "space-1",
+        userId: "user-1",
+        name: "Digest",
+        description: "Summarize news",
+        content: buildSkillMd({
+          name: "Digest",
+          description: "Summarize news",
+          body: "Digest body.",
+        }),
+        source: "user",
+      },
+      {
+        id: "skill-b",
+        spaceId: "space-1",
+        userId: "user-1",
+        name: "Deploy",
+        description: "Deploy app",
+        content: buildSkillMd({ name: "Deploy", description: "Deploy app", body: "Deploy body." }),
+        source: "user",
+      },
+    ]);
+    const scoped = { allSkills: false, allowedSkillIds: ["skill-a"] };
+    expect(
+      await skillReadFromTool(prisma as never, owner, { name: "Digest" }, undefined, scoped),
+    ).toMatchObject({ name: "Digest" });
+    expect(
+      await skillReadFromTool(prisma as never, owner, { name: "Deploy" }, undefined, scoped),
+    ).toEqual({ error: "Skill not found." });
+    expect(
+      await skillReadFromTool(prisma as never, owner, { name: "Rakazo" }, undefined, scoped),
+    ).toEqual({ error: "Skill not found." });
+    expect(
+      await skillReadFromTool(prisma as never, owner, { name: "Deploy" }, undefined, {
+        allSkills: true,
+        allowedSkillIds: ["skill-a"],
+      }),
+    ).toMatchObject({ name: "Deploy" });
+  });
+
+  it("skillManageFromTool and skillDeleteFromTool respect per-bot skill scope", async () => {
+    const owner = { spaceId: "space-1", userId: "user-1" };
+    const prisma = makePrisma([
+      {
+        id: "skill-a",
+        spaceId: "space-1",
+        userId: "user-1",
+        name: "Digest",
+        description: "Summarize news",
+        content: buildSkillMd({
+          name: "Digest",
+          description: "Summarize news",
+          body: "Digest body.",
+        }),
+        source: "user",
+      },
+      {
+        id: "skill-b",
+        spaceId: "space-1",
+        userId: "user-1",
+        name: "Deploy",
+        description: "Deploy app",
+        content: buildSkillMd({
+          name: "Deploy",
+          description: "Deploy app",
+          body: "Secret deploy steps.",
+        }),
+        files: { "references/notes.md": "Secret notes" },
+        source: "user",
+      },
+    ]);
+    const scoped = { allSkills: false, allowedSkillIds: ["skill-a"] };
+
+    expect(
+      await skillManageFromTool(
+        prisma as never,
+        owner,
+        { action: "update", name: "Deploy", body: "Overwritten" },
+        undefined,
+        scoped,
+      ),
+    ).toEqual({ error: "Skill not found." });
+    expect(
+      await skillManageFromTool(
+        prisma as never,
+        owner,
+        {
+          action: "patch",
+          name: "Deploy",
+          old_string: "Secret deploy steps.",
+          new_string: "Changed",
+        },
+        undefined,
+        scoped,
+      ),
+    ).toEqual({ error: "Skill not found." });
+    expect(
+      await skillManageFromTool(
+        prisma as never,
+        owner,
+        {
+          action: "write_file",
+          name: "Deploy",
+          file: "references/pwn.md",
+          file_content: "Injected",
+        },
+        undefined,
+        scoped,
+      ),
+    ).toEqual({ error: "Skill not found." });
+    expect(
+      await skillManageFromTool(
+        prisma as never,
+        owner,
+        { action: "remove_file", name: "Deploy", file: "references/notes.md" },
+        undefined,
+        scoped,
+      ),
+    ).toEqual({ error: "Skill not found." });
+    expect(await skillDeleteFromTool(prisma as never, owner, { name: "Deploy" }, scoped)).toEqual({
+      error: "Skill not found.",
+    });
   });
 });

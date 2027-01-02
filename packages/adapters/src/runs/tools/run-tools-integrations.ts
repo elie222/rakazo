@@ -13,11 +13,11 @@ import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-ser
 import { serviceCallFromTool } from "../../payments/paid-service-tools.js";
 import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
-import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
+import { webSearchWithCredits } from "../../web/web-search-billing.js";
+import { webFetchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { conversationGroupId } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
-import { approvedFileReader, expireCard } from "../files/approved-files.js";
 import { runScopedToolExecutionId } from "../lifecycle/run-effects.js";
 import {
   flushProgress,
@@ -28,6 +28,7 @@ import { modelCreditBillingEnabled } from "../turn/run-model.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
 import { connectorExecutionName } from "./run-tool-selection.js";
+import { connectorFileReader } from "./run-tools-files.js";
 
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
@@ -47,11 +48,11 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, thread, context } = ctx;
   const { name, args, effectKey, connectorCall } = call;
   if (deps.connector) {
+    const startedAt = Date.now();
     let result: unknown = { error: `unknown tool ${name}` };
     // Background work posts no cards, so it does not fetch the app either.
     const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
     // An app the Space's owner stopped allowing since the run started is gone for this call.
-    const files = approvedFileReader(ctx, call);
     const allowedContext = await withAllowedConnections(deps.prisma, context);
     for await (const event of deps.connector.execute(
       {
@@ -64,11 +65,11 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
       {
         ...allowedContext,
         askPerson: toolAskFor(ctx),
-        readComputerFile: files.read,
+        readComputerFile: connectorFileReader(ctx, call),
       },
     )) {
       if (event.type === "app") {
-        await showConnectorApp(ctx, call, event.app, result);
+        await showConnectorApp(ctx, call, event.app);
         continue;
       }
       if (event.type === "result") {
@@ -94,6 +95,8 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
           "connector.id": connectorCall.route?.connectorId,
           "run.id": run.id,
           "space.id": run.spaceId,
+          reason: event.reason ?? "unknown",
+          durationMs: Date.now() - startedAt,
         });
         for (const logId of event.logIds ?? []) {
           await deps.events.append({
@@ -107,7 +110,6 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
         }
       }
     }
-    if (files.refused() && call.applied) await expireCard(ctx, call.applied.effect.id);
     return call.finish(result);
   }
   return call.finish({ error: `unknown tool ${name}` });
@@ -117,12 +119,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
  * Posts an MCP server's app for this call as a card above the bot's reply. The card is extra:
  * storing or posting it failing leaves the call's result, which the bot already has, as it is.
  */
-async function showConnectorApp(
-  ctx: RunContext,
-  call: ToolCall,
-  app: ConnectorApp,
-  result: unknown,
-): Promise<void> {
+async function showConnectorApp(ctx: RunContext, call: ToolCall, app: ConnectorApp): Promise<void> {
   const { deps, run, bot } = ctx;
   if (!deps.artifacts) return;
   try {
@@ -149,7 +146,7 @@ async function showConnectorApp(
         toolArguments: mcpAppViewArguments(
           redactConnectorPayload(call.args, ctx.secrets) as Record<string, unknown>,
         ),
-        toolResult: mcpAppViewResult(redactConnectorPayload(result, ctx.secrets)),
+        toolResult: mcpAppViewResult(redactConnectorPayload(app.result, ctx.secrets)),
         ...(app.csp.connectDomains || app.csp.resourceDomains ? { csp: app.csp } : {}),
         ...(app.prefersBorder !== undefined ? { prefersBorder: app.prefersBorder } : {}),
       },
@@ -184,9 +181,17 @@ export async function callPaidService(ctx: RunContext, call: ToolCall) {
 /** Web, cloud agents, MCP servers, app connections and connector tools. */
 export const integrationTools: ToolHandlers = {
   async web_search(ctx, call) {
-    const { context } = ctx;
-    const { args } = call;
-    return call.finish(await webSearchFromTool(ctx.providers.web, context, args));
+    const { deps, run, bot, context } = ctx;
+    return call.finish(
+      await webSearchWithCredits(
+        { prisma: deps.prisma, billing: () => modelCreditBillingEnabled(deps) },
+        { userId: run.userId, spaceId: run.spaceId, runId: run.id, botId: bot.id },
+        ctx.providers.web,
+        context,
+        call.args,
+        call.effectKey,
+      ),
+    );
   },
   async web_fetch(ctx, call) {
     const { context } = ctx;

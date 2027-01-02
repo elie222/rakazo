@@ -1,9 +1,4 @@
-import type {
-  ConnectorCall,
-  ConnectorTool,
-  OutgoingDraftDescriptor,
-  ToolBatch,
-} from "@rakazo/adapter-kit";
+import type { ConnectorTool, OutgoingDraftDescriptor, ToolBatch } from "@rakazo/adapter-kit";
 import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
@@ -29,19 +24,19 @@ import {
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
-import type { CallFile } from "../computers/read-computer-files.js";
 import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
+import { splitFileArguments } from "../mcp/mcp-file-arguments.js";
+import {
+  REPLY_BUSINESS_CHAT,
+  REPLY_BUSINESS_CHAT_DRAFT,
+} from "../messaging/team-chat/team-chat-tools.tool-definition.js";
 import {
   BOT_EMAIL_SEND_RECIPIENTS_MAX,
   BOT_EMAIL_SUBJECT_MAX_CHARS,
-} from "../providers/mail/bot/index.js";
+} from "../providers/mail/bot/bot-mail-limits.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
-/** The part of the detail that the lines of a call's files share. */
-const MAX_FILE_LINES_LENGTH = 3_200;
-/** Room in a file's line for its type, its size and the "changed" mark. */
-const FILE_FACTS_LENGTH = 40;
 /** Longer fetch URLs are refused, so an approval card always shows the whole URL it sends. */
 export const MAX_FETCH_URL_LENGTH = 2_048;
 
@@ -91,9 +86,10 @@ export type ApprovalCardOptions = {
   shellCommands?: string[];
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
-  connectorCall?: ConnectorCall;
-  /** The files from the bot's computer the call sends. */
-  files?: CallFile[];
+  /** The app and tool a call with files goes to. */
+  route?: ConnectorTool["route"];
+  /** Paths of files this run last asked to send with other content. */
+  changedFiles?: string[];
 };
 
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
@@ -160,13 +156,9 @@ function approvalAskBlock(
       ],
     };
   }
-  const sent = options?.files?.length
-    ? sentFiles(options.files, options.connectorCall, secrets)
+  const draft = options?.allowOutgoingDraft
+    ? outgoingDraftForApproval(toolName, options, args, secrets)
     : undefined;
-  const draft =
-    options?.allowOutgoingDraft && !sent
-      ? outgoingDraftForApproval(toolName, options, args, secrets)
-      : undefined;
   if (draft) {
     const reviewReason = options?.reviewReason?.trim();
     return {
@@ -196,8 +188,9 @@ function approvalAskBlock(
       routineUpdate && options.reviewReason?.trim()
         ? truncate(redactSecrets(options.reviewReason.trim(), secrets), MAX_APPROVAL_SUMMARY_LENGTH)
         : undefined;
-    const lines = truncate(
-      redactSecrets(options.summary.lines.join("\n"), secrets),
+    const allLines = redactSecrets(options.summary.lines.join("\n"), secrets);
+    const lines = fitDetail(
+      allLines,
       reason
         ? Math.max(0, approvalDetailLength(toolName) - reason.length - 2)
         : approvalDetailLength(toolName),
@@ -216,7 +209,7 @@ function approvalAskBlock(
         : {}),
       status: "pending",
       actions:
-        onceOnly || options.summary.onceOnly
+        onceOnly || options.summary.onceOnly || lines !== allLines
           ? [
               // Approving a child bot's instruction replacement applies it at once, so the
               // button names the action instead of a generic allow.
@@ -290,20 +283,22 @@ function approvalAskBlock(
   const scopedActions = batch && scope ? batchActions(batch, args).actions : [];
   const scopePreview = scope && [scope.connectionName, ...scopedActions].join("\n");
   const summary = describeApprovalAction(toolName, args, batch, secrets);
+  const sent = sentFiles(toolName, args, secrets, options);
   const detail = formatApprovalDetail(
     toolName,
-    // The file's own line stands for the path in these.
-    sent ? { ...args, ...sent.withoutPaths } : args,
+    sent?.otherArgs ?? args,
     options?.reviewReason,
     batch,
     secrets,
     scopePreview,
     sent?.lines,
   );
-  const safeDetail = detail
-    ? truncate(redactSecrets(detail, secrets), MAX_APPROVAL_DETAIL_LENGTH)
-    : undefined;
-  const fullScopeShown = !scopePreview || safeDetail?.startsWith(scopePreview);
+  const fullDetail = detail ? redactSecrets(detail, secrets) : undefined;
+  const safeDetail = fullDetail && fitDetail(fullDetail, MAX_APPROVAL_DETAIL_LENGTH);
+  // Always allow needs the whole call on the card. A scoped rule covers only the actions named at
+  // the top, so it needs just those.
+  const canAlwaysAllow =
+    !onceOnly && (scopePreview ? safeDetail?.startsWith(scopePreview) : safeDetail === fullDetail);
   return {
     kind: "ask",
     approvalEffectId: effectId,
@@ -322,9 +317,7 @@ function approvalAskBlock(
     ...(fetchSite ? { site: fetchSite } : {}),
     // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
     // flag rather than an action, so apps that predate it keep showing the usual card.
-    ...(toolName === "web_fetch" && fetchSite && !onceOnly && fullScopeShown
-      ? { anySite: true as const }
-      : {}),
+    ...(toolName === "web_fetch" && fetchSite && canAlwaysAllow ? { anySite: true as const } : {}),
     status: "pending",
     actions:
       toolName === "create_space"
@@ -332,7 +325,7 @@ function approvalAskBlock(
             { id: "allow", label: "Create space", outcome: "created" },
             { id: "deny", label: "Cancel", outcome: "cancelled" },
           ]
-        : onceOnly || !fullScopeShown
+        : !canAlwaysAllow
           ? [
               { id: "allow", label: "Allow once" },
               { id: "deny", label: "Deny" },
@@ -356,52 +349,36 @@ function approvalAskBlock(
   };
 }
 
-/**
- * What a card says of the files a call sends: where they go, then each with its place, type and
- * size. Several files each carry the field they are for.
- */
-function sentFiles(files: CallFile[], call: ConnectorCall | undefined, secrets: string[]) {
-  const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+/** What a card says of the files a call sends: where they go, then each with its type and size. */
+function sentFiles(
+  toolName: string,
+  args: Record<string, unknown>,
+  secrets: string[],
+  { route, changedFiles }: ApprovalCardOptions = {},
+) {
+  const { files, rest } = splitFileArguments(args);
+  if (files.length === 0) return undefined;
+  const oneLine = (text: string) => redactSecrets(text, secrets).replace(/\s+/g, " ").trim();
   const inTitle = (text: string) =>
     oneLine(text).replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&");
-  const [first] = files;
-  const what = files.length === 1 ? inTitle(first!.name) : `${files.length} files`;
-  const tool = readableToolName(call?.route?.toolName ?? call?.tool ?? "");
-  const app = call?.route?.catalogGroup;
-  const fileLines = (labelRoom: number, pathRoom: number) =>
-    files.map(({ field, place, name, size, changed }) => {
-      const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1];
-      const type = extension ? extension.toUpperCase() : "unknown type";
-      const label = files.length > 1 ? readableArgumentName(redactSecrets(field, secrets)) : "File";
-      // A secret cut in half would no longer be found, so it is hidden first.
-      const shown = shortenPath(oneLine(redactSecrets(place, secrets)), pathRoom);
-      return `${truncate(oneLine(label), labelRoom)}: ${shown} (${type}, ${formatFileSize(size)}${changed ? ", changed" : ""})`;
-    });
-  const whole = fileLines(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
-  // Never no room, or a call with very many files would show its paths whole.
-  const room =
-    Math.max(2 * FILE_FACTS_LENGTH, Math.floor(MAX_FILE_LINES_LENGTH / files.length)) -
-    FILE_FACTS_LENGTH;
-  const labelRoom = Math.floor(room / 4);
+  const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+  const what =
+    files.length === 1 ? inTitle(name(oneLine(files[0]!.path))) : `${files.length} files`;
+  const tool = readableToolName(route?.toolName ?? toolName);
+  const app = route?.catalogGroup;
   return {
     title: `Send ${what} to ${inTitle(app ?? tool)}?`,
     lines: [
-      ...(whole.join("\n").length > MAX_FILE_LINES_LENGTH
-        ? fileLines(labelRoom, room - labelRoom)
-        : whole),
-      ...(app ? [`Tool: ${tool}`] : []),
+      ...files.map(({ argument, path, size }) => {
+        const label = files.length === 1 ? "File" : readableArgumentName(oneLine(argument));
+        const type = /\.([a-z0-9]{1,8})$/i.exec(path)?.[1]?.toUpperCase() ?? "unknown type";
+        const changed = changedFiles?.includes(path) ? ", changed since the last request" : "";
+        return `${label}: ${oneLine(path)} (${type}, ${formatFileSize(size)}${changed})`;
+      }),
+      ...(app ? [`Tool: ${oneLine(tool)}`] : []),
     ],
-    withoutPaths: Object.fromEntries((call?.fileArguments ?? []).map((name) => [name, undefined])),
+    otherArgs: rest,
   };
-}
-
-/** Cuts a long path in its middle, keeping its start and its file name, or the end of a long name. */
-function shortenPath(path: string, maxLength: number): string {
-  if (path.length <= maxLength) return path;
-  const name = path.length - path.lastIndexOf("/");
-  const end = Math.min(name, Math.floor((maxLength * 2) / 3));
-  const tail = path.slice(-end).replace(/^[\uDC00-\uDFFF]/, "");
-  return `${sliceWellFormed(path, maxLength - end)}…${tail}`;
 }
 
 function webFetchSite(toolName: string, args: Record<string, unknown>): string | undefined {
@@ -484,12 +461,12 @@ function formatApprovalDetail(
   if (reviewReason?.trim()) {
     lines.push(reviewReason.trim().replace(/\u2014|\u2013/g, "-"));
   }
-  lines.push(...fileLines);
   if (toolName === "create_space") {
     lines.push(
       "Bots, groups, chats, files, memory, and integrations in this space stay separate from other spaces.",
     );
   }
+  lines.push(...fileLines);
   // A fetch carries data in its path and query, so the card shows the whole URL.
   const shown = (values: Record<string, unknown>) =>
     argumentLines(
@@ -721,6 +698,17 @@ export function truncate(value: string, maxLength: number): string {
   return value.length > maxLength ? `${sliceWellFormed(value, maxLength)}…` : value;
 }
 
+/** A card's detail within its length budget. A cut one ends by saying how much is not shown. */
+function fitDetail(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  const count = (length: number) => length.toLocaleString("en-US");
+  const notice = (omitted: number) =>
+    `\n… ${count(omitted)} of ${count(text.length)} characters are not shown`;
+  // The notice fits the budget too; no count it carries is longer than the whole length.
+  const shown = sliceWellFormed(text, maxLength - notice(text.length).length);
+  return `${shown}${notice(text.length - shown.length)}`;
+}
+
 const SEND_EMAIL_OUTGOING_DRAFT: OutgoingDraftDescriptor = {
   kind: "email",
   source: "Email",
@@ -733,7 +721,7 @@ const SEND_EMAIL_OUTGOING_DRAFT: OutgoingDraftDescriptor = {
   },
 };
 
-function outgoingDraftForApproval(
+export function outgoingDraftForApproval(
   toolName: string,
   options: { outgoingDraft?: ConnectorTool["outgoingDraft"]; batch?: ToolBatch },
   args: Record<string, unknown>,
@@ -742,6 +730,8 @@ function outgoingDraftForApproval(
   if (options.outgoingDraft) return previewOutgoingDraft(options.outgoingDraft, args, secrets);
   if (toolName === "send_email")
     return previewOutgoingDraft(SEND_EMAIL_OUTGOING_DRAFT, args, secrets);
+  if (toolName === REPLY_BUSINESS_CHAT)
+    return previewOutgoingDraft(REPLY_BUSINESS_CHAT_DRAFT, args, secrets);
   const batch = options.batch;
   if (!batch?.outgoingDrafts) return undefined;
   const { items, action, arguments: argumentKey } = batch;
@@ -860,12 +850,14 @@ function previewOutgoingDraft(
       : undefined;
   const singleRecipient =
     descriptor.kind === "email" && descriptor.singleRecipient ? (true as const) : undefined;
+  const fixedRecipient = descriptor.kind !== "post" && descriptor.fixedRecipient;
   const limits = descriptor.kind === "email" ? descriptor.limits : undefined;
   const parsed = OutgoingDraft.safeParse({
     source,
     keys,
     values,
     ...(singleRecipient ? { singleRecipient } : {}),
+    ...(fixedRecipient ? { fixedRecipient } : {}),
     ...(limits ? { limits } : {}),
     ...(replyLink ? { replyLink } : {}),
   }).data;

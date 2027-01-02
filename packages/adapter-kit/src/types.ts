@@ -11,7 +11,7 @@ export interface AdapterContext {
   runId?: string;
   /** A stored route selects by identity, so discovery may include colliding display names. */
   pinnedWatch?: boolean;
-  /** Offer MCP catalogs without connecting to remote servers during chat setup. */
+  /** Set only for chats: offer MCP catalogs without connecting to remote servers during setup. */
   mcpDiscovery?: "deferred" | "resume";
   /** Opaque fence for releasing a graphical screen without tearing down its replacement. */
   screenLeaseId?: string;
@@ -32,9 +32,6 @@ export interface AdapterContext {
   /** Connected external accounts available to this run, including their owning connector. */
   connectedConnections?: ConnectedConnector[];
 }
-
-/** The most bytes `readComputerFile` returns, and the most one tool call attaches in all. */
-export const COMPUTER_FILE_MAX_BYTES = 50 * 1024 * 1024;
 
 export interface ComputerFile {
   name: string;

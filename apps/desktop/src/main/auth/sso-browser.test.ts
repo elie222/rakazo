@@ -498,7 +498,12 @@ describe("desktop SSO through the browser", () => {
       signedIn: true,
       url: RETURN,
     });
-    expect(exchange).toHaveBeenCalledExactlyOnceWith(ORIGIN, "code_2", expect.any(String));
+    expect(exchange).toHaveBeenCalledExactlyOnceWith(
+      ORIGIN,
+      "code_2",
+      expect.any(String),
+      page.webContents,
+    );
   });
 
   it("a browser that would not open ends the attempt, so no return can complete it", async () => {

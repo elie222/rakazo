@@ -737,14 +737,19 @@ describe("the fill", () => {
     for (const w of [gone, unpaired, removed]) expect(w.acts).toEqual([]);
   });
 
-  it("fails closed when the provider does not answer in 10 seconds", {
-    timeout: 20_000,
-  }, async () => {
+  it("fails closed when the provider does not answer in 10 seconds", async () => {
     const w = await world();
     w.provider.control.behavior = "hang";
-    const { result } = await signInCall(w);
-    expect(seen(result)).toContain(PROVIDER_FILL_FAILED);
-    expect(w.acts).toEqual([]);
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(50));
+    try {
+      const { result } = await signInCall(w);
+      expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+      expect(seen(result)).toContain(PROVIDER_FILL_FAILED);
+      expect(w.acts).toEqual([]);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
 });
 

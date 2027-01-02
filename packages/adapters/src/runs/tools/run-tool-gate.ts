@@ -29,8 +29,10 @@ import {
   approvalActionName,
   buildApprovalAskBlock,
   MAX_FETCH_URL_LENGTH,
+  outgoingDraftForApproval,
 } from "../../approvals/approval-ask.js";
 import {
+  approvalRequestArgs,
   approvalRequestRoute,
   approvalRoutesMatch,
   boundDirectApprovalDetails,
@@ -48,13 +50,16 @@ import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
-import { requestArguments } from "../../integrations/file-arguments.js";
+import { changedFilePaths, splitFileArguments } from "../../mcp/mcp-file-arguments.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
+import { businessChatRecipient } from "../../messaging/team-chat/team-chat-messaging.js";
+import { REPLY_BUSINESS_CHAT } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
 import type { PurchaseApproval } from "../../payments/purchase-gate.js";
 import { PURCHASE_CHECKED_TOOLS, purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import { recoverNativeWrite } from "../../personal-calendar/recover-native-write.js";
+import { isPersonalCheckIn } from "../../routines/strategic-initiative.js";
 import { resolveCompletedSecretLeftover } from "../../secrets/run-secret.js";
 import { scheduleRunSecretsExpiry } from "../../secrets/run-secrets-expiry.js";
 import { watchFromTool } from "../../tools/schedule-tools.js";
@@ -67,13 +72,6 @@ import {
   persistTurnCheckpoint,
 } from "../assembly/run-context.js";
 import {
-  checkApprovedFiles,
-  closeUnsent,
-  readCallFiles,
-  recordShownFiles,
-} from "../files/approved-files.js";
-import { FILE_CHANGED_RESULT, FILES_NOT_CHECKED_RESULT } from "../files/approved-files.prompt.js";
-import {
   CATALOG_APPROVAL_TOOL,
   claimEffect,
   completeEffect,
@@ -84,7 +82,7 @@ import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lif
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { locationInputRefusal, refusal } from "../turn/tool-refusal.js";
-import { connectorReads } from "./connector-reads.js";
+import { connectorReads, personalActionsInScope } from "./connector-reads.js";
 import { writeReachesCommandControlFile } from "./run-file-links.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolRequest } from "./run-tool-request.js";
@@ -95,7 +93,11 @@ import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
 import { emailApprovalPreview } from "./run-tools-email.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
-import { USER_COMPUTER_TOOLS, userComputerCallRefusal } from "./run-tools-user-computer.js";
+import {
+  USER_COMPUTER_TOOLS,
+  userComputerCallRefusal,
+  userComputerCardArgs,
+} from "./run-tools-user-computer.js";
 
 export type AppliedEffect = Awaited<ReturnType<typeof recordEffect>>;
 
@@ -110,8 +112,6 @@ export interface ToolCall {
   readonly executionId: string;
   readonly observer: AgentToolExecutionObserver | undefined;
   readonly connectorCall: ConnectorCall;
-  /** By path, the hash of each file the approved card showed and the connector may send. */
-  approvedFiles?: Record<string, string>;
   /** Idempotency key of this call's effect; also the delivery key of what it sends. */
   readonly effectKey: string;
   /** The effect recorded for this call. Read-only tools that need no approval have none. */
@@ -190,14 +190,25 @@ export async function gateToolCall(
     : [approvalName, ...(attachesScreenshot ? ["computer_observe"] : [])];
   const explicitApproval =
     toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
-  const { toolDiscoveryRead, declaredReadOnlyFor, vettedReadFor } = await connectorReads(
-    ctx,
-    connectorCall,
-    connectorTool,
-    batch,
-    approvalName,
-    name,
-  );
+  const { toolDiscoveryRead, declaredReadOnlyFor, vettedReadFor, vettedRead } =
+    await connectorReads(ctx, connectorCall, connectorTool, batch, approvalName, name);
+  const personal = isPersonalCheckIn(run);
+  const draft =
+    personal && connectorTool
+      ? outgoingDraftForApproval(name, connectorTool, args, ctx.secrets)?.values
+      : undefined;
+  const personalDraft = draft?.kind === "email" && !!draft.body.trim();
+  if (
+    personal &&
+    !toolDiscoveryRead &&
+    (unidentifiedAction ||
+      !personalActionsInScope(ctx, connectorTool, approvalToolNames) ||
+      (!personalDraft && (explicitApproval || !approvalToolNames.every(vettedRead))))
+  ) {
+    return {
+      result: refusal("check_in_read_only", "Use only verified reads or editable replies."),
+    };
+  }
   const connectorProviders = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
   const connectorKind = connectorKindFromToolName(approvalName, connectorProviders);
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
@@ -224,6 +235,31 @@ export async function gateToolCall(
     args = urlWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
   }
+  if (name === REPLY_BUSINESS_CHAT) {
+    const conversation = ctx.thread.externalConversationId
+      ? await deps.prisma.externalConversation?.findFirst({
+          where: {
+            id: ctx.thread.externalConversationId,
+            spaceId: run.spaceId,
+            botId: ctx.bot.id,
+          },
+          select: { externalKey: true, displayName: true },
+        })
+      : null;
+    if (!conversation) {
+      return {
+        result: refusal(
+          "business_chat_required",
+          "Only a Telegram Business conversation can be answered here.",
+        ),
+      };
+    }
+    const trustedTo = businessChatRecipient(conversation);
+    if (args.to !== trustedTo) {
+      args = { ...args, to: trustedTo };
+      effectRequest = args;
+    }
+  }
 
   const mode = await approvalModeForRunContext(ctx);
   const isShellTool = name === "shell" || name === "user_computer_shell";
@@ -245,20 +281,25 @@ export async function gateToolCall(
     name === "browser_run" && typeof args.code === "string"
       ? browserRunRequiresApproval(args.code)
       : false;
+  const writeFilePath = name === "write_file" && args.path != null ? String(args.path) : undefined;
+  if (writeFilePath !== undefined && args.path !== writeFilePath) {
+    args = { ...args, path: writeFilePath };
+    effectRequest = args;
+  }
   // Judged on where the write lands, so links, separate git dirs, and shell rc files still ask.
   const writesCommandControl =
-    name === "write_file" &&
-    typeof args.path === "string" &&
+    writeFilePath !== undefined &&
     (await writeReachesCommandControlFile(
       deps.sandbox,
       await ctx.computer.get("tool", name),
-      resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, args.path),
+      resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, writeFilePath),
       context,
     ));
   const { purchase, cardUse, loginUse } = request;
   // Saved logins that ask first require the owner on every use, like saved cards.
   const paying = Boolean(purchase) || Boolean(cardUse) || Boolean(loginUse);
   const requiresApprovalByDefault =
+    personalDraft ||
     request.heldForApproval ||
     paying ||
     paidRequestToSite ||
@@ -282,7 +323,7 @@ export async function gateToolCall(
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
   const gated = requiresApprovalByDefault;
   // In Ask and Auto these ask a person every time, whatever started the run.
-  const mandatoryInAnyRun = paying || explicitApproval;
+  const mandatoryInAnyRun = personalDraft || paying || explicitApproval;
   const resolvedRules = resolveActionApprovalForTools({
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
@@ -351,7 +392,7 @@ export async function gateToolCall(
   const plan = planActionGate({
     resolved: approvalResolved,
     // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
-    mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
+    mode: personalDraft || (name === SUGGEST_APPROVAL_RULE && mode === "never") ? "ask" : mode,
     mandatory: mandatoryInAnyRun,
     consequential: requiresApprovalByDefault,
     checkerConfigured,
@@ -423,14 +464,13 @@ export async function gateToolCall(
   // request_secret stays single-use: retries must reuse the same card. A code is the exception:
   // a wrong or expired one needs a new card, so each request counts, and a retry still finds its
   // own through the saved turn.
-  const requested = requestArguments(args, connectorCall.fileArguments);
   const occurrence =
     (name === "request_secret" && args.oneTimeCode === undefined) || name === "connect_app"
       ? 0
       : nextMutatingEffectOccurrence(
           ctx,
           replayEffectToolName,
-          requested,
+          args,
           executionId,
           approvedEffectKey,
         );
@@ -439,8 +479,8 @@ export async function gateToolCall(
   const effectKey =
     approvedEffectKey ??
     (usesApprovalKey && occurrence === 0
-      ? approvalEffectKey(runId, replayEffectToolName, requested)
-      : toolEffectIdempotencyKey(runId, replayEffectToolName, requested, occurrence));
+      ? approvalEffectKey(runId, replayEffectToolName, args)
+      : toolEffectIdempotencyKey(runId, replayEffectToolName, args, occurrence));
   // Connector read-only hints must not bypass approval, review, or replay decisions.
   const transient =
     (READ_ONLY_AGENT_TOOLS.has(name) || toolDiscoveryRead) &&
@@ -549,7 +589,7 @@ export async function gateToolCall(
   const runAutoReview = async () => {
     const judged = await reviewToolCall(ctx, {
       name,
-      args: requested,
+      args,
       routinePrompt: routineBaseline?.prompt,
       connectorKind,
       // Owner-computer tools run on the user's machine, not the bot's disposable sandbox,
@@ -611,7 +651,7 @@ export async function gateToolCall(
     bypassApproval: gateDecision === "allow" && gated,
     spend: spends,
   });
-  const card: ApprovalCardOptions = {
+  const card = {
     ...(emailPreview ? { emailPreview } : {}),
     reviewReason,
     summary: request.fleetSummary,
@@ -619,6 +659,7 @@ export async function gateToolCall(
     // A standing rule from this card would allow attachments without changing screen permissions,
     // or whitelist a broad shell wrapper/subshell or arbitrary Python execution in browser_run.
     onceOnly:
+      personalDraft ||
       explicitApproval ||
       attachesScreenshot ||
       (name === "shell" && !shellVerdict?.allowsStandingCommandRule) ||
@@ -627,22 +668,18 @@ export async function gateToolCall(
       name === "shell" && shellVerdict?.allowsStandingCommandRule
         ? shellVerdict.consequentialCommandKeys
         : undefined,
+    route: connectorTool?.route,
     outgoingDraft: connectorTool?.outgoingDraft,
-    connectorCall,
     allowOutgoingDraft:
-      Boolean(
+      name === REPLY_BUSINESS_CHAT ||
+      (Boolean(
         name === "send_email" ||
           connectorTool?.outgoingDraft ||
           connectorTool?.batch?.outgoingDrafts,
       ) &&
-      ctx.source.ownerStartedRun &&
-      !ctx.source.messagingChannelRun &&
-      !ctx.thread.groupId,
-  };
-
-  const ask = async () => {
-    const { files, error } = await readCallFiles(ctx, call);
-    return error ? call.finish({ error }) : requestApproval(ctx, call, { ...card, files });
+        (personalDraft || ctx.source.ownerStartedRun) &&
+        !ctx.source.messagingChannelRun &&
+        !ctx.thread.groupId),
   };
 
   if (applied?.duplicate) {
@@ -699,7 +736,7 @@ export async function gateToolCall(
         if (current?.status === "waiting_input") {
           return { result: pauseForApproval(ctx) };
         }
-        return { result: await ask() };
+        return { result: await requestApproval(ctx, call, card) };
       }
     } else if (gate.action === "uncertain") {
       return {
@@ -707,26 +744,11 @@ export async function gateToolCall(
         replayed: true,
       };
     } else if (gate.action === "execute") {
-      const check = await checkApprovedFiles(ctx, call).catch((cause: unknown) => ({
-        error: FILES_NOT_CHECKED_RESULT,
-        cause,
-      }));
-      if (check && "error" in check)
-        return { result: await closeUnsent(ctx, call, check.error, check.cause) };
-      if (check && "approved" in check) call.approvedFiles = check.approved;
-      else if (check) {
-        const { askAgain: reviewReason, files } = check;
-        try {
-          return { result: await requestApproval(ctx, call, { ...card, reviewReason, files }) };
-        } catch (error) {
-          return { result: await closeUnsent(ctx, call, FILE_CHANGED_RESULT, error) };
-        }
-      }
       const early = await call.claimOrReturn("approved");
       if (early !== undefined) return { result: early, replayed: true };
     }
   } else if (needsApproval && applied) {
-    return { result: await ask() };
+    return { result: await requestApproval(ctx, call, card) };
   } else if ((call.bypassApproval || attachesScreenshot) && applied) {
     const early = await call.claimOrReturn("intended");
     if (early !== undefined) return { result: early, replayed: true };
@@ -833,12 +855,27 @@ function requestApproval(ctx: RunContext, call: ToolCall, card: ApprovalCardOpti
   // its card; the others wait for that pause. Otherwise a later call's save could make
   // the turn resume a call other than the one the user approved.
   if (approval.request) return approval.request.then(() => pauseForApproval(ctx));
-  approval.request = showApprovalCard(ctx, call, card).catch((error: unknown) => {
-    // A card that was never posted must not stand in for a later call's card.
+  // A card that failed to show paused nothing, so a later call may ask again.
+  const request = showApprovalCard(ctx, call, card).catch((error: unknown) => {
     approval.request = undefined;
     throw error;
   });
-  return approval.request;
+  approval.request = request;
+  return request;
+}
+
+/** The call's files that changed since this run last asked to send them. */
+async function changedCallFiles(ctx: RunContext, { args, applied }: ToolCall) {
+  if (!applied || splitFileArguments(args).files.length === 0) return [];
+  const earlier = await ctx.deps.prisma.externalEffect.findMany({
+    where: { runId: ctx.runId, kind: applied.effect.kind, id: { not: applied.effect.id } },
+    orderBy: { createdAt: "desc" },
+    select: { request: true },
+  });
+  return changedFilePaths(
+    args,
+    earlier.map(({ request }) => approvalRequestArgs(request, CATALOG_APPROVAL_TOOL)),
+  );
 }
 
 async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {
@@ -855,6 +892,9 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
   await ctx.computer.checkpoint.flush();
   await persistTurnCheckpoint(ctx, executionId);
   await ctx.settleRunningHelpers();
+  const cardArgs = USER_COMPUTER_TOOLS.has(name)
+    ? await userComputerCardArgs(ctx, name, args)
+    : args;
   const paused = await deps.events.pauseRunForInput({
     spaceId: run.spaceId,
     threadId: run.threadId,
@@ -864,7 +904,6 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
     leaseOwner: ctx.workerId,
     leaseFence: ctx.fence,
     onPaused: async (tx) => {
-      await recordShownFiles(tx, ctx, applied!.effect, card.files);
       await scheduleRunSecretsExpiry(deps.jobs, runId)(tx);
       await scheduleApprovalExpiry(deps.jobs, tx, {
         trigger: run.trigger,
@@ -876,10 +915,13 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
       buildApprovalAskBlock(
         applied!.effect.id,
         name,
-        name === "update_bot" && "previousInstructions" in args ? { ...args, botId: bot.id } : args,
+        name === "update_bot" && "previousInstructions" in args
+          ? { ...args, botId: bot.id }
+          : cardArgs,
         ctx.secrets,
         {
           ...card,
+          changedFiles: await changedCallFiles(ctx, call),
           onceOnly:
             card.onceOnly ||
             !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals,
@@ -891,6 +933,12 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
   if (!paused) {
     throw new Error("Could not pause this run for approval; try sending again.");
   }
+  if (isPersonalCheckIn(run) && card.allowOutgoingDraft)
+    deps.analytics?.capture(
+      run.userId,
+      { name: "proactive_draft_requested" },
+      { id: applied!.effect.id, at: new Date() },
+    );
   await enqueueSteeringContinuation(deps, paused.continuationRunId);
   await reportBotMessageWait(deps, run, bot, `approve ${name}`, ctx.attempt.id);
   await notifyRun(deps, run, {

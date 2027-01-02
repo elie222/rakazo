@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
     "./voice-settings": "./src/settings/voice-settings.ts",
     "./model-fields": "./src/settings/model-fields.ts",
@@ -21,9 +24,11 @@
     "./page-state": "./src/page-state.ts",
     "./product-art": "./src/product-art/index.ts",
     "./reply-swipe": "./src/reply-swipe.ts",
+    "./saved-draft": "./src/use-saved-draft.ts",
     "./text-direction": "./src/text-direction.ts",
     "./user-markdown": "./src/user-markdown.ts",
-    "./web": "./src/markdown.web.tsx"
+    "./web": "./src/markdown.web.tsx",
+    "./web-context": "./src/web-context.ts"
   },
   "scripts": {
     "check": "tsrs --noEmit -p tsconfig.json",
@@ -35,15 +40,14 @@
     "@rakazo/logging": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
     "@rakazo/ui-web": "workspace:*",
-    "katex": "0.19.1",
-    "mermaid": "11.17.2",
+    "katex": "0.19.5",
+    "mermaid": "13.0.0",
     "prism-react-renderer": "2.4.1",
     "react-markdown": "10.1.0",
     "remark-breaks": "4.0.0",
-    "remark-gfm": "4.0.1",
     "remark-math": "6.0.0",
     "remark-parse": "11.0.0",
-    "unified": "11.0.5"
+    "unified": "11.0.6"
   },
   "peerDependencies": {
     "@ronradtke/react-native-markdown-display": "9.0.3",
@@ -76,7 +80,7 @@
     "react-dom": "19.3.1",
     "react-native": "0.88.2",
     "react-native-enriched-markdown": "1.2.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

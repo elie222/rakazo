@@ -8,26 +8,22 @@ import type {
   ConnectorCall,
   ConnectorEvent,
   ConnectorProvider,
-  ConnectorRoute,
   ConnectorTool,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { isRecord, mcpApprovalProvider } from "@rakazo/core";
+import { isRecord, mcpApprovalProvider, requestDeadline, withAbort } from "@rakazo/core";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { loadUsableBotMcpServers } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
 import {
+  classifyConnectorError,
   combineSignals,
+  connectorError,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../integrations/connector-safety.js";
-import { FileArgumentError, takeFileArguments } from "../integrations/file-arguments.js";
-import {
-  fileArgumentNames,
-  withFileArguments,
-} from "../integrations/file-arguments.tool-definition.js";
 import { mcpToolFields } from "../integrations/mcp-tool-metadata.js";
 import { appendToolCompletionAudit } from "../runs/turn/tool-completion-audit.js";
 import type { CatalogEntry } from "../tools/lazy-tool-catalog.js";
@@ -51,9 +47,10 @@ import {
   mcpCatalogGroups,
   UNAVAILABLE_TOOL,
   unavailableTool,
+  withFileArguments,
 } from "./mcp-connector.tool-definition.js";
 import { discoveryTiming } from "./mcp-discovery-timing.js";
-import { mcpComputerFiles, resolveFileArguments } from "./mcp-file-arguments.js";
+import { withFileContents } from "./mcp-file-arguments.js";
 import { DEFAULT_MCP_INSTALL_TIMEOUT_MS, defaultMcpPackagesRoot } from "./mcp-package-installer.js";
 import { needsMcpReauthorization, reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
@@ -72,10 +69,12 @@ import type { McpSession } from "./mcp-transport.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./oauth/mcp-oauth.js";
 import {
   expectedFailure,
+  isJsonRpcResultBody,
   isRejectedTokenError,
   keepsMcpSession,
   McpDiscoveryTimeoutError,
   McpSecretChangedError,
+  McpServerUnavailableError,
 } from "./sessions/mcp-connection-errors.js";
 import type { McpConnectorOptions, SessionEntry } from "./sessions/mcp-sessions.js";
 import {
@@ -119,7 +118,31 @@ const DISCOVERY_BACKOFF_MAX_MS = 5 * 60_000;
  * helps, but a failure that was only brief still gets another try. */
 const RECONNECT_BACKOFF_MS = 60 * 60_000;
 
-function discoveryErrorMessage(error: unknown, secrets: string[]) {
+const GOOGLE_MCP_SERVICE_APIS: Record<string, string> = {
+  "gmailmcp.googleapis.com": "gmail.googleapis.com",
+  "calendarmcp.googleapis.com": "calendar-json.googleapis.com",
+  "drivemcp.googleapis.com": "drive.googleapis.com",
+  "docsmcp.googleapis.com": "docs.googleapis.com",
+  "sheetsmcp.googleapis.com": "sheets.googleapis.com",
+  "slidesmcp.googleapis.com": "slides.googleapis.com",
+  "tasksmcp.googleapis.com": "tasks.googleapis.com",
+  "chatmcp.googleapis.com": "chat.googleapis.com",
+};
+
+function googleApiEnableMessage(endpoint: string | null | undefined): string {
+  const host = endpoint && URL.canParse(endpoint) ? new URL(endpoint).hostname : undefined;
+  const library = (api: string) => `https://console.cloud.google.com/apis/library/${api}`;
+  if (!host) {
+    return "HTTP 403: Google rejected access to this MCP server. Enable its APIs in Google Cloud Console: https://console.cloud.google.com/apis/library";
+  }
+  const serviceApi = GOOGLE_MCP_SERVICE_APIS[host];
+  if (serviceApi) {
+    return `HTTP 403: Google rejected access to this MCP server. Enable both APIs in your Google Cloud project: ${library(serviceApi)} and ${library(host)}`;
+  }
+  return `HTTP 403: Google rejected access to this MCP server. Enable the API in your Google Cloud project: ${library(host)}`;
+}
+
+function discoveryErrorMessage(error: unknown, secrets: string[], endpoint?: string | null) {
   // The SDK includes the response body in the message but keeps the HTTP status separately.
   if (
     error instanceof StreamableHTTPError &&
@@ -127,19 +150,35 @@ function discoveryErrorMessage(error: unknown, secrets: string[]) {
     error.code >= 400 &&
     error.code < 600
   ) {
+    // Google's MCP gateway returns HTTP 403 with the public tools/list JSON-RPC result body
+    // when the backing Google Cloud API is disabled on the caller's project.
+    if (error.code === 403 && isJsonRpcResultBody(error.message)) {
+      return mcpApprovalProvider(endpoint) === "Google"
+        ? googleApiEnableMessage(endpoint)
+        : "HTTP 403: The server rejected access to this MCP endpoint.";
+    }
     return sanitizeConnectorError(`HTTP ${error.code}: ${error.message}`, secrets);
   }
   return sanitizeConnectorError(error, secrets);
 }
 
 /** Reject after `timeoutMs` without cancelling `promise`, which may finish in the background. */
-function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+async function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   if (timeoutMs <= 0) return promise;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new McpDiscoveryTimeoutError(timeoutMs)), timeoutMs);
-  });
-  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+  const deadline = requestDeadline(timeoutMs, "MCP discovery timed out");
+  try {
+    return await withAbort(promise, deadline.signal);
+  } catch (error) {
+    if (deadline.signal.aborted) throw new McpDiscoveryTimeoutError(timeoutMs);
+    throw error;
+  } finally {
+    deadline.dispose();
+  }
+}
+
+/** Whether a catalog id addresses this server. */
+function idNamesServer(id: string, server: { id: string; slug: string }): boolean {
+  return id.startsWith(`${server.id}:`) || id.startsWith(`mcp__${server.slug}__`);
 }
 
 /** Whether a check after `since` (by this or another process) found the server working. */
@@ -248,7 +287,8 @@ export class McpConnector implements ConnectorProvider {
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
     if (!call.route && call.tool.startsWith("mcp__")) {
       const args = { id: call.tool, arguments: call.args };
-      return resolveCatalogCall({ ...call, args }, await this.catalogFor(context, args));
+      const entries = await this.catalogFor(context, args, true, call.tool);
+      return resolveCatalogCall({ ...call, args }, entries);
     }
     // Wrappers have no resourceId; real tools always do.
     if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
@@ -259,13 +299,17 @@ export class McpConnector implements ConnectorProvider {
   private readonly relistedInRun = new WeakMap<AbortSignal, Set<string>>();
 
   /** The bot's catalog. Tool lists are cached per session, so a tool the cached lists lack
-   * (added or renamed on the server since) lists its server again once per run before failing. */
+   * (added or renamed on the server since) lists its server again once per run before failing.
+   * With `reportUnavailable`, a tool of a server that cannot be listed fails with the reason.
+   * A full `tool` name starts with its server's slug, so no other server is asked for it. */
   private async catalogFor(
     context: AdapterContext,
     lookup: Record<string, unknown>,
+    reportUnavailable = true,
+    tool?: string,
   ): Promise<CatalogEntry[]> {
     const id = String(lookup.id ?? "");
-    const entries = catalogEntries(await this.authorizedTools(context, { id }));
+    const entries = catalogEntries(await this.authorizedTools(context, { id, tool }));
     try {
       loadCatalogEntry(entries, lookup);
       return entries;
@@ -275,15 +319,51 @@ export class McpConnector implements ConnectorProvider {
       // never spend a server's rate limit on more listings.
       const relisted = this.relistedInRun.get(context.signal) ?? new Set<string>();
       this.relistedInRun.set(context.signal, relisted);
-      return catalogEntries(
-        await this.authorizedTools(context, { id }, (serverId, slug) => {
+      const fresh = catalogEntries(
+        await this.authorizedTools(context, { id, tool }, (serverId, slug) => {
           if (relisted.has(serverId)) return false;
-          if (!id.startsWith(`${serverId}:`) && !id.startsWith(`mcp__${slug}__`)) return false;
+          if (!idNamesServer(id, { id: serverId, slug })) return false;
           relisted.add(serverId);
           return true;
         }),
       );
+      if (reportUnavailable) await this.assertServerListed(context, fresh, lookup);
+      return fresh;
     }
+  }
+
+  /** Fail with the reason when the server that a missing tool's id names could not be listed. */
+  private async assertServerListed(
+    context: AdapterContext,
+    entries: CatalogEntry[],
+    lookup: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      loadCatalogEntry(entries, lookup);
+      return;
+    } catch (error) {
+      if (!(error instanceof UnknownCatalogToolError)) return;
+    }
+    const id = String(lookup.id ?? "");
+    // `docs` and `docs__work` can both begin a tool's name; the longer one owns it.
+    const server = (await this.assignments(context))
+      .map((assignment) => assignment.server)
+      .filter((candidate) => idNamesServer(id, candidate))
+      .sort((a, b) => b.slug.length - a.slug.length)[0];
+    if (
+      server &&
+      entries.some(
+        ({ tool: { route } }) =>
+          route?.resourceId === server.id && route.toolName === UNAVAILABLE_TOOL,
+      )
+    )
+      throw new McpServerUnavailableError(this.unavailableMessage(server, context));
+  }
+
+  private unavailableMessage(server: McpServer, context: AdapterContext): string {
+    const reason =
+      this.unavailable.get(this.sessions.sessionKey(server, context)) ?? "it could not be started";
+    return `MCP server "${server.name}" is unavailable: ${reason}`;
   }
 
   private async assignments(context: AdapterContext) {
@@ -306,15 +386,16 @@ export class McpConnector implements ConnectorProvider {
 
   private async authorizedTools(
     context: AdapterContext,
-    { id, group }: { id?: string; group?: string } = {},
+    { id, tool, group }: { id?: string; tool?: string; group?: string } = {},
     refresh: (serverId: string, slug: string) => boolean = () => false,
   ): Promise<ConnectorTool[]> {
     const assignments = await this.assignments(context);
     const catalogGroups = mcpCatalogGroups(assignments.map(({ server }) => server));
     // A canonical id addresses one server. Unqualified names still need collision checks.
     const target = id && assignments.find(({ server }) => id.startsWith(`${server.id}:`));
+    const asked = assignments.filter(({ server }) => !tool || idNamesServer(tool, server));
     const groups = await Promise.all(
-      (target ? [target] : assignments).map(async (assignment): Promise<ConnectorTool[]> => {
+      (target ? [target] : asked).map(async (assignment): Promise<ConnectorTool[]> => {
         const startedAt = Date.now();
         const server = assignment.server;
         const catalogGroup = catalogGroups.get(server.id);
@@ -334,13 +415,10 @@ export class McpConnector implements ConnectorProvider {
         // A package still installing finishes in the background; this run goes on without it.
         if (!live && this.sessions.isInstalling(key)) {
           timing.finish("installing");
-          return [
-            unavailableTool(
-              server,
-              "it is still installing its package; its tools will be available on a later turn",
-              catalogGroup,
-            ),
-          ];
+          const reason =
+            "it is still installing its package; its tools will be available on a later turn";
+          this.unavailable.set(key, reason);
+          return [unavailableTool(server, reason, catalogGroup)];
         }
         // A server that just failed is not retried on every turn; a live session, a new
         // revision (the user changed it), or a later successful check recorded by any
@@ -435,7 +513,6 @@ export class McpConnector implements ConnectorProvider {
                   },
                 },
               }),
-              inputSchema: withFileArguments(tool.inputSchema),
               ...mcpContinuationApproval(tool.name),
               route: {
                 connectorId: "mcp",
@@ -444,9 +521,9 @@ export class McpConnector implements ConnectorProvider {
                 toolName: tool.name,
                 catalogGroup,
                 appResourceUri: mcpToolAppResourceUri(tool),
-                fileArguments: fileArgumentNames(tool.inputSchema),
               },
-            }));
+            }))
+            .map(withFileArguments);
         } catch (error) {
           const observedAt = new Date();
           timing.finish(
@@ -468,7 +545,7 @@ export class McpConnector implements ConnectorProvider {
           ];
           const reason = this.sessions.isInstalling(key)
             ? "it is still installing its package; its tools will be available on a later turn"
-            : discoveryErrorMessage(error, secrets);
+            : discoveryErrorMessage(error, secrets, assignment.server.endpoint);
           // A single unavailable server must not hide tools from other connectors.
           // A cancelled run says nothing about the server.
           const expected = context.signal.aborted ? "unreachable" : expectedFailure(error);
@@ -578,31 +655,9 @@ export class McpConnector implements ConnectorProvider {
     );
   }
 
-  async computerFiles(call: ConnectorCall, context: AdapterContext) {
-    const files = mcpComputerFiles(call);
-    if (!files) return undefined;
-    const { resourceId = "", resourceRevision, toolName } = call.route!;
-    const assignment = await currentMcpAssignment(this.prisma, resourceId, context);
-    if (
-      !assignment ||
-      assignment.server.revision !== resourceRevision ||
-      !mcpToolAllowed(assignment, toolName)
-    )
-      throw new McpApprovalConnectionChanged();
-    return files;
-  }
-
-  async *execute(request: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
-    if (request.route?.connectorId !== "mcp") {
-      yield { type: "error", message: `MCP route required for ${request.tool}` };
-      return;
-    }
-    let call: ConnectorCall & { route: ConnectorRoute };
-    try {
-      // Routine watches and page sources call here without the approval gate.
-      call = { ...takeFileArguments(request), route: request.route };
-    } catch (error) {
-      yield { type: "error", message: sanitizeConnectorError(error) };
+  async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
+    if (call.route?.connectorId !== "mcp") {
+      yield connectorError("invalid_request", `MCP route required for ${call.tool}`);
       return;
     }
     if (isLazyCatalogControlRoute(call.route)) {
@@ -615,43 +670,42 @@ export class McpConnector implements ConnectorProvider {
                   group: String(call.args.group ?? "").trim(),
                 }),
               )
-            : await this.catalogFor(context, call.args),
+            : // find_tool (withCatalogSchemas) asks every catalog for each id, and any error
+              // but "unknown" drops that catalog's other hits.
+              await this.catalogFor(context, call.args, !call.withCatalogSchemas),
           (resolved) => this.execute(resolved, context),
         );
       } catch (error) {
-        yield { type: "error", message: sanitizeConnectorError(error) };
+        yield connectorError(classifyConnectorError(error), sanitizeConnectorError(error));
       }
       return;
     }
     if (!call.route.resourceId) {
-      yield { type: "error", message: `MCP route required for ${call.tool}` };
+      yield connectorError("invalid_request", `MCP route required for ${call.tool}`);
       return;
     }
     if (!context.botId) {
-      yield { type: "error", message: "MCP tools require a bot context" };
+      yield connectorError("invalid_request", "MCP tools require a bot context");
       return;
     }
     const assignment = await currentMcpAssignment(this.prisma, call.route.resourceId, context);
     if (assignment && call.route.toolName === UNAVAILABLE_TOOL) {
-      const reason =
-        this.unavailable.get(this.sessions.sessionKey(assignment.server, context)) ??
-        "it could not be started";
-      yield {
-        type: "error",
-        message: `MCP server "${assignment.server.name}" is unavailable: ${reason}`,
-      };
+      yield connectorError("unavailable", this.unavailableMessage(assignment.server, context));
       return;
     }
     if (!assignment || !mcpToolAllowed(assignment, call.route.toolName)) {
-      yield { type: "error", message: "MCP tool is not assigned to this bot" };
+      yield connectorError("permission_denied", "MCP tool is not assigned to this bot");
       return;
     }
-    const sendsFiles = Boolean(call.fileArguments?.length);
-    if (
-      (call.approvalBinding || sendsFiles) &&
-      assignment.server.revision !== call.route.resourceRevision
-    ) {
-      yield { type: "error", message: new McpApprovalConnectionChanged().message };
+    if (call.approvalBinding && assignment.server.revision !== call.route.resourceRevision) {
+      yield connectorError("permission_denied", new McpApprovalConnectionChanged().message);
+      return;
+    }
+    let args: Record<string, unknown>;
+    try {
+      args = await withFileContents(call.args, context.readComputerFile);
+    } catch (error) {
+      yield connectorError("invalid_request", sanitizeConnectorError(error));
       return;
     }
     const { server } = assignment;
@@ -659,29 +713,21 @@ export class McpConnector implements ConnectorProvider {
     const { askPerson } = context;
     const requestedBy =
       server.transport === "stdio" ? undefined : mcpApprovalProvider(server.endpoint);
-    const authorize = async () => {
-      const current = await currentMcpAssignment(this.prisma, server.id, context);
-      if (
-        !current ||
-        current.server.revision !== server.revision ||
-        !mcpToolAllowed(current, toolName)
-      )
-        throw new McpApprovalConnectionChanged();
-    };
-    let files: Awaited<ReturnType<typeof resolveFileArguments>> | undefined;
     const outcome = await this.invokeMcpTool(
       server,
       context,
-      async (session, secrets) => {
-        if (!files) {
-          // The call checks access again before each request; a file is read only after a check.
-          if (sendsFiles) await authorize();
-          files = await resolveFileArguments(call, context.readComputerFile);
-          secrets.push(...files.secrets);
-        }
-        return session.callTool(toolName, files.args, {
+      (session) =>
+        session.callTool(toolName, args, {
           signal: context.signal,
-          authorize,
+          authorize: async () => {
+            const current = await currentMcpAssignment(this.prisma, server.id, context);
+            if (
+              !current ||
+              current.server.revision !== server.revision ||
+              !mcpToolAllowed(current, toolName)
+            )
+              throw new McpApprovalConnectionChanged();
+          },
           asker: {
             owner: context.runId ?? context.operationId,
             source: server.name,
@@ -690,12 +736,11 @@ export class McpConnector implements ConnectorProvider {
                 ? (question, signal) => askPerson({ ...question, requestedBy }, signal)
                 : askPerson,
           },
-        });
-      },
+        }),
       call.approvalBinding,
     );
     if ("error" in outcome) {
-      yield { type: "error", message: outcome.error };
+      yield { type: "error", reason: outcome.reason, message: outcome.error };
       return;
     }
     const { result, secrets } = outcome;
@@ -732,7 +777,7 @@ export class McpConnector implements ConnectorProvider {
   private async invokeMcpTool(
     server: McpServer,
     context: AdapterContext,
-    invoke: (session: McpSession, secrets: string[]) => Promise<CallToolResult>,
+    invoke: (session: McpSession) => Promise<CallToolResult>,
     approvalBinding?: object,
   ): Promise<McpToolOutcome> {
     const key = this.sessions.sessionKey(server, context);
@@ -741,11 +786,9 @@ export class McpConnector implements ConnectorProvider {
     let used: McpSession | undefined;
     let material: OAuthMaterial | undefined;
     let launchSecrets: string[] = [];
-    const callSecrets: string[] = [];
     const secrets = () => [
       ...(material ? this.sessions.oauthSecrets(material) : []),
       ...launchSecrets,
-      ...callSecrets,
     ];
     const recordAuth = async (failed: boolean) => {
       await this.sessions.recordHealth(
@@ -770,7 +813,7 @@ export class McpConnector implements ConnectorProvider {
         const entry = this.sessions.get(key);
         material = entry?.material;
         launchSecrets = entry?.launchSecrets ?? [];
-        const result = await invoke(session, callSecrets);
+        const result = await invoke(session);
         if (toolAuthenticationFailed(result)) await recordAuth(true);
         else if (!result.isError && server.healthMessage === MCP_TOOL_AUTH_FAILURE)
           await recordAuth(false);
@@ -781,25 +824,26 @@ export class McpConnector implements ConnectorProvider {
         };
       });
     } catch (error) {
-      if (error instanceof McpApprovalConnectionChanged) return { error: error.message };
-      if (error instanceof FileArgumentError) return { error: sanitizeConnectorError(error) };
+      if (error instanceof McpApprovalConnectionChanged) {
+        return { error: error.message, reason: "permission_denied" };
+      }
       // Drop broken connections. Leave a replacement session or an open session with a
       // cancellation or protocol error alone.
       const replaced = used !== undefined && this.sessions.get(key)?.session !== used;
-      if (
-        !replaced &&
-        !context.signal.aborted &&
-        (error instanceof UnauthorizedError ||
-          ((error instanceof StreamableHTTPError || error instanceof SseError) &&
-            error.code === 401) ||
-          (error instanceof McpError && error.message.includes(MISSING_CREDENTIAL)) ||
-          isRejectedTokenError(error) ||
-          needsMcpReauthorization(error))
-      )
-        await recordAuth(true);
+      const authFailed =
+        error instanceof UnauthorizedError ||
+        ((error instanceof StreamableHTTPError || error instanceof SseError) &&
+          error.code === 401) ||
+        (error instanceof McpError && error.message.includes(MISSING_CREDENTIAL)) ||
+        isRejectedTokenError(error) ||
+        needsMcpReauthorization(error);
+      if (!replaced && !context.signal.aborted && authFailed) await recordAuth(true);
       if (!replaced && !keepsMcpSession(used, error, context.signal))
         await this.sessions.evictOnFailure(key, error, context.signal);
-      return { error: sanitizeConnectorError(error, secrets()) };
+      return {
+        error: sanitizeConnectorError(error, secrets()),
+        reason: authFailed ? "auth_required" : classifyConnectorError(error),
+      };
     }
   }
 
@@ -933,7 +977,11 @@ export class McpConnector implements ConnectorProvider {
       // Discovery can reconnect while the failed session is still closing.
       const observedAt = new Date();
       if (shared) await this.sessions.evictOnFailure(key, error, context.signal);
-      return { status: "error", message: discoveryErrorMessage(error, secrets), observedAt };
+      return {
+        status: "error",
+        message: discoveryErrorMessage(error, secrets, server.endpoint),
+        observedAt,
+      };
     } finally {
       if (standalone) await closeEntry(standalone);
     }

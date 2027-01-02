@@ -87,19 +87,27 @@ export class ConnectorRegistry implements ConnectorProvider {
     return discovered;
   }
 
-  /** The provider a call runs on, with the call and context narrowed to its connected account. */
-  private scoped(call: ConnectorCall, context: AdapterContext) {
+  async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
     const connectorId = call.route?.connectorId ?? this.defaultConnectorId;
     const provider = this.providers.get(connectorId);
-    if (!provider) return { error: `unknown connector ${connectorId}` };
+    if (!provider) {
+      yield { type: "error", reason: "unavailable", message: `unknown connector ${connectorId}` };
+      return;
+    }
     const connectionId = call.route?.connectionId ?? call.connectionId;
     if (
       connectionId &&
       !context.connectedConnections?.some(
         (connection) => connection.id === connectionId && connection.connectorId === connectorId,
       )
-    )
-      return { error: "The selected connected account is unavailable." };
+    ) {
+      yield {
+        type: "error",
+        reason: "not_connected",
+        message: "The selected connected account is unavailable.",
+      };
+      return;
+    }
     const scopedContext = connectionId
       ? {
           ...context,
@@ -109,33 +117,19 @@ export class ConnectorRegistry implements ConnectorProvider {
           ),
         }
       : context;
-    return {
-      provider,
-      call: { ...call, connectionId, tool: call.route?.toolName ?? call.tool },
-      context: scopedContext,
-    };
-  }
-
-  async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
-    const scoped = this.scoped(call, context);
-    if (scoped.error !== undefined) {
-      yield { type: "error", message: scoped.error };
-      return;
-    }
-    yield* scoped.provider.execute(scoped.call, scoped.context);
-  }
-
-  async computerFiles(call: ConnectorCall, context: AdapterContext) {
-    const scoped = this.scoped(call, context);
-    if (scoped.error !== undefined) throw new Error(scoped.error);
-    return scoped.provider.computerFiles?.(scoped.call, scoped.context);
+    yield* provider.execute(
+      { ...call, connectionId, tool: call.route?.toolName ?? call.tool },
+      scopedContext,
+    );
   }
 
   async resolveCall(
     call: ConnectorCall,
     context: AdapterContext,
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
-    const connectorId = call.route?.connectorId;
+    // Only a custom MCP server answers to this prefix, so an outage elsewhere cannot block it.
+    const connectorId =
+      call.route?.connectorId ?? (call.tool.startsWith("mcp__") ? "mcp" : undefined);
     if (!connectorId) {
       for (const provider of this.providers.values()) {
         const resolved = await provider.resolveCall?.(call, context);

@@ -693,6 +693,7 @@ describe("updateMemoryProviderDefaultScope", () => {
     expect(update).toHaveBeenCalledWith({
       where: { id: "cfg-1" },
       data: { defaultMemoryScope: "shared", updatedAt: expect.any(Date) },
+      include: { secret: { select: { accountRefusedAt: true } } },
     });
     expect(secretCreate).not.toHaveBeenCalled();
     expect(secretDeleteMany).not.toHaveBeenCalled();
@@ -898,9 +899,14 @@ describe("updateMemoryProviderConfig", () => {
         allowPrivateEndpoint: false,
       }),
     );
-    // The same secret record stays, so work bound to this connection keeps its identity.
+    // The same secret record stays, so work bound to this connection keeps its identity, and any
+    // earlier account refusal clears now that the provider accepted the probe.
     expect(deps.secrets.put).not.toHaveBeenCalled();
     expect(secretDeleteMany).not.toHaveBeenCalled();
+    expect(deps.prisma.secret.update).toHaveBeenCalledWith({
+      where: { id: "secret-old" },
+      data: { userId: actor.userId, accountRefusedAt: null },
+    });
     expect(upsert).toHaveBeenCalledWith(
       expect.objectContaining({ update: expect.objectContaining({ secretId: "secret-old" }) }),
     );

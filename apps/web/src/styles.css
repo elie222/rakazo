@@ -8,6 +8,14 @@
    which restyles every element on the page mid-resize. */
 @source not inline("container");
 
+/* ResizableSidePanel updates --panel-width on every pointermove frame; keeping it non-inheriting
+   prevents style invalidation across the panel's subtree during drag-resize. */
+@property --panel-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 384px;
+}
+
 /* The floating chat header draws over the transcript. The fade, the transcript's top
    padding and its scroll padding all read this clearance; it is global so fixture
    transcripts and any other surface that renders the transcript share the same spacing. */

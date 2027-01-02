@@ -54,6 +54,8 @@ function sourceRecords(): AccountExportRecord[] {
       modelId: null,
       thinkingLevel: null,
       disabledBuiltinTools: ["browser"],
+      allSkills: false,
+      allowedSkillIds: ["src-skill", "builtin:Rakazo", "src-plugin-skill"],
       teamChatAmbientEnabled: false,
       teamChatRules: "",
       crossSpaceCommunication: false,
@@ -470,6 +472,13 @@ describePostgres("account import (PostgreSQL)", () => {
     expect(child.dailyCheckIns).toBe(false);
     expect(parent.dailyCheckIns).toBe(false);
     expect(child.disabledBuiltinTools).toEqual(["browser"]);
+    const skill = await system.agentSkill.findFirstOrThrow({
+      where: { spaceId, name: "triage" },
+    });
+    expect(child.allSkills).toBe(false);
+    expect(child.allowedSkillIds).toEqual([skill.id, "builtin:Rakazo"]);
+    // A record without a limit, as in older archives, keeps every skill.
+    expect(parent.allSkills).toBe(true);
     const section = await system.botSection.findFirstOrThrow({ where: { spaceId } });
     expect(child.sectionId).toBe(section.id);
     expect(child.computer).not.toBeNull();
@@ -590,8 +599,8 @@ describePostgres("account import (PostgreSQL)", () => {
           nextRunAt: true,
           threadId: true,
           botId: true,
-          messageProvider: true,
-          eventFilters: true,
+          subscriptions: true,
+          watch: true,
         },
       }),
     ).toEqual({
@@ -601,8 +610,8 @@ describePostgres("account import (PostgreSQL)", () => {
       botId: child.id,
       // The chat trigger and the watch come over with their conditions; the webhook it had stays
       // behind with its own.
-      messageProvider: "slack",
-      eventFilters: { chat: { contains: ["invoice"] }, watch: { where: { status: ["urgent"] } } },
+      subscriptions: [{ kind: "chat", provider: "slack", contains: ["invoice"] }],
+      watch: expect.objectContaining({ filter: { where: { status: ["urgent"] } } }),
     });
     expect(await system.agentSkill.findFirstOrThrow({ where: { spaceId } })).toMatchObject({
       name: "triage",
@@ -714,7 +723,7 @@ describePostgres("account import (PostgreSQL)", () => {
         botId: "src-bot-child",
         groupId: null,
         title: "Plan",
-        pinnedAt: null,
+        pinnedAt: at,
         currentVersion: 1,
         createdAt: at,
         updatedAt: at,
@@ -737,6 +746,9 @@ describePostgres("account import (PostgreSQL)", () => {
       where: { page: { spaceId: result.spaces[0]!.id } },
       select: { source: true, code: true },
     });
+    expect(
+      await system.sidebarPin.findFirstOrThrow({ where: { spaceId: result.spaces[0]!.id } }),
+    ).toMatchObject({ createdAt: new Date(at) });
     expect(saved.source).toBe(atLimit);
     expect(saved.code).not.toBe("");
 

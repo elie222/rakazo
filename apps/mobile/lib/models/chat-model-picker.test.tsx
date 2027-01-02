@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { deferred } from "@rakazo/core/test-async";
@@ -114,7 +114,10 @@ const catalog = Array.from({ length: 11 }, (_, index) => ({
 }));
 
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
-vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../layout/side-insets", () => ({
+  useSideInsets: () => ({}),
+  useSheetPadding: () => ({}),
+}));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ bottom: 34 }),
   SafeAreaView: ({ children }: { children: ReactNode }) => createElement("div", {}, children),
@@ -402,6 +405,7 @@ vi.mock("react-native", () => {
       },
     },
     Keyboard: { dismiss: mocks.dismissKeyboard },
+    BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
     Alert: { alert: mocks.alert, prompt: mocks.prompt },
     Linking: { openURL: mocks.openURL },
     StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
@@ -495,7 +499,7 @@ vi.mock("react-native", () => {
       );
       useEffect(() => {
         if (mocks.reportVisibleRows)
-          onViewableItemsChanged({
+          onViewableItemsChanged?.({
             viewableItems: sections
               .flatMap((section) => section.data.map((item, index) => ({ index, item })))
               .slice(0, 4),
@@ -550,6 +554,26 @@ vi.mock("../../components/settings/settings-group", () => ({
       footer,
     ),
   SettingsLabel: ({ children }: { children: ReactNode }) => createElement("h2", {}, children),
+  SettingsInputRow: ({
+    accessibilityLabel,
+    value,
+    onChangeText,
+    editable = true,
+    placeholder,
+  }: {
+    accessibilityLabel?: string;
+    value?: string;
+    onChangeText?: (next: string) => void;
+    editable?: boolean;
+    placeholder?: string;
+  }) =>
+    createElement("input", {
+      "aria-label": accessibilityLabel,
+      value: value ?? "",
+      disabled: !editable,
+      placeholder,
+      onChange: (event: Event) => onChangeText?.((event.target as HTMLInputElement).value),
+    }),
   SettingsSwitch: ({ label }: { label: string }) =>
     createElement("button", { type: "button", role: "switch" }, label),
   SettingsFooter: ({ children }: { children: ReactNode }) => createElement("span", {}, children),
@@ -654,6 +678,9 @@ vi.mock("../../components/ui/text-only-mark", () => ({
   TextOnlyMark: () => createElement("i", { "data-text-only": true }),
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../../components/native/native-segmented-control", () => ({
+  NativeSegmentedControl: () => null,
+}));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({
     ref,
@@ -777,7 +804,7 @@ describe("chat model list", () => {
       try {
         mocks.params = { botId: "bot-fixture", value: "" };
         await act(async () => root.render(<BotModelScreen />));
-        expect(container.querySelector("h2")?.textContent).toBe(name);
+        expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual([`${name}, Model 1`]);
       } finally {
         i18n.activate("en");
       }
@@ -787,7 +814,8 @@ describe("chat model list", () => {
   it("checks the current model, filters by name or id, and returns the pick", async () => {
     mocks.params = { botId: "bot-fixture", value: "openrouter::vendor/model-2b" };
     await act(async () => root.render(<BotModelScreen />));
-    expect(rows()).toHaveLength(11);
+    // OpenRouter is collapsed into a single drill-down row naming the active model, with Add provider below.
+    expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual(["OpenRouter, Model 2"]);
     expect(mocks.setOptions.mock.lastCall![0].headerSearchBarOptions).toMatchObject({
       hideNavigationBar: false,
     });
@@ -798,14 +826,15 @@ describe("chat model list", () => {
         expect.objectContaining({ paddingBottom: 106 }),
       ]),
     });
-    expect(container.querySelectorAll("h2")).toHaveLength(1);
-    expect(container.querySelector("h2")?.textContent).toBe("OpenRouter");
+    // Drilling into OpenRouter shows its top 4 models (including selected Model 2) + Show more.
+    act(() => (rows()[0] as HTMLButtonElement).click());
+    expect(rows()).toHaveLength(4);
     const checked = rows().filter((row) => row.getAttribute("aria-selected") === "true");
     expect(checked.map((row) => row.textContent)).toEqual(["Model 2"]);
     expect(checked[0]!.querySelector("[data-checkmark]")).not.toBeNull();
 
     search("MODEL 1");
-    expect(rows().map((row) => row.textContent)).toEqual(["Model 11", "Model 10", "Model 1"]);
+    expect(rows().map((row) => row.textContent)).toEqual(["Model 1", "Model 10", "Model 11"]);
     search("vendor/model-7g");
     expect(rows().map((row) => row.textContent)).toEqual(["Model 7"]);
 
@@ -837,7 +866,7 @@ describe("chat model list", () => {
     expect(nextList).not.toBe(emptyList);
     act(() => mocks.setOptions.mock.lastCall![0].headerSearchBarOptions.onCancelButtonPress());
     expect(container.querySelector("ul")).not.toBe(nextList);
-    expect(rows()).toHaveLength(11);
+    expect(rows()).toHaveLength(1);
   });
 
   it("says when nothing matches", async () => {
@@ -981,7 +1010,7 @@ describe("provider connection screen", () => {
       "ModelsModel 2",
     );
     const keySection = buttonWithText("Replace API key")!.parentElement!;
-    expect(keySection.firstElementChild?.textContent).toBe("API key");
+    expect(keySection.firstElementChild?.getAttribute("aria-label")).toBe("API key");
     expect(buttonWithText("Replace API key")?.dataset.prominence).toBe("secondary");
     // A model's own limits live in its Manage model screen.
     expect(buttonWithText("Advanced")).toBeUndefined();
@@ -1036,10 +1065,10 @@ describe("provider connection screen", () => {
     expect(mocks.back).toHaveBeenCalledOnce();
   });
 
-  it("offers signing in again only once a subscription needs it", async () => {
+  it("offers signing in again on connected subscriptions whether or not reconnect is required", async () => {
     mocks.subscriptionSignIn = true;
     await renderConnection();
-    expect(buttonWithText("Sign in again")).toBeUndefined();
+    expect(buttonWithText("Sign in again")).toBeDefined();
     act(() => root.render(null));
     mocks.reconnectRequired = true;
     await renderConnection();
@@ -1256,10 +1285,7 @@ describe("provider connection settings saves", () => {
       }),
     );
     expect(buttonWithText("Save")?.disabled).toBe(true);
-    expect(
-      container.querySelector('input[aria-label="API key"]')?.parentElement?.nextElementSibling
-        ?.textContent,
-    ).toBe("Saved.");
+    expect(buttonWithText("Save")?.parentElement?.nextElementSibling?.textContent).toBe("Saved.");
     editField("Gateway ID", "gateway-updated");
     expect(container.textContent).not.toContain("Saved.");
     editField("Gateway ID", "gateway-fixture");
@@ -1348,10 +1374,12 @@ describe("model role lists", () => {
     await renderModels();
     act(() => rowButton("Main model", "Add fallback").click());
     expect(mocks.setOptions).toHaveBeenCalledWith({ title: "Add fallback" });
-    expect(pickerRows()).toHaveLength(10);
+    expect(pickerRows().map((row) => row.getAttribute("aria-label"))).toEqual(["OpenRouter"]);
     expect(mocks.setOptions.mock.calls.some(([options]) => options.headerSearchBarOptions)).toBe(
       false,
     );
+    act(() => pickerRows()[0]!.click());
+    expect(pickerRows()).toHaveLength(4);
     await act(async () =>
       pickerRows()
         .find((row) => row.textContent?.includes("Model 4"))!
@@ -1368,6 +1396,7 @@ describe("model role lists", () => {
     await renderModels();
     act(() => rowButton("Main model", "Model 2").click());
     expect(mocks.setOptions).toHaveBeenCalledWith({ title: "Main model" });
+    act(() => pickerRows()[0]!.click());
     const names = pickerRows().map((row) => row.textContent);
     expect(names).not.toContain("Model 1");
     expect(names).not.toContain("Model 3");
@@ -1494,9 +1523,7 @@ describe("model role lists", () => {
     mocks.extraProviders = true;
     await renderModels();
     act(() => rowButton("Main model", "Model 1").click());
-    expect([...container.querySelectorAll("h2")].map((heading) => heading.textContent)).toEqual([
-      "OpenRouter",
-    ]);
+    expect(pickerRows()[0]?.getAttribute("aria-label")).toBe("OpenRouter, Model 1");
     const anthropic = pickerRows().find((row) => row.textContent?.startsWith("Anthropic"))!;
     expect(anthropic.textContent).toBe("AnthropicConnect");
     expect(anthropic.dataset.chevron).toBe("right");
@@ -1705,110 +1732,78 @@ describe("initial model picker scroll", () => {
       ),
     );
   };
-  const report = () =>
-    act(() =>
-      (mocks.listProps.onViewableItemsChanged as (info: unknown) => void)({
-        viewableItems: [{ index: 0, item: choices[0] }],
-      }),
-    );
-  const fail = () =>
-    act(() =>
-      (mocks.listProps.onScrollToIndexFailed as (info: unknown) => void)({
-        averageItemLength: 50,
-        index: 24,
-      }),
-    );
 
-  it("reveals a distant selection once after the first visible rows are laid out", async () => {
-    await render();
-    expect(mocks.scrollToLocation).toHaveBeenCalledExactlyOnceWith({
-      sectionIndex: 1,
-      itemIndex: 20,
-      viewPosition: 0.5,
-      animated: false,
-    });
-    report();
-    await render("model-25");
-    searchModels("Model");
-    searchModels("");
-    report();
-    expect(mocks.scrollToLocation).toHaveBeenCalledOnce();
-  });
-
-  it("waits for an asynchronously loaded catalog", async () => {
-    await act(async () =>
-      root.render(
-        <ModelPickerList choices={null} selectedKey="model-20" onSelect={() => undefined} />,
-      ),
-    );
-    expect(mocks.scrollToLocation).not.toHaveBeenCalled();
-    await render();
-    expect(mocks.scrollToLocation).toHaveBeenCalledExactlyOnceWith({
-      sectionIndex: 1,
-      itemIndex: 20,
-      viewPosition: 0.5,
-      animated: false,
-    });
-  });
-
-  it.each(["first", "model-0", "missing"])(
-    "leaves the initial viewport alone for %s",
-    async (key) => {
-      await render(key);
-      report();
-      expect(mocks.scrollToLocation).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each(["query", "drag"])("cancels a pending reveal after %s", async (interaction) => {
-    mocks.reportVisibleRows = false;
-    await render();
-    if (interaction === "query") {
-      searchModels("Model");
-      searchModels("");
-    } else act(() => (mocks.listProps.onScrollBeginDrag as () => void)());
-    report();
+  it("always starts at the top even when the selected model is further down", async () => {
+    await render("model-20");
     expect(mocks.scrollToLocation).not.toHaveBeenCalled();
   });
 
-  it("moves the render window and retries an unmeasured location only once", async () => {
-    vi.useFakeTimers();
-    await render();
-    fail();
-    expect(mocks.scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 1200, animated: false });
-    act(() => vi.advanceTimersByTime(100));
-    expect(mocks.scrollToLocation).toHaveBeenCalledTimes(2);
-    fail();
-    act(() => vi.advanceTimersByTime(100));
-    expect(mocks.scrollToLocation).toHaveBeenCalledTimes(2);
-  });
-
-  it.each(["query", "drag", "unmount"])("cancels the retry after %s", async (interaction) => {
-    vi.useFakeTimers();
-    await render();
-    fail();
-    if (interaction === "query") searchModels("Model");
-    else if (interaction === "drag") act(() => (mocks.listProps.onScrollBeginDrag as () => void)());
-    else act(() => root.render(null));
-    act(() => vi.advanceTimersByTime(100));
-    expect(mocks.scrollToLocation).toHaveBeenCalledOnce();
-  });
-
-  it("skips a queued scroll retry if the sections shrink before the timer fires", async () => {
-    vi.useFakeTimers();
-    await render();
-    fail();
+  it("drills into OpenRouter -> vendor -> models and steps back via header", async () => {
+    const onSelect = vi.fn();
+    const routerChoices = [
+      {
+        key: "anthropic::claude-sonnet-4.5",
+        label: "Claude Sonnet 4.5 (Anthropic)",
+        provider: "anthropic",
+        providerLabel: "Anthropic",
+        modelLabel: "Claude Sonnet 4.5",
+        modelId: "claude-sonnet-4.5",
+      },
+      {
+        key: "openrouter::anthropic/claude-opus-5.5",
+        label: "Anthropic: Claude Opus 5.5 (OpenRouter)",
+        provider: "openrouter",
+        providerLabel: "OpenRouter",
+        modelLabel: "Anthropic: Claude Opus 5.5",
+        modelId: "anthropic/claude-opus-5.5",
+      },
+      {
+        key: "openrouter::deepseek/deepseek-v4.1-flash",
+        label: "DeepSeek: DeepSeek V4.1 Flash (OpenRouter)",
+        provider: "openrouter",
+        providerLabel: "OpenRouter",
+        modelLabel: "DeepSeek: DeepSeek V4.1 Flash",
+        modelId: "deepseek/deepseek-v4.1-flash",
+      },
+    ];
     await act(async () =>
       root.render(
         <ModelPickerList
-          choices={[choices[0]!]}
-          selectedKey="model-20"
-          onSelect={() => undefined}
+          latestOnly
+          choices={routerChoices}
+          selectedKey="openrouter::anthropic/claude-opus-5.5"
+          onSelect={onSelect}
         />,
       ),
     );
-    act(() => vi.advanceTimersByTime(100));
-    expect(mocks.scrollToLocation).toHaveBeenCalledOnce();
+    const buttons = () => [...container.querySelectorAll("li button")];
+    expect(buttons().map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Claude Sonnet 4.5 (Anthropic)",
+      "OpenRouter, Claude Opus 5.5",
+    ]);
+
+    // Tap OpenRouter -> shows vendor drill rows.
+    act(() => (buttons()[1] as HTMLButtonElement).click());
+    expect(buttons().map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Anthropic, Claude Opus 5.5",
+      "DeepSeek",
+    ]);
+    expect(mocks.setOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "OpenRouter", headerBackVisible: false }),
+    );
+
+    // Tap Anthropic -> shows Anthropic's OpenRouter models and selects one.
+    act(() => (buttons()[0] as HTMLButtonElement).click());
+    expect(buttons().map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Anthropic: Claude Opus 5.5 (OpenRouter)",
+    ]);
+    expect(mocks.setOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Anthropic", headerBackVisible: false }),
+    );
+    act(() => (buttons()[0] as HTMLButtonElement).click());
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "openrouter::anthropic/claude-opus-5.5" }),
+    );
   });
 
   it("reserves the floating header height without automatic double insets", async () => {
@@ -1992,7 +1987,7 @@ describe("several connections for one provider", () => {
         .find((button) => button.textContent === "Add fallback")!
         .click(),
     );
-    expect([...container.querySelectorAll("h2")].map((heading) => heading.textContent)).toEqual([
+    expect(pickerRows().map((row) => row.getAttribute("aria-label"))).toEqual([
       "OpenRouter",
       "OpenRouter (Work)",
     ]);

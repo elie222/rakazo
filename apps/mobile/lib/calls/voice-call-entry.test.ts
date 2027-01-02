@@ -182,6 +182,25 @@ it.each([false, true])(
   },
 );
 
+it("prefers on-device TinyASR for dictation and calls even when a cloud transcriber is configured", async () => {
+  const fakes = {
+    ...deps({
+      deviceVoice: false,
+      dictation: true,
+      status: { ready: true, transcribe: true },
+    }),
+    loadTinyAsrEnabled: async () => true,
+  };
+  await expect(resolveVoiceCallPlan(fakes, "dictation")).resolves.toEqual({
+    kind: "device",
+    transcribe: false,
+  });
+  await expect(resolveVoiceCallPlan(fakes, "call")).resolves.toEqual({
+    kind: "provider",
+    transcribe: false,
+  });
+});
+
 describe("probeProviderTranscribe", () => {
   it("is true only when the provider is ready to transcribe", async () => {
     const loadVoiceStatus = vi.fn(async () => ({ ready: true, transcribe: true }));

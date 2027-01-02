@@ -55,7 +55,11 @@ export interface PhoneMediaCodec {
  * places a call gets one of their own, bought when their first call is approved.
  */
 export interface TelephonyProvider {
-  describe(): AdapterDescriptor<{ offline?: boolean }>;
+  describe(): AdapterDescriptor<{
+    offline?: boolean;
+    /** What a minute of a call costs the deployment, in USD; absent when it pays nothing. */
+    minuteCostUsd?: number;
+  }>;
   /** Buys a voice number; calls to it fetch `voiceUrl`, which answers with `inboundResponse`. */
   buyNumber(
     input: { voiceUrl: string },
