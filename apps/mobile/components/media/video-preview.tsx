@@ -15,6 +15,7 @@ export function VideoPreview({
   name,
   autoPlay,
   preview,
+  fullscreenRequest,
   onError,
   onDuration,
 }: {
@@ -22,6 +23,7 @@ export function VideoPreview({
   name: string;
   autoPlay?: boolean;
   preview?: boolean;
+  fullscreenRequest?: number;
   onError?: () => void;
   onDuration?: (seconds: number) => void;
 }) {
@@ -41,6 +43,7 @@ export function VideoPreview({
         name={name}
         autoPlay={autoPlay}
         preview={preview}
+        fullscreenRequest={fullscreenRequest}
         onError={onError}
         onDuration={onDuration}
       />

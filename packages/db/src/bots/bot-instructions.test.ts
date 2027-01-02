@@ -4,6 +4,8 @@ import { InstructionConflictError, writeBotInstructions } from "./bot-instructio
 function fixture() {
   const bot = {
     id: "bot-1",
+    spaceId: "space-1",
+    userId: "user-1",
     instructions: "Draft only",
     instructionHistory: [] as Array<{
       id: string;
@@ -12,26 +14,73 @@ function fixture() {
       createdAt: string;
     }>,
   };
+  const revisions: Array<{
+    id: string;
+    targetKind: string;
+    targetId: string;
+    revision: number;
+    content: string | null;
+    afterContent: string | null;
+    reason: string | null;
+    createdAt: Date;
+  }> = [];
   const tx = {
     $queryRaw: vi.fn(async () => []),
     bot: {
       findUniqueOrThrow: vi.fn(async () => bot),
       update: vi.fn(async ({ data }: { data: Partial<typeof bot> }) => Object.assign(bot, data)),
     },
+    contentRevision: {
+      findFirst: vi.fn(
+        async ({ where }: { where: { id?: string; targetKind: string; targetId: string } }) => {
+          const matching = revisions
+            .filter(
+              (r) =>
+                r.targetKind === where.targetKind &&
+                r.targetId === where.targetId &&
+                (where.id === undefined || r.id === where.id),
+            )
+            .sort((a, b) => b.revision - a.revision);
+          return matching[0] ?? null;
+        },
+      ),
+      create: vi.fn(
+        async ({
+          data,
+        }: {
+          data: {
+            id: string;
+            targetKind: string;
+            targetId: string;
+            revision: number;
+            content: string | null;
+            afterContent: string | null;
+            reason: string | null;
+            createdAt?: Date;
+          };
+        }) => {
+          const row = { ...data, createdAt: data.createdAt ?? new Date() };
+          revisions.push(row);
+          return row;
+        },
+      ),
+    },
   };
-  return { bot, tx };
+  return { bot, revisions, tx };
 }
 
 describe("instruction history", () => {
-  it("keeps the last 20 prior versions, restores without losing history, and rejects stale undo", async () => {
-    const { bot, tx } = fixture();
+  it("keeps unlimited revisions in content_revisions, restores any version, and rejects stale undo", async () => {
+    const { bot, revisions, tx } = fixture();
     for (let index = 0; index < 25; index++)
       await writeBotInstructions(tx as never, {
         botId: bot.id,
         instructions: `Version ${index}`,
         reason: "Learned preference",
       });
+    // Compat-shim JSONB stays capped at 20 while content_revisions keeps all 25.
     expect(bot.instructionHistory).toHaveLength(20);
+    expect(revisions).toHaveLength(25);
     expect(bot.instructionHistory[0]!.instructions).toBe("Version 23");
     const versionId = bot.instructionHistory[0]!.id;
     await expect(
@@ -50,8 +99,16 @@ describe("instruction history", () => {
       reason: "Restore",
     });
     expect(bot.instructions).toBe("Version 23");
-    expect(bot.instructionHistory[0]!.instructions).toBe("Version 24");
-    expect(bot.instructionHistory).toHaveLength(20);
+    expect(revisions).toHaveLength(26);
+    // Can also restore the very first version (#1), past the old 20-entry limit.
+    const oldestId = revisions[0]!.id;
+    await writeBotInstructions(tx as never, {
+      botId: bot.id,
+      versionId: oldestId,
+      expectedInstructions: "Version 23",
+      reason: "Restore oldest",
+    });
+    expect(bot.instructions).toBe("Draft only");
     await expect(
       writeBotInstructions(tx as never, {
         botId: bot.id,

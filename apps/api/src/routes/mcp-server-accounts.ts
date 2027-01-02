@@ -10,6 +10,7 @@ import {
   ClientError,
   customMcpServerInput,
   deriveMcpSlug,
+  isRecord,
   MCP_PRESET_CONNECTOR_ID,
   mcpPresetForBlock,
   normalizeMcpEndpoint,
@@ -27,6 +28,7 @@ import {
   IsolationError,
   isUniqueViolation,
   lockOwner,
+  lockRows,
   lockSpacePolicy,
   mcpServerIn,
   mcpServerToolKeys,
@@ -239,7 +241,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
             await lockOwner(tx, actor.userId, "names:mcpServer");
             await lockSpacePolicy(tx, actor.spaceId);
             await lockMcpOAuthMaterial(tx, parent.id);
-            await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${parent.id} FOR UPDATE`;
+            await lockRows(tx, { mcp_servers: parent.id });
             // Read under the lock, so an access change saved meanwhile reaches the account.
             const current = await tx.mcpServer.findFirst({
               where: ownParent,
@@ -336,9 +338,9 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
     actor: Actor,
     { name, endpoint: address, account, card }: RpcInput<"mcp/servers/connect">,
   ) {
-    if (card && account?.addName === undefined)
+    if (card && !account)
       await deps.prisma.$transaction(
-        (tx) => checkAppAccount(tx, actor, card, account?.id, address),
+        (tx) => checkAppAccount(tx, actor, card, undefined, address),
         THREAD_LOCK_TRANSACTION_OPTIONS,
       );
     if (account) {
@@ -363,11 +365,28 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
       if (!row || normalizeMcpEndpoint(row.endpoint) !== normalizeMcpEndpoint(address))
         throw new AppCardChangedError();
       await assertMcpConnectionAllowed(deps.prisma, actor, row);
-      return mcpServerDto(
+      const server = mcpServerDto(
         row,
         await ctx.mcpOAuth.summaryFor(row, actor),
         await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
       );
+      const event = await deps.prisma.$transaction(
+        (tx) =>
+          checkAppAccount(
+            tx,
+            actor,
+            card,
+            account.id,
+            address,
+            !account.editClient && server.oauthStatus === "connected" && !server.organization
+              ? server.accountOfId
+              : undefined,
+          ),
+        THREAD_LOCK_TRANSACTION_OPTIONS,
+      );
+      if (event)
+        await bestEffort("notify account card", deps.events.notify(card.threadId, event.seq));
+      return server;
     }
     const config = McpServerConfigInput.parse(customMcpServerInput(name, address));
     // The same address in another form ("https://host/" for "https://host") is the same server.
@@ -438,7 +457,7 @@ async function readAccountCard(
 ) {
   const { threadId, messageId } = card;
   await assertThreadVisible(tx, actor, threadId);
-  await tx.$executeRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+  await lockRows(tx, { threads: threadId });
   const message = await tx.message.findFirst({
     where: {
       id: messageId,
@@ -471,6 +490,7 @@ export async function checkAppAccount(
   card: NonNullable<RpcInput<"mcp/servers/connect">["card"]>,
   serverId: string | undefined,
   endpoint: string | null,
+  connectedParentId?: string | null,
 ) {
   const message = await readAccountCard(tx, actor, card);
   const block = storedMessageBlocks(message).find(
@@ -483,12 +503,33 @@ export async function checkAppAccount(
     throw new AppCardChangedError();
   const target = block.accountServerId ?? block.accountParentId;
   const preset = mcpPresetForBlock(block);
+  if (!preset?.url || normalizeMcpEndpoint(preset.url) !== normalizeMcpEndpoint(endpoint))
+    throw new AppCardChangedError();
+  if (!target || serverId === target) return;
   if (
-    (target && serverId !== target) ||
-    !preset?.url ||
-    normalizeMcpEndpoint(preset.url) !== normalizeMcpEndpoint(endpoint)
+    !serverId ||
+    block.accountServerId ||
+    !connectedParentId ||
+    connectedParentId !== block.accountParentId
   )
     throw new AppCardChangedError();
+  const parent = await tx.mcpServer.findFirst({
+    where: {
+      id: connectedParentId,
+      accounts: {
+        some: { id: serverId, userId: actor.userId, enabled: true, organizationId: null },
+      },
+      userId: actor.userId,
+      organizationId: null,
+      spaceId: actor.spaceId,
+      enabled: true,
+      accountOfId: null,
+      installId: null,
+    },
+    select: { id: true, endpoint: true, enabled: true },
+  });
+  if (!parent) throw new AppCardChangedError();
+  return bindAccountToCard(tx, actor, card, parent, serverId, message);
 }
 
 /** Persist the target before opening a browser. An abandoned or remounted card resumes the same account. */
@@ -498,9 +539,10 @@ async function bindAccountToCard(
   card: NonNullable<McpServerAccountInput["card"]>,
   parent: { id: string; endpoint: string | null; enabled: boolean },
   serverId: string,
+  loaded?: Awaited<ReturnType<typeof readAccountCard>>,
 ) {
   const { threadId, messageId } = card;
-  const message = await readAccountCard(tx, actor, card);
+  const message = loaded ?? (await readAccountCard(tx, actor, card));
   const parentId = parent.id;
   // Only a deleted account may be replaced. A concurrent second click must roll back.
   const previous = storedMessageBlocks(message).find(
@@ -536,9 +578,6 @@ async function bindAccountToCard(
     payload: { messageId, role: "bot", blocks: next.blocks },
   });
 }
-
-const isRecord = (value: unknown): value is object =>
-  Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
 type McpServerRow = Awaited<ReturnType<Prisma.TransactionClient["mcpServer"]["update"]>>;
 
@@ -761,8 +800,7 @@ export function movedToolKeys(
   return [server, ...accounts].flatMap(mcpServerToolKeys);
 }
 
-/** Locks a server and the accounts moving with it in ascending id order, the order saved-client
- * changes lock linked servers in, so the two can't deadlock. Runs before either is read. */
+/** Locks a server and the accounts moving with it before either is read. */
 export async function lockServerAndMoves(
   tx: Prisma.TransactionClient,
   actor: Actor,
@@ -772,17 +810,18 @@ export async function lockServerAndMoves(
   const ids = [serverId, ...(moves ?? []).map((move) => move.id)].sort();
   for (const id of ids) await lockMcpOAuthMaterial(tx, id);
   if (!moves?.length) return;
-  // Assignment saves lock rows by database ID. Take the parent and the planned
-  // accounts in that order before rechecking the parent and move plan.
-  await runAsSystemInTransaction(
-    tx,
-    ACCOUNT_MOVE_REASON,
-    () =>
-      tx.$queryRaw`SELECT id FROM mcp_servers WHERE "userId" = ${actor.userId}
-      AND "organizationId" IS NULL AND id = ANY(${ids}::text[])
-      AND (id = ${serverId} OR "accountOfId" = ${serverId})
-      ORDER BY id FOR UPDATE`,
-  );
+  await runAsSystemInTransaction(tx, ACCOUNT_MOVE_REASON, async () => {
+    const owned = await tx.mcpServer.findMany({
+      where: {
+        userId: actor.userId,
+        organizationId: null,
+        id: { in: ids },
+        OR: [{ id: serverId }, { accountOfId: serverId }],
+      },
+      select: { id: true },
+    });
+    await lockRows(tx, { mcp_servers: owned.map((row) => row.id) });
+  });
 }
 
 /** Checks each moved account in its own Space, so one kept to a Space the caller is not in

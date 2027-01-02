@@ -17,6 +17,11 @@ export function routineWatchNote(watched: string, detail: string | null, fromApp
   return `${ROUTINE_WATCH_NOTE_START}${watched}).\n${fromApp ? ROUTINE_APP_DATA_NOTE : ""}What changed since the last check:\n${detail ?? "(no detail)"}`;
 }
 
+/** Appended when an untracked HTTPS watch wakes the bot several checks in a row. */
+export function routineNoisyHttpWatchHint(consecutiveChanges: number): string {
+  return `\n\nNote: This HTTPS watch has detected a change ${consecutiveChanges} checks in a row without watch.track. If a volatile JSON field (such as updated_at or a timestamp) is changing every check, inspect the JSON and call schedule_update with watch.track so quiet checks stay free.`;
+}
+
 /** A restock note: what the product page said. */
 export function routineRestockNote(variant: string | undefined, detail: string | null): string {
   return `${ROUTINE_RESTOCK_NOTE_START}${variant ? ` (${variant})` : ""}).\n${detail ?? "(no detail)"}`;

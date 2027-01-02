@@ -105,11 +105,7 @@ function ImageTile({
   count?: string;
   onOpen: () => void;
 }) {
-  const { src, failed, onError, retry } = useArtifactImageLoad(
-    image.target,
-    image.artifactId,
-    visible,
-  );
+  const { src, failed, retry } = useArtifactImageLoad(image.target, image.artifactId, visible);
   const name = count ? "" : image.name;
   const tile =
     "relative aspect-[2/3] min-w-0 shrink basis-[10.5rem] overflow-hidden rounded-xl bg-muted";
@@ -123,13 +119,7 @@ function ImageTile({
       className={tile}
     >
       {src ? (
-        <img
-          src={src}
-          alt={name}
-          loading="lazy"
-          onError={onError}
-          className="size-full object-contain"
-        />
+        <img src={src} alt={name} loading="lazy" className="size-full object-contain" />
       ) : (
         <span className="flex size-full items-end bg-muted p-2 text-label break-words text-muted-foreground">
           {name}
@@ -263,12 +253,7 @@ function LightboxPicture({
   onMarked: (sent: boolean) => void;
 }) {
   const { t } = useLingui();
-  const { src, failed, onError, retry } = useArtifactImageLoad(
-    image.target,
-    image.artifactId,
-    true,
-    keeper,
-  );
+  const { src, failed, retry } = useArtifactImageLoad(image.target, image.artifactId, true, keeper);
   if (marking && src)
     return (
       <Suspense>
@@ -285,7 +270,6 @@ function LightboxPicture({
       <img
         src={src}
         alt={image.name}
-        onError={onError}
         className="max-h-full max-w-[calc(100%-6rem)] cursor-zoom-out rounded-xl object-contain"
       />
       <div className="absolute end-12 top-2 flex gap-2">
@@ -368,7 +352,7 @@ export function ImageLightbox({
         onClick={(event) => {
           if (!marking && !(event.target as Element).closest("button")) onClose();
         }}
-        className="flex h-[min(88vh,52rem)] w-[min(94vw,60rem)] max-w-none flex-col gap-0 bg-transparent p-0 shadow-none ring-0 sm:max-w-none"
+        className="flex h-[min(88vh,52rem)] w-[min(94vw,60rem)] max-w-none flex-col gap-0 overflow-visible bg-transparent p-0 shadow-none ring-0 sm:max-w-none"
       >
         <DialogTitle className="sr-only">{current.name}</DialogTitle>
         <div className="relative flex min-h-0 flex-1 items-center justify-center">

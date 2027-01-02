@@ -27,6 +27,7 @@ import {
   splitErrorToolResultImages,
   transformMessages,
 } from "@earendil-works/pi-ai/api/transform-messages";
+import { errorMessage, requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizeSensitiveText } from "../../../runtime/pi/pi-runtime-errors.js";
 import { modelStreamIdleTimeoutMs } from "../../../runtime/pi/pi-runtime-limits.js";
@@ -49,42 +50,10 @@ import {
   transcriptHashes,
   workingFolder,
 } from "./sessions.js";
+import { startToolInventory, TOOL_SERVER } from "./tool-inventory.js";
 
 /** The CLI lists each MCP tool as `mcp__<server>__<tool>`. */
-const TOOL_SERVER = "rakazo";
 const TOOL_PREFIX = `mcp__${TOOL_SERVER}__`;
-
-/**
- * A stdio MCP server that only lists Rakazo's tools to the CLI. It never runs one: the CLI runs
- * in `dontAsk` mode with nothing allowed and stops after one turn, so a tool call comes back to
- * Rakazo, which runs it with its own approvals.
- */
-const INVENTORY_SERVER = `import { readFileSync } from "node:fs";
-import { createInterface } from "node:readline";
-const tools = JSON.parse(readFileSync(process.argv[2], "utf8"));
-const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
-for await (const line of createInterface({ input: process.stdin })) {
-  let request;
-  try { request = JSON.parse(line); } catch { continue; }
-  if (request === null || typeof request !== "object" || request.id === undefined) continue;
-  const { id, method, params } = request;
-  if (method === "initialize") {
-    send({ id, result: {
-      protocolVersion: params?.protocolVersion ?? "2025-06-18",
-      capabilities: { tools: {} },
-      serverInfo: { name: "${TOOL_SERVER}", version: "1" },
-    } });
-  } else if (method === "tools/list") {
-    send({ id, result: { tools } });
-  } else if (method === "tools/call") {
-    send({ id, result: { isError: true, content: [{ type: "text", text: "Rakazo runs its tools itself." }] } });
-  } else if (method === "ping") {
-    send({ id, result: {} });
-  } else {
-    send({ id, error: { code: -32601, message: "Method not found" } });
-  }
-}
-`;
 
 type Block = Record<string, unknown>;
 interface Frame {
@@ -269,26 +238,19 @@ class Aborted extends Error {}
  * something at least on every retry and every streamed token and reads its input as it comes, so
  * a long silence means it is stuck.
  */
-function exchange<T>(step: Promise<T>, signal: AbortSignal | undefined, idleMs: number) {
-  let timer: NodeJS.Timeout | undefined;
-  let onAbort: (() => void) | undefined;
-  return Promise.race([
-    step,
-    new Promise<never>((_, reject) => {
-      if (idleMs > 0) {
-        timer = setTimeout(
-          () => reject(new Error("Claude Code stopped responding. Try again.")),
-          idleMs,
-        );
-      }
-      onAbort = () => reject(new Aborted("Request was aborted"));
-      if (signal?.aborted) onAbort();
-      signal?.addEventListener("abort", onAbort, { once: true });
-    }),
-  ]).finally(() => {
-    clearTimeout(timer);
-    if (onAbort) signal?.removeEventListener("abort", onAbort);
-  });
+async function exchange<T>(step: Promise<T>, signal: AbortSignal | undefined, idleMs: number) {
+  const deadline =
+    idleMs > 0
+      ? requestDeadline(idleMs, "Claude Code stopped responding. Try again.", signal)
+      : undefined;
+  try {
+    return await withAbort(step, deadline?.signal ?? signal);
+  } catch (error) {
+    if (signal?.aborted) throw new Aborted("Request was aborted");
+    throw error;
+  } finally {
+    deadline?.dispose();
+  }
 }
 
 /** Reads the CLI's next stream-json event. */
@@ -374,6 +336,7 @@ export function streamClaudeCode(
   void (async () => {
     let child: ClaudeCodeProcess | undefined;
     let files: string | undefined;
+    let inventory: Awaited<ReturnType<typeof startToolInventory>> | undefined;
     /** The session this step continues, and the sessions it started, settled at the end. */
     let taken: { session: SavedSession; key: string } | undefined;
     let place: { configDir: string; cwd: string } | undefined;
@@ -432,22 +395,11 @@ export function streamClaudeCode(
         "--disable-slash-commands",
       ];
       if (tools.length) {
-        const manifestFile = join(files, "tools.json");
-        const server = join(files, "inventory.mjs");
+        inventory = await startToolInventory(manifest);
         const config = join(files, "mcp.json");
-        await writeFile(manifestFile, JSON.stringify(manifest), { mode: 0o600 });
-        await writeFile(server, INVENTORY_SERVER, { mode: 0o600 });
         await writeFile(
           config,
-          JSON.stringify({
-            mcpServers: {
-              [TOOL_SERVER]: {
-                type: "stdio",
-                command: process.execPath,
-                args: [server, manifestFile],
-              },
-            },
-          }),
+          JSON.stringify({ mcpServers: { [TOOL_SERVER]: inventory.config } }),
           { mode: 0o600 },
         );
         args.push("--mcp-config", config);
@@ -777,9 +729,7 @@ export function streamClaudeCode(
           refused = true;
           getLogger().warn(
             "Claude Code could not continue its session; replaying the conversation",
-            {
-              error: error instanceof Error ? error.message : String(error),
-            },
+            { error },
           );
           child?.stop();
         }
@@ -791,15 +741,14 @@ export function streamClaudeCode(
         ? "Request was aborted"
         : (error as NodeJS.ErrnoException)?.code === "ENOENT"
           ? CLAUDE_CODE_NOT_INSTALLED_ERROR
-          : error instanceof Error
-            ? error.message
-            : String(error);
+          : errorMessage(error);
       stream.push({ type: "error", reason: output.stopReason, error: output });
       stream.end();
     } finally {
       options.signal?.removeEventListener("abort", stop);
       // One turn is all Rakazo asks for: the CLI is done once the reply is complete.
       child?.stop();
+      await inventory?.close();
       if (place) {
         for (const id of launched) if (id !== saved) forgetSessionFiles({ id, ...place });
       }

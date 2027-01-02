@@ -1,15 +1,14 @@
 import { marketing } from "../marketing-site";
 import type { Locale } from "./locales";
-import { DEFAULT_LOCALE, isLocale, LOCALES } from "./locales";
+import { DEFAULT_LOCALE, isLocale } from "./locales";
 
 /**
  * Pages that exist in more languages than English, keyed by their English path, with the
  * locales each one is translated into. The translation of `/path/` lives at `/{locale}/path/`.
+ * The marketing pages list them, the home page included.
  */
-export const TRANSLATED_PAGES: Readonly<Record<string, readonly Locale[]>> = {
-  "/": LOCALES.filter((locale) => locale !== DEFAULT_LOCALE),
-  ...marketing.translatedPages,
-};
+export const TRANSLATED_PAGES: Readonly<Record<string, readonly Locale[]>> =
+  marketing.translatedPages ?? {};
 
 export type PageVersion = { locale: Locale; path: string };
 

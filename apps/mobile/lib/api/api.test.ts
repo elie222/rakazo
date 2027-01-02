@@ -1065,6 +1065,42 @@ describe("mobile API requests", () => {
     expect(store.get("rakazo.session_token")).toBe("session-token");
   });
 
+  it("rejects an expired session and recovers a stale Space for a pinned me read", async () => {
+    const store = new Map([
+      ["rakazo.session_token", "session-token"],
+      ["rakazo.space_id", "space-removed"],
+    ]);
+    mockSecureStore(store);
+    await loadApiBase();
+    const rejected = vi.fn();
+    const unsubscribe = subscribeSessionRejected(rejected);
+    try {
+      const staleSpaceFetch = vi
+        .fn()
+        .mockResolvedValueOnce(rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized"))
+        .mockResolvedValueOnce(jsonResponse({ json: { billingEnabled: true } }));
+      vi.stubGlobal("fetch", staleSpaceFetch);
+      await expect(
+        rpc("me", {}, { requestContext: await captureApiRequestContext() }),
+      ).resolves.toEqual({ billingEnabled: true });
+      expect(selectedSpaceId()).toBeNull();
+      expect(store.has("rakazo.space_id")).toBe(false);
+      expect(rejected).not.toHaveBeenCalled();
+
+      const deadSessionFetch = vi
+        .fn()
+        .mockResolvedValueOnce(rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized"));
+      vi.stubGlobal("fetch", deadSessionFetch);
+      await expect(
+        rpc("me", {}, { requestContext: await captureApiRequestContext() }),
+      ).rejects.toThrow("Unauthorized");
+      expect(rejected).toHaveBeenCalledOnce();
+      expect(store.has("rakazo.session_token")).toBe(false);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("checks Space access before treating a 401 as a rejected session", async () => {
     const store = new Map<string, string>([
       ["rakazo.session_token", "session-token"],

@@ -1,11 +1,10 @@
-import { Trans } from "@lingui/react/macro";
+import { Plural, Trans } from "@lingui/react/macro";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "@rakazo/core";
 import { Badge } from "@rakazo/ui-web";
 import type { MouseEvent } from "react";
 import { BuiCard } from "../ai/primitives";
-import { CloudAgentMissingFiles } from "./CloudAgentMissingFiles";
 
 export function CloudAgentCard({
   block,
@@ -14,14 +13,18 @@ export function CloudAgentCard({
 }) {
   const { open, dialog } = useExternalLinkOpener();
   const prHref = cloudAgentHttpsUrl(block.prUrl);
-  const href = prHref ?? cloudAgentHttpsUrl(block.url);
+  const agentHref = cloudAgentHttpsUrl(block.url);
+  const href = prHref ?? agentHref;
   const hold = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 && event.button !== 1) return;
     event.preventDefault();
     open(event.currentTarget.href);
   };
   const content = (
-    <div className="flex flex-col gap-2 px-4 py-3">
+    <BuiCard
+      className="flex w-80 max-w-full flex-col gap-2 border border-border px-4 py-3 text-body text-foreground"
+      data-testid="cloud-agent-card"
+    >
       <div className="flex items-start justify-between gap-3">
         <span className="min-w-0 font-medium wrap-anywhere" dir="auto">
           {block.title}
@@ -58,36 +61,50 @@ export function CloudAgentCard({
           {block.branch}
         </span>
       ) : null}
-    </div>
+    </BuiCard>
   );
+  const missing = block.missingFiles;
   return (
     <>
-      <BuiCard
-        className="w-80 max-w-full border border-border text-body text-foreground"
-        data-testid="cloud-agent-card"
-      >
-        {href ? (
-          <a
-            href={href}
-            target="_blank"
-            rel="noreferrer"
-            className="block no-underline"
-            onClick={hold}
-            onAuxClick={hold}
-          >
-            {content}
-          </a>
-        ) : (
-          content
-        )}
-        {block.missingFiles ? (
-          <CloudAgentMissingFiles
-            missingFiles={block.missingFiles}
-            href={cloudAgentHttpsUrl(block.url)}
-            onOpen={hold}
+      {href ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          className="block max-w-full no-underline"
+          onClick={hold}
+          onAuxClick={hold}
+        >
+          {content}
+        </a>
+      ) : (
+        content
+      )}
+      {missing ? (
+        <div className="mt-1 w-80 max-w-full px-4 text-label text-muted-foreground">
+          <Plural
+            value={missing.length}
+            _0="Any files it made could not be copied"
+            one="# file could not be copied"
+            other="# files could not be copied"
           />
-        ) : null}
-      </BuiCard>
+          <div className="line-clamp-3 wrap-anywhere" dir="auto">
+            {missing.join(", ")}
+          </div>
+          {agentHref ? (
+            <a
+              href={agentHref}
+              target="_blank"
+              rel="noreferrer"
+              className="text-foreground underline"
+              onClick={hold}
+              onAuxClick={hold}
+            >
+              <Trans>Open agent</Trans>
+            </a>
+          ) : null}
+        </div>
+      ) : null}
       {dialog}
     </>
   );

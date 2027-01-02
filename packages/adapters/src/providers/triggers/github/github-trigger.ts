@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   AppTriggerDescriptor,
   AppTriggerOAuthExchangeResult,
@@ -8,7 +7,8 @@ import type {
   AppTriggerUnsubscribeInput,
   AppTriggerWebhookOutcome,
 } from "@rakazo/adapter-kit";
-import { ClientError, isRecord } from "@rakazo/core";
+import { ClientError, cancelResponseBody, isRecord } from "@rakazo/core";
+import { verifyHexHmac } from "@rakazo/core/node/secret-equals";
 import type {
   StoredTriggerAccount,
   VerifyWebhookInput,
@@ -20,7 +20,6 @@ import {
   isForkCiRun,
 } from "../../../webhooks/github-payload.js";
 
-const GITHUB_SIGNATURE_RE = /^sha256=[0-9a-f]{64}$/;
 const INSTALLATION_ID_RE = /^\d{1,20}$/;
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -140,9 +139,7 @@ function hasValidSignature(
   secret: string,
   rawBody: string,
 ): boolean {
-  if (!signature || !GITHUB_SIGNATURE_RE.test(signature)) return false;
-  const expected = `sha256=${createHmac("sha256", secret).update(rawBody).digest("hex")}`;
-  return timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+  return verifyHexHmac(signature, secret, rawBody, "sha256=");
 }
 
 function asObject(value: unknown): Record<string, unknown> | undefined {
@@ -277,7 +274,7 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
-      await response.body?.cancel();
+      cancelResponseBody(response);
       return { ok: false, reason: "http" };
     }
     const body = (await response.json()) as { access_token?: string; refresh_token?: string };
@@ -338,7 +335,7 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
         },
       );
       if (!response.ok) {
-        await response.body?.cancel();
+        cancelResponseBody(response);
         throw new ClientError("FORBIDDEN", "Could not verify GitHub App installation access.");
       }
       const body = (await response.json()) as {
@@ -365,7 +362,7 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       },
     );
-    await response.body?.cancel();
+    cancelResponseBody(response);
     if (response.status === 200) return "ok";
     if (response.status === 401) return "unauthorized";
     if (response.status === 403 || response.status === 404) return "denied";

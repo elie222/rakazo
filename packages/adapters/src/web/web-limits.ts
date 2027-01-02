@@ -1,4 +1,4 @@
-import { sliceWellFormed } from "@rakazo/core";
+import { deadlineSignal, sliceWellFormed } from "@rakazo/core";
 
 export const DEFAULT_WEB_SEARCH_MAX_RESULTS = 5;
 export const MAX_WEB_SEARCH_RESULTS = 10;
@@ -57,4 +57,45 @@ export function clampMaxChars(value: unknown): number {
   const n = toNumber(value);
   if (!Number.isFinite(n)) return DEFAULT_WEB_FETCH_MAX_CHARS;
   return Math.min(MAX_WEB_FETCH_MAX_CHARS, Math.max(MIN_WEB_FETCH_MAX_CHARS, Math.floor(n)));
+}
+
+export const MCP_WEB_USER_AGENT = "Rakazo/0.1 (+https://github.com/elie222/rakazo; web tools)";
+
+export function describeMcpWebProvider(id: string, searchCostUsd?: number) {
+  return {
+    id,
+    contractVersion: "1",
+    adapterVersion: "0.1.0",
+    capabilities: {
+      search: true,
+      fetch: true,
+      keyless: true,
+      native: false,
+      readability: true,
+      ...(searchCostUsd !== undefined ? { searchCostUsd } : {}),
+    },
+  };
+}
+
+export function webRequestSignal(
+  parentSignals: Array<AbortSignal | undefined>,
+  timeoutMs = 30_000,
+): AbortSignal {
+  const active = parentSignals.filter((signal): signal is AbortSignal => Boolean(signal));
+  for (const signal of active) signal.throwIfAborted();
+  const parent =
+    active.length === 0 ? undefined : active.length === 1 ? active[0] : AbortSignal.any(active);
+  return deadlineSignal(timeoutMs, parent);
+}
+
+/** Keep citations public HTTP(S) URLs without embedded credentials. */
+export function publicPageUrl(value: string): string | undefined {
+  try {
+    const url = new URL(value);
+    if ((url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password)
+      return url.href;
+  } catch {
+    /* Malformed provider URLs are not usable citations. */
+  }
+  return undefined;
 }

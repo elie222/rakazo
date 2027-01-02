@@ -1,9 +1,9 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
+import { cloudAgentFilesNonce } from "../../cloud-agents/cloud-agent-files.js";
 import { createRunExecutor } from "./executor.js";
 import { executorDeps } from "./executor.test-support.js";
 
@@ -41,8 +41,8 @@ type RunHooks = {
   };
   /** The newest user message points at this run, sends a picture and may wait for its own run. */
   pictureMessage?: { waiting: boolean };
-  /** The bot's earlier message holds these blocks instead of the person's picture. */
-  botMessage?: MessageBlock[];
+  /** A coding agent's files stand in for the person's earlier picture. */
+  agentFiles?: MessageBlock[];
 };
 
 function historyMessages(pictureMessage?: { waiting: boolean }): Array<{
@@ -167,7 +167,9 @@ async function runWithModel(
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt ? { id: run.taskId, prompt: "Look again" } : run,
+      ),
       findFirst: vi.fn(async () => ({
         bot: {
           id: run.botId,
@@ -231,8 +233,13 @@ async function runWithModel(
         args.where?.threadId
           ? (hooks?.group?.messages ??
             historyMessages(hooks?.pictureMessage).map((message) =>
-              hooks?.botMessage && message.id === "earlier"
-                ? { ...message, role: "bot", blocks: hooks.botMessage }
+              hooks?.agentFiles && message.id === "earlier"
+                ? {
+                    ...message,
+                    role: "bot",
+                    clientNonce: cloudAgentFilesNonce("agent", 1),
+                    blocks: hooks.agentFiles,
+                  }
                 : message,
             ))
           : [],
@@ -241,7 +248,7 @@ async function runWithModel(
       // A claimed steering reply looks up the message it quotes; this one quotes nothing.
       findFirst: vi.fn(async () => null),
     },
-    task: { findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: "Look again" })) },
+
     computer: {
       updateMany: vi.fn(async () => ({ count: 1 })),
       findFirst: vi.fn(async () => ({
@@ -258,7 +265,7 @@ async function runWithModel(
     },
     secret: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
     userModelCredential: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
-    aiDataDecline: { findMany: vi.fn(async () => []) },
+    aiDataDecision: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { role: string } }) => {
         if (where.role !== "main") return [];
@@ -554,31 +561,18 @@ describe("recent turn images follow model vision", () => {
     expect(exportWorkspace).not.toHaveBeenCalled();
   });
 
-  it("puts a coding agent's files on the computer in a later turn, all but one too large", async () => {
-    const card = {
-      kind: "cloud_agent",
-      agentId: "agent",
-      title: "Logo",
-      status: "finished",
-      url: "",
-    } as const;
-    const video = { kind: "file", name: "demo.mp4", mimeType: "video/mp4" } as const;
-    const botMessage: MessageBlock[] = [
-      card,
+  it("puts a coding agent's files on the computer in a later turn", async () => {
+    const agentFiles: MessageBlock[] = [
       { kind: "image", artifactId: "art-1", mimeType: "image/png", name: "shot.png" },
-      { ...video, artifactId: "art-2", size: ATTACHMENT_MAX_BYTES + 1 },
     ];
     const run = (hooks: RunHooks) =>
       runWithModel(TEXT_ONLY_MODEL, undefined, false, false, true, hooks);
-    const { get, writeFile } = await run({ botMessage, useComputer: true });
+    const { writeFile } = await run({ agentFiles, useComputer: true });
     expect(writeFile.mock.calls.map(([, file]) => file)).toEqual([
       { path: "attachments/art-1.png", content: new Uint8Array([1, 2, 3, 4]) },
     ]);
-    expect(get).toHaveBeenCalledTimes(1);
-
-    const idle = await run({ botMessage });
+    const idle = await run({ agentFiles });
     expect(idle.writeFile).not.toHaveBeenCalled();
-    expect(idle.request.prompt).not.toContain("shot.png");
   });
 
   it("lists and copies a file reply bound to a resumed routine", async () => {

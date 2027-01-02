@@ -1,8 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
-import type { StyleProp, TextProps, ViewStyle } from "react-native";
-import { Text, View } from "react-native";
-import { useMobileTokens } from "../../lib/native/native";
+import type { StyleProp, ViewStyle } from "react-native";
+import { View } from "react-native";
 import { NativeActionButton } from "../native/native-action-button";
+import { ErrorText } from "./error-text";
 
 /** A failed load with the way to try it again. */
 export function LoadFailure({
@@ -11,27 +11,17 @@ export function LoadFailure({
   actionLabel,
   centered = false,
   style,
-  messageProps,
 }: {
   message: string;
   onRetry: () => void;
   actionLabel?: string;
   centered?: boolean;
   style?: StyleProp<ViewStyle>;
-  /** Where a screen reader finds the actions of the row around this one. */
-  messageProps?: Pick<TextProps, "accessibilityActions" | "onAccessibilityAction">;
 }) {
   const { t } = useLingui();
-  const tokens = useMobileTokens();
   return (
     <View style={[{ gap: 8 }, centered && { alignItems: "center" }, style]}>
-      <Text
-        {...messageProps}
-        accessibilityRole="alert"
-        style={[{ color: tokens.destructive, fontSize: 14 }, centered && { textAlign: "center" }]}
-      >
-        {message}
-      </Text>
+      <ErrorText style={centered && { textAlign: "center" }}>{message}</ErrorText>
       <NativeActionButton
         label={actionLabel ?? t`Retry`}
         fill={false}

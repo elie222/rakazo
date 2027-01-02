@@ -170,6 +170,11 @@ function hindsightFake(
       );
       return Response.json({ items: ids.slice(0, 100).map((id) => ({ id })) });
     }
+    if (method === "DELETE" && rest === "") {
+      if (options.failWrites?.includes(bank)) return new Response("{}", { status: 503 });
+      documents.delete(bank);
+      return banks.delete(bank) ? Response.json({}) : new Response("{}", { status: 404 });
+    }
     const document = rest.match(/^\/documents\/([^/]+)$/);
     if (document && method === "DELETE") {
       if (!documents.get(bank)?.delete(decodeURIComponent(document[1]!))) {
@@ -1192,6 +1197,36 @@ describe("Hindsight conversations", () => {
     expect([...(fake.documents.get(TEAM_BANK) ?? [])]).toEqual(["rakazo-thread-1-2-bot-2"]);
   });
 
+  it("deletes a deleted bot's own bank, saved facts included, and only its chats elsewhere", async () => {
+    const request = {
+      botId: "bot-1",
+      threadId: "thread-1",
+      generations: [3],
+      botDeleted: true as const,
+    };
+    const fake = hindsightFake({
+      banks: [TEAM_BANK],
+      documents: { [TEAM_BANK]: ["rakazo-thread-1-3-bot-1", "rakazo-thread-1-3-bot-2"] },
+    });
+    const memory = provider(fake.fetch);
+    await memory.save(
+      { content: "Prefers tea.", botId: "bot-1", scope: "isolated", source: { kind: "durable" } },
+      context,
+    );
+    await expect(memory.purgeHistory(request, context)).resolves.toMatchObject({ ok: true });
+    // At-least-once delivery repeats it once the bank is gone.
+    await expect(memory.purgeHistory(request, context)).resolves.toMatchObject({ ok: true });
+    const deleted = fake.requests.filter((sent) => sent.method === "DELETE" && !sent.rest);
+    expect(deleted.map((sent) => sent.bank)).toEqual([OWN_BANK, OWN_BANK]);
+    expect([...fake.documents.get(TEAM_BANK)!]).toEqual(["rakazo-thread-1-3-bot-2"]);
+
+    const down = hindsightFake({ failWrites: [OWN_BANK] });
+    await expect(provider(down.fetch).purgeHistory(request, context)).resolves.toMatchObject({
+      ok: false,
+      error: "Hindsight request failed: 503",
+    });
+  });
+
   it("shares one cleanup deadline across deletes and later document listings", async () => {
     const deadline = new AbortController();
     const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
@@ -1685,6 +1720,20 @@ describe("Hindsight connection", () => {
         },
       ),
     ).resolves.toEqual({ settings: changed, credentials: { apiKey: "hsk-test-key" } });
+  });
+
+  it("does not restore live access from hidden or stale settings", async () => {
+    const key = { apiKey: "hsk-test-key" };
+    expect(createHindsightProvider({ useSessions: "true" }, key).live?.toolExcerpts).toBe(false);
+    const settings = { useSessions: "true", liveThoughts: "true", toolExcerpts: "true" };
+    for (const disabled of ["retainConversations", "useSessions", "liveThoughts"]) {
+      const input = { ...settings, [disabled]: "false" };
+      const saved = await prepareHindsightConnection(input, key, { fetch: hindsightFake().fetch });
+      expect(saved.settings).not.toHaveProperty("toolExcerpts");
+      expect(createHindsightProvider(saved.settings, key).live).toBeUndefined();
+    }
+    const saved = await prepareHindsightConnection(settings, key, { fetch: hindsightFake().fetch });
+    expect(createHindsightProvider(saved.settings, key).live?.toolExcerpts).toBe(true);
   });
 
   it("recalls before every run unless automatic recall is off", () => {

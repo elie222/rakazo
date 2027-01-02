@@ -4,7 +4,7 @@ import type { Socket } from "node:net";
 import type { Duplex, Readable } from "node:stream";
 import { addAbortSignal } from "node:stream";
 import type * as S3Sdk from "@aws-sdk/client-s3";
-import type { ListedObject, ObjectStorage } from "@rakazo/adapter-kit";
+import type { ListedObject } from "@rakazo/adapter-kit";
 import { warnExpectedFailure } from "@rakazo/logging";
 import type {
   ObjectStorageConnection,
@@ -15,9 +15,9 @@ import {
   ObjectStorageUnavailableError,
   objectStorageConnectionFromEnv,
   objectStorageTargetFromEnv,
-  PART_BYTES,
-  parts,
+  PartitionedObjectStorage,
   uploadParts,
+  writePartitionedObject,
 } from "../../../storage/object-storage-common.js";
 
 const DELETE_BATCH = 1000;
@@ -177,13 +177,17 @@ export function objectStorageConfigFromEnv(
   };
 }
 
-export class S3ObjectStorage implements ObjectStorage {
+export class S3ObjectStorage extends PartitionedObjectStorage {
+  protected readonly prefix: string;
   private s3?: Promise<{ sdk: typeof S3Sdk; client: S3Sdk.S3Client }>;
 
   constructor(
     private readonly config: S3ObjectStorageConfig,
     private readonly client?: S3Sdk.S3Client,
-  ) {}
+  ) {
+    super();
+    this.prefix = config.prefix;
+  }
 
   private async credentials() {
     const config = this.config;
@@ -232,19 +236,7 @@ export class S3ObjectStorage implements ObjectStorage {
     }
   }
 
-  private key(key: string) {
-    return `${this.config.prefix}${key}`;
-  }
-
-  put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal) {
-    return this.write(key, body, false, signal);
-  }
-
-  putIfAbsent(key: string, body: AsyncIterable<Uint8Array>) {
-    return this.write(key, body, true);
-  }
-
-  private async write(
+  protected async write(
     key: string,
     body: AsyncIterable<Uint8Array>,
     createOnly: boolean,
@@ -254,14 +246,8 @@ export class S3ObjectStorage implements ObjectStorage {
     const { sdk, client } = await this.connect();
     const Bucket = this.config.bucket;
     const Key = this.key(key);
-    const source = parts(body, PART_BYTES)[Symbol.asyncIterator]();
-    // Closing the source stops packing and releases any file it holds open, on every path.
-    try {
-      const first = await source.next();
-      const second = first.done ? first : await source.next();
-      signal?.throwIfAborted();
-      if (second.done) {
-        const bytes = first.done ? Buffer.alloc(0) : first.value;
+    await writePartitionedObject(body, signal, {
+      writeSingle: async (bytes) => {
         await this.send(
           client.send(
             new sdk.PutObjectCommand({
@@ -274,63 +260,55 @@ export class S3ObjectStorage implements ObjectStorage {
             { abortSignal: signal },
           ),
         );
-        return;
-      }
-      // Finish opening the upload so even a cancelled caller can retire its upload ID.
-      const { UploadId } = await this.send(
-        client.send(new sdk.CreateMultipartUploadCommand({ Bucket, Key })),
-      );
-      if (!UploadId) throw new Error("Object storage did not start a multipart upload");
-      const upload = async (bytes: Buffer, PartNumber: number) => {
-        signal?.throwIfAborted();
-        const { ETag } = await this.send(
-          client.send(
-            new sdk.UploadPartCommand({
-              Bucket,
-              Key,
-              UploadId,
-              PartNumber,
-              Body: bytes,
-              ContentLength: bytes.length,
-            }),
-            { abortSignal: signal },
-          ),
+      },
+      writeMultipart: async (initialParts, source) => {
+        // Finish opening the upload so even a cancelled caller can retire its upload ID.
+        const { UploadId } = await this.send(
+          client.send(new sdk.CreateMultipartUploadCommand({ Bucket, Key })),
         );
-        if (!ETag) throw new Error("Object storage did not acknowledge an upload part");
-        return { ETag, PartNumber };
-      };
-      try {
-        // Several parts at a time, so a slow link stays busy.
-        const uploaded = await uploadParts(
-          [(first as IteratorYieldResult<Buffer>).value, second.value],
-          source,
-          upload,
-        );
-        // Once completion starts, wait for its outcome so the caller can discard a late object.
-        signal?.throwIfAborted();
-        await this.send(
-          client.send(
-            new sdk.CompleteMultipartUploadCommand({
-              Bucket,
-              Key,
-              UploadId,
-              IfNoneMatch: createOnly ? "*" : undefined,
-              MultipartUpload: { Parts: uploaded },
-            }),
-          ),
-        );
-      } catch (error) {
-        await client
-          .send(new sdk.AbortMultipartUploadCommand({ Bucket, Key, UploadId }))
-          .catch(() => undefined);
-        throw error;
-      }
-    } catch (error) {
-      signal?.throwIfAborted();
-      throw error;
-    } finally {
-      await source.return?.(undefined);
-    }
+        if (!UploadId) throw new Error("Object storage did not start a multipart upload");
+        const upload = async (bytes: Buffer, PartNumber: number) => {
+          signal?.throwIfAborted();
+          const { ETag } = await this.send(
+            client.send(
+              new sdk.UploadPartCommand({
+                Bucket,
+                Key,
+                UploadId,
+                PartNumber,
+                Body: bytes,
+                ContentLength: bytes.length,
+              }),
+              { abortSignal: signal },
+            ),
+          );
+          if (!ETag) throw new Error("Object storage did not acknowledge an upload part");
+          return { ETag, PartNumber };
+        };
+        try {
+          // Several parts at a time, so a slow link stays busy.
+          const uploaded = await uploadParts(initialParts, source, upload);
+          // Once completion starts, wait for its outcome so the caller can discard a late object.
+          signal?.throwIfAborted();
+          await this.send(
+            client.send(
+              new sdk.CompleteMultipartUploadCommand({
+                Bucket,
+                Key,
+                UploadId,
+                IfNoneMatch: createOnly ? "*" : undefined,
+                MultipartUpload: { Parts: uploaded },
+              }),
+            ),
+          );
+        } catch (error) {
+          await client
+            .send(new sdk.AbortMultipartUploadCommand({ Bucket, Key, UploadId }))
+            .catch(() => undefined);
+          throw error;
+        }
+      },
+    });
   }
 
   async *get(key: string, signal?: AbortSignal): AsyncGenerator<Uint8Array> {

@@ -1,4 +1,5 @@
 import { WAITING_ON_USER_RUN_STATUSES, WORKING_RUN_STATUSES } from "@rakazo/core";
+import { proactiveStar } from "@rakazo/ui-tokens";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
@@ -22,6 +23,27 @@ describe("BotAvatar", () => {
     expect(html).not.toContain("rakazo-bot-avatar-ring");
     expect(html).not.toContain("<animate");
   });
+
+  it.each(["matte", "graphic", "birds"] as const)(
+    "moves a working %s avatar like the original mascot, without a photo ring",
+    (avatarSet) => {
+      const working = renderToString(
+        <BotAvatar color="#8B5CF6" avatarSet={avatarSet} identity="maya" status="running" />,
+      );
+      expect(working).toContain("rakazo-illustrated-avatar");
+      expect(working).toContain("rakazo-illustrated-avatar-body");
+      expect(working).toContain('data-working="true"');
+      expect(working).toContain("data-shape-family=");
+      expect(working).toContain("drop-shadow");
+      expect(working).not.toContain("rakazo-bot-avatar-ring");
+
+      const idle = renderToString(
+        <BotAvatar color="#8B5CF6" avatarSet={avatarSet} identity="maya" status="idle" />,
+      );
+      expect(idle).toContain('data-working="false"');
+      expect(idle).not.toContain("drop-shadow");
+    },
+  );
 
   it("scales a shape's motion and glow to match an organic body on screen", () => {
     const unit = (html: string) => html.match(/--rakazo-mascot-unit:([\d.]+)px/)?.[1];
@@ -188,6 +210,15 @@ describe("BotAvatar", () => {
     expect(morphing("running")).toEqual(["working"]);
   });
 
+  it("applies the working glow filter only while working", () => {
+    const workingPath = (status: string) =>
+      renderToString(<BotAvatar color="#8B5CF6" status={status} />).match(
+        /<path[^>]*rakazo-mascot-avatar-body-working[^>]*>/,
+      )?.[0];
+    expect(workingPath("idle")).not.toContain("drop-shadow");
+    expect(workingPath("running")).toContain("drop-shadow");
+  });
+
   it("draws every plain-colour bot with the organic body", () => {
     const html = renderToString(<BotAvatar color={DEFAULT_BOT_AVATAR_COLOR} identity="maya" />);
     expect(html).toContain("rakazo-organic-avatar");
@@ -201,4 +232,20 @@ describe("BotAvatar", () => {
     expect(html).toContain(`fill="${fallback.hex}"`);
     expect(html).not.toContain("#zzzzzz");
   });
+});
+
+it("marks only the proactive avatar across changes to the account's set", () => {
+  for (const avatarSet of ["organic", "matte", "rakazo"] as const) {
+    const avatar = (isPrimary: boolean) =>
+      renderToString(
+        <BotAvatar
+          color={BOT_COLORS[0]!}
+          avatarSet={avatarSet}
+          identity="same-bot"
+          isPrimary={isPrimary}
+        />,
+      );
+    expect(avatar(true)).toContain(proactiveStar.path);
+    expect(avatar(false)).not.toContain(proactiveStar.path);
+  }
 });

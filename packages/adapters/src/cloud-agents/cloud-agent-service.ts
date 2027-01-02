@@ -4,10 +4,8 @@ import { cloudAgentBlockFromPayload } from "@rakazo/core";
 import type { CloudAgent, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
-  cloudAgentFollowupClientNonce,
   createThreadMessageInTransaction,
-  messageAttachments,
-  storedMessageBlocks,
+  lockRows,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -88,10 +86,8 @@ export async function executeCloudAgentTool(
   if (name === "cloud_agent_launch") {
     const result = await deps.prisma.$transaction(async (tx) => {
       // Serialize with clearThread before creating either the intent or its card.
-      await tx.thread.update({
-        where: { id: run.threadId, spaceId: context.spaceId },
-        data: { nextMessageSeq: { increment: 0 } },
-      });
+      const [thread] = await lockRows(tx, { threads: run.threadId }, { spaceId: context.spaceId });
+      if (!thread) throw new Error("Cloud agent chat is gone");
       const existing = await tx.cloudAgent.findUnique({
         where: { operationKey: context.operationId },
       });
@@ -217,46 +213,11 @@ export async function executeCloudAgentTool(
   // and could move back a poll that a cancel or follow-up just queued.
   if (agent.nextPollAt && name !== "cloud_agent_status") await enqueueCloudAgent(deps, agent.id);
   const { kind: _kind, agentId, ...snapshot } = cloudAgentBlock(agent);
-  // Only the chat its cards are in may list them, since the person may ask from another one.
-  const cards =
-    name === "cloud_agent_status" &&
-    agent.threadId === run.threadId &&
-    agent.botId === context.botId;
   return {
     id: agentId,
     ...snapshot,
-    ...(cards ? await cloudAgentCardFiles(deps.prisma, agent) : {}),
     ...(agent.cancelRequested ? { cancellationPending: true } : {}),
     ...(agent.followupDispatchedAt ? { followupPending: true } : {}),
-  };
-}
-
-/** What the person sees on an agent's cards, oldest first: its launch card and one per follow-up. */
-async function cloudAgentCardFiles(prisma: PrismaClient, agent: CloudAgent) {
-  const cards = await prisma.message.findMany({
-    where: {
-      threadId: agent.threadId,
-      OR: [
-        { id: agent.messageId ?? "" },
-        { clientNonce: { startsWith: cloudAgentFollowupClientNonce(`${agent.id}:`) } },
-      ],
-    },
-    orderBy: { seq: "asc" },
-    select: { id: true, blocks: true },
-  });
-  const files = [...(await messageAttachments(prisma, agent, cards)).values()].flat();
-  const missing = cards
-    .flatMap((card) => storedMessageBlocks(card))
-    .flatMap((block) => (block.kind === "cloud_agent" ? (block.missingFiles ?? []) : []));
-  return {
-    ...(files.length ? { files } : {}),
-    ...(missing.length
-      ? {
-          filesNotCopied: missing.some(({ count }) => count === undefined)
-            ? ("unknown" as const)
-            : missing.reduce((sum, { count = 0 }) => sum + count, 0),
-        }
-      : {}),
   };
 }
 

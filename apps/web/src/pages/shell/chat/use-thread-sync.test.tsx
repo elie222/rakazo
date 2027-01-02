@@ -1,10 +1,10 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ComputerStatus, ProductEvent, ThreadSnapshot } from "@rakazo/contracts";
 import { runThreadSubscription } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import { deferred } from "@rakazo/core/test-async";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "../../../lib/query/query";
@@ -518,57 +518,96 @@ it("leaves the screen to a caller that reads it itself", async () => {
 });
 
 it.each([
-  ["running", { status: "running" }, true],
-  ["idle", null, true],
-  ["running", null, false],
-  ["idle", { status: "running" }, false],
+  ["running", { status: "running" }, false],
+  ["idle", null, false],
+  ["running", null, true],
+  ["idle", { status: "running" }, true],
 ])(
-  "paints a %s bot's cached chat only when its run state still matches",
-  async (botStatus, run, painted) => {
-    await expectCachedPaint({ status: botStatus, threadStatus: botStatus }, { run }, painted);
+  "always paints a %s bot's cached chat immediately, and skips threads.head when run state changed",
+  async (botStatus, run, skipsHead) => {
+    await expectCachedPaint({ status: botStatus, threadStatus: botStatus }, { run }, skipsHead);
   },
 );
 
-it("checks every active run in a cached chat, not just the primary one", async () => {
+it("checks every active run in a cached chat when deciding whether to skip threads.head", async () => {
   await expectCachedPaint(
     { status: "idle", threadStatus: "idle" },
     { run: { status: "failed" }, activeRuns: [{ status: "running" }] },
-    false,
+    true,
   );
 });
 
 it("ignores the bot's work in other chats when judging its own cached chat", async () => {
-  await expectCachedPaint({ status: "running", threadStatus: "idle" }, { run: null }, true);
+  await expectCachedPaint({ status: "running", threadStatus: "idle" }, { run: null }, false);
 });
 
 it("paints the cached chat when the server reports no status for it", async () => {
-  await expectCachedPaint({ status: "running" }, { run: null }, true);
+  await expectCachedPaint({ status: "running" }, { run: null }, false);
 });
 
 async function expectCachedPaint(
   bot: { status: string; threadStatus?: string },
   runs: Record<string, unknown>,
-  painted: boolean,
+  skipsHead: boolean,
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const cached = { botId: "bot-1", messages: [], ...runs } as unknown as ThreadSnapshot;
   queryClient.setQueryData(["thread"], cached);
   const commitSnapshot = vi.fn();
+  const head = vi.fn(() => new Promise<{ threadId: string; cursor: number }>(() => {}));
   const input = syncInput({
     inGroup: false,
     get: () => new Promise<ThreadSnapshot>(() => {}),
     commitSnapshot,
     bot,
   });
+  input.rpc.threads.head = head as never;
   function Probe() {
     useThreadSync(input);
     return null;
   }
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(createElement(Probe)));
-  expect(commitSnapshot.mock.calls.some(([next]) => next === cached)).toBe(painted);
+  expect(commitSnapshot.mock.calls.some(([next]) => next === cached)).toBe(true);
+  const sub = vi.mocked(runThreadSubscription).mock.calls.at(-1)?.[0];
+  void sub?.loadInitial();
+  await flush();
+  expect(head).toHaveBeenCalledTimes(skipsHead ? 0 : 1);
   act(() => root.unmount());
 }
+
+it.each([false, true])(
+  "drops a read that was under way when its chat was cleared, for group=%s",
+  async (inGroup) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const read = deferred<ThreadSnapshot>();
+    const commitSnapshot = vi.fn();
+    const input = syncInput({ inGroup, get: () => read.promise, commitSnapshot });
+    let controls!: ReturnType<typeof useThreadSync>;
+    function Probe() {
+      controls = useThreadSync(input);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    const refreshing = inGroup
+      ? controls.refreshGroupThread("group-1")
+      : controls.refreshThread("bot-1");
+    // Clearing the open chat resets its history.
+    input.thread.historyEpoch.current += 1;
+    read.resolve({
+      ...(inGroup ? { groupId: "group-1" } : { botId: "bot-1" }),
+      threadId: "thread-1",
+      cursor: 1,
+      messages: [],
+      run: null,
+    } as unknown as ThreadSnapshot);
+    await act(async () => void (await refreshing));
+    expect(commitSnapshot).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(["thread"])).toBeUndefined();
+    act(() => root.unmount());
+  },
+);
 
 it("anchors Load earlier on the first visible row, not the whole height delta", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -1277,5 +1316,82 @@ it("reads the skills of a chat that came with the first load, without reading th
   await vi.waitFor(() => expect(input.thread.setTaughtSkills).toHaveBeenCalledWith(recording));
   expect(input.thread.setTaughtSkillsBotId).toHaveBeenCalledWith("bot-1");
   expect(get).not.toHaveBeenCalled();
+  act(() => root.unmount());
+});
+
+it("skips routines.list while hidden, reuses fresh skills cache on switch, and loads routines lazily when opened", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(runThreadSubscription).mockClear();
+  const snapshot = {
+    botId: "bot-1",
+    threadId: "thread-1",
+    cursor: 1,
+    messages: [],
+    olderCursor: null,
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const routinesFn = vi.fn(async () => [{ id: "routine-1" }]);
+  const skillsFn = vi.fn(async () => [{ id: "skill-1", status: "ready" }]);
+  const input = syncInput({
+    inGroup: false,
+    get: vi.fn(async () => snapshot),
+    commitSnapshot: vi.fn(),
+  });
+  input.queries.routines.list.queryOptions = vi.fn(
+    ({ input: { botId } }: { input: { botId: string } }) => ({
+      queryKey: ["routines", botId],
+      queryFn: routinesFn,
+    }),
+  ) as never;
+  input.queries.skills.list.queryOptions = vi.fn(
+    ({ input: { botId } }: { input: { botId: string } }) => ({
+      queryKey: ["skills", botId],
+      queryFn: skillsFn,
+    }),
+  ) as never;
+
+  function Probe({ routinesVisible }: { routinesVisible: boolean }) {
+    const [routinesBotId, setRoutinesBotId] = useState<string | null>(null);
+    const thread = { ...input.thread, routinesBotId, setRoutinesBotId };
+    useThreadSync({ ...input, thread, routinesVisible });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe, { routinesVisible: false })));
+  const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+  await act(async () => {
+    await subscription.loadInitial();
+  });
+  await flush();
+  expect(routinesFn).not.toHaveBeenCalled();
+  expect(skillsFn).toHaveBeenCalledTimes(1);
+  expect(fetchFresh).not.toHaveBeenCalled();
+
+  // A second initial load within staleTime reuses cached skills without refetching.
+  await act(async () => {
+    await subscription.loadInitial();
+  });
+  await flush();
+  expect(skillsFn).toHaveBeenCalledTimes(1);
+  expect(routinesFn).not.toHaveBeenCalled();
+
+  // Opening a routines-showing panel lazily loads routines.list.
+  await act(async () => root.render(createElement(Probe, { routinesVisible: true })));
+  await vi.waitFor(() => expect(routinesFn).toHaveBeenCalledTimes(1));
+  expect(input.thread.setRoutines).toHaveBeenCalledWith([{ id: "routine-1" }]);
+
+  // A routine that changes while the panel is closed shows when it opens again.
+  await act(async () => root.render(createElement(Probe, { routinesVisible: false })));
+  routinesFn.mockResolvedValue([{ id: "routine-1" }, { id: "routine-2" }]);
+  await act(async () => {
+    await subscription.refresh();
+  });
+  await act(async () => root.render(createElement(Probe, { routinesVisible: true })));
+  await vi.waitFor(() =>
+    expect(input.thread.setRoutines).toHaveBeenLastCalledWith([
+      { id: "routine-1" },
+      { id: "routine-2" },
+    ]),
+  );
   act(() => root.unmount());
 });

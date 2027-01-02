@@ -95,7 +95,7 @@ export function ImportSetupCard({
               className="flex min-h-11 items-center gap-3 py-1.5"
             >
               <div className="min-w-0 flex-1">
-                <p className="truncate text-body text-foreground" dir="auto">
+                <p className="w-fit max-w-full truncate text-body text-foreground" dir="auto">
                   {name}
                 </p>
                 <p className="flex flex-wrap gap-x-2 text-body-sm text-muted-foreground" dir="auto">

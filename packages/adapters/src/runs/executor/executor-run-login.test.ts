@@ -124,7 +124,9 @@ async function runTool(
       spaceMember: { findUnique: async () => ({ id: "member-1" }) },
       run: {
         findUnique: async () => run,
-        findUniqueOrThrow: async () => run,
+        findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+          args?.select?.prompt ? { id: run.taskId, prompt: "Sign in to the site" } : run,
+        ),
         findFirst: async () => ({ bot: { notifyOnFinish: false }, thread: { groupId: null } }),
         updateMany: async ({ data }: { data: Record<string, unknown> }) => {
           Object.assign(run, data);
@@ -163,7 +165,7 @@ async function runTool(
       },
       message: { create: async ({ data }: { data: object }) => ({ id: "message-1", ...data }) },
       event: { create: async ({ data }: { data: object }) => ({ seq: 1, ...data }) },
-      task: { findUniqueOrThrow: async () => ({ id: run.taskId, prompt: "Sign in to the site" }) },
+
       vaultCredential: {
         findFirst: async ({ where }: { where: Record<string, unknown> }) =>
           vault.find((row) => inVault(row, where)) ?? null,

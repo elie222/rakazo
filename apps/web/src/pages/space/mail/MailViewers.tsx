@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MailLabelDto, MailMailboxDto, MailThreadDetailDto } from "@rakazo/contracts";
-import { formatMailTimestamp } from "@rakazo/core";
+import type { ReplyDraft } from "@rakazo/core";
+import { afterReplySent, formatMailTimestamp, typeReply } from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -44,6 +45,7 @@ import { parseRecipientInput } from "./recipient-input";
 export function ThreadViewer({
   detail,
   allLabels,
+  canReply = true,
   archivePending,
   readPending,
   labelsPending,
@@ -57,6 +59,7 @@ export function ThreadViewer({
 }: {
   detail: MailThreadDetailDto;
   allLabels: readonly MailLabelDto[];
+  canReply?: boolean;
   archivePending: boolean;
   readPending: boolean;
   labelsPending: boolean;
@@ -69,18 +72,14 @@ export function ThreadViewer({
   replyInputRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
   const { t } = useLingui();
-  const [replyText, setReplyText] = useState("");
+  const [draft, setDraft] = useState<ReplyDraft>({ text: "" });
   const latest = detail.messages.at(-1);
   const lastInbound = [...detail.messages].reverse().find((m) => !m.sent);
   const defaultReplyTarget = {
     address: lastInbound?.fromAddress ?? latest?.to[0] ?? "",
     inReplyToMessageId: lastInbound?.id ?? latest?.id,
   };
-  const [lockedTarget, setLockedTarget] = useState<{
-    address: string;
-    inReplyToMessageId: string | undefined;
-  } | null>(null);
-  const activeReplyTarget = lockedTarget ?? defaultReplyTarget;
+  const activeReplyTarget = draft.target ?? defaultReplyTarget;
   const replyToAddress = activeReplyTarget.address;
   const isArchived = detail.messages.every((m) => m.archivedAt !== null);
   const hasUnread = detail.messages.some((m) => !m.sent && m.readAt === null);
@@ -96,8 +95,7 @@ export function ThreadViewer({
       }),
     failed: t`Couldn't send reply`,
     onSaved: () => {
-      setReplyText("");
-      setLockedTarget(null);
+      setDraft((current) => afterReplySent(current, draft));
       toast.success(t`Reply sent`);
       onSent();
     },
@@ -263,12 +261,12 @@ export function ThreadViewer({
         ))}
       </div>
 
-      {replyToAddress ? (
+      {replyToAddress && canReply ? (
         <form
           className="border-t border-border bg-background px-6 py-4"
           onSubmit={(event) => {
             event.preventDefault();
-            const trimmed = replyText.trim();
+            const trimmed = draft.text.trim();
             if (!trimmed) return;
             replySave.run(trimmed);
           }}
@@ -277,20 +275,15 @@ export function ThreadViewer({
             <Textarea
               ref={replyInputRef}
               rows={3}
-              value={replyText}
+              value={draft.text}
               onChange={(event) => {
-                const next = event.target.value;
-                setReplyText(next);
-                if (!next) {
-                  setLockedTarget(null);
-                } else if (!lockedTarget) {
-                  setLockedTarget(defaultReplyTarget);
-                }
+                const text = event.target.value;
+                setDraft((current) => typeReply(current, text, defaultReplyTarget));
               }}
               placeholder={t`Reply to ${replyToAddress}…`}
             />
             <div className="flex justify-end">
-              <Button type="submit" size="sm" disabled={replySave.pending || !replyText.trim()}>
+              <Button type="submit" size="sm" disabled={replySave.pending || !draft.text.trim()}>
                 <Send className="size-3.5" data-icon="inline-start" />
                 <Trans>Send reply</Trans>
               </Button>

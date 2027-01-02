@@ -8,6 +8,8 @@ import {
 } from "@rakazo/contracts";
 import {
   attachmentComputerPath,
+  keysetPage,
+  keysetTake,
   originalLowercaseOffset,
   shortenedTextLength,
   textBoundary,
@@ -768,9 +770,13 @@ export async function readHistory(
       completedAt: true,
     },
     orderBy: { id: "asc" },
-    take: LINK_PAGE_SIZE + 1,
+    take: keysetTake(LINK_PAGE_SIZE),
   });
-  const runs = runRows.slice(0, LINK_PAGE_SIZE);
+  const { items: runs, nextCursor: nextRunId } = keysetPage(
+    runRows,
+    LINK_PAGE_SIZE,
+    (row) => row.id,
+  );
   const [outcomeRows, artifactRows] = await Promise.all([
     runs.length
       ? messageRows(
@@ -779,7 +785,7 @@ export async function readHistory(
     SELECT ${columns} FROM messages m JOIN threads t ON t.id = m."threadId"
     WHERE ${authorized} AND m.role = 'bot' AND m."runId" IN (${Prisma.join(runs.map((run) => run.id))})
       ${input.outcomeAfterSeq !== undefined ? Prisma.sql`AND m.seq > ${input.outcomeAfterSeq}` : Prisma.empty}
-    ORDER BY m.seq ASC LIMIT ${LINK_PAGE_SIZE + 1}
+    ORDER BY m.seq ASC LIMIT ${keysetTake(LINK_PAGE_SIZE)}
   `,
         )
       : Promise.resolve([]),
@@ -801,19 +807,27 @@ export async function readHistory(
             mimeType: true,
             size: true,
           },
-          take: LINK_PAGE_SIZE + 1,
+          take: keysetTake(LINK_PAGE_SIZE),
           orderBy: { id: "asc" },
         })
       : Promise.resolve([]),
   ]);
-  const outcomes = outcomeRows.slice(0, LINK_PAGE_SIZE);
-  const artifacts = artifactRows.slice(0, LINK_PAGE_SIZE);
+  const { items: outcomes, nextCursor: nextOutcomeSeq } = keysetPage(
+    outcomeRows,
+    LINK_PAGE_SIZE,
+    (row) => row.seq,
+  );
+  const { items: artifacts, nextCursor: nextArtifactId } = keysetPage(
+    artifactRows,
+    LINK_PAGE_SIZE,
+    (row) => row.id,
+  );
   const attachments = await messageAttachments(prisma, scope, rows);
   return bounded({
     untrusted: true as const,
-    nextRunId: runRows.length > LINK_PAGE_SIZE ? runs.at(-1)!.id : null,
-    nextArtifactId: artifactRows.length > LINK_PAGE_SIZE ? artifacts.at(-1)!.id : null,
-    nextOutcomeSeq: outcomeRows.length > LINK_PAGE_SIZE ? outcomes.at(-1)!.seq : null,
+    nextRunId,
+    nextArtifactId,
+    nextOutcomeSeq,
     messages: rows.map((row) =>
       withAttachments(
         reference(row, "", 2000, row.id === anchor.id ? (input.textOffset ?? 0) : 0),

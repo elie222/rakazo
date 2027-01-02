@@ -60,6 +60,10 @@ function setup(rows: SavedSkillRow[] = []) {
       const row = rows.find((row) => matches(row, where));
       return row ? { ...row } : null;
     }),
+    findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+      const row = rows.find((item) => item.id === where.id);
+      return row ? { ...row } : null;
+    }),
     updateMany: vi.fn(async ({ where, data }: { where: Where; data: object }) => {
       const row = rows.find((row) => matches(row, where));
       if (!row) return { count: 0 };
@@ -99,17 +103,67 @@ function setup(rows: SavedSkillRow[] = []) {
       organizationId: "org",
       organization: { allowPersonalPlugins: true, members: [] },
     })),
+    findMany: vi.fn(async () => [{ id: actor.spaceId }]),
+  };
+  const revisions: Array<Record<string, unknown>> = [];
+  const contentRevision = {
+    findFirst: vi.fn(
+      async ({ where }: { where: { targetKind: string; targetId: string; undone?: boolean } }) =>
+        revisions
+          .filter(
+            (r) =>
+              r.targetKind === where.targetKind &&
+              r.targetId === where.targetId &&
+              (where.undone === undefined || r.undone === where.undone),
+          )
+          .sort((a, b) => Number(b.revision) - Number(a.revision))[0] ?? null,
+    ),
+    findMany: vi.fn(async ({ where }: { where: { targetKind: string; targetId: string } }) =>
+      revisions
+        .filter((r) => r.targetKind === where.targetKind && r.targetId === where.targetId)
+        .sort((a, b) => Number(b.revision) - Number(a.revision)),
+    ),
+    create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      const row = { createdAt: new Date(), ...data };
+      revisions.push(row);
+      return row;
+    }),
+    update: vi.fn(async ({ where, data }: { where: { id: string }; data: object }) => {
+      const row = revisions.find((r) => r.id === where.id);
+      if (row) Object.assign(row, data);
+      return row;
+    }),
+    deleteMany: vi.fn(async ({ where }: { where: { targetKind: string; targetId: string } }) => {
+      let count = 0;
+      for (let i = revisions.length - 1; i >= 0; i--) {
+        if (
+          revisions[i]?.targetKind === where.targetKind &&
+          revisions[i]?.targetId === where.targetId
+        ) {
+          revisions.splice(i, 1);
+          count++;
+        }
+      }
+      return { count };
+    }),
   };
   const tx = {
     space,
     agentSkill,
+    contentRevision,
     routine,
     user,
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async () => []),
   };
   const $transaction = vi.fn(async (run: (client: typeof tx) => unknown) => run(tx));
-  const prisma = { agentSkill, space, user, $transaction } as unknown as PrismaClient;
+  const prisma = {
+    agentSkill,
+    contentRevision,
+    space,
+    user,
+    $transaction,
+  } as unknown as PrismaClient;
   const publishSpaceChange = vi.fn(async () => undefined);
   return {
     agentSkill,

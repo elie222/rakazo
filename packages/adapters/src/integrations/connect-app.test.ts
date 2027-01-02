@@ -27,7 +27,7 @@ const entry: ConnectionCatalogItem = {
 function fixture(items = [entry]) {
   const tx = {
     spacePolicy: { findUnique: async () => null },
-    $executeRaw: vi.fn(),
+    $queryRaw: vi.fn(async () => []),
     message: {
       findMany: vi.fn(async ({ where }: { where: { runId: string } }) =>
         stored.filter((message) => message.runId === where.runId),

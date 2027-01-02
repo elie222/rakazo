@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { AccountMenu } from "../../components/account/AccountMenu";
 import type { BillingTarget } from "../../components/billing/CreditChoice";
 import { CreditChoice } from "../../components/billing/CreditChoice";
+import { Notice } from "../../components/Notice";
 import { useSignOut } from "../../lib/auth/sign-out";
 import { useCopyText } from "../../lib/copy-text";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -205,6 +206,14 @@ function LegacyPaywallPage({
       }}
     >
       <div data-testid="billing-paywall" className="flex w-full flex-col items-center">
+        {status.trialCardBlocked ? (
+          <Notice tone="warning" className="mb-4 w-full">
+            <Trans>
+              That card isn’t eligible for a free trial, so your trial was cancelled at $0. Choose a
+              plan below to subscribe immediately.
+            </Trans>
+          </Notice>
+        ) : null}
         {error ? (
           <p role="alert" className="mb-3 w-full text-body text-destructive">
             {error}

@@ -7,6 +7,12 @@ const ERROR_GUIDES: Readonly<Record<string, string>> = {
     "https://rakazo.com/docs/troubleshooting/#mcp-oauth-redirect-mismatch",
 };
 
+/** The message carried by an Error, or `fallback` (defaulting to `String(error)`). */
+export function errorMessage(error: unknown, fallback?: string): string {
+  if (error instanceof Error) return error.message || fallback || "";
+  return fallback ?? String(error);
+}
+
 /** The `code` an error or response body carries, if any. */
 export function errorCode(error: unknown): unknown {
   return error && typeof error === "object" && "code" in error ? error.code : undefined;

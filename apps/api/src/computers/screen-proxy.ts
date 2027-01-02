@@ -1,6 +1,6 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { hasActiveComputerControl } from "@rakazo/adapters";
 import { openScreenCapability, SCREEN_TARGET_ENDPOINT } from "@rakazo/core/node/screen-capability";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import type { PrismaClient } from "@rakazo/db";
 import { computerServesBot, runAsSystem } from "@rakazo/db";
 import type { Hono } from "hono";
@@ -9,20 +9,13 @@ import { requestBodyLimit } from "../http/request-body-limit.js";
 export function mountScreenTarget(app: Hono, prisma: PrismaClient, secret: string) {
   app.post(SCREEN_TARGET_ENDPOINT, requestBodyLimit(16 * 1024), async (c) => {
     c.header("cache-control", "no-store");
-    const supplied = Buffer.from(c.req.header("authorization") ?? "");
-    const expected = Buffer.from(`Bearer ${secret}`);
-    if (
-      !secret ||
-      supplied.length === 0 ||
-      !timingSafeEqual(
-        createHash("sha256").update(supplied).digest(),
-        createHash("sha256").update(expected).digest(),
-      )
-    )
+    if (!secret || !secretEquals(c.req.header("authorization"), `Bearer ${secret}`))
       return c.body(null, 403);
     const body = await c.req.json().catch(() => null);
-    if (typeof body?.path !== "string") return c.body(null, 403);
-    const capability = openScreenCapability(body.path, secret);
+    const path =
+      typeof body === "object" && body !== null && "path" in body ? body.path : undefined;
+    if (typeof path !== "string") return c.body(null, 403);
+    const capability = openScreenCapability(path, secret);
     if (!capability) return c.body(null, 403);
     const { scope, target } = capability;
     // The sealed capability, not a session, names the bot and computer.

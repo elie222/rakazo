@@ -176,4 +176,24 @@ describe("probeApiBase", () => {
     });
     expect(cancel).toHaveBeenCalledOnce();
   });
+
+  it.each([502, 503, 504])("reports a proxy error for HTTP %i", async (status) => {
+    const fetchImpl = vi.fn(async () => new Response("Bad Gateway", { status }));
+    await expect(
+      probeApiBase("https://app.example.com", fetchImpl as typeof fetch),
+    ).resolves.toEqual({
+      ok: false,
+      error: "The proxy at this address could not reach your computer",
+    });
+  });
+
+  it("keeps the invalid-server message for other error statuses", async () => {
+    const fetchImpl = vi.fn(async () => new Response("Not Found", { status: 404 }));
+    await expect(
+      probeApiBase("https://app.example.com", fetchImpl as typeof fetch),
+    ).resolves.toEqual({
+      ok: false,
+      error: "That URL did not look like a Rakazo server",
+    });
+  });
 });

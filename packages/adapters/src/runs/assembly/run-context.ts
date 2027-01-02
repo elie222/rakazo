@@ -18,6 +18,7 @@ import type {
   ComputerMode,
   MessageBlock,
   ReplyMode,
+  TeamChatAccess,
   ToolStepCall,
 } from "@rakazo/contracts";
 import type { ApprovalMode, ToolStepOutcome } from "@rakazo/core";
@@ -30,7 +31,7 @@ import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
 } from "@rakazo/core/node/approval-effect-key";
-import type { Bot, Computer, effectiveMemoryScope, Run, Task, Thread } from "@rakazo/db";
+import type { Bot, Computer, effectiveMemoryScope, Run, Thread } from "@rakazo/db";
 import { businessChatOfRun, dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
@@ -46,6 +47,7 @@ import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.
 import type { UnchangedVisualStreak } from "../../computers/screens/computer-tools.js";
 import type { selectRunConnections } from "../../integrations/connection-context.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
+import type { MeetingChat } from "../../meetings/meeting-chat.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
@@ -318,10 +320,13 @@ export interface RunComputerContext {
 
 export interface RunSource {
   ownerStartedRun: boolean;
-  meetingChat: boolean;
+  /** The meetings this run may read. */
+  meetingChat: MeetingChat | undefined;
   messagingChannelRun: boolean;
   /** True when the run came from a shared messaging channel or a non-owner in team chat. */
   nonOwnerMessagingRun?: boolean;
+  /** Room-level access granted to non-owners in a team-chat conversation. */
+  teamChatAccess?: TeamChatAccess;
   /** Its message came over SMS or RCS, which cannot prove the sender: its words are not the owner's. */
   senderUnverified?: boolean;
   channelId: string | undefined;
@@ -380,7 +385,10 @@ export interface RunContext {
   thread: Thread;
   /** The member this chat is private to (a background helper inherits it), or null when shared. */
   privateMemberUserId: string | null;
-  task: Task;
+  task: Pick<
+    Run,
+    "prompt" | "routinePromptLength" | "routinePromptSnapshot" | "routinePromptPluginFree"
+  >;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
   abortController: AbortController;

@@ -1,5 +1,5 @@
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { MODEL_IMAGE_INPUT_UNKNOWN } from "@rakazo/core";
+import { MODEL_IMAGE_INPUT_ERROR, MODEL_IMAGE_INPUT_UNKNOWN } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -69,7 +69,6 @@ function fixture(group = false) {
       findUnique: vi.fn().mockResolvedValue({ status: "queued", startedAt: null }),
       create: vi.fn().mockResolvedValue({ id: "run-1", taskId: "task-1", status: "queued" }),
     },
-    task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
     steeringMessage: { create: vi.fn(), findFirst: vi.fn().mockResolvedValue(null) },
     event: {
       create: vi.fn().mockResolvedValue({ seq: 1 }),
@@ -418,7 +417,7 @@ describe("current image send admission", () => {
     await expect(send()).rejects.toMatchObject({ code: "CONFLICT" });
     expect(tx.bot.findFirst).toHaveBeenCalledTimes(2);
     expect(tx.message.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
+    expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });
 
@@ -645,7 +644,6 @@ describe("current image send admission", () => {
     await expect(send()).rejects.toMatchObject({ code: "CONFLICT", status: 409 });
     expect(tx.message.create).not.toHaveBeenCalled();
     expect(tx.thread.update).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.steeringMessage.create).not.toHaveBeenCalled();
     expect(tx.event.create).not.toHaveBeenCalled();
@@ -713,5 +711,132 @@ it("reports unknown image capability when the selected organization key cannot b
   ).rejects.toMatchObject({
     code: "CONFLICT",
     message: MODEL_IMAGE_INPUT_UNKNOWN,
+  });
+});
+
+describe("hosted model credit offering image admission", () => {
+  const offering = {
+    id: "hosted-vision-offering",
+    connectionId: "operator-connection-1",
+    provider: "openai-compatible",
+    modelId: "vendor/hosted-vision-model",
+  };
+  const creditEnv = JSON.stringify({ defaultOfferingId: offering.id, offerings: [offering] });
+
+  function creditOfferingFixture(supportsImages: boolean) {
+    let rlsBypass = false;
+    const tx = {
+      $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const sql = strings.join("?");
+        if (sql.includes("current_setting")) {
+          return [{ bypass: rlsBypass ? "on" : "off", key: "", login: "app" }];
+        }
+        if (sql.includes("set_config")) {
+          rlsBypass = sql.includes("'on'") || values[0] === "on";
+        }
+        return [];
+      }),
+      bot: {
+        findFirst: async () => ({ modelProvider: null, modelId: null, thinkingLevel: null }),
+      },
+      spaceMember: { findUnique: async () => null },
+      userModelPreference: { findFirst: async () => null },
+      userModelRoleChoice: { findMany: async () => [] },
+      spaceSettingOverride: { findUnique: async () => null },
+      userModelCredential: {
+        findFirst: async () => null,
+        // Under RLS, only readable while runAsSystemInTransaction has enabled bypass on tx.
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+          rlsBypass && where.id === offering.connectionId
+            ? {
+                id: offering.connectionId,
+                userId: "operator",
+                provider: offering.provider,
+                secretId: "operator-secret-1",
+                supportsImages,
+              }
+            : null,
+        ),
+      },
+      secret: {
+        findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
+          rlsBypass && where.id === "operator-secret-1"
+            ? { id: "operator-secret-1", ciphertext: "operator-sealed" }
+            : null,
+        ),
+      },
+      deploymentSettings: { findUnique: async () => null },
+    };
+    const secrets = {
+      load: vi.fn(async () =>
+        JSON.stringify({
+          kind: "openai_compatible",
+          baseUrl: "https://models.example.test/v1",
+          apiKey: "fixture-operator-key",
+          models: { [offering.modelId]: { images: supportsImages } },
+        }),
+      ),
+    };
+    return { tx, secrets, isBypassActive: () => rlsBypass };
+  }
+
+  it("admits images on the existing transaction connection via runAsSystemInTransaction", async () => {
+    vi.stubEnv("MODEL_CREDIT_OFFERINGS", creditEnv);
+    try {
+      const { tx, secrets, isBypassActive } = creditOfferingFixture(true);
+      await expect(
+        assertThreadImageInput(tx as unknown as PrismaClient, actor, "bot", image, undefined, {
+          secrets,
+          deployment: { provider: "openrouter", model: "openai/gpt-4o" },
+          hostedProvider: "openrouter",
+        }),
+      ).resolves.toBeUndefined();
+      expect(tx.userModelCredential.findUnique).toHaveBeenCalledWith({
+        where: { id: offering.connectionId },
+      });
+      expect(isBypassActive()).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("rejects images with MODEL_IMAGE_INPUT_ERROR when the hosted credit offering is text-only", async () => {
+    vi.stubEnv("MODEL_CREDIT_OFFERINGS", creditEnv);
+    try {
+      const { tx, secrets, isBypassActive } = creditOfferingFixture(false);
+      await expect(
+        assertThreadImageInput(tx as unknown as PrismaClient, actor, "bot", image, undefined, {
+          secrets,
+          deployment: { provider: "openrouter", model: "openai/gpt-4o" },
+          hostedProvider: "openrouter",
+        }),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: MODEL_IMAGE_INPUT_ERROR,
+      });
+      expect(isBypassActive()).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("does not admit via hosted credit offering when the caller has no hosted credits", async () => {
+    vi.stubEnv("MODEL_CREDIT_OFFERINGS", creditEnv);
+    try {
+      const { tx, secrets } = creditOfferingFixture(true);
+      await expect(
+        assertThreadImageInput(tx as unknown as PrismaClient, actor, "bot", image, undefined, {
+          secrets,
+          deployment: { provider: "openrouter", model: "openai/gpt-4o" },
+          hostedProvider: undefined,
+        }),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: MODEL_IMAGE_INPUT_UNKNOWN,
+      });
+      expect(tx.userModelCredential.findUnique).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

@@ -148,14 +148,6 @@ const RoutineUpdateApproval = z.object({
 });
 export type RoutineUpdateApproval = z.infer<typeof RoutineUpdateApproval>;
 
-/** Files a cloud agent named that are not in the chat. No count when the provider listed none. */
-export const CloudAgentMissingFiles = z.object({
-  count: z.number().int().positive().optional(),
-  /** The first few, as plain text the agent chose. */
-  names: z.array(z.string()),
-});
-export type CloudAgentMissingFiles = z.infer<typeof CloudAgentMissingFiles>;
-
 export const MessageBlock = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("text"),
@@ -261,7 +253,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     name: z.string(),
     description: z.string(),
     logo: z.string().nullable(),
-    status: z.enum(["pending", "connected"]),
+    status: z.enum(["pending", "connected", "dismissed"]),
   }),
   z.object({
     kind: z.literal("connect"),
@@ -322,6 +314,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     question: z.string().optional(),
     lines: z.number().int().nonnegative(),
     durationSeconds: z.number().int().nonnegative().optional(),
+    /** How long the credits allow when placed; only when that is less than the call's own limit. */
+    availableSeconds: z.number().int().nonnegative().optional(),
+    /** Where a credit-charged call stops unless more credit is held; it moves as holds renew. */
+    endsAt: z.string().optional(),
   }),
   z.object({ kind: z.literal("meta"), text: z.string() }),
   z.object({
@@ -419,7 +415,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     branch: z.string().optional(),
     prUrl: z.string().optional(),
     latestRunId: z.string().optional(),
-    missingFiles: CloudAgentMissingFiles.optional(),
+    /** Names of files that could not be copied to the chat. Empty when they could not be listed. */
+    missingFiles: z.array(z.string()).optional(),
   }),
   z.object({
     kind: z.literal("skill_draft"),

@@ -11,10 +11,10 @@ import {
   appendEventInTransaction,
   assertLeaseHeld,
   changeMessageBlocks,
-  cloudAgentFollowupClientNonce,
   LeaseHeldError,
+  lockRows,
+  ownerStillActive,
   Prisma,
-  storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withLease,
 } from "@rakazo/db";
@@ -24,13 +24,14 @@ import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { cloudAgentWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { CloudAgentPermissionDenied } from "./cloud-agent-factory.js";
 import type { CopiedFiles } from "./cloud-agent-files.js";
-import { saveFiles } from "./cloud-agent-files.js";
+import { cloudAgentFilesNonce, copyCloudAgentFiles } from "./cloud-agent-files.js";
 import type { CloudAgentDeps } from "./cloud-agent-service.js";
 import { cloudAgentBlock, cloudAgentFor, enqueueCloudAgent } from "./cloud-agent-service.js";
 import { cloudAgentLaunchSchema, cloudAgentPromptSchema } from "./cloud-agent-tools.js";
 
 const FOLLOWUP_SETTLE_MS = 5 * 60_000;
 const LEASE_MS = 90_000;
+
 type Polled = CloudAgent & { lease: HeldLease };
 
 /** Reconcile one persisted intent. A lease serializes remote mutations across workers. */
@@ -46,14 +47,19 @@ export async function pollCloudAgent(
     // Changed since the read: whatever changed it scheduled its own poll.
     const current = await deps.prisma.cloudAgent.findUnique({ where: { id: stored.id } });
     if (current?.version === stored.version)
-      await reconcile(deps, { ...current, lease }, connection.provider);
+      await reconcile(deps, { ...current, lease }, connection.provider, connection.grant);
   }).catch((error: unknown) => {
     // Another worker is reconciling it and schedules the next poll itself.
     if (!(error instanceof LeaseHeldError)) throw error;
   });
 }
 
-async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAgentProvider) {
+async function reconcile(
+  deps: CloudAgentDeps,
+  agent: Polled,
+  provider: CloudAgentProvider,
+  grant?: string,
+) {
   const context: AdapterContext = {
     operationId: agent.id,
     traceId: agent.id,
@@ -63,20 +69,14 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
     signal: deadlineSignal(60_000, agent.lease.signal),
   };
   try {
-    const [card, member, bot] = await Promise.all([
+    const [card, active] = await Promise.all([
       deps.prisma.message.findFirst({
         where: { id: agent.messageId ?? "", threadId: agent.threadId },
-        select: { id: true, runId: true, thread: { select: { groupId: true } } },
-      }),
-      deps.prisma.spaceMember.findUnique({
-        where: { spaceId_userId: { spaceId: agent.spaceId, userId: agent.userId } },
         select: { id: true },
       }),
-      deps.prisma.bot.findFirst({
-        where: { id: agent.botId, spaceId: agent.spaceId, archivedAt: null },
-      }),
+      ownerStillActive(deps.prisma, agent),
     ]);
-    const abandoned = !card || !member || !bot;
+    const abandoned = !card || !active;
     if (!agent.remoteId) {
       // A refused launch created nothing remote, so a later cancel has nothing to stop.
       if (agent.status !== "running") {
@@ -92,17 +92,32 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
         );
         return;
       }
+      // T3 Code scopes idempotency to the OAuth session. Replaying after a reconnect (or
+      // on a legacy row with no recorded grant) would create a duplicate remote thread.
+      if (agent.launchDispatched && grant && agent.launchGrant !== grant) {
+        await finishPoll(
+          deps,
+          agent,
+          { status: "expired", cancelRequested: false, launchRequest: {} },
+          abandoned,
+        );
+        return;
+      }
       // Write dispatch intent before I/O; a crash replays the same idempotent create.
-      const marked = await fenced(deps, agent, { launchDispatched: true });
+      const marked = await fenced(deps, agent, {
+        launchDispatched: true,
+        launchGrant: agent.launchGrant ?? grant ?? null,
+      });
       if (!marked.count) return;
       const request = cloudAgentLaunchSchema.parse(agent.launchRequest);
       try {
         const snapshot = await provider.launch({ ...request, idempotencyKey: agent.id }, context);
-        await finishPoll(
+        await finishSnapshot(
           deps,
           agent,
+          provider,
+          snapshot,
           {
-            ...startedData(provider, snapshot),
             remoteId: snapshot.id,
             launchRequest: {},
             cancelRequested: abandoned || agent.cancelRequested,
@@ -113,7 +128,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
         if (error instanceof CloudAgentPermissionDenied) {
           // A blocked replay cannot tell us whether the first dispatch was accepted.
           // A cleared chat still needs the remote id to cancel the accepted launch.
-          if (agent.launchDispatched && member && bot)
+          if (agent.launchDispatched && active)
             await retryPoll(deps, agent, undefined, {
               cancelRequested: abandoned || agent.cancelRequested,
             });
@@ -163,9 +178,6 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
         await retryPoll(deps, agent);
         return;
       }
-      // The run may have ended by itself before the stop reached it.
-      const files =
-        pending || abandoned ? undefined : await saveFiles(deps, agent, provider, snapshot, card);
       await finishPoll(
         deps,
         agent,
@@ -176,7 +188,6 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
           followupDispatchedAt: null,
         },
         abandoned,
-        files,
       );
       return;
     }
@@ -188,8 +199,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
           await retryPoll(deps, agent, undefined, unsent ? { followupDispatchedAt: null } : {});
           return;
         }
-        await finishPoll(deps, agent, {
-          ...startedData(provider, snapshot),
+        await finishSnapshot(deps, agent, provider, snapshot, {
           followup: Prisma.DbNull,
           followupDispatchedAt: null,
         });
@@ -208,8 +218,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
           );
           if (!snapshot.latestRunId || snapshot.latestRunId === latestRunId)
             throw new Error("Cloud agent follow-up did not identify a new run");
-          await finishPoll(deps, agent, {
-            ...startedData(provider, snapshot),
+          await finishSnapshot(deps, agent, provider, snapshot, {
             followup: Prisma.DbNull,
             followupDispatchedAt: null,
           });
@@ -239,8 +248,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
     }
     // A specific run cannot regress to stale agent-level metadata after a follow-up.
     const snapshot = await provider.get(agent.remoteId, context, agent.latestRunId ?? undefined);
-    const files = await saveFiles(deps, agent, provider, snapshot, card);
-    await finishPoll(deps, agent, snapshotData(snapshot), false, files);
+    await finishSnapshot(deps, agent, provider, snapshot);
   } catch (error) {
     if (agent.lease.signal.aborted) throw error;
     if (error instanceof CloudAgentRequestRejected && error.reason !== "invalid") {
@@ -302,15 +310,6 @@ function snapshotData(snapshot: CloudAgentSnapshot): Prisma.CloudAgentUpdateMany
   };
 }
 
-/**
- * A launch or follow-up can turn out to have ended by the time its run is known. It stays running
- * until the next check of that run, which ends it with its files.
- */
-function startedData(provider: CloudAgentProvider, snapshot: CloudAgentSnapshot) {
-  const data = snapshotData(snapshot);
-  return provider.files && snapshot.status !== "cancelled" ? { ...data, status: "running" } : data;
-}
-
 function rejectedStatus(error: CloudAgentRequestRejected) {
   return error.reason === "expired" ? "expired" : "failed";
 }
@@ -334,6 +333,22 @@ async function retryPoll(
   if (saved.count) await enqueueCloudAgent(deps, agent.id, nextPollAt);
 }
 
+/** Saves what the provider reported, with the files of a run that just ended. */
+async function finishSnapshot(
+  deps: CloudAgentDeps,
+  agent: Polled,
+  provider: CloudAgentProvider,
+  snapshot: CloudAgentSnapshot,
+  data: Prisma.CloudAgentUpdateManyMutationInput = {},
+  abandoned = false,
+) {
+  const ended =
+    agent.status === "running" && snapshot.status !== "running" && snapshot.status !== "cancelled";
+  const copied =
+    ended && !abandoned ? await copyCloudAgentFiles(deps, agent, provider, snapshot) : undefined;
+  await finishPoll(deps, agent, { ...snapshotData(snapshot), ...data }, abandoned, copied);
+}
+
 async function finishPoll(
   deps: CloudAgentDeps,
   agent: Polled,
@@ -342,15 +357,8 @@ async function finishPoll(
   { files, missing }: CopiedFiles = { files: [] },
 ) {
   const committed = await deps.prisma.$transaction(async (tx) => {
-    // Same lock order as clearing chat: thread first, then message/run changes.
-    const thread = await tx.thread.updateMany({
-      where: {
-        id: agent.threadId,
-        spaceId: agent.spaceId,
-      },
-      data: { nextEventSeq: { increment: 0 } },
-    });
-    const message = thread.count
+    const [thread] = await lockRows(tx, { threads: agent.threadId }, { spaceId: agent.spaceId });
+    const message = thread
       ? await tx.message.findFirst({
           where: {
             id: agent.messageId ?? "",
@@ -358,28 +366,16 @@ async function finishPoll(
           },
         })
       : null;
-    const [member, bot] = await Promise.all([
-      tx.spaceMember.findUnique({
-        where: { spaceId_userId: { spaceId: agent.spaceId, userId: agent.userId } },
-        select: { id: true },
-      }),
-      tx.bot.findFirst({
-        where: { id: agent.botId, spaceId: agent.spaceId, archivedAt: null },
-        select: { id: true },
-      }),
-    ]);
-    const detached = abandoned || !message || !member || !bot;
+    const active = await ownerStillActive(tx, agent);
+    const detached = abandoned || !message || !active;
     const status = typeof data.status === "string" ? data.status : agent.status;
     const terminal = status !== "running";
     const cancelRequested =
       !terminal && (detached || data.cancelRequested === true || agent.cancelRequested);
     const nextPollAt = terminal ? null : new Date(Date.now() + 5_000);
     await assertLeaseHeld(tx, agent.lease);
-    const copied = files.length > 0 || missing !== undefined;
     const updated = await tx.cloudAgent.updateMany({
-      // Under this lease only a stop can have changed a running agent, and a run that has ended
-      // keeps the files copied meanwhile.
-      where: terminal && copied ? { id: agent.id } : fence(agent),
+      where: fence(agent),
       data: {
         ...data,
         cancelRequested,
@@ -402,79 +398,47 @@ async function finishPoll(
     let seq: number | undefined;
     let wakeRunId: string | undefined;
     if (message && !detached) {
-      const first = saved.generation === 0;
-      let nextBlock = cloudAgentBlock(saved);
-      const cardFiles = first ? files : [];
-      const next = changeMessageBlocks(message, (block) => {
-        if (block.kind !== "cloud_agent" || block.agentId !== agent.id) return block;
-        const missingFiles = (first && missing) || block.missingFiles;
-        if (missingFiles) nextBlock = { ...nextBlock, missingFiles };
-        return JSON.stringify(block) === JSON.stringify(nextBlock) ? block : nextBlock;
-      });
+      const nextBlock = { ...cloudAgentBlock(saved), ...(missing && { missingFiles: missing }) };
+      const next = changeMessageBlocks(message, (block) =>
+        block.kind === "cloud_agent" &&
+        block.agentId === agent.id &&
+        JSON.stringify(block) !== JSON.stringify(nextBlock)
+          ? nextBlock
+          : block,
+      );
       if (next) {
-        const stored = [...next.stored, ...cardFiles];
-        await tx.message.update({ where: { id: message.id }, data: { blocks: stored } });
+        await tx.message.update({ where: { id: message.id }, data: { blocks: next.stored } });
         const event = await appendEventInTransaction(tx, {
           spaceId: agent.spaceId,
           threadId: agent.threadId,
           botId: agent.botId,
-          ...(cardFiles.length
-            ? {
-                type: "thread.message.updated" as const,
-                // Clients take the message's run from this event, even one that was stopped.
-                runId: message.runId ?? undefined,
-                allowCancelledRun: true,
-                payload: {
-                  messageId: message.id,
-                  role: "bot",
-                  blocks: storedMessageBlocks({ id: message.id, blocks: stored }),
-                },
-              }
-            : {
-                type: "thread.cloud_agent" as const,
-                payload: { messageId: message.id, ...nextBlock },
-              }),
+          type: "thread.cloud_agent",
+          payload: { messageId: message.id, ...nextBlock },
         });
         seq = event.seq;
       }
-      // The launch card is far up the chat by now, so a follow-up's files get a card of their own.
-      if (!first && copied && message.runId) {
-        const card = {
-          ...cloudAgentBlock(saved),
-          // Apps update every card with the agent's id, and this one records a single run.
-          agentId: `${agent.id}:${saved.generation}`,
-          ...(missing ? { missingFiles: missing } : {}),
-        };
+      if (files.length && message.runId) {
+        const run = { ...agent, id: message.runId };
         const posted = await persistMessageInTransaction(
           tx,
-          { ...agent, id: message.runId },
+          run,
           "bot",
-          [card, ...files],
+          files,
           undefined,
-          cloudAgentFollowupClientNonce(card.agentId),
+          cloudAgentFilesNonce(agent.id, saved.generation),
           true,
         );
         seq = posted.eventSeq;
       }
       if (terminal && saved.wakeGeneration < saved.generation) {
         // Provider text is untrusted. Wake with local identity and status only.
-        const task = await tx.task.create({
-          data: {
-            spaceId: agent.spaceId,
-            botId: agent.botId,
-            threadId: agent.threadId,
-            userId: agent.userId,
-            prompt: cloudAgentWakePrompt(agent.id, status),
-            status: "queued",
-          },
-        });
         const run = await tx.run.create({
           data: {
             spaceId: agent.spaceId,
             botId: agent.botId,
             threadId: agent.threadId,
             userId: agent.userId,
-            taskId: task.id,
+            prompt: cloudAgentWakePrompt(agent.id, status),
             status: "queued",
             trigger: "cloud_agent",
             clientNonce: `cloud-agent-wake-run:${agent.id}:${saved.generation}`,

@@ -2,13 +2,15 @@ import { release } from "node:os";
 import path from "node:path";
 import type { DesktopRecentBot } from "@rakazo/contracts";
 import { DESKTOP_RECENT_BOTS_LIMIT } from "@rakazo/contracts";
-import { isBotChatRouteId, isReservedAppSegment } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { BrowserWindow, MenuItemConstructorOptions, WebContents } from "electron";
 import { app, Menu, nativeImage, Tray } from "electron";
+import { desktopBot } from "../desktop-bot.js";
 import { desktop } from "../desktop-state.js";
 import { onDesktopLocaleChange, t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
+import { installMiniChat } from "../mini-chat/install.js";
+import { navigateWindowToDeepLink } from "../windows/deep-link.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "../windows/second-instance.js";
 import { createBadgeHandler } from "./badge.js";
 
@@ -74,7 +76,51 @@ export function registerDesktopTrayQuickAsk(
   const hasMenuBadges = isMac && Number.parseInt(systemRelease, 10) >= 23;
   let unreadCount = 0;
   let tray: Tray | undefined;
+  let trayIcon: Electron.NativeImage | undefined;
+  let iconSlotWidth: number | undefined;
+  let covered = false;
+  let manualMenu: Menu | undefined;
   const recentByWindow = new WeakMap<WebContents, DesktopRecentBot[]>();
+  const mini = installMiniChat({
+    anchor() {
+      const bounds = tray?.getBounds();
+      return bounds?.width && bounds.height && !desktop.setupWindow
+        ? { ...bounds, iconSlotWidth }
+        : undefined;
+    },
+    refreshMenu,
+    openBot(botId, origin) {
+      if (desktop.quitting || desktop.setupWindow) return;
+      const open = (win: BrowserWindow) => {
+        if (
+          win !== desktop.mainWindow ||
+          win.isDestroyed() ||
+          URL.parse(desktop.currentTargetUrl ?? "")?.origin !== origin
+        )
+          return;
+        const page = win.webContents;
+        if (recentByWindow.get(page)?.some((bot) => bot.id === botId))
+          page.send("desktop.tray.openBot", botId);
+        else navigateWindowToDeepLink(win, { botId, search: "", hash: "" }, origin);
+      };
+      if (!desktop.mainWindow) return reopen(false, open);
+      const win = reveal(false);
+      if (win) open(win);
+    },
+    coverTray(next) {
+      if (!tray || !trayIcon || covered === next) return;
+      // Keep the status item's hit area and unread title in place while AppKit
+      // animates the icon across the menu bar boundary.
+      const size = trayIcon.getSize();
+      tray.setImage(
+        next
+          ? nativeImage.createFromBitmap(Buffer.alloc(size.width * size.height * 4), size)
+          : trayIcon,
+      );
+      covered = next;
+      if (!covered) updateUnreadTitle();
+    },
+  });
 
   function reveal(
     focusComposer: boolean,
@@ -154,6 +200,7 @@ export function registerDesktopTrayQuickAsk(
   }
 
   function updateUnreadTitle() {
+    if (covered) return;
     tray?.setTitle(unreadCount > 99 ? "99+" : unreadCount ? String(unreadCount) : "");
   }
 
@@ -162,10 +209,30 @@ export function registerDesktopTrayQuickAsk(
     return win && !win.isDestroyed() ? win.webContents : undefined;
   }
 
+  function chatMenuItems(): MenuItemConstructorOptions[] {
+    const preferences = mini?.sync();
+    if (!mini || !preferences) return [];
+    const checkbox = (
+      key: keyof typeof preferences,
+      label: string,
+    ): MenuItemConstructorOptions => ({
+      label,
+      type: "checkbox",
+      checked: preferences[key],
+      click: (item) => mini.choose(key, item.checked),
+    });
+    const items = [checkbox("enabled", t("Menu bar chat"))];
+    if (preferences.enabled)
+      items.push(checkbox("previews", t("Show message previews in menu bar")));
+    return items;
+  }
+
   function refreshMenu() {
+    const chatItems = chatMenuItems();
     if (!tray) return;
     const menu: MenuItemConstructorOptions[] = [
       { label: t("Quick Ask"), click: () => reveal(true) },
+      ...chatItems,
       ...(pointAsk?.inTray()
         ? [
             {
@@ -244,7 +311,8 @@ export function registerDesktopTrayQuickAsk(
         settings.enabled = settingsAvailable();
       });
     }
-    tray.setContextMenu(contextMenu);
+    manualMenu = mini?.ready ? contextMenu : undefined;
+    tray.setContextMenu(manualMenu ? null : contextMenu);
   }
 
   pointAsk?.onChange(refreshMenu);
@@ -296,10 +364,25 @@ export function registerDesktopTrayQuickAsk(
         );
         if (image.isEmpty()) throw new Error("Desktop tray icon could not be loaded");
         tray = new Tray(isMac ? image : image.resize({ width: 18, height: 18 }));
+        if (mini) {
+          trayIcon = image;
+          iconSlotWidth = tray.getBounds().width || undefined;
+          const showMenu = () => {
+            if (manualMenu) tray?.popUpContextMenu(manualMenu);
+          };
+          // Electron otherwise drops the second of two quick clicks, so the chat would not close.
+          tray.setIgnoreDoubleClickEvents(true);
+          tray.on("right-click", showMenu);
+          tray.on("click", (event) => {
+            if (!manualMenu) return;
+            if (event.ctrlKey || !mini.toggle()) showMenu();
+          });
+        }
         const detachLocale = onDesktopLocaleChange(() => {
           void bestEffort("translate desktop tray menu", (async () => refreshMenu())());
         });
         app.once("will-quit", () => {
+          mini?.dispose();
           detachLocale();
           tray?.destroy();
           tray = undefined;
@@ -311,27 +394,6 @@ export function registerDesktopTrayQuickAsk(
     );
   }
   return { startTray, refreshMenu };
-}
-
-export function desktopBot(value: unknown) {
-  if (!value || typeof value !== "object") return;
-  const { id, name } = value as Record<string, unknown>;
-  if (
-    typeof id !== "string" ||
-    !isBotChatRouteId(id) ||
-    isReservedAppSegment(id.toLowerCase()) ||
-    typeof name !== "string"
-  )
-    return;
-  const clean = Array.from(
-    name
-      .slice(0, 160)
-      .replace(/[\p{Cc}\p{Bidi_Control}]/gu, " ")
-      .trim(),
-  )
-    .slice(0, 80)
-    .join("");
-  if (clean) return { id, name: clean };
 }
 
 function parseRecentBots(value: unknown): DesktopRecentBot[] | undefined {

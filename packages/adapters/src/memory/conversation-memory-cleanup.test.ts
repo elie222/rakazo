@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { BackgroundJob } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
+import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { createHindsightProvider } from "../providers/memory/hindsight/hindsight-memory-provider.js";
 import {
@@ -91,7 +92,36 @@ it("keeps a single delayed purge after a partial failure or a session deleted on
   expect(first![0].availableAt!.getTime()).toBeGreaterThan(before);
 });
 
+it.each([true, undefined])(
+  "logs a deleted bot's facts only when they stay (%s)",
+  async (deletes) => {
+    const { deps, purgeHistory } = fixture();
+    const provider = {
+      purgeHistory,
+      describe: () => ({ id: "memory", capabilities: { deletesBotStore: deletes } }),
+    };
+    deps.memoryProviders.resolve = async () => ({ provider }) as never;
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    const { userId, spaceId, botId, threadId } = payload;
+    await purgeClearedConversationMemory(
+      { ...deps, prisma: {} as never },
+      { userId, spaceId, operationId: "", traceId: "", signal: new AbortController().signal },
+      { kind: "bot", botId, threadId, botDeleted: true },
+      0,
+    );
+    installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
+    expect(sink.events.map((event) => event.level)).toEqual(deletes ? [] : ["warn"]);
+  },
+);
+
 describe("retryConversationMemoryPurge", () => {
+  it("tells the provider when the bot itself is gone", async () => {
+    const { deps, purgeHistory } = fixture();
+    await retryConversationMemoryPurge(deps, { ...payload, botDeleted: true });
+    expect(purgeHistory.mock.calls[0]![0]).toMatchObject({ botDeleted: true });
+  });
+
   it("purges captured generations after deletion without looking up the old thread or run", async () => {
     const { deps, purgeHistory, resolve } = fixture();
     await retryConversationMemoryPurge(deps, payload);

@@ -2,6 +2,7 @@ import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { meetingSummaryInstruction, recordedSpeech } from "@rakazo/contracts";
 import {
   expandSkillReferencesInPrompt,
+  filterSkillsForBot,
   formatSkillRunPrompt,
   formatSkillsCatalogInstruction,
   HELPER_RESULT_TRIGGER,
@@ -14,6 +15,7 @@ import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
+import type { MeetingChat } from "../../meetings/meeting-chat.js";
 import { shownRecalledMemory } from "../../memory/recalled-memory.js";
 import { firstRoutineOfferOpen } from "../../routines/first-routine-offer.js";
 import { FIRST_ROUTINE_OFFER_NOTE } from "../../routines/first-routine-offer.prompt.js";
@@ -82,7 +84,7 @@ export async function createRunContext(
     capabilities: RunCapabilities;
     tools: SelectedRunTools;
     computerInstructions: ComputerInstructions;
-    meetingChat: boolean;
+    meetingChat: MeetingChat | undefined;
     media: RunMediaSources;
   },
 ) {
@@ -111,6 +113,7 @@ export async function createRunContext(
     channelId,
     nonOwnerMessagingRun,
     nonOwnerChatRun,
+    teamChatAccess,
     peerMessage,
     privateMemberUserId,
     task,
@@ -236,6 +239,7 @@ export async function createRunContext(
       meetingChat: parts.meetingChat,
       messagingChannelRun: nonOwnerChatRun,
       nonOwnerMessagingRun,
+      teamChatAccess,
       senderUnverified: parts.records.unverifiedSenderRun,
       channelId,
       historySearchBeforeSeq,
@@ -374,8 +378,15 @@ export async function buildTurnPrompt(
   const { takeoverResume } = hold.takeover;
   const { checkpointModelResolver, savedComputerMode } = parts.saved;
   let { turnCheckpoint } = parts.saved;
-  const { agentSkills, nonOwnerChatRun, savedSkills, task, thread, conversationThread } =
-    parts.records;
+  const {
+    agentSkills,
+    nonOwnerChatRun,
+    savedSkills,
+    task,
+    teamChatAccess,
+    thread,
+    conversationThread,
+  } = parts.records;
   const { connectedPlugins } = parts.connected;
   const { compactedHistory, people, speakers } = parts.thread;
   const {
@@ -399,8 +410,12 @@ export async function buildTurnPrompt(
   const { approvedEffects, tools } = parts.tools;
   const { ctx } = parts;
   const pluginLine = connectedPluginsInstruction(connectedPlugins);
-  const runSavedSkills = nonOwnerChatRun ? [] : savedSkills;
-  const runAgentSkills = nonOwnerChatRun ? builtinAgentSkillRecords() : agentSkills;
+  const skillsHidden = nonOwnerChatRun && teamChatAccess === "channel";
+  const runSavedSkills = skillsHidden ? [] : savedSkills;
+  const runAgentSkills = filterSkillsForBot(
+    skillsHidden ? builtinAgentSkillRecords() : agentSkills,
+    parts.records.bot,
+  );
   const taughtSkillIndex = runSavedSkills.slice(0, 20);
   const taughtSkillsLine = taughtSkillsInstruction(
     taughtSkillIndex.map((skill) => ({
@@ -409,6 +424,9 @@ export async function buildTurnPrompt(
     })),
   );
   const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
+  const rakazoSkillAvailable = runAgentSkills.some(
+    (skill) => skill.source === "builtin" && skill.name === "Rakazo",
+  );
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
   const { routinePrompt } = parts.turnContext;
   const input = [
@@ -661,6 +679,7 @@ export async function buildTurnPrompt(
     pluginLine,
     taughtSkillsLine,
     agentSkillsLine,
+    rakazoSkillAvailable,
     taskPrompt,
     basePrompt,
     prompt,

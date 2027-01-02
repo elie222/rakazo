@@ -1,7 +1,7 @@
 import type { ConnectorApp } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES, HISTORY_ATTACHMENTS_PER_RESPONSE } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { postedCloudAgentFiles } from "../../cloud-agents/cloud-agent-files.js";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
 import { connectApp } from "../../integrations/connect-app.js";
 import { withAllowedConnections } from "../../integrations/connection-context.js";
@@ -14,7 +14,8 @@ import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-ser
 import { serviceCallFromTool } from "../../payments/paid-service-tools.js";
 import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
-import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
+import { webSearchWithCredits } from "../../web/web-search-billing.js";
+import { webFetchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { conversationGroupId } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
@@ -40,28 +41,18 @@ export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
     name,
     args,
   );
-  if (!("files" in result) || !result.files) return call.finish(result);
-  // Copied before the next computer tool, as files history tools list are. The rest keep their name.
-  const maxBytes = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
-  const copied = ctx.computer.available
-    ? result.files.filter((file) => file.size <= maxBytes).slice(-HISTORY_ATTACHMENTS_PER_RESPONSE)
-    : [];
-  ctx.computer.copyEarlierFiles(
-    copied.map(({ path: _path, ...file }) => ({ kind: "file" as const, ...file })),
-  );
-  return call.finish({
-    ...result,
-    files: result.files.map((file) => {
-      const { path: _path, ...named } = file;
-      return copied.includes(file) ? file : named;
-    }),
-  });
+  if (name !== "cloud_agent_status" || "error" in result) return call.finish(result);
+  const files = await postedCloudAgentFiles(deps.prisma, run, result.id);
+  // Copied before the next computer tool, as files history tools list are.
+  ctx.computer.copyEarlierFiles(files.map((file) => ({ kind: "file", ...file })));
+  return call.finish({ ...result, ...(files.length ? { files } : {}) });
 }
 
 export async function connectorTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, thread, context } = ctx;
   const { name, args, effectKey, connectorCall } = call;
   if (deps.connector) {
+    const startedAt = Date.now();
     let result: unknown = { error: `unknown tool ${name}` };
     // Background work posts no cards, so it does not fetch the app either.
     const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
@@ -82,7 +73,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
       },
     )) {
       if (event.type === "app") {
-        await showConnectorApp(ctx, call, event.app, result);
+        await showConnectorApp(ctx, call, event.app);
         continue;
       }
       if (event.type === "result") {
@@ -108,6 +99,8 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
           "connector.id": connectorCall.route?.connectorId,
           "run.id": run.id,
           "space.id": run.spaceId,
+          reason: event.reason ?? "unknown",
+          durationMs: Date.now() - startedAt,
         });
         for (const logId of event.logIds ?? []) {
           await deps.events.append({
@@ -130,12 +123,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
  * Posts an MCP server's app for this call as a card above the bot's reply. The card is extra:
  * storing or posting it failing leaves the call's result, which the bot already has, as it is.
  */
-async function showConnectorApp(
-  ctx: RunContext,
-  call: ToolCall,
-  app: ConnectorApp,
-  result: unknown,
-): Promise<void> {
+async function showConnectorApp(ctx: RunContext, call: ToolCall, app: ConnectorApp): Promise<void> {
   const { deps, run, bot } = ctx;
   if (!deps.artifacts) return;
   try {
@@ -162,7 +150,7 @@ async function showConnectorApp(
         toolArguments: mcpAppViewArguments(
           redactConnectorPayload(call.args, ctx.secrets) as Record<string, unknown>,
         ),
-        toolResult: mcpAppViewResult(redactConnectorPayload(result, ctx.secrets)),
+        toolResult: mcpAppViewResult(redactConnectorPayload(app.result, ctx.secrets)),
         ...(app.csp.connectDomains || app.csp.resourceDomains ? { csp: app.csp } : {}),
         ...(app.prefersBorder !== undefined ? { prefersBorder: app.prefersBorder } : {}),
       },
@@ -197,9 +185,17 @@ export async function callPaidService(ctx: RunContext, call: ToolCall) {
 /** Web, cloud agents, MCP servers, app connections and connector tools. */
 export const integrationTools: ToolHandlers = {
   async web_search(ctx, call) {
-    const { context } = ctx;
-    const { args } = call;
-    return call.finish(await webSearchFromTool(ctx.providers.web, context, args));
+    const { deps, run, bot, context } = ctx;
+    return call.finish(
+      await webSearchWithCredits(
+        { prisma: deps.prisma, billing: () => modelCreditBillingEnabled(deps) },
+        { userId: run.userId, spaceId: run.spaceId, runId: run.id, botId: bot.id },
+        ctx.providers.web,
+        context,
+        call.args,
+        call.effectKey,
+      ),
+    );
   },
   async web_fetch(ctx, call) {
     const { context } = ctx;

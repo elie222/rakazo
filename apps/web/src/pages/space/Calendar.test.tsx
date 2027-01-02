@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { CalendarEntry, CreateCalendarEntryInput } from "@rakazo/contracts";
@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   notifications: { subscribe: vi.fn() },
@@ -110,10 +110,17 @@ it("keeps the last day of an all-day entry, on the calendar and when editing it"
     await click("Offsite");
     await click("Edit");
     expect(input("cal-edit-end").value).toBe("2026-06-03");
+    await fill("cal-edit-end", "2026-06-04");
     const update = deferred<void>();
     api.calendar.updateEntry.mockReturnValue(update.promise);
     await act(async () => input("cal-edit-title").form!.requestSubmit());
     await act(flush);
+    expect(api.calendar.updateEntry).toHaveBeenLastCalledWith({
+      recordId: "1",
+      startsAt: new Date(2026, 5, 1).toISOString(),
+      endsAt: new Date(2026, 5, 5).toISOString(),
+      allDay: true,
+    });
     expect(input("cal-edit-title").matches(":disabled")).toBe(true);
     await act(async () => update.resolve());
   } finally {
@@ -262,6 +269,22 @@ it("keeps local changes during refresh and reads refreshed data after Cancel", a
   }
 });
 
+it("saves only the title over an entry that changed elsewhere while editing", async () => {
+  const { unmount, entry, client } = await openEntry();
+  api.calendar.updateEntry.mockReset().mockResolvedValue({});
+  try {
+    await click("Edit");
+    api.calendar.range.mockResolvedValue([{ ...entry, status: "done", notes: "Moved" }]);
+    await act(async () => client.refetchQueries());
+    await act(flush);
+    await fill("cal-edit-title", "Revised");
+    await click("Save");
+    expect(api.calendar.updateEntry).toHaveBeenCalledWith({ recordId: "1", title: "Revised" });
+  } finally {
+    unmount();
+  }
+});
+
 it("keeps a pending edit recoverable through a close attempt and failed save", async () => {
   const { unmount } = await openEntry();
   const update = deferred<void>();
@@ -320,4 +343,85 @@ it("prevents an update while deletion is pending and allows retry after failure"
   } finally {
     unmount();
   }
+});
+
+describe("when an entry starts and ends", () => {
+  /** The details line and the agenda rows of one entry, as read on screen. */
+  async function readEntry(startsAt: Date, endsAt: Date, allDay = false) {
+    vi.useFakeTimers({ toFake: ["Date"], now: startsAt });
+    api.calendar.range.mockResolvedValue([
+      {
+        id: "rec:1",
+        source: "collection",
+        title: "Offsite",
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt.toISOString(),
+        allDay,
+        status: null,
+        notes: null,
+        editable: false,
+        collectionId: null,
+        recordId: "1",
+        routineId: null,
+        botId: null,
+        meetingSessionId: null,
+      } satisfies CalendarEntry,
+    ]);
+    const unmount = await mount();
+    const visible = (root: Element) =>
+      [...root.querySelectorAll("*")]
+        .filter((node) => !node.childElementCount && node.textContent)
+        .map((node) => node.textContent!.replace(/\s/g, " "));
+    try {
+      await click("Agenda");
+      const rows = () => [...document.querySelectorAll<HTMLButtonElement>("section button")];
+      await vi.waitFor(async () => {
+        await act(flush);
+        expect(rows()).not.toHaveLength(0);
+      });
+      const agenda = rows().map(visible);
+      await act(async () => rows()[0]!.click());
+      return { agenda, details: visible(document.querySelector('[role="dialog"]')!) };
+    } finally {
+      unmount();
+    }
+  }
+
+  it("names both days of a timed entry that covers several", async () => {
+    const span = "Dec 15, 9:00 AM - Dec 17, 5:00 PM";
+    expect(await readEntry(new Date(2026, 11, 15, 9), new Date(2026, 11, 17, 17))).toEqual({
+      agenda: [
+        ["Offsite", "Entry", span],
+        ["Offsite", "Entry", span],
+        ["Offsite", "Entry", span],
+      ],
+      details: ["Offsite", "Tue, Dec 15, 2026, 9:00 AM - Thu, Dec 17, 2026, 5:00 PM", "Close"],
+    });
+  });
+
+  it("names the last day an all-day entry covers, not the midnight after it", async () => {
+    expect(await readEntry(new Date(2026, 11, 21), new Date(2026, 11, 24), true)).toEqual({
+      agenda: Array(3).fill(["Offsite", "Entry", "All day"]),
+      details: ["Offsite", "Mon, Dec 21, 2026 - Wed, Dec 23, 2026", "All day", "Close"],
+    });
+  });
+
+  it("names both days of an overnight entry", async () => {
+    const span = "Dec 15, 10:00 PM - Dec 16, 2:00 AM";
+    expect(await readEntry(new Date(2026, 11, 15, 22), new Date(2026, 11, 16, 2))).toEqual({
+      agenda: [
+        ["Offsite", "Entry", span],
+        ["Offsite", "Entry", span],
+      ],
+      details: ["Offsite", "Tue, Dec 15, 2026, 10:00 PM - Wed, Dec 16, 2026, 2:00 AM", "Close"],
+    });
+  });
+
+  it("keeps an entry that ends at midnight the same night on one day", async () => {
+    const times = "8:00 PM - 12:00 AM";
+    expect(await readEntry(new Date(2026, 11, 15, 20), new Date(2026, 11, 16))).toEqual({
+      agenda: [["Offsite", "Entry", times]],
+      details: ["Offsite", "Tue, Dec 15, 2026", times, "Close"],
+    });
+  });
 });

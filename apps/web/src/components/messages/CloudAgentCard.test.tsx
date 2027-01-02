@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { MessageBlock } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -90,17 +90,19 @@ it("opens a trusted site's link without asking", async () => {
   await view.cleanup();
 });
 
-it("names missing files as plain text and links to the agent, not its pull request", async () => {
+it("names the files that are missing and links to the agent, not its pull request", async () => {
   rpcMock.trustedLinkSites.list.mockResolvedValue([]);
-  const missingFiles = { count: 5, names: ["<b>demo</b>.webm", "logo.svg"] };
-  const view = await render({ ...block, url: "https://agents.example.test/a", missingFiles });
-  const line = view.container.querySelector('[data-testid="cloud-agent-missing-files"]');
-  expect(line?.textContent).toBe(
-    "5 files could not be copied<b>demo</b>.webm, logo.svg…Open agent",
+  const url = "https://agents.example.test/a";
+  const view = await render({ ...block, url, missingFiles: ["<b>demo</b>.webm", "logo.svg"] });
+  expect(view.container.textContent).toContain(
+    "2 files could not be copied<b>demo</b>.webm, logo.svgOpen agent",
   );
-  expect(line?.querySelector("a")?.href).toBe("https://agents.example.test/a");
+  expect([...view.container.querySelectorAll("a")].map((link) => link.href)).toEqual([
+    block.prUrl,
+    url,
+  ]);
   await view.cleanup();
-  const older = await render();
-  expect(older.container.textContent).toBe("Fix the buildfinishedPull request");
-  await older.cleanup();
+  const unlisted = await render({ ...block, missingFiles: [] });
+  expect(unlisted.container.textContent).toContain("Any files it made could not be copied");
+  await unlisted.cleanup();
 });

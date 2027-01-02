@@ -2,6 +2,7 @@ import type { AgentRunModel } from "@rakazo/adapter-kit";
 import type { ModelTestResult, RunErrorKind } from "@rakazo/contracts";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
+  anySignal,
   ClientError,
   deadlineSignal,
   MODEL_REQUEST_LIMIT_ERROR,
@@ -143,11 +144,8 @@ export async function verifyModelServesAgents(
   const { models, model, apiKey } = resolveRuntimeModel(config);
   if (!model || !apiKey) return;
   const accepted = new AbortController();
-  const signal = AbortSignal.any([
-    accepted.signal,
-    AbortSignal.timeout(MODEL_CONNECT_CHECK_TIMEOUT_MS),
-    ...(options.signal ? [options.signal] : []),
-  ]);
+  const parent = options.signal ? anySignal([accepted.signal, options.signal]) : accepted.signal;
+  const signal = deadlineSignal(MODEL_CONNECT_CHECK_TIMEOUT_MS, parent);
   const stream = reliableModelStream(
     models,
     model,

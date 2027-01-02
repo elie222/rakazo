@@ -6,7 +6,7 @@ import type {
   UsageFigure,
 } from "@rakazo/contracts";
 import { MediaModelRoleSchema, UsageBillingSourceSchema } from "@rakazo/contracts";
-import { validTimezoneOrUtc, wallClock, zonedDateTime } from "@rakazo/core";
+import { DAY_MS, validTimezoneOrUtc, wallClock, zonedDateTime } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
@@ -16,7 +16,6 @@ import { runAsSystem } from "../database/row-security.js";
  * leaves the cost total to the others, so neither makes a total unknown.
  */
 export const MEDIA_OPERATION_KINDS = [...MediaModelRoleSchema.options];
-const DAY_MS = 86_400_000;
 const isMedia = Prisma.sql`u."operationKind" IN (${Prisma.join(MEDIA_OPERATION_KINDS)})`;
 
 type Measures = {

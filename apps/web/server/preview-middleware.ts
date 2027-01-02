@@ -1,6 +1,6 @@
 // The web server's own middleware: what `vite preview` (and, where it applies, the dev server)
 // adds in front of the built app, and what the standalone server runs without Vite.
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { ClientRequest, IncomingMessage, ServerResponse } from "node:http";
 import http from "node:http";
@@ -30,6 +30,7 @@ import {
   safeScreenProxyResponseHeaders,
   stripSensitiveHandshakeHeaders,
 } from "@rakazo/core/node/screen-proxy-response";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 import { resolveScreenProxySecret } from "@rakazo/core/node/secrets-guard";
 import type { Logger } from "@rakazo/logging";
 import { ASSET_ARCHIVE_DIR, archiveAssets } from "./asset-archive.js";
@@ -99,13 +100,7 @@ export function socketErrorCode(error: unknown) {
 }
 
 function equalStackToken(expected: string, supplied: string | string[] | undefined) {
-  if (expected === "" || typeof supplied !== "string") return false;
-  const expectedBytes = Buffer.from(expected);
-  const suppliedBytes = Buffer.from(supplied);
-  return (
-    expectedBytes.byteLength === suppliedBytes.byteLength &&
-    timingSafeEqual(expectedBytes, suppliedBytes)
-  );
+  return expected !== "" && typeof supplied === "string" && secretEquals(supplied, expected);
 }
 
 /** The name or address a host is written as in a URL, without its port and brackets. */

@@ -14,14 +14,17 @@ import {
 } from "@rakazo/core/node/desktop-runtime";
 
 export {
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
   browserProfilePathForScreen,
+  clearStaleBrowserEgressCommand,
+  installBrowserEgressCommand,
   prepareBrowserProfileCommand,
   quiesceBrowserProfilesCommand,
+  retireBrowserEgressCommand,
   stopBrowserCommand,
   stopExtraScreenCommand,
 } from "@rakazo/core/node/desktop-runtime";
 
-import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
@@ -112,13 +115,7 @@ export function hasComputerIdentity(
   return labels?.["rakazo.botId"] === botId && labeledSpaceId === spaceId;
 }
 
-export function hasValidBearerToken(authorization: string | undefined, expectedToken: string) {
-  const supplied =
-    authorization?.slice(0, 7).toLowerCase() === "bearer " ? authorization.slice(7) : "";
-  const actual = Buffer.from(expectedToken);
-  const candidate = Buffer.from(supplied);
-  return actual.length === candidate.length && timingSafeEqual(actual, candidate);
-}
+export { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 
 /** Prefer the HTTP control fast path; on failure use the docker-exec fallback. */
 export async function preferComputerControl<T>(
@@ -763,9 +760,18 @@ function firstDockerFrameComplete(buffer: Buffer): boolean {
  * 8-byte header (type, 3 reserved bytes, big-endian length) plus payload; a raw (TTY)
  * stream, or anything that does not validate, is all stdout.
  */
-export function demuxDockerStream(buffer: Buffer): { stdout: string; stderr: string } {
+export function demuxDockerStream(buffer: Buffer<ArrayBuffer>): { stdout: string; stderr: string } {
+  const { stdout, stderr } = splitDockerStream(buffer);
+  return { stdout: stdout.toString("utf8"), stderr: stderr.toString("utf8") };
+}
+
+/** {@link demuxDockerStream}, before the bytes become text. */
+export function splitDockerStream(buffer: Buffer<ArrayBuffer>): {
+  stdout: Buffer<ArrayBuffer>;
+  stderr: Buffer<ArrayBuffer>;
+} {
   if (!isCompleteDockerMultiplexedStream(buffer)) {
-    return { stdout: buffer.toString("utf8"), stderr: "" };
+    return { stdout: buffer, stderr: Buffer.alloc(0) };
   }
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
@@ -776,10 +782,7 @@ export function demuxDockerStream(buffer: Buffer): { stdout: string; stderr: str
     (buffer[offset] === 2 ? stderr : stdout).push(payload);
     offset += 8 + size;
   }
-  return {
-    stdout: Buffer.concat(stdout).toString("utf8"),
-    stderr: Buffer.concat(stderr).toString("utf8"),
-  };
+  return { stdout: Buffer.concat(stdout), stderr: Buffer.concat(stderr) };
 }
 
 /**

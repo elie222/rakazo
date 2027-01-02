@@ -160,8 +160,6 @@ export function useArtifactImageLoad(
   return {
     src: settled?.src ?? null,
     failed: settled !== null && settled.src === null,
-    /** For a picture that arrived but cannot be drawn. */
-    onError: () => settled && setImage({ ...settled, src: null }),
     retry: () => setAttempt((count) => count + 1),
   };
 }

@@ -11,6 +11,7 @@ import { openMobileArtifact, playableArtifactUri } from "../../lib/artifacts/art
 import { useMobileTokens } from "../../lib/native/native";
 import { ThreadMediaViewportContext } from "../../lib/thread/scroll/thread-media-viewport";
 import { GlassIconButton } from "../native/glass-icon-button";
+import { ErrorText } from "../ui/error-text";
 import { VideoPreview, videoPlayerAvailable } from "./video-preview";
 
 type VideoAttachmentProps = {
@@ -36,6 +37,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
   >({ status: "idle" });
   const [duration, setDuration] = useState(0);
   const [playRequested, setPlayRequested] = useState(false);
+  const [fullscreenRequest, setFullscreenRequest] = useState(0);
   const loading = useRef(false);
   const frame = useRef<ViewInstance>(null);
   const viewport = useContext(ThreadMediaViewportContext);
@@ -66,6 +68,12 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
     if (state.status !== "ready") void loadVideo();
   }
 
+  function enterFullscreen() {
+    setPlayRequested(true);
+    setFullscreenRequest((count) => count + 1);
+    if (state.status !== "ready") void loadVideo();
+  }
+
   const overlayFallback = { backgroundColor: withAlpha(tokens.background, 0.85) };
 
   return (
@@ -92,6 +100,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
               name={name}
               autoPlay={playing}
               preview={!playing}
+              fullscreenRequest={fullscreenRequest}
               onError={() => setState({ status: "error" })}
               onDuration={setDuration}
             />
@@ -112,31 +121,38 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
             )}
           </View>
         )}
-        {state.status === "ready" && !playing && Number.isFinite(duration) && duration > 0 ? (
+        {duration > 0 && !playing ? (
           <Text style={[styles.duration, overlayFallback, { color: tokens.foreground }]}>
             {playbackTime(duration)}
           </Text>
         ) : null}
-        <View style={styles.share}>
+        <View style={styles.actions}>
           <GlassIconButton
-            accessibilityActions={accessibilityActions}
-            accessibilityLabel={t`Share ${name}`}
-            onAccessibilityAction={onAccessibilityAction}
-            ios="square.and.arrow.up"
-            android="share-social-outline"
+            accessibilityLabel={t`Fullscreen ${name}`}
+            ios="arrow.up.left.and.arrow.down.right"
+            android="expand-outline"
             fallbackStyle={overlayFallback}
-            onPress={() =>
-              void openMobileArtifact(target, artifactId, name, mimeType).catch((error) =>
-                Alert.alert(t`Could not share file`, errorText(error, t`Try again.`)),
-              )
-            }
+            onPress={enterFullscreen}
           />
+          {playing ? null : (
+            <GlassIconButton
+              accessibilityActions={accessibilityActions}
+              accessibilityLabel={t`Share ${name}`}
+              onAccessibilityAction={onAccessibilityAction}
+              ios="square.and.arrow.up"
+              android="share-social-outline"
+              fallbackStyle={overlayFallback}
+              onPress={() =>
+                void openMobileArtifact(target, artifactId, name, mimeType).catch((error) =>
+                  Alert.alert(t`Could not share file`, errorText(error, t`Try again.`)),
+                )
+              }
+            />
+          )}
         </View>
       </Pressable>
       {playRequested && state.status === "error" ? (
-        <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-          {t`Could not play that clip.`}
-        </Text>
+        <ErrorText>{t`Could not play that clip.`}</ErrorText>
       ) : null}
     </View>
   );
@@ -157,5 +173,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontVariant: ["tabular-nums"],
   },
-  share: { position: "absolute", top: 8, end: 8 },
+  actions: { position: "absolute", top: 8, end: 8, zIndex: 1, flexDirection: "row", gap: 8 },
 });

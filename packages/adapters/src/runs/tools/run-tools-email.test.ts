@@ -213,14 +213,21 @@ describe("read_email", () => {
   });
 
   it("starts the next look after the newest email it returned, or where it was asked to", async () => {
-    const { call } = fakeRun([], { arriving: row({ id: "late", receivedAt: new Date() }) });
+    vi.useFakeTimers();
+    try {
+      const { call } = fakeRun([], { arriving: row({ id: "late", receivedAt: new Date() }) });
 
-    const waited = await call({ waitSeconds: 10 });
-    const again = await call({ since: waited.nextSince });
+      const pending = call({ waitSeconds: 10 });
+      await vi.advanceTimersByTimeAsync(3_000);
+      const waited = await pending;
+      const again = await call({ since: waited.nextSince });
 
-    expect(waited.emails).toEqual([expect.objectContaining({ id: "late" })]);
-    expect(again.emails).toEqual([]);
-    expect(again.nextSince).toBe(waited.nextSince);
+      expect(waited.emails).toEqual([expect.objectContaining({ id: "late" })]);
+      expect(again.emails).toEqual([]);
+      expect(again.nextSince).toBe(waited.nextSince);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads every new email in order by following nextSince", async () => {
@@ -287,19 +294,33 @@ describe("read_email", () => {
   });
 
   it("waits for a matching email to arrive", async () => {
-    const { call } = fakeRun([], { arriving: row({ id: "late", receivedAt: new Date() }) });
+    vi.useFakeTimers();
+    try {
+      const { call } = fakeRun([], { arriving: row({ id: "late", receivedAt: new Date() }) });
 
-    const result = await call({ query: "code", waitSeconds: 10 });
+      const pending = call({ query: "code", waitSeconds: 10 });
+      await vi.advanceTimersByTimeAsync(3_000);
+      const result = await pending;
 
-    expect(result.emails).toEqual([expect.objectContaining({ id: "late" })]);
+      expect(result.emails).toEqual([expect.objectContaining({ id: "late" })]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("waits a wait shorter than one poll", async () => {
-    const { call } = fakeRun([], { arriving: row({ id: "late", receivedAt: new Date() }) });
+    vi.useFakeTimers();
+    try {
+      const { call } = fakeRun([], { arriving: row({ id: "late", receivedAt: new Date() }) });
 
-    const result = await call({ waitSeconds: 1 });
+      const pending = call({ waitSeconds: 1 });
+      await vi.advanceTimersByTimeAsync(1_000);
+      const result = await pending;
 
-    expect(result.emails).toEqual([expect.objectContaining({ id: "late" })]);
+      expect(result.emails).toEqual([expect.objectContaining({ id: "late" })]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads one email whole, a page at a time, and copies its files", async () => {

@@ -241,14 +241,19 @@ describe("sandbox supervisor HTTP boundary", () => {
   });
 
   it("allows configured uploads through both the file schema and body guard", () => {
-    const limit = 25 * 1024 * 1024;
-    const content = Buffer.alloc(20 * 1024 * 1024).toString("base64");
+    const limit = 300 * 1024 * 1024;
+    const content = Buffer.alloc(60 * 1024 * 1024).toString("base64");
     const payload = { path: "attachments/large.txt", content };
     expect(supervisorFileWriteSchema(limit).safeParse(payload).success).toBe(true);
     expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(
       supervisorRequestBodyLimit("POST", "/computers/id/files", limit),
     );
-    expect(supervisorFileWriteSchema().safeParse(payload).success).toBe(false);
+    expect(
+      supervisorFileWriteSchema().safeParse({
+        path: "attachments/too-big.txt",
+        content: "A".repeat(Math.ceil((250 * 1024 * 1024) / 3) * 4 + 1),
+      }).success,
+    ).toBe(false);
     expect(
       supervisorFileWriteSchema(limit).safeParse({
         path: "large.txt",
@@ -267,9 +272,7 @@ describe("sandbox supervisor HTTP boundary", () => {
     expect(supervisorRequestBodyLimit("POST", "/computers/id/files/")).toBe(
       MAX_SUPERVISOR_FILE_REQUEST_BYTES,
     );
-    expect(supervisorRequestBodyLimit("PUT", "/computers/id/files")).toBe(
-      MAX_SUPERVISOR_REQUEST_BYTES,
-    );
+    expect(supervisorRequestBodyLimit("PUT", "/computers/id/files")).toBe(250 * 1024 * 1024);
     expect(supervisorRequestBodyLimit("POST", "/computers/id/actions")).toBe(
       MAX_SUPERVISOR_REQUEST_BYTES,
     );

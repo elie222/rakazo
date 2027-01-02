@@ -11,8 +11,8 @@ import type {
 } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import { z } from "zod";
-import { fetchSafeWebBytes, readBodyCapped } from "../../../web/web-ssrf.js";
-import { namedFiles } from "./named-files.js";
+import { ProviderHttpError, providerHttpJson } from "../../../network/provider-http.js";
+import { fetchSafeWebBytes } from "../../../web/web-ssrf.js";
 
 const agentSchema = z.object({
   id: z.string().min(1),
@@ -25,8 +25,6 @@ const runSchema = z.object({
   id: z.string().min(1),
   // Unknown future statuses read as running rather than wedging the poll.
   status: z.string(),
-  // A report that cannot be read never keeps the run's status from being read.
-  result: z.string().optional().catch(undefined),
   git: z
     .object({
       branches: z.array(z.object({ branch: z.string().optional(), prUrl: z.string().optional() })),
@@ -34,15 +32,11 @@ const runSchema = z.object({
     .optional(),
 });
 
+const startedRunSchema = z.object({ createdAt: z.coerce.date() });
 const artifactsSchema = z.object({
-  items: z.array(
-    z.object({ path: z.string().min(1), sizeBytes: z.number().optional().catch(undefined) }),
-  ),
+  items: z.array(z.object({ path: z.string().min(1), updatedAt: z.coerce.date() })),
 });
 const downloadSchema = z.object({ url: z.string() });
-const DOWNLOAD_TIMEOUT_MS = 2 * 60_000;
-/** A stalled download makes room for the next file. */
-const DOWNLOAD_IDLE_MS = 15_000;
 
 export interface CursorCloudAgentOptions {
   apiKey: string;
@@ -177,41 +171,32 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
     return this.get(id, context, snapshot.latestRunId);
   }
 
-  async files(id: string, report: string | undefined, context: AdapterContext) {
-    const base = `/v1/agents/${encodeURIComponent(id)}/artifacts`;
-    const { items } = artifactsSchema.parse(
-      await this.request("GET", base, undefined, context.signal),
-    );
-    // A path listed twice is one file, not two that share a name.
-    const listed = [...new Map(items.map((item) => [item.path, item])).values()];
-    if (!listed.length) return [];
-    // Reports name a file by its place on the agent's machine, which ends in the listed path.
-    const named = report?.trim() ? namedFiles(report, listed) : undefined;
-    return named?.map(
-      ({ sizeBytes, ...item }): CloudAgentFile => ({
-        ...item,
-        size: sizeBytes,
+  async files(id: string, runId: string, context: AdapterContext): Promise<CloudAgentFile[]> {
+    const agent = `/v1/agents/${encodeURIComponent(id)}`;
+    const read = (path: string) =>
+      this.request("GET", `${agent}${path}`, undefined, context.signal);
+    const run = startedRunSchema.parse(await read(`/runs/${encodeURIComponent(runId)}`));
+    const { items } = artifactsSchema.parse(await read("/artifacts"));
+    // The list keeps the files of earlier runs.
+    return items
+      .filter((item) => item.updatedAt >= run.createdAt)
+      .map(({ path }) => ({
+        path,
         read: async (maxBytes) => {
           const { url } = downloadSchema.parse(
-            await this.request(
-              "GET",
-              `${base}/download?path=${encodeURIComponent(item.path)}`,
-              undefined,
-              context.signal,
-            ),
+            await read(`/artifacts/download?path=${encodeURIComponent(path)}`),
           );
-          // The link is signed on its own and leads to another host, so it never gets the key.
+          // The signed link leads to another host, which never gets the API key.
           const file = await fetchSafeWebBytes(url, {
             fetch: this.fetchImpl,
             maxBytes,
-            timeoutMs: DOWNLOAD_TIMEOUT_MS,
-            idleTimeoutMs: DOWNLOAD_IDLE_MS,
+            maxRedirects: 0,
+            timeoutMs: this.timeoutMs,
             signal: context.signal,
           });
           return file.body;
         },
-      }),
-    );
+      }));
   }
 
   private async agent(id: string, signal: AbortSignal) {
@@ -245,7 +230,6 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
       latestRunId: run.id,
       ...(branch?.branch ? { branch: branch.branch } : {}),
       ...(branch?.prUrl ? { prUrl: branch.prUrl } : {}),
-      ...(run.result ? { report: run.result } : {}),
     };
   }
 
@@ -256,48 +240,34 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
     signal: AbortSignal,
     allowConflict = false,
   ): Promise<unknown> {
-    const boundedSignal = AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]);
-    const response = await this.fetchImpl(`https://api.cursor.com${path}`, {
-      method,
-      redirect: "error",
-      signal: boundedSignal,
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        Accept: "application/json",
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    if (!response.ok) {
-      void response.body?.cancel().catch(() => undefined);
-      if (allowConflict && response.status === 409) return null;
-      if (response.status === 404) throw new CloudAgentRequestRejected("not_found");
-      if ([400, 409, 422].includes(response.status)) throw new CloudAgentRequestRejected();
-      if (response.status === 401 || response.status === 403)
-        throw new CloudAgentRetryLater("credential");
-      if (response.status === 429)
-        throw new CloudAgentRetryLater("rate_limited", retryAfterMs(response.headers));
-      throw new Error(`Cloud agent request failed (${response.status})`);
-    }
-    if (response.status === 204) {
-      void response.body?.cancel().catch(() => undefined);
-      return {};
-    }
-    const bytes = await readBodyCapped(response, 1_000_000, boundedSignal);
     try {
-      return JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
-      throw new Error("Invalid cloud agent response");
+      return await providerHttpJson({
+        url: `https://api.cursor.com${path}`,
+        method,
+        bearerToken: this.apiKey,
+        headers: { Accept: "application/json" },
+        body,
+        timeoutMs: this.timeoutMs,
+        signal,
+        maxBytes: 1_000_000,
+        emptyValue: {},
+        fetch: this.fetchImpl,
+      });
+    } catch (error) {
+      if (error instanceof ProviderHttpError) {
+        if (allowConflict && error.status === 409) return null;
+        if (error.status === 404) throw new CloudAgentRequestRejected("not_found");
+        if ([400, 409, 422].includes(error.status)) throw new CloudAgentRequestRejected();
+        if (error.status === 401 || error.status === 403)
+          throw new CloudAgentRetryLater("credential");
+        if (error.status === 429)
+          throw new CloudAgentRetryLater("rate_limited", error.retryAfterMs);
+        throw new Error(`Cloud agent request failed (${error.status})`);
+      }
+      if (error instanceof SyntaxError) throw new Error("Invalid cloud agent response");
+      throw error;
     }
   }
-}
-
-/** Retry-After is delta-seconds or an HTTP date. */
-function retryAfterMs(headers: Headers) {
-  const value = headers.get("retry-after")?.trim();
-  if (!value) return undefined;
-  const ms = /^\d+$/.test(value) ? Number(value) * 1_000 : Date.parse(value) - Date.now();
-  return Number.isFinite(ms) ? Math.max(0, ms) : undefined;
 }
 
 export function cursorAgentId(key: string) {

@@ -1,7 +1,7 @@
 import type { PageCollectionBinding } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { CollectionActor, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { activePageAccount, isOwnerRole, requireVisibleCollection } from "@rakazo/db";
+import { isOwnerRole, requireVisibleCollection, spaceMemberRole } from "@rakazo/db";
 import { pageCollectionBindings } from "@rakazo/page-kit/compile";
 
 type PageOwner = { spaceId: string; userId: string; memberUserId: string | null };
@@ -32,15 +32,7 @@ export async function pageOwnerRole(
   db: Prisma.TransactionClient,
   page: PageOwner,
 ): Promise<string | null> {
-  const member = await db.spaceMember.findFirst({
-    where: {
-      spaceId: page.spaceId,
-      userId: page.userId,
-      member: { user: activePageAccount },
-    },
-    select: { role: true },
-  });
-  return member?.role ?? null;
+  return spaceMemberRole(db, page, { activeAccount: true });
 }
 
 export const OUTSIDE_SHARING_REFUSAL =

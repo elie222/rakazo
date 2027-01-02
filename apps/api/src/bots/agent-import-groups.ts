@@ -1,8 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import type { Actor, AgentImportGroupsInput, Group } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "@rakazo/contracts";
-import { ClientError, isRecord } from "@rakazo/core";
 import type { AgentImportServices } from "./agent-import.js";
+import { importItemRefusal } from "./agent-import.js";
 
 /**
  * Restores explicit groups from an export in input order. Each group must have at least 2 and at
@@ -55,11 +55,7 @@ export async function createImportedGroups(
       existing.push(group);
       results.push({ group });
     } catch (error) {
-      const refusal =
-        error instanceof ClientError || (error instanceof ORPCError && error.status < 500);
-      if (!refusal) throw error;
-      const data = error instanceof ORPCError && isRecord(error.data) ? error.data : undefined;
-      results.push({ error: error.message, ...(data ? { data } : {}) });
+      results.push(importItemRefusal(error));
     }
   }
   return results;

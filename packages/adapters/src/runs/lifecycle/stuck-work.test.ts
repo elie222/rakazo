@@ -879,10 +879,6 @@ function expireClient(run: ReturnType<typeof candidate>, options?: { cancelled?:
       create: vi.fn(async () => ({ id: "run-next" })),
     },
     attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
-    task: {
-      updateMany: vi.fn(async () => ({ count: 1 })),
-      create: vi.fn(async () => ({ id: "task-next" })),
-    },
     thread: { update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 9 })) },
     threadRead: { findMany: vi.fn(async () => []) },
     message: {

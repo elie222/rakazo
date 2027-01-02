@@ -1246,6 +1246,43 @@ describe("refreshExpiredModelCredential", () => {
     expect(secretStore.put).toHaveBeenCalledTimes(1);
   });
 
+  it("refreshes a non-expired token when rejectedAccessToken matches and adopts an already-rotated stored token", async () => {
+    const future = Date.now() + 3_600_000;
+    const held = oauthCred({ access: "revoked-early", refresh: "rt-1", expires: future });
+    const plaintext = serializeModelSecret({ kind: "oauth", credential: held });
+    const { prisma, secretStore } = secretRow(plaintext);
+    const oauth = stubOAuth(async () =>
+      oauthCred({ access: "fresh-access", refresh: "rt-2", expires: future + 60_000 }),
+    );
+
+    const first = await resolveStoredModelAuth(
+      prisma,
+      secretStore,
+      scope,
+      { id: "cred-1", secretId: "secret-1" },
+      plaintext,
+      CHATGPT_OAUTH_PROVIDER,
+      { oauth, rejectedAccessToken: "revoked-early" },
+    );
+    expect(first.apiKey).toBe("fresh-access");
+    expect(oauth.refresh).toHaveBeenCalledTimes(1);
+    expect(secretStore.put).toHaveBeenCalledTimes(1);
+
+    // A second caller holding the same stale token sees the rotated stored copy under the lock and skips refresh.
+    const second = await resolveStoredModelAuth(
+      prisma,
+      secretStore,
+      scope,
+      { id: "cred-1", secretId: "secret-1" },
+      plaintext,
+      CHATGPT_OAUTH_PROVIDER,
+      { oauth, rejectedAccessToken: "revoked-early" },
+    );
+    expect(second.apiKey).toBe("fresh-access");
+    expect(oauth.refresh).toHaveBeenCalledTimes(1);
+    expect(secretStore.put).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves a still-valid bearer and non-OAuth secrets untouched", async () => {
     const fresh = secretRow(
       serializeModelSecret({
@@ -3034,5 +3071,20 @@ describe("PiOAuthLogins across API processes", () => {
     });
     expect(rows.has(adding.loginId)).toBe(true);
     await a.logins.abortAll();
+  });
+
+  it("rejects unsupported providers with a BAD_REQUEST ClientError", async () => {
+    const { store } = handoffStore();
+    const a = deviceCodeProcess(store);
+    await expect(
+      a.logins.begin({
+        ...member,
+        provider: "openrouter",
+        persist: keep,
+      }),
+    ).rejects.toMatchObject({
+      name: "ClientError",
+      kind: "BAD_REQUEST",
+    });
   });
 });

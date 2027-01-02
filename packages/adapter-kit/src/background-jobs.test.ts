@@ -9,21 +9,23 @@ import {
   historyCompactJobKey,
   MACHINE_CLEANUP_MAX_ATTEMPTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS,
-  MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
-  MESSAGING_SEND_MAX_ATTEMPTS,
   machineCleanupJob,
   machineCleanupJobKey,
   memoryPurgeHistoryJob,
   memoryRetainTurnJob,
-  messagingInboundSettleJob,
-  messagingInboundSettleJobKey,
-  messagingSendJob,
   parseBackgroundJob,
   RetryJobLaterError,
   routineRetryJob,
+} from "./background-jobs.js";
+import {
+  MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
+  MESSAGING_SEND_MAX_ATTEMPTS,
+  messagingInboundSettleJob,
+  messagingInboundSettleJobKey,
+  messagingSendJob,
   teamChatAmbientJob,
   teamChatEngageJob,
-} from "./background-jobs.js";
+} from "./jobs/messaging.js";
 
 function handlers(): BackgroundJobHandlers {
   return {
@@ -85,6 +87,7 @@ describe("background job contracts", () => {
       threadId: "thread-1",
       generations: [2, 3],
       connectionIdentity: "connection-1",
+      botDeleted: true as const,
     };
     const job = memoryPurgeHistoryJob(payload);
     expect(job).toMatchObject({ name: "memory.purge-history", payload, maxAttempts: 12 });

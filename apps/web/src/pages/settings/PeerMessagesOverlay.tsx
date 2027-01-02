@@ -116,7 +116,7 @@ export function PeerMessagesOverlay({
       <DialogContent
         data-testid="peer-conversation-view"
         showCloseButton={false}
-        className="inset-0 top-0 left-0 flex h-full w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-background p-0 text-foreground ring-0 sm:max-w-none"
+        className="inset-0 top-0 left-0 flex h-full max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-background p-0 text-foreground ring-0 sm:max-w-none"
       >
         {/* macOS keeps its native window controls on the physical left. */}
         <div

@@ -14,7 +14,7 @@ import type {
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
-import { ClientError, matchesSearchQuery, redactSecrets } from "@rakazo/core";
+import { ClientError, errorMessage, matchesSearchQuery, redactSecrets } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   contentEncryptionOf,
@@ -26,14 +26,16 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
+  BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  BOT_EMAIL_SEND_TEXT_MAX_CHARS,
+  BOT_EMAIL_SUBJECT_MAX_CHARS,
+} from "./bot-mail-limits.js";
+import {
   effectiveThreadId,
   makeOutboundMessageId,
   makeReplyToAddress,
 } from "./bot-mail-threading.js";
 
-export const BOT_EMAIL_SEND_RECIPIENTS_MAX = 10;
-export const BOT_EMAIL_SEND_TEXT_MAX_CHARS = 20_000;
-export const BOT_EMAIL_SUBJECT_MAX_CHARS = 500;
 const MAX_REFERENCES = 20;
 const SNIPPET_CHARS = 160;
 const SEARCHED_FIELDS = ["fromAddress", "fromName", "subject", "text"] as const;
@@ -176,7 +178,8 @@ export function groupRowsIntoThreadSummaries(
       lastMessageId: latest.id,
       lastMessageAt: latest.receivedAt.toISOString(),
       messageCount: group.length,
-      unread: hasUnread,
+      // An archived conversation can be marked unread; only the Unread folder leaves it out.
+      unread: isArchived ? group.some((m) => !m.sent && m.readAt === null) : hasUnread,
       archived: isArchived,
       hasSent,
       hasAttachments: group.some((m) => storedEmailAttachments(m).length > 0),
@@ -404,7 +407,7 @@ export async function sendBotEmailCore(
     return {
       ok: false,
       code: "send_failed",
-      message: `Sending failed (${error instanceof Error ? error.message : String(error)}). It most likely did not go out.`,
+      message: `Sending failed (${errorMessage(error)}). It most likely did not go out.`,
     };
   }
 
@@ -471,7 +474,10 @@ export class BotMailProvider implements MailProvider {
         spaceId: actor.spaceId,
         userId: actor.userId,
         archivedAt: null,
-        emailAddress: { isNot: null },
+        OR: [
+          { emailAddress: { isNot: null } },
+          { emailMessages: { some: { spaceId: actor.spaceId } } },
+        ],
       },
       select: {
         id: true,
@@ -497,18 +503,20 @@ export class BotMailProvider implements MailProvider {
     });
     const unreadByBot = new Map(unreadCounts.map((row) => [row.botId, row._count._all]));
 
-    return bots
-      .filter((bot) => Boolean(bot.emailAddress))
-      .map((bot) => ({
-        id: bot.id,
-        provider: "bot" as const,
-        address: domain ? `${bot.emailAddress!.name}@${domain}` : bot.emailAddress!.name,
-        displayName: bot.name,
-        botId: bot.id,
-        botColor: bot.color,
-        botAvatarSet: bot.avatarSet,
-        unreadCount: unreadByBot.get(bot.id) ?? 0,
-      }));
+    return bots.map((bot) => ({
+      id: bot.id,
+      provider: "bot" as const,
+      address: bot.emailAddress
+        ? domain
+          ? `${bot.emailAddress.name}@${domain}`
+          : bot.emailAddress.name
+        : null,
+      displayName: bot.name,
+      botId: bot.id,
+      botColor: bot.color,
+      botAvatarSet: bot.avatarSet,
+      unreadCount: unreadByBot.get(bot.id) ?? 0,
+    }));
   }
 
   async listThreads(actor: MailActor, input: MailListThreadsInput): Promise<MailThreadSummary[]> {

@@ -13,6 +13,7 @@ import {
   boatResumeInProgress,
   boatSdk,
   callerSignal,
+  retryBoatCreate,
   wrapBoatCall,
 } from "./boat-errors.js";
 
@@ -182,7 +183,7 @@ function boatClient(
   const create: BoatSandboxSdk["create"] = async (request = {}, init) => {
     // The SDK can decode a successful response without a sandbox. Boat may already
     // have allocated it, so replay only this request with the original key.
-    const keyed = { ...request, idempotencyKey: request.idempotencyKey ?? randomUUID() };
+    const keyed = { ...request, idempotencyKey: request.idempotencyKey || randomUUID() };
     const incomplete = new SandboxUnresponsiveError("Boat returned no sandbox ID on create");
     return retry(
       async () => {
@@ -194,8 +195,11 @@ function boatClient(
       {
         attempts: 2,
         signal: callerSignal(init),
-        retryable: (error) => error === incomplete,
-        onRetry: () => getLogger().warn("sandbox.create_incomplete", { provider: "boat" }),
+        retryable: (error) => error === incomplete || retryBoatCreate(error),
+        onRetry: (error) => {
+          if (error === incomplete)
+            getLogger().warn("sandbox.create_incomplete", { provider: "boat" });
+        },
       },
     );
   };
@@ -307,9 +311,8 @@ async function sandboxMissing(
   sandboxId: string,
   signal: AbortSignal | undefined,
 ): Promise<boolean> {
-  const timeout = AbortSignal.timeout(BOAT_GONE_CHECK_TIMEOUT_MS);
   try {
-    await get({ sandboxId }, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    await get({ sandboxId }, { signal: deadlineSignal(BOAT_GONE_CHECK_TIMEOUT_MS, signal) });
     return false;
   } catch (error) {
     return error instanceof BoatApiError && error.response.status === 404;

@@ -1,12 +1,19 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
+import type { TeamChatAccess } from "@rakazo/contracts";
+import { TeamChatAccessSchema } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { bootstrapSessionSpace } from "../account/bootstrap-user.js";
 import { isOwnerRole } from "../billing/billing.js";
 import { createRepos } from "../bots/bot-repository.js";
 import { isPrivateBot } from "../bots/member-threads.js";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import {
+  advisoryLock,
+  messagingLinkCodeLock,
+  messagingLinkHoldLock,
+} from "../database/advisory-locks.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { spaceMemberRole } from "../spaces/space-members.js";
 import { spacePaused } from "../spaces/space-pause.js";
 import { DEFAULT_MESSAGING_BOT_INSTRUCTIONS } from "./messaging-bot.prompt.js";
 
@@ -246,12 +253,9 @@ export async function lockLinkableBot(
   if (!bot) return false;
   if (bot.userId === input.userId) return true;
   if (!isPrivateBot(bot)) return false;
-  const member = await tx.spaceMember.findFirst({
-    where: { spaceId: input.spaceId, userId: input.userId },
-    select: { role: true },
-  });
-  if (!member) return false;
-  if (bot.access !== "selected" || isOwnerRole(member.role)) return true;
+  const role = await spaceMemberRole(tx, input);
+  if (!role) return false;
+  if (bot.access !== "selected" || isOwnerRole(role)) return true;
   const botMember = await tx.botMember.findFirst({
     where: { botId: input.botId, spaceId: input.spaceId, userId: input.userId },
     select: { userId: true },
@@ -329,9 +333,7 @@ export async function issueMessagingLinkCode(
   const expiresAt = new Date(Date.now() + MESSAGING_LINK_CODE_TTL_MS);
   // One active code per user: a fresh request supersedes the previous one.
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw(Prisma.sql`
-      SELECT pg_advisory_xact_lock(hashtextextended(${`messaging-link-code:${request.userId}`}, 0))::text AS "lock"
-    `);
+    await advisoryLock(tx, messagingLinkCodeLock(request.userId));
     // A caller may disconnect while waiting for the lock. Do not let that old
     // request replace a code issued by another request in the meantime.
     options?.signal?.throwIfAborted();
@@ -398,8 +400,7 @@ export async function redeemMessagingLinkCode(
       // The bot first, as a switch to shared chats takes it before members' codes and links.
       if (!(await lockLinkableBot(tx, row))) return "refused";
       // Then the address, so its holds and their claim go one at a time: one held code each.
-      const holdLock = JSON.stringify(["messaging-link-hold", request.provider, request.address]);
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${holdLock}, 0))::text AS "lock"`;
+      await advisoryLock(tx, messagingLinkHoldLock(request.provider, request.address));
       const existing = await tx.messagingIdentity.findUnique({
         where: { provider_address: { provider: request.provider, address: request.address } },
       });
@@ -528,21 +529,28 @@ function teamChatBatchMessageIds(batchContext: string | null): string[] | null {
 }
 
 /**
- * Whether every person a team-chat run answers is the bot's owner: the person who installed
- * the workspace, or a sender the owner linked to their own account. Other people, other apps
- * and bots, and anything that cannot be traced to its messages are not.
+ * Whether every person a team-chat run answers is the bot's owner, together with the room's
+ * configured non-owner access level. Other people, other apps and bots, and anything that
+ * cannot be traced to its messages are treated as non-owners.
  */
-export async function teamChatRunFromOwner(
+export async function teamChatRunAccess(
   prisma: PrismaClient,
   input: { externalConversationId: string; sourceClientNonce: string | null | undefined },
-): Promise<boolean> {
+): Promise<{ fromOwner: boolean; access: TeamChatAccess }> {
   const conversation = await prisma.externalConversation.findUnique({
     where: { id: input.externalConversationId },
-    select: { provider: true, workspaceId: true, userId: true, botId: true },
+    select: {
+      provider: true,
+      workspaceId: true,
+      userId: true,
+      botId: true,
+      teamChatAccess: true,
+    },
   });
-  if (!conversation) return false;
+  if (!conversation) return { fromOwner: false, access: "channel" };
+  const access = TeamChatAccessSchema.catch("channel").parse(conversation.teamChatAccess);
   const prefix = teamChatRunClientNonce(conversation.provider, "");
-  if (!input.sourceClientNonce?.startsWith(prefix)) return false;
+  if (!input.sourceClientNonce?.startsWith(prefix)) return { fromOwner: false, access };
   const waking = await prisma.externalMessage.findUnique({
     where: {
       externalConversationId_providerEventId: {
@@ -552,18 +560,18 @@ export async function teamChatRunFromOwner(
     },
     select: { id: true, senderId: true, senderIsBot: true, batchContext: true },
   });
-  if (!waking) return false;
+  if (!waking) return { fromOwner: false, access };
   const batchIds = teamChatBatchMessageIds(waking.batchContext)?.filter((id) => id !== waking.id);
-  if (!batchIds) return false;
+  if (!batchIds) return { fromOwner: false, access };
   const batch = batchIds.length
     ? await prisma.externalMessage.findMany({
         where: { id: { in: batchIds }, externalConversationId: input.externalConversationId },
         select: { senderId: true, senderIsBot: true },
       })
     : [];
-  if (batch.length !== batchIds.length) return false;
+  if (batch.length !== batchIds.length) return { fromOwner: false, access };
   const senders = [waking, ...batch];
-  if (senders.some((sender) => sender.senderIsBot)) return false;
+  if (senders.some((sender) => sender.senderIsBot)) return { fromOwner: false, access };
   const addresses = [...new Set(senders.map((sender) => sender.senderId))];
   const [installation, identities] = await Promise.all([
     prisma.messagingInstallation.findUnique({
@@ -591,5 +599,17 @@ export async function teamChatRunFromOwner(
     installation.botId === conversation.botId
   )
     owner.add(installation.ownerAddress);
-  return addresses.every((address) => owner.has(address));
+  return { fromOwner: addresses.every((address) => owner.has(address)), access };
+}
+
+/**
+ * Whether every person a team-chat run answers is the bot's owner: the person who installed
+ * the workspace, or a sender the owner linked to their own account. Other people, other apps
+ * and bots, and anything that cannot be traced to its messages are not.
+ */
+export async function teamChatRunFromOwner(
+  prisma: PrismaClient,
+  input: { externalConversationId: string; sourceClientNonce: string | null | undefined },
+): Promise<boolean> {
+  return (await teamChatRunAccess(prisma, input)).fromOwner;
 }

@@ -6,6 +6,7 @@ import {
   Image,
   Pressable,
   StyleSheet,
+  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -13,7 +14,7 @@ import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { fitImageSize } from "../../lib/messages/inline-image";
 import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column";
-import { LoadFailure } from "../ui/load-failure";
+import { NativeSymbol } from "../native/native-symbol";
 import { useImagePreview } from "./use-image-preview";
 
 const MAX_INLINE_HEIGHT = 360;
@@ -47,7 +48,10 @@ export function InlineImageAttachment({
   const column = useContext(ThreadColumnLayoutContext);
   const basisWidth = column?.columnWidth ?? windowWidth;
   const resolvedMaxWidth = Math.min(Math.round(basisWidth * 0.68), 400, maxWidth);
-  const { preview: state, retry } = useImagePreview(threadTarget, artifactId, mimeType);
+  const { preview: state } = useImagePreview(threadTarget, artifactId, mimeType);
+
+  const canOpen = state.status !== "loading";
+  const openLabel = canOpen ? t`Open image ${name}` : undefined;
 
   if (state.status === "ready") {
     const size = fitImageSize(state.size, resolvedMaxWidth, MAX_INLINE_HEIGHT);
@@ -55,7 +59,7 @@ export function InlineImageAttachment({
       <Pressable
         {...pressableProps}
         accessibilityRole="imagebutton"
-        accessibilityLabel={t`Open image ${name}`}
+        accessibilityLabel={openLabel}
         onPress={onOpen}
       >
         <Image
@@ -66,26 +70,30 @@ export function InlineImageAttachment({
       </Pressable>
     );
   }
-  const { accessibilityActions, onAccessibilityAction, ...touchProps } = pressableProps ?? {};
-  if (state.status === "error") {
-    return (
-      // Screen readers get the message actions on the text, so Retry stays separately focusable.
-      <Pressable {...touchProps} accessible={false} onPress={onOpen}>
-        <View style={[styles.placeholder, { backgroundColor: tokens.muted }]}>
-          <LoadFailure
-            centered
-            message={t`Could not load image`}
-            messageProps={{ accessibilityActions, onAccessibilityAction }}
-            onRetry={retry}
-          />
-        </View>
-      </Pressable>
-    );
-  }
   return (
-    <Pressable {...pressableProps}>
+    <Pressable
+      {...pressableProps}
+      accessibilityRole={canOpen ? "button" : pressableProps?.accessibilityRole}
+      accessibilityLabel={openLabel ?? pressableProps?.accessibilityLabel}
+      onPress={canOpen ? onOpen : undefined}
+    >
       <View style={[styles.placeholder, { backgroundColor: tokens.muted }]}>
-        <ActivityIndicator color={tokens.mutedForeground} accessibilityLabel={t`Loading image…`} />
+        {state.status === "loading" ? (
+          <ActivityIndicator
+            color={tokens.mutedForeground}
+            accessibilityLabel={t`Loading image…`}
+          />
+        ) : (
+          <View style={styles.fallback}>
+            <NativeSymbol
+              ios="photo"
+              android="image-outline"
+              size={20}
+              color={tokens.mutedForeground}
+            />
+            <Text style={[styles.hint, { color: tokens.mutedForeground }]}>{t`Tap to open`}</Text>
+          </View>
+        )}
       </View>
     </Pressable>
   );
@@ -102,4 +110,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
   },
+  fallback: {
+    alignItems: "center",
+    gap: 6,
+  },
+  hint: { fontSize: 13 },
 });

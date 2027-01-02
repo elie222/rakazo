@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";

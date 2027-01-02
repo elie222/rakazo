@@ -20,8 +20,10 @@ import {
   ThirdPartyConnectorEmulator,
 } from "@rakazo/adapters";
 import { EXPERIMENTS } from "@rakazo/contracts";
+import { errorMessage as formatErrorMessage } from "@rakazo/core";
 import { createDb } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { TEST_BILLING_CONFIGURATION } from "../billing-configuration.js";
 import { disposableDatabaseEnv } from "../cli/postgres.js";
 import { runProcess } from "../cli/process.js";
 import { createModelConnectionFixtureFetch } from "../model-connection-fixture.js";
@@ -188,6 +190,8 @@ async function startOnboardingBackend(input: {
     SIGNUP_ALLOWLIST: "",
     EXPERIMENTS: "onboarding-walkthrough",
     PAYMENT_WALLET_PROVIDER: "emulator",
+    // The emulator bills, so it needs plans to sell.
+    BILLING_CONFIGURATION: JSON.stringify(TEST_BILLING_CONFIGURATION),
     LOG_LEVEL: "warn",
     CI: "1",
   });
@@ -292,29 +296,29 @@ async function captureWebWalkthroughVariant(input: {
       await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
       await page.getByRole("button", { name: /^Sign in$/i }).click();
 
+      await page.getByRole("heading", { name: "Meet your AI team" }).waitFor({ timeout: 20_000 });
+      await snap(page, "02-intro-team");
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+
+      await page
+        .getByRole("heading", { name: "Set routines, stay in flow" })
+        .waitFor({ timeout: 10_000 });
+      await snap(page, "03-intro-routines");
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+
+      await page
+        .getByRole("heading", { name: "Use your own AI or ours" })
+        .waitFor({ timeout: 10_000 });
+      await snap(page, "04-intro-models");
+      await page.getByRole("button", { name: "Get started", exact: true }).click();
+
       await page.getByTestId("billing-paywall").waitFor({ timeout: 20_000 });
-      await snap(page, "02-paywall");
+      await snap(page, "05-paywall");
 
       await completeUserPlan(input.apiUrl, input.databaseUrl, user, input.completeCheckout);
       await page.goto(`${input.webUrl}/app`, { waitUntil: "networkidle" });
 
       if (input.walkthroughVariant === "walkthrough") {
-        await page.getByRole("heading", { name: "Meet your AI team" }).waitFor({ timeout: 20_000 });
-        await snap(page, "03-intro-team");
-        await page.getByRole("button", { name: "Next", exact: true }).click();
-
-        await page
-          .getByRole("heading", { name: "Set routines, stay in flow" })
-          .waitFor({ timeout: 10_000 });
-        await snap(page, "04-intro-routines");
-        await page.getByRole("button", { name: "Next", exact: true }).click();
-
-        await page
-          .getByRole("heading", { name: "Use your own AI or ours" })
-          .waitFor({ timeout: 10_000 });
-        await snap(page, "05-intro-models");
-        await page.getByRole("button", { name: "Get started", exact: true }).click();
-
         await page
           .getByRole("heading", { name: "How will you use Rakazo?" })
           .waitFor({ timeout: 10_000 });
@@ -327,7 +331,9 @@ async function captureWebWalkthroughVariant(input: {
         await snap(page, "07-survey-team-size");
         await page.getByRole("button", { name: "2–10", exact: true }).click();
 
-        await page.getByLabel("How did you hear about us?").waitFor({ timeout: 10_000 });
+        await page
+          .getByRole("heading", { name: "How did you hear about us?" })
+          .waitFor({ timeout: 10_000 });
         await snap(page, "08-survey-source");
         await page.getByRole("button", { name: "Continue", exact: true }).click();
 
@@ -340,14 +346,14 @@ async function captureWebWalkthroughVariant(input: {
         await page
           .getByRole("heading", { name: /Welcome to Rakazo/i })
           .waitFor({ timeout: 20_000 });
-        await snap(page, "03-classic-survey");
+        await snap(page, "06-classic-survey");
         await page.getByRole("button", { name: "Continue", exact: true }).click();
       }
 
       await page.getByRole("heading", { name: /Connect a model/i }).waitFor({ timeout: 20_000 });
       await snap(page, "10-connect-model");
     } catch (error) {
-      errorMessage = error instanceof Error ? error.message : String(error);
+      errorMessage = formatErrorMessage(error);
       await snap(page, "99-failure-state").catch(() => undefined);
     } finally {
       const video = page.video();
@@ -442,7 +448,7 @@ async function captureIosOnboarding(input: {
       process.env,
     );
   } catch (error) {
-    errorMessage = error instanceof Error ? error.message : String(error);
+    errorMessage = formatErrorMessage(error);
   } finally {
     await recorder.stop();
   }

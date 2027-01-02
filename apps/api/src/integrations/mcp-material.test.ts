@@ -154,6 +154,48 @@ describe("buildMcpUpdateMaterial", () => {
     });
   });
 
+  it("does not store a blank header value when nothing is stored to keep", () => {
+    expect(
+      buildMcpUpdateMaterial(
+        {},
+        {
+          transport: "streamable_http",
+          slug: "x",
+          name: "x",
+          endpoint: "https://mcp.example.test",
+          headers: { Authorization: "" },
+        },
+      ),
+    ).toEqual({ action: "keep" });
+    expect(
+      buildMcpUpdateMaterial(
+        { secret: "stored-bearer" },
+        {
+          transport: "streamable_http",
+          slug: "x",
+          name: "x",
+          endpoint: "https://mcp.example.test",
+          headers: { Authorization: "" },
+        },
+      ),
+    ).toEqual({ action: "store", material: { secret: "stored-bearer" } });
+  });
+
+  it("clears a stored blob whose only header values are blank instead of re-storing them", () => {
+    expect(
+      buildMcpUpdateMaterial(
+        { headers: { Authorization: "" } },
+        {
+          transport: "streamable_http",
+          slug: "x",
+          name: "x",
+          endpoint: "https://mcp.example.test",
+          headers: { Authorization: "" },
+        },
+      ),
+    ).toEqual({ action: "store", material: {} });
+  });
+
   it("never carries a stored header over to a new endpoint", () => {
     const update = buildMcpUpdateMaterial(
       { headers: { Authorization: "stored-header" } },

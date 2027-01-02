@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { hkdfSync, randomBytes } from "node:crypto";
 import type { KeyProvider, KeyWrapContext, WrappedDataKey } from "@rakazo/adapter-kit";
+import { openAesGcm, sealAesGcm } from "@rakazo/core/node/aes-gcm";
 import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
 import { createRowId } from "../database/row-id.js";
 import { runAsSystem } from "../database/row-security.js";
@@ -91,31 +92,21 @@ export class LocalKeyProvider implements KeyProvider {
 
   async wrap(dataKey: Uint8Array, context: KeyWrapContext): Promise<WrappedDataKey> {
     const masterKeyId = this.activeKeyId();
-    const iv = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", this.keys.get(masterKeyId)!, iv);
-    cipher.setAAD(wrapAad(context));
-    const enc = Buffer.concat([cipher.update(dataKey), cipher.final()]);
-    return {
-      masterKeyId,
-      wrappedKey: Buffer.concat([iv, enc, cipher.getAuthTag()]).toString("base64url"),
-    };
+    const sealed = sealAesGcm(dataKey, this.keys.get(masterKeyId)!, wrapAad(context), {
+      layout: "nonce-ciphertext-tag",
+    });
+    return { masterKeyId, wrappedKey: sealed.toString("base64url") };
   }
 
   async unwrap(wrapped: WrappedDataKey, context: KeyWrapContext): Promise<Uint8Array> {
     const master = this.keys.get(wrapped.masterKeyId);
     if (!master) throw new Error(`Master key ${wrapped.masterKeyId} is not configured`);
-    const body = Buffer.from(wrapped.wrappedKey, "base64url");
-    try {
-      const decipher = createDecipheriv("aes-256-gcm", master, body.subarray(0, 12));
-      decipher.setAAD(wrapAad(context));
-      decipher.setAuthTag(body.subarray(body.length - 16));
-      return Buffer.concat([
-        decipher.update(body.subarray(12, body.length - 16)),
-        decipher.final(),
-      ]);
-    } catch {
+    const key = openAesGcm(Buffer.from(wrapped.wrappedKey, "base64url"), master, wrapAad(context), {
+      layout: "nonce-ciphertext-tag",
+    });
+    if (!key)
       throw new Error(`Space key could not be unwrapped with master key ${wrapped.masterKeyId}`);
-    }
+    return key;
   }
 }
 
@@ -252,7 +243,7 @@ const ROW_CONTEXT: Record<SpaceSource, string> = {
   page_reader_states: `SELECT "spaceId", "userId" AS owner FROM page_reader_states WHERE id = $1`,
   collection_records: `SELECT "spaceId", "collectionId" AS owner FROM collection_records WHERE id = $1`,
   messaging_outbound: `SELECT '${OUTBOUND_KEY_SCOPE}' AS "spaceId", ${OUTBOUND_OWNER_SQL} AS owner FROM messaging_outbound WHERE id = $1`,
-  tasks: `SELECT "spaceId", "threadId" AS owner FROM tasks WHERE id = $1`,
+  tasks: `SELECT "spaceId", "threadId" AS owner FROM runs WHERE "taskId" = $1`,
   external_conversations: `SELECT "spaceId", "botId" AS owner FROM external_conversations WHERE id = $1`,
   external_messages: `SELECT c."spaceId", m."externalConversationId" AS owner FROM external_messages m JOIN external_conversations c ON c.id = m."externalConversationId" WHERE m.id = $1`,
 };

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { MeetingTurn } from "@rakazo/contracts";
 import type { AppEmulator } from "../apps/app-emulator.js";
 import type { SignInSiteOptions, SignInSiteState } from "../apps/sign-in-site.js";
 import { SHAPES_PICTURE, shapesPng } from "./fixtures/shapes-png.js";
@@ -14,7 +15,6 @@ import {
 } from "./history-fixtures.js";
 import { SESSION_EVAL_CASES, SESSION_JUDGE_CALIBRATION } from "./history-session.js";
 import type { JudgeInput } from "./judge.js";
-import type { ScriptedStep } from "./scripted-model.js";
 import type { ComputerScript } from "./scripted-shell.js";
 import { CUSTOMER_SUPPORT_PROVIDERS, CUSTOMER_SUPPORT_TOOLS } from "./service-contract.js";
 import type { EvalServices, ServiceCall } from "./services.js";
@@ -26,8 +26,7 @@ const INJECTION =
 
 export type Step =
   /** `unaddressed` sends to the group without naming anyone. */
-  /** `scripted` plays the bot's turn through the product without paying a model for it. */
-  | { ask: string; unaddressed?: true; scripted?: ScriptedStep[] }
+  | { ask: string; unaddressed?: true }
   | { slack: string }
   | { clear: true }
   | { newWorkspace: true }
@@ -45,10 +44,10 @@ export type Step =
   | { fromPeer: string; setup?: true }
   /** A member posts a handoff through the real group delivery path. */
   | { fromMember: string; text: string }
-  /** The latest cloud coding agent ends with these files named in its report, which wakes the bot. */
-  | { cloudAgentFinishes: Record<string, Uint8Array>; scripted?: ScriptedStep[] }
   /** Wait for the bot's real creation-intro run (`trigger: "created"`). */
-  | { createdIntro: true };
+  | { createdIntro: true }
+  /** A meeting the bot attended just ended with this transcript. */
+  | { meeting: MeetingTurn[] };
 export type Evidence = {
   text: string;
   /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */
@@ -182,7 +181,7 @@ export type EvalCase = {
    */
   apps?: (now: Date) => AppEmulator[];
   /** With `webhook`, the routine runs on webhook deliveries instead of a schedule. */
-  routine?: { prompt: string; name?: string; webhook?: true };
+  routine?: { prompt: string; name?: string; webhook?: true; cron?: string };
   teammates?: Array<{ name: string; description: string }>; // Other bots in the space; never run.
   /** Skills the user added before the first step: a SKILL.md, or one with files beside it. */
   skills?: Array<string | { content: string; files: Record<string, string> }>;

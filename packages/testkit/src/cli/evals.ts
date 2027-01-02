@@ -50,7 +50,6 @@ import {
 import { ROUTINE_MODE_SUITE } from "../evals/routine-mode.js";
 import type { CasePlan } from "../evals/run-store.js";
 import { RunStore } from "../evals/run-store.js";
-import type { ScriptedStep } from "../evals/scripted-model.js";
 import {
   APPS_EVAL_CASES,
   APPS_FIXTURE_VERSION,
@@ -76,6 +75,12 @@ import {
   INITIATIVE_JUDGE_CALIBRATION,
   INITIATIVE_JUDGE_VERSION,
 } from "../evals/suites/initiative.js";
+import {
+  MEETING_RECAP_EVAL_CASES,
+  MEETING_RECAP_FIXTURE_VERSION,
+  MEETING_RECAP_JUDGE_CALIBRATION,
+  MEETING_RECAP_JUDGE_VERSION,
+} from "../evals/suites/meeting-recap.js";
 import {
   MEMORY_EVAL_CASES,
   MEMORY_FIXTURE_VERSION,
@@ -260,6 +265,11 @@ async function main() {
       judge: { version: INITIATIVE_JUDGE_VERSION, calibration: INITIATIVE_JUDGE_CALIBRATION },
     },
     "routine-mode": ROUTINE_MODE_SUITE,
+    "meeting-recap": {
+      cases: MEETING_RECAP_EVAL_CASES,
+      fixtureVersion: MEETING_RECAP_FIXTURE_VERSION,
+      judge: { version: MEETING_RECAP_JUDGE_VERSION, calibration: MEETING_RECAP_JUDGE_CALIBRATION },
+    },
     memory: {
       cases: MEMORY_EVAL_CASES,
       fixtureVersion: MEMORY_FIXTURE_VERSION,
@@ -829,7 +839,6 @@ async function main() {
     } = await import("@rakazo/adapters");
     const { EvalSandboxProvider } = await import("../evals/sandbox.js");
     const { observeToolCalls } = await import("../evals/tool-calls.js");
-    const { scriptedModelFetch } = await import("../evals/scripted-model.js");
     type StoredPlan = Exclude<CasePlan, { kind: "run" }>;
     const plans = new Map<string, CasePlan>();
     const fromStore = async (
@@ -937,9 +946,8 @@ async function main() {
               const sandbox = new EvalSandboxProvider(scenario.computer);
               let acceptingCalls = true;
               const cacheDecisions: CacheDecisionMeasurement[] = [];
-              const scripted: ScriptedStep[] = [];
               const runtime = new PiAgentRuntime({
-                modelFetch: scriptedModelFetch(scripted, modelFetch),
+                modelFetch,
                 onContextDecision: (decision) => {
                   const measured = measureCalls([{ id: "call", ...decision.usage }], pricing);
                   cacheDecisions.push({
@@ -1060,23 +1068,8 @@ async function main() {
                 toolLoopDiagnostics,
                 toolCallObservations,
                 toolLists,
-                scriptNextRun: (script) => scripted.push(...script),
                 ...(cloudAgentEmulator
                   ? {
-                      finishCloudAgent: (files) => {
-                        const id = [...cloudAgentEmulator.emulator.agents.keys()].at(-1);
-                        if (!id) return false;
-                        cloudAgentEmulator.emulator.complete(id, {
-                          report: `Done. Files:\n${Object.keys(files).join("\n")}`,
-                          artifacts: Object.fromEntries(
-                            Object.entries(files).map(([name, file]) => [
-                              `artifacts/${name}`,
-                              file,
-                            ]),
-                          ),
-                        });
-                        return true;
-                      },
                       cloudAgents: () =>
                         cloudAgentEmulator.emulator.requests
                           .filter(

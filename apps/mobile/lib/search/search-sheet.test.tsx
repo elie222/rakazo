@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
@@ -144,6 +144,7 @@ vi.mock("react-native", () => ({
   Alert: { alert: state.alert },
   StyleSheet: { create: (styles: unknown) => styles },
   useWindowDimensions: () => ({ width: 390 }),
+  ScrollView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   View: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Text: ({ children, accessibilityRole }: { children: ReactNode; accessibilityRole?: string }) => (
     <span role={accessibilityRole}>{children}</span>
@@ -386,11 +387,12 @@ it("says the search failed instead of no results, ignoring superseded and cleare
   await act(async () =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === "Try again")!.click(),
   );
-  expect(container.textContent).toBe("CloseSearching…");
+  expect(container.textContent).toContain("Searching…");
+  expect(container.textContent).not.toContain("No results");
   await act(async () => vi.advanceTimersByTime(200));
   expect(state.search).toHaveBeenLastCalledWith("first", expect.any(AbortSignal));
   await act(async () => pending[1]!.resolve([]));
-  expect(container.textContent).toBe("CloseNo results");
+  expect(container.textContent).toContain("No results");
   expect(state.announce).toHaveBeenCalledExactlyOnceWith("No results");
 
   await search("Scout");
@@ -404,7 +406,8 @@ it("says the search failed instead of no results, ignoring superseded and cleare
   await search("third");
   await search("fourth");
   await act(async () => pending[3]!.reject(new Error("Search is unavailable right now")));
-  expect(container.textContent).toBe("CloseSearching…");
+  expect(container.textContent).toContain("Searching…");
+  expect(container.textContent).not.toContain("No results");
   await act(async () => pending[4]!.resolve([message]));
   expect(row("Found note, Message")).not.toBeNull();
   expect(container.textContent).not.toContain("Search is unavailable right now");

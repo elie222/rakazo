@@ -148,6 +148,9 @@ function fixture({
       deleteMany: vi.fn(async () => ({ count: 0 })),
       updateMany: vi.fn(async () => ({ count: 0 })),
     },
+    oauthConsent: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    oauthRefreshToken: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    oauthAccessToken: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     account: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     userDevice: { updateMany: vi.fn(async () => ({ count: 0 })) },
     passkey: {
@@ -702,7 +705,17 @@ describe("session credentials", () => {
     expect(signedIn.status).toBe(200);
   });
 
-  it("requires the password to delete an account, even from a fresh session", async () => {
+  it("accepts recent password authentication for deletion only on the signing-in session", async () => {
+    const f = fixture({ delivery: false });
+    const initial = await f.signup();
+    const original = ((await initial.json()) as { token: string }).token;
+    const { token } = (await (await f.signin()).json()) as { token: string };
+    expect((await f.request("/delete-user", {}, original)).status).toBe(400);
+    expect((await f.request("/delete-user", {}, token)).status).toBe(200);
+    expect(f.data.user).toHaveLength(0);
+  });
+
+  it("requires the password to delete an account from a signup session", async () => {
     const f = fixture({ delivery: false });
     const { token } = (await (await f.signup()).json()) as { token: string };
     for (const body of [{}, { password: "" }, { password: "wrong-password12" }]) {
@@ -836,6 +849,40 @@ describe("identity confirmation", () => {
     expect(await attempt("offline-password12")).toBe(200);
     expect(await attempt("wrong-password12")).toBe(400);
     expect(await attempt("offline-password12")).toBe(200);
+  });
+
+  it("keeps the deletion guess limit across resends until the next window", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const f = fixture();
+    const session = await codeAccount(f);
+    const send = () => f.request("/request-account-deletion", {}, session);
+    const submit = (token: string) => f.request("/delete-user", { token }, session);
+    for (let i = 0; i < 3; i++) {
+      expect((await send()).status).toBe(200);
+      expect((await submit(wrongCode(f.lastCode()))).status).toBe(400);
+    }
+    expect((await submit(f.lastCode())).status).toBe(429);
+    expect((await send()).status).toBe(429);
+    vi.setSystemTime(Date.now() + 600_001);
+    expect((await send()).status).toBe(200);
+    expect((await submit(f.lastCode())).status).toBe(200);
+  });
+
+  it("shares deletion limits across concurrent sessions without charging identity confirmation", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const f = fixture();
+    const tokens = [await codeAccount(f), await codeAccount(f)];
+    for (const path of ["/delete-user", "/request-account-deletion"]) {
+      const statuses = await Promise.all(
+        Array.from({ length: 8 }, (_, i) =>
+          f
+            .request(path, path === "/delete-user" ? { token: "000000" } : {}, tokens[i % 2])
+            .then((r) => r.status),
+        ),
+      );
+      expect(statuses.filter((status) => status === 429)).toHaveLength(5);
+    }
+    expect((await f.request("/request-identity-code", {}, tokens[0])).status).toBe(200);
   });
 
   it("confirms an account without a password by a single-use emailed code", async () => {
@@ -1248,6 +1295,9 @@ describe("passkeys", () => {
     expect((await f.signInWithPasskey()).status).toBe(401);
     expect(f.prisma.messagingIdentity.deleteMany).toHaveBeenCalledWith({ where: { userId } });
     expect(f.prisma.messagingLinkCode.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
     expect(f.prisma.userDevice.updateMany).toHaveBeenCalledWith({
       where: { userId, revokedAt: null },
       data: { revokedAt: expect.any(Date) },
@@ -1564,12 +1614,16 @@ describe("ending sessions", () => {
 
   it("reports every session a password reset ends", async () => {
     const { f, ids, afterDeleteSession } = await signedInTwice();
+    const userId = f.data.user![0]!.id;
     await f.request("/request-password-reset", { email: "approved@example.test" });
     const token = f.messages.at(-1)!.text.match(/reset-password\/([^?\s]+)/)![1]!;
     const reset = await f.request("/reset-password", { token, newPassword: "offline-password34" });
     expect(reset.status).toBe(200);
     expect(f.data.session).toHaveLength(0);
     expect(ended(afterDeleteSession)).toEqual([...ids].sort());
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
   });
 
   it("still reports an ended session when its page apps could not be removed", async () => {
@@ -1577,16 +1631,33 @@ describe("ending sessions", () => {
     vi.mocked(f.prisma.pageApp.deleteMany).mockRejectedValue(new Error("database unavailable"));
     await f.request("/sign-out", {}, first);
     expect(ended(afterDeleteSession)).toEqual([ids[0]]);
+    expect(f.prisma.oauthConsent.deleteMany).not.toHaveBeenCalled();
+    expect(f.prisma.oauthRefreshToken.deleteMany).not.toHaveBeenCalled();
+    expect(f.prisma.oauthAccessToken.deleteMany).not.toHaveBeenCalled();
   });
 
   it("reports every session that signing out everywhere ends", async () => {
     const { f, first, ids, afterDeleteSession } = await signedInTwice();
+    const userId = f.data.user![0]!.id;
     expect((await f.request("/revoke-sessions", {}, first)).status).toBe(200);
     expect(ended(afterDeleteSession)).toEqual([...ids].sort());
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+  });
+
+  it("revokes MCP OAuth grants when revoking other sessions", async () => {
+    const { f, first } = await signedInTwice();
+    const userId = f.data.user![0]!.id;
+    expect((await f.request("/revoke-other-sessions", {}, first)).status).toBe(200);
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
   });
 
   it("reports the other sessions a password change ends and moves the caller's own", async () => {
     const { f, second, ids, afterDeleteSession, afterReplaceSession } = await signedInTwice();
+    const userId = f.data.user![0]!.id;
     const changed = await f.request(
       "/change-password",
       {
@@ -1602,5 +1673,8 @@ describe("ending sessions", () => {
     const [previous, next] = afterReplaceSession.mock.calls[0]!;
     expect(previous.id).toBe(ids[1]);
     expect(sessionIds(f.data.session!)).toEqual([next.id]);
+    expect(f.prisma.oauthConsent.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthRefreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
+    expect(f.prisma.oauthAccessToken.deleteMany).toHaveBeenCalledWith({ where: { userId } });
   });
 });

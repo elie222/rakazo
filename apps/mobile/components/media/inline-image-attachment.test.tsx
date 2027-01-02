@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, createElement, useLayoutEffect } from "react";
@@ -14,7 +14,6 @@ import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column
 import { InlineImageAttachment } from "./inline-image-attachment";
 
 const recordPressable = vi.hoisted(() => vi.fn<(props: PressableProps) => void>());
-const recordFailure = vi.hoisted(() => vi.fn());
 
 vi.mock("react-native", () => ({
   Pressable: (props: { children?: ReactNode }) => {
@@ -43,11 +42,8 @@ vi.mock("../../lib/artifacts/artifact-open", () => ({
   peekImageArtifactPreview: vi.fn(() => undefined),
   subscribeImageArtifactPreview: vi.fn(() => () => undefined),
 }));
-vi.mock("../ui/load-failure", () => ({
-  LoadFailure: (props: { message: string; onRetry: () => void; messageProps?: object }) => {
-    recordFailure(props.messageProps);
-    return createElement("button", { type: "button", onClick: props.onRetry }, props.message);
-  },
+vi.mock("../native/native-symbol", () => ({
+  NativeSymbol: () => createElement("span", { "data-icon": "" }),
 }));
 
 beforeEach(() => {
@@ -104,27 +100,16 @@ it.each(["failed", "ready"] as const)(
       });
 
       const open = recordPressable.mock.lastCall?.[0];
-      if (outcome === "failed") {
-        // A screen reader reaches Retry only when the row is not one item to it.
-        const { onLongPress, ...messageActions } = actions;
-        expect(open).toMatchObject({ onLongPress, accessible: false, onPress: onOpen });
-        expect(recordFailure).toHaveBeenLastCalledWith(messageActions);
-      } else
-        expect(open).toMatchObject({
-          ...actions,
-          accessibilityRole: "imagebutton",
-          accessibilityLabel: `Open image ${name}`,
-          onPress: onOpen,
-        });
+      expect(open).toMatchObject({
+        ...actions,
+        accessibilityRole: outcome === "failed" ? "button" : "imagebutton",
+        accessibilityLabel: `Open image ${name}`,
+        onPress: onOpen,
+      });
       expect(container.querySelector('[aria-label="Loading image…"]')).toBeNull();
       expect(container.textContent).not.toContain(name);
       if (outcome === "failed") {
-        expect(container.textContent).toBe("Could not load image");
-        const again = deferred<Awaited<ReturnType<typeof imageArtifactPreview>>>();
-        vi.mocked(imageArtifactPreview).mockReturnValue(again.promise);
-        await act(async () => container.querySelector("button")!.click());
-        expect(imageArtifactPreview).toHaveBeenCalledTimes(2);
-        expect(container.querySelector('[aria-label="Loading image…"]')).not.toBeNull();
+        expect(container.textContent).toContain("Tap to open");
         vi.mocked(peekImageArtifactPreview).mockReturnValue({
           uri: "file:///replacement.png",
           size: { width: 50, height: 40 },

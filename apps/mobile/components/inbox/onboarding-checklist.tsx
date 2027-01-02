@@ -3,14 +3,14 @@ import type {
   OnboardingChecklist as OnboardingChecklistData,
   OnboardingChecklistStepId,
 } from "@rakazo/contracts";
-import { summarizeOnboardingChecklist } from "@rakazo/contracts";
+import { DOWNLOAD_URL, summarizeOnboardingChecklist } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useGlobalSearchParams, usePathname } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { currentApiBase } from "../../lib/api/api";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -127,27 +127,39 @@ export function useOnboardingChecklist({
   const expanded = Boolean(userPrefs?.expanded);
   const queryEnabled = Boolean(userId && enabled && loaded && !dismissed);
 
+  const checklistRead = rpcQuery("onboarding/checklist");
   const checklist = useQuery(
     {
-      ...rpcQuery("onboarding/checklist"),
+      ...checklistRead,
       enabled: queryEnabled,
       staleTime: 30_000,
     },
     queryClient,
   );
   const { refetch } = checklist;
+  const refetchIfStale = useCallback(() => {
+    const state = queryClient.getQueryState(checklistRead.queryKey);
+    if (
+      state?.data !== undefined &&
+      !state.isInvalidated &&
+      Date.now() - state.dataUpdatedAt < 30_000
+    ) {
+      return;
+    }
+    void refetch();
+  }, [checklistRead.queryKey, refetch]);
 
   // Refresh whenever the inbox returns to focus so milestones completed in chat,
-  // integrations, routines or new-bot immediately check off and grant rewards.
+  // integrations, routines or new-bot check off without hammering the server on rapid bounces.
   useFocusEffect(
     useCallback(() => {
       if (!queryEnabled) return;
-      void refetch();
-    }, [queryEnabled, refetch]),
+      refetchIfStale();
+    }, [queryEnabled, refetchIfStale]),
   );
 
   // In split view the inbox stays mounted beside the active route, so route or bot
-  // switches in the adjacent pane also refresh checklist progress.
+  // switches in the adjacent pane also refresh checklist progress when stale.
   const pathname = usePathname();
   const { botId } = useGlobalSearchParams<{ botId?: string }>();
   const routeKey = `${pathname}:${typeof botId === "string" ? botId : ""}`;
@@ -155,9 +167,9 @@ export function useOnboardingChecklist({
   useEffect(() => {
     if (previousRouteKey.current !== routeKey) {
       previousRouteKey.current = routeKey;
-      if (queryEnabled) void refetch();
+      if (queryEnabled) refetchIfStale();
     }
-  }, [routeKey, queryEnabled, refetch]);
+  }, [routeKey, queryEnabled, refetchIfStale]);
 
   const refresh = useCallback(async () => {
     if (!queryEnabled) return;
@@ -224,6 +236,7 @@ export function OnboardingChecklist({
     connect_app: t`Connect an app`,
     create_routine: t`Create a routine`,
     second_bot: t`Create a second bot`,
+    get_app: t`Get desktop app`,
   };
 
   function handleStepPress(stepId: OnboardingChecklistStepId) {
@@ -233,6 +246,7 @@ export function OnboardingChecklist({
     else if (stepId === "connect_app") onOpenIntegrations();
     else if (stepId === "create_routine") onOpenRoutines();
     else if (stepId === "second_bot") onCreateBot();
+    else if (stepId === "get_app") void Linking.openURL(DOWNLOAD_URL);
   }
 
   const headerTitle = nextStep ? labels[nextStep.id] : t`All set`;

@@ -141,19 +141,11 @@ describe("chat export", () => {
     );
   });
 
-  it.each([
-    [{ count: 1, names: ["demo.webm"] }, "📎 ✕ demo.webm"],
-    [{ count: 5, names: ["a.svg", "b.svg", "c.svg"] }, "📎 ✕ a.svg, b.svg, c.svg +2"],
-    [{ names: [] }, "📎 ✕ ?"],
-  ])("writes which of a coding agent's files are missing", (missingFiles, line) => {
-    const card = { agentId: "a", title: "Fix", status: "finished", url: "https://example.test/a" };
-    const blocks = [{ kind: "cloud_agent" as const, ...card, missingFiles }];
-    const markdown = chatMarkdown(
-      "Ada",
-      [message({ role: "bot", blocks: blocks as ThreadMessage["blocks"] })],
-      () => "Ada",
-    );
-    expect(markdown).toContain(`💻 **Fix** ✓\n\nhttps://example.test/a\n\n${line}\n`);
+  it("writes which of a coding agent's files are missing", () => {
+    const card = { agentId: "a", title: "Fix", status: "finished" as const, url: "" };
+    expect(
+      blocksMarkdown([{ kind: "cloud_agent", ...card, missingFiles: ["a.svg", "b.har"] }]),
+    ).toContain("📎 ✕ a.svg, b.har");
   });
 
   it("writes a card's lines and products with price and store", () => {

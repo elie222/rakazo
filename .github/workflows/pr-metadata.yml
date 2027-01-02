@@ -103,13 +103,30 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           test "$(jq -r .head.sha "$RUNNER_TEMP/pr.json")" = "$PR_HEAD"
       - id: validate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --no-tags --depth=2 origin "refs/pull/$PR_NUMBER/merge"
-          test "$(git rev-parse FETCH_HEAD^2)" = "$PR_HEAD"
-          BASE_SHA="$(git rev-parse FETCH_HEAD^1)"
+          # pulls/{number}.base.sha lags behind the base branch tip after merges; compare against the live branch ref.
+          BASE_REF="$(jq -er '.base.ref | select(type == "string" and length > 0)' "$RUNNER_TEMP/pr.json")"
+          BASE_REF_URI="$(jq -rn --arg ref "$BASE_REF" '$ref | @uri')"
+          for attempt in 1 2 3; do
+            git fetch --no-tags --depth=2 origin "refs/pull/$PR_NUMBER/merge"
+            test "$(git rev-parse FETCH_HEAD^2)" = "$PR_HEAD"
+            BASE_SHA="$(git rev-parse FETCH_HEAD^1)"
+            BASE_TIP="$(gh api "repos/$GITHUB_REPOSITORY/branches/$BASE_REF_URI" | jq -er '.commit.sha | select(type == "string" and length > 0)')"
+            [[ "$BASE_SHA" == "$BASE_TIP" ]] && break
+            if (( attempt < 3 )); then
+              gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > /dev/null
+              sleep $((attempt * 2))
+            fi
+          done
           # Apply the trusted default-branch policy to the actual target's diff and allowances.
           echo "base=$BASE_SHA" >> "$GITHUB_OUTPUT"
-          test "$BASE_SHA" = "$(jq -r .base.sha "$RUNNER_TEMP/pr.json")"
+          if [[ "$BASE_SHA" != "$BASE_TIP" ]]; then
+            echo "::error::Pull request merge base ($BASE_SHA) does not match $BASE_REF ($BASE_TIP). Rerun the workflow."
+            exit 1
+          fi
           export BASE_SHA
           PR_TITLE="$(jq -r .title "$RUNNER_TEMP/pr.json")"
           PR_BODY="$(jq -r '.body // ""' "$RUNNER_TEMP/pr.json")"
@@ -127,6 +144,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
+      contents: read
       statuses: write
       pull-requests: read
     env:
@@ -150,13 +168,17 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/current.json"
           current=$(jq -ce "$METADATA" "$RUNNER_TEMP/current.json" | sha256sum)
-          base=$(jq -er '.base.sha | select(type == "string" and length > 0)' "$RUNNER_TEMP/current.json")
           if [[ "$current" != "$CHECKED" ]]; then
             echo "STALE=true" >> "$GITHUB_ENV"
-          elif [[ -n "$BASE_SHA" && "$BASE_SHA" != "$base" ]]; then
-            echo "::error::The base advanced during validation. Rerun the workflow."
-            exit 1
           else
+            if [[ -n "$BASE_SHA" ]]; then
+              base_ref=$(jq -er '.base.ref | select(type == "string" and length > 0)' "$RUNNER_TEMP/current.json")
+              base=$(gh api "repos/$GITHUB_REPOSITORY/branches/$(jq -rn --arg ref "$base_ref" '$ref | @uri')" | jq -er '.commit.sha | select(type == "string" and length > 0)')
+              if [[ "$BASE_SHA" != "$base" ]]; then
+                echo "::error::The base advanced during validation. Rerun the workflow."
+                exit 1
+              fi
+            fi
             echo "METADATA_HASH=${CHECKED%% *}" >> "$GITHUB_ENV"
             echo "STATE=$RESULT" >> "$GITHUB_ENV"
           fi
