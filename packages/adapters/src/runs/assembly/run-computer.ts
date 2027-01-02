@@ -66,6 +66,32 @@ export class RunComputerFailedError extends Error {
   }
 }
 
+const CONCURRENT_COMPUTER_TOOLS = new Set([
+  "shell",
+  "read_file",
+  "write_file",
+  "list_files",
+  "attach_file",
+  "render_plot",
+]);
+
+/**
+ * Whether accessing the bot's computer for this reason/tool requires the exclusive
+ * computer_execution_leases screen lock.
+ *
+ * Plain shell and workspace file tools do not share a single desktop display or browser
+ * session, so concurrent chat and routine runs can execute them without serializing behind
+ * each other. GUI, browser, takeover, and unknown tools still acquire the exclusive lease.
+ */
+export function computerNeedsExclusiveLease(
+  reason: "tool" | "takeover" | "script",
+  tool?: string,
+): boolean {
+  if (reason === "takeover") return true;
+  if (reason === "script") return false;
+  return !tool || !CONCURRENT_COMPUTER_TOOLS.has(tool);
+}
+
 /**
  * A run's computer, started the first time a tool needs it.
  *

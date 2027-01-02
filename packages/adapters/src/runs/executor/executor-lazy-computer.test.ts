@@ -10,6 +10,7 @@ import { COMPUTER_DAMAGED_ERROR, COMPUTER_START_FAILED_ERROR } from "@rakazo/con
 import { deferred, flush } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as computerLifecycle from "../../computers/computer-lifecycle.js";
 import { NoneSandboxProvider } from "../../providers/computer/none/none-sandbox.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
 import * as runMessages from "../assembly/run-messages.js";
@@ -52,6 +53,7 @@ const minutesUntil = (date: Date) => Math.round((date.getTime() - Date.now()) / 
 async function runRoutine(
   toolCalls: Array<{ name: string; args: Record<string, unknown> }>,
   options: {
+    trigger?: "user" | "routine";
     takeover?: boolean;
     takeoverReleased?: boolean;
     scope?: "dedicated" | "team";
@@ -95,7 +97,7 @@ async function runRoutine(
     spaceId: "space-1",
     userId: "user-1",
     status: "queued" as string,
-    trigger: options.attachments && !options.steering ? "user" : "routine",
+    trigger: options.trigger ?? (options.attachments && !options.steering ? "user" : "routine"),
     sourceMessageId: options.attachments && !options.steering ? "message-1" : null,
     routineId: "routine-1",
     retryOfRunId: null,
@@ -289,7 +291,12 @@ async function runRoutine(
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
-    externalEffect: { findMany: vi.fn(async () => []) },
+    externalEffect: {
+      findMany: vi.fn(async () => []),
+      create: vi.fn(async () => ({ id: "effect-1" })),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+      findUnique: vi.fn(async () => null),
+    },
     artifact: {
       findMany: vi.fn(async () =>
         options.attachments
@@ -317,6 +324,10 @@ async function runRoutine(
           return { platform: "win32", home: "C:\\Users\\example", shell: "powershell.exe" };
         })
       : undefined,
+    execute: vi.fn(async function* () {
+      yield { type: "stdout" as const, data: "ok\n" };
+      yield { type: "exit" as const, code: 0 };
+    }),
     listFiles: vi.fn(async () => [{ path: "notes.txt", kind: "file", size: 4 }]),
     writeFile: vi.fn(async () => options.onCopy?.()),
     releaseScreen: vi.fn(async () => undefined),
@@ -685,7 +696,42 @@ describe("run computer provisioning", () => {
     expect(sandbox.listFiles).toHaveBeenCalledWith(COMPUTER, expect.any(String), expect.anything());
     expect(toolResults[0]).toMatchObject({ entries: [{ path: "notes.txt" }] });
     expect(sleepJobs).toHaveLength(1);
-    expect(sandbox.releaseScreen).toHaveBeenCalledWith(COMPUTER, expect.anything());
+    expect(sandbox.releaseScreen).not.toHaveBeenCalled();
+  });
+
+  it("runs routine and user shell concurrently without acquiring an exclusive screen lease, and upgrades on exclusive tools", async () => {
+    const leaseSpy = vi.spyOn(computerLifecycle, "waitForRunComputerLease");
+    try {
+      const [routineRun, userRun] = await Promise.all([
+        runRoutine([{ name: "shell", args: { command: "echo routine" } }], { trigger: "routine" }),
+        runRoutine([{ name: "shell", args: { command: "echo user" } }], { trigger: "user" }),
+      ]);
+      expect(routineRun.finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "completed" }),
+      );
+      expect(userRun.finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "completed" }),
+      );
+      expect(leaseSpy).not.toHaveBeenCalled();
+      expect(routineRun.sandbox.releaseScreen).not.toHaveBeenCalled();
+      expect(userRun.sandbox.releaseScreen).not.toHaveBeenCalled();
+      expect(routineRun.prisma.run.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ computerUseStartedAt: expect.any(Date) }),
+        }),
+      );
+
+      provisionComputer.mockClear();
+      leaseSpy.mockClear();
+      const upgraded = await runRoutine([{ name: "shell", args: { command: "echo hi" } }], {
+        takeover: true,
+      });
+      expect(provisionComputer).toHaveBeenCalledOnce();
+      expect(leaseSpy).toHaveBeenCalledOnce();
+      expect(upgraded.prisma.computerExecutionLease.updateMany).toHaveBeenCalled();
+    } finally {
+      leaseSpy.mockRestore();
+    }
   });
 
   it("publishes once before a slow remote save and retires its durable retry after export", async () => {
