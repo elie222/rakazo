@@ -1,9 +1,19 @@
 export function createAvatarUpload() {
   let current: FileReader | undefined;
-  function processImageFile(file: File, publish: (value: string) => void) {
-    if (!file.type.startsWith("image/")) return;
+  function processImageFile(file: File, publish: (value: string) => void, fail: () => void) {
+    if (!file.type.startsWith("image/")) {
+      current = undefined;
+      fail();
+      return;
+    }
     const reader = new FileReader();
     current = reader;
+    const report = () => {
+      if (current !== reader) return;
+      current = undefined;
+      fail();
+    };
+    reader.onerror = report;
     reader.onload = (event) => {
       if (current !== reader) return;
       const src = event.target?.result as string;
@@ -30,6 +40,7 @@ export function createAvatarUpload() {
 
         publish(canvas.toDataURL("image/webp", 0.9));
       };
+      img.onerror = report;
       img.src = src;
     };
     reader.readAsDataURL(file);
