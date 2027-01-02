@@ -522,6 +522,93 @@ describe("T3 Code failures", () => {
     );
     expect(error).not.toBeInstanceOf(CloudAgentRequestRejected);
   });
+
+  describe("pendingBackgroundTasks", () => {
+    function withPendingTasks(
+      emulator: T3McpEmulator,
+      tasks: Array<{ kind: string; awaited?: boolean; childThreadId?: string }> | undefined,
+    ) {
+      return async (input: RequestInfo | URL, init?: RequestInit) => {
+        const response = await emulator.fetch(input, init);
+        const body = String(init?.body ?? "");
+        if (!body.includes('"t3_thread_read"') || tasks === undefined) return response;
+        const json = (await response.json()) as {
+          result?: {
+            structuredContent?: { thread?: Record<string, unknown> };
+          };
+        };
+        if (json.result?.structuredContent?.thread) {
+          json.result.structuredContent.thread.pendingBackgroundTasks = tasks;
+        }
+        return Response.json(json, { status: response.status, headers: response.headers });
+      };
+    }
+
+    it("keeps status running while a subagent or awaited command is pending, then finishes once cleared", async () => {
+      let tasks: Array<{ kind: string; awaited?: boolean; childThreadId?: string }> | undefined = [
+        { kind: "subagent", childThreadId: "child-thread-1" },
+      ];
+      const emulator = new T3McpEmulator();
+      const { provider } = create(emulator, (input, init) =>
+        withPendingTasks(emulator, tasks)(input, init),
+      );
+      const first = await provider.launch({ idempotencyKey: "bg-1", prompt: "Task" }, ctx);
+      const thread = emulator.threads.get(first.id)!;
+      thread.status = "completed";
+      thread.runs[0]!.status = "completed";
+
+      expect((await provider.get(first.id, ctx, first.latestRunId)).status).toBe("running");
+
+      tasks = [{ kind: "command", awaited: false }];
+      expect((await provider.get(first.id, ctx, first.latestRunId)).status).toBe("finished");
+
+      tasks = [{ kind: "command", awaited: true }];
+      expect((await provider.get(first.id, ctx, first.latestRunId)).status).toBe("running");
+
+      tasks = [];
+      expect((await provider.get(first.id, ctx, first.latestRunId)).status).toBe("finished");
+    });
+
+    it("interrupts active child subagent threads and stops awaited non-subagent tasks on cancel", async () => {
+      let tasks: Array<{ kind: string; awaited?: boolean; childThreadId?: string }> = [
+        { kind: "subagent", childThreadId: "child-1" },
+        { kind: "subagent", childThreadId: "child-1" },
+        { kind: "monitor", awaited: true },
+      ];
+      const emulator = new T3McpEmulator();
+      const { provider } = create(emulator, (input, init) =>
+        withPendingTasks(emulator, tasks)(input, init),
+      );
+      const first = await provider.launch({ idempotencyKey: "bg-cancel", prompt: "Task" }, ctx);
+      const child = await provider.launch({ idempotencyKey: "bg-child", prompt: "Child" }, ctx);
+      emulator.threads.set("child-1", {
+        ...emulator.threads.get(child.id)!,
+        threadId: "child-1",
+      });
+      const thread = emulator.threads.get(first.id)!;
+      thread.status = "completed";
+      thread.runs[0]!.status = "completed";
+
+      await provider.cancel(first.id, ctx, first.latestRunId);
+
+      const interrupts = emulator.calls
+        .filter((call) => call.tool === "t3_thread_interrupt")
+        .map((call) => call.args);
+      expect(interrupts).toEqual([{ threadId: "child-1" }, { threadId: first.id, stop: true }]);
+      tasks = [];
+      expect((await provider.get(first.id, ctx, first.latestRunId)).status).toBe("finished");
+    });
+
+    it("stays backward compatible when pendingBackgroundTasks is omitted", async () => {
+      const { emulator, provider } = create();
+      const first = await provider.launch({ idempotencyKey: "bg-old", prompt: "Task" }, ctx);
+      const thread = emulator.threads.get(first.id)!;
+      thread.status = "completed";
+      thread.runs[0]!.status = "completed";
+
+      expect((await provider.get(first.id, ctx, first.latestRunId)).status).toBe("finished");
+    });
+  });
 });
 
 describe("T3 Code cloud agent composition", () => {

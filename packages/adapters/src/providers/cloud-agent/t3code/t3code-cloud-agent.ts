@@ -28,6 +28,15 @@ const readSchema = z.object({
     branch: z.string().nullish(),
     linkedPullRequest: z.object({ url: z.string() }).nullish(),
     pullRequests: z.array(z.object({ url: z.string() })).optional(),
+    pendingBackgroundTasks: z
+      .array(
+        z.object({
+          kind: z.string(),
+          awaited: z.boolean().optional(),
+          childThreadId: z.string().optional(),
+        }),
+      )
+      .optional(),
   }),
   recentRuns: z.array(
     z.object({
@@ -223,7 +232,11 @@ export class T3CodeCloudAgentProvider implements CloudAgentProvider {
   async cancel(id: string, context: AdapterContext, runId?: string): Promise<CloudAgentSnapshot> {
     // Without a run id the newest run is the target: the poll worker omits it only while a
     // follow-up it sent may not have been recorded yet, and once recorded that run is the newest.
-    const { snapshot, queued } = await this.statusRead(id, context.signal, runId);
+    const { snapshot, queued, pendingTasks, runStatus } = await this.statusRead(
+      id,
+      context.signal,
+      runId,
+    );
     if (snapshot.status !== "running") return snapshot;
     const target = snapshot.latestRunId;
     // Only the tracked run is stopped, which after a finished run is the newer run the card
@@ -232,15 +245,42 @@ export class T3CodeCloudAgentProvider implements CloudAgentProvider {
     // running, so the caller's next cancel interrupts it. A stop T3 Code refuses, as on a
     // thread above this connection's access, is asked again while the run lasts; the read below
     // still ends a run T3 Code holds.
-    await (queued
-      ? this.call(
-          "t3_queue",
-          { action: "cancel", threadId: id, queuedRunId: target },
+    if (queued) {
+      await this.call(
+        "t3_queue",
+        { action: "cancel", threadId: id, queuedRunId: target },
+        context.signal,
+        notQueued,
+      ).catch(refused);
+    } else {
+      if (runStatus === "running") {
+        await this.call(
+          "t3_thread_interrupt",
+          { threadId: id, runId: target },
           context.signal,
-          notQueued,
-        )
-      : this.call("t3_thread_interrupt", { threadId: id, runId: target }, context.signal)
-    ).catch(refused);
+        ).catch(refused);
+      }
+      const childThreadIds = [
+        ...new Set(
+          pendingTasks
+            .filter((task) => task.kind === "subagent" && task.childThreadId)
+            .map((task) => task.childThreadId!),
+        ),
+      ];
+      for (const childThreadId of childThreadIds) {
+        await this.call("t3_thread_interrupt", { threadId: childThreadId }, context.signal).catch(
+          refused,
+        );
+      }
+      const hasAwaitedNonSubagent = pendingTasks.some(
+        (task) => task.kind !== "subagent" && holdsThread(task),
+      );
+      if (runStatus !== "running" && hasAwaitedNonSubagent) {
+        await this.call("t3_thread_interrupt", { threadId: id, stop: true }, context.signal).catch(
+          refused,
+        );
+      }
+    }
     return this.get(id, context, target);
   }
 
@@ -284,11 +324,16 @@ export class T3CodeCloudAgentProvider implements CloudAgentProvider {
       ];
     const newest = recentRuns.find((candidate) => candidate.runId === thread.latestRunId);
     const prUrl = thread.linkedPullRequest?.url ?? thread.pullRequests?.[0]?.url;
+    const queued = (run ?? newest)?.status === "queued";
+    const pendingTasks = ended || queued ? [] : (thread.pendingBackgroundTasks ?? []);
+    const runStatus = ended ? "finished" : statusOf(run?.status ?? thread.status);
+    const status =
+      runStatus === "finished" && pendingTasks.some(holdsThread) ? "running" : runStatus;
     const snapshot: CloudAgentSnapshot = {
       id,
       title: thread.title || "Cloud agent",
       url: thread.link ?? "",
-      status: ended ? "finished" : statusOf(run?.status ?? thread.status),
+      status,
       // A tracked run past the recent list is still the one followed, not whatever ran last.
       ...((run?.runId ?? runId ?? thread.latestRunId)
         ? { latestRunId: run?.runId ?? runId ?? thread.latestRunId! }
@@ -305,7 +350,7 @@ export class T3CodeCloudAgentProvider implements CloudAgentProvider {
     );
     const held =
       run?.status === "queued" && thread.activeRunId === null && Date.now() - quietSince > HOLD_MS;
-    return { snapshot, queued: (run ?? newest)?.status === "queued", held };
+    return { snapshot, queued, held, pendingTasks, runStatus };
   }
 
   private async firstModel(signal: AbortSignal) {
@@ -435,6 +480,11 @@ function notQueued({ code }: Failure) {
 /** A launch refused only because the project has no default model. */
 function needsModel({ code, message }: Failure) {
   return code === "invalid_request" && message.includes("modelSelection");
+}
+
+/** Whether a pending background task keeps the thread's work in flight. */
+function holdsThread(task: { kind: string; awaited?: boolean }): boolean {
+  return task.kind === "command" || task.kind === "monitor" ? task.awaited === true : true;
 }
 
 function statusOf(status: string): CloudAgentStatus {
