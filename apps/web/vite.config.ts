@@ -14,6 +14,7 @@ import { wuyingScreenPolicy } from "../../packages/adapters/src/providers/comput
 import { createServiceLogger } from "../../packages/logging/src/env.ts";
 import { apiProxy, forwardsToApi } from "./server/api-proxy.js";
 import { withInstanceThemeLink } from "./server/instance-theme.js";
+import { pdfjsAssets } from "./server/pdfjs-assets.js";
 import {
   attachDesktopStackProbe,
   attachNovncProxy,
@@ -90,6 +91,7 @@ export default defineConfig(({ command, mode }) => {
       react(),
       lingui({ macroTransform: true }),
       tailwindcss(),
+      pdfjsAssets(),
       rakazoPwa(buildId),
       {
         // Dev keeps React Refresh unrestricted in app pages; screen documents always use CSP.
