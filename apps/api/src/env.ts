@@ -289,6 +289,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
             .filter(Boolean),
           allowSignupBypass: source.OIDC_ALLOW_SIGNUP_BYPASS === "true",
           emailVerifiedClaim: optional(source.OIDC_EMAIL_VERIFIED_CLAIM),
+          groupsClaim: optional(source.OIDC_GROUPS_CLAIM),
+          allowedGroups: list(source.OIDC_ALLOWED_GROUPS),
           authorizationParams: oidcAuthorizationParams(source.OIDC_AUTHORIZATION_PARAMS),
         }
       : undefined;
