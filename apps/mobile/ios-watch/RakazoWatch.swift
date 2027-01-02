@@ -260,6 +260,9 @@ private struct WatchChats: View {
     guard WatchShelf.save(saved) else { return false }
     WidgetCenter.shared.invalidateConfigurationRecommendations()
     WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind)
+    if #available(watchOS 26.0, *) {
+      ControlCenter.shared.reloadControls(ofKind: WatchShelf.talkControlKind)
+    }
     RakazoShortcuts.updateAppShortcutParameters()
     return true
   }

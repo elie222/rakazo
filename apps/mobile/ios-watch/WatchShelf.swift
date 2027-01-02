@@ -20,6 +20,7 @@ struct WatchShelfChat: Codable, Hashable, Identifiable {
 /// The bots the watch app saves for its complications, in the App Group both can read.
 enum WatchShelf {
   static let complicationKind = "WatchChatComplication"
+  static let talkControlKind = "TalkToBotControl"
 
   private static var container: URL? {
     // The watch app is <app>.watchkitapp and its complications <app>.watchkitapp.complications.

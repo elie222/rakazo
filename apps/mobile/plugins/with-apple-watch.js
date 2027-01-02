@@ -16,6 +16,8 @@ const RELAY = path.join(__dirname, "..", "native", "watch");
 const SHARED = "WatchExchange.swift";
 /** Read by both the watch app and its complications. */
 const SHELF = "WatchShelf.swift";
+/** Talk to Bot, shared so the Action Button control can open the watch app. */
+const TALK = "WatchTalk.swift";
 /** The playback of live calls, the same on the iPhone and the watch. */
 const PLAYER = "LiveSpeechPlayer.swift";
 const LIVE_AUDIO = path.join(__dirname, "..", "modules", "rakazo-live-audio", "ios");
@@ -32,6 +34,7 @@ const WATCH_FILES = [
   "WatchCallVault.swift",
   "WatchCallVolume.swift",
   PLAYER,
+  TALK,
   SHELF,
 ];
 
@@ -151,7 +154,9 @@ function addWatchTarget(project, root, name, config) {
 function addComplicationTarget(project, root, watchUuid, watchBundleIdentifier, appGroup, config) {
   const directory = path.join(root, COMPLICATIONS);
   fs.cpSync(COMPLICATION_SOURCES, directory, { recursive: true });
-  fs.copyFileSync(path.join(WATCH, SHELF), path.join(directory, SHELF));
+  for (const file of [SHELF, TALK]) {
+    fs.copyFileSync(path.join(WATCH, file), path.join(directory, file));
+  }
   writeEntitlements(directory, COMPLICATIONS, appGroup);
 
   let uuid = findTarget(project, COMPLICATIONS);
@@ -175,7 +180,7 @@ function addComplicationTarget(project, root, watchUuid, watchBundleIdentifier, 
     project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", uuid);
     project.addBuildPhase([COMPLICATION_ASSETS], "PBXResourcesBuildPhase", "Resources", uuid);
   }
-  for (const filepath of ["RakazoComplications.swift", SHELF]) {
+  for (const filepath of ["RakazoComplications.swift", SHELF, TALK]) {
     IOSConfig.XcodeUtils.addBuildSourceFileToGroup({
       filepath,
       groupName: COMPLICATIONS,
