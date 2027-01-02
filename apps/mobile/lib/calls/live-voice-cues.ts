@@ -8,6 +8,8 @@ const AMPLITUDE = 0.16 * 0x7fff;
 /** Falling when the connection is lost, rising when it is back, as on the web. */
 export const AWAY_NOTES_HZ = [425, 320];
 export const BACK_NOTES_HZ = [320, 425];
+/** Two soft notes while an outgoing call connects, so silence does not read as a dead call. */
+export const RING_NOTES_HZ = [425, 425];
 
 /** Notes as speech for the live call's own player; another player would take its audio session. */
 export function cueAudio(notesHz: number[]): string {

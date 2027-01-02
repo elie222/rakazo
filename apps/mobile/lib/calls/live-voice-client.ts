@@ -9,13 +9,15 @@ import type { ApiRequestContext } from "../api/api";
 import { serverHeaders } from "../api/server-headers";
 import { reportMobileError } from "../platform/monitoring";
 import { liveTurnTiming } from "./live-turn-timing";
-import { AWAY_NOTES_HZ, BACK_NOTES_HZ, cueAudio } from "./live-voice-cues";
+import { AWAY_NOTES_HZ, BACK_NOTES_HZ, cueAudio, RING_NOTES_HZ } from "./live-voice-cues";
 
 const RESTART_CAPTURE_MS = 1_000;
 const FIRST_AUDIO_MS = 3_000;
 const FAREWELL_DRAIN_MS = 4_000;
 /** A connection that is back sooner than this needs no sound about it. */
 const AWAY_CUE_MS = 1_000;
+/** Gap between ringing cues while an outgoing call connects. */
+const RING_CUE_MS = 2_000;
 
 interface LiveAudioSubscription {
   remove(): void;
@@ -154,6 +156,7 @@ export function startMobileLiveVoiceSession(
   let drainTimer: ReturnType<typeof setTimeout> | null = null;
   let link: LiveVoiceLink | null = null;
   let callSounds = false;
+  let ringTimer: ReturnType<typeof setInterval> | null = null;
   let awayAt: number | null = null;
   let awayCued = false;
   let audioSubs: LiveAudioSubscription[] = [];
@@ -169,10 +172,28 @@ export function startMobileLiveVoiceSession(
     awayCued = true;
     if (callSounds) audio?.play(cueAudio(AWAY_NOTES_HZ));
   };
+  /** Rings while the live session connects; stops the moment it is ready or the call ends. */
+  const stopRinging = () => {
+    if (ringTimer) clearInterval(ringTimer);
+    ringTimer = null;
+  };
+  const startRinging = () => {
+    if (ringTimer || closed || provider !== undefined) return;
+    const ring = () => {
+      if (closed || provider !== undefined) {
+        stopRinging();
+        return;
+      }
+      if (callSounds) audio?.play(cueAudio(RING_NOTES_HZ));
+    };
+    ring();
+    ringTimer = setInterval(ring, RING_CUE_MS);
+  };
 
   const teardown = (reason?: { error?: string; farewell?: string; allowFallback?: boolean }) => {
     if (closed) return;
     closed = true;
+    stopRinging();
     clearCaptureTimer();
     playing = false;
     drainingReason = null;
@@ -356,6 +377,7 @@ export function startMobileLiveVoiceSession(
       }
       timing?.mark("micReadyMs");
       audioStarted = true;
+      startRinging();
       activate();
     } catch {
       teardown({ error: t`Could not start live voice audio.` });
@@ -414,6 +436,7 @@ export function startMobileLiveVoiceSession(
           timing?.mark("readyMs");
           if (provider !== undefined) return;
           provider = msg.provider ?? "";
+          stopRinging();
           if (starting) activate();
           else starting = startNativeAudio();
           return;
