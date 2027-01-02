@@ -31,7 +31,10 @@ const state = vi.hoisted(() => ({
   header: undefined as undefined | (() => ReactElement<{ label: string; onPress: () => void }>),
 }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: state.copy }));
-vi.mock("../platform/open-url", () => ({ openExternalUrl: state.openExternalUrl }));
+vi.mock("../platform/open-url", () => ({
+  openExternalUrl: state.openExternalUrl,
+  openSignInUrl: vi.fn(),
+}));
 vi.mock("./mcp-oauth", () => ({
   signInToMcpServer: (...args: unknown[]) => state.signIn(...args),
 }));

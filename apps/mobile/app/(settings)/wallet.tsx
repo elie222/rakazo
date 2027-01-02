@@ -3,7 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { writeSaved } from "@rakazo/core/query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Linking, ScrollView, StyleSheet } from "react-native";
+import { Alert, ScrollView, StyleSheet } from "react-native";
 import {
   SettingsGroup,
   SettingsRow,
@@ -12,7 +12,7 @@ import {
 import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
 import { useSideInsets } from "../../lib/layout/side-insets";
-import { openExternalUrl } from "../../lib/platform/open-url";
+import { openExternalUrl, openSignInUrl } from "../../lib/platform/open-url";
 import { accountRpcQuery, formRead, queryClient, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
@@ -65,7 +65,7 @@ export default function WalletSettings() {
       const next = await send(`paymentWallet/${action}`, undefined);
       // A read that started before the change never puts back what it replaced.
       await writeSaved(queryClient, statusRead.queryKey, () => next);
-      if (next.status === "connecting") await Linking.openURL(next.verificationUrl);
+      if (next.status === "connecting") await openSignInUrl(next.verificationUrl);
     },
     onFailed: (err) => Alert.alert(errorText(err, t`Could not update wallet`)),
   });

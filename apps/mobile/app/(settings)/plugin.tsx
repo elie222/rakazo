@@ -25,7 +25,7 @@ import {
   useRouter,
 } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { McpOAuthClientSetup } from "../../components/integrations/mcp-oauth-client-setup";
 import { PluginIcon } from "../../components/integrations/plugin-icon";
@@ -51,7 +51,7 @@ import { sourceHref } from "../../lib/integrations/plugin-marketplace";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { openExternalUrl } from "../../lib/platform/open-url";
+import { openExternalUrl, openSignInUrl } from "../../lib/platform/open-url";
 import type { SaveSend } from "../../lib/query/query";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -206,7 +206,7 @@ function PluginScreen() {
         const result = await connectCatalogItem(managedApp, connections, {
           begin: (input) => send("connections/begin", input),
           complete: (input) => send("connections/complete", input),
-          openUrl: (url) => Linking.openURL(url),
+          openUrl: openSignInUrl,
           signal: controller.signal,
           isCurrent: captureSessionScope(),
         }).finally(() => {
