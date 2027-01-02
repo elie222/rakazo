@@ -144,13 +144,50 @@ async function* messagePages(
   }
 }
 
-async function findArtifactMessages(
+/**
+ * The matching files, by their newest save. Every save is its own row with the same name, so a
+ * page can hold one file many times; the next page leaves out the files already found.
+ */
+async function findFiles<Row extends { id: string; rootArtifactId: string | null }>(
+  newestSaves: (others: Prisma.ArtifactWhereInput) => Promise<Row[]>,
+): Promise<Array<Row & { fileId: string }>> {
+  const files = new Map<string, Row & { fileId: string }>();
+  for (;;) {
+    const found = [...files.keys()];
+    const saves = await newestSaves({
+      id: { notIn: found },
+      OR: [{ rootArtifactId: null }, { rootArtifactId: { notIn: found } }],
+    });
+    for (const save of saves) {
+      const fileId = save.rootArtifactId ?? save.id;
+      if (!files.has(fileId)) files.set(fileId, { ...save, fileId });
+    }
+    if (saves.length < SEARCH_LIMIT || files.size >= SEARCH_LIMIT)
+      return [...files.values()].slice(0, SEARCH_LIMIT);
+  }
+}
+
+interface FileVersion {
+  artifactId: string;
+  /** Every version of the same file. */
+  versionIds: string[];
+  mimeType: string;
+  size: number;
+  messageId: string;
+  seq: number;
+}
+
+/**
+ * The version of each file to show: the newest one with a card in the chat the hit opens, at that
+ * card. Without any card there, the newest one a message mentions.
+ */
+async function findFileVersions(
   prisma: PrismaClient,
   actor: Actor,
-  artifacts: Array<{ id: string; targetId: string }>,
+  files: Array<{ fileId: string; targetId: string }>,
   target: "bot" | "group",
-): Promise<Map<string, { id: string; seq: number }>> {
-  if (artifacts.length === 0) return new Map();
+): Promise<Map<string, FileVersion>> {
+  if (files.length === 0) return new Map();
   const targetColumn =
     target === "bot" ? Prisma.sql`COALESCE(t."botId", t."memberBotId")` : Prisma.sql`t."groupId"`;
   // The chat a bot hit opens is the one its mode shows the member, so the message must be there.
@@ -162,26 +199,38 @@ async function findArtifactMessages(
               OR (t."memberUserId" = ${actor.userId} AND b."conversationMode" = 'private')))`
       : Prisma.sql`t."memberUserId" IS NULL`;
   const candidates = Prisma.join(
-    artifacts.map(({ id, targetId }) => Prisma.sql`(${id}, ${targetId})`),
+    files.map(({ fileId, targetId }) => Prisma.sql`(${fileId}, ${targetId})`),
   );
-  const rows = await prisma.$queryRaw<Array<{ artifactId: string; id: string; seq: number }>>(
+  const rows = await prisma.$queryRaw<Array<FileVersion & { fileId: string }>>(
     Prisma.sql`
-      SELECT candidate."artifactId", message.id, message.seq
-      FROM (VALUES ${candidates}) AS candidate("artifactId", "targetId")
+      SELECT candidate."fileId", version.*, ARRAY(
+        SELECT a.id FROM artifacts a
+        WHERE a.id = candidate."fileId" OR a."rootArtifactId" = candidate."fileId"
+      ) AS "versionIds"
+      FROM (VALUES ${candidates}) AS candidate("fileId", "targetId")
       CROSS JOIN LATERAL (
-        SELECT m.id, m.seq
-        FROM messages m
-        INNER JOIN threads t ON t.id = m."threadId"
-        WHERE t."spaceId" = ${actor.spaceId}
-          AND ${targetColumn} = candidate."targetId"
-          AND ${shownChat}
-          AND m.blocks::text ILIKE ('%' || candidate."artifactId" || '%')
-        ORDER BY m."createdAt" DESC
+        SELECT a.id AS "artifactId", a."mimeType", a.size, message.id AS "messageId", message.seq
+        FROM artifacts a
+        CROSS JOIN LATERAL (
+          SELECT m.id, m.seq,
+            m.blocks @> jsonb_build_array(jsonb_build_object('artifactId', a.id)) AS card
+          FROM messages m
+          INNER JOIN threads t ON t.id = m."threadId"
+          WHERE t."spaceId" = ${actor.spaceId}
+            AND ${targetColumn} = candidate."targetId"
+            AND ${shownChat}
+            AND ${NOT_DELIVERY}
+            AND m.blocks::text ILIKE ('%' || a.id || '%')
+          ORDER BY card DESC, m."createdAt" DESC
+          LIMIT 1
+        ) message
+        WHERE a.id = candidate."fileId" OR a."rootArtifactId" = candidate."fileId"
+        ORDER BY message.card DESC, a.version DESC
         LIMIT 1
-      ) message
+      ) version
     `,
   );
-  return new Map(rows.map(({ artifactId, id, seq }) => [artifactId, { id, seq }]));
+  return new Map(rows.map(({ fileId, ...version }) => [fileId, version]));
 }
 
 export async function querySpaceSearch(
@@ -201,6 +250,8 @@ export async function querySpaceSearch(
   const conversationHits: SearchHit[] = [];
   const contentHits: SearchHit[] = [];
   const seen = new Set<string>();
+  /** The versions of every file result, with the bot or group it is listed for. */
+  const listedFiles = new Set<string>();
 
   function pushInto(bucket: SearchHit[], hit: SearchHit, limit: number) {
     const key = [
@@ -292,31 +343,35 @@ export async function querySpaceSearch(
   const full = () => contentHits.length >= contentBudget;
 
   signal?.throwIfAborted();
-  const artifacts = await prisma.artifact.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      groupId: null,
-      botId: { not: null },
-      name: { contains: likeQuery, mode: "insensitive" },
-      bot: { archivedAt: null, AND: [botVisibility] },
-      AND: [memberVisibleWhere(actor.userId)],
-      ...LISTED_ARTIFACT,
-    },
-    include: { bot: { select: { name: true } } },
-    take: SEARCH_LIMIT,
-  });
-  const botArtifactMessages = await findArtifactMessages(
+  const artifacts = await findFiles((others) =>
+    prisma.artifact.findMany({
+      where: {
+        spaceId: actor.spaceId,
+        groupId: null,
+        botId: { not: null },
+        name: { contains: likeQuery, mode: "insensitive" },
+        bot: { archivedAt: null, AND: [botVisibility] },
+        AND: [memberVisibleWhere(actor.userId), others],
+        ...LISTED_ARTIFACT,
+      },
+      include: { bot: { select: { name: true } } },
+      orderBy: { createdAt: "desc" },
+      take: SEARCH_LIMIT,
+    }),
+  );
+  const botFiles = await findFileVersions(
     prisma,
     actor,
-    artifacts.flatMap((artifact) =>
-      artifact.botId && artifact.bot ? [{ id: artifact.id, targetId: artifact.botId }] : [],
+    artifacts.flatMap(({ fileId, botId, bot }) =>
+      botId && bot ? [{ fileId, targetId: botId }] : [],
     ),
     "bot",
   );
   for (const artifact of artifacts) {
     if (!artifact.botId || !artifact.bot) continue;
-    const message = botArtifactMessages.get(artifact.id);
-    if (!message) continue;
+    const file = botFiles.get(artifact.fileId);
+    if (!file) continue;
+    for (const id of file.versionIds) listedFiles.add(`${artifact.botId}:${id}`);
     pushInto(
       contentHits,
       {
@@ -324,10 +379,10 @@ export async function querySpaceSearch(
         botId: artifact.botId,
         botName: artifact.bot.name,
         title: artifact.name,
-        snippet: fileSnippet(artifact),
-        artifactId: artifact.id,
-        messageId: message.id,
-        seq: message.seq,
+        snippet: fileSnippet(file),
+        artifactId: file.artifactId,
+        messageId: file.messageId,
+        seq: file.seq,
       },
       contentBudget,
     );
@@ -336,28 +391,33 @@ export async function querySpaceSearch(
   if (full()) return [...conversationHits, ...contentHits];
 
   signal?.throwIfAborted();
-  const groupArtifacts = await prisma.artifact.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      groupId: { in: openableGroupIds },
-      name: { contains: likeQuery, mode: "insensitive" },
-      ...LISTED_ARTIFACT,
-    },
-    include: { group: { select: { name: true } } },
-    take: SEARCH_LIMIT,
-  });
-  const groupArtifactMessages = await findArtifactMessages(
+  const groupArtifacts = await findFiles((others) =>
+    prisma.artifact.findMany({
+      where: {
+        spaceId: actor.spaceId,
+        groupId: { in: openableGroupIds },
+        name: { contains: likeQuery, mode: "insensitive" },
+        AND: [others],
+        ...LISTED_ARTIFACT,
+      },
+      include: { group: { select: { name: true } } },
+      orderBy: { createdAt: "desc" },
+      take: SEARCH_LIMIT,
+    }),
+  );
+  const groupFiles = await findFileVersions(
     prisma,
     actor,
-    groupArtifacts.flatMap((artifact) =>
-      artifact.groupId && artifact.group ? [{ id: artifact.id, targetId: artifact.groupId }] : [],
+    groupArtifacts.flatMap(({ fileId, groupId, group }) =>
+      groupId && group ? [{ fileId, targetId: groupId }] : [],
     ),
     "group",
   );
   for (const artifact of groupArtifacts) {
     if (!artifact.groupId || !artifact.group) continue;
-    const message = groupArtifactMessages.get(artifact.id);
-    if (!message) continue;
+    const file = groupFiles.get(artifact.fileId);
+    if (!file) continue;
+    for (const id of file.versionIds) listedFiles.add(`${artifact.groupId}:${id}`);
     pushInto(
       contentHits,
       {
@@ -365,10 +425,10 @@ export async function querySpaceSearch(
         groupId: artifact.groupId,
         groupName: artifact.group.name,
         title: artifact.name,
-        snippet: fileSnippet(artifact),
-        artifactId: artifact.id,
-        messageId: message.id,
-        seq: message.seq,
+        snippet: fileSnippet(file),
+        artifactId: file.artifactId,
+        messageId: file.messageId,
+        seq: file.seq,
       },
       contentBudget,
     );
@@ -434,10 +494,15 @@ export async function querySpaceSearch(
           AND ${NOT_DELIVERY}`,
     },
   ];
+  // A file result opens its newest card already, so its cards are not message results too.
+  const listed = (block: MessageBlock, row: SearchMessage) =>
+    (block.kind === "file" || block.kind === "image") &&
+    listedFiles.has(`${row.groupId ?? row.botId}:${block.artifactId}`);
   for (const scope of scopes) {
     for await (const rows of messagePages(prisma, match, scope, signal)) {
       for (const row of rows) {
-        pushMessageHits(storedMessageBlocks(row).map(visibleTranscriptBlock), {
+        const blocks = storedMessageBlocks(row).filter((block) => !listed(block, row));
+        pushMessageHits(blocks.map(visibleTranscriptBlock), {
           botId: row.botId,
           botName: row.botName,
           groupId: row.groupId,

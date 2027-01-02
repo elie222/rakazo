@@ -208,6 +208,57 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       expect(await messageIds(on.prisma, "归档期")).toEqual([target.id]);
     }));
 
+  it("lists a file saved many times once, as its newest version that has a card", () =>
+    system(async () => {
+      const save = (name: string, version: number, rootArtifactId?: string) =>
+        on.prisma.artifact.create({
+          data: {
+            spaceId,
+            userId,
+            botId,
+            name,
+            mimeType: "text/plain",
+            size: 1,
+            hash: "hash",
+            storageKey: "key",
+            rootArtifactId,
+            version,
+          },
+        });
+      const post = (artifactId: string, name: string, kind: "file" | "delivery" = "file") =>
+        createThreadMessage(on.prisma, {
+          threadId,
+          role: "bot",
+          botId,
+          blocks: [
+            ...(kind === "delivery" ? [{ kind } as const] : []),
+            { kind: "file", artifactId, name, mimeType: "text/plain", size: 1 },
+          ],
+        });
+      const first = await save("pangolin-report.txt", 1);
+      const notes = await save("pangolin-notes.txt", 1);
+      await post(notes.id, notes.name);
+      let shown = first;
+      let card = "";
+      for (let version = 2; version <= 30; version++) {
+        shown = await save(first.name, version, first.id);
+        card = (await post(shown.id, shown.name)).id;
+      }
+      await say(on.prisma, `It is in attachments/${shown.id}.txt`);
+      // The newest saves have no card to open: one is only in a hidden prompt, one in plain words.
+      const hidden = await save(first.name, 31, first.id);
+      await post(hidden.id, hidden.name, "delivery");
+      const mentioned = await save(first.name, 32, first.id);
+      await say(off.prisma, `It is in attachments/${mentioned.id}.txt`);
+
+      const hits = await runAsTenant(actor, () => querySpaceSearch(on.prisma, actor, "pangolin"));
+      expect(hits.map(({ kind, artifactId }) => [kind, artifactId])).toEqual([
+        ["file", shown.id],
+        ["file", notes.id],
+      ]);
+      expect(hits[0]?.messageId).toBe(card);
+    }));
+
   it("keeps the stored index small for an 84,000-character mixed run and finds its tail", () =>
     system(async () => {
       const dense = Array.from({ length: 12_000 }, (_, index) => `中${100_000 + index}`).join("");
