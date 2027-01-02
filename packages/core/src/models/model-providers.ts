@@ -296,6 +296,7 @@ export type ConnectedModelChoice = {
 
 type CatalogModelRef = {
   managed?: boolean;
+  creditOfferingId?: string;
   provider: string;
   id: string;
   label: string;
@@ -438,6 +439,8 @@ function catalogChoices(
       providerLabel: entry.providerName ?? entry.provider,
       modelLabel: entry.label,
       images: entry.images,
+      // The server's own short list, even when a router serves it.
+      ...(entry.creditOfferingId ? { modelRouter: false } : {}),
     };
   });
 }

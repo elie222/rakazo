@@ -1390,6 +1390,41 @@ describe("buildModelPickerView router drill-down", () => {
     expect(isRouterChoice(choices.find((c) => c.providerLabel === "Local Ollama")!)).toBe(false);
   });
 
+  it("lists the server's included models directly, but not a person's own router connection", () => {
+    const included = {
+      provider: "openrouter",
+      providerName: "OpenRouter",
+      id: "anthropic/claude-opus-5.5",
+      label: "Anthropic: Claude Opus 5.5",
+      managed: true,
+      creditOfferingId: "offering-opus",
+    };
+    const view = (
+      credentials: Parameters<typeof connectedModelChoices>[0],
+      entry: Parameters<typeof connectedModelChoices>[1][number] = included,
+    ) =>
+      buildModelPickerView(connectedModelChoices(credentials, [entry]), {
+        selectedKey: "",
+        path: {},
+        searching: false,
+        expanded: new Set(),
+      });
+
+    const withCredits = view([]);
+    expect(withCredits.sections.flatMap((s) => s.data.map((c) => c.modelId))).toEqual([
+      included.id,
+    ]);
+    expect(withCredits.drillRows).toEqual([]);
+
+    // A server without included models offers the router's whole catalog the same way.
+    const wholeCatalog = view([], { ...included, creditOfferingId: undefined });
+    expect(wholeCatalog.drillRows.map((row) => row.label)).toEqual(["OpenRouter"]);
+
+    const withOwnKey = view([{ id: "c-or", provider: "openrouter", label: "OpenRouter" }]);
+    expect(withOwnKey.sections.flatMap((s) => s.data)).toEqual([]);
+    expect(withOwnKey.drillRows.map((row) => row.label)).toEqual(["OpenRouter"]);
+  });
+
   it("drills root -> router -> vendor -> models, skips vendor when <= 1 vendor, and flattens search", () => {
     const choices = [
       {
