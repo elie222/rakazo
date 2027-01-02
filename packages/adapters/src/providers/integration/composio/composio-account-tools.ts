@@ -272,7 +272,7 @@ export function composioAccountTools(
       );
     }
     const available = await tools(context);
-    if (available.length <= DIRECT_TOOL_LIMIT) return available;
+    if (context.pinnedWatch || available.length <= DIRECT_TOOL_LIMIT) return available;
     return accountSearchNames(
       lazyCatalogTools(catalogToolPrefix("composio"), "composio", "app", catalogEntries(available)),
     );
@@ -299,6 +299,11 @@ export function composioAccountTools(
           ({ name }) => name === COMPOSIO_ACCOUNT_SEARCH,
         );
         return tool ? { call: { ...call, tool: tool.name, route: tool.route }, tool } : undefined;
+      }
+      if (!call.route && !call.connectionId) {
+        // Saved watches and pages name the account's tool, which a large catalog does not list.
+        const tool = (await tools(context)).find(({ name }) => name === call.tool);
+        return tool && { call: { ...call, route: tool.route }, tool };
       }
       if (!isLazyCatalogControlRoute(call.route) || call.route?.toolName !== CATALOG_EXECUTE)
         return undefined;
