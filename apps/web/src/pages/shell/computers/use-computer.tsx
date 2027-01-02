@@ -128,6 +128,7 @@ export function useComputerState({
   });
   const inputLease = useRef<string | undefined>(undefined);
   const screenFrameReported = useRef(false);
+  const [screenReady, setScreenReady] = useState(false);
   // Set when a restart replaces the mounted frame; its unmount must not trigger a read of its own.
   const replacingScreen = useRef(false);
   // A screen that drops after connecting loads again by itself now and then, through the proxy's
@@ -211,6 +212,7 @@ export function useComputerState({
     screenLoad,
   );
   useEffect(() => {
+    setScreenReady(false);
     if (!screenFrame) return;
     const fallback = t`Screen not connected`;
     let reconnect: ReturnType<typeof setTimeout> | undefined;
@@ -242,6 +244,7 @@ export function useComputerState({
         setHeldScreen(null);
       }
       if (screenFrameStarted(message)) screenFrameReported.current = true;
+      setScreenReady(message.rakazoScreen === "connected");
       if (message.rakazoScreen === "connected") screenConnected = true;
       else if (message.rakazoScreen === "failed" || message.rakazoScreen === "disconnected")
         screenConnected = false;
@@ -630,6 +633,7 @@ export function useComputerState({
       ? `${screenFrameKey}:${screenUrl}`
       : `${screenFrameKey}:${screenGeneration}`,
     heldScreen,
+    screenReady,
     screenLoadError,
     setScreenLoadError,
     screenAwaitsRetry,

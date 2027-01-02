@@ -714,6 +714,7 @@ export function useComputerControls({
       ...screenProps,
       bot,
       computerViewport: state.computerViewport,
+      screenReady: state.screenReady,
       hasControl,
       onRelease: releaseComputer,
       onTakeControl: () => void openComputer(bot.id, true),

@@ -177,21 +177,29 @@ export function injectNovncStorageShim(
     };
     for (const event of ["keydown", "pointerdown", "wheel"]) window.addEventListener(event, input, true);
   }
-  // A reconnected screen takes the keyboard back when the app asks; nothing else is accepted.
+  // A reconnected screen takes the keyboard back when the app asks, and a control screen takes
+  // the text of the app's Paste button. Nothing else is accepted.
   window.addEventListener("message", (event) => {
     const data = event.data;
     if (
       event.source !== window.parent ||
       !data ||
       typeof data !== "object" ||
-      Object.keys(data).length !== 1 ||
-      data.rakazoScreenFocus !== true
+      Object.keys(data).length !== 1
     )
       return;
+    const text = ${viewOnly} ? "" : data.rakazoScreenPaste;
+    if (data.rakazoScreenFocus !== true && (typeof text !== "string" || !text)) return;
     const canvas = canvasOf();
     try {
       canvas?.focus();
     } catch {}
+    if (!text || !canvas) return;
+    // Hand the text to the screen's own paste listener, as Ctrl/Cmd+V does. A plain Event keeps
+    // this working where a script cannot build a ClipboardEvent that carries data.
+    const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { getData: () => text } });
+    canvas.dispatchEvent(paste);
   });
   // The mobile app types through window.rakazoComputerKeyboard and treats its presence as "ready".
   // Rakazo's own embed page installs that bridge itself, in the same run that builds the canvas; a
@@ -284,7 +292,11 @@ export function injectNovncStorageShim(
   else observe();
 })();
 </script>`;
-  if (!viewOnly && /<script\b[^>]*\bsrc=["'](?:\.\/)?app\/ui\.js["']/i.test(html)) {
+  // noVNC 1.3 loads its viewer by `src`; newer releases and forks import it inline.
+  if (
+    !viewOnly &&
+    /(?:<script\b[^>]*\bsrc=|\bimport UI from )["'](?:\.\/)?app\/ui\.js["']/i.test(html)
+  ) {
     stockClipboardModule ??= stockClipboard();
     html = html.replace("</head>", () => stockClipboardModule + "</head>");
   }
