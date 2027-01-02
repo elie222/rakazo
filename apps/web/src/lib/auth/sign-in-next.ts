@@ -26,6 +26,9 @@ const CONVERSATION_ASKS_PATH = /^\/app\/c\/[A-Za-z0-9_-]{1,200}(?:\?space=[A-Za-
 const INVITE_PATH =
   /^\/(?:(?:invite|join)\/[A-Za-z0-9_-]{1,200}|redeem(?:\/[A-Za-z0-9_-]{1,64})?\/?)$/;
 
+// The admin menu or one of its pages.
+const ADMIN_PATH = /^\/admin(?:\/[a-z-]+)?$/;
+
 const BOT_CHAT_PREFIX = "/app/";
 
 function isPlansDestination(next: string) {
@@ -45,11 +48,7 @@ export function signInNext(next: string | null): string | null {
     next === ACCOUNT_EXPORT_PAGE_PATH ||
     next === ACCOUNT_IMPORT_PAGE_PATH ||
     next === API_KEYS_PAGE_PATH ||
-    next === "/admin" ||
-    next === "/admin/plugins" ||
-    next === "/admin/templates" ||
-    next === "/admin/access" ||
-    next === "/admin/defaults" ||
+    ADMIN_PATH.test(next) ||
     // The model-connection email opens the connect step.
     next === "/onboarding/model" ||
     // The agent-import email opens the import.
