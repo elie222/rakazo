@@ -229,6 +229,7 @@ export function PageCard({
   title,
   document,
   onOpen,
+  unavailable,
   updated = false,
   updatedAt,
   visibility,
@@ -246,31 +247,34 @@ export function PageCard({
   failed?: boolean;
   /** Reads the lists the preview shows. */
   lists?: ComponentProps<typeof PageFrame>["lists"];
-  /** Absent once the page is deleted: the card stays in the chat and opens nothing. */
+  /** Absent when the page is deleted or not shared with the viewer: stays in chat and opens nothing. */
   onOpen?: () => void;
+  /** Why an unopened card can't be opened; defaults to deleted when `onOpen` is omitted. */
+  unavailable?: "deleted" | "private";
   /** A newer version of this page appears further down the chat. */
   updated?: boolean;
 }) {
   const { t } = useLingui();
   const when = updatedAt ? formatRelativeTime(updatedAt) : "";
   const sharing = pageSharingLabel(visibility, spaceWide);
+  const open = unavailable ? undefined : onOpen;
   return (
     <div
       data-testid="page-card"
-      data-deleted={onOpen === undefined || undefined}
+      data-deleted={open === undefined || undefined}
       className="group/page-card relative w-full max-w-[561px] overflow-hidden pointer-coarse:min-[900px]:max-w-[639px] rounded-[24px] bg-card ring-[0.5px] ring-border has-focus-visible:ring-2 has-focus-visible:ring-ring data-deleted:bg-transparent data-deleted:opacity-70"
     >
-      {onOpen ? (
+      {open ? (
         <PagePreview
           document={document}
           title={title}
           failed={failed}
           lists={lists}
-          onOpen={onOpen}
+          onOpen={open}
         />
       ) : null}
       <div
-        className={`flex h-[73px] items-center gap-[14px] border-t border-foreground/[0.04] px-5 pointer-fine:group-has-[[data-page-preview-scroll]]/page-card:relative ${onOpen ? "motion-safe:transition-colors pointer-fine:group-hover/page-card:bg-foreground/[0.045] pointer-fine:has-focus-visible:bg-foreground/[0.045]" : ""}`}
+        className={`flex h-[73px] items-center gap-[14px] border-t border-foreground/[0.04] px-5 pointer-fine:group-has-[[data-page-preview-scroll]]/page-card:relative ${open ? "motion-safe:transition-colors pointer-fine:group-hover/page-card:bg-foreground/[0.045] pointer-fine:has-focus-visible:bg-foreground/[0.045]" : ""}`}
       >
         <PageTileIcon />
         <div className="min-w-0">
@@ -278,8 +282,12 @@ export function PageCard({
             {title}
           </div>
           <div className="truncate text-body text-muted-foreground">
-            {onOpen === undefined ? (
-              <Trans>Page · Deleted</Trans>
+            {open === undefined ? (
+              unavailable === "private" ? (
+                <Trans>Not shared</Trans>
+              ) : (
+                <Trans>Page · Deleted</Trans>
+              )
             ) : updated ? (
               <Trans>Page · Updated below</Trans>
             ) : when ? (
@@ -295,11 +303,11 @@ export function PageCard({
             )}
           </div>
         </div>
-        {onOpen ? (
+        {open ? (
           <button
             type="button"
             aria-label={t`Open ${title}`}
-            onClick={onOpen}
+            onClick={open}
             className="absolute inset-0 rounded-[24px] outline-none pointer-fine:cursor-pointer forced-colors:focus-visible:outline-2 forced-colors:focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-solid"
           />
         ) : null}

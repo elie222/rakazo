@@ -120,3 +120,22 @@ it("stops pulsing once its page can't be read", async () => {
   expect(document.body.textContent).toContain("This page couldn't load");
   act(() => root.unmount());
 });
+
+it("distinguishes an unshared page from a deleted one and opens neither", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const onOpen = vi.fn();
+  await act(async () =>
+    root.render(<PageCard title="Plan" document={null} unavailable="private" onOpen={onOpen} />),
+  );
+  expect(document.body.textContent).toContain("Not shared");
+  expect(document.body.textContent).not.toContain("Deleted");
+  expect(document.body.querySelector("button")).toBeNull();
+
+  await act(async () =>
+    root.render(<PageCard title="Plan" document={null} unavailable="deleted" onOpen={onOpen} />),
+  );
+  expect(document.body.textContent).toContain("Page · Deleted");
+  expect(onOpen).not.toHaveBeenCalled();
+  act(() => root.unmount());
+});

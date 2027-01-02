@@ -12,6 +12,7 @@ import { notificationResumeState } from "@rakazo/core/query";
 import { useEffect, useRef } from "react";
 import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
+import { refreshPagesFromSignal } from "../pages/pages";
 import { useAppForeground } from "../platform/app-foreground";
 import { queryClient, refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
 import { refreshOrganizationReads, refreshOrganizationUnread } from "../spaces/organizations";
@@ -147,6 +148,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("collections/get");
           }
           if (kind === "pages") {
+            refreshPagesFromSignal();
             void refreshRpcQueries("pins/list");
             void refreshRpcQueries("pages/chatPins");
           }

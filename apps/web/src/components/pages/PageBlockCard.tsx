@@ -1,3 +1,4 @@
+import { PAGE_PRIVATE_ERROR_CODE } from "@rakazo/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { PageBlock } from "../../lib/pages/page-cards";
@@ -44,7 +45,10 @@ export function PageBlockCard({
       });
     }
   }, [updated, currentVersion, block.version, block.pageId, queries, queryClient]);
-  const shown = updated ? saved.data : current.data;
+  // A version saved before the page was shared is unreadable; show the shared latest instead.
+  const shown = updated
+    ? (saved.data ?? (errorCode(saved.error) === "NOT_FOUND" ? current.data : undefined))
+    : current.data;
   const lists = usePagePreviewLists(useSpaceRpc(), block.pageId);
   const viewer = usePageDocument(
     useReviewedPageContent(block.pageId, shown),
@@ -60,20 +64,23 @@ export function PageBlockCard({
     undefined,
     true,
   );
-  const deleted = errorCode(current.error) === "NOT_FOUND";
+  const code = errorCode(current.error);
+  const unavailable =
+    code === PAGE_PRIVATE_ERROR_CODE ? "private" : code === "NOT_FOUND" ? "deleted" : undefined;
   const unread = shown === undefined && (updated ? saved.isError : current.isError);
   return (
     <PageCard
       title={current.data?.title ?? block.title}
-      document={deleted ? null : viewer.document}
-      failed={viewer.failed || unread}
+      document={unavailable ? null : viewer.document}
+      failed={viewer.failed || (unread && !unavailable)}
       lists={lists}
+      unavailable={unavailable}
       updated={updated}
       updatedAt={current.data?.updatedAt}
       visibility={current.data?.visibility}
       spaceWide={current.data?.spaceWide}
       onOpen={
-        deleted
+        unavailable
           ? undefined
           : () => {
               onOpen?.();

@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import {
+  PAGE_PRIVATE_ERROR_CODE,
   PAGE_WEB_APP_SPACE_PARAM,
   pageWebAppIconUrl,
   pageWebAppManifestUrl,
@@ -84,6 +85,8 @@ function PageApp({
     refetchOnWindowFocus: "always",
   });
   const data = page.data;
+  const isOwner = data !== undefined && data.isOwner !== false;
+  const canInstall = !printOnly && isOwner;
   const savedState = data?.readerState;
   const rpc = useSpaceRpc();
   // Questions still waiting end when the page closes.
@@ -94,7 +97,7 @@ function PageApp({
     return () => controller.abort();
   }, []);
   const askChat =
-    !printOnly && data?.abilities.includes("ask") === true && pageAskChat(data) !== null;
+    !printOnly && isOwner && data?.abilities.includes("ask") === true && pageAskChat(data) !== null;
   const readSource = usePageSourceReader(rpc, printOnly ? undefined : data);
   const lists = usePageLists(rpc, data);
   const viewer = usePageDocument(
@@ -119,13 +122,18 @@ function PageApp({
     event.preventDefault();
     setInstallPrompt(event);
   });
-  usePageAppHead(pageId, spaceId, data?.title, !printOnly);
+  usePageAppHead(pageId, spaceId, data?.title, canInstall);
 
   // Busy or unreachable keeps the page being read; deleted or no longer theirs does not.
   const failed = page.isError && data === undefined;
   const code = errorCode(page.error);
   const notice =
-    page.isError && (code === "NOT_FOUND" || code === "FORBIDDEN" || code === "UNAUTHORIZED") ? (
+    page.isError && code === PAGE_PRIVATE_ERROR_CODE ? (
+      <PageNotice
+        title={t`This page isn't shared with you`}
+        detail={t`Ask its owner to share it with you.`}
+      />
+    ) : page.isError && (code === "NOT_FOUND" || code === "UNAUTHORIZED") ? (
       <PageNotice
         title={t`This page isn't available`}
         detail={t`It may have been deleted, or it belongs to someone else.`}
@@ -181,7 +189,7 @@ function PageApp({
           {t`Your changes aren't saved. Check your connection.`}
         </p>
       ) : null}
-      {installPrompt && !notice ? (
+      {installPrompt && canInstall && !notice ? (
         <Button
           size="sm"
           variant="outline"

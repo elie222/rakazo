@@ -1,5 +1,6 @@
 // @vitest-environment ctrl-dom
 import type { PageSectionAnchor } from "@rakazo/contracts";
+import { PAGE_PRIVATE_ERROR_CODE } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
@@ -265,7 +266,7 @@ const { default: PageScreen } = await import("../../app/page");
 const { default: PageReviewScreen } = await import("../../app/page-review");
 const { default: SharedPagesScreen } = await import("../../app/shared-pages");
 const { queryClient } = await import("../query/query");
-const { takePageReply } = await import("./pages");
+const { chatOnScreen, takePageReply } = await import("./pages");
 
 /** A finger at `x`,`y` on the screen, as React Native reports a touch. */
 const at = (x: number, y: number, fingers = 1) => ({
@@ -705,8 +706,84 @@ it("says a page that could not load in the user's words, with Try again unless i
   expect(
     [...gone.container.querySelectorAll("button")].map((button) => button.textContent),
   ).toEqual([""]);
-  host.readError = null;
   await act(async () => gone.root.unmount());
+
+  // An unshared Space page says so without a retry button.
+  host.readError = Object.assign(new Error("Forbidden"), { code: PAGE_PRIVATE_ERROR_CODE });
+  const privatePage = await render();
+  expect(privatePage.container.textContent).toBe("This page isn't shared with you");
+  expect(
+    [...privatePage.container.querySelectorAll("button")].map((button) => button.textContent),
+  ).toEqual([""]);
+  host.readError = null;
+  await act(async () => privatePage.root.unmount());
+});
+
+it("hides owner pin and share actions when viewing another member's shared page, and closes on live revocation", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const original = host.page;
+  host.page = { ...original, botId: null, groupId: null, isOwner: false } as typeof host.page;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(PageScreen)));
+    expect(
+      [...container.querySelectorAll("button")].map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Close", "Review page"]);
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+
+    host.readError = Object.assign(new Error("Forbidden"), { code: PAGE_PRIVATE_ERROR_CODE });
+    await act(async () => {
+      chatOnScreen.mark();
+      await flush();
+    });
+    expect(container.textContent).toContain("This page isn't shared with you");
+
+    // Re-sharing recovers the page when the next page signal arrives.
+    host.readError = null;
+    await act(async () => {
+      chatOnScreen.mark();
+      await flush();
+    });
+    expect(container.textContent).not.toContain("This page isn't shared with you");
+    expect(host.html).toContain("<p>page</p>");
+  } finally {
+    host.readError = null;
+    host.page = original;
+    await act(async () => root.unmount());
+  }
+});
+
+it("drops an in-flight load when access is revoked before the page finishes rendering", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const original = host.page;
+  const building = deferred<void>();
+  host.documentReady = building.promise;
+  host.page = { ...original, botId: null, groupId: null, isOwner: false } as typeof host.page;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(PageScreen)));
+    // Revoked while the initial document is still building.
+    host.readError = Object.assign(new Error("Forbidden"), { code: PAGE_PRIVATE_ERROR_CODE });
+    host.documentReady = undefined;
+    await act(async () => {
+      chatOnScreen.mark();
+      await flush();
+    });
+    expect(container.textContent).toContain("This page isn't shared with you");
+    // The earlier load finishing late must not overwrite the revocation notice.
+    await act(async () => {
+      building.resolve();
+      await flush();
+    });
+    expect(container.textContent).toContain("This page isn't shared with you");
+  } finally {
+    host.documentReady = undefined;
+    host.readError = null;
+    host.page = original;
+    await act(async () => root.unmount());
+  }
 });
 
 it("closes, pins and shares the page with the native icon buttons", async () => {

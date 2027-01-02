@@ -1,5 +1,6 @@
 // @vitest-environment ctrl-dom
 
+import { PAGE_PRIVATE_ERROR_CODE } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -11,6 +12,11 @@ import { createPageSession, PagesProvider } from "../../lib/pages/pages";
 import { PageNotice } from "./PageNotice";
 import PageReviewHost from "./PageReviewHost";
 import { PageViewHost } from "./PageViewHost";
+
+const pageRead = vi.hoisted(() => ({
+  isOwner: undefined as boolean | undefined,
+  error: null as unknown,
+}));
 
 vi.mock("../../lib/query/query", () => ({
   useSave: () => ({ pending: false, error: null, run: vi.fn() }),
@@ -56,25 +62,38 @@ vi.mock("../../lib/query/query", () => ({
         // Like the server: the link only when asked for.
         queryOptions: ({ input }: { input: { pageId: string; link?: true } }) => ({
           queryKey: ["page", input],
-          queryFn: async () => ({
-            id: "p1",
-            title: "Plan",
-            code: "",
-            version: 1,
-            pinned: false,
-            abilities: [],
-            owner: { name: "" },
-            visibility: "link",
-            shareUrl: input.link === true ? "https://rakazo.example/p/1" : null,
-          }),
+          queryFn: async () => {
+            if (pageRead.error) throw pageRead.error;
+            return {
+              id: "p1",
+              title: "Plan",
+              code: "",
+              version: 1,
+              pinned: false,
+              abilities: [],
+              owner: { name: "" },
+              visibility: "link",
+              isOwner: pageRead.isOwner,
+              shareUrl: input.link === true ? "https://rakazo.example/p/1" : null,
+            };
+          },
         }),
       },
     },
   }),
 }));
 vi.mock("./PageView", () => ({
-  PageView: ({ composer, share }: { composer: ReactNode; share: ReactNode }) => (
+  PageView: ({
+    composer,
+    notice,
+    share,
+  }: {
+    composer: ReactNode;
+    notice?: ReactNode;
+    share: ReactNode;
+  }) => (
     <div>
+      {notice}
       {share}
       {composer}
     </div>
@@ -82,6 +101,8 @@ vi.mock("./PageView", () => ({
 }));
 
 afterEach(() => {
+  pageRead.isOwner = undefined;
+  pageRead.error = null;
   vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
@@ -154,6 +175,50 @@ it("shows the link when Share opens on a page that is already shared", async () 
   expect(share?.textContent).toContain("Open link");
   expect(share?.querySelector("a")?.getAttribute("href")).toBe("https://rakazo.example/p/1");
   root.unmount();
+});
+
+it("hides owner controls on a shared page read by another Space member and explains unshared pages", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal("fetch", async () => new Response(""));
+  pageRead.isOwner = false;
+  const session = createPageSession();
+  session.askShare("p1");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/app/bot-1?page=p1"]}>
+          <PagesProvider value={{ open: () => {}, session }}>
+            <PageViewHost />
+          </PagesProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    ),
+  );
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
+  await act(flush);
+  expect(document.querySelector('[data-testid="page-share"]')).toBeNull();
+  expect(document.querySelector('[aria-label="Pin page"]')).toBeNull();
+  expect(session.dock.get().node).toBeNull();
+
+  // Revoking access while the page is open replaces it with the private notice immediately.
+  pageRead.error = Object.assign(new Error("Forbidden"), { code: PAGE_PRIVATE_ERROR_CODE });
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["page"] });
+    await flush();
+  });
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    "This page isn't shared with you",
+  );
+  act(() => root.unmount());
 });
 
 it("announces why a page is not showing", async () => {

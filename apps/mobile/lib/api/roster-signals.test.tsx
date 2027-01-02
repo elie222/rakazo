@@ -29,6 +29,8 @@ const organizations = vi.hoisted(() => ({
   refreshOrganizationUnread: vi.fn(),
 }));
 vi.mock("../spaces/organizations", () => organizations);
+const pages = vi.hoisted(() => ({ refreshPagesFromSignal: vi.fn() }));
+vi.mock("../pages/pages", () => pages);
 const spaceSelection = vi.hoisted(() => new Set<() => void>());
 vi.mock("./api", () => ({
   subscribeSpaceSelection: (listener: () => void) => {
@@ -136,6 +138,7 @@ describe("useRosterSignals", () => {
     try {
       act(() => root.render(<PageSignals />));
       await act(async () => streams[0]!.change("pages"));
+      expect(pages.refreshPagesFromSignal).toHaveBeenCalledOnce();
       first.resolve("outdated");
       await vi.advanceTimersByTimeAsync(0);
       expect(queryClient.getQueryData(queryKey)).toBe("updated");

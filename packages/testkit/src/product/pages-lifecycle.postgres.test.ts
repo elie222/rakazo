@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { EncryptedSecretStore } from "@rakazo/adapters";
 import type { PageDetail, PageSummary, ThreadSnapshot } from "@rakazo/contracts";
-import { SHARED_PAGE_PATH_PREFIX } from "@rakazo/contracts";
+import { PAGE_PRIVATE_ERROR_CODE, SHARED_PAGE_PATH_PREFIX } from "@rakazo/contracts";
 import { deletePageShareSecrets } from "@rakazo/db";
 import { pageViewerCode } from "@rakazo/page-kit/compile";
 import { expect, it, vi } from "vitest";
@@ -748,6 +748,249 @@ describePages("pages: lifecycle, ownership, and sharing", () => {
       title: "Owner's plan",
       visibility: "private",
       pinnedAt: null,
+    });
+
+    // Shared-chat pages report PAGE_PRIVATE while unshared, open once shared with the Space or
+    // by named grant, and keep private chats, private/restricted bots, other Spaces, pre-share
+    // versions, and deactivated owners opaque.
+    const sharedBot = await createBot(app, ownerCookie, "TeamBot");
+    const privateBot = await db().bot.create({
+      data: {
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        name: "PrivateBot",
+        color: "#000000",
+        conversationMode: "private",
+      },
+    });
+    const restrictedBot = await db().bot.create({
+      data: {
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        name: "RestrictedBot",
+        color: "#000000",
+        access: "selected",
+      },
+    });
+    const makePage = (data: {
+      title: string;
+      botId?: string;
+      memberUserId?: string;
+      currentVersion?: number;
+    }) =>
+      db().page.create({
+        data: {
+          spaceId: owner.spaceId,
+          userId: owner.userId,
+          title: data.title,
+          botId: data.botId ?? null,
+          memberUserId: data.memberUserId ?? null,
+          currentVersion: data.currentVersion ?? 1,
+          versions: {
+            create: Array.from({ length: data.currentVersion ?? 1 }, (_, i) => ({
+              version: i + 1,
+              title: `${data.title} v${i + 1}`,
+              source: page(`${data.title} v${i + 1}`),
+              code: pageViewerCode(page(`${data.title} v${i + 1}`)),
+            })),
+          },
+        },
+      });
+    const sharedChatPage = await makePage({
+      title: "Team brief",
+      botId: sharedBot.id,
+      currentVersion: 2,
+    });
+    const privateChatPage = await makePage({
+      title: "Private chat",
+      botId: sharedBot.id,
+      memberUserId: owner.userId,
+    });
+    const privateBotPage = await makePage({ title: "Private bot", botId: privateBot.id });
+    const restrictedPage = await makePage({ title: "Restricted bot", botId: restrictedBot.id });
+
+    const unsharedRes = await raw(
+      app,
+      memberCookie,
+      "pages/get",
+      { pageId: sharedChatPage.id },
+      owner.spaceId,
+    );
+    expect(unsharedRes.status).toBe(403);
+    expect(await unsharedRes.json()).toMatchObject({ json: { code: PAGE_PRIVATE_ERROR_CODE } });
+    // Private chats, private bots, restricted bots (non-member), and other Spaces stay 404.
+    for (const [cookie, spaceId, id] of [
+      [memberCookie, owner.spaceId, privateChatPage.id],
+      [memberCookie, owner.spaceId, privateBotPage.id],
+      [memberCookie, owner.spaceId, restrictedPage.id],
+      [ownerCookie, other.id, sharedChatPage.id],
+    ] as const) {
+      expect((await raw(app, cookie, "pages/get", { pageId: id }, spaceId)).status).toBe(404);
+    }
+
+    // Adding the member to the restricted bot lets them see PAGE_PRIVATE instead of 404.
+    await db().botMember.create({
+      data: {
+        spaceId: owner.spaceId,
+        botId: restrictedBot.id,
+        userId: member.userId,
+        role: "user",
+      },
+    });
+    const restrictedMemberRes = await raw(
+      app,
+      memberCookie,
+      "pages/get",
+      { pageId: restrictedPage.id },
+      owner.spaceId,
+    );
+    expect(restrictedMemberRes.status).toBe(403);
+    expect(await restrictedMemberRes.json()).toMatchObject({
+      json: { code: PAGE_PRIVATE_ERROR_CODE },
+    });
+
+    // Sharing with the Space opens v2 to the member without owner metadata; v1 and link stay 404.
+    await rpc(
+      app,
+      ownerCookie,
+      "pages/setVisibility",
+      { pageId: sharedChatPage.id, visibility: "people", spaceAccess: "view" },
+      owner.spaceId,
+    );
+    const sharedDetail = await rpc<PageDetail>(
+      app,
+      memberCookie,
+      "pages/get",
+      { pageId: sharedChatPage.id },
+      owner.spaceId,
+    );
+    expect(sharedDetail).toMatchObject({
+      id: sharedChatPage.id,
+      isOwner: false,
+      botId: null,
+      groupId: null,
+      pinned: false,
+      chatPinned: false,
+      spaceWide: true,
+      visibility: "people",
+      shareUrl: null,
+      version: 2,
+    });
+    expect(
+      (
+        await raw(
+          app,
+          memberCookie,
+          "pages/get",
+          { pageId: sharedChatPage.id, version: 1 },
+          owner.spaceId,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await raw(
+          app,
+          memberCookie,
+          "pages/get",
+          { pageId: sharedChatPage.id, link: true },
+          owner.spaceId,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (await raw(app, ownerCookie, "pages/get", { pageId: sharedChatPage.id }, other.id)).status,
+    ).toBe(404);
+
+    // Revoking back to private returns PAGE_PRIVATE again.
+    await rpc(
+      app,
+      ownerCookie,
+      "pages/setVisibility",
+      { pageId: sharedChatPage.id, visibility: "private" },
+      owner.spaceId,
+    );
+    expect(
+      (await raw(app, memberCookie, "pages/get", { pageId: sharedChatPage.id }, owner.spaceId))
+        .status,
+    ).toBe(403);
+
+    // A named grant inside the same Space requires a verified viewer and an active owner.
+    await db().user.update({ where: { id: member.userId }, data: { emailVerified: false } });
+    await db().page.update({
+      where: { id: sharedChatPage.id },
+      data: { visibility: "people" },
+    });
+    await db().pageGrant.create({
+      data: {
+        pageId: sharedChatPage.id,
+        userId: member.userId,
+        recipientEmail: `pages-cospace-member-${stamp}@rakazo.test`,
+        firstVersion: 2,
+        access: "view",
+      },
+    });
+    expect(
+      (await raw(app, memberCookie, "pages/get", { pageId: sharedChatPage.id }, owner.spaceId))
+        .status,
+    ).toBe(403);
+    await db().user.update({ where: { id: member.userId }, data: { emailVerified: true } });
+    expect(
+      await rpc<PageDetail>(
+        app,
+        memberCookie,
+        "pages/get",
+        { pageId: sharedChatPage.id },
+        owner.spaceId,
+      ),
+    ).toMatchObject({ id: sharedChatPage.id, isOwner: false, spaceWide: false });
+
+    await db().user.update({
+      where: { id: owner.userId },
+      data: { deactivatedAt: new Date() },
+    });
+    expect(
+      (await raw(app, memberCookie, "pages/get", { pageId: sharedChatPage.id }, owner.spaceId))
+        .status,
+    ).toBe(404);
+    await db().user.update({ where: { id: owner.userId }, data: { deactivatedAt: null } });
+
+    // A Space owner can view a member's restricted bot, so its unshared page reports PAGE_PRIVATE.
+    const memberRestrictedBot = await db().bot.create({
+      data: {
+        spaceId: owner.spaceId,
+        userId: member.userId,
+        name: "MemberRestricted",
+        color: "#000000",
+        access: "selected",
+      },
+    });
+    const memberRestrictedPage = await db().page.create({
+      data: {
+        spaceId: owner.spaceId,
+        userId: member.userId,
+        botId: memberRestrictedBot.id,
+        title: "Member restricted",
+        versions: {
+          create: {
+            version: 1,
+            title: "Member restricted",
+            source: page("Restricted"),
+            code: pageViewerCode(page("Restricted")),
+          },
+        },
+      },
+    });
+    const ownerRestrictedRes = await raw(
+      app,
+      ownerCookie,
+      "pages/get",
+      { pageId: memberRestrictedPage.id },
+      owner.spaceId,
+    );
+    expect(ownerRestrictedRes.status).toBe(403);
+    expect(await ownerRestrictedRes.json()).toMatchObject({
+      json: { code: PAGE_PRIVATE_ERROR_CODE },
     });
   });
 

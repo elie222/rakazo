@@ -81,6 +81,30 @@ export async function lockPage(tx: Prisma.TransactionClient, pageId: string) {
 export const activePageAccount = { deactivatedAt: null };
 export const verifiedPageAccount = { ...activePageAccount, emailVerified: true };
 
+export const pageGrantWhere = (userId: string): Prisma.PageGrantWhereInput => ({
+  userId,
+  user: verifiedPageAccount,
+});
+
+/** What a reader who does not own the page was given: by name, with the whole Space, or both. */
+export function readerPageGrant(page: {
+  spaceAccess: string | null;
+  spaceFirstVersion: number | null;
+  space: { memberships: unknown[] };
+  grants: { id: string; firstVersion: number; access: string }[];
+}): { id: string | null; firstVersion: number; canEdit: boolean } | undefined {
+  const named = page.grants[0];
+  const namedCanEdit = named?.access === "edit";
+  if (!page.spaceAccess || page.space.memberships.length === 0)
+    return named && { id: named.id, firstVersion: named.firstVersion, canEdit: namedCanEdit };
+  const firstVersion = page.spaceFirstVersion ?? 1;
+  return {
+    id: named?.id ?? null,
+    firstVersion: Math.min(firstVersion, named?.firstVersion ?? firstVersion),
+    canEdit: page.spaceAccess === "edit" || namedCanEdit,
+  };
+}
+
 export const pageRevisionBotSelect = {
   bot: { select: { id: true, spaceId: true, archivedAt: true } },
 } satisfies Prisma.PageSelect;

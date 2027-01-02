@@ -1,5 +1,14 @@
+import { PAGE_PRIVATE_ERROR_CODE } from "@rakazo/contracts";
+import { IsolationError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { getPage, listPages, PageListCursorError, removePage, setPageVisibility } from "./pages.js";
+import {
+  getPage,
+  listPages,
+  PageListCursorError,
+  PagePrivateError,
+  removePage,
+  setPageVisibility,
+} from "./pages.js";
 
 type Row = { id: string; title: string; visibility: string; shareSecretId: string | null };
 
@@ -32,6 +41,7 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
   };
   const tx = {
     page: {
+      findFirst: async () => null,
       findUnique: async () =>
         page ? { shareSecretId: page.shareSecretId, spaceAccess: null } : null,
       updateMany: async ({ where, data }: { where: Row; data: Partial<Row> }) => {
@@ -270,5 +280,136 @@ describe("page title search", () => {
       listPages(prisma, actor, { cursor, query: "plan\u0000v2" }),
     ).rejects.toBeInstanceOf(PageListCursorError);
     expect(pins).not.toHaveBeenCalled();
+  });
+});
+
+describe("shared Space page reads", () => {
+  type SharedRow = {
+    id: string;
+    title: string;
+    groupId: string | null;
+    visibility: string;
+    spaceAccess: string | null;
+    spaceFirstVersion: number | null;
+    currentVersion: number;
+    icon: string | null;
+    iconColor: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+    userId: string;
+    spaceId: string;
+    memberUserId: string | null;
+    bot: {
+      userId: string;
+      access: string;
+      conversationMode: string;
+      members: { userId: string }[];
+    } | null;
+    space: { memberships: { userId: string; role: string }[] };
+    grants: { id: string; firstVersion: number; access: string }[];
+  };
+
+  function sharedDeps(
+    row: SharedRow | null,
+    options: { ownerActive?: boolean; readerState?: Record<string, unknown> } = {},
+  ) {
+    const tx = {
+      page: { findFirst: vi.fn(async () => row) },
+      spaceMember: {
+        findUnique: vi.fn(async () => (options.ownerActive === false ? null : { id: "m-owner" })),
+      },
+      user: {
+        findUnique: vi.fn(async () => ({ name: "Owner", image: null })),
+      },
+      pageVersion: {
+        findUnique: vi.fn(
+          async ({ where }: { where: { pageId_version: { version: number } } }) => ({
+            id: `v-${where.pageId_version.version}`,
+            title: `Plan v${where.pageId_version.version}`,
+            code: "compiled",
+            images: {},
+            abilities: ["ask"],
+          }),
+        ),
+      },
+      pageReaderState: {
+        findUnique: vi.fn(async () =>
+          options.readerState
+            ? { id: "state-1", values: Object.entries(options.readerState) }
+            : null,
+        ),
+      },
+    };
+    const prisma = {
+      page: { findFirst: vi.fn(async () => null) },
+      $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
+    };
+    return {
+      deps: { prisma, secrets: {}, artifacts: {}, webOrigin: "https://rakazo.test" } as never,
+      tx,
+    };
+  }
+
+  const baseRow = (overrides: Partial<SharedRow> = {}): SharedRow => ({
+    id: "page-1",
+    title: "Plan",
+    groupId: null,
+    visibility: "people",
+    spaceAccess: "view",
+    spaceFirstVersion: 1,
+    currentVersion: 2,
+    icon: null,
+    iconColor: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    userId: "owner-1",
+    spaceId: "space-1",
+    memberUserId: null,
+    bot: { userId: "owner-1", access: "space", conversationMode: "shared", members: [] },
+    space: { memberships: [{ userId: "user-1", role: "member" }] },
+    grants: [],
+    ...overrides,
+  });
+
+  it("shapes a Space-shared page without owner-only fields and skips owner lookup on refusal", async () => {
+    const shared = sharedDeps(baseRow(), { readerState: { tab: "summary" } });
+    const detail = await getPage(shared.deps, actor, { pageId: "page-1" });
+    expect(detail).toMatchObject({
+      id: "page-1",
+      title: "Plan",
+      isOwner: false,
+      botId: null,
+      groupId: null,
+      pinned: false,
+      chatPinned: false,
+      spaceWide: true,
+      visibility: "people",
+      owner: { name: "Owner", image: null },
+      shareUrl: null,
+      viewerSpaceId: "space-1",
+      readerState: { tab: "summary" },
+    });
+
+    const unshared = sharedDeps(
+      baseRow({ visibility: "private", spaceAccess: null, spaceFirstVersion: null }),
+    );
+    await expect(getPage(unshared.deps, actor, { pageId: "page-1" })).rejects.toMatchObject({
+      kind: "FORBIDDEN",
+      code: PAGE_PRIVATE_ERROR_CODE,
+    });
+    expect(unshared.tx.user.findUnique).not.toHaveBeenCalled();
+
+    const groupUnshared = sharedDeps(
+      baseRow({
+        visibility: "private",
+        spaceAccess: null,
+        spaceFirstVersion: null,
+        bot: null,
+        groupId: "group-1",
+      }),
+    );
+    await expect(getPage(groupUnshared.deps, actor, { pageId: "page-1" })).rejects.toBeInstanceOf(
+      PagePrivateError,
+    );
   });
 });

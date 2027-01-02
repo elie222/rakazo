@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { PageAccessLevel, PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
-import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
+import { PAGE_PRIVATE_ERROR_CODE, pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
 import type { PageSelection } from "@rakazo/core";
 import { pageReviewContent } from "@rakazo/core";
 import {
@@ -74,23 +74,32 @@ export default function OpenPage({
     asking.current = controller;
     return () => controller.abort();
   }, [pageId]);
+  const data = page.data;
+  const code = errorCode(page.error);
+  // A revoked or deleted page leaves the screen at once, even when cached data exists.
+  const isPrivate = page.isError && code === PAGE_PRIVATE_ERROR_CODE;
+  const gone = page.isError && code === "NOT_FOUND";
+  const revoked = isPrivate || gone;
+  const visible = revoked ? undefined : data;
+  const isOwner = visible !== undefined && visible.isOwner !== false;
   const askChat =
     pageId !== null &&
-    page.data?.abilities.includes("ask") === true &&
-    pageAskChat(page.data) !== null;
-  const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
-  const lists = usePageLists(rpc, pageId === null ? undefined : page.data);
+    isOwner &&
+    visible.abilities.includes("ask") === true &&
+    pageAskChat(visible) !== null;
+  const readSource = usePageSourceReader(rpc, pageId === null ? undefined : visible);
+  const lists = usePageLists(rpc, pageId === null ? undefined : visible);
   // Keep the iframe document unchanged while it animates out after browser Back.
   // Loading a new srcdoc during Back can consume the Forward history entry.
-  const canRunRoutine = !!page.data && pageOffersRoutine(page.data);
-  const routineVersion = canRunRoutine ? page.data?.version : undefined;
+  const canRunRoutine = isOwner && pageOffersRoutine(visible);
+  const routineVersion = canRunRoutine ? visible.version : undefined;
   const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
   const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
   const viewer = usePageDocument(
     content,
     sheet ? "background" : "card",
-    true,
-    { top: pageHeader(compact).height, bottom: DOCK_CLEARANCE },
+    isOwner,
+    { top: pageHeader(compact).height, bottom: isOwner ? DOCK_CLEARANCE : 0 },
     true,
     reviewAnchor,
     savedState,
@@ -112,7 +121,7 @@ export default function OpenPage({
   }>();
   const link = useQuery({
     ...queries.pages.get.queryOptions({ input: { pageId: shownId, link: true } }),
-    enabled: pageId !== null && shareOpen,
+    enabled: pageId !== null && shareOpen && isOwner,
   });
   const review = useQuery({
     ...queries.pageReviews.get.queryOptions({ input: { pageId: shownId } }),
@@ -135,8 +144,6 @@ export default function OpenPage({
 
   // A page that is gone or not yours says so, rather than closing under the user.
   const failed = page.isError && page.data === undefined;
-  const code = errorCode(page.error);
-  const gone = failed && (code === "NOT_FOUND" || code === "FORBIDDEN");
 
   // This partial key matches all reads for the page, including the share popover’s link input.
   const reads = [
@@ -176,15 +183,14 @@ export default function OpenPage({
   // Share asked for with this page opens once it has loaded; any other request is dropped.
   const loaded = page.data !== undefined;
   useEffect(() => {
-    if (loaded && pageId && session.takeShare(pageId)) setShareOpen(true);
-  }, [loaded, pageId, session]);
+    if (loaded && pageId && session.takeShare(pageId) && isOwner) setShareOpen(true);
+  }, [loaded, pageId, session, isOwner]);
   const setDockNode = useCallback(
     (node: HTMLDivElement | null) => session.dock.set({ node }),
     [session],
   );
-  const data = page.data;
   const open = pageId !== null && (data !== undefined || failed || page.isPending);
-  const dockPage = pageId !== null && data ? { id: data.id, title: data.title } : null;
+  const dockPage = pageId !== null && isOwner ? { id: visible.id, title: visible.title } : null;
   useEffect(() => {
     session.dock.set({ page: dockPage });
     return () => session.dock.set({ page: null });
@@ -195,19 +201,25 @@ export default function OpenPage({
     showingDraft: false,
     reported: anchors && anchors.document === viewer.document ? anchors : undefined,
   });
-  const pinned = data?.pinned || data?.chatPinned;
+  const pinned = visible?.pinned || visible?.chatPinned;
   return (
     <PageView
       open={open}
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title={data?.title ?? ""}
-      document={viewer.document}
+      title={visible?.title ?? ""}
+      document={revoked ? null : viewer.document}
       returnFocus={session.restoreFocus}
       compact={compact}
       notice={
-        gone ? (
+        isPrivate ? (
+          <PageNotice
+            title={t`This page isn't shared with you`}
+            detail={t`Ask its owner to share it with you.`}
+            onClose={close}
+          />
+        ) : gone ? (
           <PageNotice
             title={t`This page isn't available`}
             detail={t`It may have been deleted, or it belongs to someone else.`}
@@ -233,110 +245,120 @@ export default function OpenPage({
             : null
       }
       onRename={
-        rename.pending || !data
+        !isOwner || rename.pending
           ? undefined
           : (title) => {
               if (pageId) rename.run(title);
             }
       }
       composer={
-        <>
-          <div ref={setDockNode} />
-          {routineAction.dialog}
-        </>
+        isOwner ? (
+          <>
+            <div ref={setDockNode} />
+            {routineAction.dialog}
+          </>
+        ) : undefined
       }
-      onReply={session.offerReply}
+      onReply={isOwner ? session.offerReply : undefined}
       onAsk={
-        data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined
+        isOwner && askChat
+          ? (text) => askPageBot(rpc, visible, text, asking.current?.signal)
+          : undefined
       }
-      onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
+      onRunRoutine={isOwner && pageId && canRunRoutine ? routineAction.prepare : undefined}
       routineVersion={routineVersion}
       onSource={readSource}
       lists={lists}
       onComment={
-        data && pageId
+        visible && pageId
           ? (selection) => {
-              if (!session.offerCitation(selection))
-                setCommentsOpen({ ...selection, version: data.version });
+              if (!isOwner || !session.offerCitation(selection))
+                setCommentsOpen({ ...selection, version: visible.version });
             }
           : undefined
       }
       onSections={
-        data
+        visible
           ? (next) =>
-              setAnchors({ document: viewer.document, version: data.version, sections: next })
+              setAnchors({ document: viewer.document, version: visible.version, sections: next })
           : undefined
       }
-      onSaveState={savedState ? readerState.save : undefined}
+      onSaveState={savedState && !revoked ? readerState.save : undefined}
       share={
-        data ? (
+        visible ? (
           <>
-            <PageAppButton page={data} />
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                aria-label={t`Pin page`}
-                render={<Button variant="floating" size="icon-lg" />}
-              >
-                <Pin className={pinned ? "size-4 fill-current" : "size-4"} strokeWidth={1.75} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sideOffset={8}>
-                {data.botId || data.groupId ? (
-                  <DropdownMenuCheckboxItem
-                    checked={!!data.chatPinned}
-                    disabled={pin.pending}
-                    closeOnClick={false}
-                    onCheckedChange={(checked) => pin.run({ destination: "chat", pinned: checked })}
+            {isOwner ? (
+              <>
+                <PageAppButton page={visible} />
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    aria-label={t`Pin page`}
+                    render={<Button variant="floating" size="icon-lg" />}
                   >
-                    {t`In chat`}
-                  </DropdownMenuCheckboxItem>
-                ) : null}
-                <DropdownMenuCheckboxItem
-                  checked={data.pinned}
-                  disabled={pin.pending}
-                  closeOnClick={false}
-                  onCheckedChange={(checked) =>
-                    pin.run({ destination: "sidebar", pinned: checked })
+                    <Pin className={pinned ? "size-4 fill-current" : "size-4"} strokeWidth={1.75} />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" sideOffset={8}>
+                    {visible.botId || visible.groupId ? (
+                      <DropdownMenuCheckboxItem
+                        checked={!!visible.chatPinned}
+                        disabled={pin.pending}
+                        closeOnClick={false}
+                        onCheckedChange={(checked) =>
+                          pin.run({ destination: "chat", pinned: checked })
+                        }
+                      >
+                        {t`In chat`}
+                      </DropdownMenuCheckboxItem>
+                    ) : null}
+                    <DropdownMenuCheckboxItem
+                      checked={visible.pinned}
+                      disabled={pin.pending}
+                      closeOnClick={false}
+                      onCheckedChange={(checked) =>
+                        pin.run({ destination: "sidebar", pinned: checked })
+                      }
+                    >
+                      {t`In sidebar`}
+                    </DropdownMenuCheckboxItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <SharePopover
+                  compact={compact}
+                  title={visible.title}
+                  owner={visible.owner}
+                  visibility={shownVisibility}
+                  sharing={link.isError ? undefined : link.data?.sharing}
+                  shareUrl={
+                    !link.isError && link.data?.visibility === shownVisibility
+                      ? (link.data?.shareUrl ?? null)
+                      : null
                   }
-                >
-                  {t`In sidebar`}
-                </DropdownMenuCheckboxItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <SharePopover
-              compact={compact}
-              title={data.title}
-              owner={data.owner}
-              visibility={shownVisibility}
-              sharing={link.isError ? undefined : link.data?.sharing}
-              shareUrl={
-                !link.isError && link.data?.visibility === shownVisibility
-                  ? (link.data?.shareUrl ?? null)
-                  : null
-              }
-              open={shareOpen}
-              onOpenChange={setShareOpen}
-              people={
-                shareOpen ? (
-                  <PagePeople
-                    pageId={shownId}
-                    editable={link.data?.sharing?.editable === true}
-                    url={
-                      link.data?.visibility === "people" && !link.isError
-                        ? link.data.shareUrl
-                        : null
-                    }
-                  />
-                ) : null
-              }
-              pending={visibility.pending}
-              error={
-                visibility.error ? t`Could not change who can view this page. Try again.` : null
-              }
-              onVisibilityChange={(next, spaceAccess) => {
-                if (pageId && !visibility.pending)
-                  visibility.run({ visibility: next, spaceAccess });
-              }}
-            />
+                  open={shareOpen}
+                  onOpenChange={setShareOpen}
+                  people={
+                    shareOpen ? (
+                      <PagePeople
+                        pageId={shownId}
+                        editable={link.data?.sharing?.editable === true}
+                        url={
+                          link.data?.visibility === "people" && !link.isError
+                            ? link.data.shareUrl
+                            : null
+                        }
+                      />
+                    ) : null
+                  }
+                  pending={visibility.pending}
+                  error={
+                    visibility.error ? t`Could not change who can view this page. Try again.` : null
+                  }
+                  onVisibilityChange={(next, spaceAccess) => {
+                    if (pageId && !visibility.pending)
+                      visibility.run({ visibility: next, spaceAccess });
+                  }}
+                />
+              </>
+            ) : null}
             <PageCommentsPopover
               selection={
                 typeof comments === "object" && comments.version === reviewPage?.version
@@ -350,7 +372,7 @@ export default function OpenPage({
               sections={sections}
               onRevision={(version, anchor) => {
                 setCommentsOpen(false);
-                if (version === data.version) {
+                if (version === visible.version) {
                   setReviewAnchor({ ...anchor });
                   return;
                 }
