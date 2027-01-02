@@ -153,6 +153,7 @@ it.each([
   await render("/app", WORKSPACE_APPS);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
   expect(rail.classList).toContain("w-13");
+  expect(rail.classList).not.toContain("app-rail-mac");
   expect(rail.classList).toContain("pt-2");
   expect(rail.classList).not.toContain("pt-5");
   const chats = rail.querySelector('a[aria-label="Chats"]')!;
@@ -168,6 +169,7 @@ it("clears the macOS window controls at the top of the narrow rail", async () =>
   const rail = host.querySelector('[data-testid="app-rail"]')!;
   expect(rail.classList).toContain("w-13");
   expect(rail.classList).toContain("pt-5");
+  expect(rail.classList).toContain("app-rail-mac");
   const spacer = rail.querySelector<HTMLDivElement>('div.app-drag[aria-hidden="true"]');
   expect(spacer).not.toBeNull();
   expect(spacer?.style.width).toBe("");
@@ -179,6 +181,7 @@ it("widens the rail to fit frameless desktop window controls", async () => {
   await render("/app", WORKSPACE_APPS);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
   expect(rail.classList).toContain("w-18");
+  expect(rail.classList).not.toContain("app-rail-mac");
   expect(rail.classList).toContain("pt-5");
   expect(rail.querySelectorAll("button")).toHaveLength(3);
 });
