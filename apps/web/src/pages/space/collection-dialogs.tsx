@@ -253,8 +253,12 @@ function RecordFieldEditor({
           id={id}
           value={typeof value === "string" ? value : ""}
           onValueChange={(next) => onChange(next ?? "")}
-          placeholder={t`Select`}
-          options={field.options.map((opt) => ({ value: opt.id, label: opt.label }))}
+          // A placeholder would show in place of "None", so only a required choice has one.
+          placeholder={field.required ? t`Select` : undefined}
+          options={[
+            ...(field.required ? [] : [{ value: "", label: t`None` }]),
+            ...field.options.map((opt) => ({ value: opt.id, label: opt.label })),
+          ]}
         />
       </Field>
     );
