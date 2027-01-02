@@ -720,7 +720,8 @@ class AccountImporter implements ArchiveSink {
       ...carriedBotModelPin(record),
       disabledBuiltinTools: record.disabledBuiltinTools,
       allSkills: record.allSkills,
-      approvalRules: record.approvalRules,
+      // Whoever wrote the archive cannot allow anything for the person importing it.
+      approvalRules: record.approvalRules?.filter((rule) => rule.effect !== "always_allow"),
       seed: async (tx, botId) => {
         await tx.bot.update({
           where: { id: botId },

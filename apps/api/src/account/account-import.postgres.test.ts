@@ -64,6 +64,13 @@ function sourceRecords(): AccountExportRecord[] {
           matchValue: "shell",
           createdAt: new Date(0).toISOString(),
         },
+        {
+          id: "src-allow",
+          effect: "always_allow",
+          matchKind: "tool",
+          matchValue: "web_fetch",
+          createdAt: new Date(0).toISOString(),
+        },
       ],
       teamChatAmbientEnabled: false,
       teamChatRules: "",
@@ -486,7 +493,9 @@ describePostgres("account import (PostgreSQL)", () => {
     });
     expect(child.allSkills).toBe(false);
     expect(child.allowedSkillIds).toEqual([skill.id, "builtin:Rakazo"]);
+    // Nobody here allowed what the archive's bot may do without asking.
     expect(child.approvalRules).toEqual([expect.objectContaining({ matchValue: "shell" })]);
+    expect(parent.approvalRules).toEqual([]);
     // A record without a limit, as in older archives, keeps every skill.
     expect(parent.allSkills).toBe(true);
     const section = await system.botSection.findFirstOrThrow({ where: { spaceId } });
