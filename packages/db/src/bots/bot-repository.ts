@@ -31,6 +31,7 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import { BotSectionNameConflictError, IsolationError } from "../database/scope.js";
 import { transaction } from "../database/transaction-retry.js";
+import { hasAddableOrganizationMember } from "../spaces/space-members.js";
 import {
   BotCreationLockedError,
   lockSpacePolicy,
@@ -327,6 +328,7 @@ export function createRepos(
             select: {
               isDefault: true,
               createdByUserId: true,
+              organizationId: true,
               organization: { select: { slug: true } },
               memberships: {
                 where: { userId: { not: actor.userId } },
@@ -361,7 +363,8 @@ export function createRepos(
     ).map(withViewerThread);
     const threadIds = rows.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
     const profile = options.detail && rows[0]?.avatarSetPinned ? rows[0] : undefined;
-    const [bots, callMessages, { previews, newestAt }, avatarOwner] = await Promise.all([
+    const space = options.detail ? rows[0]?.space : undefined;
+    const [bots, callMessages, { previews, newestAt }, avatarOwner, addable] = await Promise.all([
       withLatestBotRuns(prisma, rows),
       capabilities.phoneCallsEnabled && threadIds.length
         ? prisma.message.findMany({
@@ -390,6 +393,10 @@ export function createRepos(
             select: { botAvatarSet: true },
           })
         : Promise.resolve(undefined),
+      // Sharing still matters to someone alone in a Space whose organization has people to add.
+      space?.memberships.length === 0
+        ? hasAddableOrganizationMember(prisma, space.organizationId, actor)
+        : false,
     ]);
     const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));
     return bots.map((bot) => {
@@ -405,23 +412,23 @@ export function createRepos(
       );
       const canManageAccess = canManageBotAccessRecord(bot, actor.userId, spaceOwner);
       const canEdit = canEditBotRecord(bot, actor.userId, spaceOwner, bot.members?.[0]?.role);
-      const spaceShared = (bot.space?.memberships?.length ?? 0) > 0;
+      const othersInSpace = (bot.space?.memberships?.length ?? 0) > 0;
       const canBePrimary =
         Boolean(bot.space?.isDefault) &&
         bot.space?.createdByUserId === actor.userId &&
         bot.space?.organization?.slug === personalOrganizationSlug(actor.userId) &&
         bot.userId === actor.userId &&
-        (isPrivateBot(bot) || !spaceShared) &&
+        (isPrivateBot(bot) || !othersInSpace) &&
         !bot.archivedAt;
       return {
         ...mapped,
-        isPrimary: bot.primaryForUserId === actor.userId && (isPrivateBot(bot) || !spaceShared),
+        isPrimary: bot.primaryForUserId === actor.userId && (isPrivateBot(bot) || !othersInSpace),
         proactiveEnabled:
           bot.primaryForUserId === actor.userId &&
           bot.proactiveEnabled &&
-          (isPrivateBot(bot) || !spaceShared),
+          (isPrivateBot(bot) || !othersInSpace),
         canBePrimary,
-        spaceShared,
+        spaceShared: othersInSpace || addable,
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),
         canChangeConversationMode: canManageAccess,
         canEdit,

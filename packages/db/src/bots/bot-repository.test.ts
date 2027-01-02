@@ -49,6 +49,35 @@ function reposFor(memoryScope: string | null) {
 }
 
 describe("createRepos.listBots", () => {
+  it.each([
+    { memberships: [], addable: [{ id: "m-2" }], list: false, detail: true, isPrimary: true },
+    { memberships: [], addable: [], list: false, detail: false, isPrimary: true },
+    { memberships: [{ id: "sm-2" }], addable: [], list: true, detail: true, isPrimary: false },
+  ])(
+    "offers sharing when someone is or can be in the space (%j)",
+    async ({ memberships, addable, list, detail, isPrimary }) => {
+      const space = { memberships, organizationId: "org-1" };
+      const asked = vi.fn(async () => addable);
+      const prisma = {
+        spacePolicy: { findUnique: async () => null },
+        bot: {
+          findMany: vi.fn(async () => [{ ...baseBot, primaryForUserId: actor.userId, space }]),
+        },
+        run: { findMany: vi.fn(async () => []) },
+        $queryRaw: async (sql: unknown) =>
+          Array.isArray(sql) && sql.join("").includes("FROM member") ? asked() : [],
+      };
+      const repos = createRepos(prisma as unknown as PrismaClient);
+
+      // Who could be added is asked for one bot's settings, never for the whole list.
+      expect(await repos.listBots(actor)).toMatchObject([{ spaceShared: list, isPrimary }]);
+      expect(asked).not.toHaveBeenCalled();
+      // A colleague outside the space leaves the primary bot's rules alone.
+      const bot = await repos.getBotView(actor, baseBot.id);
+      expect(bot).toMatchObject({ spaceShared: detail, isPrimary });
+    },
+  );
+
   it.each([undefined, "rakazo"])(
     "preserves appearance metadata on reload (set=%s)",
     async (avatarSet) => {

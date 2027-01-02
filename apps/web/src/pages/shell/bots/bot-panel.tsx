@@ -614,6 +614,9 @@ export function BotSettings({
     if (advancedSnapshot !== savedAdvanced) void enqueueSave();
   }, [advancedSnapshot]);
 
+  const details = queries.bots.get.queryOptions({ input: { botId: bot.id } });
+  const detail = useQuery({ ...details, enabled: settingsOpen }).data;
+  const spaceShared = detail?.spaceShared ?? bot.spaceShared ?? true;
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
   const [unlinking, setUnlinking] = useState<string | null>(null);
   const canGenerateAvatar = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
@@ -892,9 +895,8 @@ export function BotSettings({
                   onSave={enqueueSave}
                 />
               ) : null}
-              {/* Multi-member conversation mode only matters once more than one person is in the space. */}
-              {(bot.spaceShared ?? true) &&
-              (bot.canChangeConversationMode || conversationMode === "private") ? (
+              {/* Multi-member conversation mode only matters when someone else is or can be in the space. */}
+              {spaceShared && (bot.canChangeConversationMode || conversationMode === "private") ? (
                 <ConversationModeRow
                   ids={ids}
                   mode={conversationMode}
@@ -939,9 +941,7 @@ export function BotSettings({
               disabled={saving || !canEdit}
             />
             {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
-            {canManageAccess &&
-            settingsOpen &&
-            ((bot.spaceShared ?? true) || bot.access === "selected") ? (
+            {canManageAccess && settingsOpen && (spaceShared || bot.access === "selected") ? (
               <BotAccessSection
                 botId={bot.id}
                 refreshKey={`${bot.computerMode ?? ""}:${bot.updatedAt}`}
