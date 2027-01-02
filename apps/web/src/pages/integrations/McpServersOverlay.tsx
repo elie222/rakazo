@@ -7,6 +7,7 @@ import {
   canShareWithOrganization,
   connectionSharingOrganization,
   isRetryableError,
+  mcpHeaderRows,
   mcpServerAccountInput,
   mcpServerTakesAccounts,
   mcpToolAccess,
@@ -110,7 +111,8 @@ export function McpServersOverlay({
       draft.name = catalog.name;
       draft.endpoint = catalog.source;
       draft.auth = catalog.auth?.type ?? "none";
-      draft.headerName = catalog.auth?.headerName ?? "x-api-key";
+      if (draft.auth === "header")
+        draft.headers = mcpHeaderRows([catalog.auth?.headerName ?? "x-api-key"]);
       draft.catalogNote = catalog.auth?.note ?? "";
     }
     if (startAdding?.botId) draft.access = { allBots: false, botIds: [startAdding.botId] };
@@ -330,12 +332,12 @@ export function McpServersOverlay({
   function startAddingAccount(server: McpServer) {
     resetForm();
     clearError();
-    // The form follows its server's transport, and the account sends its own value under the
-    // header name its server uses.
+    // The form follows its server's transport, and the account sends its own values under the
+    // header names its server uses.
     setDraft((current) => ({
       ...current,
       transport: server.transport,
-      ...(server.headerKeys[0] ? { headerName: server.headerKeys[0] } : {}),
+      headers: mcpHeaderRows(server.headerKeys),
     }));
     setAccountOf(server);
   }

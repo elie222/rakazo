@@ -23,12 +23,17 @@ export const McpRemoteEndpointSchema = z
     }
   }, "MCP remote endpoint must be an HTTP(S) URL without credentials or a fragment");
 
+export const MCP_MAX_HEADERS = 32;
+export const MCP_MAX_HEADER_VALUE_LENGTH = 4096;
 export const McpHeadersSchema = z
   // HTTP field names are tokens (RFC 9110 section 5.6.2), including underscores.
-  .record(z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/), z.string().max(4096))
+  .record(
+    z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/),
+    z.string().max(MCP_MAX_HEADER_VALUE_LENGTH),
+  )
   .superRefine((value, ctx) => {
-    if (Object.keys(value).length > 32) {
-      ctx.addIssue({ code: "custom", message: "At most 32 headers are allowed" });
+    if (Object.keys(value).length > MCP_MAX_HEADERS) {
+      ctx.addIssue({ code: "custom", message: `At most ${MCP_MAX_HEADERS} headers are allowed` });
     }
   });
 
