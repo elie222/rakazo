@@ -34,7 +34,8 @@ jobs:
   extract:
     name: Extract catalogs
     # A manual run from another branch would base the sync PR on unmerged work.
-    if: github.ref == 'refs/heads/main'
+    # Scheduled runs skip forks, which lack the credentials this needs.
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || github.event.repository.fork == false)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
