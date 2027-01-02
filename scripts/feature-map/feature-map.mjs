@@ -150,7 +150,9 @@ export const areas = [
         id: "search",
         name: "Search chats and messages",
         web: ["pages/shell/sidebar/use-sidebar-search.ts", "pages/shell/chat/chat-find-bar.tsx"],
-        mobile: ["search"],
+        mobile: ["search", "thread"],
+        mobileGap:
+          "Find in chat steps through the newest 100 matching messages and marks the whole message rather than the words.",
         exact: [
           "route:inbox",
           "route:activity",
@@ -427,7 +429,7 @@ export const areas = [
         mobile: ["peer-chat"],
         exact: ["src/thread/peer-dialog.contract"],
         status: "partial",
-        gap: "Exact and web show interactive charts and product cards. Expo uses text for charts and products in exchanges.",
+        gap: "Exact and web show interactive charts and product cards. Expo uses text for products in exchanges.",
       },
     ],
   },

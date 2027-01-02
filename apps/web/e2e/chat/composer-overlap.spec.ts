@@ -1,13 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import {
-  captureScreenshot,
-  completeOnboarding,
-  openBotPanel,
-  openUserSettings,
-  signup,
-} from "../helpers/helpers";
+import { captureScreenshot, completeOnboarding, openBotPanel, signup } from "../helpers/helpers";
 
 const model = "e2e-long-model-name-for-composer-layout";
 
@@ -50,11 +44,6 @@ async function openWithLongModel(page: Page) {
       },
     }),
   );
-  const settings = await openUserSettings(page);
-  const toggle = settings.getByTestId("composer-model-picker-toggle");
-  await toggle.click();
-  // It turns on once saved; leaving sooner cancels the save.
-  await expect(toggle).toBeChecked();
   await page.goto(`/app/${botId}`);
   const composer = page.getByTestId("composer-bar");
   const picker = composer.getByRole("button", { name: /^Model/ });
@@ -128,4 +117,31 @@ test("the composer stays expanded with a long model label at phone width", async
   }
 
   await captureScreenshot(page, testInfo, "composer-long-model-label-phone");
+});
+
+test("the empty composer widens for a placeholder that does not fit beside the controls", async ({
+  page,
+}, testInfo) => {
+  const { composer } = await openWithLongModel(page);
+  await page.setViewportSize({ width: 390, height: 800 });
+
+  const message = composer.getByRole("combobox", { name: /^Message/ });
+  await expect(message).toHaveValue("");
+  await expect(message).toHaveAttribute("placeholder", /^Message /);
+  await expect(composer).toHaveAttribute("data-expanded", "true");
+
+  const oneLine = await message.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const lineHeight = Number.parseFloat(style.lineHeight);
+    const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+    return element.scrollHeight <= lineHeight + padding + 1;
+  });
+  expect(oneLine).toBe(true);
+
+  await captureScreenshot(page, testInfo, "composer-empty-placeholder-phone");
+
+  await message.fill("a");
+  await expect(composer).toHaveAttribute("data-expanded", "false");
+  await message.fill("");
+  await expect(composer).toHaveAttribute("data-expanded", "true");
 });

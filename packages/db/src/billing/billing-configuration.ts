@@ -24,10 +24,6 @@ export function billingConfiguration(
   return parseBillingConfiguration(env.BILLING_CONFIGURATION);
 }
 
-/**
- * A deployment that bills must say what its plans cost: without a configuration they would be
- * free, so it refuses to start instead. Only a deployment with billing off runs without one.
- */
 export function requireBillingConfiguration(billingEnabled: boolean) {
   const configured = billingConfiguration();
   if (billingEnabled && !configured)
@@ -101,7 +97,6 @@ export function byokTierComputerSize(tier: ByokTier): ComputerSize {
   return byokTierTerms(tier)?.computerSize ?? "standard";
 }
 
-/** The trial's terms, or null where no plans are sold. */
 export function trialTerms() {
   return billingConfiguration()?.plans.trial ?? null;
 }
@@ -127,6 +122,14 @@ export function isUnifiedPlanPrice(
   return amountCents > (terms.legacyPriceCents?.[interval] ?? 0);
 }
 
+export function parseByokTier(tier: string | null | undefined): ByokTier {
+  return ByokTierSchema.catch("standard").parse(tier);
+}
+
+export function parseByokInterval(interval: string | null | undefined): ByokInterval {
+  return interval === "year" ? "year" : "month";
+}
+
 /** Whether a billing snapshot or database record belongs to a unified AI-included plan. */
 export function isUnifiedPlanSubscription(
   billing:
@@ -140,9 +143,11 @@ export function isUnifiedPlanSubscription(
     | undefined,
 ): boolean {
   if (!billing || billing.creditAmountCents) return false;
-  const tier = ByokTierSchema.catch("standard").parse(billing.byokTier ?? "standard");
-  const interval: ByokInterval = billing.byokInterval === "year" ? "year" : "month";
-  return isUnifiedPlanPrice(tier, interval, billing.byokPriceCents);
+  return isUnifiedPlanPrice(
+    parseByokTier(billing.byokTier),
+    parseByokInterval(billing.byokInterval),
+    billing.byokPriceCents,
+  );
 }
 
 /**
@@ -160,7 +165,7 @@ export function limitingPlan(billing: {
   if (!plans || billing.creditAmountCents) return null;
   if (billing.status === "trialing") return plans.trial;
   if (billing.status !== "active" || !isUnifiedPlanSubscription(billing)) return null;
-  return plans[ByokTierSchema.catch("standard").parse(billing.byokTier ?? "standard")];
+  return plans[parseByokTier(billing.byokTier)];
 }
 
 /** Whether any plan limits this kind, so a reservation of any other kind skips the check. */

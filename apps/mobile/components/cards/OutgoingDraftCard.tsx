@@ -30,7 +30,7 @@ export function OutgoingDraftCard({
   block: Extract<MessageBlock, { kind: "ask" }>;
   messageId: string;
   runId?: string | null;
-  target: MobileArtifactTarget;
+  target: MobileArtifactTarget & { sideThreadId?: string };
   canAnswer: boolean;
 }) {
   const draft = block.outgoingDraft!;
@@ -140,7 +140,7 @@ export function OutgoingDraftCard({
         <View style={[styles.recipients, { borderBottomColor: tokens.border }]}>
           <View style={styles.recipientRow}>
             <Text style={caption}>{toLabel}</Text>
-            {open ? (
+            {open && !draft.fixedRecipient ? (
               <TextInput
                 accessibilityLabel={toLabel}
                 keyboardType={isEmail ? "email-address" : "default"}

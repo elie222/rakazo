@@ -1,0 +1,9 @@
+{
+  "platforms": ["android", "apple"],
+  "android": {
+    "modules": ["com.rakazo.tinyasr.RakazoTinyAsrModule"]
+  },
+  "apple": {
+    "modules": ["RakazoTinyAsrModule"]
+  }
+}

@@ -180,6 +180,39 @@ describe("extractDashboardCardsFromMessage", () => {
     expect(endedToolQuestion[0]).toMatchObject({ status: "resolved", canAnswer: false });
   });
 
+  it("keeps another member's pending connection card out of the viewer's queue", () => {
+    const extract = (
+      viewerUserId: string,
+      status: "pending" | "dismissed",
+      overrides: Parameters<typeof makeMessage>[0] = {},
+    ) =>
+      extractDashboardCardsFromMessage(
+        makeMessage({
+          run: { status: "completed", trigger: "user", userId: "user-1" },
+          blocks: [
+            {
+              kind: "mcp_approval",
+              name: "CRM Server",
+              serverId: "srv-1",
+              transport: "streamable_http",
+              endpoint: "https://example.com/mcp",
+              needsOAuth: true,
+              status,
+            },
+          ],
+          ...overrides,
+        }),
+        viewerUserId,
+      );
+
+    expect(extract("user-2", "pending")).toEqual([]);
+    expect(extract("user-1", "pending")[0]).toMatchObject({ status: "pending", canAnswer: true });
+    expect(extract("user-2", "pending", { runId: null, run: null })[0]).toMatchObject({
+      status: "pending",
+    });
+    expect(extract("user-2", "dismissed")[0]).toMatchObject({ status: "resolved" });
+  });
+
   it("resolves bots on group threads (via run.bot) and private member chats (via memberBot)", () => {
     const groupCards = extractDashboardCardsFromMessage(
       makeMessage({

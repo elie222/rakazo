@@ -29,16 +29,17 @@ type BotModel = {
   thinkingLevel?: string | null;
 };
 
-/** The chip a bot chat's composer shows when the person turned the model picker on. */
+/** The chip a bot chat's composer shows unless the person turned the model picker off. */
 export function useComposerModel(
   botId: string | undefined,
   me: MobileMe | undefined,
+  lastReplyAt?: string | null,
 ): ComposerModel | undefined {
   const router = useRouter();
   const deviceModelPicker = useSyncExternalStore(
     subscribeComposerModelPicker,
     getCachedComposerModelPicker,
-    () => false,
+    () => true,
   );
   const on = me?.chatPreferences?.composerModelPicker ?? deviceModelPicker;
   const enabled = on && Boolean(botId);
@@ -65,7 +66,11 @@ export function useComposerModel(
   if (!chip) return undefined;
   return {
     ...chip,
-    onPress: () => router.push({ pathname: "/chat-model", params: { botId } }),
+    onPress: () =>
+      router.push({
+        pathname: "/chat-model",
+        params: lastReplyAt ? { botId, lastReplyAt } : { botId },
+      }),
   };
 }
 

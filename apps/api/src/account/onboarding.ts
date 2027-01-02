@@ -347,11 +347,18 @@ export async function markAppConnected(
     const candidate = await deps.prisma.thread.findFirst({
       where: { id: threadId, spaceId: actor.spaceId },
     });
-    if (!candidate?.groupId) throw new IsolationError();
-    const target = await resolveThreadTarget(deps.prisma, actor, { groupId: candidate.groupId });
-    if (target.kind !== "group" || !target.memberBotIds.includes(botId)) throw new IsolationError();
+    if (!candidate) throw new IsolationError();
+    // Outside a group, only this member's own side chat of this bot's chat resolves.
+    const target = await resolveThreadTarget(
+      deps.prisma,
+      actor,
+      candidate.groupId ? { groupId: candidate.groupId } : { botId, sideThreadId: threadId },
+    );
+    if (target.kind === "group") {
+      if (!target.memberBotIds.includes(botId)) throw new IsolationError();
+      chatBotIds = target.memberBotIds;
+    }
     thread = { ...ownThread, id: target.threadId };
-    chatBotIds = target.memberBotIds;
   }
   let connectedSlug = provider;
   let connectedName = provider;

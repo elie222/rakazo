@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { lockRows } from "../database/row-locks.js";
 import { runAsSystem } from "../database/row-security.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import type { HeldTime } from "./timed-holds.js";
 import {
   chargedOrganization,
@@ -279,7 +280,10 @@ async function settleSessionTx(tx: Prisma.TransactionClient, kind: SessionKind, 
  */
 export async function settleSession(prisma: PrismaClient, kind: SessionKind, id: string) {
   await runAsSystem(`settle a ${kind} session on the credit ledger`, () =>
-    prisma.$transaction((tx) => settleSessionTx(tx, kind, id)),
+    prisma.$transaction(
+      (tx) => settleSessionTx(tx, kind, id),
+      CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+    ),
   );
 }
 
@@ -297,6 +301,9 @@ export async function reconcileSessionHold(
   const row = await readSession(prisma, kind, id);
   if (row && !row.endedAt && !row.settledAt)
     return new Date(Math.max(now.getTime() + 10 * 60_000, row.heldUntil?.getTime() ?? 0));
-  await prisma.$transaction((tx) => settleSessionTx(tx, kind, id));
+  await prisma.$transaction(
+    (tx) => settleSessionTx(tx, kind, id),
+    CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+  );
   return null;
 }

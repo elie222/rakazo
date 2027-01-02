@@ -62,6 +62,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
+import { enforceModelProbeRateLimit } from "../auth/shared-rate-limit.js";
 import {
   assertCompatibleDefaultChange,
   disconnectedModelChoices,
@@ -357,6 +358,7 @@ export function modelsRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       connect: authed.models.connect.handler(async ({ context, input }) => {
+        await enforceModelProbeRateLimit(deps.prisma, context.actor.userId, "models/connect");
         const { record } = await startModelConnect(deps, context.actor, "api_key", input.provider, {
           surface: input.surface,
           appVersion: input.appVersion,
@@ -380,6 +382,11 @@ export function modelsRoutes(ctx: RouterContext) {
       probeOpenAiCompatible: authed.models.probeOpenAiCompatible.handler(
         async ({ context, input }) => {
           await requirePersonalModels(deps, context.actor);
+          await enforceModelProbeRateLimit(
+            deps.prisma,
+            context.actor.userId,
+            "models/probeOpenAiCompatible",
+          );
           assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
           const preset = compatibleEndpointPreset(input.baseUrl);
           let apiKey = input.apiKey;
@@ -781,6 +788,11 @@ export function modelsRoutes(ctx: RouterContext) {
       }),
       testCompatibleModel: authed.models.testCompatibleModel.handler(async ({ context, input }) => {
         await requirePersonalModels(deps, context.actor);
+        await enforceModelProbeRateLimit(
+          deps.prisma,
+          context.actor.userId,
+          "models/testCompatibleModel",
+        );
         assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
         const credential = await findModelCredentialById(
           deps.prisma,

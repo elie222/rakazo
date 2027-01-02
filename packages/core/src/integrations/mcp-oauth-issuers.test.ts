@@ -57,6 +57,20 @@ describe("mcpEndpointRequiresOAuthClient", () => {
       expect(mcpOAuthIssuerHint(`https://www.facebook.com/${path}`)).toBeUndefined();
     }
   });
+
+  it("requires a public OAuth client ID without a secret for X MCP", () => {
+    expect(mcpEndpointRequiresOAuthClient("https://api.x.com/mcp")).toBe(true);
+    expect(mcpPresetClientRequirement("https://api.x.com/mcp")).toEqual({
+      name: "X",
+      helpUrl: "https://developer.x.com",
+      requiresClientSecret: false,
+    });
+    expect(mcpOAuthIssuerHint("https://api.x.com")).toEqual({
+      name: "X",
+      helpUrl: "https://developer.x.com",
+      requiresClientSecret: false,
+    });
+  });
   it("works when URL.canParse is undefined", () => {
     const originalCanParse = Object.getOwnPropertyDescriptor(URL, "canParse");
     Object.defineProperty(URL, "canParse", {

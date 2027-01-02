@@ -75,7 +75,7 @@ export function signTaskCallback(secret: string, body: string, timestamp: number
   return `t=${timestamp},v1=${digest}`;
 }
 
-/** Brings a task's callback forward once one of its runs ends. */
+/** Brings a task's callback forward once one of its runs ends or stops to ask. */
 export async function promptTaskCallback(
   deps: { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueue"> },
   taskId: string,

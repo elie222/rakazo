@@ -341,7 +341,8 @@ export async function withVoiceConnection<T>(
     if (outage) {
       getLogger().warn("voice provider unavailable", {
         provider,
-        reason: outage.cause instanceof Error ? outage.cause.name : "server error",
+        "provider.status": outage.providerStatus,
+        reason: outage.failureReason ?? (isTimeoutError(error) ? "timeout" : "server error"),
       });
       markExpectedFailure();
       throw outage;

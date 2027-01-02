@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import type { ArtifactStore, MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
-import { inboundAttachmentMimeType, inboundAttachmentRefusal } from "@rakazo/adapters";
+import {
+  inboundAttachmentMimeType,
+  inboundAttachmentRefusal,
+  inboundStoredAttachmentMimeType,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
@@ -11,6 +15,7 @@ import {
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
   isStepScreenshotMimeType,
+  LEGACY_RPC_ATTACHMENT_MAX_BYTES,
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@rakazo/contracts";
 import {
@@ -44,7 +49,6 @@ import {
 } from "@rakazo/db";
 import { z } from "zod";
 import { matchesIfNoneMatch } from "../http/conditional-request.js";
-import { LEGACY_RPC_ATTACHMENT_MAX_BYTES } from "../http/request-body-limit.js";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 import { lockPointUpload } from "../threads/point-chat.js";
@@ -55,7 +59,7 @@ import {
   uploadMember,
 } from "./artifact-audience.js";
 
-function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
+export function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
   const inferredType = inferAttachmentMimeType(name, mimeType);
   const resolved =
     inferredType &&
@@ -265,10 +269,17 @@ export async function storeInboundAttachment(
   });
   if (bytes.byteLength === 0) throw new AttachmentValidationError("Attachment content is empty");
   if (bytes.byteLength > maxBytes) throw tooLarge;
+  const storedMimeType = inboundStoredAttachmentMimeType(name, attachment.mimeType, bytes);
+  if (!storedMimeType) {
+    throw new InboundAttachmentUnavailableError(
+      "unsupported type",
+      `Unsupported attachment type: ${mimeType}`,
+    );
+  }
   const stored = await storeOwnedArtifact(deps, owner, {
     botId: input.botId,
     name,
-    mimeType,
+    mimeType: storedMimeType,
     bytes,
     clientNonce: input.clientNonce,
     standalone: input.standalone,

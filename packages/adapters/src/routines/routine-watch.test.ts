@@ -2635,7 +2635,7 @@ describe("watch tool guard", () => {
 
       // A newly visible installation qualifies the previously bare action in both catalogs.
       const notes = { ...routine, watch: { kind: "tool", tool: "list_notes", args: {} } };
-      prisma.capabilityInstall.findMany.mockResolvedValue([makeInstall(0)]);
+      await validateRoutineWatch(deps, RoutineWatchSchema.parse(notes.watch), notes);
       const { state } = await checkRoutineWatch(deps, notes);
       prisma.capabilityInstall.findMany.mockResolvedValue([{ ...install, id: "other" }, install]);
       await expect(checkRoutineWatch(deps, { ...notes, watchState: state })).resolves.toMatchObject(
@@ -2833,26 +2833,34 @@ function fakeWatchLeasePrisma(computer: { id: string; scope: string; kind?: stri
           return [{ fence: held.fence }];
         },
       ),
-      create: vi.fn(
+      createManyAndReturn: vi.fn(
         async ({
           data,
+          skipDuplicates,
         }: {
-          data: {
+          data: Array<{
             computerId: string;
             botId: string;
             runId: string;
             fence: number;
             expiresAt: Date;
-          };
+          }>;
+          skipDuplicates?: boolean;
         }) => {
-          if (
-            leases.some(
-              (lease) => lease.computerId === data.computerId && lease.botId === data.botId,
-            )
-          )
-            throw Object.assign(new Error("unique"), { code: "P2002" });
-          leases.push({ ...data });
-          return { fence: data.fence };
+          const inserted: Array<{ fence: number }> = [];
+          for (const entry of data) {
+            if (
+              leases.some(
+                (lease) => lease.computerId === entry.computerId && lease.botId === entry.botId,
+              )
+            ) {
+              if (skipDuplicates) continue;
+              throw Object.assign(new Error("unique"), { code: "P2002" });
+            }
+            leases.push({ ...entry });
+            inserted.push({ fence: entry.fence });
+          }
+          return inserted;
         },
       ),
       updateMany: vi.fn(

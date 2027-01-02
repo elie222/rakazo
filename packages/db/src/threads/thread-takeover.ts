@@ -2,7 +2,6 @@ import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import {
   isPendingTakeoverComputer,
   messagingChannelId,
-  RELEASED_CONTROL,
   takeoverComputerSettledState,
 } from "@rakazo/core";
 import { draftRecordingsOfLeaseInTransaction } from "../bots/teaching-recordings.js";
@@ -240,11 +239,21 @@ export async function releaseUserControl(
   realtime?: RealtimeFanout,
 ): Promise<boolean> {
   const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    const cleared = await tx.computer.updateMany({
-      where: { id: input.computerId, spaceId: input.spaceId, controlLeaseId: input.leaseId },
-      data: RELEASED_CONTROL,
-    });
-    if (cleared.count !== 1) return null;
+    // Preserve updatedAt while booting so releasing control mid-boot never invalidates
+    // provisionComputer's bootClaim stamp or rejuvenates an abandoned boot.
+    const cleared = await tx.$executeRaw`
+      UPDATE "computers"
+      SET "controlHolder" = 'none',
+          "controlLeaseId" = NULL,
+          "controlUserId" = NULL,
+          "controlLeaseExpiresAt" = NULL,
+          "controlBotId" = NULL,
+          "updatedAt" = CASE WHEN state = 'booting' THEN "updatedAt" ELSE NOW() END
+      WHERE id = ${input.computerId}
+        AND "spaceId" = ${input.spaceId}
+        AND "controlLeaseId" = ${input.leaseId}
+    `;
+    if (cleared !== 1) return null;
     const drafted = await draftRecordingsOfLeaseInTransaction(tx, input);
     const notices = drafted.flatMap((ended) =>
       "seq" in ended ? [{ threadId: ended.threadId, seq: ended.seq }] : [],

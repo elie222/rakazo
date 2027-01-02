@@ -3,6 +3,7 @@ import { isModelImageBlock } from "@rakazo/contracts";
 import {
   botMessageAllowsSilence,
   expandSkillReferencesInPrompt,
+  filterSkillsForBot,
   isApprovalAskBlock,
   isCallClientNonce,
   sliceWellFormed,
@@ -71,7 +72,6 @@ function historyTurn(
   if (notice) return { turn: outbound, notice };
   if (blocks.length !== 1) return {};
   const block = blocks[0]!;
-  if (block.kind === "bot_message_sent") return { turn: outbound };
   // A display-only card contributes no message to the model. Steps can still
   // carry structured calls even without text.
   if (block.kind !== "steps" && !content.trim()) return { turn: outbound };
@@ -340,8 +340,10 @@ export async function loadTurnContext(
   const routinePrompt = task.routinePromptSnapshot
     ? task.prompt
     : routineInstructions !== undefined && !savedContextHidden
-      ? expandSkillReferencesInPrompt(routineInstructions, parts.records.agentSkills) +
-        task.prompt.slice(routineInstructions.length)
+      ? expandSkillReferencesInPrompt(
+          routineInstructions,
+          filterSkillsForBot(parts.records.agentSkills, bot),
+        ) + task.prompt.slice(routineInstructions.length)
       : undefined;
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
   const { compactedHistory, messages, threadContext } = parts.thread;

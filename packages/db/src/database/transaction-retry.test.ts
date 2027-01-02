@@ -136,6 +136,30 @@ describe("transaction", () => {
     ]);
   });
 
+  it("spaces out the retries of a contended transaction", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    onTestFinished(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+    const error = conflict("P2034");
+    const startedAt = Date.now();
+    const tries: number[] = [];
+    const $transaction = vi.fn(async () => {
+      tries.push(Date.now() - startedAt);
+      throw error;
+    });
+    const prisma = { $transaction } as unknown as Parameters<typeof transaction>[0];
+
+    const saved = expect(
+      transaction(prisma, async () => "never", { serializable: true, contendedAttempts: 4 }),
+    ).rejects.toBe(error);
+    await vi.runAllTimersAsync();
+    await saved;
+    expect(tries).toEqual([0, 10, 30, 70]);
+  });
+
   it("omits the options argument when none are provided", async () => {
     const $transaction = vi.fn(async (fn: (tx: Prisma.TransactionClient) => Promise<number>) =>
       fn({} as Prisma.TransactionClient),

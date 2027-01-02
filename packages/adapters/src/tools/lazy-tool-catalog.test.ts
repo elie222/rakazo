@@ -533,11 +533,10 @@ describe("lazy tool catalog", () => {
       {
         name: "exotic",
         description: "Unsupported schema",
-        // unevaluatedProperties is rejected by z.fromJSONSchema
+        // External $ref is rejected by z.fromJSONSchema
         inputSchema: {
           type: "object",
-          properties: { payload: { type: "string" } },
-          unevaluatedProperties: false,
+          properties: { payload: { $ref: "https://example.com/schema.json" } },
         },
         route: { connectorId: "test", resourceId: "src", toolName: "exotic" },
       },
@@ -936,6 +935,124 @@ describe("lazy tool catalog", () => {
     expect(() => assertConnectorToolArgs(schema, {})).toThrow(/invalid/i);
   });
 
+  it("accepts oneOf branches that only require a key on an object schema", () => {
+    const schema = {
+      type: "object",
+      properties: { target: { $ref: "#/$defs/DetailInput" } },
+      required: ["target"],
+      $defs: {
+        DetailInput: {
+          type: "object",
+          properties: { id: { type: "string" }, name: { type: "string" } },
+          oneOf: [{ required: ["id"] }, { required: ["name"] }],
+          additionalProperties: false,
+        },
+      },
+    };
+
+    expect(parseConnectorToolArgs(schema, { target: { id: "abc" } })).toEqual({
+      target: { id: "abc" },
+    });
+    expect(parseConnectorToolArgs(schema, { target: { name: "immich" } })).toEqual({
+      target: { name: "immich" },
+    });
+    expect(() => parseConnectorToolArgs(schema, { target: { id: "abc", name: "immich" } })).toThrow(
+      /invalid/i,
+    );
+    expect(() => parseConnectorToolArgs(schema, { target: {} })).toThrow(/invalid/i);
+    expect(() => parseConnectorToolArgs(schema, { target: { id: "abc", extra: 1 } })).toThrow(
+      /invalid/i,
+    );
+  });
+
+  it("expands anyOf branches that only require a key into object variants", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        target: {
+          type: "object",
+          properties: { id: { type: "string" }, name: { type: "string" } },
+          anyOf: [{ required: ["id"] }, { required: ["name"] }],
+          additionalProperties: false,
+        },
+      },
+      required: ["target"],
+    };
+
+    expect(() => parseConnectorToolArgs(schema, { target: { id: "abc" } })).not.toThrow();
+    expect(() => parseConnectorToolArgs(schema, { target: { name: "immich" } })).not.toThrow();
+    expect(() =>
+      parseConnectorToolArgs(schema, { target: { id: "abc", name: "immich" } }),
+    ).not.toThrow();
+    expect(() => parseConnectorToolArgs(schema, { target: {} })).toThrow(/invalid/i);
+  });
+
+  it("preserves parent required keys when expanding required-only union branches", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        target: {
+          type: "object",
+          properties: {
+            common: { type: "string" },
+            id: { type: "string" },
+            name: { type: "string" },
+          },
+          required: ["common"],
+          anyOf: [{ required: ["id"] }, { required: ["name"] }],
+          additionalProperties: false,
+        },
+      },
+      required: ["target"],
+    };
+
+    expect(parseConnectorToolArgs(schema, { target: { common: "x", id: "abc" } })).toEqual({
+      target: { common: "x", id: "abc" },
+    });
+    expect(parseConnectorToolArgs(schema, { target: { common: "x", name: "immich" } })).toEqual({
+      target: { common: "x", name: "immich" },
+    });
+    expect(() => parseConnectorToolArgs(schema, { target: { id: "abc" } })).toThrow(/invalid/i);
+    expect(() => parseConnectorToolArgs(schema, { target: { common: "x" } })).toThrow(/invalid/i);
+  });
+
+  it("rejects schemas whose nested required-only unions expand exponentially", () => {
+    let schema: Record<string, unknown> = {
+      type: "object",
+      properties: { leaf: { type: "string" } },
+    };
+    for (let i = 0; i < 20; i++) {
+      schema = {
+        type: "object",
+        properties: {
+          child: schema,
+          a: { type: "string" },
+          b: { type: "string" },
+        },
+        anyOf: [{ required: ["a"] }, { required: ["b"] }],
+      };
+    }
+    const inputSchema = {
+      type: "object",
+      properties: { root: schema },
+      required: ["root"],
+      additionalProperties: false,
+    };
+    expect(() => parseConnectorToolArgs(inputSchema, {})).toThrow(/too complex/i);
+  });
+
+  it("rejects wide parent schemas with many required-only union branches before copying", () => {
+    const schema: Record<string, unknown> = {
+      type: "object",
+      properties: { a: { type: "string" } },
+      oneOf: Array.from({ length: 200 }, () => ({ required: ["a"] })),
+    };
+    for (let i = 0; i < 300; i++) {
+      schema[`x${i}`] = i;
+    }
+    expect(() => parseConnectorToolArgs(schema, { a: "ok" })).toThrow(/too complex/i);
+  });
+
   it("matches patterns with Unicode escapes as the server that published them does", () => {
     // As Zod-based MCP servers publish `z.string().regex(/^\p{L}+$/u)` and `z.string().emoji()`.
     const schema = {
@@ -1056,6 +1173,102 @@ describe("lazy tool catalog", () => {
       });
       expect(() => parseConnectorToolArgs(schema, { not: 1 })).toThrow(/at not/);
       expect(() => parseConnectorToolArgs(schema, { blocked: 1 })).toThrow(/arguments are invalid/);
+    });
+  });
+
+  describe("schemas that use conditional and dependent keywords", () => {
+    const conditional = {
+      type: "object",
+      properties: {
+        mode: { type: "string", enum: ["hourly", "fixed"] },
+        hourlyRate: { type: "number", minimum: 1 },
+        budget: { type: "number", minimum: 1 },
+        limit: { type: "integer", default: 10 },
+      },
+      required: ["mode"],
+      if: {
+        properties: { mode: { const: "hourly" } },
+        required: ["mode"],
+      },
+      // biome-ignore lint/suspicious/noThenProperty: JSON Schema conditional keyword
+      then: { required: ["hourlyRate"] },
+      else: { required: ["budget"] },
+    };
+
+    it.each([
+      { mode: "hourly", hourlyRate: 50 },
+      { mode: "fixed", budget: 500 },
+    ])("accepts arguments that satisfy if/then/else without injecting defaults: %j", (args) => {
+      expect(parseConnectorToolArgs(conditional, args)).toEqual(args);
+    });
+
+    it.each([
+      { mode: "hourly" },
+      { mode: "hourly", budget: 500 },
+      { mode: "fixed" },
+      { mode: "fixed", hourlyRate: 50 },
+    ])("rejects arguments that violate if/then/else: %j", (args) => {
+      expect(() => parseConnectorToolArgs(conditional, args)).toThrow(/arguments are invalid/);
+    });
+
+    it("enforces nested if/then/else and treats properties named if/then/else as data", () => {
+      const schema = {
+        type: "object",
+        properties: {
+          if: { type: "string" },
+          // biome-ignore lint/suspicious/noThenProperty: JSON Schema property named "then"
+          then: { type: "string" },
+          else: { type: "string" },
+          filter: conditional,
+        },
+      };
+      const valid = {
+        if: "a",
+        // biome-ignore lint/suspicious/noThenProperty: tool argument named "then"
+        then: "b",
+        else: "c",
+        filter: { mode: "hourly", hourlyRate: 40 },
+      };
+      expect(parseConnectorToolArgs(schema, valid)).toEqual(valid);
+      expect(() => parseConnectorToolArgs(schema, { if: "a", filter: { mode: "hourly" } })).toThrow(
+        /arguments are invalid[\s\S]*at filter/,
+      );
+      expect(() => parseConnectorToolArgs(schema, { if: 1 })).toThrow(/at if/);
+    });
+
+    it("enforces dependentRequired, dependentSchemas, unevaluatedProperties, and unevaluatedItems", () => {
+      const dependent = {
+        type: "object",
+        properties: {
+          cursor: { type: "string" },
+          pageSize: { type: "integer", minimum: 1 },
+          currency: { type: "string" },
+          tags: {
+            type: "array",
+            prefixItems: [{ type: "string" }],
+            unevaluatedItems: false,
+          },
+        },
+        dependentRequired: { cursor: ["pageSize"] },
+        dependentSchemas: {
+          currency: { properties: { amount: { type: "number" } }, required: ["amount"] },
+        },
+        unevaluatedProperties: false,
+      };
+      const valid = { cursor: "abc", pageSize: 20, currency: "USD", amount: 10, tags: ["a"] };
+      expect(parseConnectorToolArgs(dependent, valid)).toEqual(valid);
+      expect(() => parseConnectorToolArgs(dependent, { cursor: "abc" })).toThrow(
+        /arguments are invalid/,
+      );
+      expect(() => parseConnectorToolArgs(dependent, { currency: "USD" })).toThrow(
+        /arguments are invalid/,
+      );
+      expect(() => parseConnectorToolArgs(dependent, { extra: true })).toThrow(
+        /arguments are invalid/,
+      );
+      expect(() => parseConnectorToolArgs(dependent, { tags: ["a", "b"] })).toThrow(
+        /arguments are invalid/,
+      );
     });
   });
 

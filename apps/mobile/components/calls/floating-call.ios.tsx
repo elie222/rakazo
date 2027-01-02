@@ -31,6 +31,7 @@ import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/calls/call-session";
 import type { CallState } from "../../lib/calls/call-state";
+import { useCallTimeLimit } from "../../lib/calls/use-call-time-limit";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
 import { threadHeaderClearance } from "../../lib/thread/scroll/thread-edges";
@@ -276,6 +277,9 @@ function CallView({ call }: { call: CallState }) {
       : call.phase === "thinking"
         ? t`Thinking…`
         : "";
+  // The bar has room for the last minute's countdown only; the open transcript shows the rest.
+  const { line: timeLimit, counting } = useCallTimeLimit(call.endsAt);
+  const barText = counting && timeLimit ? timeLimit : status;
   const notice =
     call.phase === "listening" &&
     call.caption &&
@@ -304,6 +308,7 @@ function CallView({ call }: { call: CallState }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t`Transcript`}
+            accessibilityValue={counting ? { text: barText } : undefined}
             onPress={expand}
             style={styles.identity}
           >
@@ -314,13 +319,13 @@ function CallView({ call }: { call: CallState }) {
               size={36}
               motion="live"
             />
-            {status ? (
+            {barText ? (
               <Text
                 adjustsFontSizeToFit
                 numberOfLines={1}
-                style={[styles.status, { color: colors.foreground }]}
+                style={[styles.status, { color: counting ? colors.warning : colors.foreground }]}
               >
-                {status}
+                {barText}
               </Text>
             ) : (
               <Signal call={call} />
@@ -390,6 +395,17 @@ function CallView({ call }: { call: CallState }) {
             ) : (
               <Duration start={call.startedAt} />
             )}
+            {timeLimit ? (
+              <Text
+                accessibilityRole={counting ? "timer" : "text"}
+                style={[
+                  styles.timer,
+                  { color: counting ? colors.warning : colors.mutedForeground },
+                ]}
+              >
+                {timeLimit}
+              </Text>
+            ) : null}
             <Transcript call={call} />
             <View style={styles.footer}>
               {mic}
@@ -433,7 +449,12 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     flexGrow: 1,
   },
-  status: { ...typeScale.caption, flex: 1, textAlign: "center" },
+  status: {
+    ...typeScale.caption,
+    flex: 1,
+    textAlign: "center",
+    fontVariant: ["tabular-nums"],
+  },
   grip: {
     position: "absolute",
     top: 58,

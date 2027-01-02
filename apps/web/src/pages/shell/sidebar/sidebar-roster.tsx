@@ -683,7 +683,7 @@ export function SidebarRoster({
                           <div
                             dir="auto"
                             data-roster-preview="true"
-                            className={`mt-1 truncate text-label ${
+                            className={`mt-1 w-fit max-w-full truncate text-label ${
                               item.chat.unread
                                 ? "font-medium text-foreground/75"
                                 : "text-muted-foreground"

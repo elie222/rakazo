@@ -3,10 +3,18 @@ import type { computerHoursOut } from "@rakazo/contracts";
 import type { normalizeRunError, RunErrorRecovery } from "@rakazo/core";
 
 /** The label of the one action that fixes the failure; transient failures have none. */
-export function runErrorActionLabel(error: { recovery?: RunErrorRecovery; kind?: string }) {
+export function runErrorActionLabel(
+  error: { recovery?: RunErrorRecovery; kind?: string },
+  connectionAuthKind?: string,
+) {
   if (error.recovery === "model") return t`Change model`;
   if (error.recovery === "signIn") return t`Sign in again`;
-  if (error.recovery === "connection") return error.kind === "auth" ? t`Replace key` : t`Add model`;
+  if (error.recovery === "connection") {
+    if (error.kind === "auth") {
+      return connectionAuthKind === "oauth" ? t`Sign in again` : t`Replace key`;
+    }
+    return t`Add model`;
+  }
   return null;
 }
 
@@ -38,7 +46,11 @@ function readable(value: string) {
   return value.replace(/[{}[\]"“”]/g, "").trim();
 }
 
-/** Why computers ran out of hours, and the billing action that gives them more. */
+/**
+ * Why a reply ran out of computer time, and the billing action that gives it more. Computer time
+ * is paid for out of the plan's credits along with everything else, so where those ran out the
+ * copy names them instead of claiming computer hours were used up.
+ */
 export function computerHoursOutCopy(reason: ReturnType<typeof computerHoursOut>) {
   switch (reason) {
     case "trial":
@@ -48,6 +60,16 @@ export function computerHoursOutCopy(reason: ReturnType<typeof computerHoursOut>
       };
     case "cancelled_trial":
       return { summary: t`Cancelled trials have no computer hours.`, action: t`Renew plan` };
+    case "credits":
+      return {
+        summary: t`You're out of Rakazo credits, which pay for computer time.`,
+        action: t`Add credits`,
+      };
+    case "credits_plan":
+      return {
+        summary: t`You're out of this month's included usage, which pays for computer time.`,
+        action: t`Manage billing`,
+      };
     default:
       return { summary: t`This month's computer hours are used up.`, action: t`Upgrade` };
   }

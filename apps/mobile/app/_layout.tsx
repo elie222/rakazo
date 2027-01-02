@@ -600,29 +600,41 @@ function LayoutContent() {
         trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),
       ]),
     );
-    void untilSessionReadable(
-      async () => (await snapshotSessionToken()).ok,
-      () => AppState.currentState,
-      subscribeAppState,
-    )
-      .then(() =>
-        Promise.all([
-          Promise.all([
-            trackMobileStartup("server", loadApiBase()).then(() =>
-              bestEffort(
-                "preload local-first inbox cache",
-                trackMobileStartup("inboxCache", preloadStartupInbox()),
-              ),
-            ),
-            trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
-              setAppearanceReady(true),
-            ),
-            trackMobileStartup("inbox", loadInboxWidth()),
-            trackMobileStartup("openChat", loadOpenChat()),
-          ]).catch(() => undefined),
-          trackMobileStartup("language", bootstrapI18n()).catch(() => undefined),
-        ]),
-      )
+    const appearance = bestEffort(
+      "load mobile appearance preference",
+      trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
+        setAppearanceReady(true),
+      ),
+    );
+    const inbox = bestEffort(
+      "load mobile inbox width",
+      trackMobileStartup("inbox", loadInboxWidth()),
+    );
+    const openChat = bestEffort(
+      "load mobile open chat",
+      trackMobileStartup("openChat", loadOpenChat()),
+    );
+    const language = bestEffort(
+      "bootstrap mobile language",
+      trackMobileStartup("language", bootstrapI18n()),
+    );
+    const server = bestEffort(
+      "load mobile server startup state",
+      untilSessionReadable(
+        async () => (await snapshotSessionToken()).ok,
+        () => AppState.currentState,
+        subscribeAppState,
+      ).then(() =>
+        trackMobileStartup("server", loadApiBase()).then(() =>
+          bestEffort(
+            "preload local-first inbox cache",
+            trackMobileStartup("inboxCache", preloadStartupInbox()),
+          ),
+        ),
+      ),
+    );
+
+    void Promise.all([server, appearance, inbox, openChat, language])
       .then(() => {
         // The native poller stores the locale its notification copy uses, so the
         // restart waits for the language to load rather than saving the default.

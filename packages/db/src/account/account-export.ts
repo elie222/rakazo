@@ -194,6 +194,8 @@ async function* spaceRecords(
       modelId: bot.modelId,
       thinkingLevel: bot.thinkingLevel,
       disabledBuiltinTools: bot.disabledBuiltinTools,
+      allSkills: bot.allSkills,
+      allowedSkillIds: bot.allowedSkillIds,
       teamChatAmbientEnabled: bot.teamChatAmbientEnabled,
       teamChatRules: bot.teamChatRules,
       crossSpaceCommunication: bot.crossSpaceCommunication,
@@ -560,6 +562,18 @@ async function* spaceRecords(
     where: { ...tenant, source: "user" },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
+  const skillRevisions = skills.length
+    ? await prisma.contentRevision.findMany({
+        where: { targetKind: "skill", targetId: { in: skills.map((s) => s.id) } },
+        orderBy: { revision: "desc" },
+      })
+    : [];
+  const revisionsBySkill = new Map<string, typeof skillRevisions>();
+  for (const rev of skillRevisions) {
+    const list = revisionsBySkill.get(rev.targetId) ?? [];
+    list.push(rev);
+    revisionsBySkill.set(rev.targetId, list);
+  }
   for (const skill of skills)
     yield {
       type: "agent_skill",
@@ -568,6 +582,17 @@ async function* spaceRecords(
       description: skill.description,
       content: skill.content,
       files: json(skill.files),
+      edits: (revisionsBySkill.get(skill.id) ?? []).map((rev) => ({
+        id: rev.id,
+        path: rev.path,
+        before: rev.content,
+        after: rev.afterContent,
+        ...(rev.authorBotId ? { botId: rev.authorBotId } : {}),
+        ...(rev.authorBotName ? { botName: rev.authorBotName } : {}),
+        ...(rev.authorUserId ? { userId: rev.authorUserId } : {}),
+        undone: rev.undone,
+        createdAt: iso(rev.createdAt),
+      })),
       createdAt: iso(skill.createdAt),
     };
 }

@@ -1386,6 +1386,46 @@ describe("deliverRun to a 1:1 chat", () => {
     ]);
   });
 
+  it("points a pending app or tool server connection to the app as the run goes on", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    const connect = (status: string) => ({
+      kind: "app_connect",
+      provider: "gmail",
+      name: "Gmail",
+      description: "Email",
+      logo: null,
+      status,
+    });
+    const server = (status: string) => ({
+      kind: "mcp_approval",
+      name: "Notes",
+      serverId: "server-1",
+      transport: "streamable_http",
+      endpoint: "https://mcp.example.test",
+      needsOAuth: true,
+      status,
+    });
+    addRun(t.world, {
+      status: "running",
+      replies: [
+        { id: "card-1", blocks: [connect("pending")] },
+        interim("m-1", "Checking your calendar meanwhile."),
+        { id: "card-2", blocks: [server("pending")] },
+        { id: "card-3", blocks: [connect("connected"), server("dismissed")] },
+      ],
+    });
+    const line = "Review the connection request in the app: https://app.example.test/app/bot-1";
+    const sent = [line, "Checking your calendar meanwhile.", line];
+
+    await t.delivery.deliverRun("run-1", { progress: true });
+    expect(bodies(t)).toEqual(sent);
+
+    addReply(t.world, "run-1", text("m-2", "You are free at noon."));
+    t.world.runs[0]!.status = "completed";
+    await t.delivery.deliverRun("run-1");
+    expect(bodies(t)).toEqual([...sent, "You are free at noon."]);
+  });
+
   it("leaves in-app runs and bots without a linked chat in the app", async () => {
     const inApp = setup();
     addRun(inApp.world, { trigger: "user", replies: [text("m-1", "Hello")] });
@@ -2156,6 +2196,25 @@ describe("deliverRun to a group", () => {
     expect(t.events.sendUserMessage).toHaveBeenCalledWith(
       expect.objectContaining({ botId: "bot-2", clientNonce: "messaging-peer:m-1:bot-2" }),
     );
+  });
+
+  it.each(["Алиса", "Zoë", "小助手"])("wakes an @-mentioned peer named %s", async (name) => {
+    const t = setup();
+    t.world.bots.get("bot-2")!.name = name;
+    groupRun(t.world, [text("m-1", `Over to you, @${name}, please`)]);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.events.sendUserMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: "bot-2", clientNonce: "messaging-peer:m-1:bot-2" }),
+    );
+  });
+
+  it("does not wake a peer when a longer name is mentioned", async () => {
+    const t = setup();
+    groupRun(t.world, [text("m-1", "@Helper-2 ping")]);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.events.sendUserMessage).not.toHaveBeenCalled();
   });
 
   it("skips a mentioned peer whose Space is being deleted", async () => {

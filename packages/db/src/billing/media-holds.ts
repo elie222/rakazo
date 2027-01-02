@@ -1,9 +1,8 @@
 import type { PrismaClient } from "../database/client.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { customerPriceUsd } from "./billing-configuration.js";
-import { MICROS_PER_DOLLAR, reserveCredits, settleCreditsTx } from "./model-credits.js";
+import { completeCreditHoldTx, MICROS_PER_DOLLAR, reserveCredits } from "./model-credits.js";
 
-/** The ledger call a hosted generation's hold is reserved under, one per media job. */
 const mediaCallId = (jobId: string) => `media:${jobId}`;
 
 /**
@@ -28,13 +27,6 @@ export function reserveMediaHold(
   );
 }
 
-async function closeMediaHold(tx: Prisma.TransactionClient, id: string) {
-  await tx.billingEntry.updateMany({
-    where: { id },
-    data: { reconciliationState: "complete", nextReconcileAt: null },
-  });
-}
-
 /**
  * Charges a finished generation its provider cost times the multiple it was reserved at, in the
  * transaction that stores its output. One whose hold was already released is still charged;
@@ -53,13 +45,10 @@ export async function settleMediaHold(
   });
   if (!entry) return;
   const costUsd = (providerCostMicros * (entry.priceMultiple ?? 1)) / MICROS_PER_DOLLAR;
-  await settleCreditsTx(tx, id, costUsd, !pendingOnly);
-  await closeMediaHold(tx, id);
+  await completeCreditHoldTx(tx, id, costUsd, !pendingOnly);
 }
 
 /** Returns a generation's hold when it ended without output; a settled charge stays. */
 export async function releaseMediaHold(tx: Prisma.TransactionClient, jobId: string) {
-  const id = mediaCallId(jobId);
-  await settleCreditsTx(tx, id, 0);
-  await closeMediaHold(tx, id);
+  await completeCreditHoldTx(tx, mediaCallId(jobId), 0);
 }

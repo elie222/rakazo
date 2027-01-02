@@ -15,6 +15,7 @@ import { updaterSupport } from "../updates/auto-update.js";
 import { waitForMountedAppDocument } from "./app-document-state.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "./second-instance.js";
 import { switchServer } from "./server-switch.js";
+import { syncMacosTrafficLights } from "./window-options.js";
 
 let menuUpdateCheck: Promise<void> | null = null;
 /** Works before sign-in, unlike the settings section, and answers with native alerts. */
@@ -233,6 +234,18 @@ export function stopBotsActions(rebuildMenu: () => void) {
     quit: () => app.quit(),
     rebuildMenu,
   };
+}
+
+/** Electron's zoom roles send no event, so the macOS window buttons follow each of these items. */
+function moveWindowButtonsOnZoom(menu: Menu) {
+  for (const item of menu.items.flatMap(({ submenu }) => submenu?.items ?? [])) {
+    if (!["resetzoom", "zoomin", "zoomout"].includes(item.role?.toLowerCase() ?? "")) continue;
+    const zoom = item.click;
+    item.click = (...args: unknown[]) => {
+      zoom(...args);
+      if (desktop.mainWindow) syncMacosTrafficLights(desktop.mainWindow);
+    };
+  }
 }
 
 /** The app menu's installer. It runs again whenever what the menu shows changes. */
@@ -468,6 +481,8 @@ export function applicationMenuInstaller({
             },
             helpMenu,
           ];
-    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+    const menu = Menu.buildFromTemplate(template);
+    if (process.platform === "darwin") moveWindowButtonsOnZoom(menu);
+    Menu.setApplicationMenu(menu);
   };
 }

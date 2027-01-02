@@ -31,8 +31,8 @@ import {
   emptyRoutineDraftState,
   eventFiltersFromDraft,
   routineDefaults,
+  routineDraftArmsOneShot,
   routineDraftEventTriggered,
-  routineNeedsOneShotArm,
   subscriptionsFromDraft,
   watchFromDraft,
 } from "../../lib/routines/routine-draft";
@@ -172,8 +172,9 @@ export function useRoutineEditor({
     setRoutineDraft(routine ? draftStateFromRoutine(routine) : emptyRoutineDraftState());
     setRevealedWebhookSecrets({});
   }
-  function startRoutine(routine?: Routine) {
+  function startRoutine(routine?: Routine, turnOn?: boolean) {
     restoreRoutine(routine ?? null);
+    if (turnOn) setRoutineDraft((current) => ({ ...current, active: true }));
     setPanel("routine");
   }
   function resetRoutineTarget() {
@@ -314,7 +315,7 @@ export function useRoutineEditor({
             const routineModel = routineModelUpdate(routineDraft, targetRoutine);
             let saved: Routine;
             if (targetRoutine) {
-              const armOneShot = routineNeedsOneShotArm(targetRoutine, crons);
+              const armOneShot = routineDraftArmsOneShot(routineDraft, targetRoutine);
               let runAt: string | undefined;
               if (armOneShot) {
                 const current =

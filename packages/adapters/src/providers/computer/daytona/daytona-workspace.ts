@@ -9,8 +9,8 @@ import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save
 import { daytonaRateLimitError } from "./daytona-rate-limit.js";
 import type { DaytonaSandbox } from "./daytona-sandbox.js";
 
-export function isDaytonaExecutable(mode: string, permissions: string): boolean {
-  return /x/.test(permissions) || (Number.parseInt(mode, 8) & 0o100) !== 0;
+export function isDaytonaExecutable(permissions: string): boolean {
+  return (Number.parseInt(permissions, 8) & 0o100) !== 0;
 }
 
 export async function* walkDaytonaWorkspace(
@@ -49,7 +49,7 @@ export async function* walkDaytonaWorkspace(
         return {
           path: relative,
           content: new Uint8Array(content.buffer, content.byteOffset, content.byteLength),
-          executable: isDaytonaExecutable(entry.mode, entry.permissions),
+          executable: isDaytonaExecutable(entry.permissions),
         };
       }),
     );
@@ -66,7 +66,7 @@ export async function* walkDaytonaWorkspace(
 /** Lists a folder. A subfolder deleted since its parent listed it is left out, the root never. */
 async function listDaytonaFolder(sandbox: DaytonaSandbox, root: string, directory: string) {
   try {
-    return await sandbox.fs.listFiles(workspacePath(root, directory));
+    return (await sandbox.fs.list(workspacePath(root, directory))).items;
   } catch (error) {
     const limited = await daytonaRateLimitError(error);
     if (limited) throw limited;
@@ -78,7 +78,7 @@ async function listDaytonaFolder(sandbox: DaytonaSandbox, root: string, director
 /** Downloads a file. One deleted since it was listed is left out. */
 async function downloadDaytonaFile(sandbox: DaytonaSandbox, root: string, relative: string) {
   try {
-    return await sandbox.fs.downloadFile(workspacePath(root, relative));
+    return await sandbox.fs.readBytes(workspacePath(root, relative));
   } catch (error) {
     const limited = await daytonaRateLimitError(error);
     if (limited) throw limited;
@@ -99,7 +99,7 @@ async function isVanishedEntry(
 ): Promise<boolean> {
   if ((error as { statusCode?: unknown } | null)?.statusCode !== 404) return false;
   try {
-    await sandbox.fs.listFiles(workspacePath(root, ""));
+    await sandbox.fs.list(workspacePath(root, ""));
   } catch {
     throw error;
   }

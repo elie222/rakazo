@@ -62,3 +62,4 @@ export { cn } from "./lib/utils.js";
 export { LogoAvatar } from "./logo-avatar.js";
 export { ModelSettingsFields } from "./model-settings-fields.js";
 export { SectionHeading } from "./section-heading.js";
+export { WorkspaceAppIllustration } from "./workspace-app-illustration.js";

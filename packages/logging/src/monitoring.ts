@@ -224,6 +224,7 @@ export type ClientOperation =
   | "react.render"
   | "mobile.startup"
   | "mobile.share"
+  | "mobile.auth"
   | "voice.microphone"
   | "voice.turn"
   | "rpc.transport"

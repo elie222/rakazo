@@ -5,6 +5,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
+  hasMentionToken,
   nextBotMessageHop,
   pageLink,
   pageLinksAsTitles,
@@ -248,9 +249,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
   /**
    * A 1:1 messaging run's messages, and a delegated run's, go to the bot's linked chat. One row
    * per platform-sized part, then one per image or file, so a retry re-sends only the parts that
-   * failed. `progress` sends a running run's interim messages up to the first other message that
-   * sends anything, such as a card or a file: it waits for the whole reply, and nothing posted
-   * after it goes ahead of it.
+   * failed. `progress` sends a running run's interim messages and connect requests up to the first
+   * other message that sends anything, such as a page or a file: it waits for the whole reply, and
+   * nothing posted after it goes ahead of it.
    */
   private async recordDirectRun(
     run: {
@@ -330,7 +331,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const held = progress
       ? rowsByMessage.findIndex(
           (reply, index) =>
-            sends(reply) && !isUserProgressClientNonce(messages[index]!.clientNonce),
+            sends(reply) &&
+            !isUserProgressClientNonce(messages[index]!.clientNonce) &&
+            !onlyConnectRequests(messages[index]!),
         )
       : -1;
     const replies = held === -1 ? rowsByMessage : rowsByMessage.slice(0, held);
@@ -496,7 +499,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           hop,
         };
         const clientNonce = `messaging-peer:${message.id}:${peerIdentity.botId}`;
-        const mentioned = new RegExp(`@${escapeRegExp(peerBot.name)}\\b`, "i").test(text);
+        const mentioned = hasMentionToken(text, peerBot.name);
         const stillLinked = async (tx: Prisma.TransactionClient, threadId: string) => {
           if (!(await isLinkedChat(tx, { ...linked, threadId }))) throw new OwnerChatMovedError();
         };
@@ -903,10 +906,6 @@ async function claimPreviousReleaseRelay(
   return true;
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /** Artifacts of the message's image and file blocks, in block order. */
 function extractArtifactIds(blocks: unknown): string[] {
   if (!Array.isArray(blocks)) return [];
@@ -929,6 +928,12 @@ function textBlocks(blocks: unknown): string[] {
 function askBlocks(message: { id: string; blocks: unknown }): MessageBlock[] {
   return storedMessageBlocks(message).filter(
     (block) => block.kind === "ask" || block.kind === "computer",
+  );
+}
+
+function onlyConnectRequests(message: { id: string; blocks: unknown }): boolean {
+  return storedMessageBlocks(message).every(
+    (block) => block.kind === "app_connect" || block.kind === "mcp_approval",
   );
 }
 

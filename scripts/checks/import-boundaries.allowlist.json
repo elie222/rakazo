@@ -84,7 +84,6 @@
     "apps/web/vite.config.ts -> ../../packages/adapters/src/providers/computer/wuying/wuying-screen-assets.ts",
     "apps/web/vite.config.ts -> ../../packages/adapters/src/providers/computer/wuying/wuying-screen-policy.ts",
     "apps/web/vite.config.ts -> ../../packages/logging/src/env.ts",
-    "apps/www/src/github.ts -> ../../../packages/core/src/primitives/http-response.js",
     "infra/sandboxes/supervisor/src/clipboard-bridge.test.ts -> ../../computer/clipboard-bridge.js",
     "infra/sandboxes/supervisor/src/mobile-keyboard.test.ts -> ../../computer/mobile-keyboard.js",
     "packages/testkit/src/cli/approval-eval.ts -> ../../../adapters/src/approvals/auto-review.ts",

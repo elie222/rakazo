@@ -12,7 +12,7 @@ import {
 import { z } from "zod";
 import { BUILTIN_AGENT_SKILLS } from "../tools/builtin-skills.prompt.js";
 import { resolveBundledSkillPack } from "../tools/curated-skills.prompt.js";
-import { fetchSafeWebText } from "../web/web-ssrf.js";
+import { fetchSafeWebText, shareLookups } from "../web/web-ssrf.js";
 import { assertNoSensitiveQuery } from "./connector-http.js";
 import {
   isAgentSkillResourcePath,
@@ -175,8 +175,13 @@ export function pluginSourceHeaders(
     : undefined;
 }
 
-export const readPublicPluginText: PluginTextReader = async (url, maxBytes, signal) =>
-  (await fetchSafeWebText(url, { maxBytes, signal, headers: pluginSourceHeaders(url) })).body;
+/** The marketplace reads hundreds of files from one host at startup; DNS is asked once. */
+const resolveHostname = shareLookups();
+
+export const readPublicPluginText: PluginTextReader = async (url, maxBytes, signal) => {
+  const headers = pluginSourceHeaders(url);
+  return (await fetchSafeWebText(url, { maxBytes, signal, headers, resolveHostname })).body;
+};
 
 /** An unauthenticated caller may only preview repositories that GitHub serves anonymously. */
 export const fetchAnonymousGitHubRepo: PluginRepoFetcher = (ref, signal, options) =>
