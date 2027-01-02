@@ -30,8 +30,6 @@ import {
   chatHistoryRetentionDays,
   createChatHistoryPruner,
   createRetentionPruner,
-  createSecurityEventPruner,
-  securityEventRetentionDays,
 } from "@rakazo/db";
 import { cliModelRuntime } from "../../cli-models/runtime.js";
 import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js";
@@ -96,6 +94,10 @@ import { workspaceSaveLimits } from "../../storage/workspace-save-policy.js";
 import { taskCallbackRootKey } from "../../tasks/task-callbacks.js";
 import { createWebProvider } from "../../web/web-provider-factory.js";
 import { auditLogConfig, createAuditLogReconciler } from "../../webhooks/audit-forwarding.js";
+import {
+  createSecurityEventReconciler,
+  securityEventForwardingConfig,
+} from "../../webhooks/security-event-forwarding.js";
 import { createRunExecutor } from "../executor/executor.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { deploymentLabsFromEnv } from "../labs-env.js";
@@ -600,9 +602,9 @@ export function createRunReconciler(
     reconcilePurchases: () => reconcilePurchases({ prisma, jobs, paymentWallet }),
     reconcileMediaVideos: () => reconcileMediaVideos({ prisma, jobs, mediaGeneration }),
     reconcileComputerUpdates: () => reconcileComputerUpdates({ prisma, jobs, events: deps.events }),
-    reconcileSecurityEventRetention: createSecurityEventPruner(
+    reconcileSecurityEventRetention: createSecurityEventReconciler(
       prisma,
-      securityEventRetentionDays(),
+      securityEventForwardingConfig(),
     ),
     reconcileAuditLog: createAuditLogReconciler(prisma, auditLogConfig()),
     reconcileChatHistoryRetention: createChatHistoryPruner(prisma, chatHistoryDays, {
