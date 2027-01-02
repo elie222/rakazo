@@ -42,6 +42,30 @@ test("chart links cannot execute script when clicked or expanded", async ({ page
   await captureScreenshot(page, testInfo, "chart-with-inert-link");
 });
 
+test("chart tooltips are readable in both themes", async ({ page }, testInfo) => {
+  await page.goto(`${fixture}?inspect=1`);
+  await page.locator("svg circle").first().hover();
+  const tip = page.locator('[aria-label="tip"]');
+  await expect(tip.locator("text")).toBeVisible();
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(
+      (value) => document.documentElement.setAttribute("data-theme", value),
+      theme,
+    );
+    // Paint the fill, then the translucent text over it, and compare how bright each comes out.
+    const [fill, text] = await tip.evaluate((element) => {
+      const canvas = new OffscreenCanvas(1, 1).getContext("2d")!;
+      return ["path", "text"].map((part) => {
+        canvas.fillStyle = getComputedStyle(element.querySelector(part)!).fill;
+        canvas.fillRect(0, 0, 1, 1);
+        return canvas.getImageData(0, 0, 1, 1).data[1]!;
+      });
+    });
+    expect(Math.abs(fill! - text!), `${theme} tooltip`).toBeGreaterThan(128);
+    await captureScreenshot(page, testInfo, `chart-tooltip-${theme}`);
+  }
+});
+
 for (const width of [1280, 375]) {
   test.describe(`${width}px chart layout`, () => {
     test.use({
