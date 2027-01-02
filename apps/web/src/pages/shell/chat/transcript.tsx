@@ -324,7 +324,8 @@ export const Transcript = memo(function Transcript({
   const virtual = useTranscriptVirtualizer({
     count: shownItems.length,
     scrollRef,
-    disabled: findOpen,
+    mountAll: findOpen,
+    jumping: scrollRequest !== null,
     hasHeader: showLoadOlder,
     getItemKey: (index) => {
       const item = shownItems[index];
