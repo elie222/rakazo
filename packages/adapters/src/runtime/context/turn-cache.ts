@@ -87,7 +87,7 @@ function turnComponents(
   };
 }
 
-export function turnDigest(
+function turnDigest(
   config: AgentRunModel,
   model: Model<Api>,
   head: string,
