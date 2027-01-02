@@ -95,6 +95,15 @@ export const hindsightMemory: MemoryProviderDefinition = {
         advanced: true,
       },
       toggle("skipUnrelated", "Skip unrelated memories", false),
+      {
+        ...toggle("sharedSpaceBankOnly", "Write shared memories only to Space bank", false),
+        description:
+          "In Shared scope, write new memories and reflections only to the Space bank while still recalling existing bot memories.",
+      },
+      {
+        ...toggle("asyncSave", "Save memories in the background", false),
+        description: "Queue save_memory calls instead of waiting for extraction to finish.",
+      },
     ],
     connectionLabel: (settings) =>
       settings.mode === "local" ? selfHostedLabel(settings) : "Hindsight Cloud",

@@ -140,6 +140,10 @@ interface HindsightOptions {
   recallFacts: boolean;
   /** Asks the server to drop results the reranker scores under MIN_RERANKER_SCORE. */
   skipUnrelated: boolean;
+  /** In Shared scope, write new memories and reflections only to the Space bank. */
+  sharedSpaceBankOnly?: boolean;
+  /** Queue save_memory calls asynchronously instead of waiting for extraction. */
+  asyncSave?: boolean;
 }
 
 export function parseRecallBanks(value: string | undefined): string[] {
@@ -203,6 +207,8 @@ function parseHindsightConnection(
       recallBudget,
       recallFacts: settings.recallFacts === "true",
       skipUnrelated: settings.skipUnrelated === "true",
+      sharedSpaceBankOnly: settings.sharedSpaceBankOnly === "true",
+      asyncSave: settings.asyncSave === "true",
     },
     local,
   };
@@ -246,6 +252,8 @@ export async function prepareHindsightConnection(
       ...(recallBudget === DEFAULT_RECALL_BUDGET ? {} : { recallBudget }),
       ...(recallFacts ? { recallFacts: "true" } : {}),
       ...(skipUnrelated ? { skipUnrelated: "true" } : {}),
+      ...(parsed.sharedSpaceBankOnly ? { sharedSpaceBankOnly: "true" } : {}),
+      ...(parsed.asyncSave ? { asyncSave: "true" } : {}),
     },
     credentials: { apiKey: connection.apiKey },
   };
@@ -275,9 +283,17 @@ function teamBank(spaceId: string): string {
   return `rakazo-${createHash("sha256").update(spaceId).digest("hex")}`;
 }
 
-function writeBanks(spaceId: string, botId: string, scope: DurableMemoryScope): string[] {
-  const own = ownBank(spaceId, botId);
-  return scope === "shared" ? [own, teamBank(spaceId)] : [own];
+function writeBanks(
+  spaceId: string,
+  botId: string,
+  scope: DurableMemoryScope,
+  sharedSpaceBankOnly = false,
+): string[] {
+  if (scope === "shared") {
+    const team = teamBank(spaceId);
+    return sharedSpaceBankOnly ? [team] : [ownBank(spaceId, botId), team];
+  }
+  return [ownBank(spaceId, botId)];
 }
 
 /** One appended document per conversation history. */
@@ -572,15 +588,20 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     // The same fact saved again by the same operation, as a retried tool call does, reuses its id,
     // so the server returns the stored operation instead of storing the fact twice.
     const fact = createHash("sha256").update(item.content).digest("hex");
-    const [own, ...extra] = writeBanks(context.spaceId, request.botId, request.scope);
-    // Synchronous: the fact is stored before the bot is told so, and a failure reaches the bot.
+    const [own, ...extra] = writeBanks(
+      context.spaceId,
+      request.botId,
+      request.scope,
+      this.options.sharedSpaceBankOnly,
+    );
+    // Synchronous by default so failures reach the bot immediately; asyncSave opts into background queueing.
     const write = (bank: string) =>
       retainHindsight(
         connection.value,
         bank,
         {
           items: [item],
-          async: false,
+          async: this.options.asyncSave === true,
           operation_id: operationUuid(`rakazo-save:${bank}:${context.operationId}:${fact}`),
         },
         signal,
@@ -655,7 +676,12 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     const session = sessionId(request.threadId, request.generation, request.botId);
     const messages = turns.map((turn, index) => sessionMessage(turn, request.runId, index));
     const description = sliceWellFormed(conversationContext(request), 2_000);
-    const banks = writeBanks(context.spaceId, request.botId, request.scope);
+    const banks = writeBanks(
+      context.spaceId,
+      request.botId,
+      request.scope,
+      this.options.sharedSpaceBankOnly,
+    );
     if (this.conversationStorage === "session") {
       for (const [index, bank] of banks.entries()) {
         const response = await appendHindsightSession(
@@ -722,7 +748,13 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
         ...(first.accountRefused ? { accountRefused: true as const } : {}),
       };
     }
-    const operations: PendingOperation[] = [{ bank: own!, operationId: first.value }];
+    const operations: PendingOperation[] = [
+      {
+        bank: own!,
+        operationId: first.value,
+        ...(own === teamBank(context.spaceId) ? { team: true as const } : {}),
+      },
+    ];
     for (const bank of extra) {
       const written = await write(bank);
       if (!written.ok) {
@@ -826,7 +858,12 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     if (!query) return { ok: true, value: "" };
     const connection = await this.connectionForRequest(context.signal);
     if (!connection.ok) return connection;
-    const banks = writeBanks(context.spaceId, request.botId, request.scope);
+    const banks = writeBanks(
+      context.spaceId,
+      request.botId,
+      request.scope,
+      this.options.sharedSpaceBankOnly,
+    );
     const body = {
       query: sliceWellFormed(query, MAX_QUERY_CHARS),
       budget: this.options.recallBudget,
