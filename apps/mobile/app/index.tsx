@@ -186,6 +186,7 @@ function Home({
     setBotSections,
     spaces,
     setSpaces,
+    moveSpace,
     me,
     setMe,
     error,
@@ -727,6 +728,7 @@ function Home({
     promptRenameSection,
     editSectionFromMenu,
     groupAction,
+    moveSpace,
     spaceId: me?.spaceId,
     openBot,
     openGroup,
@@ -746,13 +748,9 @@ function Home({
     userId,
     enabled: Boolean(ready && hasSession && !onShareSelect && !creatingFirstBot),
   });
-  const refreshInbox = useCallback(
-    () =>
-      Promise.all([refreshBots(), loadActivity(), checklist.refresh(), accounts.refresh()]).then(
-        () => undefined,
-      ),
-    [refreshBots, loadActivity, checklist.refresh, accounts.refresh],
-  );
+  const refreshInbox = useCallback(async () => {
+    await Promise.all([refreshBots(), loadActivity(), checklist.refresh(), accounts.refresh()]);
+  }, [refreshBots, loadActivity, checklist.refresh, accounts.refresh]);
 
   if (!ready) {
     return (

@@ -412,6 +412,7 @@ describeAuthorization("API authorization and resource isolation", () => {
       ["meetingCalendar/disconnect", {}],
       ["spaces/create", { name: "Nope" }],
       ["spaces/rename", { spaceId: "missing-space", name: "Nope" }],
+      ["spaces/reorder", { spaceIds: ["missing-space"] }],
       ["spaces/remove", { spaceId: "missing-space" }],
       ["spaces/members/list", { spaceId: "missing-space" }],
       [

@@ -43,16 +43,20 @@ vi.mock("../../../lib/calls/call-session", () => ({
   isLeavingSession: () => false,
 }));
 vi.mock("../../../lib/spaces/organizations", () => ({ leaveOrganization: async () => {} }));
-vi.mock("../../../lib/query/query", () => ({
-  queryClient: {
+vi.mock("../../../lib/query/query", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const queryClient = Object.assign(new QueryClient(), {
     getQueryData: ([spaceId]: string[]) => state.saved[spaceId!],
-    setQueryData: () => {},
-  },
-  spaceQueries: () => ({ threads: { get: { queryKey: () => [] } } }),
-  spaceSeedKey: (_userId: string, spaceId: string) => [spaceId],
-  lastChatKey: () => [],
-  seedOnLeave: (previous: unknown) => previous,
-}));
+    setQueryData: () => undefined,
+  });
+  return {
+    queryClient,
+    spaceQueries: () => ({ threads: { get: { queryKey: () => [] } } }),
+    spaceSeedKey: (_userId: string, spaceId: string) => [spaceId],
+    lastChatKey: () => [],
+    seedOnLeave: (previous: unknown) => previous,
+  };
+});
 vi.mock("../../../lib/query/rpc", () => ({
   selectedSpaceId: () => state.space,
   selectSpace: (id: string) => {
