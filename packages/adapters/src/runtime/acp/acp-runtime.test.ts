@@ -723,6 +723,19 @@ describe("acpAgentRuntime", () => {
     expect(error?.message).toContain("tried to use its own tools (bash)");
   });
 
+  it("cancels permission requests for deniedOwnTools without stopping the turn", async () => {
+    const runtime = acpAgentRuntime(
+      fallback,
+      { ...descriptor(), deniedOwnTools: new Set(["manage_task"]) },
+      { accessCheck: allowed },
+    );
+
+    const { text, error } = await collect(runtime, request({ prompt: "denied-tool-permission" }));
+
+    expect(error).toBeUndefined();
+    expect(JSON.parse(text)).toEqual({ outcome: { outcome: "cancelled" } });
+  });
+
   it("approves permission requests for Rakazo's own MCP tools", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
 

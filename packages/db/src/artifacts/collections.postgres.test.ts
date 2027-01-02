@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ListCollectionRecordsInput } from "@rakazo/contracts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
 import type { PrismaClient } from "../database/client.js";
@@ -16,6 +17,7 @@ import {
   listCollectionRecords,
   listCollections,
   saveCollectionRecord,
+  updateCollection,
 } from "./collections.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -60,9 +62,38 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
   afterEach(async () => {
     for (const id of [owner, outsider]) {
       await system.messagingIdentity.deleteMany({ where: { userId: id.userId } });
+      await system.meetingCalendarConnection.deleteMany({ where: { userId: id.userId } });
       await system.organization.deleteMany({ where: { id: id.spaceId } });
       await system.user.deleteMany({ where: { id: id.userId } });
     }
+  });
+
+  it("accepts only one field edit based on the same list version", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const list = await runAsTenant(actor, () =>
+      createCollection(prisma, actor, {
+        name: "Projects",
+        fields: [{ id: "title", name: "Title", type: "text", primary: true }],
+      }),
+    );
+    const edit = (name: string) =>
+      runAsTenant(actor, () =>
+        updateCollection(prisma, actor, {
+          collectionId: list.id,
+          expectedUpdatedAt: list.updatedAt,
+          fields: [{ id: "title", name, type: "text", primary: true }],
+        }),
+      );
+    const results = await Promise.allSettled([edit("Project"), edit("Task")]);
+    const wins = results.filter((result) => result.status === "fulfilled");
+    expect(wins).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")?.reason).toMatchObject({
+      code: "CONFLICT",
+    });
+    const renamed = await runAsTenant(actor, () =>
+      updateCollection(prisma, actor, { collectionId: list.id, name: "Work" }),
+    );
+    expect(renamed.fields).toEqual(wins[0]?.value.fields);
   });
 
   it("enforces RLS across all 5 tables and isolates tenants", async () => {
@@ -237,6 +268,30 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
     expect(revived.archivedAt).toBeNull();
     expect(revived.values.name).toBe("Admiral Grace Hopper");
 
+    const second = await runAsTenant(ownerActor, () =>
+      saveCollectionRecord(prisma, ownerActor, {
+        collectionId: people.id,
+        values: { name: "Another contact" },
+        relations: { org: [org.id] },
+      }),
+    );
+    const page = (offset: number) =>
+      runAsTenant(ownerActor, () =>
+        listCollectionRecordRelations(prisma, ownerActor, orgs.id, org.id, { limit: 1, offset }),
+      );
+    const firstPage = await page(0);
+    const secondPage = await page(1);
+    expect(firstPage).toHaveLength(1);
+    expect(secondPage).toHaveLength(1);
+    expect([firstPage[0]!.recordId, secondPage[0]!.recordId].sort()).toEqual(
+      [person.id, second.id].sort(),
+    );
+    expect(await page(2)).toEqual([]);
+    await runAsTenant(ownerActor, () =>
+      archiveCollectionRecord(prisma, ownerActor, people.id, firstPage[0]!.recordId, true),
+    );
+    expect(await page(0)).toEqual(secondPage);
+
     // Deleting the target record cascades the relation row.
     await system.collectionRecord.delete({ where: { id: org.id } });
     expect(
@@ -244,6 +299,48 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
         listCollectionRecordRelations(prisma, ownerActor, people.id, person.id),
       ),
     ).toEqual([]);
+  });
+
+  it("scopes a record lookup to its visible list, search and archive filters", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const other = { spaceId: outsider.spaceId, userId: outsider.userId };
+    const createList = (name: string) =>
+      runAsTenant(actor, () =>
+        createCollection(prisma, actor, {
+          name,
+          fields: [{ id: "title", name: "Title", type: "text", primary: true }],
+        }),
+      );
+    const { id: collectionId } = await createList("Tasks");
+    const wrongList = await createList("Projects");
+    const save = (title: string) =>
+      runAsTenant(actor, () =>
+        saveCollectionRecord(prisma, actor, { collectionId, values: { title } }),
+      );
+    const { id: recordId } = await save("Draft");
+    await save("Publish");
+    const input = ListCollectionRecordsInput.parse({ collectionId, recordId });
+    const read = (filters: ListCollectionRecordsInput) =>
+      runAsTenant(actor, () => listCollectionRecords(prisma, actor, filters));
+
+    expect(await read(input)).toMatchObject([{ id: recordId }]);
+    expect(await read({ ...input, query: "Publish" })).toEqual([]);
+    expect(await read({ ...input, collectionId: wrongList.id })).toEqual([]);
+    const { id: accentedId } = await save("Résumé".normalize("NFD"));
+    expect(
+      await read(ListCollectionRecordsInput.parse({ collectionId, query: "résumé" })),
+    ).toMatchObject([{ id: accentedId }]);
+    await expect(
+      runAsTenant(other, () => listCollectionRecords(prisma, other, input)),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    await runAsTenant(actor, () =>
+      archiveCollectionRecord(prisma, actor, collectionId, recordId, true),
+    );
+    expect(await read(input)).toEqual([]);
+    expect(await read({ ...input, includeArchived: true })).toMatchObject([
+      { id: recordId, archivedAt: expect.any(String) },
+    ]);
   });
 
   it("totals a whole list by group and period, past what one read holds", async () => {
@@ -284,6 +381,31 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
     ).toMatchObject({ count: 100, sum: 10 });
   });
 
+  it("names a meeting on the calendar after its platform", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const startsAt = new Date("2026-07-20T14:00:00.000Z");
+    await system.meetingSession.create({
+      data: {
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        botId: owner.botId,
+        provider: "recall",
+        platform: "google_meet",
+        status: "scheduled",
+        scheduledFor: startsAt,
+        expiresAt: startsAt,
+      },
+    });
+
+    const range = await runAsTenant(actor, () =>
+      listWorkspaceCalendarRange(prisma, actor, {
+        from: new Date("2026-07-01T00:00:00.000Z"),
+        to: new Date("2026-07-31T00:00:00.000Z"),
+      }),
+    );
+    expect(range.find((entry) => entry.source === "meeting")?.title).toBe("Google Meet");
+  });
+
   it("projects dated records and calendar entries into calendar range", async () => {
     const ownerActor = { spaceId: owner.spaceId, userId: owner.userId };
     const created = await runAsTenant(ownerActor, () =>
@@ -305,5 +427,85 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
       }),
     );
     expect(range.some((entry) => entry.recordId === created.recordId)).toBe(true);
+  });
+
+  it("leaves a meeting that was called off out of the calendar", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const startsAt = new Date("2026-07-20T14:00:00.000Z");
+    const calledOffAt = new Date("2026-07-15T09:00:00.000Z");
+    const meeting = (status: string, receivedAt: Date | null, closedAt: Date | null) => ({
+      id: randomUUID(),
+      spaceId: owner.spaceId,
+      userId: owner.userId,
+      botId: owner.botId,
+      provider: "recall",
+      platform: "zoom",
+      status,
+      scheduledFor: startsAt,
+      receivedAt,
+      closedAt,
+      expiresAt: startsAt,
+    });
+    const shown = [
+      meeting("scheduled", null, null),
+      meeting("ended", startsAt, startsAt),
+      meeting("failed", startsAt, startsAt),
+    ];
+    await system.meetingSession.createMany({
+      data: [
+        ...shown,
+        meeting("ended", null, calledOffAt),
+        // The provider reported the removal itself.
+        meeting("ended", calledOffAt, calledOffAt),
+      ],
+    });
+
+    const range = await runAsTenant(actor, () =>
+      listWorkspaceCalendarRange(prisma, actor, {
+        from: new Date("2026-07-01T00:00:00.000Z"),
+        to: new Date("2026-07-31T00:00:00.000Z"),
+        includeCancelled: true,
+      }),
+    );
+    const meetings = range.filter((entry) => entry.source === "meeting");
+    expect(meetings.map((entry) => entry.meetingSessionId).sort()).toEqual(
+      shown.map((row) => row.id).sort(),
+    );
+  });
+
+  it("does not list a failed meeting as planned while its booking remains", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const startsAt = new Date("2026-07-20T14:00:00.000Z");
+    const sessionId = randomUUID();
+    await system.meetingSession.create({
+      data: {
+        id: sessionId,
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        botId: owner.botId,
+        provider: "recall",
+        platform: "zoom",
+        status: "failed",
+        scheduledFor: startsAt,
+        expiresAt: startsAt,
+      },
+    });
+    await system.meetingCalendarConnection.create({
+      data: {
+        id: randomUUID(),
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        provider: "google",
+        bookings: { create: { eventId: "standup", sessionId, startsAt, configDigest: "digest" } },
+      },
+    });
+
+    const range = await runAsTenant(actor, () =>
+      listWorkspaceCalendarRange(prisma, actor, {
+        from: new Date("2026-07-01T00:00:00.000Z"),
+        to: new Date("2026-07-31T00:00:00.000Z"),
+      }),
+    );
+    expect(range.filter((entry) => entry.meetingSessionId === sessionId)).toEqual([]);
   });
 });

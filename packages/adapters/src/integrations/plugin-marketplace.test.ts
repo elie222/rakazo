@@ -87,6 +87,19 @@ describe("public marketplace indexes", () => {
     expect(result.entries).toHaveLength(1);
     expect(result.skipped).toBe(7);
   });
+  it("skips excluded host-specific upstream plugins regardless of case", () => {
+    const result = parsePluginMarketplace(
+      index([
+        { name: "x-money", source: { type: "local", path: "./external_plugins/x-money" } },
+        { name: "X-Money", source: { type: "local", path: "./external_plugins/x-money-2" } },
+        { name: "cursor-sdk", source: "./cursor-sdk" },
+        { name: "notes", source: "./notes" },
+      ]),
+      { name: "xAI", repository: "https://github.com/example/index" },
+    );
+    expect(result.entries.map((entry) => entry.name)).toEqual(["notes"]);
+    expect(result.skipped).toBe(3);
+  });
   it("keeps the subdirectory of a pinned URL source", () => {
     const result = parsePluginMarketplace(
       index([

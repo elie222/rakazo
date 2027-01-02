@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import {
   authenticateBrowserSyncToken,
@@ -18,6 +17,7 @@ import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import { cors } from "hono/cors";
+import { allowSharedRate } from "../auth/shared-rate-limit.js";
 import { requestClientIp } from "../http/client-ip.js";
 import { requestBodyLimit } from "../http/request-body-limit.js";
 
@@ -51,35 +51,6 @@ function clientErrorStatus(code: ClientError["code"]): 400 | 401 | 403 | 404 | 4
     default:
       return 400;
   }
-}
-
-/** Shared Postgres fixed-window counter across API replicas using the existing rateLimit table. */
-async function allowSharedRate(
-  prisma: PrismaClient,
-  key: string,
-  maxRequests: number,
-  windowMs: number,
-): Promise<boolean> {
-  const now = BigInt(Date.now());
-  const windowBig = BigInt(windowMs);
-  const id = randomUUID();
-  return runAsSystem("browser sync shared rate limit", async () => {
-    const [row] = await prisma.$queryRaw<Array<{ count: number }>>`
-      INSERT INTO "rateLimit" ("id", "key", "count", "lastRequest")
-      VALUES (${id}, ${key}, 1, ${now})
-      ON CONFLICT ("key") DO UPDATE SET
-        "count" = CASE
-          WHEN (${now} - "rateLimit"."lastRequest") >= ${windowBig} THEN 1
-          ELSE "rateLimit"."count" + 1
-        END,
-        "lastRequest" = CASE
-          WHEN (${now} - "rateLimit"."lastRequest") >= ${windowBig} THEN ${now}
-          ELSE "rateLimit"."lastRequest"
-        END
-      RETURNING "count"
-    `;
-    return (row?.count ?? 0) <= maxRequests;
-  });
 }
 
 export function mountBrowserSync(

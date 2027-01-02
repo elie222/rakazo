@@ -50,11 +50,13 @@ describePostgres("a deactivated account's work (PostgreSQL)", () => {
     return identity;
   }
   async function run(identity: Identity, status: string) {
-    const task = await system.task.create({
-      data: { ...identity, prompt: "fixture", status: "queued" },
-    });
     return system.run.create({
-      data: { ...identity, taskId: task.id, trigger: "chat", status },
+      data: {
+        ...identity,
+        prompt: "fixture",
+        trigger: "chat",
+        status,
+      },
     });
   }
   const deactivate = (identity: Identity, at: Date | null = new Date()) =>
@@ -99,7 +101,7 @@ describePostgres("a deactivated account's work (PostgreSQL)", () => {
     });
     expect(cancelled).toHaveLength(2);
     expect(cancelled[0]?.payload).toMatchObject({ reason: "account_deactivated" });
-    expect(await system.task.findUniqueOrThrow({ where: { id: queued.taskId } })).toMatchObject({
+    expect(await system.run.findUniqueOrThrow({ where: { taskId: queued.taskId } })).toMatchObject({
       status: "cancelled",
     });
   });

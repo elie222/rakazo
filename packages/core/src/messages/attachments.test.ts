@@ -140,7 +140,7 @@ describe("attachment helpers", () => {
     }
     const larger = Buffer.alloc(11 * limit).toString("base64");
     expect(decodeAttachmentBase64(larger, 12 * limit).byteLength).toBe(11 * limit);
-    expect(() => decodeAttachmentBase64(larger)).toThrow("10 MiB limit");
+    expect(() => decodeAttachmentBase64(larger, 10 * limit)).toThrow("10 MiB limit");
   });
   it("accepts zip archives and rejects unsupported mime types and empty payloads", () => {
     expect(() => validateAttachmentMimeType("application/zip")).not.toThrow();
@@ -161,10 +161,12 @@ describe("attachment helpers", () => {
     const validLarge = "A".repeat(6 * 1024 * 1024);
     expect(() => decodeAttachmentBase64(validLarge)).not.toThrow();
 
-    // Just over the 10 MiB byte limit: rejected for size, without a stack overflow.
+    // Just over the configured byte limit: rejected for size, without a stack overflow.
     const oversized = "A".repeat(15 * 1024 * 1024);
-    expect(() => decodeAttachmentBase64(oversized)).not.toThrow(RangeError);
-    expect(() => decodeAttachmentBase64(oversized)).toThrow(AttachmentValidationError);
+    expect(() => decodeAttachmentBase64(oversized, 10 * 1024 * 1024)).not.toThrow(RangeError);
+    expect(() => decodeAttachmentBase64(oversized, 10 * 1024 * 1024)).toThrow(
+      AttachmentValidationError,
+    );
   });
 
   it("builds prompt text and history summaries", () => {
@@ -197,6 +199,13 @@ describe("attachment helpers", () => {
     );
   });
 
+  it("points at attached files only when something is attached", () => {
+    expect(promptTextForAttachments("", [])).toBe("");
+    expect(
+      promptTextForAttachments("", [{ name: "shot.png", mimeType: "image/png", size: 42 }]),
+    ).toBe("See attached files.");
+  });
+
   it("appends a voice note transcript after the file note", () => {
     expect(
       promptTextForAttachments("listen to this", [
@@ -226,6 +235,9 @@ describe("attachment helpers", () => {
   // Browsers report a .log file as an empty type, text/x-log or application/octet-stream, and it was refused.
   it("accepts .log files as plain text", () => {
     expect(inferAttachmentMimeType("debug.log", "")).toBe("text/plain");
+    expect(inferAttachmentMimeType("script.py", "")).toBe("text/plain");
+    expect(inferAttachmentMimeType("app.tsx", "application/octet-stream")).toBe("text/plain");
+    expect(inferAttachmentMimeType("config.yaml", "")).toBe("text/plain");
     expect(inferAttachmentMimeType("DEBUG.LOG", "text/x-log")).toBe("text/plain");
     expect(inferAttachmentMimeType("debug.log", "application/octet-stream")).toBe("text/plain");
     expect(inferAttachmentMimeType("debug.log", "text/plain")).toBe("text/plain");

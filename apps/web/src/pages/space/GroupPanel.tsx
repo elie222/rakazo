@@ -126,8 +126,8 @@ function MemberPicker({
                   size={32}
                   status={bot.status}
                 />
-                <span className="flex-1 text-body-lg text-foreground" dir="auto">
-                  {bot.name}
+                <span className="flex-1 text-body-lg text-foreground">
+                  <span dir="auto">{bot.name}</span>
                 </span>
               </button>
               <Checkbox
@@ -371,15 +371,17 @@ export function GroupSettings({
             {pages}
           </section>
         ) : null}
-        <Button
-          variant="destructive-secondary"
-          className="mt-4 w-full"
-          disabled={saving}
-          onClick={() => setConfirmingDelete(true)}
-        >
-          <Trash2 data-icon="inline-start" />
-          <Trans>Delete group</Trans>
-        </Button>
+        {(group.canDelete ?? true) ? (
+          <Button
+            variant="destructive-secondary"
+            className="mt-4 w-full"
+            disabled={saving}
+            onClick={() => setConfirmingDelete(true)}
+          >
+            <Trash2 data-icon="inline-start" />
+            <Trans>Delete group</Trans>
+          </Button>
+        ) : null}
         {confirmingDelete ? (
           <DeleteItemDialog
             item={group}

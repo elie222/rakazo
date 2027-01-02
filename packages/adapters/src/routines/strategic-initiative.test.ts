@@ -9,6 +9,7 @@ import {
   filterStrategicInitiativeTools,
   isStrategicInitiativeRun,
   parkForgottenOpenWork,
+  reconcilePersonalCheckIns,
   reconcileStrategicInitiatives,
   strategicInitiativeToolAllowed,
 } from "./strategic-initiative.js";
@@ -34,6 +35,7 @@ function publisher() {
 function strategicPrisma(options: {
   bots: Array<{
     dailyCheckIns?: boolean;
+    conversationMode?: string;
     id: string;
     spaceId: string;
     userId: string;
@@ -53,6 +55,7 @@ function strategicPrisma(options: {
     runs.push({ id: "run-existing", clientNonce: options.existingNonce, trigger: "routine" });
   }
   const run = {
+    findMany: vi.fn(async () => runs),
     findUnique: vi.fn(
       async ({ where }: { where: { spaceId_clientNonce: { clientNonce: string } } }) => {
         const nonce = where.spaceId_clientNonce.clientNonce;
@@ -60,18 +63,15 @@ function strategicPrisma(options: {
         return found ? { id: found.id } : null;
       },
     ),
-    create: vi.fn(async ({ data }: { data: { clientNonce: string; trigger: string } }) => {
-      if (options.uniqueOnCreate) throw { code: "P2002" };
-      const id = `run-${runs.length + 1}`;
-      runs.push({ id, clientNonce: data.clientNonce, trigger: data.trigger });
-      return { id };
-    }),
-  };
-  const task = {
-    create: vi.fn(async ({ data }: { data: { prompt: string } }) => {
-      tasks.push({ prompt: data.prompt });
-      return { id: `task-${tasks.length}` };
-    }),
+    create: vi.fn(
+      async ({ data }: { data: { clientNonce: string; trigger: string; prompt: string } }) => {
+        if (options.uniqueOnCreate) throw { code: "P2002" };
+        const id = `run-${runs.length + 1}`;
+        tasks.push({ prompt: data.prompt });
+        runs.push({ id, ...data });
+        return { id };
+      },
+    ),
   };
   const prisma = {
     bot: {
@@ -90,10 +90,8 @@ function strategicPrisma(options: {
     scratchpadItem: { updateMany: vi.fn(async () => ({ count: 2 })) },
     $queryRaw: vi.fn(async () => [{ id: "thread-1" }]),
     run,
-    task,
-    $transaction: vi.fn(
-      async (fn: (tx: { run: typeof run; task: typeof task }) => Promise<unknown>) =>
-        fn(prisma as never),
+    $transaction: vi.fn(async (fn: (tx: { run: typeof run }) => Promise<unknown>) =>
+      fn(prisma as never),
     ),
   } as unknown as PrismaClient;
   return { prisma, tasks, runs };
@@ -596,14 +594,17 @@ it("runs the sweep without holding up the reconciler pass", async () => {
 
 it("retries a failed sweep on the next pass", async () => {
   const { prisma } = strategicPrisma({ bots: [] });
-  vi.mocked(prisma.bot.findMany).mockRejectedValueOnce(new Error("connection reset"));
+  vi.mocked(prisma.bot.findMany)
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([])
+    .mockRejectedValueOnce(new Error("connection reset"));
   const { jobs } = publisher();
   const reconcile = createStrategicInitiativeReconciler({ prisma, jobs, billingEnabled: false });
   await reconcile();
   await flush();
   await reconcile();
   await flush();
-  expect(prisma.bot.findMany).toHaveBeenCalledTimes(2);
+  expect(prisma.bot.findMany).toHaveBeenCalledTimes(6);
 });
 
 it("reads the worker model-credit billing flag from deployment settings", async () => {
@@ -620,4 +621,102 @@ it("reads the worker model-credit billing flag from deployment settings", async 
     select: { modelCreditsEnabled: true },
   });
   expect(enqueue).not.toHaveBeenCalled();
+});
+
+it("routes a personal check only to the owner's member thread, once per interval", async () => {
+  const { prisma, runs } = strategicPrisma({
+    bots: [{ ...candidate, conversationMode: "private", scratchpadItems: [] }],
+  });
+  const thread = vi
+    .fn()
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ id: "private", messages: [] })
+    .mockResolvedValue({
+      id: "private",
+      messages: [{ createdAt: new Date("2026-12-01T10:00:00Z") }],
+    });
+  Object.assign(prisma, {
+    thread: { findFirst: thread },
+    connection: { findFirst: async () => ({ id: "crm" }) },
+  });
+  const { jobs, enqueue } = publisher();
+  const opts = { prisma, jobs, now: new Date("2026-12-01T12:00:00Z"), pageSize: 10 };
+  await reconcilePersonalCheckIns(opts);
+  await reconcilePersonalCheckIns(opts);
+  expect(runs).toHaveLength(0);
+  await reconcilePersonalCheckIns(opts);
+  await reconcilePersonalCheckIns(opts);
+  expect(thread).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        memberUserId: candidate.userId,
+        memberBotId: candidate.id,
+        spaceId: candidate.spaceId,
+      },
+    }),
+  );
+  expect(runs).toEqual([
+    expect.objectContaining({ threadId: "private", userId: candidate.userId, trigger: "routine" }),
+  ]);
+  expect(enqueue).toHaveBeenCalledTimes(1);
+});
+
+it("routes a solo personal shared bot's proactive check to its shared thread, and skips it when another member joins", async () => {
+  const { prisma, runs } = strategicPrisma({
+    bots: [{ ...candidate, conversationMode: "shared", scratchpadItems: [] }],
+  });
+  const spaceFindFirst = vi
+    .fn()
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ id: candidate.spaceId });
+  const thread = vi.fn().mockResolvedValue({
+    id: "shared-thread",
+    messages: [{ createdAt: new Date("2026-12-01T10:00:00Z") }],
+  });
+  Object.assign(prisma, {
+    space: { findFirst: spaceFindFirst },
+    thread: { findFirst: thread },
+    connection: { findFirst: async () => ({ id: "crm" }) },
+  });
+  const { jobs, enqueue } = publisher();
+  const opts = { prisma, jobs, now: new Date("2026-12-01T12:00:00Z"), pageSize: 10 };
+  await reconcilePersonalCheckIns(opts);
+  expect(runs).toHaveLength(0);
+  await reconcilePersonalCheckIns(opts);
+  expect(thread).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { spaceId: candidate.spaceId, botId: candidate.id },
+    }),
+  );
+  expect(runs).toEqual([
+    expect.objectContaining({
+      threadId: "shared-thread",
+      userId: candidate.userId,
+      trigger: "routine",
+    }),
+  ]);
+  expect(enqueue).toHaveBeenCalledTimes(1);
+});
+
+it("limits personal reviews to four even with a connected source, and revisits a chat alone just once", async () => {
+  for (const connected of [false, true]) {
+    const { prisma, runs } = strategicPrisma({
+      bots: [{ ...candidate, conversationMode: "private", scratchpadItems: [] }],
+    });
+    const last = new Date("2026-12-01T12:00:00Z");
+    Object.assign(prisma, {
+      thread: { findFirst: async () => ({ id: "private", messages: [{ createdAt: last }] }) },
+      connection: { findFirst: async () => (connected ? { id: "app" } : null) },
+    });
+    const { jobs } = publisher();
+    for (let hours = 24; hours < 48; hours += 4) {
+      await reconcilePersonalCheckIns({
+        prisma,
+        jobs,
+        now: new Date(last.getTime() + hours * 3600000),
+        pageSize: 10,
+      });
+    }
+    expect(runs).toHaveLength(connected ? 4 : 1);
+  }
 });

@@ -1,12 +1,15 @@
 import type { Actor, MessageBlock, SearchHit } from "@rakazo/contracts";
 import { GROUP_MEMBER_MIN } from "@rakazo/contracts";
 import {
+  artifactTypeLabel,
   displayName,
   escapeJsonSearchWildcards,
   escapeSearchWildcards,
   extractLinksFromText,
+  formatFileSize,
   matchesSearchQuery,
   snippetAroundMatch,
+  visibleTranscriptBlock,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -28,12 +31,22 @@ const SEARCH_LIMIT = 25;
 const CONVERSATION_HIT_LIMIT = 5;
 /** Recent encrypted messages scanned when no query term is long enough to be indexed. */
 const UNINDEXED_SCAN_LIMIT = 200;
+/** Block fields that hold kinds, ids and codes a person never sees; a receipt does show its id. */
+const HIDDEN_FIELD =
+  /^(kind|type|mimeType|detailFormat|input|role|id|publicKey|sealedValues)$|Ids?$/;
+const SHOWN_FIELD = "reportId";
+/** A message's visible strings, so that no field name or kind fills the candidate pages. */
+const SHOWN_STRINGS = `$.** ? (@.type() == "object").keyvalue() ? (@.key == "${SHOWN_FIELD}" || !(@.key like_regex "${HIDDEN_FIELD.source}")).value[*] ? (@.type() == "string")`;
 
 /**
  * A delivery is the bot's prompt, hidden in chat, so it is never a result. Filtered before
  * paging so deliveries can't fill the candidate pages; `kind` stays plaintext when encrypted.
  */
 const NOT_DELIVERY = Prisma.sql`NOT (m.blocks @> ${JSON.stringify([{ kind: "delivery" }])}::jsonb)`;
+
+function fileSnippet({ mimeType, size }: { mimeType: string; size: number }): string {
+  return [artifactTypeLabel(mimeType), formatFileSize(size)].filter(Boolean).join(" · ");
+}
 
 interface MessageMatch {
   sql: Prisma.Sql;
@@ -47,7 +60,10 @@ async function messageMatch(
   spaceId: string,
   query: string,
 ): Promise<MessageMatch> {
-  const plaintext = Prisma.sql`m.blocks::text ILIKE ${`%${escapeJsonSearchWildcards(query)}%`}`;
+  const plaintext = Prisma.sql`(m.blocks::text ILIKE ${`%${escapeJsonSearchWildcards(query)}%`}
+    AND EXISTS (
+      SELECT 1 FROM jsonb_path_query(m.blocks, ${SHOWN_STRINGS}::jsonpath) AS shown(value)
+      WHERE shown.value #>> '{}' ILIKE ${`%${escapeSearchWildcards(query)}%`}))`;
   const encryption = contentEncryptionOf(prisma);
   if (!encryption) return { sql: plaintext, limit: SEARCH_LIMIT, pages: 1 };
   const [prefixTokens, pairTokens] = await Promise.all([
@@ -317,7 +333,7 @@ export async function querySpaceSearch(
         botId: artifact.botId,
         botName: artifact.bot.name,
         title: artifact.name,
-        snippet: `${artifact.mimeType}, ${artifact.size} bytes`,
+        snippet: fileSnippet(artifact),
         artifactId: artifact.id,
         messageId: message.id,
         seq: message.seq,
@@ -358,7 +374,7 @@ export async function querySpaceSearch(
         groupId: artifact.groupId,
         groupName: artifact.group.name,
         title: artifact.name,
-        snippet: `${artifact.mimeType}, ${artifact.size} bytes`,
+        snippet: fileSnippet(artifact),
         artifactId: artifact.id,
         messageId: message.id,
         seq: message.seq,
@@ -430,7 +446,7 @@ export async function querySpaceSearch(
   for (const scope of scopes) {
     for await (const rows of messagePages(prisma, match, scope, signal)) {
       for (const row of rows) {
-        pushMessageHits(storedMessageBlocks(row), {
+        pushMessageHits(storedMessageBlocks(row).map(visibleTranscriptBlock), {
           botId: row.botId,
           botName: row.botName,
           groupId: row.groupId,
@@ -495,7 +511,7 @@ function pushMessageHits(
       }
     }
   }
-  if (!messageHit && matchesSearchQuery(ctx.query, JSON.stringify(blocks))) {
+  if (!messageHit && showsMatch(ctx.query, blocks)) {
     ctx.push({
       kind: "message",
       ...destination,
@@ -505,4 +521,13 @@ function pushMessageHits(
       seq: ctx.seq,
     });
   }
+}
+
+function showsMatch(query: string, value: unknown): boolean {
+  if (typeof value === "string") return matchesSearchQuery(query, value);
+  if (!value || typeof value !== "object") return false;
+  return Object.entries(value).some(
+    ([field, item]) =>
+      (field === SHOWN_FIELD || !HIDDEN_FIELD.test(field)) && showsMatch(query, item),
+  );
 }

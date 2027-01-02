@@ -8,20 +8,28 @@ function asksToReviewContent(question: string): boolean {
   );
 }
 
-/** Rebuilds the extra questions field by field, as the first question's arguments are. */
-export function moreQuestionsArgument(raw: unknown): { more_questions?: unknown } {
-  if (raw == null || (Array.isArray(raw) && !raw.length)) return {};
-  if (!Array.isArray(raw)) return { more_questions: raw };
+function normalizeQuestionEntry(entry: unknown, fallbackQuestion = "") {
+  const { question, multiple, options } = (entry ?? {}) as Record<string, unknown>;
   return {
-    more_questions: raw.map((entry) => {
-      const { question, multiple, options } = (entry ?? {}) as Record<string, unknown>;
-      return {
-        question: String(question ?? ""),
-        ...(multiple === true ? { multiple: true as const } : {}),
-        options: Array.isArray(options) ? options.map(String) : options,
-      };
-    }),
+    question: String(question ?? fallbackQuestion),
+    ...(multiple === true ? { multiple: true as const } : {}),
+    // Keep a missing/invalid options value as-is so schema minItems can reject it;
+    // coercing to [] would look like a valid empty list upstream.
+    options: Array.isArray(options) ? options.map(String) : options,
   };
+}
+
+/** Rebuilds the questions list field by field, dropping stray per-question detail. */
+export function questionsArgument(raw: Record<string, unknown>): { questions: unknown } {
+  if (raw.questions !== undefined) {
+    if (!Array.isArray(raw.questions)) return { questions: raw.questions };
+    return { questions: raw.questions.map((entry) => normalizeQuestionEntry(entry)) };
+  }
+  // Legacy single-question fallback for callers or tests still sending top-level question/options.
+  if (raw.question !== undefined || raw.options !== undefined) {
+    return { questions: [normalizeQuestionEntry(raw, "What should I use?")] };
+  }
+  return { questions: raw.questions };
 }
 
 function askedQuestion(args: Record<string, unknown>, reviewable: boolean) {
@@ -68,11 +76,17 @@ export function askUserEvent(
 ): Extract<AgentRuntimeEvent, { type: "ask" }> {
   const detail = typeof args.detail === "string" ? args.detail : "";
   const reviewable = Boolean(detail.trim()) || hasNarrated;
-  const more = Array.isArray(args.more_questions) ? args.more_questions : [];
-  if (more.length > 3) throw new Error("ask_user asks at most four questions");
+  const rawQuestions = Array.isArray(args.questions)
+    ? args.questions
+    : args.question !== undefined || args.options !== undefined
+      ? [args]
+      : [];
+  if (rawQuestions.length < 1 || rawQuestions.length > 4) {
+    throw new Error("ask_user requires one to four questions");
+  }
   let options = 0;
-  const questions = [args, ...more].map((entry) => {
-    const question = askedQuestion(entry, reviewable);
+  const questions = rawQuestions.map((entry) => {
+    const question = askedQuestion((entry ?? {}) as Record<string, unknown>, reviewable);
     return {
       ...question,
       // Unique across the card, so a pick names one option of one question.
@@ -84,7 +98,7 @@ export function askUserEvent(
     type: "ask",
     ...(detail ? { detail } : {}),
     ...(args.detail_markdown === true ? { detailMarkdown: true as const } : {}),
-    ...(more.length
+    ...(questions.length > 1
       ? {
           text: questions.map((asked, index) => `${index + 1}. ${asked.text}`).join("\n"),
           questions,

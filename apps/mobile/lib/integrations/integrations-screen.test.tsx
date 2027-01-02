@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -9,7 +9,11 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Integrations from "../../app/(settings)/integrations";
+import OnboardingApps from "../../app/(settings)/onboarding/apps";
 import { ConnectorIcon } from "../../components/integrations/connector-icon";
+// Preload the react-native wrapper before ctrl-dom's VirtualClock runs so the dynamic
+// import in browser-auth resolves on the next microtask instead of racing Vite's first transform.
+import "../platform/browser-auth-native";
 import { queryClient, rpcQuery } from "../query/query";
 
 const state = vi.hoisted(() => ({
@@ -20,6 +24,9 @@ const state = vi.hoisted(() => ({
   space: "space-a",
   focused: true,
   authSession: vi.fn(),
+  openURL: vi.fn(),
+  urlListeners: new Set<(event: { url: string }) => void>(),
+  appStateListeners: new Set<(state: string) => void>(),
   headerMenu: false,
   navigation: { setOptions: vi.fn() },
   headerRight: null as (() => ReactNode) | null,
@@ -28,6 +35,7 @@ const state = vi.hoisted(() => ({
   organization: null as { name: string; role: string; memberCount: number } | null,
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../layout/content-bottom-inset", () => ({ useContentBottomInset: () => 0 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../api/roster-signals", () => ({ useLiveStream: () => {} }));
 vi.mock("expo-router", () => ({
@@ -73,6 +81,7 @@ vi.mock("../native/native", () => ({
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../native/announce", () => ({ announceToScreenReader: vi.fn() }));
+vi.mock("../native/haptics", () => ({ hapticSelection: () => undefined }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => state.headerMenu }));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({
@@ -106,6 +115,7 @@ vi.mock("../../components/native/native-symbol", () => ({
 vi.mock("../../components/ui/row-accessories", () => ({ Chevron: () => null }));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 vi.mock("../../components/ui/menu-picker", () => ({
   MenuPicker: ({
@@ -223,7 +233,19 @@ vi.mock("react-native", () => {
     StyleSheet: { create: (styles: unknown) => styles },
     useWindowDimensions: () => ({ width: 390 }),
     Alert: { alert: vi.fn() },
-    Linking: { openURL: vi.fn() },
+    Linking: {
+      openURL: state.openURL,
+      addEventListener: (_event: string, listener: (event: { url: string }) => void) => {
+        state.urlListeners.add(listener);
+        return { remove: () => state.urlListeners.delete(listener) };
+      },
+    },
+    AppState: {
+      addEventListener: (_event: string, listener: (nextState: string) => void) => {
+        state.appStateListeners.add(listener);
+        return { remove: () => state.appStateListeners.delete(listener) };
+      },
+    },
     Platform: {
       OS: "ios",
       select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
@@ -260,6 +282,13 @@ beforeEach(() => {
   state.focused = true;
   state.lastBot.mockReset().mockResolvedValue("");
   state.authSession.mockReset().mockResolvedValue({ type: "cancel" });
+  state.urlListeners.clear();
+  state.appStateListeners.clear();
+  state.openURL.mockReset().mockImplementation(async () => {
+    for (const listener of [...state.urlListeners]) {
+      listener({ url: "rakazo://mcp-oauth?error=access_denied&state=mobile-session" });
+    }
+  });
   queryClient.clear();
   state.headerMenu = false;
   state.organization = null;
@@ -1234,7 +1263,7 @@ it("opens the saved server for client setup when registration is restricted", as
     pathname: "/mcp-server",
     params: { id: "restricted" },
   });
-  expect(state.authSession).not.toHaveBeenCalled();
+  expect(state.openURL).not.toHaveBeenCalled();
 });
 
 it("registers an OAuth MCP server and starts the existing browser callback flow", async () => {
@@ -1265,8 +1294,7 @@ it("registers an OAuth MCP server and starts the existing browser callback flow"
     }
     return fallback?.(proc, args);
   });
-  const browser = deferred<{ type: "success"; url: string }>();
-  state.authSession.mockReturnValue(browser.promise);
+  state.openURL.mockResolvedValueOnce(undefined);
   await openMcpSource();
   await act(async () => {
     [...container.querySelectorAll("button")]
@@ -1290,20 +1318,16 @@ it("registers an OAuth MCP server and starts the existing browser callback flow"
     { serverId: "oauth-server", client: "mobile" },
     expect.anything(),
   );
-  expect(state.authSession).toHaveBeenCalledWith(
-    "https://identity.example.test/authorize",
-    "rakazo://mcp-oauth",
-  );
+  expect(state.openURL).toHaveBeenCalledWith("https://identity.example.test/authorize");
 
   const row = () => container.querySelector('[data-testid="registered-mcp-server"]');
   expect(row()?.textContent).toBe("TTestNot connectedConnect");
 
-  await act(async () =>
-    browser.resolve({
-      type: "success",
-      url: "rakazo://mcp-oauth?code=code-1&state=mobile-session",
-    }),
-  );
+  await act(async () => {
+    for (const listener of [...state.urlListeners]) {
+      listener({ url: "rakazo://mcp-oauth?code=code-1&state=mobile-session" });
+    }
+  });
   await settle();
   expect(state.rpc).toHaveBeenCalledWith(
     "mcp/oauth/complete",
@@ -1360,10 +1384,7 @@ it("saves a sign-in preset at its default address and signs in through the in-ap
     { serverId: "gateway-server", client: "mobile" },
     expect.anything(),
   );
-  expect(state.authSession).toHaveBeenCalledWith(
-    "https://gateway.example.test/authorize",
-    "rakazo://mcp-oauth",
-  );
+  expect(state.openURL).toHaveBeenCalledWith("https://gateway.example.test/authorize");
 });
 
 const expiredServer = {
@@ -1443,9 +1464,8 @@ it("starts the browser sign-in for a new OAuth server when the following refresh
   await press("Verify and add");
   expect(container.querySelector('input[placeholder="https://example.com/mcp"]')).toBeNull();
   expect(container.textContent).toContain("Could not load integrations");
-  expect(state.authSession).toHaveBeenCalledWith(
+  expect(state.openURL).toHaveBeenCalledWith(
     "https://identity.example.test/authorize-after-failed-refresh",
-    "rakazo://mcp-oauth",
   );
 });
 
@@ -1478,7 +1498,7 @@ it("does not start an OAuth source's sign-in once the screen is left", async () 
     expect.anything(),
     expect.anything(),
   );
-  expect(state.authSession).not.toHaveBeenCalled();
+  expect(state.openURL).not.toHaveBeenCalled();
 });
 
 it.each(["Space", "form"])(
@@ -1569,6 +1589,52 @@ it("starts the next app at once when a waiting connection is replaced, without r
   expect(state.rpc.mock.calls.filter(([proc]) => proc === "connections/begin")).toHaveLength(2);
   expect(catalogReads()).toBe(before);
   expect(container.textContent).not.toContain("Could not connect");
+});
+
+it("starts the onboarding app tapped while another sign-in waits, but not after leaving", async () => {
+  const apps = ["Gmail", "GitHub"].map((name) => ({
+    ...item,
+    slug: name.toLowerCase(),
+    name,
+    logo: "",
+    connected: false,
+  }));
+  cached(apps, []);
+  const gmailRead = deferred<unknown>();
+  state.rpc.mockImplementation((proc: string, input?: Record<string, string>) => {
+    if (proc === "connections/begin")
+      return Promise.resolve({ connectionId: input?.provider, authorizationUrl: null });
+    if (proc !== "connections/complete") return new Promise(() => undefined);
+    if (input?.connectionId === "gmail") return gmailRead.promise;
+    return Promise.resolve({ ...account, status: "pending" });
+  });
+  await render(<OnboardingApps />);
+  const row = (name: string) =>
+    [...container.querySelectorAll("button")].find((entry) => entry.textContent.includes(name));
+  const spinning = () =>
+    container.querySelector('[role="progressbar"]')?.closest("button")?.textContent;
+  const begun = () =>
+    state.rpc.mock.calls
+      .filter(([proc]) => proc === "connections/begin")
+      .map(([, input]) => input.provider);
+  await act(async () => row("Gmail")?.click());
+  await settle();
+
+  await act(async () => row("GitHub")?.click());
+  await settle();
+  expect(begun()).toEqual(["gmail", "github"]);
+  // Gmail's last read answers late and changes nothing.
+  await act(async () => gmailRead.resolve({ ...account, status: "connected" }));
+  await settle();
+  expect(spinning()).toContain("GitHub");
+  expect(container.textContent).not.toContain("Could not connect");
+
+  await act(async () => {
+    row("Gmail")?.click();
+    button("Not now")?.click();
+  });
+  await settle();
+  expect(begun()).toEqual(["gmail", "github"]);
 });
 
 it("does not tell onboarding about an app once another Space is selected", async () => {
@@ -1810,10 +1876,7 @@ it("auto-searches the public catalog when nothing matches locally, and signs in 
     { name: "Tracker", endpoint: "https://mcp.tracker.example/mcp", client: "mobile" },
     expect.anything(),
   );
-  expect(state.authSession).toHaveBeenCalledWith(
-    "https://identity.example.test/authorize",
-    "rakazo://mcp-oauth",
-  );
+  expect(state.openURL).toHaveBeenCalledWith("https://identity.example.test/authorize");
   expect(state.rpc).not.toHaveBeenCalledWith(
     "mcp/oauth/complete",
     expect.anything(),
@@ -1825,6 +1888,7 @@ it("auto-searches the public catalog when nothing matches locally, and signs in 
 
 it("offers Connect on a catalog server whose sign-in failed", async () => {
   mockCatalogConnect();
+  state.openURL.mockRejectedValue(new Error("The browser could not open"));
   state.authSession.mockRejectedValue(new Error("The browser could not open"));
   await render();
   await act(async () => catalog.resolve([]));
@@ -1845,8 +1909,7 @@ it("shows a catalog server added while another category was open", async () => {
     skippedEntries: 0,
   });
   mockCatalogConnect();
-  const browser = deferred<{ type: "cancel" }>();
-  state.authSession.mockReturnValue(browser.promise);
+  state.openURL.mockResolvedValueOnce(undefined);
   await render();
   await act(async () => catalog.resolve([]));
   await settle();
@@ -1854,7 +1917,11 @@ it("shows a catalog server added while another category was open", async () => {
   await press("Search public MCP directory");
   await press("Connect");
   await press("Security & Ops");
-  await act(async () => browser.resolve({ type: "cancel" }));
+  await act(async () => {
+    for (const listener of [...state.urlListeners]) {
+      listener({ url: "rakazo://mcp-oauth?error=access_denied&state=mobile-session" });
+    }
+  });
   await settle();
   await press("All");
 

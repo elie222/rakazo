@@ -84,7 +84,10 @@ async function runSearchSources(
   if (source === "paid_services") return paidSource ? [paidSource] : [];
 
   const sources: ToolSearchSource[] = [];
-  if (deps.connector && !ctx.source.nonOwnerMessagingRun)
+  if (
+    deps.connector &&
+    (!ctx.source.nonOwnerMessagingRun || ctx.source.teamChatAccess === "knowledge_and_apps")
+  )
     sources.push(
       connectorCatalogSource(deps.connector, context, ctx.tools.offered, `find-tool:${runId}`),
     );

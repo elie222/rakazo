@@ -255,7 +255,6 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
       { id: bot.id, name: bot.name },
       stuckText,
       "result",
-      { forceUnread: true },
     ).catch((error) => getLogger().error("bot message loop-guard return", error));
   }
   ctx.abortController.abort();

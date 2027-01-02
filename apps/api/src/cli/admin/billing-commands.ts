@@ -271,7 +271,7 @@ async function invoiceCredits(
   // Credits that lapsed but are not expired yet would otherwise inflate the balance.
   const [account, entry] = await Promise.all([
     unexpiredCreditAccount(prisma, organizationId),
-    prisma.modelCreditEntry.findUnique({
+    prisma.billingEntry.findUnique({
       where: { source: `purchase:${refund.creditPurchaseId}` },
     }),
   ]);
@@ -280,7 +280,7 @@ async function invoiceCredits(
   const [lot, spent] = await Promise.all([
     purchase ? prisma.modelCreditLot.findUnique({ where: { id: purchase.id } }) : null,
     // The purchase is recorded once the payment settles, which can be well after the invoice date.
-    prisma.modelCreditEntry.groupBy({
+    prisma.billingEntry.groupBy({
       by: ["model"],
       where: {
         organizationId,

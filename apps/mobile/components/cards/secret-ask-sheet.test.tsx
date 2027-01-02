@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { BLOCKED_ITEM_ANSWER, UNCHOSEN_ITEM_ANSWER } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -134,6 +134,7 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../../lib/native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../native/native-action-button", () => ({

@@ -44,11 +44,10 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
       const askUser = this.tools.find((tool) => tool.name === "ask_user");
       if (!askUser) throw new Error("ask_user tool missing");
       // The real agent prepares the model's arguments before executing them.
+      const first = { question: fakeAgentState.question, options: fakeAgentState.options };
       const raw = {
-        question: fakeAgentState.question,
-        options: fakeAgentState.options,
+        questions: Array.isArray(fakeAgentState.more) ? [first, ...fakeAgentState.more] : [first],
         ...(fakeAgentState.detail === undefined ? {} : { detail: fakeAgentState.detail }),
-        ...(fakeAgentState.more === undefined ? {} : { more_questions: fakeAgentState.more }),
       };
       if (fakeAgentState.viaUseTool) {
         const useTool = this.tools.find((tool) => tool.name === "use_tool");
@@ -200,7 +199,10 @@ describe("Pi choice asks", () => {
         type: "tool",
         name: "ask_user",
         args: expect.objectContaining({
-          more_questions: [{ question: "Which day?", options: ["Monday", "Tuesday"] }],
+          questions: [
+            { question: "Which city should I use?", options: ["Berlin", "Seoul", "Toronto"] },
+            { question: "Which day?", options: ["Monday", "Tuesday"] },
+          ],
         }),
       }),
     );

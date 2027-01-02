@@ -42,6 +42,16 @@ export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
 /** The effort a thinking model runs at when nothing chose one. */
 export const DEFAULT_THINKING_LEVEL = "medium" satisfies ThinkingLevel;
 
+const ModelProviderIdSchema = z.string().trim().min(1).max(80);
+const ModelIdSchema = z.string().trim().min(1).max(200);
+
+/** Nullable model override fields accepted by bot and routine update inputs. */
+export const OptionalModelChoiceFields = {
+  modelProvider: ModelProviderIdSchema.nullable().optional(),
+  modelId: ModelIdSchema.nullable().optional(),
+  thinkingLevel: ThinkingLevelSchema.nullable().optional(),
+};
+
 /** Filters raw values (from an ACP CLI or stored secret) to unique, valid thinking levels. */
 export function parseThinkingLevels(values: readonly unknown[]): ThinkingLevel[] {
   const levels: ThinkingLevel[] = [];

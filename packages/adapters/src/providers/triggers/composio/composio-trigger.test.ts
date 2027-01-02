@@ -24,14 +24,12 @@ function fakeClient(overrides: Partial<ComposioTriggersClient> = {}): ComposioTr
 
 describe("ComposioTriggerProvider", () => {
   it("stays off until both COMPOSIO_API_KEY and COMPOSIO_WEBHOOK_SECRET are set", () => {
-    expect(composioTriggerConfigFromEnv({})).toBeUndefined();
-    expect(composioTriggerConfigFromEnv({ COMPOSIO_API_KEY: "k" })).toBeUndefined();
-    expect(
-      composioTriggerConfigFromEnv({
-        COMPOSIO_API_KEY: "k",
-        COMPOSIO_WEBHOOK_SECRET: "whsec_test",
-      }),
-    ).toEqual({ apiKey: "k", webhookSecret: "whsec_test" });
+    expect(composioTriggerConfigFromEnv()).toBeUndefined();
+    expect(composioTriggerConfigFromEnv("k")).toBeUndefined();
+    expect(composioTriggerConfigFromEnv("k", "whsec_test")).toEqual({
+      apiKey: "k",
+      webhookSecret: "whsec_test",
+    });
   });
 
   it("creates and deletes trigger instances via the Composio triggers client", async () => {
@@ -81,6 +79,7 @@ describe("ComposioTriggerProvider", () => {
       loadAccounts: async () => [],
     });
     expect(missing).toEqual({ kind: "unauthorized" });
+    expect(client.verifyWebhook).not.toHaveBeenCalled();
 
     const invalid = await provider.verifyAndParseWebhook({
       rawBody: "{}",
@@ -281,7 +280,6 @@ describe("ComposioTriggerProvider", () => {
     expect(outcome.events).toHaveLength(1);
     expect(outcome.events[0]?.configHash).toBe("hash_web");
 
-    // Unknown trigger ID must be ignored rather than falling back to unrelated subscriptions.
     const unknown = await provider.verifyAndParseWebhook({
       rawBody: "{}",
       headers: new Headers({

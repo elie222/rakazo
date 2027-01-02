@@ -8,6 +8,7 @@ import { ChevronLeft } from "lucide-react";
 import { useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AskCard } from "../components/messages/AskCard";
+import { LazyOutgoingDraftCard } from "../components/messages/LazyOutgoingDraftCard";
 import { PageLoading } from "../components/PageLoading";
 import { WindowChrome } from "../components/WindowChrome";
 import { askDraftKey } from "../lib/composer/composer-draft";
@@ -98,24 +99,33 @@ function ConversationAsks({ conversationId }: { conversationId: string }) {
           ) : cards.length === 0 ? (
             <p className="text-body text-muted-foreground">{t`Nothing is waiting on you here.`}</p>
           ) : (
-            cards.map(({ message, block, key }) => (
-              <AskCard
-                key={key}
-                block={block}
-                draftKey={message.botId && askDraftKey({ botId: message.botId }, message.id)}
-                canAnswer
-                canDismiss
-                rpc={rpc}
-                onAnswer={(text, fields, remember) =>
-                  answer(message, {
-                    answer: text,
-                    ...(fields ? { fields } : {}),
-                    ...(remember === false ? { remember } : {}),
-                  })
-                }
-                onDismiss={() => answer(message, { answer: "", dismiss: true })}
-              />
-            ))
+            cards.map(({ message, block, key }) =>
+              block.outgoingDraft ? (
+                <LazyOutgoingDraftCard
+                  key={key}
+                  block={block}
+                  canAnswer
+                  onAnswer={(text) => answer(message, { answer: text })}
+                />
+              ) : (
+                <AskCard
+                  key={key}
+                  block={block}
+                  draftKey={message.botId && askDraftKey({ botId: message.botId }, message.id)}
+                  canAnswer
+                  canDismiss
+                  rpc={rpc}
+                  onAnswer={(text, fields, remember) =>
+                    answer(message, {
+                      answer: text,
+                      ...(fields ? { fields } : {}),
+                      ...(remember === false ? { remember } : {}),
+                    })
+                  }
+                  onDismiss={() => answer(message, { answer: "", dismiss: true })}
+                />
+              ),
+            )
           )}
         </main>
       )}

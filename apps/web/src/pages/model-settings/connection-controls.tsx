@@ -65,10 +65,13 @@ export function ConnectionControls({
   setRegion,
   setPasteCode,
   setZeroDataRetention,
+  setDaybreak,
   submitOAuthCode,
+  submittingCode,
   subscriptionSignIn,
   updateApiKey,
   zeroDataRetention,
+  daybreak,
 }: Pick<
   ModelSettingsState,
   | "acceptsKey"
@@ -111,10 +114,13 @@ export function ConnectionControls({
   | "setRegion"
   | "setPasteCode"
   | "setZeroDataRetention"
+  | "setDaybreak"
   | "submitOAuthCode"
+  | "submittingCode"
   | "subscriptionSignIn"
   | "updateApiKey"
   | "zeroDataRetention"
+  | "daybreak"
 >) {
   const { t } = useLingui();
   const adviceId = useId();
@@ -133,12 +139,11 @@ export function ConnectionControls({
     credential?.signInExpiresAt && !credential.reconnectRequired
       ? daysUntilSignInExpiry(credential.signInExpiresAt)
       : null;
+  const calmRenew =
+    credential?.authKind === "oauth" && !credential.reconnectRequired && expiringDays === null;
   return !isOpenAiCompatible ? (
     <>
-      {subscriptionSignIn &&
-      (credential?.authKind !== "oauth" ||
-        credential.reconnectRequired ||
-        Boolean(credential.signInExpiresAt)) ? (
+      {subscriptionSignIn ? (
         <div className="mt-5 first:mt-0">
           {expiringDays !== null && !oauth ? (
             <Notice tone="warning" className="mb-3">
@@ -151,7 +156,11 @@ export function ConnectionControls({
           ) : null}
           <SubscriptionSignInSteps
             oauth={oauth}
-            setup={selected?.signInSetup}
+            setup={
+              credential?.authKind === "oauth" && !oauth && !credential.reconnectRequired
+                ? undefined
+                : selected?.signInSetup
+            }
             startLabel={
               credential?.authKind === "oauth" ? (
                 <Trans>Sign in again</Trans>
@@ -159,6 +168,8 @@ export function ConnectionControls({
                 (selected?.oauthLabel ?? t`Sign in`)
               )
             }
+            startVariant={calmRenew ? "secondary" : undefined}
+            startSize={calmRenew ? "sm" : undefined}
             starting={oauthPending}
             disabled={busy}
             onStart={() => beginSelectedSubscriptionSignIn()}
@@ -169,10 +180,25 @@ export function ConnectionControls({
             codeCopied={codeCopied}
             onCopyCode={copyOAuthCode}
             pasteCode={pasteCode}
+            submittingCode={submittingCode}
             onPasteCodeChange={setPasteCode}
             onSubmitCode={() => void submitOAuthCode()}
             onPageOpened={() => reportSignInStep("page_opened")}
             endAligned
+          />
+        </div>
+      ) : null}
+
+      {credential?.authKind === "oauth" && (credential.daybreakControl || credential.daybreak) ? (
+        <div className="mt-5 first:mt-0 flex items-center justify-between gap-3">
+          <Label htmlFor="model-daybreak" className="text-body font-normal">
+            <Trans>Daybreak</Trans>
+          </Label>
+          <Switch
+            id="model-daybreak"
+            checked={daybreak}
+            disabled={busy}
+            onCheckedChange={setDaybreak}
           />
         </div>
       ) : null}

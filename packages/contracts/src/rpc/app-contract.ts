@@ -22,13 +22,13 @@ import { skillsRpc } from "../skills/skills-rpc.js";
 import { spacesRpc } from "../spaces/spaces-rpc.js";
 import { threadsRpc } from "../threads/threads-rpc.js";
 
-export const appContract = {
+// Split the declaration so TypeScript can emit the router without expanding every schema inline.
+const otherRpc = {
   ...accountRpc,
   ...billingRpc,
   ...spacesRpc,
   ...serverRpc,
   ...browserSyncRpc,
-  ...computersRpc,
   ...devicesRpc,
   ...modelsRpc,
   ...botsRpc,
@@ -43,7 +43,8 @@ export const appContract = {
   ...runsRpc,
 };
 
-export type AppContract = typeof appContract;
+export type AppContract = typeof otherRpc & typeof computersRpc;
+export const appContract: AppContract = { ...otherRpc, ...computersRpc };
 
 type ProcedurePaths<Router, Prefix extends string = ""> = {
   [Key in keyof Router & string]: Router[Key] extends AnyContractProcedure

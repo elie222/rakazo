@@ -38,6 +38,22 @@ const calls = vi.hoisted(() => ({
   approve: vi.fn(async () => ({ ok: true })),
   choose: vi.fn(),
   dismissFocus: vi.fn(),
+  billingStatus: vi.fn(
+    async (): Promise<Record<string, unknown>> => ({
+      state: "trialing",
+      canManage: true,
+      canEndTrial: true,
+      cancelAtPeriodEnd: false,
+      byokPriceCents: 2000,
+      byokInterval: "month",
+    }),
+  ),
+  endTrial: vi.fn(
+    async (): Promise<Record<string, unknown>> => ({
+      state: "active",
+      canManage: true,
+    }),
+  ),
 }));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
@@ -54,6 +70,10 @@ vi.mock("../../../lib/query/rpc", () => {
     },
     capabilities: {
       install: calls.capabilitiesInstall,
+    },
+    billing: {
+      status: calls.billingStatus,
+      endTrial: calls.endTrial,
     },
     mcp: {
       oauth: { begin: calls.oauthBegin },
@@ -440,7 +460,7 @@ it.each([true, false])(
         ),
       );
       await vi.waitFor(() =>
-        expect(host.textContent).toContain(exists ? "Gmail (Work)" : "Add another"),
+        expect(host.textContent).toContain(exists ? "Gmail (Work)" : "Add account"),
       );
       expect(host.querySelector("button")?.disabled).toBe(!exists);
     } finally {
@@ -486,7 +506,7 @@ it.each([true, false])(
           </QueryClientProvider>,
         ),
       );
-      expect(host.textContent).not.toContain("Add another");
+      expect(host.textContent).not.toContain("Add account");
       refresh.resolve([account]);
       await vi.waitFor(() => expect(host.textContent).toContain(account.name));
       calls.mcpConnect.mockResolvedValueOnce({
@@ -506,9 +526,9 @@ it.each([true, false])(
       await vi.waitFor(() =>
         expect(host.querySelector('[data-testid="mcp-oauth-client-setup"]')).toBeNull(),
       );
-      if (child) expect(host.textContent).toContain("Add another");
+      if (child) expect(host.textContent).toContain("Add account");
       else {
-        expect(host.textContent).not.toContain("Add another");
+        expect(host.textContent).not.toContain("Add account");
         calls.mcpConnect.mockRejectedValueOnce(new Error("Account removed"));
         await act(async () => host.querySelector("button")?.click());
         expect(calls.mcpConnect).toHaveBeenLastCalledWith(
@@ -521,71 +541,97 @@ it.each([true, false])(
   },
 );
 
-it("adds a separate account directly when the original is signed in", async () => {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  calls.mcpConnect.mockClear();
-  calls.mcpList
-    .mockRejectedValueOnce(Object.assign(new Error("Access denied"), { status: 403 }))
-    .mockResolvedValueOnce([
-      { id: "original", name: "Personal", enabled: true, oauthStatus: "connected" },
-      {
-        id: "second",
-        accountOfId: "original",
-        name: "Gmail (Work)",
-        enabled: true,
-        oauthStatus: "connected",
-      },
-    ]);
-  try {
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <AppConnectCard
-            botId="bot"
-            threadId="chat"
-            messageId="card"
-            block={{
-              kind: "app_connect",
-              connectorId: "mcp_preset",
-              provider: "gmail",
-              name: "Gmail",
-              description: "",
-              logo: null,
-              status: "pending",
-              accountParentId: "original",
-            }}
-          />
-        </QueryClientProvider>,
-      ),
-    );
-    await vi.waitFor(() => expect(host.textContent).toContain("Retry loading accounts"));
-    await act(async () => host.querySelector("button")?.click());
-    expect(calls.mcpConnect).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(host.textContent).toContain("Gmail (Work)"));
-    expect(host.textContent).toContain("Personal");
-    expect(host.textContent).toContain("Use existing");
-    await act(async () =>
-      Array.from(host.querySelectorAll("button"))
-        .find((el) => el.textContent === "Add another account")!
-        .click(),
-    );
-    expect(calls.mcpConnect).toHaveBeenCalledWith(
-      expect.objectContaining({
-        account: expect.objectContaining({ id: "original", addName: null }),
-      }),
-    );
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-  }
-});
+it.each(["Personal", "Gmail (Work)", "new"])(
+  "waits for an explicit account choice after retrying the list (%s)",
+  async (choice) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    calls.mcpConnect.mockClear();
+    calls.mcpList
+      .mockRejectedValueOnce(Object.assign(new Error("Access denied"), { status: 403 }))
+      .mockResolvedValueOnce([
+        { id: "original", name: "Personal", enabled: true, oauthStatus: "connected" },
+        {
+          id: "second",
+          accountOfId: "original",
+          name: "Gmail (Work)",
+          enabled: true,
+          oauthStatus: "connected",
+        },
+      ]);
+    try {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <AppConnectCard
+              botId="bot"
+              threadId="chat"
+              messageId="card"
+              block={{
+                kind: "app_connect",
+                connectorId: "mcp_preset",
+                provider: "gmail",
+                name: "Gmail",
+                description: "",
+                logo: null,
+                status: "pending",
+                accountParentId: "original",
+              }}
+            />
+          </QueryClientProvider>,
+        ),
+      );
+      await vi.waitFor(() => expect(host.textContent).toContain("Retry loading accounts"));
+      await act(async () => host.querySelector("button")?.click());
+      expect(calls.mcpConnect).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(host.textContent).toContain("Gmail (Work)"));
+      const click = (label: string) =>
+        act(async () => {
+          Array.from(host.querySelectorAll("button"))
+            .find((el) => el.textContent === label)!
+            .click();
+        });
+      expect(host.querySelector("input")).toBeNull();
+      if (choice !== "new") {
+        await click(`Use ${choice}`);
+        expect(calls.mcpConnect).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            account: expect.objectContaining({
+              id: choice === "Personal" ? "original" : "second",
+              addName: undefined,
+            }),
+          }),
+        );
+        return;
+      }
+      await click("Add another account");
+      expect(calls.mcpConnect).not.toHaveBeenCalled();
+      expect(host.querySelector("input")).not.toBeNull();
+      await click("Cancel");
+      expect(host.querySelector("input")).toBeNull();
+      expect(calls.mcpConnect).not.toHaveBeenCalled();
+      await click("Add another account");
+      await click("Add account");
+      expect(calls.mcpConnect).toHaveBeenCalledWith(
+        expect.objectContaining({
+          account: expect.objectContaining({ id: "original", addName: null }),
+        }),
+      );
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  },
+);
 
 it("retries sign-in on the new inbox without creating another or authorizing the original", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
+  calls.mcpList.mockResolvedValueOnce([
+    { id: "original", name: "Personal", enabled: true, oauthStatus: "connected" },
+  ]);
   calls.mcpConnect.mockClear();
   calls.mcpConnect.mockResolvedValueOnce({
     server: {
@@ -621,9 +667,9 @@ it("retries sign-in on the new inbox without creating another or authorizing the
     );
     const button = (label: string) =>
       Array.from(host.querySelectorAll("button")).find((el) => el.textContent === label)!;
-    await vi.waitFor(() => expect(button("Add another")).toBeDefined());
-    await act(async () => button("Add another").click());
-    expect(button("Add account").disabled).toBe(true);
+    await vi.waitFor(() => expect(button("Add another account")).toBeDefined());
+    await act(async () => button("Add another account").click());
+    expect(button("Add account").disabled).toBe(false);
     const input = host.querySelector("input")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
@@ -690,6 +736,7 @@ it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action)
       manageable: true,
     },
   };
+  if (action === "Edit OAuth client") calls.mcpList.mockResolvedValueOnce([setup.server]);
   calls.mcpConnect.mockResolvedValueOnce(setup);
   calls.oauthBegin.mockResolvedValueOnce({ status: "already_connected" as const });
   calls.mcpUpdate.mockClear();
@@ -722,6 +769,10 @@ it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action)
       ),
     );
 
+    if (action === "Edit OAuth client") {
+      await vi.waitFor(() => expect(host.textContent).toContain("Advanced"));
+      expect(host.textContent).not.toContain("Add another account");
+    }
     const connectBtn = await vi.waitFor(() => {
       const button = Array.from(host.querySelectorAll("button")).find(
         (el) => el.textContent === action,
@@ -1064,6 +1115,60 @@ it("collects a Postiz API key in chat for postiz-api and preserves OAuth for hos
         endpoint: "https://api.postiz.com/mcp-oauth-dynamic",
       }),
     );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("lets a Stripe trial owner start their paid plan from the inline TrialUpgradeCard", async () => {
+  const { TrialUpgradeCard } = await import("./trial-upgrade-card");
+  const { queryClient } = await import("../../../lib/query/query");
+  queryClient.clear();
+  calls.billingStatus
+    .mockResolvedValueOnce({
+      state: "trialing",
+      canManage: true,
+      canEndTrial: true,
+      cancelAtPeriodEnd: false,
+      byokPriceCents: 2000,
+      byokInterval: "month",
+    })
+    .mockResolvedValue({
+      state: "active",
+      canManage: true,
+    });
+  calls.endTrial.mockResolvedValue({
+    state: "active",
+    canManage: true,
+  });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <TrialUpgradeCard />
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "Start plan now"),
+      ).toBeTruthy(),
+    );
+    const startBtn = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent === "Start plan now",
+    )!;
+    await act(async () => startBtn.click());
+    const confirmBtn = Array.from(document.body.querySelectorAll("button")).find(
+      (b) => b.textContent === "Start plan",
+    )!;
+    expect(confirmBtn).toBeTruthy();
+    await act(async () => confirmBtn.click());
+    await vi.waitFor(() => expect(calls.endTrial).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(host.textContent).toContain("Plan started"));
   } finally {
     await act(async () => root.unmount());
     host.remove();

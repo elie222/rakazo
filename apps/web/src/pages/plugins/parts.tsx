@@ -13,12 +13,9 @@ import type { PluginConnections } from "./use-plugin-connections";
 export function ConnectorIcon({ name, logo }: { name: string; logo?: string | null }) {
   const { ready, placeholderRef } = useCatalogIconVisibility(Boolean(logo));
   return logo && ready ? (
-    <img
-      src={logo}
-      alt=""
-      decoding="async"
-      className="h-9 w-9 shrink-0 rounded-xl bg-accent object-contain"
-    />
+    <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent p-1.5">
+      <img src={logo} alt="" decoding="async" className="h-full w-full object-contain" />
+    </div>
   ) : (
     <div
       ref={placeholderRef}

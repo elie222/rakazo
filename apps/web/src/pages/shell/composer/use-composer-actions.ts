@@ -63,13 +63,15 @@ import { foregroundMacAppsDeviceKey } from "../../../lib/platform/desktop-mac-ap
 import { trackSend } from "../../../lib/platform/reply-timing";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { useSave } from "../../../lib/query/query";
-import type { createSpaceRpc } from "../../../lib/query/rpc";
+import type { RpcClient } from "../../../lib/query/rpc";
 import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
 import { takeFocusPrompt } from "../bots/create-bot-in-space";
 import type { PendingAttachment } from "../chat/chat-shared";
 import type { usePointAsk } from "../point-ask/use-point-ask";
 import type { useShellNavigation } from "../use-shell-navigation";
+
+import type { ComposerTranscriptProps, RetryTarget } from "./composer-transcript-props";
 
 type ThreadRefresh = RefObject<(id: string) => Promise<ThreadSnapshot>>;
 
@@ -79,15 +81,12 @@ const NO_QUOTES: readonly ArmedQuote[] = [];
 const NO_SENDS: ReadonlyMap<string, readonly string[]> = new Map();
 const NO_IDS: ReadonlySet<string> = new Set();
 
-type RetryTarget = ({ botId: string; groupId?: never } | { groupId: string; botId?: never }) & {
-  runId: string;
-};
-
 /**
  * What the composer sends and the chat actions beside it: attachments, replies, send, stop,
  * answers, reactions, and the errors they leave.
  */
 export function useComposerActions({
+  chainReplyId,
   sideThreadId,
   rpc,
   queries,
@@ -113,8 +112,9 @@ export function useComposerActions({
   clearReadBoundary,
   flushPendingBrowserNotifications,
 }: {
+  chainReplyId?: string;
   sideThreadId?: string;
-  rpc: ReturnType<typeof createSpaceRpc>;
+  rpc: RpcClient;
   queries: SpaceQueries;
   spaceId: string | null;
   /** The chat's open page, whose card a message sent from it replies to. */
@@ -386,6 +386,7 @@ export function useComposerActions({
 
   useEffect(() => () => cancelFocusPrompt(), []);
 
+  const inChain = Boolean(chainReplyId);
   // Switching chats keeps other chats' pending attachments with their previews;
   // only the open chat's files are shown and sent (activePendingAttachments). A bot moving
   // this person between its shared and private chats switches chats too.
@@ -393,7 +394,7 @@ export function useComposerActions({
     clearReply();
     setAttachmentNotice(null);
     setSendError(null);
-  }, [activeId, attachmentKey, clearReply, groupId, inGroup]);
+  }, [activeId, attachmentKey, clearReply, groupId, inChain, inGroup]);
 
   const answerMessage = useCallback(
     async (
@@ -616,6 +617,7 @@ export function useComposerActions({
         text: trimmed,
         reroutedToGroup,
         pageCardId: replyToMessageId,
+        chainReplyId,
         target: replyAtSend,
         quotes: quotesAtSend,
       });
@@ -655,7 +657,7 @@ export function useComposerActions({
                   other.threadId === (groupTarget ? undefined : expectedThreadId),
               ),
             ),
-            replyToMessageId: replyToMessageId ?? replyAtSend?.id,
+            replyToMessageId: reply.replyToMessageId,
             replyQuote: sentQuotes[0]?.text,
             ...(sentQuotes.length
               ? { replyQuotes: sentQuotes.map(({ text, ...quote }) => ({ ...quote, quote: text })) }
@@ -717,40 +719,41 @@ export function useComposerActions({
           const limit = new Intl.NumberFormat(i18n.locale).format(THREAD_MESSAGE_TEXT_MAX_LENGTH);
           throw new Error(t`Messages can be up to ${limit} characters.`);
         }
-        const artifactIds: string[] = [];
         const uploaded =
           uploadedSendArtifacts.current.get(clientNonce) ?? new WeakMap<File, string>();
         uploadedSendArtifacts.current.set(clientNonce, uploaded);
-        for (const pending of attachments) {
-          const existing = uploaded.get(pending.file);
-          if (existing) {
-            artifactIds.push(existing);
-            continue;
-          }
+        const mimeTypes = attachments.map((pending) => {
+          if (uploaded.has(pending.file)) return null;
           const mimeType = inferAttachmentMimeType(pending.file.name, pending.file.type);
-          if (!mimeType) {
-            throw new Error(t`Unsupported file type: ${pending.file.name}`);
-          }
-          const file = await prepareImage(pending.file);
-          // Stable per pending attachment, so a retry under a new send nonce
-          // (an edited draft) gets back the artifact this upload already made.
-          // Scoped to the target: a retry rerouted to a group uploads afresh
-          // rather than replaying another chat's artifact.
-          const uploadNonce = `attachment:${groupTarget ?? botTarget}:${pending.id}`;
-          const artifact = await uploadArtifactFile(
-            groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
-            file,
-            {
-              name: pending.file.name,
-              mimeType,
-              clientNonce: uploadNonce,
-              ...(groupTarget || !expectedThreadId ? {} : { expectedThreadId }),
-            },
-            spaceId,
-          );
-          uploaded.set(pending.file, artifact.id);
-          artifactIds.push(artifact.id);
-        }
+          if (!mimeType) throw new Error(t`Unsupported file type: ${pending.file.name}`);
+          return mimeType;
+        });
+        const artifactIds = attachments.length
+          ? await Promise.all(
+              attachments.map(async (pending, index) => {
+                const existing = uploaded.get(pending.file);
+                if (existing) return existing;
+                const file = await prepareImage(pending.file);
+                // Stable per pending attachment, so a retry under a new send nonce
+                // (an edited draft) gets back the artifact this upload already made.
+                // Scoped to the target: a retry rerouted to a group uploads afresh
+                // rather than replaying another chat's artifact.
+                const artifact = await uploadArtifactFile(
+                  groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
+                  file,
+                  {
+                    name: pending.file.name,
+                    mimeType: mimeTypes[index]!,
+                    clientNonce: `attachment:${groupTarget ?? botTarget}:${pending.id}`,
+                    ...(groupTarget || !expectedThreadId ? {} : { expectedThreadId }),
+                  },
+                  spaceId,
+                );
+                uploaded.set(pending.file, artifact.id);
+                return artifact.id;
+              }),
+            )
+          : [];
         const pointSources =
           pointPicks && botTarget && expectedThreadId
             ? await pointPicks.input(botTarget, expectedThreadId, spaceId, stillCurrent, {
@@ -851,6 +854,7 @@ export function useComposerActions({
       }
     },
     [
+      chainReplyId,
       activeSnapshot?.messages,
       activeSnapshot?.botId,
       activeSnapshot?.threadId,
@@ -974,7 +978,7 @@ export function useComposerActions({
       rpc,
       followRequest: sentCount,
       ...(pendingTranscript ? { transcript: pendingTranscript } : {}),
-    },
+    } as ComposerTranscriptProps,
     sendMessage,
     stopRun,
     answerMessage,

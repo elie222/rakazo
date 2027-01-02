@@ -77,19 +77,26 @@ export function useReadAloud({
 
   useEffect(() => {
     if (!active || !snapshot || snapshot.botId !== active.id) return;
-    const lastBot = [...snapshot.messages].reverse().find((message) => message.role === "bot");
+    const findLastBot = () => {
+      for (let i = snapshot.messages.length - 1; i >= 0; i -= 1) {
+        const message = snapshot.messages[i]!;
+        if (message.role === "bot") return message;
+      }
+      return undefined;
+    };
     if (autoSpokenBotId.current !== active.id) {
       hiddenReplyAwaitingReceipt.current = null;
       autoSpokenBotId.current = active.id;
-      autoSpoken.current = lastBot?.id ?? null;
+      autoSpoken.current = findLastBot()?.id ?? null;
       return;
     }
     // An active call owns the speaker; another chat's replies must not cut into it.
     if (callBotId !== undefined || !active.autoSpeak) {
-      autoSpoken.current = lastBot?.id ?? null;
+      autoSpoken.current = findLastBot()?.id ?? null;
       return;
     }
     if (snapshot.run && ["running", "queued", "leased"].includes(snapshot.run.status)) return;
+    const lastBot = findLastBot();
     if (!lastBot || lastBot.id === autoSpoken.current) return;
     const text = speechFromBlocks(lastBot.blocks);
     if (!text) return;

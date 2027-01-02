@@ -15,7 +15,7 @@ export const assignedBrowserProfiles = [
 /** The profile is already shell-quoted and the port comes from the assigned screen. */
 export function browserExecLines(profile: string, debugPort: number | string) {
   return [
-    "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser) || browser=",
+    "browser=$(command -v rakazo-browser || { test -x /opt/desktop-wrappers/google-chrome && command -v /opt/google/chrome/google-chrome; } || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser) || browser=",
     `optional="${optionalBrowserCache}"`,
     'if [[ -O "$optional" && ! -L "$optional" && -x "$optional/active/chromium" ]]; then',
     // Self-hosters can pin image wrappers that resolve Chromium by name across releases.
@@ -30,6 +30,6 @@ export function browserExecLines(profile: string, debugPort: number | string) {
     'case "${browser##*/}" in',
     `  rakazo-browser) exec "$browser" --user-data-dir=${profile} "$@" ;;`,
     "esac",
-    `exec "$browser" --test-type --no-sandbox --disable-dev-shm-usage --disable-gpu --enable-unsafe-swiftshader --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=${debugPort} --user-data-dir=${profile} "$@"`,
+    `exec "$browser" --test-type --no-sandbox --disable-dev-shm-usage --disable-gpu --enable-unsafe-swiftshader --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=${debugPort} \${RAKAZO_BROWSER_PROXY_PAC_URL:+"--proxy-pac-url=$RAKAZO_BROWSER_PROXY_PAC_URL"} --user-data-dir=${profile} "$@"`,
   ];
 }

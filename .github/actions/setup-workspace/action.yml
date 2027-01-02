@@ -9,6 +9,10 @@ inputs:
     description: Restore the Playwright browser cache under ~/.cache/ms-playwright.
     required: false
     default: "false"
+  prisma:
+    description: Restore or generate the Prisma client under packages/db/src/generated and export CI_PRISMA_GENERATED=1.
+    required: false
+    default: "false"
   turbo:
     description: Which turbo local cache to restore (none, check, or build).
     required: false
@@ -19,50 +23,59 @@ inputs:
     default: ""
 outputs:
   playwright-cache-hit:
-    description: '"true" when the Playwright browser cache matched the exact lockfile hash.'
+    description: '"true" when the Playwright browser cache matched the exact Playwright version.'
     value: ${{ steps.playwright-cache.outputs.cache-hit }}
 runs:
   using: composite
   steps:
-    # Linux jobs reuse pnpm itself and the installed workspace from the last install of the same
-    # lockfile, so they skip pnpm's bootstrap and the install. Filtered and non-Linux installs (the
-    # native computer jobs) install as before.
+    # Linux and macOS jobs reuse pnpm itself and the installed workspace from the last install of
+    # the same lockfile and filter, skipping pnpm's bootstrap and install. Windows stays uncached
+    # because junctions in node_modules do not round-trip reliably through actions/cache tarballs.
     - name: Cache keys
       id: keys
       shell: bash
       env:
-        CACHEABLE: ${{ runner.os == 'Linux' && inputs.filter == '' }}
+        CACHEABLE: ${{ runner.os == 'Linux' || runner.os == 'macOS' }}
+        SETUP_FILTER: ${{ inputs.filter }}
       run: |
         echo "cacheable=$CACHEABLE" >> "$GITHUB_OUTPUT"
+        filter_key="$(node -e "const f = process.env.SETUP_FILTER || ''; console.log(f ? require('node:crypto').createHash('sha256').update(f).digest('hex').slice(0, 12) : 'full');")"
+        echo "filter=$filter_key" >> "$GITHUB_OUTPUT"
         echo "pnpm=$(node -p "require('./package.json').packageManager")" >> "$GITHUB_OUTPUT"
+        echo "prisma=$(node -e "const m = require('node:fs').readFileSync('pnpm-lock.yaml', 'utf8').match(/^\\s+['\"]?prisma@([^:'\"(\\s]+)/m); console.log(m ? m[1] : 'unknown');")" >> "$GITHUB_OUTPUT"
+        echo "electron=$(node -p "require('./apps/desktop/package.json').devDependencies.electron")" >> "$GITHUB_OUTPUT"
+        echo "playwright=$(node -p "require('./apps/web/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
 
-    - name: Restore pnpm
-      id: pnpm-cache
+    - name: Restore toolchain
+      id: toolchain-cache
       if: steps.keys.outputs.cacheable == 'true'
       uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
       with:
-        path: ~/setup-pnpm
-        key: pnpm-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.pnpm }}
+        path: |
+          ~/setup-pnpm
+          ${{ runner.tool_cache }}/node/26.15.1
+        key: toolchain-v1-${{ runner.os }}-${{ runner.arch }}-node26.15.1-${{ steps.keys.outputs.pnpm }}
 
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      if: steps.pnpm-cache.outputs.cache-hit != 'true'
+      if: steps.toolchain-cache.outputs.cache-hit != 'true'
 
-    - name: Save pnpm
-      if: steps.keys.outputs.cacheable == 'true' && steps.pnpm-cache.outputs.cache-hit != 'true'
-      continue-on-error: true
-      uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-      with:
-        path: ~/setup-pnpm
-        key: pnpm-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.pnpm }}
-
-    # What pnpm/action-setup exports: PNPM_HOME, and PNPM_HOME/bin (the self-updated pnpm) ahead of it.
-    - name: Use cached pnpm
-      if: steps.pnpm-cache.outputs.cache-hit == 'true'
+    # What pnpm/action-setup and actions/setup-node export: PNPM_HOME, PNPM_HOME/bin, and Node 26.
+    - name: Use cached toolchain
+      if: steps.toolchain-cache.outputs.cache-hit == 'true'
       shell: bash
+      env:
+        TOOL_CACHE: ${{ runner.tool_cache }}
       run: |
+        set -euo pipefail
         echo "PNPM_HOME=$HOME/setup-pnpm/node_modules/.bin" >> "$GITHUB_ENV"
         echo "$HOME/setup-pnpm/node_modules/.bin" >> "$GITHUB_PATH"
         echo "$HOME/setup-pnpm/node_modules/.bin/bin" >> "$GITHUB_PATH"
+        node_bin="$(find "${TOOL_CACHE}/node/26.15.1" -maxdepth 2 -type d -name bin | head -n 1)"
+        if [[ -z "$node_bin" ]]; then
+          echo "Cached Node 26.15.1 bin directory not found under ${TOOL_CACHE}/node/26.15.1" >&2
+          exit 1
+        fi
+        echo "$node_bin" >> "$GITHUB_PATH"
 
     # Saved right after `pnpm install` below, before anything else writes into node_modules, under a
     # key that covers every input of the install, the manifests included: a hit skips the install,
@@ -78,21 +91,31 @@ runs:
           packages/*/node_modules
           infra/updater/node_modules
           infra/sandboxes/*/node_modules
-        key: node-modules-v2-${{ runner.os }}-${{ runner.arch }}-node24-${{ steps.keys.outputs.pnpm }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/**', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'infra/updater/package.json', 'infra/sandboxes/*/package.json') }}
+        key: node-modules-v3-${{ runner.os }}-${{ runner.arch }}-node26-${{ steps.keys.outputs.filter }}-${{ steps.keys.outputs.pnpm }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/**', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'infra/updater/package.json', 'infra/sandboxes/*/package.json') }}
 
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      if: steps.toolchain-cache.outputs.cache-hit != 'true' || steps.node-modules.outputs.cache-hit != 'true'
       with:
-        node-version: 24
-        check-latest: true
+        node-version: 26.15.1
         # The pnpm store is only needed to install.
         cache: ${{ steps.node-modules.outputs.cache-hit != 'true' && 'pnpm' || '' }}
+
+    - name: Save toolchain
+      if: steps.keys.outputs.cacheable == 'true' && steps.toolchain-cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      with:
+        path: |
+          ~/setup-pnpm
+          ${{ runner.tool_cache }}/node/26.15.1
+        key: toolchain-v1-${{ runner.os }}-${{ runner.arch }}-node26.15.1-${{ steps.keys.outputs.pnpm }}
 
     - name: Cache Electron binary
       if: inputs.electron == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ runner.temp }}/electron-cache
-        key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        key: electron-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.electron }}
 
     - name: Cache Playwright browsers
       id: playwright-cache
@@ -100,9 +123,9 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.cache/ms-playwright
-        key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-playwright-v2-${{ steps.keys.outputs.playwright }}
         restore-keys: |
-          ${{ runner.os }}-playwright-
+          ${{ runner.os }}-${{ runner.arch }}-playwright-v2-
 
     - name: Restore turbo cache
       if: inputs.turbo == 'check' || inputs.turbo == 'build'
@@ -119,17 +142,22 @@ runs:
       shell: bash
       env:
         SETUP_FILTER: ${{ inputs.filter }}
+        RUNNER_OS: ${{ runner.os }}
       run: |
         set -euo pipefail
         # Electron's own postinstall is not an allowed build, so the binary comes from the step below.
         export ELECTRON_SKIP_BINARY_DOWNLOAD=1
         export pnpm_config_prefer_offline=true
+        arch_args=()
+        if [[ "${RUNNER_OS}" == "Linux" ]]; then
+          arch_args=(--cpu=current)
+        fi
         filter_args=()
         if [[ -n "${SETUP_FILTER}" ]]; then
           filter_args=(--filter "${SETUP_FILTER}" --filter rakazo)
         fi
         # macOS's bash 3.2 treats an empty array as unset under `set -u`.
-        pnpm install --frozen-lockfile ${filter_args[@]+"${filter_args[@]}"}
+        pnpm install --frozen-lockfile ${arch_args[@]+"${arch_args[@]}"} ${filter_args[@]+"${filter_args[@]}"}
 
     - name: Save node_modules
       if: steps.keys.outputs.cacheable == 'true' && steps.node-modules.outputs.cache-hit != 'true'
@@ -143,6 +171,32 @@ runs:
           infra/updater/node_modules
           infra/sandboxes/*/node_modules
         key: ${{ steps.node-modules.outputs.cache-primary-key }}
+
+    - name: Restore Prisma client
+      id: prisma-cache
+      if: inputs.prisma == 'true'
+      uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      with:
+        path: packages/db/src/generated
+        key: prisma-generated-v2-${{ steps.keys.outputs.prisma }}-${{ hashFiles('packages/db/prisma/schema.prisma') }}
+
+    - name: Generate Prisma client
+      if: inputs.prisma == 'true' && steps.prisma-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: pnpm db:generate
+
+    - name: Save Prisma client
+      if: inputs.prisma == 'true' && steps.prisma-cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      with:
+        path: packages/db/src/generated
+        key: ${{ steps.prisma-cache.outputs.cache-primary-key }}
+
+    - name: Mark Prisma client generated
+      if: inputs.prisma == 'true'
+      shell: bash
+      run: echo "CI_PRISMA_GENERATED=1" >> "$GITHUB_ENV"
 
     - name: Install Electron binary
       if: inputs.electron == 'true'

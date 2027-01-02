@@ -564,6 +564,10 @@ export type PlotParts = {
   height: number;
 };
 
+function plotScale(plotted: Element, name: string) {
+  return (plotted as unknown as { scale?: (name: string) => Plot.Scale | undefined }).scale?.(name);
+}
+
 /**
  * Build the rendered plot element plus title and categorical legend metadata.
  * Shared by the server (which composes a standalone SVG for PNG export) and
@@ -623,10 +627,14 @@ export function buildPlotParts(
   if (!svg) throw new Error("Plot did not produce an SVG element");
   const width = Number(svg.getAttribute("width") ?? overrides.width ?? spec.width ?? 640);
   const height = Number(svg.getAttribute("height") ?? overrides.height ?? spec.height ?? 400);
-  const colorScale = (
-    plotted as unknown as { scale?: (name: string) => Plot.Scale | undefined }
-  ).scale?.("color");
-  return { plotted, svg, title, swatches: categoricalSwatches(colorScale), width, height };
+  return {
+    plotted,
+    svg,
+    title,
+    swatches: categoricalSwatches(plotScale(plotted, "color")),
+    width,
+    height,
+  };
 }
 
 export function renderPlotSpecToSvg(
@@ -732,6 +740,78 @@ function escapeXml(value: string): string {
     .replaceAll('"', "&quot;");
 }
 
+const MAX_NAME_LENGTH = 24;
+// Tilted names closer together than this would touch.
+const MIN_NAME_STEP = 18;
+
+// The room Plot gives an axis on each side unless told otherwise.
+const PLOT_MARGINS: Record<string, number> = {
+  marginTop: 30,
+  marginRight: 40,
+  marginBottom: 30,
+  marginLeft: 40,
+};
+
+function shortName(value: unknown) {
+  const name = String(value);
+  return name.length > MAX_NAME_LENGTH ? `${name.slice(0, MAX_NAME_LENGTH - 1)}…` : name;
+}
+
+/** Plot sets names whole and flat however narrow the chart; shorten long ones and tilt any that collide. */
+function fitNames({ plotted, svg }: PlotParts, spec: PlotSpec): PlotSpec | undefined {
+  const fitted: Partial<PlotSpec> = {};
+  for (const axis of ["x", "fx", "y", "fy"] as const) {
+    const { step, domain } = plotScale(plotted, axis) ?? {};
+    if (!step || !domain) continue;
+    const labels = Array.from(svg.querySelectorAll(`[aria-label="${axis}-axis tick label"] text`));
+    const long = labels.some((label) => (label.textContent ?? "").length > MAX_NAME_LENGTH);
+    const collide =
+      axis.endsWith("x") && labels.some((label) => label.getBoundingClientRect().width > step);
+    if (!long && !collide) continue;
+    const every = Math.ceil(MIN_NAME_STEP / step);
+    // What the chart's author chose comes last, so it wins.
+    fitted[axis] = {
+      ...(long && { tickFormat: shortName }),
+      ...(collide && {
+        tickRotate: -45,
+        ticks: Array.from(domain).filter((_, index) => index % every === 0),
+      }),
+      ...spec[axis],
+    };
+  }
+  return Object.keys(fitted).length ? { ...spec, ...fitted } : undefined;
+}
+
+/** Plot's margins do not follow its labels either; widen any that cuts one off or sets its axis title over it. */
+function fitMargins({ plotted, svg }: PlotParts, spec: PlotSpec): PlotSpec | undefined {
+  // Names get a centred title at the chart's edge, which needs a line to itself.
+  const titleLine = (axis: string) =>
+    plotScale(plotted, axis)?.step && svg.querySelector(`[aria-label="${axis}-axis label"]`)
+      ? 15
+      : 0;
+  const chart = svg.getBoundingClientRect();
+  if (chart.width === 0 || chart.height === 0) return undefined;
+  const left = chart.left + titleLine("y");
+  const bottom = chart.bottom - Math.max(titleLine("x"), titleLine("fx"));
+  const short = { marginTop: 0, marginRight: 0, marginBottom: 0, marginLeft: 0 };
+  for (const label of svg.querySelectorAll('[aria-label$="-axis tick label"] text')) {
+    const text = label.getBoundingClientRect();
+    short.marginTop = Math.max(short.marginTop, chart.top - text.top);
+    short.marginRight = Math.max(short.marginRight, text.right - chart.right);
+    short.marginBottom = Math.max(short.marginBottom, text.bottom - bottom);
+    short.marginLeft = Math.max(short.marginLeft, left - text.left);
+  }
+  const { margin } = spec as { margin?: number };
+  const widened = Object.entries(short)
+    // The box around a date's second line reaches a few pixels below its digits.
+    .filter(([side, width]) => width > (side === "marginBottom" ? 4 : 0))
+    .map(([side, width]) => {
+      const current = spec[side as keyof typeof short] ?? margin ?? PLOT_MARGINS[side];
+      return [side, Math.ceil(Number(current) + width)];
+    });
+  return widened.length ? { ...spec, ...Object.fromEntries(widened) } : undefined;
+}
+
 /** Isolated viewers (Pages and embedded charts) have no link confirmation UI. */
 export function drawFramedPlot(
   { element, title, legend }: { element: HTMLElement; title: HTMLElement; legend: HTMLElement },
@@ -740,10 +820,33 @@ export function drawFramedPlot(
   width: number,
   height?: number,
 ) {
-  const parts = buildPlotParts(interactivePlotSpec(spec), data, element.ownerDocument, {
-    width,
-    height,
-  });
+  const draw = (plot: PlotSpec) => {
+    const parts = buildPlotParts(plot, data, element.ownerDocument, { width, height });
+    for (const link of parts.plotted.querySelectorAll("a")) {
+      link.removeAttribute("href");
+      link.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
+    }
+    element.replaceChildren(parts.plotted);
+    return parts;
+  };
+  // A point's values open to one side of it, so half the chart has to hold them and their frame.
+  const tip = { lineWidth: Math.max(5, Math.min(20, (width / 2 - 36) / chartStyle.tickSize)) };
+  const interactive = interactivePlotSpec(spec);
+  // Only a drawn label can be measured, so a chart whose labels do not fit is drawn again. Wider
+  // margins narrow the bars and shift their names, which the last pass settles.
+  let plot: PlotSpec = {
+    ...interactive,
+    marks: interactive.marks.map((mark) =>
+      mark?.options?.tip === true ? { ...mark, options: { ...mark.options, tip } } : mark,
+    ),
+  };
+  let parts = draw(plot);
+  for (const adjust of [fitNames, fitMargins, fitMargins]) {
+    const fitted = adjust(parts, plot);
+    if (!fitted) continue;
+    plot = fitted;
+    parts = draw(plot);
+  }
   const svg = parts.svg as SVGSVGElement;
   svg.style.setProperty("--plot-background", "var(--background, Canvas)");
   const swatches = parts.swatches.map(({ label, color }) => {
@@ -753,14 +856,9 @@ export function drawFramedPlot(
     item.append(swatch, label);
     return item;
   });
-  for (const link of parts.plotted.querySelectorAll("a")) {
-    link.removeAttribute("href");
-    link.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
-  }
   title.textContent = parts.title ?? "";
   title.hidden = !parts.title;
   legend.replaceChildren(...swatches);
   legend.hidden = swatches.length === 0;
   element.removeAttribute("role");
-  element.replaceChildren(parts.plotted);
 }

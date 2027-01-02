@@ -1,3 +1,5 @@
+import { DAY_MS } from "../primitives/time.js";
+
 /**
  * A snoozed chat leaves the viewer's list until its wake time, then returns marked as woken
  * until they open it. A bot waiting on an answer stays snoozed: its question was usually there
@@ -53,8 +55,6 @@ export function snoozePresetTime(preset: SnoozePreset, now: Date): Date {
   wake.setDate(wake.getDate() + days);
   return wake;
 }
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** How a wake time names its day: nothing today, the weekday within a week, else the date. */
 export function snoozeWakeDay(wake: Date, now: Date): Intl.DateTimeFormatOptions | null {

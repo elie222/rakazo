@@ -14,7 +14,11 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { assertCanChangeLockedBot, Prisma, withTransactionRetry } from "@rakazo/db";
+import { assertCanChangeLockedBot, transaction } from "@rakazo/db";
+
+// PostgreSQL locks the index page a save looked for its document on, not only the document, so
+// first saves of unrelated documents conflict when they land together.
+const SAVE_TRANSACTION = { serializable: true, contendedAttempts: 6 };
 
 /**
  * Bot and user memory is the Space's: every member's runs read and write the same documents.
@@ -91,51 +95,50 @@ export class MarkdownMemoryStore implements MemoryStore {
     if (request.scope === "member") return this.commitMember(request, context);
     // A save replaces the current content and appends its history atomically.
     // Conflicts retry the whole transaction so revision numbers use fresh state.
-    return withTransactionRetry(() =>
-      this.prisma.$transaction(
-        async (tx) => {
-          if (context.manualEdit && request.scope === "bot" && request.botId)
-            await assertCanChangeLockedBot(tx, context, request.botId);
-          const existing = await tx.memoryDocument.findFirst({
-            where: {
-              spaceId: context.spaceId,
-              scope: request.scope,
-              botId: request.botId ?? null,
-              path: request.path,
-            },
-          });
-          if (request.expectedRevision !== undefined) {
-            const live = existing?.revision ?? 0;
-            if (live !== request.expectedRevision) throw new MemoryRevisionConflictError();
-          }
-          const doc = existing
-            ? await tx.memoryDocument.update({
-                where: { id: existing.id },
-                data: { content: request.content, revision: existing.revision + 1 },
-              })
-            : await tx.memoryDocument.create({
-                data: {
-                  spaceId: context.spaceId,
-                  userId: context.userId,
-                  botId: request.botId,
-                  scope: request.scope,
-                  path: request.path,
-                  content: request.content,
-                },
-              });
-          await tx.memoryRevision.create({
-            data: {
-              documentId: doc.id,
-              revision: doc.revision,
-              content: request.content,
-              sourceRunId: request.sourceRunId,
-              sourceThreadId: request.sourceThreadId,
-            },
-          });
-          return { id: doc.id, path: doc.path, revision: doc.revision, content: doc.content };
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
+    return transaction(
+      this.prisma,
+      async (tx) => {
+        if (context.manualEdit && request.scope === "bot" && request.botId)
+          await assertCanChangeLockedBot(tx, context, request.botId);
+        const existing = await tx.memoryDocument.findFirst({
+          where: {
+            spaceId: context.spaceId,
+            scope: request.scope,
+            botId: request.botId ?? null,
+            path: request.path,
+          },
+        });
+        if (request.expectedRevision !== undefined) {
+          const live = existing?.revision ?? 0;
+          if (live !== request.expectedRevision) throw new MemoryRevisionConflictError();
+        }
+        const doc = existing
+          ? await tx.memoryDocument.update({
+              where: { id: existing.id },
+              data: { content: request.content, revision: existing.revision + 1 },
+            })
+          : await tx.memoryDocument.create({
+              data: {
+                spaceId: context.spaceId,
+                userId: context.userId,
+                botId: request.botId,
+                scope: request.scope,
+                path: request.path,
+                content: request.content,
+              },
+            });
+        await tx.memoryRevision.create({
+          data: {
+            documentId: doc.id,
+            revision: doc.revision,
+            content: request.content,
+            sourceRunId: request.sourceRunId,
+            sourceThreadId: request.sourceThreadId,
+          },
+        });
+        return { id: doc.id, path: doc.path, revision: doc.revision, content: doc.content };
+      },
+      SAVE_TRANSACTION,
     );
   }
 
@@ -144,37 +147,36 @@ export class MarkdownMemoryStore implements MemoryStore {
     context: AdapterContext,
   ): Promise<MemoryRevision> {
     const key = memberKey(request, context);
-    return withTransactionRetry(() =>
-      this.prisma.$transaction(
-        async (tx) => {
-          const existing = await tx.memberMemoryDocument.findFirst({
-            where: { ...key, path: request.path },
-          });
-          if (request.expectedRevision !== undefined) {
-            const live = existing?.revision ?? 0;
-            if (live !== request.expectedRevision) throw new MemoryRevisionConflictError();
-          }
-          const doc = existing
-            ? await tx.memberMemoryDocument.update({
-                where: { id: existing.id },
-                data: { content: request.content, revision: existing.revision + 1 },
-              })
-            : await tx.memberMemoryDocument.create({
-                data: { ...key, path: request.path, content: request.content },
-              });
-          await tx.memberMemoryRevision.create({
-            data: {
-              documentId: doc.id,
-              revision: doc.revision,
-              content: request.content,
-              sourceRunId: request.sourceRunId,
-              sourceThreadId: request.sourceThreadId,
-            },
-          });
-          return { id: doc.id, path: doc.path, revision: doc.revision, content: doc.content };
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
+    return transaction(
+      this.prisma,
+      async (tx) => {
+        const existing = await tx.memberMemoryDocument.findFirst({
+          where: { ...key, path: request.path },
+        });
+        if (request.expectedRevision !== undefined) {
+          const live = existing?.revision ?? 0;
+          if (live !== request.expectedRevision) throw new MemoryRevisionConflictError();
+        }
+        const doc = existing
+          ? await tx.memberMemoryDocument.update({
+              where: { id: existing.id },
+              data: { content: request.content, revision: existing.revision + 1 },
+            })
+          : await tx.memberMemoryDocument.create({
+              data: { ...key, path: request.path, content: request.content },
+            });
+        await tx.memberMemoryRevision.create({
+          data: {
+            documentId: doc.id,
+            revision: doc.revision,
+            content: request.content,
+            sourceRunId: request.sourceRunId,
+            sourceThreadId: request.sourceThreadId,
+          },
+        });
+        return { id: doc.id, path: doc.path, revision: doc.revision, content: doc.content };
+      },
+      SAVE_TRANSACTION,
     );
   }
 

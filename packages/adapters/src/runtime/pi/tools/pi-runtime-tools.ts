@@ -44,10 +44,10 @@ import {
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
-import { askUserEvent, moreQuestionsArgument } from "./ask-user.js";
+import { askUserEvent, questionsArgument } from "./ask-user.js";
 import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
 import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
-import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
+import { COMPUTER_MODE_TOOLS, computerModeFindTools } from "./pi-runtime-computer-mode.js";
 import { canonicalTools, normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
 import { runsInOrder } from "./pi-runtime-tool-order.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
@@ -87,13 +87,24 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
   return Number(raw);
 }
 
+// Built-in tools with no way to read on from a shortened result. Running a paid one again costs more.
+const RECOVERABLE_BUILTINS: ReadonlySet<string> = new Set([
+  "collections",
+  "list_files",
+  "list_reminders",
+  "paid_request",
+  "read_mac_mail",
+  "read_mac_messages",
+  "read_note",
+  "read_phone_call",
+  "save_page",
+  "scratchpad_list",
+  "service_call",
+  "task_catalog",
+]);
+
 function supportsResultRecovery(tool: ConnectorTool) {
-  return (
-    !!tool.route ||
-    tool.name === "read_note" ||
-    tool.name === "read_mac_mail" ||
-    tool.name === "read_mac_messages"
-  );
+  return !!tool.route || RECOVERABLE_BUILTINS.has(tool.name);
 }
 
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
@@ -263,24 +274,18 @@ function toAgentTool(
         return { reason: String(raw.reason ?? "I need you on the screen.") };
       }
       if (tool.name === "ask_user") {
-        const options = Array.isArray(raw.options) ? raw.options.map(String) : raw.options;
         // The content the user is deciding about, shown on the card under the question;
         // redacted and capped here so recorded arguments never hold the raw value. A
         // non-string value is dropped, not passed through: Pi coerces numbers and
         // booleans to strings only after this point, past redaction, and a rejected
         // object would echo its raw value in the validation error the model sees.
         return {
-          question: String(raw.question ?? "What should I use?"),
+          ...questionsArgument(raw),
           ...(typeof raw.detail === "string" && raw.detail
             ? { detail: redactedAskUserDetail(raw.detail, host.request.secrets) }
             : {}),
           // Opted in by the bot: only a literal true renders the detail as Markdown.
-          ...(raw.multiple === true ? { multiple: true as const } : {}),
           ...(raw.detail_markdown === true ? { detail_markdown: true as const } : {}),
-          // Keep a missing/invalid options value as-is so schema minItems can reject it;
-          // coercing to [] would look like a valid empty list upstream.
-          options,
-          ...moreQuestionsArgument(raw.more_questions),
         };
       }
       if (tool.name === "request_secret") {
@@ -409,6 +414,9 @@ function toAgentTool(
               : toolCallBudgetRefusal(host.toolCallBudget.limit);
             return { content: [{ type: "text", text }], details: { skipped: true } };
           }
+          // Pi reports the outer use_tool name. Only the dispatcher knows a catalog's target.
+          const liveToolNames = host.scriptExecution ? undefined : host.liveToolNames;
+          if (tool.route?.toolName !== CATALOG_EXECUTE) liveToolNames?.set(toolCallId, tool.name);
           host.queue.push({
             type: "tool",
             name: tool.name,
@@ -485,15 +493,16 @@ function toAgentTool(
                 };
               }
               if (tool.name === FIND_TOOL) {
-                // Outside computer mode, screen tools are reached by entering it, not by search.
-                const findable =
-                  host.computerModeAllowed && !host.computerModeAllowed()
-                    ? deferred.filter((candidate) => !COMPUTER_MODE_TOOLS.has(candidate.name))
-                    : deferred;
-                const { hits, result } = await findTools(
-                  { deferred: findable, listed, search: host.request.searchTools },
-                  args,
+                const scoped = computerModeFindTools(
+                  deferred,
+                  listed,
                   host.request.unavailableToolReasons,
+                  host.computerModeAllowed,
+                );
+                const { hits, result } = await findTools(
+                  { deferred: scoped.deferred, listed, search: host.request.searchTools },
+                  args,
+                  scoped.unavailableToolReasons,
                 );
                 host.findToolCalls = (host.findToolCalls ?? 0) + 1;
                 for (const hit of hits) {
@@ -513,6 +522,10 @@ function toAgentTool(
                   executionId,
                   tool.route,
                   {
+                    ...(liveToolNames && {
+                      onConnectorToolResolved: (name: string) =>
+                        liveToolNames.set(toolCallId, name),
+                    }),
                     onShellStillRunning: (completion) => {
                       host.pendingShells.push(completion);
                     },
@@ -691,6 +704,8 @@ export interface ToolHost {
   toolCallSeq: { value: number };
   /** Transcript tool call ids renamed for uniqueness, mapped to the id the provider sent. */
   providerToolCallIds: Map<string, string>;
+  /** Executed names for the current batch, keyed by Pi's unique transcript call IDs. */
+  liveToolNames?: Map<string, string>;
   abortTurn(): void;
   signal: AbortSignal;
   agentNamespace?: string;
@@ -786,10 +801,9 @@ export function redactAskUserDetailInMessage(
       delete args.detail;
     }
     // Only the card has a detail, so one added to a single question is dropped the same way.
-    // One question sent without its list still becomes a card.
-    for (const question of [args.more_questions].flat()) delete asObject(question)?.detail;
+    for (const question of [args.questions].flat()) delete asObject(question)?.detail;
     // Text never does. Emptied rather than removed, so the call is refused and the bot asks again.
-    if (typeof args.more_questions === "string") args.more_questions = "";
+    if (typeof args.questions === "string") args.questions = "";
   }
 }
 

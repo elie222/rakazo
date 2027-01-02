@@ -12,7 +12,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
-import { MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
+import { errorMessage, MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
@@ -46,11 +46,12 @@ import {
   resizeRuntimeTarget,
   resolveRuntimeModel,
   sameModelTarget,
+  targetAcceptsImages,
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
 import { createTurnOutput } from "./pi-runtime-output.js";
 import { captureTurnTranscript, captureVisibleHistoryPrefix } from "./pi-runtime-transcript.js";
-import { preparePiTurn } from "./pi-runtime-turn.js";
+import { appendLiveMemory, preparePiTurn } from "./pi-runtime-turn.js";
 import type { PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
 import { conversationSessionId, reliableModelStream } from "./stream/pi-runtime-stream.js";
@@ -125,6 +126,7 @@ export class PiAgentRuntime implements AgentRuntime {
       contractVersion: "1",
       adapterVersion: "0.1.0",
       capabilities: {
+        liveMemory: true,
         streaming: true,
         compaction: true,
         tools: true,
@@ -186,21 +188,21 @@ export class PiAgentRuntime implements AgentRuntime {
       let trackedBudget: ToolCallBudget | undefined;
       let yielded = false;
       let handBackFailed = false;
-      // Ends the turn only once the run's executor has saved it and handed the run back.
-      const handBack = (checkpoint: string, retryAt?: number) =>
+      // Queue behind the step's reply events and wait for the executor before the next request.
+      const saveStep = (checkpoint: string, action: "continue" | "yield", retryAt?: number) =>
         new Promise<boolean>((resolve) => {
           if (signal.aborted) return resolve(false);
           const stop = () => resolve(false);
           signal.addEventListener("abort", stop, { once: true });
-          queue.push({
-            type: "yielded",
-            retryAt,
-            checkpoint,
-            answer: (handedBack) => {
-              signal.removeEventListener("abort", stop);
-              resolve(handedBack);
-            },
-          });
+          const answer = (handedBack: boolean) => {
+            signal.removeEventListener("abort", stop);
+            resolve(handedBack);
+          };
+          queue.push(
+            action === "yield"
+              ? { type: "yielded", retryAt, checkpoint, answer }
+              : { type: "checkpoint", blob: checkpoint, resume: () => answer(false) },
+          );
         });
       let resumeHost: ToolHost | undefined;
       try {
@@ -290,6 +292,7 @@ export class PiAgentRuntime implements AgentRuntime {
           toolCallBudget: trackedBudget,
           toolCallSeq: { value: 0 },
           providerToolCallIds: new Map(),
+          liveToolNames: request.liveMemory ? new Map() : undefined,
           abortTurn: () => undefined,
           signal,
           pausePending: false,
@@ -425,7 +428,7 @@ export class PiAgentRuntime implements AgentRuntime {
           requiresImageInput: () => prepared.hasCurrentImages,
           stream: (target, ctx, options) => {
             let accepted = false;
-            if (prepared.hasCurrentImages && !target.model.input.includes("image")) {
+            if (prepared.hasCurrentImages && !targetAcceptsImages(target)) {
               throw new Error(MODEL_IMAGE_INPUT_ERROR);
             }
             // Scope the session after fallback selects the connection, independently of history.
@@ -676,14 +679,13 @@ export class PiAgentRuntime implements AgentRuntime {
               turn,
               turnSignal,
             );
-            // Between steps a stopping process hands the turn back, so the next process resumes
-            // here instead of repeating a step cut off at the drain limit. A running shell's
-            // output would only reach this process, so the turn keeps going until it is read.
-            // The hand-back is only a shortcut: when it fails, the turn goes on here as before.
+            // A process may die during the next model call without ever seeing a stop signal.
+            // Save only whole batches. A running shell still owes this process its output.
+            const handBack = request.yieldSignal?.aborted && !handBackFailed;
             if (
-              request.yieldSignal?.aborted &&
-              !handBackFailed &&
+              (handBack || (request.checkpointSteps && !host.toolCallBudget.exceeded)) &&
               turn.toolResults.length > 0 &&
+              !signal.aborted &&
               !turnSignal?.aborted &&
               !host.pausePending &&
               !output.terminatedReply &&
@@ -697,11 +699,13 @@ export class PiAgentRuntime implements AgentRuntime {
                   content: finishedShells,
                   timestamp: Date.now(),
                 });
-              if (await handBack(serializeTurnCheckpoint(checkpoint))) {
+              if (
+                await saveStep(serializeTurnCheckpoint(checkpoint), handBack ? "yield" : "continue")
+              ) {
                 yielded = true;
                 return { action: "end" };
               }
-              handBackFailed = true;
+              if (handBack) handBackFailed = true;
             }
             // An external abort still lets the run fail; internal stops end the loop cleanly.
             if (
@@ -717,6 +721,7 @@ export class PiAgentRuntime implements AgentRuntime {
             if (turn.toolResults.length > 0 && !signal.aborted) {
               const next = budget.afterTools();
               if (next?.action === "end") return next;
+              appendLiveMemory(host, turn.toolResults);
               if (next) agent.steer({ role: "user", content: next.content, timestamp: Date.now() });
             }
             // Steered, so the output reaches the next model request like a tool result. A
@@ -894,7 +899,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 { role: "user", content: CUT_REPLY_CONTINUATION_PROMPT, timestamp: Date.now() },
               );
             }
-            yielded = await handBack(serializeTurnCheckpoint(checkpoint), retryAt);
+            yielded = await saveStep(serializeTurnCheckpoint(checkpoint), "yield", retryAt);
             if (yielded) return;
           }
         }
@@ -945,7 +950,7 @@ export class PiAgentRuntime implements AgentRuntime {
         queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {
         span?.setStatus({ status: "error" });
-        const message = sanitizeError(error instanceof Error ? error.message : String(error));
+        const message = sanitizeError(errorMessage(error));
         queue.fail(
           error instanceof TransientModelError
             ? new TransientModelError(message)
@@ -956,6 +961,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 : attachRejectedRequests(new Error(message), rejectedRequestsOf(error) ?? []),
         );
       } finally {
+        request.liveMemory?.close();
         stopThinking();
         signal.removeEventListener("abort", stopThinking);
         queue.close();

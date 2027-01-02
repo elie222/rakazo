@@ -251,7 +251,7 @@ describe("connections.begin", () => {
     const tx = {
       $executeRaw: vi.fn().mockResolvedValue(undefined),
       // The scope's lock, free unless a test says another flow holds it.
-      $queryRaw: vi.fn().mockResolvedValue([{ locked: true }]),
+      $queryRaw: vi.fn().mockResolvedValue([{ acquired: true }]),
       spacePolicy: { findUnique: async () => null },
       connection: {
         findMany: vi.fn().mockResolvedValue([]),
@@ -521,7 +521,7 @@ describe("connections.begin", () => {
   it("leaves a scope another flow holds to its backup job instead of waiting or failing", async () => {
     const revokeUnreferencedAccounts = vi.fn(async () => undefined);
     const { call, jobs, tx, errors } = lostBegin({ revokeUnreferencedAccounts }, "gmail");
-    tx.$queryRaw.mockResolvedValue([{ locked: false }]);
+    tx.$queryRaw.mockResolvedValue([{ acquired: false }]);
 
     await expect(call()).rejects.toBeInstanceOf(IsolationError);
     expect(revokeUnreferencedAccounts).not.toHaveBeenCalled();

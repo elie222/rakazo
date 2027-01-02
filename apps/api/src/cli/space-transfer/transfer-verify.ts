@@ -124,9 +124,9 @@ export async function verifyTransfer(input: {
       ).length,
   );
   await check(
-    "tasks",
+    "runs",
     async () =>
-      (await prisma.task.findMany({ where: inSpaces, take: SAMPLE, select: { prompt: true } }))
+      (await prisma.run.findMany({ where: inSpaces, take: SAMPLE, select: { prompt: true } }))
         .length,
   );
   await check(

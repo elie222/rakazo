@@ -2,7 +2,7 @@ import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
-import { moreQuestionsArgument } from "./tools/ask-user.js";
+import { questionsArgument } from "./tools/ask-user.js";
 import { parametersFor } from "./tools/pi-runtime-tool-parameters.js";
 import { agentToolDefinitions, redactAskUserDetailInMessage } from "./tools/pi-runtime-tools.js";
 import { connectorStepNames, describeToolActivity } from "./tools/tool-activity.js";
@@ -62,7 +62,7 @@ describe("describeToolActivity", () => {
     expect(describeToolActivity("write_file", { path: "out.csv", content: "…" })).toBe(
       "Writing a file",
     );
-    expect(describeToolActivity("list_fleet", {})).toBe("Checking your bots");
+    expect(describeToolActivity("list_bots", {})).toBe("Checking your bots");
     expect(describeToolActivity("render_plot", { spec: {} })).toBe("Rendering a chart");
     expect(describeToolActivity("show_products", { items: [] })).toBe("Showing products");
     expect(describeToolActivity("save_page", { help: true })).toBe(
@@ -140,6 +140,38 @@ describe("describeToolActivity", () => {
     expect(line).not.toContain("user:");
   });
 
+  it("distinguishes read-only checks from updates for update_preferences and update_bot", () => {
+    expect(describeToolActivity("update_preferences", {})).toBe("Checking preferences");
+    expect(
+      describeToolActivity("update_preferences", { timezone: null, streamReplies: undefined }),
+    ).toBe("Checking preferences");
+    expect(describeToolActivity("update_preferences", { timezone: "UTC" })).toBe(
+      "Updating preferences",
+    );
+    expect(describeToolActivity("update_preferences", { marketingEmails: false })).toBe(
+      "Updating preferences",
+    );
+
+    expect(describeToolActivity("update_bot", {})).toBe("Checking bot settings");
+    expect(describeToolActivity("update_bot", { bot_id: "b1" })).toBe("Checking bot settings");
+    expect(describeToolActivity("update_bot", { instructions_offset: 0 })).toBe(
+      "Checking bot settings",
+    );
+    expect(describeToolActivity("update_bot", { instructionsOffset: 100 })).toBe(
+      "Checking bot settings",
+    );
+    expect(describeToolActivity("update_bot", { model: null, name: " " })).toBe(
+      "Checking bot settings",
+    );
+    expect(describeToolActivity("update_bot", { name: "Helper" })).toBe("Updating bot settings");
+    expect(describeToolActivity("update_bot", { bot_id: "b1", name: "Helper" })).toBe(
+      "Updating bot settings",
+    );
+    expect(describeToolActivity("update_bot", { notifyOnFinish: false })).toBe(
+      "Updating bot settings",
+    );
+  });
+
   it("falls back to the humanized tool name", () => {
     expect(describeToolActivity("destination_write", undefined)).toBe("Using destination write");
   });
@@ -164,12 +196,11 @@ describe("redactAskUserDetailInMessage", () => {
     ]);
   });
 
-  it.each(["ask_user", "use_tool"])("drops a detail added to a later question in %s", (name) => {
-    const more = { question: "Which day?", options: ["Monday", "Tuesday"] };
+  it.each(["ask_user", "use_tool"])("drops a detail added to a question in %s", (name) => {
+    const city = { question: "Which city?", options: ["Berlin", "Seoul"] };
+    const day = { question: "Which day?", options: ["Monday", "Tuesday"] };
     const args = {
-      question: "Which city?",
-      options: ["Berlin", "Seoul"],
-      more_questions: [{ ...more, detail: "token sk-test-1" }, null],
+      questions: [city, { ...day, detail: "token sk-test-1" }, null],
     };
     const content = [
       {
@@ -179,15 +210,15 @@ describe("redactAskUserDetailInMessage", () => {
       },
     ];
     redactAskUserDetailInMessage({ role: "assistant", content }, ["sk-test-1"]);
-    expect(args.more_questions).toEqual([more, null]);
+    expect(args.questions).toEqual([city, day, null]);
   });
 
   const day = { question: "Which day?", options: ["Monday", "Tuesday"] };
   it.each([
-    ["shows the card for one later question sent without its list", { ...day, detail: "sk-1" }],
-    ["refuses later questions sent as text", JSON.stringify([{ ...day, detail: "sk-1" }])],
-  ])("%s, and keeps no detail", (_, more_questions) => {
-    const args = { question: "Which city?", options: ["Berlin", "Seoul"], more_questions };
+    ["shows the card for one question sent without its list", { ...day, detail: "sk-1" }],
+    ["refuses questions sent as text", JSON.stringify([{ ...day, detail: "sk-1" }])],
+  ])("%s, and keeps no detail", (_, questions) => {
+    const args = { questions };
     const content = [{ type: "toolCall", name: "ask_user", arguments: args }];
     redactAskUserDetailInMessage({ role: "assistant", content }, ["sk-1"]);
     expect(JSON.stringify(content)).not.toContain("sk-1");
@@ -196,12 +227,12 @@ describe("redactAskUserDetailInMessage", () => {
       type: "toolCall",
       id: "call-1",
       name: "ask_user",
-      arguments: { ...args, ...moreQuestionsArgument(args.more_questions) },
+      arguments: questionsArgument(args),
     };
     const validate = () =>
       validateToolArguments({ name: "ask_user", description: "", parameters }, call as never);
-    if (typeof more_questions === "string") expect(validate).toThrow("more_questions");
-    else expect(validate()).toMatchObject({ more_questions: [day] });
+    if (typeof questions === "string") expect(validate).toThrow("questions");
+    else expect(validate()).toMatchObject({ questions: [day] });
   });
 
   it("redacts secrets in ask_user arguments a use_tool wrapper carries as a bare string", () => {

@@ -137,4 +137,13 @@ describe("groupRowsIntoThreadSummaries", () => {
     const filtered = groupRowsIntoThreadSummaries(rows, { folder: "inbox", labelId: "lbl-1" });
     expect(filtered.map((t) => t.id)).toEqual(["t1", "t2"]);
   });
+
+  it("shows an archived conversation marked unread as unread, outside the Unread folder", () => {
+    const rows = [
+      { ...baseRow, id: "m1", threadId: "t1", archivedAt: new Date("2026-01-01T11:00:00Z") },
+    ];
+    const archived = groupRowsIntoThreadSummaries(rows, { folder: "archived" });
+    expect(archived).toMatchObject([{ id: "t1", unread: true }]);
+    expect(groupRowsIntoThreadSummaries(rows, { folder: "unread" })).toEqual([]);
+  });
 });

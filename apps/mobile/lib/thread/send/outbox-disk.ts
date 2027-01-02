@@ -138,6 +138,8 @@ export const outboxDisk: UnsentDisk = {
         (sum, a) => sum + Math.floor((a.contentBase64.length * 3) / 4),
         0,
       );
+      // More than the outbox can ever hold: sent from memory, as when storage is unavailable.
+      if (bytes > OUTBOX_MAX_BYTES) throw new Error("Larger than the outbox");
       if (
         diskBytes(root()) +
           bytes +

@@ -1,7 +1,21 @@
 import type { AskQuestionAnswer, MessageBlock } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
-import { ClientError, isQuestionAskBlock } from "@rakazo/core";
+import { ClientError, isConversationalRun, isQuestionAskBlock } from "@rakazo/core";
 import { SKIPPED_QUESTION } from "./choice-ask.prompt.js";
+
+/**
+ * A conversational run's request and earlier answers stay in thread history, so its resumed
+ * attempt gets just the answer. A background run's prompt never reaches the thread, so it keeps
+ * its instructions and every earlier answer; otherwise the resumed attempt forgets them.
+ */
+export function resumePrompt(
+  run: { trigger: string; prompt: string },
+  question: string,
+  answer: string,
+): string {
+  if (isConversationalRun(run.trigger)) return answer;
+  return [run.prompt.trim(), `${question.trim()}\nAnswer: ${answer}`].filter(Boolean).join("\n\n");
+}
 
 const CHOICE_ASK_CHECKPOINT_KIND = "choice_ask_v1";
 

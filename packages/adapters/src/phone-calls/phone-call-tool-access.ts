@@ -2,7 +2,11 @@ import { isBackgroundRunTrigger } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { findDefaultVoiceCredential } from "@rakazo/db";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
-import { createVoiceProvider, isVoiceProviderId } from "../voice/voice-factory.js";
+import {
+  createVoiceProvider,
+  isVoiceProviderId,
+  voiceCatalogEntry,
+} from "../voice/voice-factory.js";
 
 /**
  * Which phone call tools a run is offered. Calls belong to the owner's own app chat, never a
@@ -65,5 +69,6 @@ async function realtimeVoiceReady(
     spaceId: owner.spaceId,
   });
   if (!credential || !isVoiceProviderId(credential.provider)) return false;
+  if (voiceCatalogEntry(credential.provider)?.realtimeOnly) return false;
   return createVoiceProvider(credential.provider).describe().capabilities.realtime === true;
 }

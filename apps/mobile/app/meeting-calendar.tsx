@@ -15,7 +15,7 @@ import {
 } from "@rakazo/i18n/meeting";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, Platform, ScrollView } from "react-native";
+import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet } from "react-native";
 import {
   SettingsFooter,
   SettingsGroup,
@@ -29,6 +29,7 @@ import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { showIOSActionSheet } from "../lib/native/ios-action-sheet";
 import { useScreenHeader } from "../lib/navigation/screen-header";
+import { openSystemAuthSession } from "../lib/platform/browser-auth";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
@@ -59,8 +60,7 @@ export default function MeetingCalendarScreen() {
       switch (action.kind) {
         case "connect": {
           const started = await send("meetingCalendar/begin", { botId, client: "mobile" });
-          const { openAuthSessionAsync } = await import("expo-web-browser");
-          const result = await openAuthSessionAsync(
+          const result = await openSystemAuthSession(
             started.authorizationUrl,
             MOBILE_MEETING_CALENDAR_CALLBACK_URL,
           );
@@ -154,7 +154,11 @@ export default function MeetingCalendarScreen() {
   }
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={sideInsets}>
+    <ScrollView
+      style={sideInsets}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}
+    >
       {error ? (
         <SettingsGroup label={t`Could not load calendar`}>
           <SettingsRow title={t`Try again`} onPress={() => void refetch()} />
@@ -329,3 +333,7 @@ function CalendarAccountForm({
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32, gap: 20 },
+});

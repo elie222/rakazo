@@ -91,7 +91,7 @@ const ExpectSchema = z
   );
 export type ToolChoiceExpect = z.infer<typeof ExpectSchema>;
 
-const BotSetupSchema = z
+export const BotSetupSchema = z
   .object({
     name: z.string().optional(),
     description: z.string().optional(),
@@ -272,13 +272,15 @@ function replyText(evidence: Evidence): string {
     .filter((call) => call.step === evidence.finalStep && call.name === "ask_user")
     .map((call) => {
       const args = (call.args ?? {}) as Record<string, unknown>;
-      const more = Array.isArray(args.more_questions) ? args.more_questions : [];
-      return [args, ...more]
-        .flatMap(({ question, detail, options }) => [
+      const list = Array.isArray(args.questions) ? args.questions : [args];
+      return [
+        args.detail,
+        ...list.flatMap(({ question, detail, options }) => [
           question,
           detail,
           ...(Array.isArray(options) ? options : []),
-        ])
+        ]),
+      ]
         .filter(Boolean)
         .join("\n");
     });
@@ -325,10 +327,7 @@ export function gradeToolChoice(expect: ToolChoiceExpect, evidence: Evidence): C
   if (expect.maxQuestions !== undefined) {
     const questions = calls
       .filter((call) => call.name === "ask_user")
-      .flatMap(({ args }) => [
-        args,
-        ...(Array.isArray(args.more_questions) ? args.more_questions : []),
-      ]);
+      .flatMap(({ args }) => (Array.isArray(args.questions) ? args.questions : [args]));
     criteria.push({
       id: `at most ${expect.maxQuestions} questions`,
       pass: questions.length <= expect.maxQuestions,

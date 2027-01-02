@@ -15,7 +15,7 @@ import {
   voiceTranscriptsFor,
 } from "@rakazo/adapters";
 import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
-import { deadlineSignal, withAbort } from "@rakazo/core";
+import { deadlineSignal, errorMessage, withAbort } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import {
   businessChatMember,
@@ -492,7 +492,7 @@ export class TeamChatBridge {
         await this.receiveHistory(await fetchThreadHistory(message), downloadDeadline);
       } catch (error) {
         getLogger().warn("team chat thread history was not loaded", {
-          reason: error instanceof Error ? error.message : String(error),
+          reason: errorMessage(error),
         });
       }
     })();

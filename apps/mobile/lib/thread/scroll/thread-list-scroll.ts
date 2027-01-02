@@ -1,9 +1,8 @@
+import type { LegendListRef } from "@legendapp/list/react-native";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { ThreadItem } from "@rakazo/core";
 import { reconcileThreadScrollState } from "@rakazo/core";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
-  FlatList,
   LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -13,20 +12,19 @@ import type {
 import { Platform } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useReducedMotion } from "react-native-reanimated";
-import type { MobileMessage } from "../../api/mobile-types";
 import { helperHeaderOffset, helperOpenTarget } from "../../layout/helper-header-offset";
 import type { ThreadHistory } from "../thread-history";
 import { KeyboardScrollBack } from "./keyboard-scroll-back";
 import type { ThreadRowKey, ThreadScrollAction, ThreadScrollState } from "./thread-scroll";
-import { ThreadScrollBehavior } from "./thread-scroll";
+import { ThreadScrollBehavior, threadScrollDistanceFromEnd } from "./thread-scroll";
 
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
 type HelperMeasure = (done: (y: number, cardBottom: number) => void) => void;
 
 /**
- * Scrolling for the chat's two lists: the inverted live list that follows new messages, and the
- * pinned page a search jump opens. Owns follow and detach state, helper card corrections and the
- * jump target's alignment and highlight.
+ * Scrolling for the chat's two lists: the live list that follows new messages at the bottom, and
+ * the pinned page a search jump opens. Owns follow and detach state, helper card corrections and
+ * the jump target's alignment and highlight.
  */
 export function useThreadListScroll({
   history,
@@ -57,13 +55,13 @@ export function useThreadListScroll({
     loadingOlderContent,
     pinnedScrollMetrics,
   } = history;
-  const list = useRef<FlatList<ThreadItem<MobileMessage>>>(null);
+  const list = useRef<LegendListRef>(null);
   const pinnedList = useRef<ScrollViewInstance>(null);
   const helperViewport = useRef<ViewInstance>(null);
-  const helperScrollOffset = useRef(0);
+  const liveScrollMetrics = useRef({ offset: 0, viewport: 0, content: 0 });
   const helperResize = useRef<(() => void) | null>(null);
   const behavior = useRef(new ThreadScrollBehavior());
-  const liveScrollBack = useRef(new KeyboardScrollBack({ inverted: true }));
+  const liveScrollBack = useRef(new KeyboardScrollBack({ inverted: false }));
   const pinnedScrollBack = useRef(new KeyboardScrollBack({ inverted: false }));
   const scrollIdleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const nativeMomentumActive = useRef(false);
@@ -78,6 +76,7 @@ export function useThreadListScroll({
 
   useLayoutEffect(() => {
     behavior.current.openThread(threadKey ?? "");
+    liveScrollMetrics.current = { offset: 0, viewport: 0, content: 0 };
     expandedHistoryThread.current = null;
     pinnedAroundRef.current = null;
     jumpScrollTarget.current = null;
@@ -107,8 +106,7 @@ export function useThreadListScroll({
   function performScroll(action: ThreadScrollAction) {
     if (!action || showPinnedPage) return;
     behavior.current.onProgrammaticScroll();
-    list.current?.scrollToOffset({
-      offset: 0,
+    void list.current?.scrollToEnd({
       animated: action === "smooth" && !reducedMotion,
     });
   }
@@ -149,9 +147,15 @@ export function useThreadListScroll({
   }
 
   function updateUserScroll(event: ScrollEvent) {
-    // Inverted FlatList: contentOffset.y is distance from the latest messages.
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     scheduleScrollIdle();
-    trackUserScroll(event.nativeEvent.contentOffset.y);
+    trackUserScroll(
+      threadScrollDistanceFromEnd({
+        contentOffsetY: contentOffset.y,
+        contentHeight: contentSize.height,
+        viewportHeight: layoutMeasurement.height,
+      }),
+    );
   }
 
   /** Keeps an opened or closed helper card's header where it was tapped. */
@@ -179,11 +183,18 @@ export function useThreadListScroll({
                   animated: false,
                 });
               } else {
-                const offset = helperHeaderOffset(helperScrollOffset.current, target, after);
-                list.current?.scrollToOffset({ offset, animated: false });
+                const offset = helperHeaderOffset(liveScrollMetrics.current.offset, after, target);
+                void list.current?.scrollToOffset({ offset, animated: false });
                 // The settled list ignores this scroll's event, so record where it now sits.
-                helperScrollOffset.current = offset;
-                trackUserScroll(offset);
+                liveScrollMetrics.current.offset = offset;
+                const { content, viewport } = liveScrollMetrics.current;
+                trackUserScroll(
+                  threadScrollDistanceFromEnd({
+                    contentOffsetY: offset,
+                    contentHeight: content,
+                    viewportHeight: viewport,
+                  }),
+                );
               }
             });
           }),
@@ -239,7 +250,12 @@ export function useThreadListScroll({
       liveScrollBack.current.onDragStart(event.nativeEvent);
     },
     onScroll: (event: ScrollEvent) => {
-      helperScrollOffset.current = event.nativeEvent.contentOffset.y;
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+      liveScrollMetrics.current = {
+        offset: contentOffset.y,
+        viewport: layoutMeasurement.height,
+        content: contentSize.height,
+      };
       dismissKeyboardOnScrollBack(liveScrollBack.current, event);
       if (behavior.current.isTrackingUserScroll()) updateUserScroll(event);
     },
@@ -260,10 +276,18 @@ export function useThreadListScroll({
       clearTimeout(scrollIdleTimer.current);
       follow(behavior.current.onUserMomentumEnd());
     },
+    // An iOS status bar tap scrolls to the top without a drag.
+    onScrollToTop: (event: ScrollEvent) => {
+      behavior.current.onUserDragStart();
+      updateUserScroll(event);
+      behavior.current.onUserDragEnd();
+    },
     onLayout: (event: LayoutChangeEvent) => {
+      liveScrollMetrics.current.viewport = event.nativeEvent.layout.height;
       follow(behavior.current.onLayout(event.nativeEvent.layout.height));
     },
     onContentSizeChange: (_width: number, height: number) => {
+      liveScrollMetrics.current.content = height;
       if (correctHelperResize(() => publish(behavior.current.onContentSizeChanged(height)))) {
         return;
       }

@@ -1,9 +1,11 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  useCountdown,
+  useDismissOnModelChange,
   useDraft,
   useExpiredModelSignIn,
   useLatestGate,
@@ -229,4 +231,62 @@ it("useDraft tracks edits during a save and resets when switching items", () => 
   act(() => root.render(<Form itemId="b" initial="next" />));
   expect(draft.value).toBe("next");
   expect(beforeSwitch()).toBe(false);
+});
+
+function Countdown({
+  endsAt,
+  seen,
+  onStart,
+}: {
+  endsAt?: string;
+  seen: (number | null)[];
+  onStart: () => void;
+}) {
+  seen.push(useCountdown(endsAt, onStart));
+  return null;
+}
+
+it("counts down only in the last minute before the end, telling the caller as it starts", () => {
+  vi.setSystemTime(0);
+  const seen: (number | null)[] = [];
+  const onStart = vi.fn();
+  const endsAt = new Date(3 * 60_000).toISOString();
+  act(() => root.render(<Countdown endsAt={endsAt} seen={seen} onStart={onStart} />));
+  expect(seen.at(-1)).toBeNull();
+  act(() => vi.advanceTimersByTime(2 * 60_000));
+  expect(onStart).toHaveBeenCalledOnce();
+  expect(seen.at(-1)).toBe(60);
+  act(() => vi.advanceTimersByTime(18_000));
+  expect(seen.at(-1)).toBe(42);
+  act(() => vi.advanceTimersByTime(42_000));
+  expect(seen.at(-1)).toBeNull();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("useDismissOnModelChange dismisses only when the same bot switches models on the same run", () => {
+  const onDismiss = vi.fn();
+  function Probe(props: {
+    botId?: string;
+    runId: string | null;
+    modelKey: string;
+    shouldDismiss: boolean;
+  }) {
+    useDismissOnModelChange({ ...props, onDismiss });
+    return null;
+  }
+  act(() => root.render(<Probe botId="bot-1" runId="run-1" modelKey="" shouldDismiss />));
+  act(() =>
+    root.render(<Probe botId="bot-1" runId="run-1" modelKey="openai-codex::gpt" shouldDismiss />),
+  );
+  expect(onDismiss).not.toHaveBeenCalled();
+
+  act(() =>
+    root.render(<Probe botId="bot-2" runId="run-2" modelKey="anthropic::sonnet" shouldDismiss />),
+  );
+  expect(onDismiss).not.toHaveBeenCalled();
+
+  act(() =>
+    root.render(<Probe botId="bot-2" runId="run-2" modelKey="openrouter::opus" shouldDismiss />),
+  );
+  expect(onDismiss).toHaveBeenCalledOnce();
 });

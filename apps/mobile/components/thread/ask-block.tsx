@@ -35,8 +35,8 @@ import type { MessageActionProps } from "./message-bubble";
 
 type AskBlockProps = {
   ask: Extract<MobileMessage["blocks"][number], { kind: "ask" }>;
-  messageId: string;
-  userId: string;
+  messageId?: string;
+  userId?: string;
   canAnswer: boolean;
   /** Nobody can answer the card any more. */
   closed?: boolean;
@@ -65,17 +65,23 @@ function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: Ask
   const { ask, messageId, userId, canAnswer, onAnswer, actionProps } = props;
   const { t } = useLingui();
   const tokens = useMobileTokens();
-  const [scope] = useState(() => ({
-    apiBase: currentApiBase(),
-    userId,
-    threadKey: `ask:${messageId}`,
-  }));
+  const [scope] = useState(() =>
+    messageId && userId
+      ? {
+          apiBase: currentApiBase(),
+          userId,
+          threadKey: `ask:${messageId}`,
+        }
+      : undefined,
+  );
   const card = useQuestionCard(
     ask,
     questions,
     {
-      read: () => readComposerDraft(scope).text,
-      write: (draft) => void writeComposerDraft(scope, draft, []),
+      read: () => (scope ? readComposerDraft(scope).text : ""),
+      write: (draft) => {
+        if (scope) void writeComposerDraft(scope, draft, []);
+      },
     },
     onAnswer,
   );

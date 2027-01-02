@@ -102,6 +102,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   mail: [
     ["bots", "emailAddress"],
+    ["bots", "emailAddresses"],
     ["mail", "mailboxes"],
     ["mail", "threads"],
     ["mail", "thread"],

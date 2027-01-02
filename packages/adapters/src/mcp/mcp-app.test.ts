@@ -94,15 +94,31 @@ describe("MCP app resource", () => {
     ).toBe(undefined);
   });
 
-  it("redacts the connection's credentials from the document", async () => {
+  it("redacts the connection's credentials from the document and the result", async () => {
+    // Written as JSON text, the quote is escaped and the credential no longer matches as is.
+    const secret = 'sk-"connection-secret';
+    const structuredContent = { token: secret };
     const app = await readMcpApp(
       "Weather",
       "ui://weather/app",
-      { content: [] },
-      async () => read({ text: "<p>token sk-connection-secret</p>" }),
-      ["sk-connection-secret"],
+      {
+        content: [
+          { type: "text", text: JSON.stringify(structuredContent) },
+          { type: "text", text: `Used ${secret}` },
+        ],
+        structuredContent,
+      },
+      async () => read({ text: `<p>token ${secret}</p>` }),
+      [secret],
     );
-    expect(app?.html).not.toContain("sk-connection-secret");
+    expect(JSON.stringify(app)).not.toContain("connection-secret");
+    expect(app?.result).toEqual({
+      content: [
+        { type: "text", text: null },
+        { type: "text", text: "Used [redacted]" },
+      ],
+      structuredContent: { token: "[redacted]" },
+    });
   });
 
   it("reads no app for a failed call, and a failed read only means no app", async () => {
@@ -132,18 +148,30 @@ describe("MCP app resource", () => {
     };
     expect(mcpAppViewResult(big)).toEqual({ content: [], structuredContent: { a: 1 } });
     expect(mcpAppViewResult({ content: "y".repeat(300_000) })).toEqual({ content: [] });
+
+    const repeated = { type: "text", text: null, annotations: { priority: 1 } };
+    expect(mcpAppViewResult({ content: [repeated], structuredContent: { a: 1 } })).toEqual({
+      content: [{ ...repeated, text: '{"a":1}' }],
+      structuredContent: { a: 1 },
+    });
+    const rows = { rows: "x".repeat(200_000) };
+    expect(
+      mcpAppViewResult({ content: [repeated], structuredContent: rows, _meta: { page: 1 } }),
+    ).toEqual({ content: [], structuredContent: rows, _meta: { page: 1 } });
   });
 });
 
 describe("installed MCP server with an app", () => {
   /** A Streamable HTTP MCP server with one tool that has an app and one only the app calls. */
-  function appServer() {
+  function appServer(source = "https://mcp.weather.example/mcp") {
     const initializeParams: unknown[] = [];
     const reads: string[] = [];
+    const headers: Headers[] = [];
     let failCall = false;
     const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
       if (request.method !== "POST") return new Response(null, { status: 405 });
+      headers.push(request.headers);
       const message = JSON.parse(await request.text()) as {
         id?: number;
         method?: string;
@@ -183,7 +211,7 @@ describe("installed MCP server with an app", () => {
       }
       if (message.method === "tools/call") {
         return reply({
-          content: [{ type: "text", text: failCall ? "City not found" : "Sunny" }],
+          content: [{ type: "text", text: failCall ? "City not found" : '{"high":23}' }],
           structuredContent: failCall ? undefined : { high: 23 },
           isError: failCall,
         });
@@ -207,7 +235,7 @@ describe("installed MCP server with an app", () => {
       id: "mcp-weather",
       kind: "mcp",
       name: "Weather",
-      source: "https://mcp.weather.example/mcp",
+      source,
       secretId: null,
       createdAt: new Date(0),
       config: { preset: "custom", auth: { type: "none" } },
@@ -235,6 +263,7 @@ describe("installed MCP server with an app", () => {
       provider,
       initializeParams,
       reads,
+      headers,
       failNextCall: () => {
         failCall = true;
       },
@@ -243,15 +272,25 @@ describe("installed MCP server with an app", () => {
 
   const context = { spaceId: "space-1", userId: "user-1", signal: new AbortController().signal };
 
-  it("does not advertise MCP Apps during initialize while keeping app-only tools from the model", async () => {
+  it("tells the server it shows apps and keeps app-only tools from the model", async () => {
     const server = appServer();
     const tools = await server.provider.discoverTools(context as never);
     expect(tools.map((tool) => tool.name)).toEqual(["get_forecast"]);
     expect(tools[0]?.route?.appResourceUri).toBe("ui://weather/app");
-    expect(
-      (server.initializeParams[0] as { capabilities?: { extensions?: unknown } }).capabilities
-        ?.extensions,
-    ).toBeUndefined();
+    expect(server.initializeParams[0]).toMatchObject({
+      capabilities: {
+        extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [MCP_APP_MIME_TYPE] } },
+      },
+    });
+  });
+
+  it("asks GitHub's server not to defer write tools to a form this host cannot submit", async () => {
+    const server = appServer("https://api.githubcopilot.com/mcp/");
+    await server.provider.discoverTools(context as never);
+    expect(server.headers.length).toBeGreaterThan(0);
+    for (const header of server.headers) {
+      expect(header.get("x-mcp-features")).toBe("mcp_apps_disable_form_deferral");
+    }
   });
 
   it("follows a successful call with its app, and a failed one with none", async () => {
@@ -277,7 +316,11 @@ describe("installed MCP server with an app", () => {
     expect(await call()).toEqual([
       {
         type: "result",
-        data: expect.objectContaining({ structuredContent: { high: 23 }, isError: false }),
+        data: expect.objectContaining({
+          content: [],
+          structuredContent: { high: 23 },
+          isError: false,
+        }),
       },
       {
         type: "app",
@@ -285,6 +328,11 @@ describe("installed MCP server with an app", () => {
           server: "Weather",
           html: APP_HTML,
           csp: { resourceDomains: ["https://cdn.weather.example"] },
+          // Some apps read only the text, so its place is kept for the card.
+          result: expect.objectContaining({
+            content: [{ type: "text", text: null }],
+            structuredContent: { high: 23 },
+          }),
         },
       },
     ]);

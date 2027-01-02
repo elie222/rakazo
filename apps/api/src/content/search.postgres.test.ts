@@ -141,6 +141,28 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       }
     }));
 
+  it("finds a word people wrote behind newer messages that only hold it as a block's kind", () =>
+    system(async () => {
+      const target = await createThreadMessage(off.prisma, {
+        threadId,
+        role: "bot",
+        botId,
+        blocks: [{ kind: "choice", question: "Which text?", options: [] }],
+      });
+      await off.prisma.message.createMany({
+        data: Array.from({ length: 30 }, (_, index) => ({
+          threadId,
+          seq: 40_000 + index,
+          role: "bot",
+          botId,
+          blocks: [{ kind: "text", text: "hello" }],
+          createdAt: new Date(target.createdAt.getTime() + index + 1),
+        })),
+      });
+      expect(await messageIds(off.prisma, "text")).toEqual([target.id]);
+      expect(await messageIds(off.prisma, "kind")).toEqual([]);
+    }));
+
   it("finds Chinese and mixed-script interiors while preserving old prefixes across rotation", () =>
     system(async () => {
       const legacy = await sayWithOriginalIndex("我们今天讨论部署方案");

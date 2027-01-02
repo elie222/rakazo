@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { requestDeadline, withAbort } from "@rakazo/core";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, getOAuthState } from "better-auth/api";
 import { genericOAuth } from "better-auth/plugins";
@@ -118,19 +119,17 @@ export function oidcDiscovery(config: OidcConfig) {
         if (pending) return pending;
         if (Date.now() < nextAttempt) return Promise.reject(unavailable());
         pending = (async () => {
-          let timeout: ReturnType<typeof setTimeout> | undefined;
+          const deadline = requestDeadline(8_000, "OIDC discovery timed out");
           try {
-            const result = await Promise.race([
+            const result = await withAbort(
               // The library may log upstream error detail. Keep discovery errors generic.
               generic.init({
                 ...ctx,
                 socialProviders: ctx.socialProviders.filter((item) => item.id !== "oidc"),
                 logger: { ...ctx.logger, error: () => undefined },
               }),
-              new Promise<never>((_, reject) => {
-                timeout = setTimeout(() => reject(unavailable()), 8_000);
-              }),
-            ]);
+              deadline.signal,
+            );
             const discovered = result.context.socialProviders[0];
             if (
               !discovered ||
@@ -152,7 +151,7 @@ export function oidcDiscovery(config: OidcConfig) {
             schedule(delay);
             throw unavailable();
           } finally {
-            clearTimeout(timeout);
+            deadline.dispose();
             pending = undefined;
           }
         })();

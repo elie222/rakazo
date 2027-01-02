@@ -16,6 +16,7 @@ import {
 } from "@rakazo/contracts";
 import { DEFAULT_OPENROUTER_MODEL_ID } from "../../models/deployment-model.js";
 import { withDataRetention } from "../../models/endpoints/data-retention.js";
+import { withCyberAccessProgram } from "../../models/endpoints/daybreak.js";
 import { withVertexRouting } from "../../models/endpoints/google-vertex-routing.js";
 import type { turnMedia } from "../../models/endpoints/turn-media.js";
 import { piBuiltinModels } from "./models/pi-builtin-models.js";
@@ -154,6 +155,7 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
         (provider === "openrouter" ? process.env.OPENROUTER_API_KEY : undefined));
   if (model) model = withVertexRouting(model, modelConfig);
   if (model) model = withDataRetention(model, modelConfig);
+  if (model) model = withCyberAccessProgram(model, modelConfig);
   return { provider, modelId, models, model, hasCardCeiling, apiKey, credentials };
 }
 
@@ -237,6 +239,19 @@ export interface RuntimeModelTarget {
   cardMaxTokens?: number;
   apiKey?: string;
   credentials?: PiRuntimeCredentialStore;
+}
+
+/**
+ * Whether a resolved target takes images. Resolution already applied the rule of
+ * modelAcceptsImageInput to `model.input`: the catalog decides for models it knows, and a model's
+ * setting decides otherwise. An OpenAI-compatible connection's setting also always wins.
+ */
+export function targetAcceptsImages(target: Pick<RuntimeModelTarget, "config" | "model">): boolean {
+  return (
+    target.model.input.includes("image") &&
+    (target.config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID ||
+      target.config.acceptsImages !== false)
+  );
 }
 
 /** A provider request ceiling applies only to this run, never to saved connection settings. */

@@ -74,7 +74,7 @@ function builtinParameters(tool: ConnectorTool) {
     return Type.Object({ reason: Type.String() });
   }
   if (tool.name === "ask_user") {
-    const question = {
+    const question = Type.Object({
       question: Type.String({ maxLength: 240 }),
       multiple: Type.Optional(Type.Boolean()),
       options: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), {
@@ -82,12 +82,11 @@ function builtinParameters(tool: ConnectorTool) {
         maxItems: 4,
         uniqueItems: true,
       }),
-    };
+    });
     return Type.Object({
-      ...question,
+      questions: Type.Array(question, { minItems: 1, maxItems: 4 }),
       detail: Type.Optional(Type.String({ maxLength: MAX_APPROVAL_DETAIL_LENGTH })),
       detail_markdown: Type.Optional(Type.Boolean()),
-      more_questions: Type.Optional(Type.Array(Type.Object(question), { maxItems: 3 })),
     });
   }
   if (tool.name === "shell" || tool.name === "user_computer_shell") {
@@ -142,7 +141,7 @@ function builtinParameters(tool: ConnectorTool) {
       bot_id: Type.Optional(Type.String()),
     });
   }
-  if (tool.name === "list_fleet") return Type.Object({ bot_id: Type.Optional(Type.String()) });
+  if (tool.name === "list_bots") return Type.Object({ bot_id: Type.Optional(Type.String()) });
   if (tool.name === "create_group") {
     return Type.Object({
       name: Type.String({ minLength: 1 }),
@@ -532,6 +531,16 @@ export function jsonField(spec: unknown): ReturnType<typeof Type.String> {
     }
     const literal = enumUnion([definition.const], options);
     if (literal) return literal as never;
+  }
+  // An object schema can also carry oneOf/anyOf that only constrain which keys are
+  // required (for example "exactly one of id or name"). That is not a union of field
+  // variants: each branch is just `{required:[...]}`, has no type, and would fall back
+  // to a string. Keep the whole object schema, as jsonSchemaParameters does at the root.
+  if (
+    definition.type === "object" &&
+    (Array.isArray(definition.oneOf) || Array.isArray(definition.anyOf))
+  ) {
+    return jsonSchemaParameters(definition, options) as never;
   }
   // A discriminated union arrives as oneOf/anyOf with no sibling `type`; the string
   // default would tell the model to send an object-valued field as a bare string.

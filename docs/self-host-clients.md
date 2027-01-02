@@ -113,6 +113,24 @@ EXPO_ACCESS_TOKEN=replace-with-your-expo-access-token
 Leave it unset when enhanced security is off. A missing or revoked token fails the push with an
 error that names `EXPO_ACCESS_TOKEN`; the token itself is never logged.
 
+### What a push contains
+
+A push alert carries a title with the bot's or group's name, up to 180 characters of the message,
+and on phones the bot's picture. Expo and then Apple or Google can read it. To keep that content
+on your server, set this for both the API and worker and restart them:
+
+```env
+PUSH_PREVIEWS_ENABLED=false
+```
+
+- Phone alerts, and alerts for a closed Mac app, say only "New message". A tap still opens the chat.
+- An incoming call shows "Rakazo" in place of the bot's name until the app is open.
+- The iOS work card shows "Bot" in place of each name, without the current step.
+
+The push services still receive the device's push token, the time, the kind of alert (such as
+finished, question or failed), the unread count, and the ids of the chat, bot, group, Space, message
+and run. Alerts in an open web or desktop app come from your own server and keep their text.
+
 ### Mobile incoming calls
 
 Incoming calls ring in the mobile app while it is open. Registered devices also receive an
@@ -225,10 +243,11 @@ for it to find the origins to add.
 
 ## Colors and fonts
 
-`RAKAZO_THEME` points the web service at a JSON file that overrides the web app's colors and fonts,
-including in desktop apps connected to the instance as an **Existing instance**. Leave it unset to
-keep the default look. The mobile apps, and the desktop app's **This computer** server, keep the
-default look either way.
+`RAKAZO_THEME` points the web service at a JSON file that overrides the web app's default colors,
+corners and fonts, including in desktop apps connected to the instance as an **Existing instance**.
+Users can still switch to a built-in theme preset in Settings, or switch back to **Default** to use
+the instance theme. Leave it unset to keep the default look. The mobile apps, and the desktop app's
+**This computer** server, keep the built-in themes either way.
 
 ```json
 {

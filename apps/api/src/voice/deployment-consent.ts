@@ -21,18 +21,19 @@ export function deploymentVoiceRecipients(
 
 /** Deployment speech may share data only with the recipients the owner already approved. */
 export async function hasDeploymentVoiceConsent(
-  prisma: Pick<PrismaClient, "aiDataConsent">,
+  prisma: Pick<PrismaClient, "aiDataDecision">,
   owner: Pick<Actor, "userId" | "spaceId">,
   deployment: Pick<DeploymentVoice, "provider" | "connection">,
   operations: { synthesize: boolean; transcribe: boolean },
 ): Promise<boolean> {
   const recipients = deploymentVoiceRecipients(deployment, operations);
   if (!recipients.length) return true;
-  const consents = await prisma.aiDataConsent.findMany({
+  const consents = await prisma.aiDataDecision.findMany({
     where: {
       userId: owner.userId,
       spaceId: owner.spaceId,
       version: AI_DISCLOSURE_VERSION,
+      decision: "ALLOWED",
       recipientKey: { in: recipients.map((recipient) => recipient.key) },
     },
     select: { recipientKey: true },
@@ -42,7 +43,7 @@ export async function hasDeploymentVoiceConsent(
 }
 
 export async function requireDeploymentVoiceConsent(
-  prisma: Pick<PrismaClient, "aiDataConsent">,
+  prisma: Pick<PrismaClient, "aiDataDecision">,
   owner: Pick<Actor, "userId" | "spaceId">,
   deployment: DeploymentVoice,
   operation: "synthesize" | "transcribe",

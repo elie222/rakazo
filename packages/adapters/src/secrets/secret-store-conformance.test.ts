@@ -1,12 +1,15 @@
 import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
+import type { Notification } from "pg";
 import { describe, expect, it, vi } from "vitest";
-import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
+import type { RealtimeListenerClient } from "../notifications/realtime.js";
+import { InMemoryRealtimeFanout, PostgresRealtimeFanout } from "../notifications/realtime.js";
 import {
   InfisicalSecretStore,
   SecretStoreUnavailableError,
 } from "../providers/secret-store/infisical/infisical-secret-store.js";
+import { matchesSecretRef, secretRefDigest } from "./secret-changes.js";
 import {
   ComposedSecretStore,
   createSecretStore,
@@ -337,6 +340,115 @@ describe("Infisical lifecycle and REST", () => {
     await b.close();
     await fanout.close();
   });
+  it("notifies across processes with fixed-size digests for secrets over the PostgreSQL NOTIFY limit", async () => {
+    const notificationListeners = new Set<(notification: Notification) => void>();
+    const published: string[] = [];
+    let listenersRemaining = 2;
+    const listenersReady = deferred<void>();
+    const makeListenerClient = (): RealtimeListenerClient => {
+      const own = new Set<(notification: Notification) => void>();
+      return {
+        connect: async () => undefined,
+        query: async (sql: string) => {
+          if (sql.startsWith("LISTEN ") && --listenersRemaining === 0) listenersReady.resolve();
+          return undefined;
+        },
+        end: async () => {
+          for (const listener of own) notificationListeners.delete(listener);
+          own.clear();
+        },
+        on(event, listener) {
+          if (event === "notification") {
+            const cb = listener as (notification: Notification) => void;
+            own.add(cb);
+            notificationListeners.add(cb);
+          }
+          return this;
+        },
+        removeAllListeners() {
+          for (const listener of own) notificationListeners.delete(listener);
+          own.clear();
+          return this;
+        },
+        connection: { stream: { destroy: vi.fn() } },
+      };
+    };
+    const publisher = {
+      query: async (_sql: string, values: unknown[]) => {
+        const [channel, payload] = values as [string, string];
+        published.push(payload);
+        for (const listener of notificationListeners) {
+          listener({ channel, payload } as Notification);
+        }
+      },
+    };
+    const realtimeA = new PostgresRealtimeFanout({
+      connectionString: "postgres://unused",
+      publisher,
+      clientFactory: makeListenerClient,
+    });
+    const realtimeB = new PostgresRealtimeFanout({
+      connectionString: "postgres://unused",
+      publisher,
+      clientFactory: makeListenerClient,
+    });
+    const a = new ComposedSecretStore(new EncryptedSecretStore("key"), undefined, realtimeA);
+    const b = new ComposedSecretStore(new EncryptedSecretStore("key"), undefined, realtimeB);
+    const sink = createTestSink();
+    const previousLogger = getLogger();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      await a.start();
+      await b.start();
+      await listenersReady.promise;
+      const received: string[] = [];
+      b.onChange((ref) => received.push(ref));
+
+      const record = await a.put("x".repeat(8_192), secretTestContext);
+      expect(record.ref.length).toBeGreaterThan(7_900);
+      expect(published).toHaveLength(1);
+      expect(published[0]).not.toContain(record.ref);
+      expect(published[0]).toContain(secretRefDigest(record.ref));
+      expect(received).toEqual([secretRefDigest(record.ref)]);
+      expect(matchesSecretRef(received[0]!, record.ref)).toBe(true);
+      expect(matchesSecretRef(received[0]!, "other-ref")).toBe(false);
+
+      await a.delete(record.ref, record.id);
+      expect(received).toEqual([secretRefDigest(record.ref), secretRefDigest(record.ref)]);
+      expect(
+        sink.events.filter((event) => event.message === "Secret change notification failed"),
+      ).toHaveLength(0);
+    } finally {
+      await a.close();
+      await b.close();
+      await realtimeA.close();
+      await realtimeB.close();
+      installLogger(previousLogger);
+    }
+  });
+  it("logs the failure reason when publishing a secret change notification fails", async () => {
+    const realtime = new InMemoryRealtimeFanout();
+    vi.spyOn(realtime, "publish").mockRejectedValueOnce(new Error("notify failed"));
+    const store = new ComposedSecretStore(new EncryptedSecretStore("key"), undefined, realtime);
+    const sink = createTestSink();
+    const previousLogger = getLogger();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      await store.start();
+      await store.put("value", secretTestContext);
+      expect(sink.events).toContainEqual(
+        expect.objectContaining({
+          level: "warn",
+          message: "Secret change notification failed",
+          reason: "notify failed",
+        }),
+      );
+    } finally {
+      await store.close();
+      await realtime.close();
+      installLogger(previousLogger);
+    }
+  });
   it("emits once for realtime invalidation and establishes the new read baseline silently", async () => {
     const fake = infisicalFake();
     const fanout = new InMemoryRealtimeFanout();
@@ -369,9 +481,11 @@ describe("Infisical lifecycle and REST", () => {
     await store.start();
     const controller = new AbortController();
     fake.gate = () =>
-      new Promise((resolve) => {
-        controller.signal.addEventListener("abort", () => resolve(), { once: true });
-      });
+      controller.signal.aborted
+        ? Promise.resolve()
+        : new Promise((resolve) => {
+            controller.signal.addEventListener("abort", () => resolve(), { once: true });
+          });
     const pending = store.put("value", { ...secretTestContext, signal: controller.signal });
     await Promise.resolve();
     await Promise.resolve();
@@ -511,9 +625,11 @@ describe("Infisical lifecycle and REST", () => {
     const survived = store.put("survived", secretTestContext);
     await loginStarted.promise;
     controller.abort();
-    await expect(cancelled).rejects.toThrow();
+    // Release the shared login gate so cancelled's best-effort cleanup finishes immediately
+    // instead of waiting on its 2s cleanup timeout while login is held open.
     fake.gate = undefined;
     gate.resolve();
+    await expect(cancelled).rejects.toThrow();
     try {
       const record = await survived;
       expect(fake.logins).toBe(1);

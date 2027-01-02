@@ -18,6 +18,8 @@ import {
   blocksWithoutQuoteComments,
   botNameColor,
   isPeerReceiptBlocks,
+  isPendingSendMessage,
+  isRunningHelperCard,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
@@ -85,6 +87,7 @@ import {
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
 import { RoutineEventRow } from "./routine-event-row";
+import { TrialUpgradeCard } from "./trial-upgrade-card";
 
 const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
@@ -127,6 +130,7 @@ export const MessageView = memo(function MessageView({
   mentionTargets,
   peerBot,
   replyParent,
+  onViewReplies,
   onJumpToMessage,
   onRefresh,
   onBotChanged,
@@ -180,6 +184,7 @@ export const MessageView = memo(function MessageView({
     botId: string,
   ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
   replyParent?: ThreadMessage;
+  onViewReplies?: (id: string) => void;
   onJumpToMessage?: (messageId: string) => void;
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
@@ -279,13 +284,15 @@ export const MessageView = memo(function MessageView({
     () => resolvePersonaColorDef(message.botId ?? "bot", speakerBot?.color),
     [message.botId, speakerBot?.color],
   );
-  // Anchored below the speaker and reply line so the rail centers on the bubble itself.
-  // A message with text and attachments anchors it on its first text bubble.
+  // Anchored below the speaker and reply line so the rail lines up with the bubble itself.
+  // A message with text and attachments anchors it on its last text bubble.
   const canReadAloud =
     firstTextIndex !== -1 ||
     message.blocks.some((block) => block.kind === "feedback_receipt" || block.kind === "products");
   const hoverAnchorIndex =
-    firstTextIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : firstTextIndex;
+    firstTextIndex === -1
+      ? blocks.findIndex((block) => block.kind === "ask")
+      : blocks.findLastIndex((block) => block.kind === "text");
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
   const markdown = useUserMarkdown(message.role === "user" && !pointPanel ? blocks : undefined);
   const hoverActions =
@@ -313,7 +320,6 @@ export const MessageView = memo(function MessageView({
       {hideSenderLabel ? null : speakerName ? (
         <div
           className="mb-1.5 flex items-center gap-2 text-body-sm font-semibold tracking-tight"
-          dir="auto"
           style={{ color: botNameColor(speakerColorDef.hex, surface) }}
         >
           <AvatarDownloadMenu name={speakerName}>
@@ -324,12 +330,14 @@ export const MessageView = memo(function MessageView({
               size={22}
             />
           </AvatarDownloadMenu>
-          {speakerName}
+          {/* The outer span keeps wrapped lines on the side of the avatar. */}
+          <span className="wrap-anywhere">
+            <span dir="auto">{speakerName}</span>
+          </span>
         </div>
       ) : author && person ? (
         <div
           className="mb-1.5 flex items-center gap-2 text-body-sm font-semibold tracking-tight"
-          dir="auto"
           style={{ color: person.name }}
         >
           <span
@@ -339,7 +347,9 @@ export const MessageView = memo(function MessageView({
           >
             {accountDisplay(author, author.name).initial}
           </span>
-          {author.name}
+          <span className="wrap-anywhere">
+            <span dir="auto">{author.name}</span>
+          </span>
         </div>
       ) : null}
       {quotesOnly ? (
@@ -359,23 +369,25 @@ export const MessageView = memo(function MessageView({
           </div>
         </div>
       ) : null}
-      <ReplyLine
-        target={artifactTarget}
-        message={message}
-        meId={meId}
-        fallbackText={replyParent ? previewMessageText(replyParent) : undefined}
-        author={messageAuthorName(
-          {
-            role: message.replyPreview?.role ?? replyParent?.role,
-            botId: message.replyPreview?.botId ?? replyParent?.botId,
-            author: message.replyPreview?.author ?? replyParent?.author,
-          },
-          meId,
-          (botId) => (botId ? peerBot(botId)?.name : undefined) ?? memberName?.(botId),
-          { you: t`You`, bot: t`Bot` },
-        )}
-        onJump={onJumpToMessage}
-      />
+      {onViewReplies && message.role === "user" && !isPendingSendMessage(message) ? (
+        <ReplyLine
+          target={artifactTarget}
+          message={message}
+          meId={meId}
+          fallbackText={replyParent ? previewMessageText(replyParent) : undefined}
+          author={messageAuthorName(
+            {
+              role: message.replyPreview?.role ?? replyParent?.role,
+              botId: message.replyPreview?.botId ?? replyParent?.botId,
+              author: message.replyPreview?.author ?? replyParent?.author,
+            },
+            meId,
+            (botId) => (botId ? peerBot(botId)?.name : undefined) ?? memberName?.(botId),
+            { you: t`You`, bot: t`Bot` },
+          )}
+          onViewReplies={onViewReplies}
+        />
+      ) : null}
     </>
   );
   if (isNarration) {
@@ -494,12 +506,16 @@ export const MessageView = memo(function MessageView({
               )
             )
               return null;
-            const peer = peerExchange?.peerBotName ?? (sent ? block.toBotName : block.fromBotName);
             const peerBotId = sent ? block.toBotId : block.fromBotId;
+            const peer =
+              peerBot(peerBotId)?.name ??
+              memberName?.(peerBotId) ??
+              peerExchange?.peerBotName ??
+              (sent ? block.toBotName : block.fromBotName);
             const count = peerExchange?.count ?? 1;
             const label =
               count > 1
-                ? t`${plural(count, { one: `# message with ${peer}`, other: `# messages with ${peer}` })}`
+                ? plural(count, { one: `# message with ${peer}`, other: `# messages with ${peer}` })
                 : sent
                   ? t`Messaged ${peer}`
                   : t`Message from ${peer}`;
@@ -559,11 +575,9 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "subagent") {
-            const { botId } = message;
-            // A saved running card is a background helper's; a live one belongs to this turn.
             const onStop =
-              botId && !message.id.startsWith("subagent:")
-                ? () => rpc.threads.stopHelper({ botId, messageId: message.id })
+              message.botId && isRunningHelperCard(message)
+                ? () => rpc.threads.stopHelper({ ...artifactTarget, messageId: message.id })
                 : undefined;
             return <SubagentCard key={i} message={message} block={block} onStop={onStop} />;
           }
@@ -701,6 +715,13 @@ export const MessageView = memo(function MessageView({
                   messageId={message.id}
                   block={block}
                 />
+              </div>
+            );
+          }
+          if (block.kind === "trial_upgrade") {
+            return (
+              <div key={i} className="flex justify-start">
+                <TrialUpgradeCard />
               </div>
             );
           }

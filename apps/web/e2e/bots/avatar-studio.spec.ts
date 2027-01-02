@@ -38,12 +38,12 @@ test("bot settings open Avatar Studio on the Bot tab", async ({ page }, testInfo
   await expect(studio.locator(".rakazo-organic-avatar")).toHaveCount(3);
   await expect(studio.locator(".rakazo-mascot-avatar-eyes").first()).toBeVisible();
 
-  await studio.getByRole("button", { name: "Color #FFAF38" }).click();
+  await studio.getByRole("button", { name: "Amber Gold" }).click();
   await expect(ownShape).toHaveAttribute("aria-pressed", "true");
   await expect(wedge).toHaveAttribute("aria-pressed", "false");
 
   await wedge.click();
-  await studio.getByRole("button", { name: "Reset", exact: true }).click();
+  await studio.getByRole("button", { name: "Use default", exact: true }).click();
   await expect(ownShape).toHaveAttribute("aria-pressed", "true");
   await expect(wedge).toHaveAttribute("aria-pressed", "false");
   await expect(studio.locator(".rakazo-organic-avatar")).toHaveCount(3);
@@ -52,7 +52,7 @@ test("bot settings open Avatar Studio on the Bot tab", async ({ page }, testInfo
   await pack.click();
   await page.getByTestId("avatar-packs").getByRole("button", { name: "Minimal" }).click();
   await expect(studio.locator(".rakazo-logo-avatar").first()).toBeVisible();
-  await studio.getByRole("button", { name: "Done", exact: true }).click();
+  await studio.getByRole("button", { name: "Save", exact: true }).click();
   await page.reload();
   await openBotPanel(page);
   await page.getByTestId("bot-settings").getByTestId("avatar-studio-trigger").click();
@@ -62,17 +62,17 @@ test("bot settings open Avatar Studio on the Bot tab", async ({ page }, testInfo
   await page.getByTestId("avatar-packs").getByRole("button", { name: "Graphic" }).click();
   const sprout = studio.getByRole("button", { name: "Sprout", exact: true });
   const envelope = studio.getByRole("button", { name: "Envelope", exact: true });
+  await sprout.click();
+  await envelope.click();
+  await captureScreenshot(page, testInfo, "avatar-studio-graphic");
   const saved = page.waitForResponse(
     (response) =>
       response.url().includes("/rpc/bots/update") &&
       response.ok() &&
       !!response.request().postData()?.includes("::wear_mail.sprout."),
   );
-  await sprout.click();
-  await envelope.click();
+  await studio.getByRole("button", { name: "Save", exact: true }).click();
   await saved;
-  await captureScreenshot(page, testInfo, "avatar-studio-graphic");
-  await studio.getByRole("button", { name: "Done", exact: true }).click();
   await expect(
     page.getByTestId("bot-settings").getByTestId("avatar-studio-trigger").locator("img"),
   ).toBeVisible();

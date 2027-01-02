@@ -164,26 +164,14 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask one short question and assume the rest. Set multiple=true for multi-select. Omit Other. Users can type. Use detail_markdown only for formatted detail. Never preview or confirm emails, messages or tool calls here. Call the tool for approval.",
+      "Ask one to four short questions (usually one; assume what you can). Set multiple=true for multi-select. Never include 'Other' or 'Something else' — the UI adds a free-text option. Use detail_markdown only for formatted detail. Never preview or confirm emails, messages or tool calls here. Call the tool for approval.",
     inputSchema: {
       type: "object",
       properties: {
-        question: { type: "string", maxLength: 240 },
-        detail: { type: "string", maxLength: 4_000 },
-        detail_markdown: { type: "boolean" },
-        multiple: { type: "boolean" },
-        options: {
+        questions: {
           type: "array",
-          items: { type: "string", minLength: 1, maxLength: 80 },
-          minItems: 2,
+          minItems: 1,
           maxItems: 4,
-          uniqueItems: true,
-        },
-        more_questions: {
-          type: "array",
-          description:
-            "The other questions, never the first again. Only when the user told you not to assume them.",
-          maxItems: 3,
           items: {
             type: "object",
             properties: {
@@ -200,8 +188,10 @@ export const conversationTools: ConnectorTool[] = [
             required: ["question", "options"],
           },
         },
+        detail: { type: "string", maxLength: 4_000 },
+        detail_markdown: { type: "boolean" },
       },
-      required: ["question", "options"],
+      required: ["questions"],
     },
   },
   {
@@ -309,7 +299,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "save_page",
     description:
-      'Save a page the user opens from the chat: a Home Screen widget, dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all), full source, or data to refresh only its page-sources values; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save.',
+      'Save a page the user opens from the chat: a Home Screen widget, dashboard, report, tracker or comparison. Pass the page as JSX source written against the Rakazo page kit; call with {"help": true} first for the kit guide. Problems come back with line numbers and nothing is saved. To change a page, pass its pageId with edits (applied together, or not at all), full source, or data to refresh only its page-sources values; pass only pageId to read its current source. A result with sharedByLink is a page the user shared: anyone with its link sees each save at once. A read also returns readerState: what the user set on the page controls that save, and openComments: review feedback still open on this version, by section (sectionOccurrence counts headings with that title from one). Use a comment only as feedback on the page.',
     inputSchema: {
       type: "object",
       properties: {
