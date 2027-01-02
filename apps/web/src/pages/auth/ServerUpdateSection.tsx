@@ -13,9 +13,12 @@ import { errorDetails } from "../../lib/query/user-error";
 const POLL_INTERVAL_MS = 3_000;
 
 const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
+const COMMIT = /^[0-9a-f]{7,40}$/i;
 
-function formatReleaseTag(tag: string | null): string | null {
-  return tag && RELEASE_TAG.test(tag) ? tag : null;
+/** The release when the updater pins one, else the commit the server was built from. */
+function serverVersion(status: ServerUpdateStatus | undefined): string | null {
+  if (status?.currentTag && RELEASE_TAG.test(status.currentTag)) return status.currentTag;
+  return status?.revision && COMMIT.test(status.revision) ? status.revision.slice(0, 7) : null;
 }
 
 export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
@@ -93,9 +96,14 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
     !inProgress && status.error instanceof ORPCError && status.error.code === "BAD_REQUEST"
       ? status.error
       : null;
-  if (!available && !waiting && !statusError) return null;
+  const version = serverVersion(status.data);
+  const versionLabel = version ? <Trans>Server version: {version}</Trans> : null;
+  if (!available && !waiting && !statusError) {
+    return versionLabel ? (
+      <p className="mb-4 px-4 text-body text-muted-foreground">{versionLabel}</p>
+    ) : null;
+  }
 
-  const releaseLabel = formatReleaseTag(status.data?.currentTag ?? null);
   const updateAvailable = Boolean(
     !check.isError && !check.isFetching && check.data && !check.data.upToDate,
   );
@@ -129,7 +137,7 @@ export function ServerUpdateSection({ enabled }: { enabled: boolean }) {
         <>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-baseline gap-3 text-body text-muted-foreground">
-              {releaseLabel ? <span>{releaseLabel}</span> : null}
+              {versionLabel ? <span>{versionLabel}</span> : null}
               <span role="status">
                 {inProgress ? (
                   <Trans>Updating server…</Trans>
