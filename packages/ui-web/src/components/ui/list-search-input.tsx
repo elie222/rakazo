@@ -31,7 +31,7 @@ export function ListSearchInput({
   if (command) return <CommandInput {...shared} onValueChange={setQuery} />;
 
   return (
-    <InputGroup className="shrink-0 rounded-lg! border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:pl-2!">
+    <InputGroup className="shrink-0 rounded-lg! border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:ps-2!">
       <InputGroupAddon>
         <Search className="size-4 shrink-0 opacity-50" aria-hidden="true" />
       </InputGroupAddon>
@@ -39,7 +39,7 @@ export function ListSearchInput({
         {...shared}
         type={type}
         data-slot="input-group-control"
-        className="min-w-0 flex-1 bg-transparent py-1 pr-2 text-body outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        className="min-w-0 flex-1 bg-transparent py-1 pe-2 text-body outline-none disabled:cursor-not-allowed disabled:opacity-50"
         onChange={(event) => setQuery(event.target.value)}
       />
     </InputGroup>

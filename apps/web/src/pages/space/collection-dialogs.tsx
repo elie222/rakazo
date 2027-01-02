@@ -394,7 +394,7 @@ export function RecordDetailSheet({
     <>
       <Sheet open onOpenChange={(open) => !open && onClose()}>
         <SheetContent className="flex flex-col gap-5 overflow-y-auto p-6">
-          <SheetHeader className="flex flex-row items-center justify-between gap-2 p-0 pr-8">
+          <SheetHeader className="flex flex-row items-center justify-between gap-2 p-0 pe-8">
             <SheetTitle className="truncate">{title}</SheetTitle>
             {!editing ? (
               <div className="flex shrink-0 items-center gap-1">

@@ -688,7 +688,7 @@ function CalendarEntryDetailDialog({
       <Dialog open onOpenChange={(open) => !open && !update.pending && onClose()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{editing ? t`Edit entry` : entry.title}</DialogTitle>
+            <DialogTitle className="pe-8">{editing ? t`Edit entry` : entry.title}</DialogTitle>
           </DialogHeader>
 
           {!editing ? (

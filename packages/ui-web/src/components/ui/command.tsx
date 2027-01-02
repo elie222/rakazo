@@ -63,7 +63,7 @@ function CommandInput({
 }: React.ComponentProps<typeof CommandPrimitive.Input>) {
   return (
     <div data-slot="command-input-wrapper" className="p-1 pb-0">
-      <InputGroup className="rounded-lg! border-input/30! bg-input/30 shadow-none! ring-0! *:data-[slot=input-group-addon]:pl-2!">
+      <InputGroup className="rounded-lg! border-input/30! bg-input/30 shadow-none! ring-0! *:data-[slot=input-group-addon]:ps-2!">
         <CommandPrimitive.Input
           data-slot="input-group-control"
           className={cn(
@@ -150,7 +150,7 @@ function CommandItem({
       {...props}
     >
       {children}
-      <CheckIcon className="ml-auto opacity-0 group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100" />
+      <CheckIcon className="ms-auto opacity-0 group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100" />
     </CommandPrimitive.Item>
   );
 }
@@ -160,7 +160,7 @@ function CommandShortcut({ className, ...props }: React.ComponentProps<"span">) 
     <span
       data-slot="command-shortcut"
       className={cn(
-        "ml-auto text-label tracking-widest text-muted-foreground group-data-selected/command-item:text-accent-foreground",
+        "ms-auto text-label tracking-widest text-muted-foreground group-data-selected/command-item:text-accent-foreground",
         className,
       )}
       {...props}

@@ -136,6 +136,7 @@ export function RedeemPage() {
         </FieldLabel>
         <Input
           id="redeem-code"
+          dir="ltr"
           value={code}
           maxLength={64}
           autoComplete="off"
