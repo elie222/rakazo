@@ -18,7 +18,7 @@ import {
 import { readModelCredential } from "../models/model-credential-read.js";
 import { modelProviderDefinition } from "../models/model-provider-registry.js";
 import { parseModelSecret, secretValuesToRedact } from "../models/model-secret.js";
-import { connectionModelSettings } from "../models/model-settings.js";
+import { connectionModelSettings, responseTimeoutMsForMinutes } from "../models/model-settings.js";
 import { modelAcceptsImageInput } from "../models/model-vision.js";
 import type { CatalogReads } from "../runtime/pi/models/pi-live-catalog.js";
 import { liveCatalogEntry, readOnce } from "../runtime/pi/models/pi-live-catalog.js";
@@ -306,6 +306,7 @@ export async function approvedModelCreditMaterial(
     cost,
     contextWindow: settings.contextWindow,
     maxTokens: settings.maxTokens,
+    responseTimeoutMs: responseTimeoutMsForMinutes(settings.responseTimeoutMinutes),
     reasoning: settings.reasoning,
     thinkingLevel: settings.thinkingLevel,
     acceptsImages: settings.images,

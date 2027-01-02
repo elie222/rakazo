@@ -8,13 +8,14 @@ import {
   credentialModelSettings,
   modelCapabilitiesConfigurable,
   modelDefaultThinkingLevel,
+  modelHasOwnSettings,
   modelSettingsDefaults,
-  modelSettingsEditable,
   modelSettingsFields,
   modelSettingsForm,
   modelSettingsRequest,
   modelSettingsThinkingLevels,
   modelThinkingLevels,
+  responseTimeoutChoices,
   savedThinkingLevel,
 } from "./model-settings-form.js";
 
@@ -34,6 +35,7 @@ function credential(overrides: Partial<ModelCredential> = {}): ModelCredential {
 const fields = {
   contextWindow: "",
   maxTokens: "",
+  responseTimeoutMinutes: "",
   images: false,
   maxImagesPerPrompt: "",
   thinkingLevel: "off" as const,
@@ -75,6 +77,16 @@ describe("credentialModelSettings", () => {
     });
   });
 
+  it("leaves out a response timeout the model takes from its connection", () => {
+    const saved = credential({
+      responseTimeoutMinutes: 10,
+      modelSettings: { fitted: { responseTimeoutMinutes: 3 }, other: { images: true } },
+    });
+    expect(credentialModelSettings(saved, "fitted")).toEqual({ responseTimeoutMinutes: 3 });
+    expect(credentialModelSettings(saved, "other")).toEqual({ images: true });
+    expect(credentialModelSettings(saved, "unset")).toEqual({});
+  });
+
   it("reads an OpenAI-compatible connection's older settings per model", () => {
     const saved = credential({
       provider: COMPATIBLE,
@@ -91,6 +103,20 @@ describe("credentialModelSettings", () => {
       reasoning: true,
       maxImagesPerPrompt: 4,
     });
+  });
+});
+
+describe("modelHasOwnSettings", () => {
+  it("counts a model whose only own setting is a response timeout", () => {
+    expect(
+      modelHasOwnSettings(
+        credential({ modelSettings: { fitted: { responseTimeoutMinutes: 5 } } }),
+        "fitted",
+      ),
+    ).toBe(true);
+    expect(modelHasOwnSettings(credential({ modelSettings: { fitted: {} } }), "fitted")).toBe(
+      false,
+    );
   });
 });
 
@@ -151,6 +177,9 @@ describe("modelSettingsFields", () => {
       maxTokens: "1024",
       images: true,
     });
+    expect(
+      modelSettingsFields({ responseTimeoutMinutes: 5 }, undefined).responseTimeoutMinutes,
+    ).toBe("5");
   });
 });
 
@@ -260,6 +289,16 @@ describe("modelDefaultThinkingLevel", () => {
   });
 });
 
+describe("responseTimeoutChoices", () => {
+  it("offers the usual minutes and keeps an unusual saved value", () => {
+    expect(responseTimeoutChoices()).toEqual([1, 3, 5, 10, 20, 30, 60]);
+    expect(responseTimeoutChoices(5)).toEqual([1, 3, 5, 10, 20, 30, 60]);
+    expect(responseTimeoutChoices(7)).toEqual([1, 3, 5, 7, 10, 20, 30, 60]);
+    expect(responseTimeoutChoices(61)).toEqual([1, 3, 5, 10, 20, 30, 60]);
+    expect(responseTimeoutChoices(null)).toEqual([1, 3, 5, 10, 20, 30, 60]);
+  });
+});
+
 describe("modelSettingsRequest", () => {
   const live = { live: true as const, contextWindow: 128_000, maxTokens: 16_000 };
 
@@ -268,6 +307,31 @@ describe("modelSettingsRequest", () => {
       status: "ready",
       settings: {},
     });
+  });
+
+  it("saves a response timeout only when set, and clears it when empty", () => {
+    expect(
+      modelSettingsRequest({
+        fields: { ...fields, responseTimeoutMinutes: " 15 " },
+        provider: "zai",
+        entry: {},
+      }),
+    ).toEqual({ status: "ready", settings: { responseTimeoutMinutes: 15 } });
+    expect(
+      modelSettingsRequest({
+        fields: { ...fields, responseTimeoutMinutes: "" },
+        provider: "zai",
+        entry: {},
+      }),
+    ).toEqual({ status: "ready", settings: {} });
+    for (const invalid of ["0", "61", "1.5", "abc"])
+      expect(
+        modelSettingsRequest({
+          fields: { ...fields, responseTimeoutMinutes: invalid },
+          provider: "zai",
+          entry: {},
+        }),
+      ).toEqual({ status: "invalid", field: "responseTimeoutMinutes" });
   });
 
   it("saves a model that does not think without a level", () => {
@@ -352,7 +416,7 @@ describe("connectionModels", () => {
     { provider: "elsewhere", id: "d", label: "D" },
   ];
 
-  it("lists only the provider's models the catalog cannot describe, and customized ones", () => {
+  it("lists every served model with own settings first and respects credential restrictions", () => {
     expect(
       connectionModels(credential({ modelSettings: { c: { images: true }, a: {} } }), [
         ...catalog,
@@ -360,6 +424,7 @@ describe("connectionModels", () => {
       ]),
     ).toEqual([
       { id: "c", label: "C", settings: { images: true } },
+      { id: "a", label: "A" },
       { id: "listed", label: "Listed" },
     ]);
   });
@@ -370,8 +435,11 @@ describe("connectionModels", () => {
     ).toEqual(["a", "c"]);
   });
 
-  it("still serves a catalog model once it has no settings to show", () => {
-    expect(connectionModels(credential(), catalog)).toEqual([]);
+  it("serves and lists a catalog model even when it has no own settings", () => {
+    expect(connectionModels(credential(), catalog)).toEqual([
+      { id: "a", label: "A" },
+      { id: "c", label: "C" },
+    ]);
     expect(connectionServesModel(credential(), catalog, "a")).toBe(true);
     expect(connectionServesModel(credential(), catalog, "b")).toBe(false);
   });
@@ -489,18 +557,5 @@ describe("newestModelsFirst", () => {
       "llama-3-8b",
       "unversioned",
     ]);
-  });
-});
-
-describe("modelSettingsEditable", () => {
-  it("opens settings only where the catalog cannot describe the model or it has its own", () => {
-    expect(modelSettingsEditable(credential(), { live: undefined }, "a")).toBe(false);
-    expect(modelSettingsEditable(credential(), undefined, "a")).toBe(false);
-    expect(modelSettingsEditable(credential({ maxTokens: 4096 }), {}, "a")).toBe(true);
-    expect(modelSettingsEditable(credential(), { live: true }, "a")).toBe(true);
-    expect(modelSettingsEditable(credential({ provider: COMPATIBLE }), undefined, "a")).toBe(true);
-    expect(
-      modelSettingsEditable(credential({ modelSettings: { a: { maxTokens: 10 } } }), {}, "a"),
-    ).toBe(true);
   });
 });

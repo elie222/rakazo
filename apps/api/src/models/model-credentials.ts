@@ -467,6 +467,29 @@ export async function saveConnectionModelSettings(
   if (!saved) throw new ModelConnectionNotFoundError();
 }
 
+/** One connection's own response timeout; null clears it back to the account's. */
+export async function saveConnectionTimeout(
+  deps: RouterDeps,
+  actor: Actor,
+  input: { credentialId: string; responseTimeoutMinutes: number | null },
+) {
+  const credential = await deps.prisma.userModelCredential.findFirst({
+    where: { id: input.credentialId, userId: actor.userId },
+  });
+  if (!credential) throw new ModelConnectionNotFoundError();
+  const saved = await updateStoredModelSecret(
+    deps.prisma,
+    deps.secrets,
+    actor,
+    credential.secretId,
+    (secret) => ({
+      ...secret,
+      responseTimeoutMinutes: input.responseTimeoutMinutes ?? undefined,
+    }),
+  );
+  if (!saved) throw new ModelConnectionNotFoundError();
+}
+
 /** Keep settings and their source together so a reconnect cannot overwrite a newer save. */
 export async function prepareModelReconnectSettings(
   deps: RouterDeps,

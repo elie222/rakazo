@@ -1,4 +1,5 @@
 import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
+import type { ReactNode } from "react";
 import { useId } from "react";
 import { Checkbox } from "./components/ui/checkbox.js";
 import { Field, FieldLabel } from "./components/ui/field.js";
@@ -17,6 +18,7 @@ export function ModelSettingsFields<Level extends string>({
   onMaxTokensChange,
   maxTokensLabel,
   maxTokensPlaceholder,
+  responseTimeout,
   capabilities,
   images = false,
   onImagesChange,
@@ -38,6 +40,8 @@ export function ModelSettingsFields<Level extends string>({
   onMaxTokensChange: (maxTokens: string) => void;
   maxTokensLabel: string;
   maxTokensPlaceholder?: string;
+  /** The response timeout row, whose picker the app supplies. */
+  responseTimeout?: ReactNode;
   /** Show the image and thinking settings. */
   capabilities?: boolean;
   images?: boolean;
@@ -90,6 +94,7 @@ export function ModelSettingsFields<Level extends string>({
           className="w-28 text-center text-foreground"
         />
       </Field>
+      {responseTimeout}
       {capabilities && onImagesChange ? (
         <label htmlFor={imagesId} className="mt-4 flex items-center gap-2">
           <Checkbox

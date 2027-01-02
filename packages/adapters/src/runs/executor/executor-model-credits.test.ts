@@ -68,6 +68,7 @@ describe("funding selects credentials without deleting saved connections", () =>
             deploymentModelKey: "fixture-deployment-key",
             secretStore: { load, put: vi.fn() },
             prisma: {
+              user: { findUnique: async () => null },
               deploymentSettings: {
                 findUnique: async () => ({ modelCreditsEnabled: billingEnabled }),
               },

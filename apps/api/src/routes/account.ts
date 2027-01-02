@@ -94,6 +94,7 @@ import type { RouterContext } from "./context.js";
 import type { ChangeScopes } from "./notification-resume.js";
 import { resumeChanges } from "./notification-resume.js";
 import {
+  accountPreferenceUpdateData,
   HEARTBEAT,
   meDto,
   mergeStreams,
@@ -318,11 +319,7 @@ export function accountRoutes(ctx: RouterContext) {
         };
         const updatingLabs = input.labToggle !== undefined;
         const dismissChangelogIds = input.dismissChangelogIds;
-        const baseData = {
-          ...(input.locale === undefined ? {} : { locale: input.locale }),
-          ...(botAvatarSet === undefined ? {} : { botAvatarSet }),
-          ...input.chatPreferences,
-        };
+        const baseData = accountPreferenceUpdateData(input);
         const updateUserLockedArrays = (includeBaseData: boolean) =>
           deps.prisma.$transaction(async (tx) => {
             const [row] = await tx.$queryRaw<

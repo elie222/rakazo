@@ -30,6 +30,7 @@ import type {
   ModelConnectIntent,
 } from "../../components/models/model-role-settings";
 import { ModelRoleSettings } from "../../components/models/model-role-settings";
+import { ResponseTimeoutRow } from "../../components/models/response-timeout-row";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SpaceBotsModel } from "../../components/settings/space-bots-model";
 import { ErrorText } from "../../components/ui/error-text";
@@ -486,6 +487,24 @@ export default function Models() {
                     t`Could not disconnect this provider`,
                   )
                 }
+              />
+            ) : null}
+            {/* Starter credits already run a model before the first connection. */}
+            {target.scope === "account" &&
+            (!firstConnection || me.starterCredits) &&
+            me.modelResponseTimeoutMinutes !== undefined ? (
+              <ResponseTimeoutRow
+                value={me.modelResponseTimeoutMinutes}
+                onChange={(responseTimeoutMinutes) =>
+                  changeConnection(
+                    (send) =>
+                      send("preferences/update", {
+                        modelResponseTimeoutMinutes: responseTimeoutMinutes,
+                      }),
+                    t`Could not save response timeout`,
+                  )
+                }
+                disabled={connectionChange.pending}
               />
             ) : null}
             {!firstConnection && hasMoreModels ? (

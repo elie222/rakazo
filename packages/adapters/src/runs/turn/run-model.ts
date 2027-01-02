@@ -74,7 +74,10 @@ import {
   validateConnectedModelChoice,
   validateModelAuthAvailability,
 } from "../../models/model-selection.js";
-import { connectionModelSettings } from "../../models/model-settings.js";
+import {
+  connectionModelSettings,
+  responseTimeoutMsForMinutes,
+} from "../../models/model-settings.js";
 import { codexLiveModel } from "../../runtime/pi/models/pi-codex-catalog.js";
 import { LOCAL_PROVIDER_ID } from "../../runtime/pi/models/pi-local-provider.js";
 import {
@@ -87,6 +90,23 @@ import type { ExecutorDeps } from "../executor/executor-deps.js";
 
 export function runtimeFallbackModel(runtime: AgentRuntime) {
   return runtime.describe().capabilities.scripted ? { provider: "scripted", id: "scripted" } : null;
+}
+
+/** A model whose own settings and connection set no response timeout follows its user's account. */
+async function withAccountResponseTimeout<T extends { responseTimeoutMs?: number }>(
+  deps: Pick<ExecutorDeps, "prisma">,
+  userId: string,
+  model: T,
+): Promise<T> {
+  if (model.responseTimeoutMs !== undefined) return model;
+  const user = await deps.prisma.user.findUnique({
+    where: { id: userId },
+    select: { modelResponseTimeoutMinutes: true },
+  });
+  return {
+    ...model,
+    responseTimeoutMs: responseTimeoutMsForMinutes(user?.modelResponseTimeoutMinutes),
+  };
 }
 
 export function isTerminalModelSetupError(error: unknown): boolean {
@@ -280,7 +300,7 @@ export async function resolveModelKey(...args: Parameters<typeof resolveModelKey
   if (callObserver || fundingOfferingId) material.billing = modelBilling({ credits: true });
   material.billing ??= modelBilling({});
   return {
-    ...material,
+    ...(await withAccountResponseTimeout(deps, userId, material)),
     apiKey,
     redact: [...new Set([...material.redact, ...(apiKey ? [apiKey] : [])])],
     callObserver,
@@ -329,11 +349,12 @@ export async function resolveOrganizationModelKey(
   if (authError) throw new UnavailableModelForAuthError(authError);
   const apiKey = secret.kind === "api_key" ? secret.key : secret.apiKey;
   if (!apiKey?.trim()) throw new UnavailableModelForAuthError(MISSING_MODEL_RUN_ERROR);
+  const fields = storedModelRunFields(deps, secret, provider, modelId, {
+    defaultModel: modelId,
+    supportsImages: row.supportsImages,
+  });
   return {
-    ...storedModelRunFields(deps, secret, provider, modelId, {
-      defaultModel: modelId,
-      supportsImages: row.supportsImages,
-    }),
+    ...(await withAccountResponseTimeout(deps, scope.userId, fields)),
     apiKey,
     billing: "organization",
     redact,
@@ -384,6 +405,7 @@ function storedModelRunFields(
     maxImagesPerPrompt: settings.maxImagesPerPrompt,
     contextWindow: settings.contextWindow,
     maxTokens: settings.maxTokens,
+    responseTimeoutMs: responseTimeoutMsForMinutes(settings.responseTimeoutMinutes),
     reasoning: settings.reasoning,
     thinkingLevels: endpoint?.listedModels?.[modelId]?.thinkingLevels,
     thinkingLevel: settings.thinkingLevel,
@@ -439,6 +461,7 @@ async function resolveModelKeyMaterial(
   /** The level for runs that pick none: the model's own, else its connection's for that model. */
   thinkingLevel?: string | null;
   maxTokens?: number;
+  responseTimeoutMs?: number;
   acceptsImages?: boolean;
   maxImagesPerPrompt?: number;
   oauth?: AgentModelOAuthCredential;
@@ -634,6 +657,9 @@ export function resolvedModelRunFields(
     reasoning: resolved.reasoning,
     thinkingLevels: resolved.thinkingLevels,
     maxTokens: resolved.maxTokens,
+    ...(resolved.responseTimeoutMs !== undefined
+      ? { responseTimeoutMs: resolved.responseTimeoutMs }
+      : {}),
     acceptsImages: resolved.acceptsImages,
     maxImagesPerPrompt: resolved.maxImagesPerPrompt,
     thinkingLevel: (thinkingLevel ??

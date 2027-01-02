@@ -369,6 +369,7 @@ describeAuthorization("API authorization and resource isolation", () => {
       ["models/probeCli"],
       ["models/rename"],
       ["models/saveModelSettings"],
+      ["models/saveConnectionTimeout"],
       ["models/testCompatibleModel"],
       ["models/disconnectPreview"],
       ["models/disconnect"],

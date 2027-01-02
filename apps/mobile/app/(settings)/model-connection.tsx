@@ -54,6 +54,7 @@ import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { createModelsStyles } from "../../components/models/model-connection-styles";
 import { ModelRoutingFields } from "../../components/models/model-routing-fields";
 import { ModelSignInAction } from "../../components/models/model-sign-in-action";
+import { ConnectionTimeout } from "../../components/models/response-timeout-row";
 import { StarterCreditRecoveryButton } from "../../components/models/starter-credit-recovery-button";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
@@ -893,20 +894,30 @@ export default function ModelConnection() {
       />
     </View>
   ) : null;
-  const modelList = credential ? (
-    <ConnectionModelList
-      models={connectionModels(credential, catalog)}
-      onOpen={(id) =>
-        router.push({
-          pathname: "/model-settings",
-          params: {
-            credentialId: credential.id,
-            modelId: id,
-            ...(target.scope === "space" ? { spaceId: target.spaceId } : {}),
-          },
-        })
-      }
-    />
+  const connectionModelSettings = credential ? (
+    <>
+      <ConnectionTimeout
+        connection={credential}
+        me={me}
+        target={target}
+        // Not a load, which would reset what is being typed above.
+        setConnections={setCredentials}
+        onError={(error) => publishFeedback("connection", { error })}
+      />
+      <ConnectionModelList
+        models={connectionModels(credential, catalog)}
+        onOpen={(id) =>
+          router.push({
+            pathname: "/model-settings",
+            params: {
+              credentialId: credential.id,
+              modelId: id,
+              ...(target.scope === "space" ? { spaceId: target.spaceId } : {}),
+            },
+          })
+        }
+      />
+    </>
   ) : null;
 
   if (loading && catalog.length === 0) {
@@ -931,7 +942,7 @@ export default function ModelConnection() {
             <>
               {compatConfig}
               {feedback}
-              {modelList}
+              {connectionModelSettings}
               {disconnectButton}
             </>
           ) : credential ? (
@@ -939,7 +950,7 @@ export default function ModelConnection() {
               {provider === me?.hostCredentialProvider ? serverCredentialsNote : null}
               {catalogConnectionControls}
               {feedbackAnchor === "connection" ? feedback : null}
-              {modelList}
+              {connectionModelSettings}
               {disconnectButton}
             </>
           ) : provider === me?.hostCredentialProvider ? (

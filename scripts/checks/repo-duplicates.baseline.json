@@ -2,7 +2,7 @@
   "apps/api/src/account/account-import.ts ↔ packages/adapters/src/approvals/approval-ask.ts 05058b4b5e2777d4",
   "apps/api/src/billing/billing.ts ↔ apps/api/src/routes/spaces.ts 0413bbbf29bf8bf4",
   "apps/api/src/bots/bot-update-data.ts ↔ packages/adapters/src/bots/child-bot-settings.ts 8b0d7383f38e4f10",
-  "apps/api/src/bots/bot-update-data.ts ↔ packages/adapters/src/models/model-secret.ts 589b8c2dff08acdf",
+  "apps/api/src/bots/bot-update-data.ts ↔ packages/adapters/src/models/model-secret.ts 6591fdb910a4c46f",
   "apps/api/src/router.ts ↔ packages/db/src/account/account-export.ts 2a66479cca573b34",
   "apps/api/src/routes/calendar.ts ↔ apps/api/src/routes/pins.ts de8555d29b3927bd",
   "apps/api/src/routes/content.ts ↔ packages/core/src/plot/plot-spec.ts c9e135b0728e622c",

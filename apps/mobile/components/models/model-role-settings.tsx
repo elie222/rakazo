@@ -39,7 +39,6 @@ import {
   modelRoleListPatch,
   modelRolePrimaryPatch,
   modelRoleThinkingPatch,
-  modelSettingsEditable,
   modelThinkingLevels,
   organizationChoiceId,
   organizationChoiceKey,
@@ -535,7 +534,7 @@ export function ModelRoleSettings({
           ...(canMoveModelRoleRow(rows, index, index + 1, hiddenPrimaryCount, isCliChoice)
             ? [{ id: "moveDown", title: t`Move down`, image: "arrow.down" as const }]
             : []),
-          ...(connection && modelSettingsEditable(connection, entryFor(choice), choice.modelId)
+          ...(connection
             ? [{ id: "manageModel", title: t`Manage model`, image: "slider.horizontal.3" as const }]
             : []),
           ...(connection

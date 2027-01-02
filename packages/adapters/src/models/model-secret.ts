@@ -14,6 +14,7 @@ import {
   ModelSettingsSchema,
   parseModelHeaders,
   parseThinkingLevels,
+  ResponseTimeoutMinutesSchema,
 } from "@rakazo/contracts";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
 import { ListedModelDetailsSchema, listedDetails } from "./endpoints/listed-model-details.js";
@@ -52,12 +53,19 @@ function serializedModelSettings(secret: StoredModelSettings): StoredModelSettin
 }
 
 /** Model settings a connection keeps when its sign-in is refreshed, retired or replaced. */
-export type KeptModelSettings = StoredModelSettings & { maxTokens?: number; daybreak?: true };
+export type KeptModelSettings = StoredModelSettings & {
+  maxTokens?: number;
+  responseTimeoutMinutes?: number;
+  daybreak?: true;
+};
 
 export function keptModelSettings(secret: StoredModelSecret | undefined): KeptModelSettings {
   if (!secret) return {};
   return {
     ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+    ...(secret.responseTimeoutMinutes !== undefined
+      ? { responseTimeoutMinutes: secret.responseTimeoutMinutes }
+      : {}),
     ...(secret.kind === "oauth" && secret.daybreak ? { daybreak: true as const } : {}),
     ...serializedModelSettings(secret),
   };
@@ -80,6 +88,7 @@ export type StoredModelSecret =
       kind: "api_key";
       key: string;
       maxTokens?: number;
+      responseTimeoutMinutes?: number;
       accountId?: string;
       gatewayId?: string;
       projectId?: string;
@@ -91,6 +100,7 @@ export type StoredModelSecret =
       kind: "oauth";
       reconnectRequired: true;
       maxTokens?: number;
+      responseTimeoutMinutes?: number;
       daybreak?: true;
     } & StoredModelSettings)
   | ({
@@ -100,6 +110,7 @@ export type StoredModelSecret =
       /** Provider-reported refresh-token expiry in epoch ms, when sent at sign-in. */
       signInExpiresAt?: number;
       maxTokens?: number;
+      responseTimeoutMinutes?: number;
       daybreak?: true;
     } & StoredModelSettings)
   | ({
@@ -110,6 +121,7 @@ export type StoredModelSecret =
       apiKey?: string;
       reasoning?: boolean;
       maxTokens?: number;
+      responseTimeoutMinutes?: number;
       contextWindow?: number;
       visionModelIds?: string[];
       enabledModelIds?: string[];
@@ -121,6 +133,7 @@ export type StoredModelSecret =
   | ({
       kind: "cli";
       maxTokens?: number;
+      responseTimeoutMinutes?: number;
       enabledModelIds?: string[];
       /** Thinking levels each offered model supports, as last probed from the CLI. */
       modelThinkingLevels?: Record<string, ThinkingLevel[]>;
@@ -165,6 +178,10 @@ function parsedMaxTokens(value: unknown): number | undefined {
     : undefined;
 }
 
+function parsedResponseTimeoutMinutes(value: unknown): number | undefined {
+  return ResponseTimeoutMinutesSchema.safeParse(value).data;
+}
+
 function parsedModelIds(value: unknown): string[] | undefined {
   return Array.isArray(value)
     ? value.filter(
@@ -205,6 +222,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
     const headers = parsed.headers === undefined ? undefined : parseModelHeaders(parsed.headers);
     const apiKey = typeof parsed.apiKey === "string" ? parsed.apiKey : undefined;
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
+    const responseTimeoutMinutes = parsedResponseTimeoutMinutes(parsed.responseTimeoutMinutes);
     const contextWindow =
       typeof parsed.contextWindow === "number" &&
       Number.isInteger(parsed.contextWindow) &&
@@ -230,6 +248,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       ...(apiKey ? { apiKey } : {}),
       ...(typeof parsed.reasoning === "boolean" ? { reasoning: parsed.reasoning } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(responseTimeoutMinutes !== undefined ? { responseTimeoutMinutes } : {}),
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(visionModelIds ? { visionModelIds } : {}),
       ...(enabledModelIds ? { enabledModelIds } : {}),
@@ -244,6 +263,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       throw new Error(CORRUPT_MODEL_SECRET_MESSAGE);
     }
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
+    const responseTimeoutMinutes = parsedResponseTimeoutMinutes(parsed.responseTimeoutMinutes);
     const accountId = parsedRoutingId(parsed.accountId);
     const gatewayId = parsedRoutingId(parsed.gatewayId);
     const projectId = parsedRoutingId(parsed.projectId);
@@ -253,6 +273,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       key: parsed.key,
       ...(parsed.zeroDataRetention === true ? { zeroDataRetention: true as const } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(responseTimeoutMinutes !== undefined ? { responseTimeoutMinutes } : {}),
       ...(accountId ? { accountId } : {}),
       ...(gatewayId ? { gatewayId } : {}),
       ...(projectId ? { projectId } : {}),
@@ -263,11 +284,13 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
   }
   if (parsed.kind === "cli") {
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
+    const responseTimeoutMinutes = parsedResponseTimeoutMinutes(parsed.responseTimeoutMinutes);
     const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
     const modelThinkingLevels = parsedModelThinkingLevels(parsed.modelThinkingLevels);
     return {
       kind: "cli",
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(responseTimeoutMinutes !== undefined ? { responseTimeoutMinutes } : {}),
       ...(enabledModelIds ? { enabledModelIds } : {}),
       ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
       ...modelLimits(parsed),
@@ -276,6 +299,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
   }
   if (parsed.kind === "oauth") {
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
+    const responseTimeoutMinutes = parsedResponseTimeoutMinutes(parsed.responseTimeoutMinutes);
     const models = parsedModelSettings(parsed.models);
     const daybreak = parsed.daybreak === true ? { daybreak: true as const } : {};
     if (parsed.reconnectRequired === true) {
@@ -283,6 +307,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
         kind: "oauth",
         reconnectRequired: true,
         ...(maxTokens !== undefined ? { maxTokens } : {}),
+        ...(responseTimeoutMinutes !== undefined ? { responseTimeoutMinutes } : {}),
         ...daybreak,
         ...models,
       };
@@ -296,6 +321,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       credential,
       ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(responseTimeoutMinutes !== undefined ? { responseTimeoutMinutes } : {}),
       ...daybreak,
       ...models,
     };
@@ -323,12 +349,16 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
         kind: "oauth",
         reconnectRequired: true,
         ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+        ...(secret.responseTimeoutMinutes !== undefined
+          ? { responseTimeoutMinutes: secret.responseTimeoutMinutes }
+          : {}),
         ...daybreak,
         ...models,
       });
     const signInExpiresAt = parsedSignInExpiresAt(secret.signInExpiresAt);
     if (
       secret.maxTokens === undefined &&
+      secret.responseTimeoutMinutes === undefined &&
       !models.models &&
       signInExpiresAt === undefined &&
       !secret.daybreak
@@ -340,6 +370,9 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       credential: secret.credential,
       ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+      ...(secret.responseTimeoutMinutes !== undefined
+        ? { responseTimeoutMinutes: secret.responseTimeoutMinutes }
+        : {}),
       ...daybreak,
       ...models,
     });
@@ -349,6 +382,9 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     return JSON.stringify({
       kind: "cli",
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+      ...(secret.responseTimeoutMinutes !== undefined
+        ? { responseTimeoutMinutes: secret.responseTimeoutMinutes }
+        : {}),
       ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),
       ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
       ...modelLimits(secret),
@@ -367,6 +403,9 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       ...(secret.apiKey ? { apiKey: secret.apiKey } : {}),
       ...(secret.reasoning !== undefined ? { reasoning: secret.reasoning } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+      ...(secret.responseTimeoutMinutes !== undefined
+        ? { responseTimeoutMinutes: secret.responseTimeoutMinutes }
+        : {}),
       ...(secret.contextWindow !== undefined ? { contextWindow: secret.contextWindow } : {}),
       ...(secret.visionModelIds !== undefined ? { visionModelIds: secret.visionModelIds } : {}),
       ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),
@@ -380,6 +419,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
   const models = serializedModelSettings(secret);
   if (
     secret.maxTokens === undefined &&
+    secret.responseTimeoutMinutes === undefined &&
     secret.accountId === undefined &&
     secret.gatewayId === undefined &&
     secret.projectId === undefined &&
@@ -395,6 +435,9 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     kind: "api_key",
     key: secret.key,
     ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+    ...(secret.responseTimeoutMinutes !== undefined
+      ? { responseTimeoutMinutes: secret.responseTimeoutMinutes }
+      : {}),
     ...(secret.accountId ? { accountId: secret.accountId } : {}),
     ...(secret.gatewayId ? { gatewayId: secret.gatewayId } : {}),
     ...(secret.projectId ? { projectId: secret.projectId } : {}),

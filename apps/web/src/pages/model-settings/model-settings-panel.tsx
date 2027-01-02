@@ -14,6 +14,7 @@ import {
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { modelProtocolOverrides, modelTestMessage } from "@rakazo/i18n/model-provider";
+import { responseTimeoutLabel } from "@rakazo/i18n/models/response-timeout";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
@@ -30,18 +31,23 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Notice } from "../../components/Notice";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { ResponseTimeoutSelect } from "./response-timeout-select";
 
 /** One model's own settings on the connection that runs it. */
 export function ModelSettingsPanel({
   credential,
   modelId,
   entry,
+  accountResponseTimeoutMinutes,
 }: {
   credential: ModelCredential;
   modelId: string;
   entry: ModelCatalogEntry | undefined;
+  /** The account's timeout; the model inherits the connection's first, then this. */
+  accountResponseTimeoutMinutes: number | null;
 }) {
   const { t } = useLingui();
+  const responseTimeoutId = useId();
   const provider = credential.provider;
   const protocolId = useId();
   // Unedited fields follow what is saved, including after a save or reset.
@@ -142,6 +148,18 @@ export function ModelSettingsPanel({
         onMaxTokensChange={(maxTokens) => update({ maxTokens })}
         maxTokensLabel={t`Maximum output tokens`}
         maxTokensPlaceholder={defaults.maxTokens?.toString()}
+        responseTimeout={
+          <Field orientation="horizontal" className="mt-3">
+            <FieldLabel htmlFor={responseTimeoutId}>{responseTimeoutLabel()}</FieldLabel>
+            <ResponseTimeoutSelect
+              id={responseTimeoutId}
+              value={fields.responseTimeoutMinutes ? Number(fields.responseTimeoutMinutes) : null}
+              inherited={credential.responseTimeoutMinutes ?? accountResponseTimeoutMinutes}
+              onChange={(minutes) => update({ responseTimeoutMinutes: minutes?.toString() ?? "" })}
+              disabled={pending}
+            />
+          </Field>
+        }
         capabilities={capabilities}
         images={fields.images}
         onImagesChange={(images) => update({ images })}
