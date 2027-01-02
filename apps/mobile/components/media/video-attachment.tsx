@@ -1,9 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
-import { playbackTime } from "@rakazo/core";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { PressableProps, ViewInstance } from "react-native";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { withAlpha } from "../../lib/appearance/ripple";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
@@ -35,7 +34,6 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
   const [state, setState] = useState<
     { status: "idle" | "loading" | "error" } | { status: "ready"; uri: string }
   >({ status: "idle" });
-  const [duration, setDuration] = useState(0);
   const [playRequested, setPlayRequested] = useState(false);
   const [fullscreenRequest, setFullscreenRequest] = useState(0);
   const loading = useRef(false);
@@ -102,7 +100,6 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
               preview={!playing}
               fullscreenRequest={fullscreenRequest}
               onError={() => setState({ status: "error" })}
-              onDuration={setDuration}
             />
           </View>
         ) : null}
@@ -121,11 +118,6 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
             )}
           </View>
         )}
-        {duration > 0 && !playing ? (
-          <Text style={[styles.duration, overlayFallback, { color: tokens.foreground }]}>
-            {playbackTime(duration)}
-          </Text>
-        ) : null}
         <View style={styles.actions}>
           <GlassIconButton
             accessibilityLabel={t`Fullscreen ${name}`}
@@ -162,16 +154,5 @@ const styles = StyleSheet.create({
   attachment: { width: 320, maxWidth: "100%", gap: 4 },
   frame: { aspectRatio: 16 / 9, overflow: "hidden", borderRadius: 16 },
   placeholder: { flex: 1, alignItems: "center", justifyContent: "center" },
-  duration: {
-    position: "absolute",
-    bottom: 8,
-    end: 8,
-    overflow: "hidden",
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    fontSize: 12,
-    fontVariant: ["tabular-nums"],
-  },
   actions: { position: "absolute", top: 8, end: 8, zIndex: 1, flexDirection: "row", gap: 8 },
 });

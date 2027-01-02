@@ -17,7 +17,6 @@ export function VideoPreview({
   preview,
   fullscreenRequest,
   onError,
-  onDuration,
 }: {
   uri: string;
   name: string;
@@ -25,7 +24,6 @@ export function VideoPreview({
   preview?: boolean;
   fullscreenRequest?: number;
   onError?: () => void;
-  onDuration?: (seconds: number) => void;
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
@@ -45,7 +43,6 @@ export function VideoPreview({
         preview={preview}
         fullscreenRequest={fullscreenRequest}
         onError={onError}
-        onDuration={onDuration}
       />
     </Suspense>
   );

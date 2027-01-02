@@ -3,7 +3,7 @@ import { ph, t as translate } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import { artifactPreviewKind, isAttachmentAudioMimeType } from "@rakazo/contracts";
-import { artifactTypeLabel, fileSizeParts, playbackTime } from "@rakazo/core";
+import { artifactTypeLabel, fileSizeParts } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
@@ -473,7 +473,6 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const video = useRef<HTMLVideoElement>(null);
   const startedSrc = useRef<string>(null);
   const [playRequested, setPlayRequested] = useState(false);
-  const [duration, setDuration] = useState(0);
   const controls = playRequested && state.status === "ready";
   const preload = useEffectEvent(() => void loadMedia());
 
@@ -536,7 +535,6 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
             aria-label={name}
             aria-hidden={controls ? undefined : true}
             onError={playbackFailed}
-            onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
             className="absolute inset-0 h-full w-full object-contain aria-hidden:pointer-events-none"
           />
         ) : null}
@@ -557,11 +555,6 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
             </Button>
           </IconTooltip>
         )}
-        {duration > 0 && !controls ? (
-          <span className="pointer-events-none absolute end-2 bottom-2 rounded-md bg-black/60 px-1.5 py-0.5 text-label text-white tabular-nums">
-            {playbackTime(duration)}
-          </span>
-        ) : null}
         <div className="pointer-events-auto absolute end-2 top-2 flex items-center gap-1.5 opacity-100 transition-opacity [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover/video:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-hover/video:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:focus-within:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:focus-within:opacity-100">
           {!controls && state.status === "ready" ? (
             <IconTooltip label={t`Fullscreen`}>

@@ -119,20 +119,13 @@ export function useArtifactImageKeeper(
   return keeper;
 }
 
-/** The picture's address, or null until it is there. */
-export function useArtifactImage(...args: Parameters<typeof useArtifactImageLoad>) {
-  return useArtifactImageLoad(...args).src;
-}
-
-/** The same picture for a place that says when it did not load and offers to try again. */
-export function useArtifactImageLoad(
+export function useArtifactImage(
   target: ArtifactTarget | undefined,
   artifactId: string,
   enabled = true,
   keeper?: ArtifactImageKeeper,
 ) {
-  const [image, setImage] = useState<{ key: string; src: string | null } | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const [image, setImage] = useState<{ key: string; src: string } | null>(null);
   const botId = target && "botId" in target ? target.botId : undefined;
   const groupId = target && "groupId" in target ? target.groupId : undefined;
   useEffect(() => {
@@ -147,19 +140,11 @@ export function useArtifactImageLoad(
         keeper?.keep(download.key, download.entry);
         setImage({ key: download.key, src: objectUrl });
       })
-      .catch(() => {
-        if (!cancelled) setImage({ key: download.key, src: null });
-      });
+      .catch(() => undefined);
     return () => {
       cancelled = true;
       download.release();
     };
-  }, [artifactId, botId, groupId, enabled, keeper, attempt]);
-  const settled =
-    enabled && target && image?.key === downloadKey({ target, artifactId }) ? image : null;
-  return {
-    src: settled?.src ?? null,
-    failed: settled !== null && settled.src === null,
-    retry: () => setAttempt((count) => count + 1),
-  };
+  }, [artifactId, botId, groupId, enabled, keeper]);
+  return enabled && target && image?.key === downloadKey({ target, artifactId }) ? image.src : null;
 }

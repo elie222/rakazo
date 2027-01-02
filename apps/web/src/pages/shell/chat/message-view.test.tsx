@@ -17,7 +17,7 @@ const skills = vi.hoisted(() => ({
   save: vi.fn(async () => ({})),
   testRun: vi.fn(async () => ({ runId: "run" })),
 }));
-vi.mock("../../../lib/query/rpc", () => ({ rpc: { skills }, withSpaceHeaders: () => ({}) }));
+vi.mock("../../../lib/query/rpc", () => ({ rpc: { skills, artifacts: { get: vi.fn() } } }));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -505,7 +505,10 @@ it("stops a background helper from its saved running card, never a turn's live o
 });
 
 it("draws a reply's pictures in one row instead of one under another", async () => {
-  vi.stubGlobal("fetch", async () => new Response("image"));
+  vi.mocked(rpc.artifacts.get).mockResolvedValue({
+    contentBase64: btoa("image"),
+    mimeType: "image/png",
+  } as never);
   vi.stubGlobal("URL", {
     createObjectURL: () => "blob:image",
     revokeObjectURL: () => undefined,

@@ -429,32 +429,6 @@ it("keeps a video downloadable and offers to retry when its codec cannot play", 
   expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith("blob:audio-preview");
 });
 
-it("shows how long a video is until it plays", async () => {
-  await act(async () =>
-    root?.render(
-      <ArtifactFileCard
-        target={{ botId: "bot-1" }}
-        artifactId="video-1"
-        name="clip.mp4"
-        mimeType="video/mp4"
-        size={3}
-      />,
-    ),
-  );
-  const video = container.querySelector("video")!;
-  const load = (duration: number) =>
-    act(async () => {
-      Object.defineProperty(video, "duration", { value: duration, configurable: true });
-      video.dispatchEvent(new Event("loadedmetadata"));
-    });
-  await load(65.4);
-  expect(container.textContent).toContain("1:05");
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label="Play clip.mp4"]')!.click(),
-  );
-  expect(container.textContent).not.toContain("1:05");
-});
-
 it("uses the in-flight thumbnail request when play is pressed before it finishes", async () => {
   const bytes = deferred<Uint8Array>();
   mocks.fetch.mockReturnValueOnce(bytes.promise);

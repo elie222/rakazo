@@ -7,7 +7,6 @@ import { downloadArtifactUrl, fetchArtifactBlob } from "../../../lib/pages/artif
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import type { GalleryImage } from "./image-gallery";
 import { ImageGalleryProvider, MessageImageRow, useOpenImage } from "./image-gallery";
-import { ArtifactImage } from "./message-cards";
 
 vi.mock("../../../lib/pages/artifact-open", () => ({
   fetchArtifactBlob: vi.fn(),
@@ -48,29 +47,6 @@ afterEach(() => {
   container.remove();
   vi.unstubAllGlobals();
   vi.mocked(fetchArtifactBlob).mockReset();
-});
-
-it.each([
-  [
-    "a lone picture",
-    <ArtifactImage key="lone" target={{ botId: "bot" }} artifactId="one" name="one" />,
-  ],
-  ["a tile", <MessageImageRow key="row" images={images.slice(0, 1)} />],
-  ["the lightbox", <Opener key="open" image={images[0]!} />],
-])("says when %s did not load, and tries again", async (place, picture) => {
-  vi.mocked(fetchArtifactBlob).mockRejectedValueOnce(new Error("offline"));
-  await act(async () =>
-    root.render(<ImageGalleryProvider images={images.slice(0, 1)}>{picture}</ImageGalleryProvider>),
-  );
-  if (place === "the lightbox") await act(async () => container.querySelector("button")!.click());
-  const shown = () => document.querySelector('img[alt="one"]');
-  const retry = () =>
-    [...document.querySelectorAll("button")].find((button) => button.textContent === "Retry");
-  expect(shown()).toBeNull();
-  expect(document.querySelector('[role="alert"]')?.textContent).toBe("Could not load image");
-  await act(async () => retry()!.click());
-  expect(shown()).not.toBeNull();
-  expect(retry()).toBeUndefined();
 });
 
 function previewName() {

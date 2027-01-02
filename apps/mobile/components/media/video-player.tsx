@@ -12,7 +12,6 @@ export default function VideoPlayer({
   preview,
   fullscreenRequest = 0,
   onError,
-  onDuration,
 }: {
   uri: string;
   name: string;
@@ -20,7 +19,6 @@ export default function VideoPlayer({
   preview?: boolean;
   fullscreenRequest?: number;
   onError?: () => void;
-  onDuration?: (seconds: number) => void;
 }) {
   const focused = useIsFocused();
   const player = useVideoPlayer(uri);
@@ -30,7 +28,6 @@ export default function VideoPlayer({
   useEventListener(player, "statusChange", ({ status }) => {
     if (status === "error") onError?.();
   });
-  useEventListener(player, "sourceLoad", ({ duration }) => onDuration?.(duration));
   useEffect(() => {
     if (!focused) player.pause();
     else if (autoPlay && !started.current) {

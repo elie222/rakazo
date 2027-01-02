@@ -204,7 +204,6 @@ export {
   MINUTE_MS,
   offsetDateTime,
   parseLocalDate,
-  playbackTime,
   validTimezoneOrUtc,
   wallClock,
   zonedDateTime,

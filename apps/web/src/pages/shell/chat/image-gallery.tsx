@@ -17,11 +17,7 @@ import {
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { downloadArtifactUrl } from "../../../lib/pages/artifact-open";
 import type { ArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
-import {
-  useArtifactImage,
-  useArtifactImageKeeper,
-  useArtifactImageLoad,
-} from "../../../lib/pages/use-artifact-image";
+import { useArtifactImage, useArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { useNearViewport } from "../../../lib/use-near-viewport";
@@ -72,18 +68,25 @@ export function MessageImageRow({ images }: { images: GalleryImage[] }) {
       {shown.map((image, position) => {
         const counts = images.length > 3 && position === shown.length - 1;
         return (
-          <ImageTile
+          <button
             key={`${galleryImageKey(image)}-${position}`}
-            image={image}
-            visible={visible}
-            label={
+            data-message-attachment
+            type="button"
+            aria-label={
               counts
                 ? t`${plural(images.length, { one: "Show all # picture", other: "Show all # pictures" })}`
                 : t`Show ${image.name}`
             }
-            count={counts ? `+${rest}` : undefined}
-            onOpen={() => openImage?.(image)}
-          />
+            onClick={() => openImage?.(image)}
+            className="relative aspect-[2/3] min-w-0 shrink basis-[10.5rem] overflow-hidden rounded-xl bg-muted"
+          >
+            <TileImage image={image} name={counts ? "" : image.name} visible={visible} />
+            {counts ? (
+              <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-heading1 font-medium text-white tabular-nums">
+                {`+${rest}`}
+              </span>
+            ) : null}
+          </button>
         );
       })}
     </div>
@@ -91,74 +94,24 @@ export function MessageImageRow({ images }: { images: GalleryImage[] }) {
 }
 
 /** A tile shows its file name until its picture arrives, as a lone picture does. */
-function ImageTile({
+function TileImage({
   image,
+  name,
   visible,
-  label,
-  count,
-  onOpen,
 }: {
   image: GalleryImage;
-  visible: boolean;
-  label: string;
-  /** How many pictures the last tile stands for. */
-  count?: string;
-  onOpen: () => void;
-}) {
-  const { src, failed, retry } = useArtifactImageLoad(image.target, image.artifactId, visible);
-  const name = count ? "" : image.name;
-  const tile =
-    "relative aspect-[2/3] min-w-0 shrink basis-[10.5rem] overflow-hidden rounded-xl bg-muted";
-  if (failed && !count) return <ImageLoadFailure name={name} onRetry={retry} className={tile} />;
-  return (
-    <button
-      data-message-attachment
-      type="button"
-      aria-label={label}
-      onClick={onOpen}
-      className={tile}
-    >
-      {src ? (
-        <img src={src} alt={name} loading="lazy" className="size-full object-contain" />
-      ) : (
-        <span className="flex size-full items-end bg-muted p-2 text-label break-words text-muted-foreground">
-          {name}
-        </span>
-      )}
-      {count ? (
-        <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-heading1 font-medium text-white tabular-nums">
-          {count}
-        </span>
-      ) : null}
-    </button>
-  );
-}
-
-/** Stands in for a picture that did not load, with the way to try it again. */
-export function ImageLoadFailure({
-  name,
-  onRetry,
-  className,
-}: {
   name: string;
-  onRetry: () => void;
-  className: string;
+  visible: boolean;
 }) {
-  const { t } = useLingui();
-  return (
-    <div
-      className={cn(
-        "flex flex-col items-center justify-center gap-2 bg-muted p-2 text-center text-label text-muted-foreground",
-        className,
-      )}
-    >
-      <span className="line-clamp-2 max-w-full wrap-anywhere">{name}</span>
-      <span role="alert">{t`Could not load image`}</span>
-      <Button variant="secondary" size="sm" onClick={onRetry}>
-        {t`Retry`}
-      </Button>
-    </div>
-  );
+  const src = useArtifactImage(image.target, image.artifactId, visible);
+  if (!src) {
+    return (
+      <span className="flex size-full items-end bg-muted p-2 text-label break-words text-muted-foreground">
+        {name}
+      </span>
+    );
+  }
+  return <img src={src} alt={name} loading="lazy" className="size-full object-contain" />;
 }
 
 /** Holds the chat's images and the one lightbox they all open in, in message order. */
@@ -253,7 +206,7 @@ function LightboxPicture({
   onMarked: (sent: boolean) => void;
 }) {
   const { t } = useLingui();
-  const { src, failed, retry } = useArtifactImageLoad(image.target, image.artifactId, true, keeper);
+  const src = useArtifactImage(image.target, image.artifactId, true, keeper);
   if (marking && src)
     return (
       <Suspense>
@@ -291,8 +244,6 @@ function LightboxPicture({
         ) : null}
       </div>
     </>
-  ) : failed ? (
-    <ImageLoadFailure name={image.name} onRetry={retry} className="size-40 rounded-xl" />
   ) : (
     <div className="size-40 rounded-xl bg-muted" />
   );

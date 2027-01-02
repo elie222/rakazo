@@ -27,7 +27,6 @@ import type { ImageSize } from "../../lib/messages/inline-image";
 import { fitImageSize } from "../../lib/messages/inline-image";
 import { iosAtLeast } from "../../lib/native/native-controls";
 import { GlassIconButton } from "../native/glass-icon-button";
-import { LoadFailure } from "../ui/load-failure";
 import { ImageMarkup } from "./image-markup";
 
 import { useImagePreview } from "./use-image-preview";
@@ -281,7 +280,7 @@ export function ImageArtifactViewer({
   };
   const [box, setBox] = useState<ImageSize | null>(null);
   const [marking, setMarking] = useState(false);
-  const { preview, recordError, retry } = useImagePreview(
+  const { preview, recordError } = useImagePreview(
     threadTarget,
     current.artifactId,
     current.mimeType,
@@ -452,12 +451,9 @@ export function ImageArtifactViewer({
             onError={() => recordError(new Error(t`Could not load image`))}
           />
         ) : preview.status === "error" ? (
-          <LoadFailure
-            centered
-            style={styles.message}
-            message={errorText(preview.error, t`Could not load image`)}
-            onRetry={retry}
-          />
+          <Text style={[styles.message, { color: tokens.mutedForeground }]}>
+            {errorText(preview.error, t`Could not load image`)}
+          </Text>
         ) : (
           <ActivityIndicator
             color={tokens.mutedForeground}
@@ -486,7 +482,7 @@ function GallerySlide({
 }) {
   const { t } = useLingui();
   const tokens = mobileTokens();
-  const { preview, recordError, retry } = useImagePreview(
+  const { preview, recordError } = useImagePreview(
     threadTarget,
     picture.artifactId,
     picture.mimeType,
@@ -506,12 +502,9 @@ function GallerySlide({
   }
   if (preview.status === "error") {
     return (
-      <LoadFailure
-        centered
-        style={styles.message}
-        message={errorText(preview.error, t`Could not load image`)}
-        onRetry={retry}
-      />
+      <Text style={[styles.message, { color: tokens.mutedForeground }]}>
+        {errorText(preview.error, t`Could not load image`)}
+      </Text>
     );
   }
   return (
@@ -541,5 +534,5 @@ const styles = StyleSheet.create({
   pagerScroll: { flex: 1, width: "100%" },
   slide: { alignItems: "center", justifyContent: "center" },
   stage: { flex: 1, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  message: { padding: 24 },
+  message: { fontSize: 15, textAlign: "center", padding: 24 },
 });

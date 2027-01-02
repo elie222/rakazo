@@ -40,7 +40,7 @@ import { useCopyText } from "../../../lib/copy-text";
 import { connectMcpEndpoint, connectMcpOauth } from "../../../lib/integrations/mcp-connect";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { chartViewport } from "../../../lib/pages/chart-viewport";
-import { useArtifactImageLoad } from "../../../lib/pages/use-artifact-image";
+import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { importChunk } from "../../../lib/platform/preload-recovery";
 import { queryClient, useSave, useSpaceQueries } from "../../../lib/query/query";
 import { useBoundSpaceId, useSpaceRpc } from "../../../lib/query/space-rpc";
@@ -48,7 +48,7 @@ import type { ErrorDetails } from "../../../lib/query/user-error";
 import { errorDetails, errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { useNearViewport } from "../../../lib/use-near-viewport";
-import { galleryImageKey, ImageLightbox, ImageLoadFailure, useOpenImage } from "./image-gallery";
+import { galleryImageKey, ImageLightbox, useOpenImage } from "./image-gallery";
 
 const LazyMcpOAuthClientSetup = lazy(() =>
   importChunk(() => import("../../../components/integrations/McpOAuthClientSetup")).then((mod) => ({
@@ -901,7 +901,7 @@ export function ArtifactImage({
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const visible = useNearViewport(container);
-  const { src, failed, retry } = useArtifactImageLoad(target, artifactId, visible);
+  const src = useArtifactImage(target, artifactId, visible);
   const openImage = useOpenImage();
 
   return (
@@ -914,21 +914,12 @@ export function ArtifactImage({
             if (openImage) openImage({ artifactId, name, target, threadId, messageId });
             else setOpen(true);
           }}
-          className="block max-w-[240px] overflow-hidden rounded-2xl"
+          className="max-w-[240px] overflow-hidden rounded-2xl"
         >
           <img src={src} alt={name} className="max-h-48 w-full object-cover" />
         </button>
-      ) : failed ? (
-        <ImageLoadFailure
-          name={name}
-          onRetry={retry}
-          className="h-48 w-60 max-w-full rounded-2xl"
-        />
       ) : (
-        // As tall as the picture can get, so its arrival cannot push the newest message out of view.
-        <div className="flex h-48 w-60 max-w-full items-end rounded-2xl bg-muted p-2 text-label break-words text-muted-foreground">
-          {name}
-        </div>
+        <div className="rounded-2xl bg-muted px-4 py-3 text-body text-muted-foreground">{name}</div>
       )}
       {src && open && !openImage ? (
         <ImageLightbox

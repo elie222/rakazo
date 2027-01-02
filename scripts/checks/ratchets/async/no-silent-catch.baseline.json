@@ -108,6 +108,7 @@
   "apps/web/src/lib/calls/dictation.ts": 2,
   "apps/web/src/lib/calls/tts.ts": 1,
   "apps/web/src/lib/locale/i18n.ts": 1,
+  "apps/web/src/lib/pages/use-artifact-image.ts": 1,
   "apps/web/src/lib/platform/client-update.ts": 1,
   "apps/web/src/lib/platform/monitoring.ts": 1,
   "apps/web/src/lib/platform/use-desktop-badge.ts": 2,
