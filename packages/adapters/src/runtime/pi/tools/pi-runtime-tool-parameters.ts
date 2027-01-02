@@ -74,16 +74,19 @@ function builtinParameters(tool: ConnectorTool) {
     return Type.Object({ reason: Type.String() });
   }
   if (tool.name === "ask_user") {
-    return Type.Object({
+    const question = Type.Object({
       question: Type.String({ maxLength: 240 }),
-      detail: Type.Optional(Type.String({ maxLength: MAX_APPROVAL_DETAIL_LENGTH })),
-      detail_markdown: Type.Optional(Type.Boolean()),
       multiple: Type.Optional(Type.Boolean()),
       options: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), {
         minItems: 2,
         maxItems: 4,
         uniqueItems: true,
       }),
+    });
+    return Type.Object({
+      questions: Type.Array(question, { minItems: 1, maxItems: 4 }),
+      detail: Type.Optional(Type.String({ maxLength: MAX_APPROVAL_DETAIL_LENGTH })),
+      detail_markdown: Type.Optional(Type.Boolean()),
     });
   }
   if (tool.name === "shell" || tool.name === "user_computer_shell") {

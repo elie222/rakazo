@@ -506,10 +506,11 @@ function MobileDashboardCard({
       />
     );
   }
-  if (block.input === "secret" || block.input === "text") {
+  if (block.input === "secret" || block.input === "text" || block.questions) {
     return (
       <AskBlock
         ask={block}
+        messageId={messageId}
         canAnswer={canAnswer}
         canDismiss={canAnswer}
         onAnswer={(text, fields, remember) => onAnswerAsk(text, fields, remember)}

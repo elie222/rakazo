@@ -181,7 +181,7 @@ describe("chat completions tool schemas", () => {
       type: "toolCall" as const,
       id: "call_1",
       name: "ask_user",
-      arguments: { question: "Which?", options },
+      arguments: { questions: [{ question: "Which?", options }] },
     });
     expect(validateToolArguments(tool, call(["Yes", "No"]))).toBeDefined();
     expect(() => validateToolArguments(tool, call(["Yes", "Yes"]))).toThrow();

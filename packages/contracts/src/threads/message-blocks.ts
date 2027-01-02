@@ -148,6 +148,22 @@ const RoutineUpdateApproval = z.object({
 });
 export type RoutineUpdateApproval = z.infer<typeof RoutineUpdateApproval>;
 
+const AskOption = z.object({ id: Id, label: z.string() });
+/** One question of a card that asks several; option ids are unique across the card. */
+export const AskQuestion = z.object({
+  text: z.string(),
+  multiple: z.literal(true).optional(),
+  options: z.array(AskOption),
+});
+export type AskQuestion = z.infer<typeof AskQuestion>;
+
+/** The options picked for one question and the person's own text. Neither means it was skipped. */
+export const AskQuestionAnswer = z.object({
+  selectedIds: z.array(Id).max(4),
+  otherAnswer: z.string().trim().min(1).optional(),
+});
+export type AskQuestionAnswer = z.infer<typeof AskQuestionAnswer>;
+
 export const MessageBlock = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("text"),
@@ -184,6 +200,13 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     multiple: z.literal(true).optional(),
     selectedIds: z.array(Id).optional(),
     otherAnswer: z.string().optional(),
+    /**
+     * Several questions on one card, answered together. `text` then holds them all, numbered, and
+     * `actions` stays empty, so older clients show a question that is answered by typing.
+     */
+    questions: z.array(AskQuestion).optional(),
+    /** One per question, in order; absent when typed text answered the whole card. */
+    answers: z.array(AskQuestionAnswer).optional(),
     /** A proposed routine edit. The detail remains readable by clients using the plain card. */
     routineUpdate: RoutineUpdateApproval.optional(),
     /** On a payment card, the order as the page shows it, drawn as a receipt in place of `detail`. */

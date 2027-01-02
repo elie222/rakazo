@@ -6,7 +6,11 @@ import type { ComponentProps, RefObject } from "react";
 import { Suspense, useDeferredValue, useEffect, useState } from "react";
 import { ErrorBoundary, lazyOverlay } from "../../components/ErrorBoundary";
 import { forgetClearedThread } from "../../lib/chat/preload-chats";
-import { forgetBotDrafts, forgetUnsavedDrafts } from "../../lib/composer/composer-draft";
+import {
+  forgetAskDrafts,
+  forgetBotDrafts,
+  forgetUnsavedDrafts,
+} from "../../lib/composer/composer-draft";
 import { PAGE_PARAM } from "../../lib/pages/pages";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
@@ -339,12 +343,12 @@ export function ShellDialogs({
           bot={clearTarget.chat}
           onCancel={() => setClearTarget(null)}
           onConfirm={async () => {
-            await rpc.threads.clear(
+            const target =
               clearTarget.kind === "bot"
                 ? { botId: clearTarget.chat.id }
-                : { groupId: clearTarget.chat.id },
-              { context: { spaceId: clearTarget.chat.spaceId } },
-            );
+                : { groupId: clearTarget.chat.id };
+            await rpc.threads.clear(target, { context: { spaceId: clearTarget.chat.spaceId } });
+            forgetAskDrafts(target);
             if (
               (clearTarget.kind === "bot" && activeId === clearTarget.chat.id) ||
               (clearTarget.kind === "group" && activeGroupId === clearTarget.chat.id)

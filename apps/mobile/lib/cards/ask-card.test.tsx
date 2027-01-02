@@ -112,8 +112,10 @@ vi.mock("react-native", async () => {
   };
 });
 
+const saveDraft = vi.hoisted(() => vi.fn(() => true));
 vi.mock("../native/native", () => ({
   native: { fill: "fill" },
+  useResolvedAppearance: () => "light",
   useMobileTokens: () => ({ success: "success", mutedForeground: "muted" }),
 }));
 
@@ -180,6 +182,13 @@ vi.mock("../../components/cards/secret-ask-sheet", async () => {
   };
 });
 
+vi.mock("@rakazo/chat-ui/native", () => ({ ChatMarkdown: () => null }));
+vi.mock("../api/api", () => ({ currentApiBase: () => "https://api.example.test" }));
+vi.mock("../composer/composer-draft", () => ({
+  readComposerDraft: () => ({ text: "", bindings: [] }),
+  writeComposerDraft: saveDraft,
+}));
+
 import { AskBlock } from "../../components/thread/ask-block";
 
 type AskBlockProps = Parameters<typeof AskBlock>[0];
@@ -197,12 +206,13 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 async function render(
   ask: Record<string, unknown>,
-  onAnswer: () => Promise<void> = async () => undefined,
+  onAnswer: AskBlockProps["onAnswer"] = async () => undefined,
   onDismiss: () => Promise<void> = async () => undefined,
   answerIsSeparate?: boolean,
 ) {
@@ -210,6 +220,8 @@ async function render(
     root.render(
       <AskBlock
         ask={{ kind: "ask", text: longTitle, status: "pending", ...ask } as Ask}
+        messageId="message-1"
+        userId="user-1"
         canAnswer
         answerIsSeparate={answerIsSeparate}
         canDismiss
@@ -230,6 +242,127 @@ it("keeps an answered question without repeating the user's reply or leaving ans
   expect(container.querySelector("span")?.dataset.color).toBe("muted");
   expect(container.querySelector("input")).toBeNull();
   expect(container.querySelector("button")).toBeNull();
+});
+
+it("saves the step and given answers as the user's draft", async () => {
+  const option = (id: string) => ({ id, label: `Option ${id}` });
+  await render({
+    text: "1. Which city?\n2. Which day?",
+    questions: [
+      { text: "Which city?", options: [option("a"), option("b")] },
+      { text: "Which day?", options: [option("c"), option("d")] },
+    ],
+  });
+  for (const label of ["Option b", "Next"])
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent?.endsWith(label))!
+        .click(),
+    );
+  expect(saveDraft).toHaveBeenLastCalledWith(
+    expect.objectContaining({ userId: "user-1", threadKey: "ask:message-1" }),
+    JSON.stringify({
+      step: 1,
+      drafts: [
+        { picked: ["b"], customOpen: false, customDraft: "" },
+        { picked: [], customOpen: false, customDraft: "" },
+      ],
+    }),
+    [],
+  );
+});
+
+it("says a card with several questions is closed only when nobody can answer it", async () => {
+  const question = { text: "Which city?", options: [{ id: "a", label: "Berlin" }] };
+  const ask = { kind: "ask", text: "1. Which city?", status: "pending", questions: [question] };
+  const show = (closed: boolean) =>
+    act(async () =>
+      root.render(
+        <AskBlock
+          ask={ask as Ask}
+          messageId="message-1"
+          userId="user-1"
+          canAnswer={false}
+          closed={closed}
+          canDismiss={false}
+          onAnswer={async () => undefined}
+          onDismiss={async () => undefined}
+          actionProps={{}}
+        />,
+      ),
+    );
+  await show(false);
+  expect(container.textContent).toBe("1. Which city?");
+  await show(true);
+  expect(container.textContent).toBe("1. Which city?No longer active");
+});
+
+it("never shows a formatted detail as raw text on a card with several questions", async () => {
+  const questions = [{ text: "Which city?", options: [{ id: "a", label: "Berlin" }] }];
+  const ask = { text: "1. Which city?", questions, detail: "**May**", detailMarkdown: true };
+  const answers = [{ selectedIds: ["a"] }];
+  for (const state of [
+    {},
+    { status: "answered", answer: "Berlin" },
+    { status: "answered", answers },
+  ]) {
+    await render({ ...ask, ...state });
+    expect(container.textContent).toContain("Which city?");
+    expect(container.textContent).not.toContain("**");
+  }
+});
+
+it("sends the answers to several questions together", async () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  const onAnswer = vi.fn(async () => undefined);
+  const options = (first: number) => [
+    { id: `choice-${first}`, label: `Option ${first}` },
+    { id: `choice-${first + 1}`, label: `Option ${first + 1}` },
+  ];
+  await render(
+    {
+      text: "1. Which city?\n2. Which day?",
+      questions: [
+        { text: "Which city?", options: options(1) },
+        { text: "Which day?", options: options(3) },
+      ],
+    },
+    onAnswer,
+  );
+  const tap = (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent?.endsWith(label))!
+        .click(),
+    );
+  const press = async (label: string) => {
+    await tap(label);
+    vi.advanceTimersByTime(300);
+  };
+  expect(container.textContent).toContain("1 of 2");
+  await tap("Option 1");
+  await tap("Option 2");
+  // The second tap of a double tap finds another question there.
+  await tap("Next");
+  await tap("Skip");
+  await tap("Option 4");
+  vi.advanceTimersByTime(300);
+  expect(container.querySelector('[data-selected="true"]')).toBeNull();
+  await press("Send");
+  expect(onAnswer).not.toHaveBeenCalled();
+  await press("Back");
+  expect(
+    [...container.querySelectorAll("[data-row]")].map((row) => row.getAttribute("data-selected")),
+  ).toEqual(["false", "true", "false"]);
+  await press("Next");
+  // The question stays, so nothing holds Send back.
+  await tap("Skip");
+  await tap("Send");
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
+    answers: [{ selectedIds: ["choice-2"] }, { selectedIds: [] }],
+  });
+  expect(container.querySelector("button")).toBeNull();
+  expect(container.textContent).toBe("Which city?Option 2Which day?Skipped");
 });
 
 it("shows the full login request and site on the card", async () => {
@@ -317,6 +450,8 @@ it("closes an open login sheet once the viewer is no longer the run's user", asy
     act(async () =>
       root.render(
         <AskBlock
+          messageId="message-1"
+          userId="user-1"
           ask={{ kind: "ask", text: longTitle, status: "pending", ...loginAsk } as Ask}
           canAnswer
           canDismiss={canDismiss}
@@ -528,6 +663,8 @@ for (const input of ["secret", "login"]) {
     await act(async () =>
       root.render(
         <AskBlock
+          messageId="message-1"
+          userId="user-1"
           ask={block}
           canAnswer
           canDismiss={canDismiss}
@@ -592,6 +729,8 @@ it("fills the message column only for secret asks, including answered and login 
       >
         <AskBlock
           ask={{ kind: "ask", text: longTitle, status: "pending" } as Ask}
+          messageId="message-1"
+          userId="user-1"
           canAnswer
           canDismiss
           onAnswer={async () => undefined}
@@ -713,6 +852,8 @@ it.each([
       act(async () =>
         root.render(
           <AskBlock
+            messageId="message-1"
+            userId="user-1"
             ask={
               { kind: "ask", text: "Secret", input: "secret", status: "pending", credential } as Ask
             }

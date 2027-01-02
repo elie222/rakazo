@@ -11,6 +11,7 @@ import { AskCard } from "../components/messages/AskCard";
 import { LazyOutgoingDraftCard } from "../components/messages/LazyOutgoingDraftCard";
 import { PageLoading } from "../components/PageLoading";
 import { WindowChrome } from "../components/WindowChrome";
+import { askDraftKey } from "../lib/composer/composer-draft";
 import { useSpaceQueries } from "../lib/query/query";
 import { SpaceRpcProvider, useSpaceRpc } from "../lib/query/space-rpc";
 
@@ -110,6 +111,7 @@ function ConversationAsks({ conversationId }: { conversationId: string }) {
                 <AskCard
                   key={key}
                   block={block}
+                  draftKey={message.botId && askDraftKey({ botId: message.botId }, message.id)}
                   canAnswer
                   canDismiss
                   rpc={rpc}

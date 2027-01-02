@@ -23,6 +23,15 @@ it("accepts only explicit expected pending ask_user choices and includes every v
     ),
   ).toContain("ORBIT-731");
 });
+it("reads every question and option of a card that asks several", () => {
+  const { actions, ...open } = ask;
+  const card = { ...open, questions: [{ options: actions }, { options: actions }] };
+  expect(expectedClarificationText(true, "waiting_input", ["ask_user"], [card])).toBe(
+    "Which project do you mean?\nAurora\nBorealis\nAurora\nBorealis",
+  );
+  const blank = { ...card, questions: [{ options: actions }, { options: [] }] };
+  expect(expectedClarificationText(true, "waiting_input", ["ask_user"], [blank])).toBeNull();
+});
 it("rejects secret input, approval requests, malformed or multiple pending asks", () => {
   for (const blocks of [
     [{ ...ask, input: "secret" }],

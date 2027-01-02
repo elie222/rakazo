@@ -76,6 +76,7 @@ function baseProps(messages: readonly ThreadMessage[]): ComponentProps<typeof Tr
     unreadAfterSeq: null,
     loadingOlder: false,
     answerableAskIds: new Set<string>(),
+    openAskIds: new Set<string>(),
     dismissableAskIds: new Set<string>(),
     running: false,
     workingBots: [],

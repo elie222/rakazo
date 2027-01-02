@@ -49,7 +49,7 @@ export function OptionRow({
       >
         {letter}
       </span>
-      <span className="flex-1" dir={majorityDirection(nodeText(children))}>
+      <span className="min-w-0 flex-1 wrap-anywhere" dir={majorityDirection(nodeText(children))}>
         {children}
       </span>
     </Button>

@@ -43,6 +43,7 @@ import {
   replyFinished,
   runStillWorking,
   sameCallApproval,
+  sayTheAnswer,
   secretAskPrompt,
   thenSay,
 } from "./call-thread.js";
@@ -896,7 +897,7 @@ function reactToThread() {
         : approvalAsk
           ? t`Approve or deny it on screen.`
           : ask
-            ? t`Say yes or no, or answer in a sentence.`
+            ? sayTheAnswer(ask)
             : "";
       const said = instruction ? (rest ? thenSay(rest, instruction) : instruction) : rest;
       const options = { botId, messageId: lastBot.id, callId, spaceId: callSpaceId, deviceVoice };

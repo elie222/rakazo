@@ -106,6 +106,7 @@ function Host({
       unreadAfterSeq={null}
       loadingOlder={false}
       answerableAskIds={none}
+      openAskIds={none}
       dismissableAskIds={none}
       running={running}
       workingBots={[]}

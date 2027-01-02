@@ -53,6 +53,7 @@ export function useTranscriptView({
     () => answerableAskMessageIds(activeSnapshot, meId),
     [activeSnapshot, meId],
   );
+  const openAskIds = useMemo(() => answerableAskMessageIds(activeSnapshot), [activeSnapshot]);
   const dismissableAskIds = useMemo(
     () => dismissableAskMessageIds(activeSnapshot, meId),
     [activeSnapshot, meId],
@@ -160,6 +161,7 @@ export function useTranscriptView({
       onViewReplies: !chain && threadId ? openReplies : undefined,
       olderCursor: (chain ?? activeSnapshot)?.olderCursor ?? null,
       answerableAskIds,
+      openAskIds,
       dismissableAskIds,
       running: workingRuns.length > 0,
       workingBots,

@@ -36,6 +36,7 @@ const props = {
   scrollRequest: null,
   followRequest: 0,
   answerableAskIds: new Set<string>(),
+  openAskIds: new Set<string>(),
   dismissableAskIds: new Set<string>(),
   workingBots: [],
   peerBot: () => undefined,
