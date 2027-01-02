@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { LocalDbConnection, LocalDbParam } from "./local-db";
-import { createLocalCacheDb, initializeLocalCacheSchema } from "./local-db";
+import { createLocalCacheDb, initializeLocalCacheSchema, openExpoSqlite } from "./local-db";
 
 function createMemorySqliteConnection(): { db: LocalDbConnection; raw: DatabaseSync } {
   const raw = new DatabaseSync(":memory:");
@@ -267,5 +267,40 @@ describe("local-db", () => {
     // clearKinds wipes everything in the listed kinds.
     store.clearKinds(["saved-inbox", "saved-thread"]);
     expect(store.get("s1", "saved-inbox", "inbox")).toBeNull();
+  });
+
+  it("opens SQLite inside the cache directory, refuses when unavailable, and deletes any legacy default DB", () => {
+    const { db } = createMemorySqliteConnection();
+    const opened: Array<{ name: string; options: unknown; directory: string | undefined }> = [];
+    const deleted: Array<{ name: string; directory: string | undefined }> = [];
+    const sqlite = {
+      openDatabaseSync(name: string, options?: Record<string, unknown>, directory?: string) {
+        opened.push({ name, options, directory });
+        return db;
+      },
+      deleteDatabaseSync(name: string, directory?: string) {
+        deleted.push({ name, directory });
+        throw new Error("Database not found");
+      },
+    };
+
+    // Never fall back to expo-sqlite's default (cloud-backed-up) Documents/files directory.
+    expect(openExpoSqlite({ sqlite, cacheDirectory: null })).toBeNull();
+    expect(opened).toEqual([]);
+
+    const conn = openExpoSqlite({
+      sqlite,
+      cacheDirectory: "file:///var/mobile/Library/Caches/local-cache-sqlite",
+    });
+    expect(conn).toBe(db);
+    expect(opened).toEqual([
+      {
+        name: "rakazo-cache-v1.db",
+        options: undefined,
+        directory: "file:///var/mobile/Library/Caches/local-cache-sqlite",
+      },
+    ]);
+    // Best-effort cleanup of any legacy DB in the default directory ignores missing-file errors.
+    expect(deleted).toEqual([{ name: "rakazo-cache-v1.db", directory: undefined }]);
   });
 });

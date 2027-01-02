@@ -1,4 +1,5 @@
 const DB_NAME = "rakazo-cache-v1.db";
+const DB_CACHE_SUBDIR = "local-cache-sqlite";
 const FLUSH_DEBOUNCE_MS = 50;
 
 export type LocalDbParam = string | number | null;
@@ -99,15 +100,51 @@ function defaultIdleScheduler(run: () => void): () => void {
   };
 }
 
-function openExpoSqlite(): LocalDbConnection | null {
+type ExpoSqliteModule = {
+  openDatabaseSync?: (
+    name: string,
+    options?: Record<string, unknown>,
+    directory?: string,
+  ) => LocalDbConnection;
+  deleteDatabaseSync?: (name: string, directory?: string) => void;
+};
+
+function resolveSqliteCacheDirectory(): string | null {
   try {
-    // Lazy require so Node/Vitest and older dev clients lacking ExpoSQLite fall back cleanly.
-    const sqlite = require("expo-sqlite") as {
-      openDatabaseSync?: (name: string) => LocalDbConnection;
+    const fs = require("expo-file-system") as {
+      Directory?: new (...uris: unknown[]) => { uri?: string };
+      Paths?: { cache?: unknown };
     };
-    if (typeof sqlite.openDatabaseSync !== "function") return null;
-    const db = sqlite.openDatabaseSync(DB_NAME);
+    if (typeof fs.Directory !== "function" || !fs.Paths?.cache) return null;
+    const uri = new fs.Directory(fs.Paths.cache, DB_CACHE_SUBDIR).uri;
+    return typeof uri === "string" && uri.length > 0 ? uri : null;
+  } catch {
+    return null;
+  }
+}
+
+export function openExpoSqlite(deps?: {
+  sqlite?: ExpoSqliteModule | null;
+  cacheDirectory?: string | null;
+}): LocalDbConnection | null {
+  try {
+    // Store the cache DB under the OS cache directory so cached chat transcripts and inbox
+    // snapshots stay excluded from iCloud/iTunes Backup and Android Auto Backup.
+    const cacheDir =
+      deps && "cacheDirectory" in deps ? deps.cacheDirectory : resolveSqliteCacheDirectory();
+    if (!cacheDir) return null;
+    // Lazy require so Node/Vitest and older dev clients lacking ExpoSQLite fall back cleanly.
+    const sqlite =
+      deps && "sqlite" in deps ? deps.sqlite : (require("expo-sqlite") as ExpoSqliteModule);
+    if (typeof sqlite?.openDatabaseSync !== "function") return null;
+    const db = sqlite.openDatabaseSync(DB_NAME, undefined, cacheDir);
     initializeLocalCacheSchema(db);
+    // Clean up any DB left in the default backed-up Documents/files directory by earlier builds.
+    try {
+      sqlite.deleteDatabaseSync?.(DB_NAME);
+    } catch {
+      // Missing default-directory DB is the expected steady state.
+    }
     return db;
   } catch {
     return null;
