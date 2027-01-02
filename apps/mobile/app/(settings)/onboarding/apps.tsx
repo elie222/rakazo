@@ -7,6 +7,7 @@ import {
   isGoogleOnboardingSlug,
   nextOnboardingApp,
   pickOnboardingApps,
+  withAbort,
 } from "@rakazo/core";
 import { onboardingAppSubtitles } from "@rakazo/i18n/onboarding-apps";
 import { typeScale } from "@rakazo/ui-tokens";
@@ -29,6 +30,7 @@ import { ErrorText } from "../../../components/ui/error-text";
 import { errorText } from "../../../lib/api/user-error";
 import { captureSessionScope } from "../../../lib/api/verified-scope";
 import { mobileTokens } from "../../../lib/appearance/appearance";
+import { ConnectStopped } from "../../../lib/integrations/connect-stopped";
 import { useSideInsets } from "../../../lib/layout/side-insets";
 import { hapticSelection } from "../../../lib/native/haptics";
 import { native, useMobileTokens, useThemedStyles } from "../../../lib/native/native";
@@ -65,6 +67,9 @@ export default function OnboardingApps() {
   const [connectingKey, setConnectingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const attemptRef = useRef<AbortController | null>(null);
+  // Another app tapped while a sign-in is still waiting starts once that one stops, if the sheet
+  // still shows the Space and session it was tapped in.
+  const nextRef = useRef<{ item: ConnectionCatalogItem; isCurrent: () => boolean } | null>(null);
 
   useEffect(() => {
     return () => attemptRef.current?.abort();
@@ -87,14 +92,18 @@ export default function OnboardingApps() {
       setConnectingKey(key);
       setError(null);
       try {
-        const result = await connectCatalogItem(item, connections, {
-          begin: (input) => send("connections/begin", input),
-          complete: (input) => send("connections/complete", input),
-          openUrl: (url) => Linking.openURL(url),
-          signal: controller.signal,
-          isCurrent: captureSessionScope(),
-        });
-        if (controller.signal.aborted || result.status === "aborted") return null;
+        // A read still on its way must not hold up the app tapped next.
+        const result = await withAbort(
+          connectCatalogItem(item, connections, {
+            begin: (input) => send("connections/begin", input),
+            complete: (input) => send("connections/complete", input),
+            openUrl: (url) => Linking.openURL(url),
+            signal: controller.signal,
+            isCurrent: captureSessionScope(),
+          }),
+          controller.signal,
+        );
+        if (result.status === "aborted") throw new ConnectStopped();
         if (result.status === "connected" && result.row) {
           const row: Connection = result.row;
           queryClient.setQueryData(connectionsRead.queryKey, (rows = []) => [
@@ -103,6 +112,9 @@ export default function OnboardingApps() {
           ]);
         }
         return result.status;
+      } catch (reason) {
+        if (controller.signal.aborted) throw new ConnectStopped();
+        throw reason;
       } finally {
         if (attemptRef.current === controller) {
           attemptRef.current = null;
@@ -118,13 +130,36 @@ export default function OnboardingApps() {
           t`Finish signing in to ${item.name} in the browser, then try again or continue.`,
         );
       }
+      startNext();
     },
     onFailed: (err, item) => {
-      setError(errorText(err, t`Could not connect ${item.name}`));
+      if (!(err instanceof ConnectStopped)) {
+        setError(errorText(err, t`Could not connect ${item.name}`));
+      }
+      startNext();
     },
   });
 
+  function startNext() {
+    const next = nextRef.current;
+    nextRef.current = null;
+    if (next?.isCurrent()) connect.run(next.item);
+  }
+
+  function choose(item: ConnectionCatalogItem) {
+    if (!connect.pending) {
+      connect.run(item);
+      return;
+    }
+    const key = catalogItemKey(item);
+    if (key === connectingKey) return;
+    nextRef.current = { item, isCurrent: captureSessionScope() };
+    attemptRef.current?.abort();
+    setConnectingKey(key);
+  }
+
   function finish() {
+    nextRef.current = null;
     attemptRef.current?.abort();
     closeSettingsSheet();
   }
@@ -153,7 +188,7 @@ export default function OnboardingApps() {
                 accessibilityRole="button"
                 accessibilityState={{ disabled: entry.connected || isConnecting }}
                 disabled={entry.connected || isConnecting}
-                onPress={() => connect.run(entry.item)}
+                onPress={() => choose(entry.item)}
                 style={({ pressed }) => [
                   styles.row,
                   entry.connected && styles.rowConnected,
@@ -204,7 +239,7 @@ export default function OnboardingApps() {
               label={t`Connect ${nextApp.item.name}`}
               prominence="primary"
               busy={connectingNext}
-              onPress={() => connect.run(nextApp.item)}
+              onPress={() => choose(nextApp.item)}
             />
             <NativeActionButton
               label={connectedItems.length > 0 ? t`Continue` : t`Not now`}
