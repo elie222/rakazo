@@ -408,7 +408,7 @@ export async function htmlTextWithOmissions(
 
 // These scans give the same result as the obvious regexes (/<title[^>]*>([\s\S]*?)<\/title>/i,
 // /<script[^>]*>[\s\S]*?<\/script>/gi, /<[^>]+>/g), which backtrack quadratically on unclosed tags.
-export function stripHtmlFallback(html: string): { title: string; text: string } {
+function stripHtmlFallback(html: string): { title: string; text: string } {
   const titleOpen = forwardSearch(html, "<title")(0);
   const titleEnd = titleOpen === -1 ? -1 : html.indexOf(">", titleOpen);
   const titleClose = titleEnd === -1 ? -1 : forwardSearch(html, "</title>")(titleEnd + 1);
@@ -419,6 +419,16 @@ export function stripHtmlFallback(html: string): { title: string; text: string }
     title: normalizeWhitespace(decodeHtmlEntities(title)) || "Untitled",
     text: normalizeArticleText(decodeHtmlEntities(text)),
   };
+}
+
+/** A page's text with each run between tags on its own line. Linear, so it can run unattended. */
+export function htmlTextLines(html: string): string {
+  const markup = removeElements(removeElements(html, "script"), "style");
+  return stripTags(normalizeWhitespace(markup), "\n")
+    .split("\n")
+    .map((line) => normalizeWhitespace(decodeHtmlEntities(line)))
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** Finds a case-insensitive literal at or after `from`; calls must not move backwards. */
@@ -451,7 +461,7 @@ function removeElements(html: string, name: string): string {
   return kept + html.slice(position);
 }
 
-function stripTags(html: string): string {
+function stripTags(html: string, gap = " "): string {
   let text = "";
   let position = 0;
   for (;;) {
@@ -459,7 +469,7 @@ function stripTags(html: string): string {
     const end = start === -1 ? -1 : html.indexOf(">", start + 1);
     if (end === -1) break;
     // "<>" is text, not an empty tag.
-    text += end === start + 1 ? html.slice(position, end) : `${html.slice(position, start)} `;
+    text += end === start + 1 ? html.slice(position, end) : html.slice(position, start) + gap;
     position = end === start + 1 ? end : end + 1;
   }
   return text + html.slice(position);

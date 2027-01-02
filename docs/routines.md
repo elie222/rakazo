@@ -50,7 +50,7 @@ accepts a cron expression. Times use your timezone, set in **Settings → Genera
 The bot checks something at a set interval (**Check every**, from 5 minutes to a day) and runs only
 when it changed. **What to watch** can be files or folders on the computer, a command's output, a
 public HTTPS address, or a tool from a connected app. A web page counts as changed when its text
-changes, not its markup. A tool's arguments can hold a date that moves with the calendar: ask the
+changes, not its markup, and the bot is told which lines came and went. A tool's arguments can hold a date that moves with the calendar: ask the
 bot to watch, say, what is due before `{{today+2d}}`. Turn on **Post "No changes" in chat** if you want a note every time. A
 watch can't be combined with a schedule.
 

@@ -689,7 +689,10 @@ test("an HTTPS change trigger saves and reopens", async ({ page }, testInfo) => 
   await page.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "When something changes" }).click();
   const card = page.getByTestId("routine-watch-card");
-  await chooseOption(card.getByRole("combobox", { name: "What to watch" }), "An HTTPS endpoint");
+  await chooseOption(
+    card.getByRole("combobox", { name: "What to watch" }),
+    "A web page or HTTPS endpoint",
+  );
   await card.getByRole("textbox", { name: "HTTPS URL" }).fill("https://example.com/status");
   await card.getByRole("spinbutton", { name: "Check every" }).fill("5");
   const fields = card.getByRole("textbox", { name: "Fields to compare (optional)" });
@@ -726,7 +729,7 @@ test("an HTTPS change trigger saves and reopens", async ({ page }, testInfo) => 
   expect(saved?.watch).toMatchObject({ kind: "http", url: "https://example.com/status" });
   await page.getByRole("button", { name: /Status watch/ }).click();
   await expect(card.getByRole("combobox", { name: "What to watch" })).toHaveText(
-    "An HTTPS endpoint",
+    "A web page or HTTPS endpoint",
   );
   await expect(card.getByRole("textbox", { name: "HTTPS URL" })).toHaveValue(
     "https://example.com/status",

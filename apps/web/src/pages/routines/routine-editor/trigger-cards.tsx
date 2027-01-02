@@ -198,7 +198,7 @@ export function WatchTriggerCard({
             }
             options={[
               { value: "files", label: t`Files or folders on the computer` },
-              { value: "http", label: t`An HTTPS endpoint` },
+              { value: "http", label: t`A web page or HTTPS endpoint` },
               { value: "restock", label: t`A product restock` },
               { value: "command", label: t`A command's output` },
               { value: "tool", label: t`An integration tool` },
