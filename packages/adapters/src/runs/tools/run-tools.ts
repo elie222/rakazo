@@ -92,13 +92,14 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
     READ_MEETING_TRANSCRIPT,
     async (ctx, call) => {
       const input = meetingTranscriptArgs.safeParse(call.args);
-      if (!input.success || !ctx.source.meetingChat || (await ctx.trust.receivedOutsideMessage())) {
+      const { meetingChat } = ctx.source;
+      if (!input.success || !meetingChat || (await ctx.trust.receivedOutsideMessage())) {
         return call.finish({ error: "A meeting in this bot’s chat is required." });
       }
       const { meeting_id, offset, before } = input.data;
       if (!meeting_id)
-        return call.finish(await listChatTranscripts(ctx.deps.prisma, ctx.run, before));
-      const transcript = await readChatMeeting(ctx.deps.prisma, ctx.run, meeting_id, offset);
+        return call.finish(await listChatTranscripts(ctx.deps.prisma, meetingChat, before));
+      const transcript = await readChatMeeting(ctx.deps.prisma, meetingChat, meeting_id, offset);
       return call.finish(transcript ?? { error: "The meeting transcript is unavailable." });
     },
   ],
