@@ -103,6 +103,12 @@ msgstr "{0, plural, other {{callCount} panggilan}}"
 msgid "{0, plural, one {{runCount} run} other {{runCount} runs}}"
 msgstr "{0, plural, other {{runCount} proses}}"
 
+#. placeholder {0}: edit.hiddenChanges
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "{0, plural, one {# changed line not shown} other {# changed lines not shown}}"
+msgstr "{0, plural, other {# baris yang diubah tidak ditampilkan}}"
+
 #. placeholder {0}: item.claims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0, plural, one {# claimed} other {# claimed}}"
@@ -2949,6 +2955,7 @@ msgstr "Di luar rumah"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Back"
 msgstr "Kembali"
 
@@ -3907,6 +3914,11 @@ msgstr "Ubah server"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Changelog"
 msgstr "Log perubahan"
+
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Changes"
+msgstr "Perubahan"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Changes apply the next time the computer starts. Optional browsers download on first use and have separate sign-ins."
@@ -5512,6 +5524,11 @@ msgstr "Tidak dapat mengubah model"
 msgid "Could not change the model. Try again."
 msgstr "Tidak dapat mengubah model. Coba lagi."
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not change this skill"
+msgstr "Tidak dapat mengubah skill ini"
+
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "Could not change where this is available"
@@ -6068,6 +6085,11 @@ msgstr "Tidak dapat memuat kartu saat ini."
 #: apps/mobile/app/dashboard/index.tsx
 msgid "Could not load cards."
 msgstr "Tidak dapat memuat kartu."
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not load changes"
+msgstr "Tidak dapat memuat perubahan"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
@@ -8679,6 +8701,11 @@ msgstr "Edit rutinitas"
 msgid "Edit suggestion"
 msgstr "Edit saran"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Edited by {editor}"
+msgstr "Diedit oleh {editor}"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -8755,6 +8782,11 @@ msgstr "Email dipisahkan dengan koma"
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "Tertanam"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Empty file"
+msgstr "File kosong"
 
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enable"
@@ -10713,6 +10745,11 @@ msgstr "Pertahankan sebaris"
 msgid "Keep memories"
 msgstr "Pertahankan memori"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Keep my text"
+msgstr "Pertahankan teks saya"
+
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Keep recording"
 msgstr "Lanjutkan merekam"
@@ -11191,6 +11228,7 @@ msgstr "Memuat penyedia suara…"
 #: apps/mobile/app/(settings)/memory.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/skill.tsx
+#: apps/mobile/app/(settings)/skill/changes.tsx
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/paywall.tsx
@@ -11597,6 +11635,7 @@ msgid "Meetings"
 msgstr "Rapat"
 
 #: packages/i18n/src/account/member-usage.ts
+#: packages/i18n/src/bots/skill-editor.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Anggota"
@@ -12556,6 +12595,11 @@ msgstr "Tidak ada bot yang tersedia"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "Tidak ada bot yang cocok"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "No changes yet"
+msgstr "Belum ada perubahan"
 
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "No chat app connected"
@@ -14984,6 +15028,11 @@ msgstr "Tukarkan kode"
 msgid "Redirect URI"
 msgstr "URI pengalihan"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Redo"
+msgstr "Ulangi"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/App.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
@@ -15758,6 +15807,7 @@ msgstr "Lanjutkan notifikasi"
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Retry"
 msgstr "Coba lagi"
 
@@ -15862,6 +15912,16 @@ msgstr "Roket"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Role for {0}"
 msgstr "Peran untuk {0}"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Roll back"
+msgstr "Kembalikan"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Rolled back"
+msgstr "Dikembalikan"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Root filesystem"
@@ -16526,6 +16586,11 @@ msgstr "Keamanan & Operasi"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Security code"
 msgstr "Kode keamanan"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "See edit history"
+msgstr "Lihat riwayat edit"
 
 #: apps/web/src/pages/onboarding/apps-step.tsx
 msgid "See the full list"
@@ -19077,6 +19142,16 @@ msgstr "Tautan penyiapan ini tidak valid atau sudah kedaluwarsa."
 msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
 msgstr "Metode masuk ini belum terhubung. Lanjutkan dengan email dan biarkan kata sandi kosong untuk mendapatkan kode."
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "This skill has a newer version. Saving your text replaces it."
+msgstr "Skill ini memiliki versi yang lebih baru. Menyimpan teks Anda akan menggantikannya."
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "This skill no longer exists"
+msgstr "Skill ini sudah tidak ada"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -20013,6 +20088,11 @@ msgstr "Gunakan komputer saya"
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Use my subscription or API key"
 msgstr "Gunakan langganan atau kunci API saya"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Use newer version"
+msgstr "Gunakan versi yang lebih baru"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx

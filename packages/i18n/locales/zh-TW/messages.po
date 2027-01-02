@@ -110,6 +110,12 @@ msgstr "{0, plural, other {{callCount} 次呼叫}}"
 msgid "{0, plural, one {{runCount} run} other {{runCount} runs}}"
 msgstr "{0, plural, other {{runCount} 次執行}}"
 
+#. placeholder {0}: edit.hiddenChanges
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "{0, plural, one {# changed line not shown} other {# changed lines not shown}}"
+msgstr "{0, plural, other {未顯示 # 行變更}}"
+
 #. placeholder {0}: item.claims
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0, plural, one {# claimed} other {# claimed}}"
@@ -2956,6 +2962,7 @@ msgstr "不在家"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Back"
 msgstr "返回"
 
@@ -3914,6 +3921,11 @@ msgstr "更換伺服器"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Changelog"
 msgstr "更新記錄"
+
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Changes"
+msgstr "變更"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Changes apply the next time the computer starts. Optional browsers download on first use and have separate sign-ins."
@@ -5519,6 +5531,11 @@ msgstr "無法變更模型"
 msgid "Could not change the model. Try again."
 msgstr "無法更換模型。請再試一次。"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not change this skill"
+msgstr "無法變更此技能"
+
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "Could not change where this is available"
@@ -6075,6 +6092,11 @@ msgstr "目前無法載入卡片。"
 #: apps/mobile/app/dashboard/index.tsx
 msgid "Could not load cards."
 msgstr "無法載入卡片。"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Could not load changes"
+msgstr "無法載入變更"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
@@ -8686,6 +8708,11 @@ msgstr "編輯例行任務"
 msgid "Edit suggestion"
 msgstr "編輯建議"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Edited by {editor}"
+msgstr "由 {editor} 編輯"
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -8762,6 +8789,11 @@ msgstr "以逗號分隔的電子郵件"
 #: apps/mobile/lib/platform/app-version.ts
 msgid "Embedded"
 msgstr "內建"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Empty file"
+msgstr "空白檔案"
 
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Enable"
@@ -10720,6 +10752,11 @@ msgstr "保留在內文中"
 msgid "Keep memories"
 msgstr "保留記憶"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Keep my text"
+msgstr "保留我的文字"
+
 #: apps/mobile/components/meetings/in-person-meeting.tsx
 msgid "Keep recording"
 msgstr "繼續錄音"
@@ -11198,6 +11235,7 @@ msgstr "正在載入語音供應商…"
 #: apps/mobile/app/(settings)/memory.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/skill.tsx
+#: apps/mobile/app/(settings)/skill/changes.tsx
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/paywall.tsx
@@ -11604,6 +11642,7 @@ msgid "Meetings"
 msgstr "會議"
 
 #: packages/i18n/src/account/member-usage.ts
+#: packages/i18n/src/bots/skill-editor.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "成員"
@@ -12563,6 +12602,11 @@ msgstr "沒有可用的機器人"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "沒有符合的機器人"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "No changes yet"
+msgstr "尚無變更"
 
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "No chat app connected"
@@ -14991,6 +15035,11 @@ msgstr "使用兌換碼"
 msgid "Redirect URI"
 msgstr "重新導向 URI"
 
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Redo"
+msgstr "重做"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/App.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
@@ -15765,6 +15814,7 @@ msgstr "恢復通知"
 #: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
 msgid "Retry"
 msgstr "重試"
 
@@ -15869,6 +15919,16 @@ msgstr "火箭"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Role for {0}"
 msgstr "{0} 的角色"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Roll back"
+msgstr "還原"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "Rolled back"
+msgstr "已還原"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Root filesystem"
@@ -16533,6 +16593,11 @@ msgstr "資安與維運"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Security code"
 msgstr "安全碼"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "See edit history"
+msgstr "查看編輯記錄"
 
 #: apps/web/src/pages/onboarding/apps-step.tsx
 msgid "See the full list"
@@ -19084,6 +19149,16 @@ msgstr "此設定連結無效或已過期。"
 msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
 msgstr "此登入方式尚未連結。請改用電子郵件繼續，並將密碼欄留空以取得代碼。"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "This skill has a newer version. Saving your text replaces it."
+msgstr "此技能有較新的版本。儲存你的文字會取代該版本。"
+
+#: apps/mobile/app/(settings)/skill/changes.tsx
+#: apps/web/src/pages/space/SkillHistory.tsx
+msgid "This skill no longer exists"
+msgstr "此技能已不存在"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -20020,6 +20095,11 @@ msgstr "使用我的電腦"
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Use my subscription or API key"
 msgstr "使用我的訂閱或 API 金鑰"
+
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Use newer version"
+msgstr "使用較新版本"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
