@@ -652,6 +652,18 @@ it("stays at the end when the chat is resized, unless the reader scrolled up", (
   expect(scrollTo).not.toHaveBeenCalled();
 });
 
+it("leaves a reader who scrolls down through unfolded content but stays above the end", () => {
+  const sent = history();
+  render(baseProps(sent));
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  scrollTo.mockClear();
+  size.content = 4_000;
+  transcript.scrollTop = 300;
+  act(() => transcript.dispatchEvent(new Event("scroll", { bubbles: true })));
+  render(baseProps([...sent, textMessage("m5", "bot", "A routine finished")]));
+  expect(scrollTo).not.toHaveBeenCalled();
+});
+
 it("keeps following until Page preview input scrolls the transcript", () => {
   const sent = history();
   render(baseProps(sent));
