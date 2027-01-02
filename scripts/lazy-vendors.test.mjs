@@ -2,11 +2,12 @@
 // Bundles each server entry point the way production does and fails if a listed SDK is
 // imported by the files that load at startup: the entry and the chunks it imports statically.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { serverBuildOptions } from "./build-server.mjs";
+import { compactPrismaRuntime, serverBuildOptions } from "./build-server.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ENTRIES = [
@@ -73,7 +74,8 @@ for (const entry of ENTRIES) {
     }
   }
   staticVendors.set(entry, found);
-  nonAscii.set(entry, outputFiles.flatMap((file) => file.text.match(/[^\0-\x7f]/g) ?? []).length);
+  const scripts = outputFiles.filter((file) => file.path.endsWith(".js"));
+  nonAscii.set(entry, scripts.flatMap((file) => file.text.match(/[^\0-\x7f]/g) ?? []).length);
 }
 
 for (const [entry, found] of staticVendors) {
@@ -122,6 +124,50 @@ test("every package loaded on demand is a listed vendor SDK or a known non-vendo
     "No longer loaded on demand; remove from LAZY_NON_VENDORS",
   );
 });
+
+test("Prisma's compact parameter graph answers like the decoder it replaces", () => {
+  const db = path.join(root, "packages/db");
+  const runtime = readFileSync(
+    path.join(db, "node_modules/@prisma/client/runtime/client.mjs"),
+    "utf8",
+  );
+  const client = readFileSync(path.join(db, "src/generated/prisma/internal/class.ts"), "utf8");
+  const graph = /graph: +"([\w-]+)"/.exec(client)[1];
+  const strings = JSON.parse(JSON.parse(/strings: JSON\.parse\((".*")\)/.exec(client)[1]));
+  const shipped = paramGraph(runtime).deserialize({ strings, graph });
+  const compact = paramGraph(compactPrismaRuntime(runtime)).deserialize({ strings, graph });
+
+  let edges = 0;
+  const same = (ask) => {
+    const expected = ask(shipped);
+    if (expected) edges++;
+    assert.equal(JSON.stringify(ask(compact)), JSON.stringify(expected));
+  };
+  for (const key of strings) same((from) => from.root(key));
+  // Every node, each asked for a different eleventh of the names in the schema.
+  for (let id = 0; shipped.inputNode(id) || shipped.outputNode(id); id++) {
+    same((from) => from.inputNode(id));
+    same((from) => from.outputNode(id));
+    for (let at = id % 11; at < strings.length; at += 11) {
+      same((from) => from.inputEdge(from.inputNode(id), strings[at]));
+      same((from) => from.outputEdge(from.outputNode(id), strings[at]));
+    }
+  }
+  assert.ok(edges > 1000, `only ${edges} edges compared`);
+});
+
+/** The parameter graph class inside Prisma's runtime, which does not export it. */
+function paramGraph(source) {
+  const compact = source.indexOf("class CompactGraph");
+  const start =
+    compact >= 0
+      ? compact
+      : source.search(/function \w+\(\w\)\{return new \w+\(\w\)\.deserialize\(\)\}/);
+  const last = "getString(t){return this.#e.strings[t]}}";
+  const code = source.slice(start, source.indexOf(last, start) + last.length);
+  const name = /var (\w+)=class \w+\{#e;#t;#r;/.exec(code)[1];
+  return new Function(`${code};return ${name}`)();
+}
 
 /** The entry file and the chunks it imports statically, directly or through another chunk. */
 function startupOutputs(outputs, entry) {
