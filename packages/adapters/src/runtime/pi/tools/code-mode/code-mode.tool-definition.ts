@@ -1,7 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 
 const scriptInstructions =
-  'Loop with await tools.call({name:"tool_name",arguments:{}}) one at a time (max 32). Extract before returning: only needed fields, never pages. No direct imports, network or files (use tools.call). Call interactive tools directly. Check completed actions before retrying.';
+  'Loop with await tools.call({name:"tool_name",arguments:{}}) one at a time (max 32). For independent reads, onOversize:"returnError" alongside name returns {error:"result_too_large"} instead of stopping. Keep failed items pending. Extract before returning: only needed fields, never pages. No direct imports, network or files (use tools.call). Call interactive tools directly. Check completed actions before retrying.';
 
 export const codeModeTool: ConnectorTool = {
   name: "code_mode",
