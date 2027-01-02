@@ -2,12 +2,14 @@ import { randomBytes, randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { flowAdminToken } from "./admin-token.js";
 import type { Flow, FlowComputer, FlowEvidence } from "./flow.js";
 import { check, runCommand } from "./flow.js";
 
 const SITE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "sites/freshcart");
 const PORT = 8780;
 const URL = `http://127.0.0.1:${PORT}`;
+const ADMIN = flowAdminToken("FRESHCART_ADMIN_TOKEN");
 
 /** The person's usual weekly list, by store SKU. */
 const LIST: Record<string, number> = {
@@ -56,7 +58,8 @@ type World = {
 async function storeState(computer: FlowComputer, adminToken: string): Promise<StoreState> {
   const result = await runCommand(
     computer,
-    `curl -fsS -H 'x-admin-token: ${adminToken}' ${URL}/__admin/state`,
+    `${ADMIN.takeToken}; ${ADMIN.curl(`${URL}/__admin/state`)}`,
+    ADMIN.privateEnv(adminToken),
   );
   if (result.code !== 0) throw new Error(`Freshcart state unavailable: ${result.stderr.trim()}`);
   return JSON.parse(result.stdout) as StoreState;
@@ -164,8 +167,10 @@ export const weeklyShopping: Flow<World> = {
         "mkdir -p /tmp/freshcart",
         "mv freshcart-server.py /tmp/freshcart/server.py",
         "mv freshcart-index.html /tmp/freshcart/index.html",
-        `nohup python3 /tmp/freshcart/server.py --port ${PORT} --seed ${seed} --admin-token ${adminToken} --state-file /tmp/freshcart/state.json > /tmp/freshcart/server.log 2>&1 < /dev/null &`,
+        ADMIN.takeToken,
+        `printf '%s' "$token" | nohup python3 /tmp/freshcart/server.py --port ${PORT} --seed ${seed} --state-file /tmp/freshcart/state.json > /tmp/freshcart/server.log 2>&1 &`,
       ].join("\n"),
+      ADMIN.privateEnv(adminToken),
     );
     if (launched.code !== 0)
       throw new Error(`Freshcart did not launch: ${launched.stdout} ${launched.stderr}`.trim());

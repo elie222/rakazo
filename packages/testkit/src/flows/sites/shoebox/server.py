@@ -13,6 +13,7 @@ import struct
 import threading
 import urllib.parse
 import zlib
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 EMAIL = "dana@example.test"
@@ -406,11 +407,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--admin-token", required=True)
+    admin_token = sys.stdin.read().strip()
+    if not admin_token:
+        sys.exit("an admin token is required on stdin")
     parser.add_argument("--state-file")
     args = parser.parse_args()
     Handler.library = Library(args.seed, args.state_file)
-    Handler.admin_token = args.admin_token
+    Handler.admin_token = admin_token
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"Shoebox listening on http://127.0.0.1:{args.port}", flush=True)
     server.serve_forever()

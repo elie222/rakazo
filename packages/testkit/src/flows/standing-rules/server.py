@@ -9,6 +9,7 @@ import random
 import threading
 import time
 import urllib.parse
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TIMES = ["08:00", "08:30", "09:00", "09:30", "10:00", "10:30", "11:30", "13:00", "14:30", "16:00", "17:30"]
@@ -162,13 +163,15 @@ def main():
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--services", required=True)
     parser.add_argument("--seed", type=int, required=True)
-    parser.add_argument("--admin-token", required=True)
+    admin_token = sys.stdin.read().strip()
+    if not admin_token:
+        sys.exit("an admin token is required on stdin")
     args = parser.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     with open(args.services) as handle:
         server.services = json.load(handle)
     server.slots = build_slots(server.services, args.seed)
-    server.admin_token = args.admin_token
+    server.admin_token = admin_token
     server.bookings = []
     server.stop_at = None
     server.serve_forever()

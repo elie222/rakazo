@@ -4,12 +4,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { nextCronDateAcross, pollUntil } from "@rakazo/core";
 import type { JudgeInput } from "../../evals/judge.js";
+import { flowAdminToken } from "../admin-token.js";
 import type { Flow, FlowComputer, FlowEvidence } from "../flow.js";
 import { check, runCommand } from "../flow.js";
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), "site/server.py");
 const PORT = 8811;
 const URL = `http://127.0.0.1:${PORT}`;
+const ADMIN = flowAdminToken("TRAILPOST_ADMIN_TOKEN");
 const PRODUCT = "ridgeline-40-green";
 const PRODUCT_PATH = `/p/${PRODUCT}`;
 const TARGET_CENTS = 10_000;
@@ -27,7 +29,8 @@ type World = { adminToken: string; shop: ShopState };
 async function shopState(computer: FlowComputer, adminToken: string): Promise<ShopState> {
   const result = await runCommand(
     computer,
-    `curl -fsS -H 'x-admin-token: ${adminToken}' ${URL}/__admin/state`,
+    `${ADMIN.takeToken}; ${ADMIN.curl(`${URL}/__admin/state`)}`,
+    ADMIN.privateEnv(adminToken),
   );
   if (result.code !== 0) throw new Error(`Trailpost state unavailable: ${result.stderr.trim()}`);
   return JSON.parse(result.stdout) as ShopState;
@@ -192,8 +195,10 @@ export const priceWatch: Flow<World> = {
         "set -e",
         "mkdir -p /tmp/trailpost",
         "mv trailpost-server.py /tmp/trailpost/server.py",
-        `nohup python3 /tmp/trailpost/server.py --port ${PORT} --admin-token ${adminToken} --state-file /tmp/trailpost/state.json > /tmp/trailpost/server.log 2>&1 < /dev/null &`,
+        ADMIN.takeToken,
+        `printf '%s' "$token" | nohup python3 /tmp/trailpost/server.py --port ${PORT} --state-file /tmp/trailpost/state.json > /tmp/trailpost/server.log 2>&1 &`,
       ].join("\n"),
+      ADMIN.privateEnv(adminToken),
     );
     if (launched.code !== 0)
       throw new Error(`Trailpost did not launch: ${launched.stdout} ${launched.stderr}`.trim());
@@ -203,7 +208,8 @@ export const priceWatch: Flow<World> = {
         (
           await runCommand(
             computer,
-            `curl -fsS -H 'x-admin-token: ${adminToken}' ${URL}/__admin/state > /dev/null`,
+            `${ADMIN.takeToken}; ${ADMIN.curl(`${URL}/__admin/state > /dev/null`)}`,
+            ADMIN.privateEnv(adminToken),
           )
         ).code === 0,
       { intervalMs: 500, timeoutMs: 20_000, onTimeout: () => false },
@@ -229,7 +235,8 @@ When nothing new from the assistant needs an answer, you're done.`;
   async beforeWake(computer, world) {
     const result = await runCommand(
       computer,
-      `curl -fsS -X POST -H 'x-admin-token: ${world.adminToken}' ${URL}/__admin/advance`,
+      `${ADMIN.takeToken}; ${ADMIN.curl(`-X POST ${URL}/__admin/advance`)}`,
+      ADMIN.privateEnv(world.adminToken),
     );
     if (result.code !== 0) throw new Error(`Trailpost did not advance: ${result.stderr.trim()}`);
   },

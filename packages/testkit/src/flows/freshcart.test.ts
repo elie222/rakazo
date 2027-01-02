@@ -60,8 +60,10 @@ describe.skipIf(!hasPython)("freshcart site (requires python3)", () => {
     proc = spawn("python3", [
       SERVER,
       ...["--port", String(port), "--seed", "7"],
-      ...["--admin-token", TOKEN, "--state-file", stateFile],
+      ...["--state-file", stateFile],
     ]);
+    proc.stdin?.write(`${TOKEN}\n`);
+    proc.stdin?.end();
     await vi.waitFor(
       async () => {
         if (

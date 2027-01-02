@@ -12,6 +12,7 @@ import os
 import secrets
 import threading
 import urllib.parse
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 lock = threading.Lock()
@@ -160,11 +161,13 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8811)
-    parser.add_argument("--admin-token", required=True)
+    admin_token = sys.stdin.read().strip()
+    if not admin_token:
+        sys.exit("an admin token is required on stdin")
     parser.add_argument("--state-file")
     args = parser.parse_args()
     Handler.shop = Shop(args.state_file)
-    Handler.admin_token = args.admin_token
+    Handler.admin_token = admin_token
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"Trailpost listening on http://127.0.0.1:{args.port}", flush=True)
     server.serve_forever()
