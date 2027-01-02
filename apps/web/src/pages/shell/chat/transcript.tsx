@@ -44,6 +44,7 @@ import { PendingVideoCards } from "../../../components/messages/PendingVideoCard
 import {
   isDetachedRange,
   lastSelectedText,
+  quoteContentAt,
   quoteDraftForSelection,
 } from "../../../lib/chat/quote-selection";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
@@ -404,19 +405,18 @@ export const Transcript = memo(function Transcript({
       return;
     }
     const range = selection.getRangeAt(0);
-    const contentOf = (node: Node) =>
-      (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
-        "[data-quote-message-id]",
-      ) ?? null;
-    const startContent = contentOf(range.startContainer);
-    const endContent = contentOf(lastSelectedText(range));
+    const start = quoteContentAt(range.startContainer);
+    const end = quoteContentAt(lastSelectedText(range));
     // selection.toString() serializes the whole range (a Ctrl+A transcript is
     // unbounded), so it only runs once both endpoints sit in one message.
     const draft = quoteDraftForSelection(
       {
-        startContent,
-        endContent,
-        text: startContent && startContent === endContent ? selection.toString() : "",
+        startContent: start.region,
+        endContent: end.region,
+        text:
+          start.region && start.region === end.region && start.part === end.part
+            ? selection.toString()
+            : "",
       },
       messageById,
     );

@@ -164,6 +164,7 @@ const linkConfirm = vi.hoisted(() => vi.fn());
 const loadedImages = vi.hoisted(() => new Set<string>());
 
 vi.mock("@rakazo/chat-ui/native", () => ({
+  LinkFaviconsPausedContext: createContext(false),
   MarkdownLongPressContext: createContext(undefined),
   ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
   withBlockMentions: <T,>(blocks: T) => blocks,
@@ -254,6 +255,7 @@ vi.mock("../../lib/api/api", async (original) => ({
 }));
 
 import { RemoteImagesContext } from "@rakazo/chat-ui/native";
+import { SplitReplyBubblesContext } from "@rakazo/chat-ui/reply-bubbles";
 import { rpc } from "../../lib/api/api";
 import { ComposerOfferContext, subscribeComposerOffer } from "../../lib/composer/composer-offer";
 import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column";
@@ -399,6 +401,44 @@ describe("thread cards", () => {
       );
     },
   );
+
+  it("splits the bot caption without duplicating its quote or intercepting attachment taps", () => {
+    const onPreviewFile = vi.fn();
+    const onPreviewImage = vi.fn();
+    const blocks: MessageBlock[] = [
+      text("First\n\nSecond"),
+      { kind: "image", artifactId: "photo", name: "photo.png", mimeType: "image/png" },
+      { kind: "file", artifactId: "notes", name: "notes.txt", mimeType: "text/plain", size: 12 },
+    ];
+    act(() =>
+      root.render(
+        <SplitReplyBubblesContext value={true}>
+          <Bubble
+            message={{ id: "reply", role: "bot", blocks }}
+            quoteLines={<aside>Quote</aside>}
+            actionProps={{ accessibilityActions: [{ name: "reply" }] }}
+            onPreviewImage={onPreviewImage}
+            onPreviewFile={onPreviewFile}
+          />
+        </SplitReplyBubblesContext>,
+      ),
+    );
+    const captions = container.querySelectorAll('div[data-actions="reply"]');
+    expect([...captions].map((caption) => caption.textContent?.trim())).toEqual([
+      "First",
+      "Second",
+    ]);
+    expect(container.querySelectorAll("aside")).toHaveLength(1);
+    act(() =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="photo.png"]')!.click(),
+    );
+    expect(onPreviewImage).toHaveBeenCalledWith(expect.objectContaining({ artifactId: "photo" }));
+    const file = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("notes.txt"),
+    );
+    act(() => file!.click());
+    expect(onPreviewFile).toHaveBeenCalledWith("notes");
+  });
 
   it.each([
     [
@@ -1081,6 +1121,45 @@ describe("thread cards", () => {
     // The title sits in a row beside the approval menu; the card is that row's parent.
     return question?.parentElement?.parentElement;
   }
+
+  it("keeps one sender, quote and long-press target as a streamed reply gains bubbles", () => {
+    const onLongPress = vi.fn();
+    function renderReply(body: string, split = true) {
+      act(() =>
+        root.render(
+          <SplitReplyBubblesContext value={split}>
+            <Bubble
+              message={{
+                id: "progress:run",
+                role: "bot",
+                blocks: [{ kind: "progress", text: body }],
+              }}
+              botName="Planner"
+              showBotSenderName
+              quoteLines={<aside>Quote</aside>}
+              actionProps={{ onLongPress, accessibilityActions: [{ name: "reply" }] }}
+            />
+          </SplitReplyBubblesContext>,
+        ),
+      );
+    }
+    renderReply("First\n\nSecond");
+    const first = container.querySelector('[data-actions="reply"]');
+    renderReply("First\n\nSecond\n\nThird");
+    const captions = [...container.querySelectorAll('[data-actions="reply"]')];
+    expect(captions.map((p) => p.textContent?.trim())).toEqual(["First", "Second", "Third"]);
+    expect(captions[0]).toBe(first);
+    expect(container.textContent?.match(/Planner/g)).toHaveLength(1);
+    expect(container.querySelectorAll("aside")).toHaveLength(1);
+    expect(container.querySelectorAll("button")).toHaveLength(1);
+    act(() => captions[2]!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
+    expect(onLongPress).toHaveBeenCalledOnce();
+    renderReply("First\n\nSecond\n\nThird", false);
+    expect(container.querySelectorAll('[data-actions="reply"]')).toHaveLength(1);
+    expect(container.querySelector('[data-actions="reply"]')?.textContent).toBe(
+      "First\n\nSecond\n\nThird",
+    );
+  });
 
   it.each([false, true])(
     "keeps text passive when surface gestures are enabled: %s",

@@ -1,7 +1,13 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { SplitReplyBubblesContext } from "@rakazo/chat-ui/reply-bubbles";
 import { useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
-import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
+import {
+  ChatMarkdown,
+  LinkFaviconsPausedContext,
+  LinkifiedText,
+  withBlockMentions,
+} from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
   CardAnswer,
@@ -42,6 +48,7 @@ import { ChatBubble } from "../../../components/messages/ChatBubble";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
 import { LazyOutgoingDraftCard } from "../../../components/messages/LazyOutgoingDraftCard";
 import { McpAppFrame } from "../../../components/messages/McpAppFrame";
+import { ReplyText, replyTextRun } from "../../../components/messages/reply-text";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
   LIVE_TOOL_STEP_WINDOW,
@@ -68,7 +75,6 @@ import { replyRendered } from "../../../lib/platform/reply-timing";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
-import { ImportSetupCard } from "../bots/import-setup-card";
 import { PointSourceCard } from "../point-ask/point-ask-lazy";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
@@ -87,6 +93,10 @@ import {
 import { MessageHoverActions } from "./message-hover-actions";
 import { RoutineEventRow } from "./routine-event-row";
 import { TrialUpgradeCard } from "./trial-upgrade-card";
+
+const ImportSetupCard = lazyComponent(() =>
+  import("../bots/import-setup-card").then((module) => module.ImportSetupCard),
+);
 
 const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
@@ -211,6 +221,7 @@ export const MessageView = memo(function MessageView({
 }) {
   const { t } = useLingui();
   const surface = webTokensForAppearance(useAppTheme());
+  const splitReplies = use(SplitReplyBubblesContext) && message.role === "bot";
   const isNarration =
     message.role === "bot" &&
     message.blocks.length > 0 &&
@@ -230,7 +241,7 @@ export const MessageView = memo(function MessageView({
   const pointPanel = use(PointPanelContext);
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
   // A reply's quote comments show under their quotes, not again in its text.
-  const blocks = useMemo(() => {
+  const displayed = useMemo(() => {
     const quoted = blocksWithoutQuoteComments(message.blocks, message.replyQuotes);
     const own = pointPanel ? pointPanel.withoutCaptures(quoted) : quoted;
     return mentions?.length
@@ -252,7 +263,10 @@ export const MessageView = memo(function MessageView({
       ))}
     </div>
   ) : null;
-  const visibleNarrationBlocks = renderableMessageBlocks(blocks, showToolActivity);
+  const visibleNarrationBlocks = renderableMessageBlocks(displayed, showToolActivity);
+  const blocks = splitReplies ? visibleNarrationBlocks : displayed;
+  const pauseFavicons =
+    splitReplies && (isLive || blocks.some((block) => block.kind === "progress"));
   const renderMention = useCallback(
     (id: string) => {
       const block = mentions?.find((bot) => bot.botId === id);
@@ -274,7 +288,10 @@ export const MessageView = memo(function MessageView({
   const quoteWells = message.replyQuotes?.length ? (
     <QuoteWells quotes={message.replyQuotes} onJump={onJumpToMessage} />
   ) : null;
-  const firstTextIndex = blocks.findIndex((block) => block.kind === "text");
+  const firstTextIndex = blocks.findIndex(
+    (block) =>
+      block.kind === "text" || (splitReplies && block.kind === "progress" && !block.activity),
+  );
   const pointMark = pointPanel ? <pointPanel.Mark blocks={blocks} /> : null;
   const quotesOnly = Boolean(quoteWells) && firstTextIndex === -1;
   const speakerColorDef = useMemo(
@@ -289,7 +306,13 @@ export const MessageView = memo(function MessageView({
   const hoverAnchorIndex =
     firstTextIndex === -1
       ? blocks.findIndex((block) => block.kind === "ask")
-      : blocks.findLastIndex((block) => block.kind === "text");
+      : splitReplies
+        ? blocks.findLastIndex(
+            (block, index) =>
+              (block.kind === "text" || block.kind === "progress") &&
+              replyTextRun(blocks, index, true) !== null,
+          )
+        : blocks.findLastIndex((block) => block.kind === "text");
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
   const markdown = useUserMarkdown(message.role === "user" && !pointPanel ? blocks : undefined);
   const hoverActions =
@@ -400,6 +423,9 @@ export const MessageView = memo(function MessageView({
         </>
       );
     }
+  }
+  // Split replies use the same standalone tool rows as replies with attachments.
+  if (isNarration && !splitReplies) {
     return (
       <>
         {messageContext}
@@ -557,20 +583,6 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
-          if (block.kind === "progress") {
-            return (
-              <div
-                key={i}
-                className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full"
-              >
-                <ChatBubble speaker="bot">
-                  <ChatMarkdown streaming renderMention={renderMention} onOpenPage={openPage}>
-                    {block.text}
-                  </ChatMarkdown>
-                </ChatBubble>
-              </div>
-            );
-          }
           if (block.kind === "subagent") {
             const onStop =
               message.botId && isRunningHelperCard(message)
@@ -693,11 +705,15 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "import_setup") {
             return (
               <div key={i} className="flex justify-start">
-                <ImportSetupCard
-                  botId={"botId" in artifactTarget ? artifactTarget.botId : message.botId}
-                  block={block}
-                  onOpen={onOpenImportSetup}
-                />
+                <ErrorBoundary fallback={<SectionLoadFailed />}>
+                  <Suspense fallback={null}>
+                    <ImportSetupCard
+                      botId={"botId" in artifactTarget ? artifactTarget.botId : message.botId}
+                      block={block}
+                      onOpen={onOpenImportSetup}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
               </div>
             );
           }
@@ -824,19 +840,23 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
-          if (block.kind === "text") {
+          if (block.kind === "text" || block.kind === "progress") {
+            const run = replyTextRun(blocks, i, splitReplies);
+            if (!run) return null;
             return (
               <div
                 key={i}
                 className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
               >
-                <ChatBubble speaker="bot">
-                  <div data-quote-message-id={quoteMessageId}>
-                    <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
-                      {block.text}
-                    </ChatMarkdown>
-                  </div>
-                </ChatBubble>
+                <LinkFaviconsPausedContext value={pauseFavicons}>
+                  <ReplyText
+                    split={splitReplies}
+                    quoteMessageId={block.kind === "text" ? quoteMessageId : undefined}
+                    blocks={run}
+                    renderMention={renderMention}
+                    onOpenPage={openPage}
+                  />
+                </LinkFaviconsPausedContext>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
             );

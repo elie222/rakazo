@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@rakazo/chat-ui/native";
+import { hasReplyBreak, SplitReplyBubblesContext } from "@rakazo/chat-ui/reply-bubbles";
 import type { CardAnswer, LoginFieldInput, MessageBlock } from "@rakazo/contracts";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
@@ -15,7 +16,7 @@ import {
 } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, use, useCallback, useMemo, useState } from "react";
 import type { PressableProps, TextProps } from "react-native";
 import { Alert, Platform, Pressable, Text, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
@@ -62,6 +63,7 @@ import { AttachmentFile } from "../media/attachment-file";
 import { AudioAttachment } from "../media/audio-attachment";
 import { ImageAttachmentDeck } from "../media/image-attachment-deck";
 import { InlineImageAttachment } from "../media/inline-image-attachment";
+import { AgentEventLabel } from "../messages/agent-event-label";
 import { MessageMentions } from "../messages/bot-mention";
 import { ChartCard } from "../messages/chart-card";
 import { MessageCaption } from "../messages/message-caption";
@@ -322,10 +324,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   quoteLines?: ReactNode;
 }) {
   const colorScheme = useResolvedAppearance();
-  const tokens = withUserBubble(mobileTokens(), userBubble);
+  const outgoing = message.role === "user" && !authorName;
+  const tokens = withUserBubble(mobileTokens(), outgoing ? userBubble : undefined);
   const { t } = useLingui();
   const [peerExpanded, setPeerExpanded] = useState(false);
-  const outgoing = message.role === "user" && !authorName;
   const tint =
     authorName && message.author ? personColors(message.author.id, tokens).bubble : undefined;
   const speaker =
@@ -696,14 +698,18 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       </View>
     );
   }
+  const textCardProps = { outgoing, tint, actionProps, surfaceGestures, userBubble };
   const attachments = attachmentGroups(message.blocks);
   if (attachments.length > 0) {
-    const caption = blockText({
+    const captionMessage = {
       ...message,
       blocks: message.blocks.filter(
         (block) => block.kind === "text" || block.kind === "point_source",
       ),
-    });
+    };
+    const caption = blockText(captionMessage);
+    const splitCaption =
+      message.role === "bot" && use(SplitReplyBubblesContext) && hasReplyBreak(caption);
     const attachmentActions = { ...actionProps, onPressIn: attachmentSwipe?.onPressIn };
     const isInlineMediaBlock = (block: MessageBlock) =>
       isInlineImageBlock(block) || isInlineVideoBlock(block);
@@ -718,12 +724,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       paddingVertical: 12,
       gap: 8,
     } as const;
-    return (
+    const media = (
       <View
         onMoveShouldSetResponderCapture={attachmentSwipe?.onMoveShouldSetResponderCapture}
         style={hasInlineMedia ? { maxWidth: "100%", gap: 8 } : bubbleStyle}
       >
-        {speakerLabel || caption || quoteLines ? (
+        {!splitCaption && (speakerLabel || caption || quoteLines) ? (
           <View style={hasInlineMedia ? bubbleStyle : undefined}>
             {speakerLabel}
             {quoteLines}
@@ -855,6 +861,18 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
         ))}
       </View>
     );
+    if (!splitCaption) return media;
+    return (
+      <View style={{ maxWidth: "100%", gap: 8 }}>
+        <MessageTextCard
+          {...textCardProps}
+          message={captionMessage}
+          speaker={speakerLabel}
+          quoteLines={quoteLines}
+        />
+        {media}
+      </View>
+    );
   }
   const segments = messagePresentationSegments(message.blocks);
   if (quoteLines && !segments.length) segments.push({ kind: "content", blocks: [] });
@@ -874,14 +892,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       {segments.map((segment, index) => (
         <MessageTextCard
           key={`${message.id}-content-${index}`}
+          {...textCardProps}
           quoteLines={index === firstContent ? quoteLines : undefined}
           message={{ ...message, blocks: segment.blocks }}
-          outgoing={outgoing}
           speaker={index === firstContent ? speakerLabel : undefined}
-          tint={tint}
-          actionProps={actionProps}
-          surfaceGestures={surfaceGestures}
-          userBubble={userBubble}
         />
       ))}
       {trialUpgradeBlocks.map((block, index) => (
@@ -939,58 +953,3 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     </View>
   );
 });
-
-function AgentEventLabel({
-  label,
-  detail,
-  expanded,
-  onToggle,
-  actionProps,
-}: {
-  label: string;
-  detail?: string;
-  expanded: boolean;
-  onToggle: () => void;
-  actionProps: MessageActionProps;
-}) {
-  const colorScheme = useResolvedAppearance();
-  const tokens = mobileTokens();
-  const { t } = useLingui();
-  return (
-    <Pressable
-      {...actionProps}
-      onPress={onToggle}
-      accessibilityRole="button"
-      accessibilityLabel={expanded ? t`Hide ${label}` : t`Show ${label}`}
-      style={{ width: "100%", paddingVertical: 4, alignItems: "center" }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <NativeSymbol
-          ios="arrow.left.arrow.right"
-          android="swap-horizontal"
-          size={12}
-          color={tokens.mutedForeground}
-        />
-        <Text style={{ color: tokens.mutedForeground, fontSize: 13.5, textAlign: "center" }}>
-          {label}
-        </Text>
-      </View>
-      {expanded && detail ? (
-        <View
-          style={{
-            width: "100%",
-            marginTop: 6,
-            borderRadius: 14,
-            backgroundColor: tokens.card,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-          }}
-        >
-          <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
-            {detail}
-          </ChatMarkdown>
-        </View>
-      ) : null}
-    </Pressable>
-  );
-}

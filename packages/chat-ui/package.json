@@ -23,6 +23,7 @@
     "./page-comment": "./src/use-page-comment.ts",
     "./page-state": "./src/page-state.ts",
     "./product-art": "./src/product-art/index.ts",
+    "./reply-bubbles": "./src/reply-bubbles.ts",
     "./reply-swipe": "./src/reply-swipe.ts",
     "./saved-draft": "./src/use-saved-draft.ts",
     "./text-direction": "./src/text-direction.ts",

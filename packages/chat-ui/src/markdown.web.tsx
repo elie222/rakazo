@@ -13,10 +13,6 @@ import {
 } from "react";
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
-import remarkBreaks from "remark-breaks";
-import remarkParse from "remark-parse";
-import type { PluggableList } from "unified";
-import { unified } from "unified";
 import type { HastNode } from "./table-utils";
 import type { LinkifiedTextProps, UserPart } from "./user-markdown";
 import "./markdown.web.css";
@@ -38,7 +34,6 @@ import {
 import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
 import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
-  chatGfm,
   closeUnterminatedFence,
   inlineMarkdownImageSrc,
   isProseFence,
@@ -59,12 +54,13 @@ import {
   sanitizeMarkdownUrl,
   useLinkFavicon,
 } from "./markdown";
+import { blockParser, remarkPlugins } from "./markdown-blocks";
 import type { SplitSource } from "./markdown-blocks.web";
 import { createRenderedMarkdownCache, splitMarkdownBlocks } from "./markdown-blocks.web";
 import { useMarkdownCopy } from "./markdown-copy";
 import { InReplyAnchor } from "./markdown-in-reply-link.web";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
-import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
+import { rehypeDisplayMath } from "./markdown-math";
 import { MarkdownMath } from "./markdown-math.web";
 import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
 import { isMermaidFence, mermaidSvgImage } from "./mermaid";
@@ -818,9 +814,6 @@ export function LinkifiedText({ parts, renderText, children, onOpenPage }: Linki
   );
 }
 
-const remarkPlugins: PluggableList = [chatGfm, ...chatMathSyntax, remarkBreaks];
-const blockParser = unified().use(remarkParse).use(remarkPlugins);
-
 export function withBlockMentions(
   blocks: Parameters<typeof rewriteBlockMentions>[0],
   mentions: Parameters<typeof rewriteBlockMentions>[1],
@@ -881,6 +874,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   onOpenPage,
 }: ChatMarkdownProps) {
   const { request, dialog } = useExternalLinkConfirm();
+  const pauseFavicons = useContext(LinkFaviconsPausedContext) || streaming;
   // A streamed reply stays split once it finishes, so its blocks are not drawn again.
   const [split, setSplit] = useState(streaming);
   if (streaming && !split) setSplit(true);
@@ -898,7 +892,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
         <div
           className={streaming ? "rk-chat-markdown rk-chat-markdown-streaming" : "rk-chat-markdown"}
         >
-          <LinkFaviconsPausedContext.Provider value={streaming}>
+          <LinkFaviconsPausedContext.Provider value={pauseFavicons}>
             <PlainTextOnFailure text={children}>
               {blocks ? (
                 blocks.map((block, index) => (
@@ -927,6 +921,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
 export type { ChatMarkdownProps, LinkFavicons } from "./markdown";
 export {
   LinkFaviconsContext,
+  LinkFaviconsPausedContext,
   markRemoteImageLoaded,
   RemoteImagesContext,
   remoteImageRenders,

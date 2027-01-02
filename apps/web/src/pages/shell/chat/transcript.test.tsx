@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SplitReplyBubblesContext } from "@rakazo/chat-ui/reply-bubbles";
 import type { ThreadMessage } from "@rakazo/contracts";
 import { foldPeerReplies } from "@rakazo/core";
 import type { ComponentProps, RefObject } from "react";
@@ -187,6 +188,40 @@ it("shares the armed quote action with the pill and replaces quotes on new selec
   act(() => document.querySelector<HTMLButtonElement>('[data-testid="quote-selection"]')!.click());
   expect(props.onQuote).toHaveBeenLastCalledWith(expect.objectContaining({ id: "m2" }), "Zakopane");
   expect(props.onQuote).toHaveBeenCalledTimes(3);
+});
+
+it("quotes across bubbles in one source block but not across a hidden tool step", () => {
+  Range.prototype.getBoundingClientRect = () => new DOMRect(100, 100, 40, 20);
+  const message = textMessage("reply", "bot", "First\n\nSecond");
+  message.blocks.push(
+    { kind: "steps", steps: [{ label: "Look up", count: 1 }] },
+    { kind: "text", text: "Third\n\nFourth" },
+  );
+  act(() =>
+    root.render(
+      <SplitReplyBubblesContext value={true}>
+        <Transcript {...baseProps([message])} />
+      </SplitReplyBubblesContext>,
+    ),
+  );
+  const row = container.querySelector('[data-message-id="reply"]')!;
+  const bubbles = row.querySelectorAll('[data-testid="message-bot-bubble"]');
+  expect(bubbles).toHaveLength(3);
+  expect(bubbles[1]?.textContent).toContain("Second");
+  expect(bubbles[1]?.textContent).toContain("Third");
+  const paragraphs = row.querySelectorAll("p");
+  function select(from: number, to: number) {
+    const range = document.createRange();
+    range.setStart(paragraphs[from]!.firstChild!, 0);
+    range.setEnd(paragraphs[to]!.firstChild!, 3);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    act(() => document.dispatchEvent(new Event("selectionchange")));
+    return document.querySelector("[data-quote-selection]");
+  }
+  expect(select(0, 1)).not.toBeNull();
+  expect(select(1, 2)).toBeNull();
+  expect(select(2, 3)).not.toBeNull();
 });
 
 it("hides Cite while the selection is scrolled out of the transcript and restores it on return", () => {

@@ -78,6 +78,7 @@ import {
   setResponseStreamingPreference,
   subscribeResponseStreaming,
 } from "../../lib/preferences/response-streaming";
+import { splitReplyBubbles, useSplitReplyBubbles } from "../../lib/preferences/split-reply-bubbles";
 import { accountRpcQuery, queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { createQueuedSave } from "../../lib/query/queued-save";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -154,6 +155,7 @@ export default function General() {
   const theme = getCachedThemePreference();
   const enterToSend = useComposerHardwareEnterPreference();
   const chatSaveDisabled = loadingAccount || chatSave.pending;
+  const splitReplies = useSplitReplyBubbles();
   const deviceStreamReplies = useSyncExternalStore(
     subscribeResponseStreaming,
     getCachedResponseStreamingEnabled,
@@ -480,6 +482,11 @@ export default function General() {
             if (me?.chatPreferences) chatSave.run({ streamReplies: checked });
             else void setResponseStreamingPreference(checked ? "on" : "off");
           }}
+        />
+        <SettingsSwitch
+          label={t`Split bot replies into bubbles`}
+          value={splitReplies}
+          onChange={(checked) => void splitReplyBubbles.set(checked)}
         />
         <SettingsSwitch
           label={t`Model picker in chat`}

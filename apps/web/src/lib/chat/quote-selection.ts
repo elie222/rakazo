@@ -2,6 +2,15 @@ import type { ThreadMessage } from "@rakazo/contracts";
 import { truncateReplyQuote } from "@rakazo/contracts";
 import { isPendingSendMessage } from "@rakazo/core";
 
+/** Several bubbles can share a quote region, but the server only quotes one source block. */
+export function quoteContentAt(node: Node) {
+  const element = node instanceof Element ? node : node.parentElement;
+  return {
+    region: element?.closest<HTMLElement>("[data-quote-message-id]") ?? null,
+    part: element?.closest<HTMLElement>("[data-quote-part]")?.dataset.quotePart,
+  };
+}
+
 /**
  * Resolves a text selection to the message it quotes. A quote stays scoped to
  * one Markdown text region; selections that cross regions or include message

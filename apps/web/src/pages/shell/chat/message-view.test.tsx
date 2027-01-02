@@ -1,5 +1,8 @@
 // @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
+import { SplitReplyBubblesContext } from "@rakazo/chat-ui/reply-bubbles";
+import type { LinkFavicons } from "@rakazo/chat-ui/web";
+import { LinkFaviconsContext } from "@rakazo/chat-ui/web";
 import type { ThreadMessage } from "@rakazo/contracts";
 import { userMentionTargets } from "@rakazo/core";
 import type { ComponentProps } from "react";
@@ -63,7 +66,11 @@ function renderView(
   role: ThreadMessage["role"],
   blocks: ThreadMessage["blocks"],
   props: Partial<ComponentProps<typeof MessageView>> = {},
-  panel = false,
+  {
+    panel = false,
+    split = false,
+    favicons = null,
+  }: { panel?: boolean; split?: boolean; favicons?: LinkFavicons | null } = {},
 ) {
   const message: ThreadMessage = {
     id: "message",
@@ -103,13 +110,17 @@ function renderView(
   );
   act(() =>
     root.render(
-      panel ? (
-        <PointPanelContext value={{ icons: new Map(), since: null, ...pointPanelParts }}>
-          {view}
-        </PointPanelContext>
-      ) : (
-        view
-      ),
+      <LinkFaviconsContext value={favicons}>
+        <SplitReplyBubblesContext value={split}>
+          {panel ? (
+            <PointPanelContext value={{ icons: new Map(), since: null, ...pointPanelParts }}>
+              {view}
+            </PointPanelContext>
+          ) : (
+            view
+          )}
+        </SplitReplyBubblesContext>
+      </LinkFaviconsContext>,
     ),
   );
 }
@@ -136,6 +147,71 @@ it("keeps a received peer marker off the user's side while user replies align to
 
   renderView("user", [{ kind: "text", text: "Thanks." }]);
   expect(container.querySelector(".items-end")?.textContent).toContain("Thanks.");
+});
+
+it("groups bot paragraphs under one quote region and one set of message actions", () => {
+  const text = "First line\nnext line\n\n- one\n\n- two\n\nDone.";
+  const blocks: ThreadMessage["blocks"] = [{ kind: "text", text }];
+  const bubbles = () => [...container.querySelectorAll('[data-testid="message-bot-bubble"]')];
+  const onReply = vi.fn();
+  renderView("bot", blocks);
+  expect(bubbles()).toHaveLength(1);
+  renderView("bot", blocks, { onReply }, { split: true });
+  expect(bubbles()).toHaveLength(3);
+  expect(bubbles()[1]?.querySelectorAll("li")).toHaveLength(2);
+  const region = container.querySelector('[data-quote-message-id="message"]');
+  expect(region).not.toBeNull();
+  expect(bubbles().every((bubble) => bubble.closest("[data-quote-message-id]") === region)).toBe(
+    true,
+  );
+  expect(container.querySelectorAll('[data-testid="message-hover-actions"]')).toHaveLength(1);
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Reply"]')!.click());
+  expect(onReply.mock.calls[0]?.[0]).toMatchObject({ id: "message", blocks });
+
+  renderView("user", blocks, {}, { split: true });
+  expect(container.querySelectorAll('[data-testid="message-user-bubble"]')).toHaveLength(1);
+});
+
+it("only visible tool cards separate adjacent text with no blank line", () => {
+  const blocks: ThreadMessage["blocks"] = [
+    { kind: "text", text: "One." },
+    { kind: "steps", steps: [{ label: "Check dates", count: 1 }] },
+    { kind: "text", text: "Two." },
+  ];
+  const bubbles = () => container.querySelectorAll('[data-testid="message-bot-bubble"]');
+  renderView("bot", blocks, {}, { split: true });
+  expect(bubbles()).toHaveLength(1);
+  expect(bubbles()[0]?.textContent).toContain("Two.");
+  expect(container.querySelectorAll('[data-testid="message-hover-actions"]')).toHaveLength(1);
+  renderView("bot", blocks, { showToolActivity: true }, { split: true });
+  expect(bubbles()).toHaveLength(2);
+  expect(container.querySelector('[data-testid="tool-activity-line"]')).not.toBeNull();
+});
+
+it("waits for the entire reply to finish before loading favicons in earlier bubbles", async () => {
+  const load = vi.fn(async () => ({ icon: null }));
+  const options = { split: true, favicons: { load } };
+  const text = "https://first-bubble.example.test/\n\nhttps://last-bubble.example.test/";
+  renderView("bot", [{ kind: "progress", text }], {}, options);
+  expect(load).not.toHaveBeenCalled();
+  renderView("bot", [{ kind: "text", text }], {}, options);
+  await act(async () => {});
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it("keeps previous bubbles mounted and the cursor in the last bubble while a code fence streams", () => {
+  const render = (text: string) =>
+    renderView("bot", [{ kind: "progress", text }], {}, { split: true });
+  render("Example");
+  const bubble = '[data-testid="message-bot-bubble"]';
+  const first = container.querySelector(bubble);
+  render("Example\n\n```js\nconst x = 1;\n\nconsole.log(x)");
+  const bubbles = container.querySelectorAll(bubble);
+  expect(bubbles).toHaveLength(2);
+  expect(bubbles[0]).toBe(first);
+  expect(bubbles[1]?.querySelector("pre")?.textContent).toContain("console.log(x)");
+  expect(container.querySelectorAll(".rk-chat-markdown-cursor")).toHaveLength(1);
+  expect(bubbles[1]?.querySelector(".rk-chat-markdown-cursor")).not.toBeNull();
 });
 
 it("names a new bot inline in the reply, in its color", () => {
@@ -539,7 +615,7 @@ it("shows a point capture only as the app icon in the point panel, without hover
   renderView("user", blocks);
   expect(container.textContent).toContain("screen-region.png");
   expect(actions()).not.toBeNull();
-  renderView("user", blocks, {}, true);
+  renderView("user", blocks, {}, { panel: true });
   expect(container.textContent).not.toContain("screen-region.png");
   expect(container.textContent).toContain("mine.png");
   expect(container.querySelector('[aria-label="Files"]')).not.toBeNull();
