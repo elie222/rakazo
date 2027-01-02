@@ -249,6 +249,31 @@ describe("record components", () => {
     expect(host.querySelector("tbody tr")?.textContent).toContain("New");
   });
 
+  it("shows a timestamp on the reader's day and a plain date as written", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    render(<App id={declare()} />);
+    await answer(
+      last(),
+      page([
+        record("a", { name: "Acme", due: "2025-03-01T02:00:00Z" }),
+        record("b", { name: "Bolt", due: "2025-03-01" }),
+      ]),
+    );
+    const rows = [...host.querySelectorAll("tbody tr")].map((row) => row.textContent);
+    expect(rows[0]).toContain("Feb 28, 2025");
+    expect(rows[1]).toContain("Mar 1, 2025");
+
+    const due = [...host.querySelectorAll<HTMLElement>("thead button")].find((button) =>
+      button.textContent?.includes("Due"),
+    );
+    act(() => due?.click());
+    expect(host.querySelector("tbody tr")?.textContent).toContain("Acme");
+    act(() => host.querySelector<HTMLElement>("tbody tr")?.click());
+    expect(document.querySelector<HTMLInputElement>("dialog input[type=date]")?.value).toBe(
+      "2025-02-28",
+    );
+  });
+
   it("opens a row, saves only what changed, and brings back what was deleted", async () => {
     render(<App id={declare()} />);
     await answer(
