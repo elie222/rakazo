@@ -160,7 +160,7 @@ PI_DEFAULT_MODEL=<a model the CLI offers>
 
 在 API 和 worker 的部署环境中设置 `RAKAZO_MODEL_PROVIDER_ALLOWLIST=provider1,provider2`，然后重建这些容器，即可限制用户能连接的模型提供商。条目是模型注册表中的提供商 ID（例如 `openrouter`、`anthropic`，以及表示 OpenAI 兼容端点的 `openai-compatible`）。该列表作用于模型目录：不在列表中的提供商不会提供，其密钥在保存和导入时会被拒绝，机器人不能切换到它，其运行会以明确的错误失败。未设置或为空的列表表示允许所有提供商，行为与不设置完全相同。
 
-托管的 OpenAI 兼容预设包括 Ollama Cloud（`ollama-cloud`）、Concentrate AI（`concentrate`）和 DeepInfra（`deepinfra`）。在 **Settings → Models** 中选择其一，填写 API 密钥并选择模型，Rakazo 会自动加载模型列表。即使 `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0`，它们的 HTTPS 主机仍然可用。设置提供商允许列表时，请包含 `openai-compatible` 以及要保留的预设 ID。省略某个预设 ID 会隐藏它并移除其主机豁免。
+托管的 OpenAI 兼容预设包括 Ollama Cloud（`ollama-cloud`）、Concentrate AI（`concentrate`）、DeepInfra（`deepinfra`）和 AnyRouter（`anyrouter`）。在 **Settings → Models** 中选择其一，填写 API 密钥并选择模型，Rakazo 会自动加载模型列表。即使 `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0`，它们的 HTTPS 主机仍然可用。设置提供商允许列表时，请包含 `openai-compatible` 以及要保留的预设 ID。省略某个预设 ID 会隐藏它并移除其主机豁免。
 
 ## 思考能力
 
