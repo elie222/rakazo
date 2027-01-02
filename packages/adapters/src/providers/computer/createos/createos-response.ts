@@ -1,4 +1,9 @@
-import { deadlineSignal, readErrorTextWithin, readResponseWithin } from "@rakazo/core";
+import {
+  deadlineSignal,
+  readErrorTextWithin,
+  readResponseWithin,
+  redactSecrets,
+} from "@rakazo/core";
 export const MAX_CREATEOS_ERROR_RESPONSE_BYTES = 8 * 1024;
 export const MAX_CREATEOS_SUCCESS_RESPONSE_BYTES = 16 * 1024 * 1024;
 const MAX_ERROR_BODY_CHARS = 2_000;
@@ -31,6 +36,19 @@ export function parseCreateOSFailure(text: string): { detail: string; code?: str
       .join(", "),
     ...(typeof code === "string" && code ? { code } : {}),
   };
+}
+
+/** Provider error text can echo the API key, the control plane URL or signed links. */
+export function sanitizeCreateOSDetail(detail: string, secrets: readonly string[]): string {
+  return redactSecrets(
+    detail
+      .replace(/https?:\/\/[^\s<>"']+/gi, "[redacted URL]")
+      .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]"),
+    secrets.filter((secret) => secret.length > 0),
+  )
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 512);
 }
 
 export async function readCreateOSJson<T>(response: Response, signal: AbortSignal): Promise<T> {

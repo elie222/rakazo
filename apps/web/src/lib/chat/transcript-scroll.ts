@@ -17,6 +17,21 @@ export function transcriptMovedDown(previousScrollTop: number | null, scrollTop:
 }
 
 /**
+ * Distance from the top of the transcript's scroll content to `row`, accounting for
+ * virtualized rows positioned with `transform: translateY(...)`.
+ */
+export function transcriptRowTop(
+  row: Pick<HTMLElement, "offsetTop"> & Partial<Pick<HTMLElement, "closest">>,
+): number {
+  const virtualRow = row.closest?.<HTMLElement>("[data-virtual-top]") ?? null;
+  if (virtualRow) {
+    const top = Number(virtualRow.dataset.virtualTop);
+    if (Number.isFinite(top)) return top + row.offsetTop;
+  }
+  return row.offsetTop;
+}
+
+/**
  * The first message row at or below the scroll position: the anchor a prepend
  * must hold steady. Content appended at the bottom moves no row, so anchoring
  * on the row keeps the adjustment free of that growth.
@@ -26,7 +41,7 @@ export function firstVisibleTranscriptRow(
 ): HTMLElement | null {
   if (!element) return null;
   for (const row of element.querySelectorAll<HTMLElement>("[data-message-id]")) {
-    if (row.offsetTop + row.offsetHeight > element.scrollTop) return row;
+    if (transcriptRowTop(row) + row.offsetHeight > element.scrollTop) return row;
   }
   return null;
 }

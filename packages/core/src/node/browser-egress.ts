@@ -66,7 +66,7 @@ export function installBrowserEgressBody(screenId: string, stopBrowser: string) 
   const marker = shellQuote(browserEgressPath(screenId));
   return [
     `if [ -n "\${RAKAZO_BROWSER_PROXY_PAC_URL:-}" ]; then exit ${BROWSER_EGRESS_PROXY_CONFIGURED_EXIT}; fi`,
-    "command -v rakazo-browser >/dev/null && command -v rakazo-browser-egress >/dev/null || exit 78",
+    "command -v rakazo-browser-egress >/dev/null || exit 78",
     clearBrowserEgressCommand(screenId, true),
     stopBrowser,
     `rm -f -- ${marker}`,

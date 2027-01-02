@@ -164,6 +164,7 @@ export interface AgentRunModel {
         stored: AgentModelOAuthCredential,
         signal: AbortSignal,
       ) => Promise<AgentModelOAuthCredential | undefined>,
+      options?: { rejectedAccessToken?: string },
     ) => Promise<AgentModelOAuthCredential>;
     /** Drop the stored credential after a terminal provider rejection. */
     retire?: (

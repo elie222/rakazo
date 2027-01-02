@@ -1,10 +1,11 @@
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { MICROS_PER_CENT } from "./model-credit-lots.js";
+import { calendarMonthWindow } from "./plan-allowance.js";
 
 function month(now: Date) {
-  const year = now.getUTCFullYear();
-  const index = now.getUTCMonth();
-  return { gte: new Date(Date.UTC(year, index, 1)), lt: new Date(Date.UTC(year, index + 1, 1)) };
+  const { start, end } = calendarMonthWindow(now);
+  return { gte: start, lt: end };
 }
 
 function charges(organizationId: string, now: Date) {
@@ -44,7 +45,7 @@ export async function memberBudgetRoomMicros(
     where: { ...charges(organizationId, now), userId },
     _sum: { amountMicros: true },
   });
-  return BigInt(cents) * 10_000n + (_sum.amountMicros ?? 0n);
+  return BigInt(cents) * MICROS_PER_CENT + (_sum.amountMicros ?? 0n);
 }
 
 /** The wallet lock serializes reservations, settlements and budget changes. */

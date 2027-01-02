@@ -355,16 +355,16 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
     target = resolved;
     // A failed switch must leave telemetry with the window that remains selected.
     if (previous === null) activateDesktopMonitoring(targetUrl, resolved.value);
-    const signup = await prepareLocalSignup(
-      resolved.value,
-      desktop.localStack.webUrl(),
-      managedLocal ? await readStackToken(stackDir(app.getPath("userData"))) : null,
-    );
-
-    if (switching) {
-      const documentError = await probeDocument(targetUrl);
-      if (documentError !== null) throw documentError;
-    }
+    const localWebUrl = desktop.localStack.webUrl();
+    const localHost = URL.parse(localWebUrl)?.hostname;
+    const signup =
+      managedLocal || (Boolean(localHost) && URL.parse(targetUrl)?.hostname === localHost)
+        ? await prepareLocalSignup(
+            resolved.value,
+            localWebUrl,
+            managedLocal ? await readStackToken(stackDir(app.getPath("userData"))) : null,
+          )
+        : undefined;
     await installBundledRenderer(
       targetUrl,
       resolved.value,

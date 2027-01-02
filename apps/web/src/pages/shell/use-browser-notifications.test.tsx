@@ -381,6 +381,28 @@ describe("useBrowserNotifications chat alerts", () => {
     },
   );
 
+  it("ignores the opening roster frame on initial connect, and refreshes on later changes and reconnect", async () => {
+    vi.useFakeTimers();
+    roster.changed.mockClear();
+    await open({ botId: "bot-a" });
+    // Opening frame on initial mount races bootstrap and must not double-fetch.
+    streams[0]!.push({ type: "roster" });
+    await flush();
+    expect(roster.changed).not.toHaveBeenCalled();
+    // Subsequent roster signals on the same connection still refresh.
+    streams[0]!.push({ type: "roster" });
+    await flush();
+    expect(roster.changed).toHaveBeenCalledTimes(1);
+    // After a disconnect, the reconnect's opening roster frame catches up.
+    streams[0]!.fail(new Error("network"));
+    await flush();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(streams).toHaveLength(2);
+    streams[1]!.push({ type: "roster" });
+    await flush();
+    expect(roster.changed).toHaveBeenCalledTimes(2);
+  });
+
   it("opens the chat from its own finished-run notification", async () => {
     const focus = vi.spyOn(window, "focus").mockImplementation(() => undefined);
     visible = false;

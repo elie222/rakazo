@@ -235,6 +235,22 @@ async function switchNow(
 }
 
 /**
+ * Whether the newest cached list read, from any Space, puts this one in the selected organization.
+ * Background invalidations keep the cache current without blocking chat taps on a live RPC.
+ */
+function inSelectedOrganization(spaceId: string): boolean {
+  const [newest] = queryClient
+    .getQueryCache()
+    .findAll({
+      predicate: ({ queryKey, state }) => queryKey[3] === "organizations/list" && !!state.data,
+    })
+    .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+  if (!newest) return false;
+  const { organizations } = newest.state.data as OrganizationList;
+  return !!organizationOfSpace(organizations, selectedSpaceId())?.spaceIds.includes(spaceId);
+}
+
+/**
  * Selects a Space a notification or link points at. One in another organization switches to it,
  * remembering where this one was left; the opened chat stays on top. A failed list read falls
  * back to the last one this session had, so the Space being left is still remembered.
@@ -245,6 +261,7 @@ export async function selectSpaceAcrossOrganizations(
 ): Promise<boolean> {
   return afterPendingSwitch(async () => {
     if (selectedSpaceId() === spaceId) return select ? select(spaceId) : true;
+    if (inSelectedOrganization(spaceId)) return (select ?? selectSpace)(spaceId);
     const account = currentSessionAccountGeneration();
     const query = organizationsQuery();
     const list = await queryClient

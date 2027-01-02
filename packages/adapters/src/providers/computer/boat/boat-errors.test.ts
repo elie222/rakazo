@@ -207,6 +207,32 @@ describe("Boat API errors", () => {
     expect(call).toHaveBeenCalledTimes(1);
   });
 
+  it("retries once and reports unresponsive when Boat's proxy cannot connect to the sandbox", async () => {
+    vi.useFakeTimers();
+    const connectTimeout = () =>
+      new ResponseError(
+        Response.json(
+          { code: "sandbox_direct_failed", message: "connect ETIMEDOUT 192.0.2.1:21052" },
+          { status: 409 },
+        ),
+      );
+    const recovers = vi.fn(async () => "ok").mockRejectedValueOnce(connectTimeout());
+    await expect(settle(wrapBoatCall(recovers, "fake-key")())).resolves.toBe("ok");
+    expect(recovers).toHaveBeenCalledTimes(2);
+
+    const persistent = vi.fn(async () => {
+      throw connectTimeout();
+    });
+    const error = await settle(wrapBoatCall(persistent, "fake-key")());
+    expect(error).toBeInstanceOf(SandboxUnresponsiveError);
+    expect(isSandboxProviderOutage(error)).toBe(true);
+    expect((error as Error).cause).toMatchObject({
+      code: "sandbox_direct_failed",
+      response: { status: 409 },
+    });
+    expect(persistent).toHaveBeenCalledTimes(2);
+  });
+
   it("reports a rate limit as a provider-neutral error that keeps the upstream detail", async () => {
     const call = wrapBoatCall(async () => {
       throw new ResponseError(

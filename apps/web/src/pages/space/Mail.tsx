@@ -155,6 +155,10 @@ export function MailPage() {
   const emailDomain = emailAddressesQuery.data?.domain ?? null;
   const activeMailbox = selectedMailbox(mailboxes, selectedMailboxId);
   const activeMailboxId = activeMailbox?.id ?? null;
+  const sendableMailboxes = mailboxes.filter((m) => m.address !== null);
+  const defaultComposeMailboxId = activeMailbox?.address
+    ? activeMailbox.id
+    : (sendableMailboxes[0]?.id ?? null);
 
   function selectMailbox(id: string | null) {
     setSelectedMailboxId(id);
@@ -355,7 +359,7 @@ export function MailPage() {
         return;
       }
 
-      if (event.key === "c" && activeMailbox) {
+      if (event.key === "c" && sendableMailboxes.length > 0) {
         event.preventDefault();
         setComposing(true);
         return;
@@ -462,7 +466,7 @@ export function MailPage() {
                 <Trans>Mail</Trans>
               </SectionHeading>
             </div>
-            {activeMailbox ? (
+            {sendableMailboxes.length > 0 ? (
               <Button
                 size="sm"
                 onClick={() => setComposing(true)}
@@ -487,7 +491,7 @@ export function MailPage() {
                   onValueChange={selectMailbox}
                   options={mailboxes.map((m) => ({
                     value: m.id,
-                    label: `${m.displayName} (${m.address})`,
+                    label: `${m.displayName} (${m.address ?? t`No active address`})`,
                   }))}
                 />
               </Field>
@@ -497,7 +501,9 @@ export function MailPage() {
               <p className="truncate text-body-sm font-medium text-foreground">
                 {activeMailbox.displayName}
               </p>
-              <p className="truncate text-caption text-muted-foreground">{activeMailbox.address}</p>
+              <p className="truncate text-caption text-muted-foreground">
+                {activeMailbox.address ?? t`No active address`}
+              </p>
             </div>
           ) : null}
 
@@ -734,7 +740,7 @@ export function MailPage() {
                     </ToggleGroupItem>
                   </IconTooltip>
                 </ToggleGroup>
-                {activeMailbox ? (
+                {sendableMailboxes.length > 0 ? (
                   <Button
                     size="icon"
                     variant="secondary"
@@ -842,6 +848,9 @@ export function MailPage() {
                   key={selectedThreadId}
                   detail={threadDetailQuery.data}
                   allLabels={labels}
+                  canReply={Boolean(
+                    mailboxes.find((m) => m.id === threadDetailQuery.data!.mailboxId)?.address,
+                  )}
                   archivePending={archiveSave.pending}
                   readPending={readSave.pending}
                   labelsPending={threadLabelsSave.pending}
@@ -883,12 +892,12 @@ export function MailPage() {
         </div>
       )}
 
-      {activeMailbox ? (
+      {defaultComposeMailboxId ? (
         <ComposeMailDialog
           open={composing}
           onOpenChange={setComposing}
-          mailboxes={mailboxes}
-          defaultMailboxId={activeMailbox.id}
+          mailboxes={sendableMailboxes}
+          defaultMailboxId={defaultComposeMailboxId}
           onSent={() => {
             setComposing(false);
             invalidateMail();

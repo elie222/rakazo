@@ -66,6 +66,29 @@ export interface SafeWebFetchOptions {
 const defaultResolveHostname: ResolveHostname = (hostname) =>
   lookup(hostname, { all: true, verbatim: true });
 
+const SHARED_LOOKUP_MS = 30_000;
+
+/**
+ * One lookup per host for a burst of reads: a running or recent answer is shared, a failure is
+ * not kept. It keeps the resolver's answer, never a verdict, so every use is still checked.
+ */
+export function shareLookups(resolve: ResolveHostname = defaultResolveHostname): ResolveHostname {
+  const answers = new Map<string, ReturnType<ResolveHostname>>();
+  return (hostname) => {
+    const shared = answers.get(hostname);
+    if (shared) return shared;
+    const answer = resolve(hostname);
+    const forget = () => {
+      if (answers.get(hostname) === answer) answers.delete(hostname);
+    };
+    answers.set(hostname, answer);
+    answer.catch(forget);
+    // Counted from the question, so a lookup that hangs is asked again too.
+    setTimeout(forget, SHARED_LOOKUP_MS).unref();
+    return answer;
+  };
+}
+
 export async function assertSafeWebUrl(
   value: string,
   resolve: ResolveHostname = defaultResolveHostname,

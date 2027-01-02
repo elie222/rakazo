@@ -3,14 +3,14 @@ import type {
   OnboardingChecklist as OnboardingChecklistData,
   OnboardingChecklistStepId,
 } from "@rakazo/contracts";
-import { summarizeOnboardingChecklist } from "@rakazo/contracts";
+import { DOWNLOAD_URL, summarizeOnboardingChecklist } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useGlobalSearchParams, usePathname } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { currentApiBase } from "../../lib/api/api";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -236,6 +236,7 @@ export function OnboardingChecklist({
     connect_app: t`Connect an app`,
     create_routine: t`Create a routine`,
     second_bot: t`Create a second bot`,
+    get_app: t`Get desktop app`,
   };
 
   function handleStepPress(stepId: OnboardingChecklistStepId) {
@@ -245,6 +246,7 @@ export function OnboardingChecklist({
     else if (stepId === "connect_app") onOpenIntegrations();
     else if (stepId === "create_routine") onOpenRoutines();
     else if (stepId === "second_bot") onCreateBot();
+    else if (stepId === "get_app") void Linking.openURL(DOWNLOAD_URL);
   }
 
   const headerTitle = nextStep ? labels[nextStep.id] : t`All set`;

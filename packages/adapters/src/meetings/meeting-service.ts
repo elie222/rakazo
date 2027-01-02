@@ -40,6 +40,7 @@ import {
   keepDeletedBotMeetingsCounted,
   MEETING_DAILY_LIMIT,
 } from "./meeting-quota.js";
+import { onSharedMeetingTranscriptReady } from "./meeting-recap.js";
 import {
   meetingTranscriptArtifact,
   readMeetingAttendance,
@@ -145,18 +146,28 @@ export class MeetingService {
 
   async list(actor: Actor, botId: string) {
     await this.bot(actor, botId);
-    const rows = await this.deps.prisma.meetingSession.findMany({
-      where: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId,
-        // Upcoming calendar reservations have their own view. Show only calls the
-        // provider has started reporting, so skipping a reservation adds no history.
-        OR: [{ scheduledFor: null }, { receivedAt: { not: null }, status: { not: "scheduled" } }],
-      },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    });
+    // Upcoming calendar reservations have their own view. Show only calls the provider has started
+    // reporting, so skipping a reservation adds no history. A booked call is dated by its start,
+    // or by the last report if it was removed or moved before then.
+    const rows = await this.deps.prisma.$queryRaw<
+      {
+        id: string;
+        platform: string;
+        status: string;
+        error: string | null;
+        heldUntil: Date | null;
+        closedAt: Date | null;
+        tookPlaceAt: Date;
+      }[]
+    >`
+      SELECT id, platform, status, error, "heldUntil", "closedAt",
+        CASE WHEN "scheduledFor" IS NULL THEN "createdAt"
+          ELSE LEAST("scheduledFor", "receivedAt") END AS "tookPlaceAt"
+      FROM meeting_sessions
+      WHERE "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId} AND "botId" = ${botId}
+        AND ("scheduledFor" IS NULL OR ("receivedAt" IS NOT NULL AND status <> 'scheduled'))
+      ORDER BY "tookPlaceAt" DESC, id DESC
+      LIMIT 50`;
     const enabled = this.enabled(actor.spaceId);
     const funded = enabled
       ? await sessionFundedSeconds(this.deps.prisma, "meeting", actor, this.hourMicros())
@@ -175,7 +186,7 @@ export class MeetingService {
         id: row.id,
         platform: MeetingPlatformSchema.parse(row.platform),
         status: MeetingStatusSchema.parse(row.status),
-        createdAt: row.createdAt.getTime(),
+        createdAt: row.tookPlaceAt.getTime(),
         transcriptAvailable: row.status === "ready",
         error: row.error ?? undefined,
         ...(row.heldUntil &&
@@ -747,8 +758,8 @@ export class MeetingService {
         )
       : undefined;
     signal.throwIfAborted();
-    const artifactAdded = await prisma.$transaction(async (tx) => {
-      const [saved] = await tx.meetingSession.updateManyAndReturn({
+    const transcriptArtifact = await prisma.$transaction(async (tx) => {
+      const [updated] = await tx.meetingSession.updateManyAndReturn({
         select: { shareTranscript: true },
         where: { id: row.id, status: "processing", recordingId: row.recordingId },
         data: {
@@ -759,17 +770,21 @@ export class MeetingService {
           error: null,
         },
       });
-      if (saved) {
-        if (saved.shareTranscript) {
-          await tx.artifact.create({ data: meetingTranscriptArtifact(row, turns) });
-        }
-        const cleanup = workJob(row.id, "cleanup", new Date(Date.now() + BACKUP_AFTER));
-        cleanup.payload.detached = { provider: row.provider, recordingId: row.recordingId! };
-        await jobs.enqueueIn(tx, cleanup);
-      }
-      return Boolean(saved?.shareTranscript);
+      if (!updated) return undefined;
+      const savedArtifact = updated.shareTranscript
+        ? await tx.artifact.create({
+            data: meetingTranscriptArtifact(row, turns),
+            select: { id: true, name: true, mimeType: true, size: true },
+          })
+        : undefined;
+      const cleanup = workJob(row.id, "cleanup", new Date(Date.now() + BACKUP_AFTER));
+      cleanup.payload.detached = { provider: row.provider, recordingId: row.recordingId! };
+      await jobs.enqueueIn(tx, cleanup);
+      return savedArtifact;
     });
-    await this.notify(row.spaceId, artifactAdded);
+    if (transcriptArtifact)
+      await onSharedMeetingTranscriptReady(this.deps, row, transcriptArtifact, turns, bot?.name);
+    await this.notify(row.spaceId, Boolean(transcriptArtifact));
     await this.cleanupRecording({ ...row, recordingId: row.recordingId }, signal);
     await jobs.cancel(workKey(row.id, "cleanup"));
   }

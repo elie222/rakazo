@@ -50,7 +50,10 @@ dbTests("referrals", () => {
 
   async function payPlan(actor: Actor & { organizationId: string }, card?: string) {
     const customerId = await startTrial(actor, card);
-    await provider.endTrial(customerId);
+    if ((await service.status(actor)).trialCardBlocked) {
+      await service.selectFunding(actor, "byok");
+      provider.completeByokCheckout(customerId, card);
+    } else await provider.endTrial(customerId);
     await service.sync(customerId);
     return customerId;
   }
@@ -156,17 +159,17 @@ dbTests("referrals", () => {
 
   it("declines a friend paying with the referrer's own card or a card another referral used", async () => {
     const referrer = await newOrganization("self");
-    const referrerCustomer = await startTrial(referrer, "shared-card");
+    const referrerCustomer = await startTrial(referrer, `shared-card-${stamp}`);
     const code = await inviteCode(referrer);
     const sameCard = await newOrganization("same-card");
     await service.claimReferral(sameCard, code);
-    await payPlan(sameCard, "shared-card");
+    await payPlan(sameCard, `shared-card-${stamp}`);
     const first = await newOrganization("first");
     await service.claimReferral(first, code);
-    await payPlan(first, "reused-card");
+    await payPlan(first, `reused-card-${stamp}`);
     const reused = await newOrganization("reused");
     await service.claimReferral(reused, code);
-    await payPlan(reused, "reused-card");
+    await payPlan(reused, `reused-card-${stamp}`);
     expect(provider.balanceCredits.get(referrerCustomer)).toBe(PLANS.standard.monthlyPriceCents);
     await expect(service.status(referrer)).resolves.toMatchObject({ referral: { rewards: 1 } });
   });

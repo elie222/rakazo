@@ -1,12 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { canonicalPiProviderId } from "@rakazo/contracts";
-import type { ChatModelChoice, ConnectableModelProvider } from "@rakazo/core";
+import type { ChatModelChoice, ConnectableModelProvider, ModelPickerPath } from "@rakazo/core";
 import {
-  collapseOlderModels,
-  collapseVendorSections,
+  buildModelPickerView,
   connectableProviderKey,
-  groupModelChoices,
   modelCatalogSearchText,
   modelMark,
 } from "@rakazo/core";
@@ -23,6 +21,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@rakazo/ui-web";
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
@@ -35,6 +34,7 @@ export type ConnectableProvider = ConnectableModelProvider;
 export type RoleModelOption = ModelCatalogEntry & {
   credentialId?: string;
   creditOfferingId?: string;
+  modelRouter?: boolean;
 };
 
 /** The row that opens a role's picker: the model's mark and name, and what runs it beside. */
@@ -97,6 +97,7 @@ export function RoleModelPicker({
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [showAllProviders, setShowAllProviders] = useState(false);
+  const [path, setPath] = useState<ModelPickerPath>({});
   const rows = [
     ...options.map((option) => ({ option, provider: undefined })),
     ...providers.map((provider) => ({ option: undefined, provider })),
@@ -129,7 +130,7 @@ export function RoleModelPicker({
         option.creditOfferingId === current.creditOfferingId,
     );
   const currentValue = currentOption ? optionValue(currentOption) : undefined;
-  const { sections, hasMoreProviders } = useMemo(() => {
+  const view = useMemo(() => {
     const byKey = new Map<string, RoleModelOption>();
     const choices: ChatModelChoice[] = [];
     for (const row of visible) {
@@ -144,27 +145,27 @@ export function RoleModelPicker({
         modelId: option.id,
         providerLabel: option.providerName ?? option.provider,
         modelLabel: option.label,
+        ...(option.modelRouter !== undefined
+          ? { modelRouter: option.modelRouter }
+          : option.creditOfferingId
+            ? { modelRouter: false }
+            : {}),
       });
     }
-    const grouped = groupModelChoices(choices, "");
-    const collapsed = needle
-      ? {
-          sections: grouped.map((section) => ({ ...section, collapsed: false })),
-          collapsed: false,
-        }
-      : (() => {
-          const vendorSections = collapseVendorSections(
-            grouped,
-            currentValue ?? "",
-            showAllProviders,
-          );
-          return {
-            sections: collapseOlderModels(vendorSections.sections, currentValue ?? "", expanded),
-            collapsed: vendorSections.collapsed,
-          };
-        })();
+    const built = buildModelPickerView(choices, {
+      selectedKey: currentValue ?? "",
+      path,
+      searching: Boolean(needle),
+      latestOnly: true,
+      expanded,
+      showAllProviders,
+    });
     return {
-      sections: collapsed.sections.map((section) => ({
+      title: built.title,
+      parentPath: built.parentPath,
+      drillRows: built.drillRows,
+      hasMoreProviders: built.hasMoreProviders,
+      sections: built.sections.map((section) => ({
         key: section.key,
         heading: section.heading,
         collapsed: section.collapsed,
@@ -173,19 +174,25 @@ export function RoleModelPicker({
           return option ? [{ option, title: choice.title ?? option.label }] : [];
         }),
       })),
-      hasMoreProviders: collapsed.collapsed,
     };
-  }, [visible, needle, currentValue, expanded, showAllProviders]);
-  const matchingProviders = visible.flatMap((row) => (row.provider ? [row.provider] : []));
+  }, [visible, needle, currentValue, path, expanded, showAllProviders]);
+  const isDrilledIn = Boolean(view.parentPath);
+  const matchingProviders = isDrilledIn
+    ? []
+    : visible.flatMap((row) => (row.provider ? [row.provider] : []));
   const values = [
-    ...(defaultOption && !needle ? ["default"] : []),
-    ...sections.flatMap((section) => section.entries.map(({ option }) => optionValue(option))),
+    ...(defaultOption && !needle && !isDrilledIn ? ["default"] : []),
+    ...view.sections.flatMap((section) => section.entries.map(({ option }) => optionValue(option))),
+    ...view.drillRows.map((drill) => drill.key),
     ...matchingProviders.map((provider) => `connect:${connectableProviderKey(provider)}`),
   ];
   // The model in use is active when opened, else the first row, so Enter always picks something;
   // searching moves it to the first match.
   const [activeValue, setActiveValue] = useState("");
-  const startValue = (!needle && currentValue) || values[0] || "";
+  const startValue =
+    (!needle && currentValue && values.includes(currentValue) ? currentValue : "") ||
+    values[0] ||
+    "";
   useEffect(() => {
     if (open) setActiveValue(startValue);
   }, [startValue, open]);
@@ -194,6 +201,7 @@ export function RoleModelPicker({
     setOpen(false);
     setExpanded(new Set());
     setShowAllProviders(false);
+    setPath({});
     if (!fromReopen.current) return;
     fromReopen.current = false;
     reopened.current?.();
@@ -263,11 +271,30 @@ export function RoleModelPicker({
               placeholder={t`Search`}
             />
           ) : null}
+          {view.parentPath ? (
+            <div className="shrink-0 border-b border-border p-1">
+              <button
+                type="button"
+                onClick={() => setPath(view.parentPath!)}
+                // cmdk would take this Enter and pick the highlighted model instead.
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.stopPropagation();
+                }}
+                className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-start text-body-sm font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ChevronLeftIcon
+                  className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 truncate">{view.title}</span>
+              </button>
+            </div>
+          ) : null}
           <CommandList label={t`Model options`} className="rk-scroll max-h-80">
             <CommandEmpty>
               <Trans>No matching models</Trans>
             </CommandEmpty>
-            {defaultOption && !needle ? (
+            {defaultOption && !needle && !isDrilledIn ? (
               <CommandGroup>
                 <CommandItem
                   value="default"
@@ -283,7 +310,7 @@ export function RoleModelPicker({
                 </CommandItem>
               </CommandGroup>
             ) : null}
-            {sections.map((section) => (
+            {view.sections.map((section) => (
               <CommandGroup key={section.key} heading={section.heading}>
                 {section.entries.map(({ option, title }) => (
                   <CommandItem
@@ -310,7 +337,38 @@ export function RoleModelPicker({
                 ) : null}
               </CommandGroup>
             ))}
-            {hasMoreProviders ? (
+            {view.drillRows.length ? (
+              <CommandGroup>
+                {view.drillRows.map((drill) => {
+                  const drillMark = modelMark(drill.markSource);
+                  return (
+                    <CommandItem
+                      key={drill.key}
+                      value={drill.key}
+                      aria-label={
+                        drill.selectedLabel ? `${drill.label}, ${drill.selectedLabel}` : drill.label
+                      }
+                      onSelect={() => setPath(drill.nextPath)}
+                    >
+                      {drillMark ? (
+                        <ModelMarkIcon mark={drillMark} className="size-3.5 shrink-0" />
+                      ) : null}
+                      <span className="min-w-0 flex-1 truncate">{drill.label}</span>
+                      {drill.selectedLabel ? (
+                        <span className="max-w-32 shrink-0 truncate text-body-xs text-muted-foreground">
+                          {drill.selectedLabel}
+                        </span>
+                      ) : null}
+                      <ChevronRightIcon
+                        className="size-3.5 shrink-0 text-muted-foreground rtl:rotate-180"
+                        aria-hidden="true"
+                      />
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            ) : null}
+            {view.hasMoreProviders ? (
               <CommandGroup>
                 <CommandItem
                   value="more-providers"
@@ -321,7 +379,9 @@ export function RoleModelPicker({
                 </CommandItem>
               </CommandGroup>
             ) : null}
-            {matchingProviders.length && sections.length ? <CommandSeparator /> : null}
+            {matchingProviders.length && (view.sections.length || view.drillRows.length) ? (
+              <CommandSeparator />
+            ) : null}
             {matchingProviders.length ? (
               <CommandGroup>
                 {matchingProviders.map((provider) => (

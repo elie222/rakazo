@@ -1386,6 +1386,46 @@ describe("deliverRun to a 1:1 chat", () => {
     ]);
   });
 
+  it("points a pending app or tool server connection to the app as the run goes on", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    const connect = (status: string) => ({
+      kind: "app_connect",
+      provider: "gmail",
+      name: "Gmail",
+      description: "Email",
+      logo: null,
+      status,
+    });
+    const server = (status: string) => ({
+      kind: "mcp_approval",
+      name: "Notes",
+      serverId: "server-1",
+      transport: "streamable_http",
+      endpoint: "https://mcp.example.test",
+      needsOAuth: true,
+      status,
+    });
+    addRun(t.world, {
+      status: "running",
+      replies: [
+        { id: "card-1", blocks: [connect("pending")] },
+        interim("m-1", "Checking your calendar meanwhile."),
+        { id: "card-2", blocks: [server("pending")] },
+        { id: "card-3", blocks: [connect("connected"), server("dismissed")] },
+      ],
+    });
+    const line = "Review the connection request in the app: https://app.example.test/app/bot-1";
+    const sent = [line, "Checking your calendar meanwhile.", line];
+
+    await t.delivery.deliverRun("run-1", { progress: true });
+    expect(bodies(t)).toEqual(sent);
+
+    addReply(t.world, "run-1", text("m-2", "You are free at noon."));
+    t.world.runs[0]!.status = "completed";
+    await t.delivery.deliverRun("run-1");
+    expect(bodies(t)).toEqual([...sent, "You are free at noon."]);
+  });
+
   it("leaves in-app runs and bots without a linked chat in the app", async () => {
     const inApp = setup();
     addRun(inApp.world, { trigger: "user", replies: [text("m-1", "Hello")] });

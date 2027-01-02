@@ -8,7 +8,8 @@ import {
   readMeetingTurns,
 } from "./meeting-transcript.js";
 
-type MeetingChat = { spaceId: string; botId: string };
+/** `memberUserId`: a private chat reads only the meetings its own member sent the bot to. */
+export type MeetingChat = { spaceId: string; botId: string; memberUserId?: string };
 type EarlierMeetingCursor = { ended_at: string; meeting_id: string };
 const meetingOrder = [
   { closedAt: "desc" },
@@ -25,29 +26,36 @@ type MeetingChatThread = {
   botId: string | null;
   groupId: string | null;
   externalConversationId: string | null;
+  memberBotId?: string | null;
+  memberUserId?: string | null;
 };
 
-export function isMeetingChat(
-  run: MeetingChat & { trigger: string },
+/** The meetings a run may read: its bot's shared chat or a member's private one, and nowhere else. */
+export function meetingChatOf(
+  run: { spaceId: string; botId: string; userId: string; trigger: string },
   thread: MeetingChatThread,
   source: Pick<Message, "id" | "role" | "threadId" | "blocks"> | null,
-) {
-  return (
-    thread.botId === run.botId &&
+): MeetingChat | undefined {
+  const { spaceId, botId, userId } = run;
+  const ownPrivateChat = thread.memberBotId === botId && thread.memberUserId === userId;
+  const readable =
+    (thread.botId === botId || ownPrivateChat) &&
     !thread.groupId &&
     !thread.externalConversationId &&
     (run.trigger === "user" ||
       (run.trigger === "follow_up" &&
         source?.role === "user" &&
         source.threadId === thread.id &&
-        !mayBeChannelMessage(source)))
-  );
+        !mayBeChannelMessage(source)));
+  if (!readable) return;
+  return { spaceId, botId, ...(ownPrivateChat && { memberUserId: userId }) };
 }
 
 function completedMeetings(chat: MeetingChat): Prisma.MeetingSessionWhereInput {
   return {
     spaceId: chat.spaceId,
     botId: chat.botId,
+    ...(chat.memberUserId && { userId: chat.memberUserId }),
     shareTranscript: true,
     closedAt: { not: null },
     status: { in: ["processing", "ready"] },

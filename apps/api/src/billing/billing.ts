@@ -190,43 +190,40 @@ export function createBillingService(deps: {
   );
 
   async function pullSnapshot(customerId: string): Promise<void> {
-    const account = modelCredits
-      ? await prisma.billingAccount.findUnique({ where: { customerId } })
-      : null;
-    if (modelCredits && provider.listCreditPurchases) {
-      if (account) {
-        const listCreditPurchases = provider.listCreditPurchases.bind(provider);
-        const added = await syncCreditPurchases(prisma, account.organizationId, () =>
-          listCreditPurchases(customerId),
-        );
-        const funded = { organizationId: account.organizationId, balanceMicros: { gt: 0n } };
-        const data = { mode: "credits", pendingCreditCheckout: false };
-        const first = await prisma.modelCreditAccount.updateMany({
-          where: { ...funded, mode: null },
-          data,
-        });
-        if (added) {
-          await prisma.modelCreditAccount.updateMany({
-            where: { ...funded, pendingCreditCheckout: true },
-            data,
-          });
-          await notifyCreditsAdded(account.organizationId, deps.onCreditsAdded);
-        }
-        if (first.count > 0)
-          await bestEffort(
-            "credits connect analytics",
-            reportCreditsConnected(prisma, deps.analytics, account.organizationId),
-          );
-      }
-    }
-    if (account?.storePurchaseToken) return;
-    const result = await syncBillingSnapshot(prisma, customerId, () =>
-      loadAllowedSubscription(provider, customerId, deps.blockedTrialCards),
-    );
-    if (!result) {
+    const account = await prisma.billingAccount.findUnique({ where: { customerId } });
+    if (!account) {
       getLogger().warn("billing sync for unknown customer", { "billing.customer_id": customerId });
       return;
     }
+    if (modelCredits && provider.listCreditPurchases) {
+      const listCreditPurchases = provider.listCreditPurchases.bind(provider);
+      const added = await syncCreditPurchases(prisma, account.organizationId, () =>
+        listCreditPurchases(customerId),
+      );
+      const funded = { organizationId: account.organizationId, balanceMicros: { gt: 0n } };
+      const data = { mode: "credits", pendingCreditCheckout: false };
+      const first = await prisma.modelCreditAccount.updateMany({
+        where: { ...funded, mode: null },
+        data,
+      });
+      if (added) {
+        await prisma.modelCreditAccount.updateMany({
+          where: { ...funded, pendingCreditCheckout: true },
+          data,
+        });
+        await notifyCreditsAdded(account.organizationId, deps.onCreditsAdded);
+      }
+      if (first.count > 0)
+        await bestEffort(
+          "credits connect analytics",
+          reportCreditsConnected(prisma, deps.analytics, account.organizationId),
+        );
+    }
+    if (account.storePurchaseToken) return;
+    const result = await syncBillingSnapshot(prisma, customerId, () =>
+      loadAllowedSubscription(prisma, provider, account, deps.blockedTrialCards),
+    );
+    if (!result) return;
     const { previous, snapshot: live, applied } = result;
     if (applied && previous.seats !== (live?.seats ?? null))
       await publishOrganizationChange(prisma, deps.realtime, previous.organizationId);

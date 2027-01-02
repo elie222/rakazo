@@ -23,6 +23,7 @@ import {
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { deleteOrganization } from "../account/account-deletion.js";
+import { backfillTrialCards } from "../cli/admin/trial-card-backfill.js";
 import { createBillingService, TRIAL_DAYS } from "./billing.js";
 import { expireCheckoutLease, watchCheckoutLeaseClaims } from "./checkout-lease.test-support.js";
 
@@ -165,6 +166,78 @@ dbTests("own-key trial across organizations", () => {
       access: true,
       balanceUsd: 0,
       state: "active",
+    });
+  });
+
+  it("imports historical cards once without changing existing access", async () => {
+    const { first } = await ownerWith("historical");
+    await service.selectFunding(first.actor, "byok");
+    const customerId = await customerOf(first.organizationId);
+    provider.completeByokCheckout(customerId);
+    await service.sync(customerId);
+    const fingerprint = `historical-card-${stamp}`;
+    const old = { customerId, subscriptionId: "ended", fingerprint };
+    const history = [
+      old,
+      old,
+      { customerId, subscriptionId: "missing" },
+      { ...old, customerId: "unknown" },
+    ];
+    await expect(backfillTrialCards(prisma, history, false)).resolves.toMatchObject({
+      cards: 1,
+      missing: 1,
+      unmatched: 1,
+      inserted: 0,
+    });
+    expect((await backfillTrialCards(prisma, history, true)).inserted).toBe(1);
+    expect((await backfillTrialCards(prisma, history, true)).inserted).toBe(0);
+    await service.sync(customerId);
+    expect((await service.status(first.actor)).access).toBe(true);
+    const { first: other } = await ownerWith("after-import");
+    await service.selectFunding(other.actor, "byok");
+    const next = await customerOf(other.organizationId);
+    provider.completeByokCheckout(next, fingerprint);
+    await service.sync(next);
+    await expect(service.status(other.actor)).resolves.toMatchObject({
+      access: false,
+      trialCardBlocked: true,
+    });
+  });
+
+  it("grants one simultaneous trial per card across owners and lets the other pay", async () => {
+    const fingerprint = `shared-card-${stamp}`;
+    const start = async (name: string) => {
+      const { first } = await ownerWith(name);
+      await service.selectFunding(first.actor, "byok");
+      const customerId = await customerOf(first.organizationId);
+      provider.completeByokCheckout(customerId, fingerprint);
+      return { customerId, actor: first.actor };
+    };
+    const [left, right] = await Promise.all([start("left"), start("right")]);
+    await Promise.all([service.sync(left.customerId), service.sync(right.customerId)]);
+    const [accepted, denied] = (await service.status(left.actor)).access
+      ? [left, right]
+      : [right, left];
+    await service.sync(accepted.customerId);
+    await service.sync(denied.customerId);
+    await expect(service.status(accepted.actor)).resolves.toMatchObject({
+      state: "trialing",
+      access: true,
+      balanceUsd: trialTerms()!.includedCreditCents / 100,
+    });
+    await expect(service.status(denied.actor)).resolves.toMatchObject({
+      trialAvailable: false,
+      trialCardBlocked: true,
+      access: false,
+      balanceUsd: 0,
+    });
+    await service.selectFunding(denied.actor, "byok");
+    expect(provider.byokCheckouts.get(denied.customerId)?.trialDays).toBeUndefined();
+    provider.completeByokCheckout(denied.customerId, fingerprint);
+    await service.sync(denied.customerId);
+    await expect(service.status(denied.actor)).resolves.toMatchObject({
+      state: "active",
+      access: true,
     });
   });
 
