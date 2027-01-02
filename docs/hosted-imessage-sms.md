@@ -143,8 +143,10 @@ the hosted reliability configuration.
 Keep open signup off. A user configures a model connection, chooses their bot in Messaging
 settings, and texts the single-use code within ten minutes. The backend binds verified sender
 address plus mounted provider to that code's user, Space and bot; an address owned by another
-account cannot be taken over with a new code. Ordinary unlinked messages stay silent. Web,
-Electron and mobile use this same backend route; no native device changes are needed.
+account cannot be taken over with a new code. An ordinary message from an unlinked iMessage sender
+gets one reply a day that says how to link. Unlinked SMS and RCS messages stay silent, because their
+sender can be forged. Web, Electron and mobile use this same backend route; no native device
+changes are needed.
 
 A provider project/line is transport infrastructure, not a Rakazo tenant. Each linked identity
 resolves its own Space's model credentials and context. Separate provider projects and signing

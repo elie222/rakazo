@@ -27,7 +27,8 @@ import { senderName } from "./messaging-routine-wakes.js";
  * account it names, as anyone can send someone a deep link carrying their own code; the YES binds.
  * Otherwise the address is now bound to the issuer's chosen bot and a confirmation DM is on its
  * way. An invalid or expired code falls through silently — for linked senders it reads as a
- * normal message, for strangers nothing happens (no oracle, no reply spam).
+ * normal message, for strangers it gets the same daily link hint as any other text (no oracle,
+ * no reply spam).
  */
 export async function tryRedeemLinkCode(
   deps: MessagingInboundDeps,

@@ -32,6 +32,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { storeInboundAttachments, transcribeStoredAttachments } from "../inbound-attachments.js";
+import { sendLinkHint } from "../link-hint.js";
 import type { MessagingInboundDeps } from "../messaging-inbound.js";
 import {
   applyOwnerCommand,
@@ -297,10 +298,15 @@ async function prepareDirectEvent(
     if (await tryRedeemLinkCode(deps, event)) return null;
   } else {
     // Unlinked senders: a valid link code, confirmed with YES, binds this address to its
-    // issuer's account and bot; otherwise the line is silent unless the deployment
-    // explicitly runs as an open signup line.
+    // issuer's account and bot. Otherwise, unless the deployment runs as an open signup
+    // line, a person (not a bot, not an empty event) is told how to link, once a day.
     if (await tryRedeemLinkCode(deps, event, true)) return null;
-    if (!allowsDirectSignup(deps, event)) return null;
+    if (!allowsDirectSignup(deps, event)) {
+      // A forged sender (SMS, RCS) must not make this line text the person it names.
+      const person = !event.installationSpaceId && !event.senderIsBot && !event.senderUnverified;
+      if (person && (text || attachments.length > 0)) await sendLinkHint(deps, event);
+      return null;
+    }
     // Media-only delivery is for linked identities; retain text-based signup.
     if (!text) return null;
   }
