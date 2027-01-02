@@ -182,6 +182,10 @@ interface MonitoringEvent {
   request?: { url?: string; headers?: unknown; cookies?: unknown; data?: unknown };
   user?: { id?: string | number; ip_address?: string | null };
   extra?: Record<string, unknown>;
+  tags?: Record<string, unknown>;
+  contexts?: unknown;
+  modules?: unknown;
+  fingerprint?: unknown;
   breadcrumbs?: unknown;
   server_name?: string;
   exception?: {
@@ -190,6 +194,18 @@ interface MonitoringEvent {
       stacktrace?: { frames?: Array<{ filename?: string; abs_path?: string; vars?: unknown }> };
     }>;
   };
+}
+
+const TAG_KEY = /^[a-z][a-z0-9._-]{0,60}$/i;
+
+function sanitizedTags(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const clean: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value).slice(0, 50)) {
+    if (!TAG_KEY.test(key) || typeof item !== "string") continue;
+    clean[key] = scrubMonitoringText(item).slice(0, 200);
+  }
+  return Object.keys(clean).length ? clean : undefined;
 }
 
 /** No native paths, account details, request content or arbitrary SDK extras. */
@@ -202,6 +218,21 @@ export function sanitizeMonitoringEvent<T extends MonitoringEvent>(event: T, use
   }
   event.user = isMonitoringUserId(userId) ? { id: userId, ip_address: null } : { ip_address: null };
   delete event.extra;
+  const tags = sanitizedTags(event.tags);
+  if (tags) event.tags = tags;
+  else delete event.tags;
+  delete event.contexts;
+  delete event.modules;
+  if (Array.isArray(event.fingerprint)) {
+    const fingerprint = event.fingerprint
+      .filter((part): part is string => typeof part === "string")
+      .slice(0, 10)
+      .map((part) => scrubMonitoringText(part).slice(0, 200));
+    if (fingerprint.length) event.fingerprint = fingerprint;
+    else delete event.fingerprint;
+  } else {
+    delete event.fingerprint;
+  }
   if (event.breadcrumbs !== undefined) {
     const breadcrumbs = sanitizedBreadcrumbs(event.breadcrumbs);
     if (breadcrumbs.length) (event as MonitoringEvent).breadcrumbs = breadcrumbs;
