@@ -1710,8 +1710,6 @@ describeJourneys(
         );
         const card = JSON.stringify(pending.waiting.messages);
         expect(card).toContain("Replace the instructions of Scout?");
-        expect(card).toContain("Old length: 0 characters");
-        expect(card).toContain("New length: 16 characters");
         expect(card).toContain("Plan the offsite");
         expect((await childState(scout.id)).instructions).toBe("");
         await answerAndSettle(cookie, chief.id, pending, "allow");

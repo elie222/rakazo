@@ -167,10 +167,9 @@ test("the instruction rewrite approval says what approving does, and approving a
     .locator("[data-message-id]")
     .filter({ has: page.getByText("Replace the instructions of Scout?", { exact: true }) })
     .last();
-  await expect(card.getByText("New length: 16 characters", { exact: false })).toBeVisible({
+  await expect(card.getByText("Plan the offsite", { exact: false })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(card.getByText("Plan the offsite", { exact: false })).toBeVisible();
   const allow = card.getByRole("button", { name: "Allow once", exact: true });
   await expect(allow).toBeVisible();
   await expect(card.getByRole("button", { name: "Deny", exact: true })).toBeVisible();

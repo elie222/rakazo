@@ -55,7 +55,7 @@ changes, the card lists what will actually run, resolved before the pause:
 
 - Create group: the name and every member.
 - Update group: the members added and removed, and the new name.
-- Instructions: the whole new text, with the old and new lengths.
+- Instructions: the lines removed and added, or the whole new text when the bot had none.
 - Model change: the current and the new model (From and To), and a Thinking line when the thinking
   level is set or reset.
 - Routine: the prompt, the resolved time and the events that start it.

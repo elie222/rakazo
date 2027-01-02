@@ -51,13 +51,13 @@ export type FleetCardSummary = {
 };
 
 /**
- * The child instruction card shows the whole new text, so its detail holds the longest
- * instructions plus the two length lines above them. A child settings card holds the longest
- * team chat rules beside its other lines.
+ * The child instruction card shows a diff, at most every old and every new line. A line break
+ * alone then takes three characters with its sign, so its detail holds both texts three times
+ * over. A child settings card holds the longest team chat rules beside its other lines.
  */
 export function approvalDetailLength(toolName: string): number {
   if (toolName === "set_child_instructions")
-    return BOT_INSTRUCTIONS_MAX_LENGTH + MAX_APPROVAL_SUMMARY_LENGTH;
+    return 6 * BOT_INSTRUCTIONS_MAX_LENGTH + MAX_APPROVAL_SUMMARY_LENGTH;
   if (toolName === "update_bot") return TEAM_CHAT_RULES_MAX_LENGTH + MAX_APPROVAL_DETAIL_LENGTH;
   return MAX_APPROVAL_DETAIL_LENGTH;
 }
