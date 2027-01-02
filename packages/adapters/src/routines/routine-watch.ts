@@ -63,6 +63,7 @@ import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
   routineNoisyHttpWatchHint,
+  routinePageChange,
   routineRestockNote,
   routineWatchNote,
 } from "./routine-watch.prompt.js";
@@ -151,10 +152,15 @@ export type RoutineWatchTarget = {
   memberUserId?: string | null;
 };
 
+/** A longer page is still watched, but its runs are not told what changed. */
+const MAX_KEPT_PAGE_TEXT = 50_000;
+
 export type RoutineWatchOutcome = {
   state: StoredRoutineWatchState;
   /** True when the routine should run now. */
   changed: boolean;
+  /** What changed on a web page. Only the run sees it; the saved state never describes page text. */
+  pageChange?: string;
   batch?: RoutineMcpEventBatch;
   delayMs?: number;
 };
@@ -240,6 +246,14 @@ export async function checkRoutineWatch(
         : await readComputer(deps, routine, watch, scheduledAt, attempt);
   const outcome: RoutineWatchOutcome = compareReading(previous, reading, now, filter);
   if (!outcome.changed) await reading.onQuiet?.();
+  if (reading.pageText) {
+    if (outcome.changed)
+      outcome.pageChange = routinePageChange(
+        StoredRoutineWatchStateSchema.safeParse(routine.watchState).data?.pageText,
+        reading.pageText,
+      );
+    if (reading.pageText.length <= MAX_KEPT_PAGE_TEXT) outcome.state.pageText = reading.pageText;
+  }
   if (reading.routeKey) outcome.state.routeKey = reading.routeKey;
   if (reading.installId) outcome.state.installId = reading.installId;
   return outcome;
@@ -631,6 +645,7 @@ export async function tickRoutineWatch(
                   ...(toolState?.routeKey ? { routeKey: toolState.routeKey } : {}),
                   ...(oneMoreCheck && previous?.entries ? { entries: previous.entries } : {}),
                   ...(previous?.restock ? { restock: previous.restock } : {}),
+                  ...(previous?.pageText ? { pageText: previous.pageText } : {}),
                   detail: error.message,
                 } satisfies StoredRoutineWatchState,
               }
@@ -667,6 +682,7 @@ export async function tickRoutineWatch(
           ...(toolState?.routeKey ? { routeKey: toolState.routeKey } : {}),
           ...(!corruptState && previous?.entries ? { entries: previous.entries } : {}),
           ...(previous?.restock ? { restock: previous.restock } : {}),
+          ...(previous?.pageText ? { pageText: previous.pageText } : {}),
           detail: reason,
         } satisfies StoredRoutineWatchState,
       },
@@ -695,11 +711,14 @@ export async function tickRoutineWatch(
         ? routineRestockNote(watch.variant, outcome.state.detail)
         : routineWatchNote(
             describeRoutineWatch(watch),
-            outcome.state.detail,
-            watch.kind === "tool",
+            outcome.pageChange ?? outcome.state.detail,
+            watch.kind === "tool" || outcome.pageChange !== undefined,
           );
     const noisyHint =
-      watch.kind === "http" && !watch.track?.length && consecutiveChanges >= 3
+      watch.kind === "http" &&
+      !outcome.pageChange &&
+      !watch.track?.length &&
+      consecutiveChanges >= 3
         ? routineNoisyHttpWatchHint(consecutiveChanges)
         : "";
     return {

@@ -17,7 +17,8 @@ export const RESTOCK_VARIANT_MAX = 200;
  *   A non-zero exit is a failed check.
  * - `tool`: a read-only tool from a connected integration, called with fixed
  *   arguments; its result is the fingerprint.
- * - `http`: a public HTTPS endpoint, checked with GET without a computer.
+ * - `http`: a public HTTPS endpoint, checked with GET without a computer. A web
+ *   page is compared by its text, so markup never counts as a change.
  *   No custom headers, credentials, request body, or redirects are supported.
  *
  * - `restock`: a public HTTPS product page, read like `http`. Its structured
@@ -203,6 +204,8 @@ export const StoredRoutineWatchStateSchema = RoutineWatchStateBase.extend({
   retryMinutes: z.number().int().positive().optional(),
   /** Consecutive watch checks that detected a change; resets to 0 on an unchanged check. */
   consecutiveChanges: z.number().int().nonnegative().optional(),
+  /** http: a web page's text by line, to say what changed. Page data, so views omit it. */
+  pageText: z.string().optional(),
   mcp: z
     .object({
       revision: z.number().int(),

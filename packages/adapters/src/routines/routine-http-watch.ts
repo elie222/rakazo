@@ -2,6 +2,7 @@ import type { RoutineWatch } from "@rakazo/contracts";
 import { isBlockedHostname, isRoutineWatchHttpsUrl } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import { isEgressRefused } from "../network/network-address.js";
+import { htmlTextLines } from "../providers/web/keyless-http/keyless-http-web.js";
 import { fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import type { RoutineWatchDeps } from "./routine-watch.js";
 import { httpFailureKind, RoutineWatchError, RoutineWatchRetry } from "./routine-watch-errors.js";
@@ -44,16 +45,19 @@ export async function readHttp(
     throw new RoutineWatchError(`HTTPS check returned status ${response.status}.`);
   if (response.truncated) throw new RoutineWatchError("HTTPS check response is too large.");
   const text = new TextDecoder().decode(response.body);
-  return httpReading(text, watch);
+  const type = response.headers.get("content-type") ?? "";
+  return httpReading(text, watch, /^(?:text\/html|application\/xhtml\+xml)\b/i.test(type));
 }
 
-function httpReading(text: string, watch: RoutineWatch): Reading {
+function httpReading(text: string, watch: RoutineWatch, isPage = false): Reading {
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
     if (watch.track) throw new RoutineWatchError("Tracked HTTP fields require a JSON response.");
-    return { fingerprint: sha256(text), detail: null };
+    // Markup such as a script nonce changes on every load, so a web page counts by its text.
+    const pageText = isPage ? htmlTextLines(text) : "";
+    return { fingerprint: sha256(pageText || text), detail: null, ...(pageText && { pageText }) };
   }
   // Bound recursion in the shared JSON comparators before handing them external data.
   const pending = [{ value: data, depth: 0 }];

@@ -12,6 +12,8 @@ export type Reading = {
   entries?: Record<string, string>;
   /** Shown when the reading differs from the last one. */
   detail: string | null;
+  /** http: the text of a web page, kept to say what changed. */
+  pageText?: string;
   /** Hidden from a change description, which can name items from the last reading. */
   secrets?: readonly string[];
   /** Each tracked item as read, with its tracked fields, for a condition; never stored. */

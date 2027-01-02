@@ -421,6 +421,16 @@ function stripHtmlFallback(html: string): { title: string; text: string } {
   };
 }
 
+/** A page's text with each run between tags on its own line. Linear, so it can run unattended. */
+export function htmlTextLines(html: string): string {
+  const markup = removeElements(removeElements(html, "script"), "style");
+  return stripTags(normalizeWhitespace(markup), "\n")
+    .split("\n")
+    .map((line) => normalizeWhitespace(decodeHtmlEntities(line)))
+    .filter(Boolean)
+    .join("\n");
+}
+
 /** Finds a case-insensitive literal at or after `from`; calls must not move backwards. */
 function forwardSearch(text: string, literal: string): (from: number) => number {
   const pattern = new RegExp(literal, "gi");
@@ -451,7 +461,7 @@ function removeElements(html: string, name: string): string {
   return kept + html.slice(position);
 }
 
-function stripTags(html: string): string {
+function stripTags(html: string, gap = " "): string {
   let text = "";
   let position = 0;
   for (;;) {
@@ -459,7 +469,7 @@ function stripTags(html: string): string {
     const end = start === -1 ? -1 : html.indexOf(">", start + 1);
     if (end === -1) break;
     // "<>" is text, not an empty tag.
-    text += end === start + 1 ? html.slice(position, end) : `${html.slice(position, start)} `;
+    text += end === start + 1 ? html.slice(position, end) : html.slice(position, start) + gap;
     position = end === start + 1 ? end : end + 1;
   }
   return text + html.slice(position);
