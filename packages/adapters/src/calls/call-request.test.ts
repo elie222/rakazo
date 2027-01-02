@@ -3,6 +3,7 @@ import { RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   callRequestRefusal,
+  endCallFromTool,
   newCallRequest,
   reconcileCallRequests,
   requestUserCall,
@@ -642,5 +643,22 @@ describe("requestUserCall security", () => {
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ payload: { threadId: "thread-2", callId: "call-2" } }),
     );
+  });
+});
+
+it("asks a live call to end without telling devices, which would hang up on the caller", async () => {
+  const append = vi.fn();
+  await endCallFromTool(
+    { prisma: { message: { findUnique: async () => null } }, events: { append } } as never,
+    { id: "run-1", spaceId: "space-1", threadId: "thread-1", botId: "bot-1", trigger: "user" },
+    "thread-1",
+    "bot-1",
+    { title: "Weather", farewell: "Talk soon!" },
+    "call:call-1:live-words",
+  );
+  expect(append).toHaveBeenCalledOnce();
+  expect(append.mock.calls[0]?.[0]).toMatchObject({
+    type: "effect.recorded",
+    payload: { tool: "end_call", callId: "call-1", title: "Weather", farewell: "Talk soon!" },
   });
 });

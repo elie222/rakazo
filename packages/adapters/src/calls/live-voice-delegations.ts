@@ -1,4 +1,4 @@
-import { announcesHangUp, isFarewell } from "@rakazo/core";
+import { announcesHangUp, asksToHangUp, isFarewell } from "@rakazo/core";
 import { LIVE_VOICE_DELEGATION_REPLIES } from "./live-voice.prompt.js";
 
 const MAX_PENDING_BYTES = 64 * 1024;
@@ -6,8 +6,11 @@ const MAX_PENDING_LINES = 256;
 /** Some requests never get a result of their own, such as words that joined work under way. */
 const MAX_REQUESTS = 100;
 
-/** After a goodbye the model has this long to answer it before the call ends. */
-const GOODBYE_TIMEOUT_MS = 5_000;
+/**
+ * A goodbye can be meant for someone else in the room, so the caller has this long to go on. Their
+ * next words are known only about a second after they began.
+ */
+const GOODBYE_QUIET_MS = 6_000;
 
 interface LiveVoiceDelegationHost {
   /** Adds a line to the chat. Lines and sent words land in the order they were given. */
@@ -40,6 +43,9 @@ export class LiveVoiceDelegations {
   saidGoodbye = false;
   private pendingBytes = 0;
   private goodbye: ReturnType<typeof setTimeout> | undefined;
+  private askedToHangUp = false;
+  /** The caller said words whose line is not finished yet. */
+  private callerMidLine = false;
   /** Lines of the model that the caller heard to the end. */
   private linesHeard = 0;
   /** How many of them came before the caller's last words, and before each request. */
@@ -54,9 +60,11 @@ export class LiveVoiceDelegations {
 
   /** The caller goes on talking, so an earlier goodbye no longer ends the call. */
   speaking(): void {
+    this.callerMidLine = true;
     clearTimeout(this.goodbye);
     this.goodbye = undefined;
     this.saidGoodbye = false;
+    this.askedToHangUp = false;
   }
 
   /** The model is in the middle of a line. */
@@ -87,10 +95,14 @@ export class LiveVoiceDelegations {
   }
 
   heard(text: string): void {
+    const farewell = isFarewell(text);
+    if (!farewell) this.speaking();
+    this.callerMidLine = false;
+    this.askedToHangUp = asksToHangUp(text);
     this.heardBefore = this.linesHeard;
     if (this.reply.length) this.flush();
     if (!this.hold(this.unrecorded, text)) return;
-    if (isFarewell(text)) this.sayingGoodbye();
+    if (farewell) this.sayingGoodbye();
   }
 
   /** `relayed` lines read out an answer the bot has already written in the chat. */
@@ -99,7 +111,8 @@ export class LiveVoiceDelegations {
     this.openLine = undefined;
     if (!relayed) this.acknowledged = true;
     // The model often says this without handing it over. Work under way ends the call itself.
-    if (!relayed && announcesHangUp(text)) {
+    // To a caller who has begun to say more, it only answers what they said before.
+    if (!relayed && !this.callerMidLine && announcesHangUp(text)) {
       this.saidGoodbye = true;
       if (!this.host.underWay()) this.sayingGoodbye();
     }
@@ -108,12 +121,17 @@ export class LiveVoiceDelegations {
     // An acknowledgement can precede a handoff by any amount. Until the next turn,
     // only the live transcript should show words that send() might still write.
     if (goodbye || !this.unrecorded.length) this.flush();
-    if (goodbye) this.host.hangUpAfterWords(() => this.goodbye === goodbye);
-    else this.host.waiting();
+    if (!goodbye) this.host.waiting();
+    else if (this.askedToHangUp) this.host.hangUpAfterWords(() => this.goodbye === goodbye);
   }
 
   private sayingGoodbye(): void {
-    this.goodbye ??= setTimeout(() => this.host.hangUp(), GOODBYE_TIMEOUT_MS);
+    if (this.goodbye) return;
+    const goodbye = setTimeout(
+      () => this.host.hangUpAfterWords(() => this.goodbye === goodbye),
+      GOODBYE_QUIET_MS,
+    );
+    this.goodbye = goodbye;
   }
 
   /** End an oversized turn intact. Sending only its tail could change the caller's request. */
@@ -142,6 +160,7 @@ export class LiveVoiceDelegations {
 
   end(): void {
     clearTimeout(this.goodbye);
+    this.goodbye = undefined;
     this.flush();
   }
 

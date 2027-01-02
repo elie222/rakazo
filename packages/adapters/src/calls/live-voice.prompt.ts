@@ -35,6 +35,14 @@ export const LIVE_VOICE_TOOL_REPLIES = {
     }Say now, before anything else, that the connection dropped and briefly what they missed, in their language. Then go on from there.`,
 } as const;
 
+/** What the bot's own `end_call` returns to it. */
+export const END_CALL_RESULTS = {
+  ending:
+    "Your farewell is being spoken, and the call ends unless the user goes on talking. If they only say goodbye back, call end_call again. Finish any remaining work as a normal chat reply.",
+  ended:
+    "Call ended and your farewell was spoken. The user is now reading, not listening: finish any remaining work as a normal chat reply with full formatting.",
+} as const;
+
 /** Stands in the record of a call after the words that the model handed over. */
 export const LIVE_VOICE_HANDED_OVER = "(You handed this to the backend.)";
 

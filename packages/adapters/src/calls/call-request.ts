@@ -10,6 +10,7 @@ import {
   callIsRinging,
   callRequestBlock,
   callRequestClientNonce,
+  isLiveCallClientNonce,
   phoneCallSettings,
   ringingCall,
   sliceWellFormed,
@@ -30,6 +31,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { publishMessage, runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
+import { END_CALL_RESULTS } from "./live-voice.prompt.js";
 
 const REASON_MAX = 120;
 const OPENING_MAX = 240;
@@ -441,29 +443,68 @@ export async function reconcileCallRequests(deps: { prisma: PrismaClient; jobs: 
   }
 }
 
-/** end_call: titles the call's chat marker and records that the call ended. */
+type CallEndDeps = Pick<ExecutorDeps, "prisma" | "events" | "runLease">;
+type CallEndRun = { id: string; spaceId: string; threadId: string; botId: string; trigger: string };
+
+const callMarkerNonce = (callId: string) => `${CALL_CLIENT_NONCE_PREFIX}${callId}:marker`;
+
+const findCallMarker = (deps: CallEndDeps, threadId: string, callId: string) =>
+  deps.prisma.message.findUnique({
+    where: { threadId_clientNonce: { threadId, clientNonce: callMarkerNonce(callId) } },
+    select: { id: true, blocks: true },
+  });
+
+/** The title and farewell of an `end_call`, from its arguments or the effect it recorded. */
+export function callEndArgs(value: unknown): { title: string; farewell: string } {
+  const { title, farewell } = (value ?? {}) as Record<string, unknown>;
+  return {
+    title: sliceWellFormed(String(title ?? "").trim(), 40),
+    farewell: sliceWellFormed(String(farewell ?? "").trim(), 160),
+  };
+}
+
+/**
+ * end_call. Devices hang up as soon as they read that the call ended, but on a live call the caller
+ * may still be talking. There it only asks the live voice, which records the end when it hangs up.
+ */
 export async function endCallFromTool(
-  deps: ExecutorDeps,
-  run: { id: string; spaceId: string; threadId: string; botId: string; trigger: string },
+  deps: CallEndDeps,
+  run: CallEndRun,
   threadId: string,
   botId: string,
   args: Record<string, unknown>,
   callClientNonceForRun: string | null | undefined,
 ) {
   const callId = callIdFromClientNonce(callClientNonceForRun);
-  const title = sliceWellFormed(String(args.title ?? "").trim(), 40);
-  const farewell = sliceWellFormed(String(args.farewell ?? "").trim(), 160);
+  const end = callEndArgs(args);
+  const live = callId && isLiveCallClientNonce(callClientNonceForRun);
+  if (live && !(await findCallMarker(deps, threadId, callId))) {
+    await deps.events.append({
+      spaceId: run.spaceId,
+      threadId,
+      botId,
+      runId: run.id,
+      type: "effect.recorded",
+      payload: { tool: "end_call", callId, ...end },
+    });
+    return { ok: END_CALL_RESULTS.ending };
+  }
+  await recordCallEnd(deps, { ...run, threadId, botId }, callId, end);
+  return { ok: END_CALL_RESULTS.ended };
+}
+
+/** Titles the call's chat marker and tells every device that the call ended. */
+export async function recordCallEnd(
+  deps: CallEndDeps,
+  run: CallEndRun,
+  callId: string | undefined,
+  { title, farewell }: { title: string; farewell: string },
+): Promise<void> {
+  const { threadId, botId } = run;
   // The client may have hung up first and already closed the card: title that
   // marker instead of leaving a second one behind. The marker's deterministic
   // nonce is the idempotency key, so a resumed run cannot double-publish.
-  const nonce = callId ? `${CALL_CLIENT_NONCE_PREFIX}${callId}:marker` : undefined;
-  const findMarker = async () =>
-    nonce
-      ? await deps.prisma.message.findUnique({
-          where: { threadId_clientNonce: { threadId: threadId, clientNonce: nonce } },
-          select: { id: true, blocks: true },
-        })
-      : null;
+  const findMarker = async () => (callId ? findCallMarker(deps, threadId, callId) : null);
   let existing = await findMarker();
   let markerId = "";
   let changed = true;
@@ -475,7 +516,7 @@ export async function endCallFromTool(
         "bot",
         [{ kind: "voice_call", ...(callId ? { callId } : {}), title, farewell }],
         true,
-        nonce,
+        callId && callMarkerNonce(callId),
       );
       markerId = marker?.id ?? "";
     } catch (error) {
@@ -525,7 +566,4 @@ export async function endCallFromTool(
       },
     });
   }
-  return {
-    ok: "Call ended and your farewell was spoken. The user is now reading, not listening: finish any remaining work as a normal chat reply with full formatting.",
-  };
 }

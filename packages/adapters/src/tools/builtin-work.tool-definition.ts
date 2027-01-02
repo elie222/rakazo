@@ -370,7 +370,7 @@ export const workTools: ConnectorTool[] = [
   {
     name: "end_call",
     description:
-      "End the current voice call. Call this when the user asks to hang up or end the call, or the conversation is clearly finished. Your farewell is spoken as the call ends, so do not also say goodbye in text; finish any remaining work in chat afterwards.",
+      "End the current voice call. Call this when the user says goodbye to you, not to someone nearby, or asks to end the call. Your farewell is spoken as the call ends, so do not also say goodbye in text; finish any remaining work in chat afterwards.",
     inputSchema: {
       type: "object",
       properties: {

@@ -1,14 +1,12 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
-import {
-  BACKGROUND_HELPER_TRIGGER,
-  CALL_CLIENT_NONCE_PREFIX,
-  HELPER_RESULT_TRIGGER,
-} from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER, isRecord } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsTenant, storedMessageBlocks } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { USER_PROGRESS_CLIENT_NONCE_PREFIX } from "../runs/lifecycle/user-progress.js";
+import { callEndArgs } from "./call-request.js";
+import type { LiveVoiceEnd } from "./live-voice-ending.js";
 import type { LiveVoiceNews } from "./live-voice-news.js";
 import { liveVoiceFailure } from "./live-voice-news.js";
 
@@ -73,6 +71,8 @@ export class LiveVoiceRuns {
   private subscription: Promise<() => Promise<void>> | undefined;
   private checking = false;
   private changed = false;
+  /** The last effect looked at of each run, so an `end_call` counts once. */
+  private readonly effectSeqs = new Map<string, number>();
 
   constructor(
     private readonly deps: { prisma: PrismaClient; realtime: Pick<RealtimeFanout, "subscribe"> },
@@ -80,8 +80,8 @@ export class LiveVoiceRuns {
     private readonly chat: { threadId: string; botId: string; voiceCallId: string },
     /** `stillTrue` says whether the news holds at the moment it is spoken. */
     private readonly tell: (callId: string, news: LiveVoiceNews, stillTrue: () => boolean) => void,
-    /** The bot ended the call, with the goodbye it wrote; what it still does is for the chat. */
-    private readonly hangUp: (callId: string, farewell: string) => void,
+    /** The bot wants the call to end; what that run still does is for the chat. */
+    private readonly end: (end: LiveVoiceEnd) => void,
     private readonly callEnded: AbortSignal,
   ) {
     callEnded.addEventListener("abort", () => this.stop(), { once: true });
@@ -176,8 +176,9 @@ export class LiveVoiceRuns {
       select: RUN_SELECT,
     });
     // Read after the runs, so a run seen as ended has already passed on what it did not read,
-    // has started every subagent and result turn it ever will, and has ended the call if it does.
-    if (await this.endedByBot()) return;
+    // has started every subagent and result turn it ever will, and has asked to end the call if it
+    // does.
+    await this.takeEnd(rows);
     await this.followMovedWords();
     const started = await prisma.run.findMany({
       where: {
@@ -193,24 +194,73 @@ export class LiveVoiceRuns {
     }
   }
 
-  /** A watch has only this call, so it cannot learn from the chat that the bot ended it. */
-  private async endedByBot(): Promise<boolean> {
+  private async takeEnd(rows: RunRow[]): Promise<void> {
     const { threadId, voiceCallId } = this.chat;
-    const marker = await this.deps.prisma.message.findUnique({
+    const effects = await this.deps.prisma.event.findMany({
       where: {
-        threadId_clientNonce: {
-          threadId,
-          clientNonce: `${CALL_CLIENT_NONCE_PREFIX}${voiceCallId}:marker`,
-        },
+        threadId,
+        type: "effect.recorded",
+        OR: rows.map(({ id }) => ({ runId: id, seq: { gt: this.effectSeqs.get(id) ?? 0 } })),
       },
-      select: { id: true, runId: true, blocks: true },
+      orderBy: { seq: "asc" },
+      select: { seq: true, runId: true, payload: true },
     });
-    const run = marker?.runId ? this.runs.get(marker.runId) : undefined;
-    if (!marker || !run || this.callEnded.aborted) return false;
-    const call = storedMessageBlocks(marker).find((block) => block.kind === "voice_call");
-    this.stop();
-    this.hangUp(run.callId, call?.farewell?.trim() ?? "");
-    return true;
+    // Payloads are encrypted, so a query cannot match the call.
+    const event = effects.findLast(
+      ({ payload }) =>
+        isRecord(payload) && payload.tool === "end_call" && payload.callId === voiceCallId,
+    );
+    const unread = event && (await this.unreadAt(event.seq));
+    // Only now, so that a failed read is tried again.
+    for (const { runId, seq } of effects) if (runId) this.effectSeqs.set(runId, seq);
+    if (!event || unread) return;
+    const row = rows.find(({ id }) => id === event.runId);
+    const run = row && this.runs.get(row.id);
+    if (!run || this.callEnded.aborted) return;
+    this.runs.delete(row.id);
+    this.settleWords(row.id);
+    this.end({ ...callEndArgs(event.payload), callId: run.callId, run: row });
+  }
+
+  /**
+   * Whether the bot had yet to read something the caller said when it recorded the event `seq`.
+   * Words that started a run are read from its start and are never claimed. Words that arrive
+   * during the check are newer than the event.
+   */
+  private async unreadAt(seq: number): Promise<boolean> {
+    const known = new Set(this.words.values());
+    const joined = [...known].filter((words) => words.joined);
+    if (!joined.length) return false;
+    const { prisma } = this.deps;
+    const [messages, claims] = await Promise.all([
+      prisma.message.findMany({
+        where: { id: { in: joined.map((words) => words.messageId) } },
+        select: { id: true, seq: true },
+      }),
+      prisma.event.findMany({
+        where: {
+          threadId: this.chat.threadId,
+          runId: { in: joined.map((words) => words.runId) },
+          type: "run.steering.claimed",
+          seq: { lt: seq },
+        },
+        select: { runId: true, payload: true },
+      }),
+    ]);
+    if ([...this.words.values()].some((words) => !known.has(words))) return true;
+    // A claim takes every message below its watermark, which unlike its time cannot drift.
+    return joined.some((words) => {
+      const message = messages.find(({ id }) => id === words.messageId);
+      return (
+        message &&
+        !claims.some(
+          ({ runId, payload }) =>
+            runId === words.runId &&
+            isRecord(payload) &&
+            Number(payload.nextMessageSeq) > message.seq,
+        )
+      );
+    });
   }
 
   private async followMovedWords(): Promise<void> {
