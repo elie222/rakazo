@@ -30,7 +30,18 @@ if [ -d "$MARKETING_DIR" ]; then
   exit 0
 fi
 
-(set +x; git clone --quiet --depth 1 "https://x-access-token:${GITHUB_MARKETING_TOKEN}@${REPO}" "$MARKETING_DIR")
+ASKPASS="$(mktemp "${TMPDIR:-/tmp}/rakazo-git-askpass.XXXXXX")"
+cleanup() { rm -f "$ASKPASS"; }
+trap cleanup EXIT
+cat >"$ASKPASS" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$GITHUB_MARKETING_TOKEN"
+EOF
+chmod 700 "$ASKPASS"
+(
+  set +x
+  GIT_ASKPASS="$ASKPASS" GIT_TERMINAL_PROMPT=0 git clone --quiet --depth 1 "https://x-access-token@${REPO}" "$MARKETING_DIR"
+)
 git -C "$MARKETING_DIR" remote set-url origin "https://${REPO}"
 echo "Cloned marketing pages into $MARKETING_DIR."
 link_marketing_edge
