@@ -3,6 +3,7 @@ import * as Plot from "@observablehq/plot";
 import { MAX_CHART_DATA_ROWS } from "@rakazo/contracts/chart-limits";
 import { chartStyle } from "@rakazo/ui-tokens";
 import { autoType, csvParseRows, tsvParseRows } from "d3-dsv";
+import { collectGraphemes } from "unicode-segmenter/grapheme";
 
 /**
  * Declarative, JSON-only surface over Observable Plot for the render_plot
@@ -752,9 +753,22 @@ const PLOT_MARGINS: Record<string, number> = {
   marginLeft: 40,
 };
 
-function shortName(value: unknown) {
+function shortName(value: unknown, tail = 0) {
   const name = String(value);
-  return name.length > MAX_NAME_LENGTH ? `${name.slice(0, MAX_NAME_LENGTH - 1)}…` : name;
+  const characters = collectGraphemes(name);
+  if (characters.length <= MAX_NAME_LENGTH) return name;
+  const head = characters.slice(0, MAX_NAME_LENGTH - 1 - tail).join("");
+  return `${head}…${characters.slice(characters.length - tail).join("")}`;
+}
+
+/** Names that would read alike cut at the end keep both ends. */
+function nameFormat(names: unknown[]) {
+  const shown = names.map((name) => shortName(name));
+  return (name: unknown) => {
+    const short = shortName(name);
+    const alike = shown.filter((other) => other === short).length > 1;
+    return alike ? shortName(name, MAX_NAME_LENGTH / 2) : short;
+  };
 }
 
 /** Plot sets names whole and flat however narrow the chart; shorten long ones and tilt any that collide. */
@@ -771,7 +785,7 @@ function fitNames({ plotted, svg }: PlotParts, spec: PlotSpec): PlotSpec | undef
     const every = Math.ceil(MIN_NAME_STEP / step);
     // What the chart's author chose comes last, so it wins.
     fitted[axis] = {
-      ...(long && { tickFormat: shortName }),
+      ...(long && { tickFormat: nameFormat(Array.from(domain)) }),
       ...(collide && {
         tickRotate: -45,
         ticks: Array.from(domain).filter((_, index) => index % every === 0),
