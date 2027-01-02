@@ -350,3 +350,9 @@ function toolResultTextParts(data: unknown): string[] {
   }
   return [];
 }
+
+export function withoutCallLogs(data: unknown): unknown {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  const { logId: _logId, logIds: _logIds, ...rest } = data as Record<string, unknown>;
+  return rest;
+}

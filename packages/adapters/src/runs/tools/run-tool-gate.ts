@@ -45,6 +45,7 @@ import {
   isAutoReviewCheckerConfigured,
   resolveAutoReviewChecker,
 } from "../../approvals/auto-review.js";
+import { deploymentPolicyRefusal } from "../../approvals/deployment-policy.js";
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
@@ -283,6 +284,21 @@ export async function gateToolCall(
   if (writeFilePath !== undefined && args.path !== writeFilePath) {
     args = { ...args, path: writeFilePath };
     effectRequest = args;
+  }
+  // The deployment's own rules refuse a call before the space's do and, like a rule that blocks
+  // the tool, they also refuse one resumed after a person approved it.
+  const policyRefusal = await deploymentPolicyRefusal(deps.deploymentPolicy, {
+    userId: run.userId,
+    spaceId: run.spaceId,
+    botId: ctx.bot.id,
+    runId,
+    tool: name,
+    actions: approvalToolNames,
+    args,
+  });
+  if (policyRefusal) {
+    await auditToolCall(ctx, name, "denied", { reason: "deployment_policy" });
+    return { result: refusal("deployment_policy", policyRefusal) };
   }
   // Judged on where the write lands, so links, separate git dirs, and shell rc files still ask.
   const writesCommandControl =
