@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { afterReplySent, typeReply } from "./reply";
+import { afterReplySent, typeReply } from "./reply.js";
 
 it("keeps a started reply on its recipient until the draft is emptied", () => {
   const first = { address: "ada@example.com", inReplyToMessageId: "message-1" };
