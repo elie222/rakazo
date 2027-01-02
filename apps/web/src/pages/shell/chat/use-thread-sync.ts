@@ -38,7 +38,6 @@ import {
   firstVisibleTranscriptRow,
   transcriptCanSnapAfterFrame,
   transcriptIsNearEnd,
-  transcriptRowTop,
 } from "../../../lib/chat/transcript-scroll";
 import { relistPagesForBlocks } from "../../../lib/pages/page-actions";
 import { markOnce } from "../../../lib/platform/performance";
@@ -487,11 +486,6 @@ export function useThreadSync({
       return;
     // Prepending older messages to a search window still leaves its newer messages missing.
     const scrollElement = messageScroll.current;
-    // Hold the first visible row steady: a plain height delta would also count
-    // content appended at the bottom while the older page was loading.
-    const anchorRow = firstVisibleTranscriptRow(scrollElement);
-    const anchorTop = anchorRow ? transcriptRowTop(anchorRow) : null;
-    const previousHeight = scrollElement?.scrollHeight ?? 0;
     const epoch = historyEpoch.current;
     const before = snapshot.olderCursor;
     const stillCurrent = () =>
@@ -516,16 +510,21 @@ export function useThreadSync({
         page.threadId !== snapshot.threadId
       )
         return;
+      // Hold the first visible row where it is on the screen. A windowed list moves the scroll
+      // for the new rows itself, so only what is left may be added here.
+      const anchorRow = firstVisibleTranscriptRow(scrollElement);
+      const anchorTop = anchorRow?.getBoundingClientRect().top;
+      const { scrollTop = 0, scrollHeight = 0 } = scrollElement ?? {};
       expandedHistoryThread.current = page.threadId;
       updateSnapshot((prev) => prependThreadMessagePage(prev, page));
       window.requestAnimationFrame(() => {
         const element = messageScroll.current;
         // The saved row and height belong to this history and this particular viewport.
         if (!element || element !== scrollElement || !stillCurrent()) return;
-        element.scrollTop +=
-          anchorRow?.isConnected && anchorTop !== null
-            ? transcriptRowTop(anchorRow) - anchorTop
-            : element.scrollHeight - previousHeight;
+        element.scrollTop =
+          anchorRow?.isConnected && anchorTop !== undefined
+            ? element.scrollTop + anchorRow.getBoundingClientRect().top - anchorTop
+            : scrollTop + element.scrollHeight - scrollHeight;
       });
     } finally {
       if (pendingHistory.current === request) {

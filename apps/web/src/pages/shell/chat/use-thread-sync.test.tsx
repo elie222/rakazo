@@ -614,7 +614,12 @@ it("anchors Load earlier on the first visible row, not the whole height delta", 
   // A fake scroller whose height can grow while the older page loads, the way
   // a streaming reply appends content at the bottom during the fetch.
   const height = { now: 1000 };
-  const rowBelow = { offsetTop: 600, offsetHeight: 200, isConnected: true };
+  const rowBelow = {
+    offsetTop: 600,
+    offsetHeight: 200,
+    isConnected: true,
+    getBoundingClientRect: () => ({ top: rowBelow.offsetTop - scroller.scrollTop }) as DOMRect,
+  };
   const scroller = {
     scrollTop: 500,
     get scrollHeight() {
@@ -623,11 +628,7 @@ it("anchors Load earlier on the first visible row, not the whole height delta", 
     querySelectorAll: (selector: string) => (selector === "[data-message-id]" ? [rowBelow] : []),
   };
   const page = { threadId: "thread-1", messages: [], olderCursor: null };
-  const messages = vi.fn(async () => {
-    // The reply grew 250px at the bottom while the older page was loading.
-    height.now += 250;
-    return page;
-  });
+  const messages = vi.fn(async () => page);
   const snapshot = { botId: "bot-1", threadId: "thread-1", olderCursor: "cursor-1" };
   const input = syncInput({
     inGroup: false,
@@ -640,9 +641,11 @@ it("anchors Load earlier on the first visible row, not the whole height delta", 
     snapshot: snapshot as never,
     snapshotRef: ref(snapshot),
     updateSnapshot: vi.fn(() => {
-      // Prepending the older page grows the content above the reader by 400px.
-      height.now += 400;
+      // Prepending the older page grows the content above the reader by 400px, of which a
+      // windowed list makes up 300px itself, and the reply grows 250px at the bottom.
+      height.now += 650;
       rowBelow.offsetTop += 400;
+      scroller.scrollTop += 300;
     }),
     messageScroll: ref(scroller),
   } as never;
@@ -659,8 +662,7 @@ it("anchors Load earlier on the first visible row, not the whole height delta", 
     await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
   });
 
-  // Only the prepended page (400px) may move the reader; the 250px appended
-  // at the bottom during the fetch must not.
+  // Only the prepended page (400px) may move the reader, and only once.
   expect(scroller.scrollTop).toBe(900);
   act(() => root.unmount());
   expect(queryClient.getQueryData(["thread"])).toEqual(snapshot);
