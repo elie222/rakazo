@@ -81,9 +81,14 @@ function cleanWords(text: string): string {
 
 /**
  * Counts down an interim phrase heard over a reply: one that stands for
- * INTERIM_BARGE_IN_MS calls `onBargeIn`, and anything that no longer qualifies resets it.
+ * `delayMs` (defaults to `INTERIM_BARGE_IN_MS`) calls `onBargeIn`, and anything
+ * that no longer qualifies resets it.
  */
-export function createInterimBargeIn(onBargeIn: () => void) {
+export function createInterimBargeIn(onBargeIn: () => void, options?: { delayMs?: number }) {
+  const delayMs =
+    typeof options?.delayMs === "number" && Number.isFinite(options.delayMs) && options.delayMs >= 0
+      ? options.delayMs
+      : INTERIM_BARGE_IN_MS;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const clear = () => {
     if (timer) clearTimeout(timer);
@@ -99,7 +104,7 @@ export function createInterimBargeIn(onBargeIn: () => void) {
       timer = setTimeout(() => {
         timer = null;
         onBargeIn();
-      }, INTERIM_BARGE_IN_MS);
+      }, delayMs);
     },
     clear,
   };
