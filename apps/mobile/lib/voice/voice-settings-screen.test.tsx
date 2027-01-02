@@ -547,3 +547,65 @@ it("picks the call model and offers the voices it speaks", async () => {
   await render();
   expect(pressed("Marin")).toBeUndefined();
 });
+
+it("offers standard voices first and still names a saved community voice", async () => {
+  const standard = [{ id: "std-1", label: "Ava", standard: true }];
+  const community = [
+    { id: "com-1", label: "Morgan" },
+    { id: "com-2", label: "Casey" },
+  ];
+  const calls: Array<[string, unknown]> = [];
+  let late: Promise<unknown> | undefined;
+  mocks.rpc = async (method, input) => {
+    calls.push([method, input]);
+    if (method === "voice/catalog")
+      return [
+        {
+          id: "fish-audio",
+          name: "Fish Audio",
+          description: "",
+          transcribe: true,
+          standardVoices: true,
+          voiceLookup: true,
+        },
+      ];
+    if (method === "voice/credentials")
+      return [{ id: "cred", provider: "fish-audio", voiceId: "com-1" }];
+    if (method === "voice/status")
+      return { configured: true, ready: true, provider: "fish-audio", voiceId: "com-1" };
+    if (method === "voice/lookupVoice") return community[0];
+    if (method === "voice/voices")
+      return (input as { standardOnly?: boolean }).standardOnly ? standard : (late ?? community);
+    return [];
+  };
+  const sent = (name: string) =>
+    calls.filter(([method]) => method === name).map(([, input]) => input);
+  const filter = () => toggle("Standard voices only");
+  const listed = () =>
+    [...container.querySelectorAll("button[aria-pressed]")]
+      .map((node) => node.textContent)
+      .filter((label) => label !== "Fish Audio" && label !== "This device");
+  await render();
+  expect(filter().checked).toBe(true);
+  expect(sent("voice/voices")).toEqual([
+    { provider: "fish-audio", scope: "account", standardOnly: true },
+  ]);
+  expect(listed()).toEqual(["Morgan", "Ava"]);
+
+  await act(async () => filter().click());
+  expect(filter().checked).toBe(false);
+  expect(listed()).toEqual(["Morgan", "Casey"]);
+
+  await act(async () => filter().click());
+  const held = deferred<unknown>();
+  late = held.promise;
+  await act(async () => filter().click());
+  await act(async () => filter().click());
+  await act(async () => held.resolve(community));
+  expect(filter().checked).toBe(true);
+  expect(listed()).toEqual(["Morgan", "Ava"]);
+  expect(sent("voice/lookupVoice")).toEqual([
+    { provider: "fish-audio", scope: "account", voiceId: "com-1" },
+  ]);
+  expect(sent("voice/setVoice")).toEqual([]);
+});

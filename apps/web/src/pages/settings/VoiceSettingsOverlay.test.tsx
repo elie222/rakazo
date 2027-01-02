@@ -13,6 +13,7 @@ const voice = vi.hoisted(() => ({
   credentials: vi.fn(),
   status: vi.fn(),
   voices: vi.fn(),
+  lookupVoice: vi.fn(),
   models: vi.fn(),
   connect: vi.fn(),
   disconnect: vi.fn(),
@@ -1640,6 +1641,102 @@ it("follows cloud and personal defaults from another client and can reactivate t
     await act(async () => root.unmount());
     container.remove();
     client.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("offers standard voices first and still names a saved community voice", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const standard = [{ id: "std-1", label: "Ava", standard: true }];
+  const community = [
+    { id: "com-1", label: "Morgan" },
+    { id: "com-2", label: "Casey" },
+  ];
+  voice.catalog.mockReset().mockResolvedValue([
+    {
+      id: "fish-audio",
+      name: "Fish Audio",
+      description: "",
+      transcribe: true,
+      standardVoices: true,
+      voiceLookup: true,
+    },
+    { id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true },
+  ]);
+  voice.credentials.mockReset().mockResolvedValue([
+    { ...fish, voiceId: "com-1" },
+    { ...eleven, voiceId: "" },
+  ]);
+  voice.status.mockReset().mockResolvedValue({ ready: true, provider: "fish-audio" });
+  voice.voices
+    .mockReset()
+    .mockImplementation(
+      async ({ provider, standardOnly }: { provider?: string; standardOnly?: boolean }) =>
+        provider === "elevenlabs"
+          ? [{ id: "rachel", label: "Rachel" }]
+          : standardOnly
+            ? standard
+            : community,
+    );
+  voice.lookupVoice.mockReset().mockResolvedValue(community[0]);
+  voice.setVoice.mockReset();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const filter = () =>
+    [...container.querySelectorAll<HTMLElement>('[role="switch"]')].find((entry) =>
+      document
+        .getElementById(entry.getAttribute("aria-labelledby") ?? "")
+        ?.textContent?.includes("Standard voices only"),
+    );
+  const toggle = () => act(async () => filter()!.click());
+  const voiceSelect = () => selects(container)[1]!;
+  const listedVoices = async () => {
+    await act(async () => voiceSelect().click());
+    const labels = [...document.querySelectorAll('[role="option"]')].map(
+      (option) => option.textContent,
+    );
+    await act(async () => voiceSelect().click());
+    return labels;
+  };
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(<VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />),
+      );
+    });
+    expect(filter()?.getAttribute("aria-checked")).toBe("true");
+    expect(voice.voices.mock.calls.map(([input]) => input)).toEqual([
+      { provider: "fish-audio", scope: "account", standardOnly: true },
+    ]);
+    expect(voiceSelect().textContent).toBe("Morgan");
+    expect(await listedVoices()).toEqual(["Morgan", "Ava"]);
+
+    await toggle();
+    expect(filter()?.getAttribute("aria-checked")).toBe("false");
+    expect(await listedVoices()).toEqual(["Morgan", "Casey"]);
+
+    await toggle();
+    const late = deferred<typeof community>();
+    voice.voices.mockImplementationOnce(() => late.promise);
+    await toggle();
+    await toggle();
+    await act(async () => late.resolve(community));
+    expect(filter()?.getAttribute("aria-checked")).toBe("true");
+    expect(await listedVoices()).toEqual(["Morgan", "Ava"]);
+    expect(voice.lookupVoice).toHaveBeenCalledTimes(1);
+
+    // A provider that cannot tell its voices apart keeps the plain request and shows no switch.
+    await choose(selects(container)[0], "ElevenLabs");
+    expect(filter()).toBeUndefined();
+    expect(voice.voices.mock.lastCall?.[0]).toStrictEqual({
+      provider: "elevenlabs",
+      scope: "account",
+    });
+    expect(voice.setVoice).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
     vi.unstubAllGlobals();
   }
 });

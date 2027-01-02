@@ -52,45 +52,21 @@ import {
   saveWaitSoundEnabled,
 } from "../../lib/calls/call-sounds";
 import { native, useThemedStyles } from "../../lib/native/native";
-import { queryClient, rpcQuery } from "../../lib/query/query";
-import type { SettingsTarget } from "../../lib/query/settings-target";
+import { queryClient } from "../../lib/query/query";
 import { settingsRpc, settingsTarget } from "../../lib/query/settings-target";
 import { loadDeviceVoiceEnabled, saveDeviceVoiceEnabled } from "../../lib/voice/device-voice";
 import { VoiceIdLookupSection } from "../../lib/voice/VoiceIdLookupSection";
 import { speakText } from "../../lib/voice/voice";
+import {
+  cachedVoiceSettings,
+  modelsRead,
+  voiceLookupRead,
+  voiceReads,
+  voicesRead,
+} from "../../lib/voice/voice-reads";
 import { createVoiceStyles } from "../../lib/voice/voice-settings-styles";
 
 const DEVICE_CHOICE = "device";
-
-/** A Space's override is read from that Space even when another one is selected. */
-const targetSpace = (target: SettingsTarget) =>
-  target.scope === "space" ? target.spaceId : undefined;
-const voiceReads = (target: SettingsTarget) => {
-  const input = { scope: target.scope };
-  const spaceId = targetSpace(target);
-  return {
-    catalog: rpcQuery("voice/catalog", undefined, spaceId),
-    credentials: rpcQuery("voice/credentials", input, spaceId),
-    status: rpcQuery("voice/status", input, spaceId),
-  };
-};
-const voicesRead = (target: SettingsTarget, provider: string) =>
-  rpcQuery("voice/voices", { provider, scope: target.scope }, targetSpace(target));
-const modelsRead = (target: SettingsTarget, provider: string) =>
-  rpcQuery("voice/models", { provider, scope: target.scope }, targetSpace(target));
-
-/** What this screen showed last in this space, so a revisit paints it before refreshing. */
-function cachedVoiceSettings(target: SettingsTarget) {
-  const reads = voiceReads(target);
-  const catalog = queryClient.getQueryData(reads.catalog.queryKey);
-  const credentials = queryClient.getQueryData(reads.credentials.queryKey);
-  const status = queryClient.getQueryData(reads.status.queryKey);
-  if (!catalog || !credentials || !status) return null;
-  const provider = selectVoiceProvider(catalog, status, credentials);
-  const credential = credentials.find((entry) => entry.provider === provider);
-  const voices = credential ? queryClient.getQueryData(voicesRead(target, provider).queryKey) : [];
-  return { catalog, credentials, status, provider, credential, voices: voices ?? [] };
-}
 
 /**
  * The voice that reads replies out loud. Opened with a Space, it edits that Space's override;
@@ -145,6 +121,9 @@ export default function VoiceSettings() {
   // The provider chosen last, ahead of the render that shows it, so a field still showing the
   // previous provider cannot type into the next one.
   const selectedProvider = useRef(provider);
+  const [standardOnly, setStandardOnly] = useState(true);
+  // Read by loads that started before the switch was flipped.
+  const standardOnlyRef = useRef(standardOnly);
   // Every load and action bumps this, so an older refresh never lands over a newer choice.
   const loadRevision = useRef(0);
   const speechModelSave = useRef<string | null>(null);
@@ -203,7 +182,11 @@ export default function VoiceSettings() {
       if (!edited.current.has("voiceId")) setVoiceId(cred?.voiceId ?? "");
       restoreDraft(cred);
       if (cred) {
-        const nextVoices = await fetchFresh(queryClient, voicesRead(target, selected), fresh);
+        const nextVoices = await fetchFresh(
+          queryClient,
+          voicesRead(target, nextCatalog, selected, standardOnlyRef.current),
+          fresh,
+        );
         if (revision === loadRevision.current) setVoices(nextVoices);
       } else {
         setVoices([]);
@@ -404,7 +387,18 @@ export default function VoiceSettings() {
     ? (speechModelChoices.find((model) => model.id === selected.defaultSpeechModel)?.label ??
       selected.defaultSpeechModel)
     : null;
-  const { choices: voiceChoices, rememberVoice } = useVoiceChoices(voices, provider, voiceId);
+  const { choices: voiceChoices, rememberVoice } = useVoiceChoices(
+    voices,
+    provider,
+    voiceId,
+    // The filter can hide the saved voice, whose id would otherwise show as its name.
+    standardOnly &&
+      selected?.standardVoices &&
+      selected.voiceLookup &&
+      credential?.voiceId === voiceId
+      ? () => fetchFresh(queryClient, voiceLookupRead(target, provider, voiceId))
+      : undefined,
+  );
   useEffect(() => {
     if (!listsSpeechModels || !provider) return;
     let current = true;
@@ -476,7 +470,7 @@ export default function VoiceSettings() {
       await Promise.all([
         writeSaved(queryClient, voiceReads(target).credentials.queryKey, merge),
         writeSaved(queryClient, voiceReads(target).status.queryKey, () => savedStatus),
-        writeSaved(queryClient, voicesRead(target, connected.provider).queryKey, () => []),
+        writeSaved(queryClient, voicesRead(target, catalog, connected.provider).queryKey, () => []),
       ]);
       if (deviceSettings && connected.voiceId) await applyAccountVoice();
       settleDraft(modelCredentialId);
@@ -563,7 +557,8 @@ export default function VoiceSettings() {
       if (!edited.current.has("voiceId")) setVoiceId(saved.voiceId ?? "");
       setCredentials(merge);
       await writeSaved(queryClient, voiceReads(target).credentials.queryKey, merge);
-      if (!reuse) await writeSaved(queryClient, voicesRead(target, selected.id).queryKey, () => []);
+      if (!reuse)
+        await writeSaved(queryClient, voicesRead(target, catalog, selected.id).queryKey, () => []);
       await load(selected.id, { keepForm: true, reuse }).catch((err: unknown) => {
         if (!reuse) setVoices([]);
         if (!isCancelledError(err)) setError(errorText(err, t`Could not load voice settings`));
@@ -574,6 +569,24 @@ export default function VoiceSettings() {
       return undefined;
     } finally {
       setPending(null);
+    }
+  }
+
+  async function filterVoices(next: boolean) {
+    const current = voices.find((voice) => voice.id === voiceId);
+    if (current) rememberVoice(current);
+    standardOnlyRef.current = next;
+    setStandardOnly(next);
+    setError(null);
+    if (status) setLoadError(null);
+    const read = load(selected?.id, { keepForm: true });
+    const revision = loadRevision.current;
+    try {
+      await read;
+    } catch (err) {
+      if (revision !== loadRevision.current || isCancelledError(err)) return;
+      setVoices([]);
+      setError(errorText(err, t`Could not load voice settings`));
     }
   }
 
@@ -871,6 +884,16 @@ export default function VoiceSettings() {
                 void saveModel({ realtimeModel }, t`Could not save that call model`)
               }
             />
+          ) : null}
+          {credential && selected.standardVoices ? (
+            <SettingsGroup>
+              <SettingsSwitch
+                label={t`Standard voices only`}
+                value={standardOnly}
+                disabled={pending !== null}
+                onChange={(next) => void filterVoices(next)}
+              />
+            </SettingsGroup>
           ) : null}
           {voices.length || (voiceChoices.length && !selected.freeformVoice) ? (
             <View style={styles.group}>
