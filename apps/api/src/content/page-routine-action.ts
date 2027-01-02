@@ -3,7 +3,7 @@ import { stableStringify } from "@rakazo/adapters";
 import type { Actor, PageRoutineAction } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, Routine } from "@rakazo/db";
-import { IsolationError, TransactionConflictError } from "@rakazo/db";
+import { IsolationError, lockRows, TransactionConflictError } from "@rakazo/db";
 import type { RouterContext } from "../routes/context.js";
 import { routineRunNowTarget } from "../routines/routines.js";
 
@@ -108,17 +108,17 @@ export async function lockPageRoutineAction(
   input: PageRoutineAction & { revision: string },
   { botId, threadId, prompt }: { botId: string; threadId: string; prompt: string },
 ) {
-  // Mode changes lock the thread before the bot. Deletion does the reverse, so never
-  // wait for the bot while holding the thread it may be about to delete.
-  const [thread] = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM threads WHERE id = ${threadId} AND "spaceId" = ${actor.spaceId}
-    FOR KEY SHARE
-  `;
+  const [thread] = await lockRows(
+    tx,
+    { threads: threadId },
+    { mode: "keyShare", spaceId: actor.spaceId },
+  );
   if (!thread) throw new IsolationError();
-  const [bot] = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${actor.spaceId} AND "archivedAt" IS NULL
-    FOR SHARE SKIP LOCKED
-  `;
+  await lockRows(tx, { bots: botId }, { mode: "share", spaceId: actor.spaceId });
+  const bot = await tx.bot.findFirst({
+    where: { id: botId, spaceId: actor.spaceId, archivedAt: null },
+    select: { id: true },
+  });
   if (!bot) throw new TransactionConflictError("The bot is changing. Try again.");
 
   const [locked] = await tx.$queryRaw<{ id: string }[]>`

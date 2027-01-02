@@ -19,6 +19,7 @@ import {
   MAX_VOICE_AUDIO_JSON_BYTES,
   readVoiceJson,
   VoiceProviderRefusedError,
+  VoiceProviderUnavailableError,
   verifyVoiceHttpGet,
   voiceLanguageHint,
   voiceRequestError,
@@ -52,7 +53,9 @@ interface GenerateContentResponse {
   usageMetadata?: {
     promptTokensDetails?: { modality?: string; tokenCount?: number }[];
   };
+  promptFeedback?: { blockReason?: string };
   candidates?: {
+    finishReason?: string;
     content?: {
       parts?: {
         text?: string;
@@ -102,6 +105,20 @@ async function readGeneration(res: Response, operation: string, maxBytes?: numbe
     );
   }
   throw voiceRequestError(res.status, PROVIDER, operation, body);
+}
+
+function isRiffWave(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 && // R
+    bytes[1] === 0x49 && // I
+    bytes[2] === 0x46 && // F
+    bytes[3] === 0x46 && // F
+    bytes[8] === 0x57 && // W
+    bytes[9] === 0x41 && // A
+    bytes[10] === 0x56 && // V
+    bytes[11] === 0x45 // E
+  );
 }
 
 export class GoogleVoiceProvider implements VoiceProvider {
@@ -200,9 +217,28 @@ export class GoogleVoiceProvider implements VoiceProvider {
       (part) => part.inlineData?.data,
     )?.inlineData;
     if (!inline?.data) {
-      throw voiceRequestError(502, PROVIDER, "speaking", body);
+      const blocked =
+        body?.promptFeedback?.blockReason || body?.candidates?.[0]?.finishReason === "SAFETY";
+      throw new VoiceProviderUnavailableError(undefined, {
+        providerStatus: res.status,
+        failureReason: blocked ? "blocked" : "missing_audio",
+      });
     }
-    const raw = Uint8Array.from(Buffer.from(inline.data, "base64"));
+    const raw = typeof inline.data === "string" ? Buffer.from(inline.data, "base64") : undefined;
+    if (!raw?.length) {
+      throw new VoiceProviderUnavailableError(undefined, {
+        providerStatus: res.status,
+        failureReason: "invalid_audio",
+      });
+    }
+    // Gemini 3.8+ TTS returns complete RIFF/WAVE files (including trailing C2PA metadata chunks);
+    // wrapping them in another WAV header plays those metadata bytes as static.
+    if (isRiffWave(raw)) {
+      return {
+        bytes: raw,
+        mimeType: "audio/wav",
+      };
+    }
     const pcmFormat = parsePcmContentType(inline.mimeType ?? null) ?? {
       sampleRate: 24_000,
       channels: 1,

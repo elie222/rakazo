@@ -1,7 +1,6 @@
 import { sliceWellFormed, truncateUtf8 } from "@rakazo/core";
-import { memoryHttpRequest } from "../../../memory/memory-http.js";
+import { memoryServiceRequest } from "../../../memory/memory-http.js";
 import type { LocalServiceConnection } from "../../../network/local-service-endpoint.js";
-import { fetchLocalService } from "../../../network/local-service-endpoint.js";
 
 export const HONCHO_CLOUD_BASE_URL = "https://api.honcho.dev";
 
@@ -63,32 +62,18 @@ async function honchoRequest(
     allowNotFound?: boolean;
   } = {},
 ): Promise<HonchoResponse<unknown>> {
-  const method = options.method ?? "POST";
-  const result = await memoryHttpRequest({
-    url: `${config.baseUrl.replace(/\/+$/, "")}${path}`,
-    method,
-    apiKey: config.apiKey,
-    body: method === "POST" ? body : undefined,
+  return memoryServiceRequest({
+    config,
+    cloudBaseUrl: HONCHO_CLOUD_BASE_URL,
+    path,
+    method: options.method ?? "POST",
+    body,
     timeoutMs: options.timeoutMs ?? HONCHO_TIMEOUT_MS,
     signal: options.signal,
     readJson: options.readJson,
     service: "Honcho",
-    fetch: (url, init) =>
-      config.baseUrl === HONCHO_CLOUD_BASE_URL
-        ? (config.fetch ?? fetch)(url, init)
-        : fetchLocalService(config, url, init),
+    allowNotFound: options.allowNotFound,
   });
-  if (result.ok) return { ok: true, value: result.data };
-  if (result.status === undefined) {
-    return {
-      ok: false,
-      error: result.read
-        ? "Honcho returned an unreadable response."
-        : "Honcho is unreachable or the request timed out.",
-    };
-  }
-  if (result.status === 404 && options.allowNotFound) return { ok: true, value: null };
-  return { ok: false, error: `Honcho request failed: ${result.status}` };
 }
 
 function workspacePath(workspaceId: string): string {

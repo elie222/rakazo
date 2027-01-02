@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
-import { Text } from "react-email";
 import { Button, emailText, FinePrint, message } from "./email.js";
+import { Text } from "./email-elements.js";
 
 export function organizationInvitationEmail(
   to: string,

@@ -164,8 +164,11 @@ eas update --platform all --channel production --environment production --messag
 ### Update signing
 
 Builds verify update signatures once `apps/mobile/certs/certificate.pem` is
-committed; without it, updates stay unsigned. To turn signing on, from
-`apps/mobile`:
+committed; without it, updates stay unsigned. EAS Update code signing requires
+an Expo Production or Enterprise plan (or a self-hosted `expo-updates` server)
+— committing the certificate on a lower EAS plan will break OTA publishing
+because builds carrying the certificate reject unsigned updates. To turn signing
+on, from `apps/mobile`:
 
 1. Run `npx expo-updates codesigning:generate --key-output-directory ~/rakazo-update-keys --certificate-output-directory certs --certificate-validity-duration-years 10 --certificate-common-name "Rakazo updates"`.
    Keep the key directory outside the repository.

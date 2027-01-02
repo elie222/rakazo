@@ -1,4 +1,5 @@
-import { extractForcedSkillName, routineSkillSnapshot } from "@rakazo/core";
+import type { BotSkillScope } from "@rakazo/core";
+import { extractForcedSkillName, filterSkillsForBot, routineSkillSnapshot } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { ROUTINE_WATCH_NOTE_START } from "../../routines/routine-watch.prompt.js";
 import { listAgentSkillRecords } from "../../tools/skill-tools.js";
@@ -15,6 +16,7 @@ export async function routineHandoverInstructions(
     prompt: string;
     routinePromptPluginFree: boolean;
     routinePromptSnapshot: boolean;
+    bot?: BotSkillScope | null;
   },
 ) {
   const { prompt, spaceId, userId } = task;
@@ -26,7 +28,10 @@ export async function routineHandoverInstructions(
     return null;
   if (task.routinePromptSnapshot) return task.routinePromptPluginFree ? prompt : null;
   if (!prompt.includes("@") && !extractForcedSkillName(prompt)) return prompt;
-  const skills = await listAgentSkillRecords(prisma, { spaceId, userId });
+  const skills = filterSkillsForBot(
+    await listAgentSkillRecords(prisma, { spaceId, userId }),
+    task.bot ?? undefined,
+  );
   // Unread steering can become a later turn. Keep revocable plugin content out of it.
   const snapshot = routineSkillSnapshot(prompt, skills);
   return snapshot.routinePromptPluginFree ? snapshot.prompt : null;

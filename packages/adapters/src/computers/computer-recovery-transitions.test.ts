@@ -1,3 +1,4 @@
+import { SandboxMemoryFullError } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
 import { damageRecovery, failedProvision, failedReplacementState } from "./computer-recovery.js";
 
@@ -71,6 +72,19 @@ describe("computer recovery transitions", () => {
       });
       expect(failure.kept).toBeUndefined();
       expect(failure.data).toEqual({ state: "quarantined" });
+    },
+  );
+
+  it.each(["stopped", "suspended"])(
+    "keeps a %s computer as it was when there is no memory to start it",
+    (state) => {
+      const failure = failedProvision(
+        { ...existing, state },
+        { ...reconnect, reconnecting: false, error: new SandboxMemoryFullError() },
+      );
+      expect(failure.data).toEqual({ state });
+      expect(failure.releaseControl).toBe(false);
+      expect(failure.kept).toBeUndefined();
     },
   );
 

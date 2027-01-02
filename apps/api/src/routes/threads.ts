@@ -51,7 +51,7 @@ import {
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
-import { listDashboardCards } from "../threads/dashboard.js";
+import { dismissDashboardCard, listDashboardCards } from "../threads/dashboard.js";
 import {
   addThreadCartItem,
   assertCartCheckoutTarget,
@@ -862,11 +862,15 @@ export function threadsRoutes(ctx: RouterContext) {
         });
         // The call waiting on this card hears it through the thread's events, wherever it runs.
         // The answer is saved: a missed signal only delays it to the waiting call's re-read.
-        if (committed) await deps.events.notify(committed.threadId, committed.seq);
+        if (committed) {
+          await deps.events.notify(committed.threadId, committed.seq);
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "runs");
+        }
         return { ok: true as const };
       }),
       markRead: authed.threads.markRead.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        assertShownThread(target, input.expectedThreadId);
         const read = await markThreadRead(deps.prisma, context.actor, target, {
           displayedSeq: input.displayedSeq,
         });
@@ -934,6 +938,9 @@ export function threadsRoutes(ctx: RouterContext) {
     dashboard: {
       list: authed.dashboard.list.handler(({ context, input }) =>
         listDashboardCards(deps.prisma, context.actor, input),
+      ),
+      dismiss: authed.dashboard.dismiss.handler(({ context, input }) =>
+        dismissDashboardCard({ prisma: deps.prisma, events: deps.events }, context.actor, input),
       ),
     },
   };

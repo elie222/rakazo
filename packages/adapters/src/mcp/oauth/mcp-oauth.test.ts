@@ -8,6 +8,7 @@ import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "../mcp-server-health.js";
 import { MAX_AUTHORIZATION_URL_LENGTH, McpSession } from "../mcp-transport.js";
+import { expectedFailure } from "../sessions/mcp-connection-errors.js";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import { MCP_LOOPBACK_REDIRECT_URI, McpOAuthBroker, StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import type { McpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
@@ -20,6 +21,7 @@ import {
   McpOAuthRefusedError,
   McpOAuthStoreError,
   McpOAuthUnavailableError,
+  McpOAuthUnsupportedAuthError,
   McpReauthorizationRequiredError,
 } from "./mcp-oauth-errors.js";
 import { oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
@@ -108,6 +110,7 @@ async function rejectedOAuthBegin(
   secret?: string,
   put: () => Promise<unknown> = async () => ({ id: "secret-1", ciphertext: "encrypted" }),
   mobileCallback?: string,
+  authMethods?: string[],
 ): Promise<Error> {
   vi.stubGlobal(
     "fetch",
@@ -139,6 +142,7 @@ async function rejectedOAuthBegin(
           response_types_supported: ["code"],
           grant_types_supported: ["authorization_code"],
           code_challenge_methods_supported: ["S256"],
+          ...(authMethods ? { token_endpoint_auth_methods_supported: authMethods } : {}),
         });
       }
       if (register && url === "https://auth.example.test/register" && request.method === "POST") {
@@ -532,7 +536,7 @@ describe("MCP OAuth", () => {
     expect(server.requests[0]?.get("grant_type")).toBe("refresh_token");
     expect(server.requests[0]?.get("refresh_token")).toBe("old-refresh");
     expect(server.requests[0]?.get("client_id")).toBe("client-1");
-    expect(server.requests[0]?.get("resource")).toBe("https://mcp.example.test/");
+    expect(server.requests[0]?.get("resource")).toBe("https://mcp.example.test");
     expect((await shared.stored()).oauth?.tokens).toMatchObject({ refresh_token: "refresh-1" });
     expect(await broker.statusFor(shared.server, shared.context)).toBe("connected");
     // Waiting for another process's refresh must not eat the budget for this one's write.
@@ -1088,6 +1092,72 @@ describe("MCP OAuth", () => {
       }),
     ).rejects.toThrow();
     expect((await shared.stored()).oauth?.tokens).toBeUndefined();
+  });
+
+  it("refreshes with the headers stored now, not those loaded before they changed", async () => {
+    const auth = rotatingAuthServer();
+    const apiKeys: Array<string | null> = [];
+    const material = expiringMaterial(EXPIRED());
+    // The token endpoint is on the server's own origin.
+    const resource = "https://auth.example.test/mcp";
+    material.oauth.discoveryState.resourceMetadata.resource = resource;
+    const shared = sharedCredentials(
+      { ...material, headers: { "X-Api-Key": "old-key" } },
+      resource,
+    );
+    const { provider } = await shared.startProcess(async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (request.method === "POST") apiKeys.push(request.headers.get("x-api-key"));
+      return auth.fetch(input, init);
+    });
+    await shared.replaceStored({ ...material, headers: { "X-Api-Key": "new-key" } });
+
+    expect(await provider.tokens()).toMatchObject({ access_token: "access-1" });
+    expect(apiKeys).toEqual(["new-key"]);
+  });
+
+  it("keeps a moved server's headers from the origin its sign-in began at", async () => {
+    const shared = sharedCredentials(null);
+    const proxyHeaders: Array<string | null> = [];
+    const broker = new McpOAuthBroker(shared.prisma as never, shared.secrets as never, {
+      fetch: vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        if (logicalHref(input, init) !== "https://mcp.example.test/token")
+          throw new Error("Unexpected request");
+        const request = input instanceof Request ? input : new Request(input, init);
+        proxyHeaders.push(request.headers.get("x-api-key"));
+        return Response.json({ access_token: "issued-access", token_type: "Bearer" });
+      }),
+      resolveHostname: TEST_NETWORK.resolveHostname,
+    });
+    const session = await shared.beginSession({
+      oauth: {
+        codeVerifier: "verifier",
+        redirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
+        clientInformation: { client_id: "dynamic-1" },
+        discoveryState: {
+          authorizationServerUrl: "https://mcp.example.test",
+          authorizationServerMetadata: {
+            issuer: "https://mcp.example.test",
+            authorization_endpoint: "https://mcp.example.test/authorize",
+            token_endpoint: "https://mcp.example.test/token",
+            response_types_supported: ["code"],
+          },
+        },
+      },
+    });
+    shared.server.endpoint = "https://moved.example.test/mcp";
+    await shared.replaceStored({ headers: { "X-Api-Key": "moved-key" } });
+
+    await expect(
+      broker.complete({
+        sessionId: session.id,
+        code: "authorization-code",
+        state: session.id,
+        spaceId: shared.context.spaceId,
+        userId: shared.context.userId,
+      }),
+    ).rejects.toThrow();
+    expect(proxyHeaders).toEqual([null]);
   });
 
   it("stores no grant when another process completes a sign-in for a server switched to stdio since", async () => {
@@ -1892,7 +1962,7 @@ describe("MCP OAuth", () => {
       );
     });
 
-    it("asks for a pre-registered client when no advertised method can be performed", () => {
+    it("refuses to register when no advertised method can be performed", () => {
       // Omitting here would register for client_secret_basic, which this server never
       // offered, leaving a client that cannot authenticate. private_key_jwt and mTLS
       // both need key material this client does not hold.
@@ -1903,10 +1973,11 @@ describe("MCP OAuth", () => {
       } catch (error) {
         thrown = error;
       }
-      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).toBeInstanceOf(McpOAuthUnsupportedAuthError);
       expect((thrown as Error).message).toContain("private_key_jwt, tls_client_auth");
-      // Routes to the same "enter an OAuth client" state as a server without registration.
-      expect(needsMcpOAuthClient(thrown)).toBe(true);
+      // Not the "enter an OAuth client" state, and still the user's to resolve rather than a bug.
+      expect(needsMcpOAuthClient(thrown)).toBe(false);
+      expect(expectedFailure(thrown)).toBe("reconnect");
     });
 
     it("reads a pre-registered client's document for its scope without judging the method", () => {
@@ -1942,10 +2013,14 @@ describe("MCP OAuth", () => {
     });
   });
 
-  it.each(["https://mcp.example.test", "http://127.0.0.1:8080"])(
-    "drives discovery, registration, PKCE, redirect, and token exchange for %s",
-    async (mcpOrigin) => {
+  it.each([
+    ["https://mcp.example.test", "https://mcp.example.test"],
+    ["http://127.0.0.1:8080", "http://127.0.0.1:8080/mcp"],
+  ])(
+    "drives discovery, registration, PKCE, redirect, and token exchange for %s as resource %s",
+    async (mcpOrigin, resource) => {
       const requests: string[] = [];
+      let exchange: URLSearchParams | undefined;
       let registration: Record<string, unknown> | undefined;
       vi.stubGlobal(
         "fetch",
@@ -1964,7 +2039,7 @@ describe("MCP OAuth", () => {
           }
           if (url.href === `${mcpOrigin}/.well-known/oauth-protected-resource/mcp`) {
             return Response.json({
-              resource: `${mcpOrigin}/mcp`,
+              resource,
               authorization_servers: ["https://auth.example.test"],
             });
           }
@@ -1991,6 +2066,7 @@ describe("MCP OAuth", () => {
             );
           }
           if (url.href === "https://auth.example.test/token" && request.method === "POST") {
+            exchange = new URLSearchParams(await request.text());
             return Response.json({
               access_token: "access-token",
               refresh_token: "refresh-token",
@@ -2059,6 +2135,7 @@ describe("MCP OAuth", () => {
       expect(authorizationUrl.searchParams.get("client_id")).toBe("registered-client-id");
       expect(authorizationUrl.searchParams.get("code_challenge_method")).toBe("S256");
       expect(authorizationUrl.searchParams.get("state")).toBe(started.sessionId);
+      expect(authorizationUrl.searchParams.get("resource")).toBe(resource);
 
       const mobile = await broker.begin({
         serverId: "server-1",
@@ -2083,6 +2160,7 @@ describe("MCP OAuth", () => {
       });
 
       expect(requests).toContain("POST https://auth.example.test/token");
+      expect(exchange?.get("resource")).toBe(resource);
       expect(
         storedPayloads
           .map((value) => JSON.parse(value))
@@ -2244,6 +2322,140 @@ describe("MCP OAuth", () => {
         (value) => value.oauth?.clientInformation?.client_secret === "issued-client-secret",
       ),
     ).toBe(true);
+  });
+
+  it("sends the server's static headers, but none the token request sets itself, to a token endpoint on its origin", async () => {
+    // An access proxy in front of the server checks its headers on every request.
+    const tokenRequests: Array<Record<string, string | null>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const url = new URL(logicalHref(input, init));
+        if (url.href === "https://mcp.example.test/mcp" && request.method === "POST") {
+          return new Response(null, {
+            status: 401,
+            headers: {
+              "WWW-Authenticate":
+                'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+            },
+          });
+        }
+        if (url.href === "https://mcp.example.test/.well-known/oauth-protected-resource/mcp") {
+          return Response.json({
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: ["https://mcp.example.test"],
+          });
+        }
+        if (url.href === "https://mcp.example.test/.well-known/oauth-authorization-server") {
+          return Response.json({
+            issuer: "https://mcp.example.test",
+            authorization_endpoint: "https://mcp.example.test/authorize",
+            token_endpoint: "https://mcp.example.test/token",
+            registration_endpoint: "https://mcp.example.test/register",
+            response_types_supported: ["code"],
+            grant_types_supported: ["authorization_code", "refresh_token"],
+            token_endpoint_auth_methods_supported: ["none"],
+          });
+        }
+        if (url.href === "https://mcp.example.test/register" && request.method === "POST") {
+          return Response.json(
+            {
+              client_id: "public-client-id",
+              redirect_uris: ["http://127.0.0.1:5173/mcp/oauth/callback"],
+              token_endpoint_auth_method: "none",
+            },
+            { status: 201 },
+          );
+        }
+        if (url.href === "https://mcp.example.test/token" && request.method === "POST") {
+          tokenRequests.push({
+            proxy: request.headers.get("cf-access-client-id"),
+            authorization: request.headers.get("authorization"),
+            contentType: request.headers.get("content-type"),
+          });
+          return Response.json({
+            access_token: "access-token",
+            refresh_token: "refresh-token",
+            token_type: "bearer",
+            expires_in: 3600,
+          });
+        }
+        throw new Error(`Unexpected request: ${request.method} ${url}`);
+      }),
+    );
+
+    let secretCounter = 0;
+    const put = vi.fn(async () => {
+      secretCounter += 1;
+      return { id: `secret-${secretCounter}`, ciphertext: `encrypted-${secretCounter}` };
+    });
+    const load = vi.fn(async () =>
+      JSON.stringify({
+        headers: {
+          "CF-Access-Client-Id": "proxy-id",
+          Authorization: "Bearer static",
+          "Content-Type": "application/json",
+        },
+      }),
+    );
+    const server = {
+      id: "server-1",
+      endpoint: "https://mcp.example.test/mcp",
+      secretId: "secret-0",
+    };
+    const secretRow = { id: "secret-0", ciphertext: "encrypted-0" };
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      mcpServer: {
+        findFirst: vi.fn().mockResolvedValue(server),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      secret: {
+        findFirst: vi.fn().mockResolvedValue(secretRow),
+        create: vi.fn().mockResolvedValue({}),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const prisma = {
+      mcpServer: {
+        findFirst: vi.fn().mockResolvedValue(server),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      secret: {
+        findFirst: vi.fn().mockResolvedValue(secretRow),
+        create: vi.fn().mockResolvedValue({}),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      mcpOAuthSession: oauthSessionStore(),
+      deploymentSettings: deploymentOwner("user-1"),
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    };
+    const broker = new McpOAuthBroker(prisma as never, { put, load } as never, TEST_NETWORK, true);
+
+    const started = await broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
+    });
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    await broker.complete({
+      sessionId: started.sessionId,
+      code: "authorization-code",
+      state: started.sessionId,
+      spaceId: "workspace-1",
+      userId: "user-1",
+    });
+
+    expect(tokenRequests).toEqual([
+      {
+        proxy: "proxy-id",
+        authorization: null,
+        contentType: expect.stringContaining("application/x-www-form-urlencoded"),
+      },
+    ]);
   });
 
   it("applies the transport URL policy to OAuth traffic: no plain-HTTP endpoints, no redirects", async () => {
@@ -2724,6 +2936,17 @@ describe("MCP OAuth", () => {
     expect(error).toMatchObject({ code: MCP_OAUTH_CLIENT_REQUIRED });
   });
 
+  it("says why instead of asking for a client when no client could authenticate", async () => {
+    const error = await rejectedOAuthBegin(null, undefined, undefined, undefined, [
+      "private_key_jwt",
+    ]);
+
+    expect(error).not.toBeInstanceOf(McpOAuthClientRequiredError);
+    expect(error.message).toBe(
+      "This server requires an OAuth client-authentication method Rakazo does not support (private_key_jwt).",
+    );
+  });
+
   it("asks for a pre-registered client when the server refuses to register one", async () => {
     const error = await rejectedOAuthBegin(() => new Response("Forbidden", { status: 403 }));
 
@@ -2783,12 +3006,15 @@ describe("MCP OAuth", () => {
       onToken: (request: Request) => Promise<Response | undefined> | Response | undefined,
       {
         challenge = true,
+        challengeScope,
         metadataReads = Number.POSITIVE_INFINITY,
         resourceScopes,
         serverScopes,
         issuer = "https://auth.example.test",
       }: {
         challenge?: boolean;
+        /** The `scope` the challenge names (RFC 6750). */
+        challengeScope?: string;
         metadataReads?: number;
         /** `scopes_supported` the resource publishes (RFC 9728). */
         resourceScopes?: string[];
@@ -2824,8 +3050,7 @@ describe("MCP OAuth", () => {
             return new Response(null, {
               status: 401,
               headers: {
-                "WWW-Authenticate":
-                  'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+                "WWW-Authenticate": `Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"${challengeScope ? `, scope="${challengeScope}"` : ""}`,
               },
             });
           }
@@ -3315,21 +3540,28 @@ describe("MCP OAuth", () => {
       expect(authorizationUrlOf(started).searchParams.get("scope")).toBe("mail.read mail.send");
     });
 
-    it("authorizes with the configured scope when the server challenges", async () => {
-      nonRegisteringAuthServer(() => undefined);
-      const { broker } = brokerWithMaterial({
-        oauthClient: { ...oauthClient, scope: "mail.read mail.send" },
-      });
+    it.each([
+      ["names no scopes", {}],
+      ["publishes its own scopes", { resourceScopes: ["mail.read", "mail.admin"] }],
+      ["names scopes in the challenge", { challengeScope: "mail.admin" }],
+    ])(
+      "authorizes with the configured scope when a server that challenges %s",
+      async (_, server) => {
+        nonRegisteringAuthServer(() => undefined, server);
+        const { broker } = brokerWithMaterial({
+          oauthClient: { ...oauthClient, scope: "mail.read mail.send" },
+        });
 
-      const started = await broker.begin({
-        serverId: "server-1",
-        spaceId: "workspace-1",
-        userId: "user-1",
-        redirectUri: "https://app.example.test/mcp/oauth/callback",
-      });
+        const started = await broker.begin({
+          serverId: "server-1",
+          spaceId: "workspace-1",
+          userId: "user-1",
+          redirectUri: "https://app.example.test/mcp/oauth/callback",
+        });
 
-      expect(authorizationUrlOf(started).searchParams.get("scope")).toBe("mail.read mail.send");
-    });
+        expect(authorizationUrlOf(started).searchParams.get("scope")).toBe("mail.read mail.send");
+      },
+    );
 
     describe("offline_access", () => {
       const begin = {
@@ -3778,6 +4010,31 @@ describe("MCP OAuth", () => {
       expect(url.searchParams.get("access_type")).toBe("offline");
       expect(url.searchParams.get("prompt")).toBe("consent");
       expect(url.searchParams.get("client_id")).toBe("registered-client");
+    });
+
+    it.each([
+      ["names the resource by default", undefined, "https://mcp.example.test/mcp"],
+      ["leaves the resource out when the client blanks it", "resource=", null],
+    ])("%s, at sign-in and at refresh", async (_name, params, resource) => {
+      const client = { ...oauthClient, ...(params ? { authorization_params: params } : {}) };
+      nonRegisteringAuthServer(() => undefined);
+      const started = await brokerWithMaterial({ oauthClient: client }).broker.begin({
+        serverId: "server-1",
+        spaceId: "workspace-1",
+        userId: "user-1",
+        redirectUri: "https://app.example.test/mcp/oauth/callback",
+      });
+      expect(authorizationUrlOf(started).searchParams.get("resource")).toBe(resource);
+
+      const material = expiringMaterial(EXPIRED());
+      material.oauth.discoveryState.resourceMetadata.resource = "https://mcp.example.test/mcp";
+      const server = rotatingAuthServer();
+      const { provider } = await sharedCredentials({
+        ...material,
+        oauthClient: client,
+      }).startProcess(server.fetch);
+      await provider.tokens();
+      expect(server.requests[0]?.get("resource")).toBe(resource);
     });
 
     it("keeps the account's login hint and prompt when Google rejects a stored grant", async () => {
@@ -6010,6 +6267,7 @@ describe("McpOAuthBroker.inspectOAuthRequirements", () => {
     expect(await broker.inspectOAuthRequirements(ENDPOINT)).toEqual({
       oauthClientRequired: true,
       authorizationServer: ISSUER,
+      unsupportedAuthMethods: ["private_key_jwt"],
     });
   });
 

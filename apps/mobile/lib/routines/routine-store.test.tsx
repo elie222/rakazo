@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { Routine } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { act, createElement } from "react";

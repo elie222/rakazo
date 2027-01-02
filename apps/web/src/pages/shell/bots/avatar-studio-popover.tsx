@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { parseWardrobe } from "@rakazo/contracts";
+import { BOT_COLOR_LIST, parseWardrobe } from "@rakazo/contracts";
 import {
   botLookState,
   botLookWithColor,
@@ -11,7 +11,6 @@ import {
 import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
 import { avatarLabel, wardrobeSummaryLabel } from "@rakazo/i18n/avatar-label";
 import {
-  BOT_COLORS,
   BotAvatar,
   Dialog,
   DialogContent,
@@ -125,6 +124,9 @@ export function BotLookPicker({
               <BotShapePreview
                 key={key}
                 shapeIndex={index}
+                label={
+                  organicIdentities ? t`Shape ${index + 1 + organicIdentities.length}` : undefined
+                }
                 color={currentColor}
                 selected={shapeIndex === index}
                 onClick={() => onChange(botLookWithShape(currentColor, index))}
@@ -141,21 +143,21 @@ export function BotLookPicker({
           </div>
         )}
         <div className="grid grid-cols-6 place-items-center gap-2">
-          {BOT_COLORS.map((color) => {
-            const selected = currentColor.toLowerCase() === color.toLowerCase() && !photo;
+          {BOT_COLOR_LIST.map((color) => {
+            const selected = currentColor.toLowerCase() === color.hex.toLowerCase() && !photo;
             return (
               <button
-                key={color}
+                key={color.hex}
                 type="button"
-                onClick={() => onChange(botLookWithColor(value, color))}
-                aria-label={t`Color ${color}`}
+                onClick={() => onChange(botLookWithColor(value, color.hex))}
+                aria-label={color.name}
                 aria-pressed={selected}
                 className={`size-6 rounded-full border transition-transform hover:scale-110 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring ${
                   selected
                     ? "scale-105 border-transparent ring-2 ring-foreground ring-offset-2 ring-offset-popover"
                     : "border-border"
                 }`}
-                style={{ backgroundColor: color }}
+                style={{ backgroundColor: color.hex }}
               />
             );
           })}
@@ -230,6 +232,7 @@ export function AvatarStudioPopover({
   const [open, setDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
   const [dragOver, setDragOver] = useState(false);
+  const [draft, setDraft] = useState({ value, avatarSet });
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [upload] = useState(createAvatarUpload);
@@ -240,6 +243,21 @@ export function AvatarStudioPopover({
     setDialogOpen(next);
   }
 
+  function openStudio() {
+    setDraft({ value, avatarSet });
+    setOpen(true);
+  }
+
+  function save() {
+    upload.cancel();
+    const valueChanged = draft.value !== value;
+    const setChanged = draft.avatarSet !== avatarSet;
+    if (valueChanged || setChanged) {
+      onChange(draft.value, setChanged ? draft.avatarSet : undefined);
+    }
+    setOpen(false);
+  }
+
   function generatePortrait() {
     setOpen(false);
     onGenerate?.();
@@ -247,14 +265,15 @@ export function AvatarStudioPopover({
 
   function restoreDefaultAvatar() {
     upload.cancel();
-    const next = defaultBotAvatarValue(value);
-    if (next !== value) onChange(next);
+    setDraft((current) => {
+      const next = defaultBotAvatarValue(current.value);
+      return next === current.value ? current : { ...current, value: next };
+    });
   }
 
   function processImageFile(file: File) {
     upload.processImageFile(file, (image) => {
-      onChange(image);
-      setOpen(false);
+      setDraft((current) => ({ ...current, value: image }));
     });
   }
 
@@ -285,7 +304,7 @@ export function AvatarStudioPopover({
         <button
           type="button"
           disabled={disabled}
-          onClick={() => setOpen(true)}
+          onClick={openStudio}
           className="group relative cursor-pointer rounded-2xl outline-none transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={t`Customize bot avatar`}
           data-testid="avatar-studio-trigger"
@@ -335,11 +354,11 @@ export function AvatarStudioPopover({
             <AvatarDownloadMenu name={name}>
               <BotAvatar
                 isPrimary={isPrimary}
-                color={value}
+                color={draft.value}
                 identity={identity}
                 size={92}
                 status={status}
-                avatarSet={avatarSet}
+                avatarSet={draft.avatarSet}
               />
             </AvatarDownloadMenu>
           </div>
@@ -369,18 +388,18 @@ export function AvatarStudioPopover({
                 onClick={restoreDefaultAvatar}
                 className="text-label text-muted-foreground"
               >
-                <Trans>Reset</Trans>
+                <Trans>Use default</Trans>
               </Button>
             </div>
 
             <TabsContent value="bot" className="pt-1" data-testid="avatar-studio-bot-tab">
               <BotLookPicker
-                value={value}
+                value={draft.value}
                 identity={identity}
-                avatarSet={avatarSet}
-                onChange={(next) => onChange(next)}
+                avatarSet={draft.avatarSet}
+                onChange={(next) => setDraft((current) => ({ ...current, value: next }))}
                 onGenerate={onGenerate && generatePortrait}
-                onAvatarSetChange={(set, next) => onChange(next, set)}
+                onAvatarSetChange={(set, next) => setDraft({ value: next, avatarSet: set })}
               />
             </TabsContent>
             <TabsContent value="upload">
@@ -431,9 +450,9 @@ export function AvatarStudioPopover({
                 <Trans>Generate</Trans>
               </Button>
             ) : null}
-            <Button variant="secondary" size="sm" type="button" onClick={() => setOpen(false)}>
+            <Button variant="secondary" size="sm" type="button" onClick={save}>
               <Check size={14} />
-              <Trans>Done</Trans>
+              <Trans>Save</Trans>
             </Button>
           </DialogFooter>
         </DialogContent>

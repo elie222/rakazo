@@ -13,7 +13,12 @@ import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
 import { CodeModeActivity } from "./code-mode.js";
-import { DashboardListInputSchema, DashboardListOutputSchema } from "./dashboard.js";
+import {
+  DashboardDismissInputSchema,
+  DashboardDismissOutputSchema,
+  DashboardListInputSchema,
+  DashboardListOutputSchema,
+} from "./dashboard.js";
 import { ProductEventSchema } from "./events.js";
 import {
   ExternalConversationAsksSchema,
@@ -294,7 +299,7 @@ export const threadsRpc = {
     /** Answers a tool's question card while its call waits; only the run's own user may. */
     answerToolQuestion: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           messageId: Id,
           action: z.enum(["accept", "decline"]),
           values: z
@@ -308,6 +313,7 @@ export const threadsRpc = {
     markRead: oc
       .input(
         chatTarget.safeExtend({
+          expectedThreadId: Id.optional(),
           // Highest sequence the client has actually rendered. Caps the advance so a cached
           // transcript cannot acknowledge unseen messages (rakazo#8449); omitted reads to latest.
           displayedSeq: z.number().int().nonnegative().optional(),
@@ -486,5 +492,7 @@ export const threadsRpc = {
   dashboard: {
     /** Pending and recently resolved interactive approval/question cards across visible bots. */
     list: oc.input(DashboardListInputSchema).output(DashboardListOutputSchema),
+    /** Dismiss/clear a pending interactive card directly from the Dashboard. */
+    dismiss: oc.input(DashboardDismissInputSchema).output(DashboardDismissOutputSchema),
   },
 };

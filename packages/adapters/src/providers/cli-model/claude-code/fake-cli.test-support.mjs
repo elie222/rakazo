@@ -16,6 +16,7 @@ if (
   (scenario === "hang-version" && args[0] === "--version") ||
   (scenario === "hang-auth" && args[0] === "auth")
 ) {
+  writeFileSync(`${recordPath}.pid`, String(process.pid));
   writeFileSync(recordPath, JSON.stringify({ args }));
   setTimeout(() => writeFileSync(`${recordPath}.survived`, ""), 1_000);
   setInterval(() => {}, 1_000);
@@ -53,6 +54,7 @@ async function inventory() {
 
 /** Answers one stream-json request the way the CLI would, by scenario. */
 async function chat() {
+  writeFileSync(`${recordPath}.pid`, String(process.pid));
   writeFileSync(`${recordPath}.spawned`, "");
   // Like the CLI, keeps each session in its config dir, when the test gives it a temporary one.
   const sessionId = args[args.indexOf("--session-id") + 1];
@@ -66,7 +68,7 @@ async function chat() {
       entries.map((entry) => JSON.stringify(entry)).join("\n"),
     );
   }
-  if (scenario === "slow-reply") await new Promise((resolve) => setTimeout(resolve, 300));
+  if (scenario === "slow-reply") await new Promise((resolve) => setTimeout(resolve, 50));
   const tools = await inventory();
   out({
     type: "system",

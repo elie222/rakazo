@@ -18,6 +18,7 @@ import { providerRateLimitResetAt } from "@rakazo/contracts";
 import type { ModelBackupOutcome } from "@rakazo/core";
 import {
   abortableDelay,
+  errorMessage,
   isAbortError,
   isMalformedToolCallArguments,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
@@ -300,7 +301,7 @@ export function fallbackAwareModelStream(
     });
   };
   const finishWithThrownError = (target: RuntimeModelTarget, error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     recordFailure(target, message);
     const aborted = signalAborted() || isAbortError(error);
     const stopReason: "aborted" | "error" = aborted ? "aborted" : "error";
@@ -744,7 +745,6 @@ export function fallbackAwareModelStream(
           }
           if (event.type === "done") {
             sizingFailure = undefined;
-            state.primaryFailure = undefined;
             state.backupOutcomes.delete(modelTargetKey(target.config));
             if (
               event.message.stopReason === "length" &&
@@ -847,6 +847,8 @@ export function fallbackAwareModelStream(
               // attempt is empty does the reply pass through. Its thinking is discarded with
               // `buffered`, so nothing of a repeated call reaches the transcript.
               getLogger().info("model.empty_reply", {
+                outputTokens: event.message.usage.output,
+                contentTypes: event.message.content.map((part) => part.type),
                 runId: state.request.runId,
                 provider: target.config.provider,
                 model: target.config.id,
@@ -865,6 +867,12 @@ export function fallbackAwareModelStream(
                 restart = true;
                 break;
               }
+              const reason = "Provider returned an empty response";
+              if (runsRequestModel) {
+                state.primaryFailure = `${reason} (${target.config.provider} ${target.config.id})`;
+              } else {
+                recordFailure(target, reason);
+              }
               const switched = await switchToNext(target);
               if (failIfAborted(target)) return;
               if (switched) {
@@ -873,6 +881,7 @@ export function fallbackAwareModelStream(
                 break;
               }
             }
+            state.primaryFailure = undefined;
             // A completed tool call or final-only reply can be the first usable output.
             setRetrying(false);
             for (const pending of buffered) output.push(pending);

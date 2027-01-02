@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { SearchHit } from "@rakazo/contracts";
 import { ContextMenuContent, ContextMenuItem } from "@rakazo/ui-web";

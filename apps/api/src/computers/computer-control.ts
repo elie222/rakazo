@@ -5,6 +5,7 @@ import type { ComputerExecutionLease } from "@rakazo/adapters";
 import {
   acquireComputerExecutionLease,
   anotherPersonHoldsControl,
+  billedComputerTimeLeft,
   botForMember,
   ComputerBusyError,
   clearInactiveUserComputerControl,
@@ -17,15 +18,14 @@ import {
   holdsUserControl,
   isSandboxGoneError,
   isSandboxPausedError,
+  lostComputerDiskUpdate,
   memberComputerFor,
-  needsOriginalDisk,
   RemoteDiskAgentHomeStore,
   recoverAbandonedBoot,
   releaseComputerControlLease,
   releaseComputerExecutionLease,
   replaceComputer,
   revokeOnResume,
-  sandboxAllowanceUsedUp,
   sandboxKindCapabilities,
   scheduleComputerControlExpiry,
   scheduleComputerSleep,
@@ -34,7 +34,7 @@ import {
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor, AwakeHours, ComputerStatus } from "@rakazo/contracts";
-import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
+import { COMPUTER_ALLOWANCE_USED_ERROR, COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
@@ -43,7 +43,6 @@ import {
   controlAfterPause,
   pollUntil,
   RELEASED_CONTROL,
-  stoppedComputer,
   WakeLatch,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -62,6 +61,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
 import { resolveComputerWork, toComputerStatus } from "./computer-status.js";
+import { computerTimeLimit } from "./computer-time-limit.js";
 
 /** What changing who controls a screen needs. */
 type ControlDeps = Pick<RouterDeps, "prisma" | "events" | "jobs" | "sandbox">;
@@ -243,6 +243,8 @@ export async function computerStatus(
     const until = bot.computer.awakeUntil;
     status.awakeUntil = until && until.getTime() > Date.now() ? until.toISOString() : null;
   }
+  if (bot.computer && !status.controlledByOther)
+    Object.assign(status, await computerTimeLimit(deps, actor, bot.computer));
   const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
   const revokePending =
     bot.computer?.controlLeaseId &&
@@ -430,17 +432,17 @@ export async function renewComputerControl(
   leaseId: string,
   expiresAt: Date,
 ): Promise<boolean> {
-  const renewed = await deps.prisma.computer.updateMany({
-    where: {
-      id: computerId,
-      controlHolder: "user",
-      controlLeaseId: leaseId,
-      // A lapsed lease is being revoked; only a live one is renewed.
-      controlLeaseExpiresAt: { gt: new Date() },
-    },
-    data: { controlLeaseExpiresAt: expiresAt },
-  });
-  return renewed.count === 1;
+  // Preserve updatedAt while booting so a live Start's bootClaim stamp is never invalidated.
+  const renewed = await deps.prisma.$executeRaw`
+    UPDATE "computers"
+    SET "controlLeaseExpiresAt" = ${expiresAt},
+        "updatedAt" = CASE WHEN state = 'booting' THEN "updatedAt" ELSE NOW() END
+    WHERE id = ${computerId}
+      AND "controlHolder" = 'user'
+      AND "controlLeaseId" = ${leaseId}
+      AND "controlLeaseExpiresAt" > ${new Date()}
+  `;
+  return renewed === 1;
 }
 
 /**
@@ -586,7 +588,7 @@ export async function computerScreenContext(
 /** A paused guest retains its disk and spent lease until resume can finish teardown. */
 export async function recordUnavailableSandbox(
   deps: RouterDeps,
-  computer: Parameters<typeof needsOriginalDisk>[0] & {
+  computer: Parameters<typeof lostComputerDiskUpdate>[1] & {
     id: string;
     homeKey: string;
     state: string;
@@ -635,20 +637,19 @@ export async function recordUnavailableSandbox(
   getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
   // Fence on state and screenGeneration so a stale answer cannot cancel a booting start
   // or clear a running replacement that reused the same providerRef.
-  const cleared = await deps.prisma.computer.updateMany({
-    where: {
-      id: computer.id,
-      providerRef: computer.providerRef,
-      kind: computer.kind,
-      state: "running",
-      screenGeneration: computer.screenGeneration,
-      maintenanceId: null,
-    },
-    data: stoppedComputer({
-      machine: await lostMachine(deps.prisma, computer),
-      control: "keep",
+  const cleared = await deps.prisma.$transaction(async (tx) =>
+    tx.computer.updateMany({
+      where: {
+        id: computer.id,
+        providerRef: computer.providerRef,
+        kind: computer.kind,
+        state: "running",
+        screenGeneration: computer.screenGeneration,
+        maintenanceId: null,
+      },
+      data: await lostComputerDiskUpdate(tx, computer, { control: "keep" }),
     }),
-  });
+  );
   if (!cleared.count) return "stale";
   await recordComputerRunEnd(deps.prisma, computer, "gone");
   return "recorded";
@@ -660,18 +661,6 @@ export async function keepComputerAwake(deps: RouterDeps, computerId: string) {
     data: { updatedAt: new Date() },
   });
   scheduleComputerSleep(deps.jobs, computerId);
-}
-
-/**
- * What to record for a machine its provider lost: the reference stays when its disk held the
- * only current copy. Reads the row again, because a save can be refused after `computer` was read.
- */
-export async function lostMachine(
-  prisma: PrismaClient,
-  computer: Parameters<typeof needsOriginalDisk>[0] & { id: string },
-): Promise<"kept" | "gone"> {
-  const current = await prisma.computer.findUnique({ where: { id: computer.id } });
-  return needsOriginalDisk(current ?? computer) ? "kept" : "gone";
 }
 
 export function withViewOnly(url: string, viewOnly: boolean) {
@@ -808,8 +797,8 @@ export async function setComputerWake(
   assertNotAnotherPersonsControl(computer, actor);
   if (!computer.providerRef || !deps.sandbox.billsWhileRunning?.(computer))
     throw new ClientError("BAD_REQUEST", "Timed wake is unavailable for this computer");
-  if (input.hours && (await sandboxAllowanceUsedUp(deps, computer)))
-    throw new ClientError("CONFLICT", "Computer allowance used up");
+  if (input.hours && (await billedComputerTimeLeft(deps, computer))?.usedUp)
+    throw new ClientError("CONFLICT", COMPUTER_ALLOWANCE_USED_ERROR);
   const awakeUntil = input.hours ? new Date(Date.now() + input.hours * 3600000) : null;
   const changed = await deps.prisma.computer.updateMany({
     where: {

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
@@ -11,6 +11,7 @@ import { endCall, startCall, toggleTranscript, useCallActive } from "../../lib/c
 import { saveSpeechRate } from "../../lib/calls/speech-rate-preference";
 import { hapticImpact } from "../../lib/native/haptics";
 import { CallCard } from "./CallCard";
+import { FloatingCall } from "./floating-call.ios";
 import { VoicePlayerBar } from "./voice-player-bar";
 
 vi.mock("../../lib/native/haptics", () => ({
@@ -45,6 +46,20 @@ vi.mock("expo-audio", () => ({
   AudioModule: { getRecordingPermissionsAsync: async () => ({ granted: true }) },
 }));
 vi.mock("expo-keep-awake", () => ({ useKeepAwake }));
+vi.mock("@expo/ui/swift-ui", () => ({ Button: () => null, Host: () => null, Image: () => null }));
+vi.mock("@expo/ui/swift-ui/modifiers", () =>
+  Object.fromEntries(
+    ["accessibilityLabel", "buttonBorderShape", "buttonStyle", "controlSize", "frame", "tint"].map(
+      (name) => [name, () => null],
+    ),
+  ),
+);
+vi.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => 0 }));
+vi.mock("../../lib/native/native-controls", () => ({ iosAtLeast: () => false }));
+vi.mock("../../lib/thread/scroll/thread-edges", () => ({
+  threadHeaderClearance: () => ({ padding: 0 }),
+}));
+vi.mock("../thread/thread-edge-fade", () => ({ ThreadEdgeFade: () => null }));
 vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => true }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
@@ -56,6 +71,9 @@ vi.mock("react-native", () => {
   return {
     View,
     Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
+    ScrollView: View,
+    Modal: View,
+    PanResponder: { create: () => ({ panHandlers: {} }) },
     Pressable: (props: {
       children?: ReactNode;
       onPress?: () => void;
@@ -119,6 +137,7 @@ vi.mock("../../lib/api/session", () => ({
 }));
 vi.mock("../../lib/native/native", () => ({
   useMobileTokens: () => ({ foreground: "#000000" }),
+  useResolvedAppearance: () => "light",
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
@@ -296,6 +315,9 @@ describe("CallCard background lifetime", () => {
 
     expect(startBackground).toHaveBeenCalledWith("Ada");
     expect(activeTags.has("rakazo-call")).toBe(true);
+    expect(useKeepAwake).toHaveBeenCalledWith("rakazo-call", {
+      suppressDeactivateWarnings: true,
+    });
   });
 
   it("releases the screen awake hold once the native service starts", async () => {
@@ -325,6 +347,41 @@ describe("CallCard background lifetime", () => {
 
     expect(startBackground).not.toHaveBeenCalled();
     expect(activeTags.has("rakazo-call")).toBe(true);
+  });
+
+  it("counts down the last minute in the iOS call bar, and says the time left in its transcript", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const startLive = vi.fn<NonNullable<CallDeps["startLive"]>>(() => ({
+      close: vi.fn(),
+      setMuted: vi.fn(),
+    }));
+    act(() => root.render(<FloatingCall />));
+    await act(async () => {
+      startCall(
+        {
+          botId: "bot-1",
+          botName: "Ada",
+          realtime: true,
+          requestContext: { apiBase: "http://api.test", headers: {} },
+        },
+        { ...deps, startLive },
+      );
+    });
+    const { onUpdate } = startLive.mock.calls[0]![0];
+    const endIn = (seconds: number) =>
+      act(() => onUpdate({ endsAt: new Date(Date.now() + seconds * 1000).toISOString() }));
+    const shown = (line: string) => container.textContent!.split(line).length - 1;
+
+    endIn(12 * 60);
+    expect(shown("available")).toBe(0);
+    endIn(30);
+    expect(shown("0:30 left")).toBe(1);
+    act(() => toggleTranscript());
+    expect(shown("0:30 left")).toBe(2);
+    endIn(12 * 60);
+    expect(shown("About 12 minutes available")).toBe(1);
+    endIn(0);
+    expect(shown("available")).toBe(0);
   });
 
   it("shows the signed-in account's initial after a session change", async () => {

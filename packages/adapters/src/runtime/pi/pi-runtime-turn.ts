@@ -2,12 +2,14 @@ import type { Agent, AgentTool, AgentToolResult } from "@earendil-works/pi-agent
 import type { JsonValue, Message } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { AgentSteeringMessage } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import {
   isTerminatingReplyResult,
   terminatingReplyText,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
+import { isRunningShellCommand } from "../../computers/sandbox/shell-command-stream.js";
 import {
   midTaskMessageFromPrompt,
   midTaskMessagePrompt,
@@ -17,6 +19,8 @@ import {
   isAnsweredOnResumeResult,
 } from "../../runs/turn/answered-on-resume.js";
 import { runToolCallIds } from "../../runs/turn/tool-call-ids.js";
+import { toolCompletionOutcome } from "../../runs/turn/tool-completion-audit.js";
+import { toolResultRequiresFreshRead } from "../../runs/turn/tool-step-calls.js";
 import {
   restoreTurnCheckpoint,
   unresolvedTurnCheckpointCalls,
@@ -27,6 +31,7 @@ import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
 import {
   deferredToolsSection,
   fallbackSystemPrompt,
+  resumedRequestNote,
   withInitialSteering,
 } from "../runtime.prompt.js";
 import { sanitizeError } from "./pi-runtime-errors.js";
@@ -247,7 +252,7 @@ export async function preparePiTurn(
         await agent.prompt(prompt, images?.length ? images : undefined);
         return;
       }
-      const args = { code: script.code, save: true };
+      const args = { code: script.code };
       const savedConnectors = script.connectorTools;
       // Consume before dispatch. A model retry must never repeat a partially executed script.
       script.code = undefined;
@@ -377,7 +382,7 @@ export async function preparePiTurn(
             content: [
               {
                 type: "text",
-                text: sanitizeError(error instanceof Error ? error.message : String(error)),
+                text: sanitizeError(errorMessage(error)),
               },
             ],
             details: {},
@@ -448,6 +453,16 @@ export async function preparePiTurn(
       agent.state.messages.unshift(...replayed);
     } else {
       agent.state.messages.push(...replayed);
+      // Other turns answered these while this one waited; without a pointer back, the model
+      // answers the newest of them. An answered card carries its own below.
+      if (replayed.length > 0 && !resumedAnsweredInteraction) {
+        const source = request.history.find((message) => message.id === request.sourceMessageId);
+        agent.state.messages.push({
+          role: "user",
+          content: resumedRequestNote(source?.content),
+          timestamp: Date.now(),
+        });
+      }
     }
     for (const message of addedHistory) if (message.id) representedHistoryIds.add(message.id);
     for (const item of initialSteering) {
@@ -521,4 +536,40 @@ export async function preparePiTurn(
       return restoringCalls;
     },
   };
+}
+
+export function appendLiveMemory(
+  host: ToolHost,
+  results: Extract<Message, { role: "toolResult" }>[],
+) {
+  const live = host.request.liveMemory;
+  if (live) {
+    live.afterTools(
+      results.flatMap((result) => {
+        const name = host.liveToolNames?.get(result.toolCallId);
+        if (
+          !name ||
+          isRunningShellCommand(result.details) ||
+          toolResultRequiresFreshRead(name, result)
+        )
+          return [];
+        return [
+          {
+            id: result.toolCallId,
+            name,
+            failed: result.isError || toolCompletionOutcome({ result }) === "failed",
+            text: () =>
+              result.content
+                .flatMap((part) => (part.type === "text" ? [part.text] : []))
+                .join("\n"),
+          },
+        ];
+      }),
+    );
+    host.liveToolNames?.clear();
+    // Append only to the new result, before it becomes part of signed history.
+    const last = results.at(-1);
+    const note = live.take();
+    if (last && note) last.content = [...last.content, { type: "text", text: note }];
+  }
 }

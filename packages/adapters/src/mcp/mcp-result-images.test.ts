@@ -1,6 +1,5 @@
-import { ATTACHMENT_MAX_BASE64_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { liftMcpResultImages } from "./mcp-result-images.js";
+import { liftMcpResultImages, MCP_IMAGE_MAX_BASE64_LENGTH } from "./mcp-result-images.js";
 import { MCP_IMAGE_ATTACHED, MCP_IMAGE_NOT_ATTACHED } from "./mcp-result-images.prompt.js";
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -79,7 +78,7 @@ describe("MCP result images", () => {
   });
 
   it("notes images it cannot attach instead of passing their data on", () => {
-    const tooLarge = PNG.slice(0, 12) + "A".repeat(ATTACHMENT_MAX_BASE64_LENGTH);
+    const tooLarge = PNG.slice(0, 12) + "A".repeat(MCP_IMAGE_MAX_BASE64_LENGTH);
     const unattached = [GIF, `${PNG.slice(0, 40)}!${PNG.slice(41)}`, `${PNG}A`, tooLarge];
 
     const lifted = liftMcpResultImages({

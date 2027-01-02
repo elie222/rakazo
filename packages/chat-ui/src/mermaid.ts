@@ -50,10 +50,11 @@ export function mermaidSvgImage(
 export type ChatMermaidConfig = {
   startOnLoad: false;
   securityLevel: "strict";
+  imageLabels: false;
   secure: string[];
   suppressErrorRendering: true;
-  htmlLabels: false;
-  flowchart: { htmlLabels: false };
+  output: { cssVariables: false };
+  flowchart: { minNodeWidth: 0 };
   theme: "base";
   darkMode: boolean;
   fontFamily: string;
@@ -70,9 +71,12 @@ export const CHAT_DIAGRAM_FONT =
  * a code block uses, so every colour comes from the app palette instead.
  *
  * `securityLevel: "strict"` keeps Mermaid's sanitizer on and turns off click handlers, and
- * labels are SVG text rather than HTML. `secure` lists the keys a diagram's own `%%{init}%%`
- * directive cannot change: Mermaid's defaults plus `htmlLabels` and the raw CSS options, which
- * Mermaid applies while measuring the diagram in the live page.
+ * `imageLabels: false` keeps untrusted diagrams from loading external images. `secure` lists
+ * the keys a diagram's own `%%{init}%%` directive cannot change: Mermaid's defaults plus the
+ * raw CSS/font options.
+ *
+ * `minNodeWidth: 0` sizes each flowchart box to its label; Mermaid 13 widens every box to 180px,
+ * which pushes a short flow wider than a chat message.
  *
  * `surface` is the colour the diagram is drawn on, which edge labels are filled with.
  */
@@ -85,6 +89,7 @@ export function chatMermaidConfig(
   return {
     startOnLoad: false,
     securityLevel: "strict",
+    imageLabels: false,
     secure: [
       "secure",
       "securityLevel",
@@ -92,14 +97,14 @@ export function chatMermaidConfig(
       "maxTextSize",
       "suppressErrorRendering",
       "maxEdges",
-      "htmlLabels",
+      "imageLabels",
       "themeCSS",
       "fontFamily",
       "altFontFamily",
     ],
     suppressErrorRendering: true,
-    htmlLabels: false,
-    flowchart: { htmlLabels: false },
+    output: { cssVariables: false },
+    flowchart: { minNodeWidth: 0 },
     theme: "base",
     darkMode: appearance === "dark",
     fontFamily,

@@ -6,7 +6,6 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
   memberLimits,
-  parseWardrobe,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import {
@@ -26,13 +25,13 @@ import type { Voice } from "expo-speech";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance } from "react-native";
-import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
-import { AvatarPackPicker } from "../components/bots/avatar-pack-picker";
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../components/bots/bot-avatar";
+import { BotAvatarModal } from "../components/bots/bot-avatar-modal";
 import { BotContextCards } from "../components/bots/bot-context-cards";
-import { BotLookPicker } from "../components/bots/bot-look-picker";
 import { BotPermissionsGroup } from "../components/bots/bot-permissions-group";
 import { BotSharing } from "../components/bots/bot-sharing";
+import { BotSkillsGroup } from "../components/bots/bot-skills-group";
 import { useMeetingSpeechSettings } from "../components/bots/meeting-speech-settings";
 import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
@@ -728,8 +727,9 @@ function BotSettings() {
               {computerMaintenanceRows}
               {computerHomeVersionRows}
             </SettingsGroup>
-            {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
-            {bot?.canChangeConversationMode || conversationMode.value === "private" ? (
+            {/* Multi-member conversation mode only matters once more than one person is in the space. */}
+            {(bot?.spaceShared ?? true) &&
+            (bot?.canChangeConversationMode || conversationMode.value === "private") ? (
               <SettingsGroup>
                 <MenuPicker
                   choices={[
@@ -763,7 +763,7 @@ function BotSettings() {
                 />
               </SettingsGroup>
             ) : null}
-            {bot?.canManageAccess ? (
+            {bot?.canManageAccess && ((bot?.spaceShared ?? true) || bot?.access === "selected") ? (
               <BotSharing
                 key={bot.conversationMode}
                 botId={botId}
@@ -798,33 +798,33 @@ function BotSettings() {
             </SettingsGroup>
             {speech.rows}
             {bot ? (
-              <BotPermissionsGroup
-                disabledBuiltinTools={disabledTools.value}
-                onDisabledBuiltinToolsChange={savePermission(disabledTools)}
-                dailyCheckIns={dailyCheckIns.value}
-                canBePrimary={bot.canBePrimary}
-                assistant={assistant}
-                showDailyCheckIns={
-                  bot.conversationMode === "shared" && Boolean(changed?.dailyCheckIns)
-                }
-                onDailyCheckInsChange={savePermission(dailyCheckIns)}
-                crossSpaceCommunication={crossSpace.value}
-                showCrossSpaceCommunication={Boolean(changed?.crossSpaceCommunication)}
-                onCrossSpaceCommunicationChange={savePermission(crossSpace)}
-                fleetManagement={fleet.value}
-                onFleetManagementChange={savePermission(fleet)}
-                disabled={saving.pending || !canEdit}
-              />
+              <>
+                <BotPermissionsGroup
+                  disabledBuiltinTools={disabledTools.value}
+                  onDisabledBuiltinToolsChange={savePermission(disabledTools)}
+                  dailyCheckIns={dailyCheckIns.value}
+                  canBePrimary={bot.canBePrimary}
+                  assistant={assistant}
+                  showDailyCheckIns={
+                    bot.conversationMode === "shared" && Boolean(changed?.dailyCheckIns)
+                  }
+                  onDailyCheckInsChange={savePermission(dailyCheckIns)}
+                  crossSpaceCommunication={crossSpace.value}
+                  showCrossSpaceCommunication={Boolean(changed?.crossSpaceCommunication)}
+                  onCrossSpaceCommunicationChange={savePermission(crossSpace)}
+                  fleetManagement={fleet.value}
+                  onFleetManagementChange={savePermission(fleet)}
+                  disabled={saving.pending || !canEdit}
+                />
+                <BotSkillsGroup
+                  bot={bot}
+                  disabled={saving.pending || !canEdit}
+                  onFailed={saveFailed}
+                />
+              </>
             ) : null}
             <View style={{ gap: 7 }}>
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  paddingEnd: 16,
-                }}
-              >
+              <View style={styles.instructionsHeader}>
                 <SettingsLabel>{t`Instructions`}</SettingsLabel>
                 {bot?.instructionHistory?.length && instructions === bot.instructions ? (
                   <View style={{ width: 44 }}>
@@ -936,55 +936,15 @@ function BotSettings() {
           <Text style={{ color: tokens.destructive, marginTop: 16 }}>{shownError}</Text>
         ) : null}
       </ScrollView>
-      {avatarOpen ? (
-        <Modal
-          visible={avatarOpen}
-          animationType="slide"
-          presentationStyle="pageSheet"
-          onRequestClose={() => setAvatarOpen(false)}
-        >
-          <ScrollView
-            contentContainerStyle={{ padding: 24, gap: 16 }}
-            style={{ backgroundColor: tokens.background }}
-          >
-            <NativeActionButton label={t`Done`} onPress={() => setAvatarOpen(false)} />
-            {bot ? (
-              <View style={{ alignItems: "center" }}>
-                <BotAvatar color={color} avatarSet={avatarSet} identity={bot.id} size={92} />
-              </View>
-            ) : null}
-            {bot && botLookState(color).photo ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setColor(botLookState(bot.color).color)}
-                style={{ marginTop: 12 }}
-              >
-                <Text style={{ color: tokens.mutedForeground, fontSize: 15 }}>
-                  {t`Remove photo`}
-                </Text>
-              </Pressable>
-            ) : null}
-            <AvatarPackPicker
-              label={t`Icon set`}
-              value={avatarSet}
-              onChange={(next) => {
-                setAvatarSet(next);
-                setColor((current) =>
-                  parseWardrobe(current) ? current : botLookState(current).color,
-                );
-              }}
-            />
-            {bot ? (
-              <BotLookPicker
-                value={color}
-                identity={bot.id}
-                avatarSet={avatarSet}
-                onChange={(next) => setColor(next)}
-              />
-            ) : null}
-          </ScrollView>
-        </Modal>
-      ) : null}
+      <BotAvatarModal
+        visible={avatarOpen}
+        bot={bot}
+        color={color}
+        avatarSet={avatarSet}
+        onColorChange={setColor}
+        onAvatarSetChange={setAvatarSet}
+        onClose={() => setAvatarOpen(false)}
+      />
     </>
   );
 }
@@ -994,4 +954,10 @@ const NO_CREDENTIALS: MobileModelCredential[] = [];
 
 const styles = StyleSheet.create({
   voiceError: { flexShrink: 1, fontSize: 17 },
+  instructionsHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingEnd: 16,
+  },
 });

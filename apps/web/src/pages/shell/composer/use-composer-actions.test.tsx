@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { Bot, ComputerStatus, Me, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
@@ -593,6 +593,35 @@ it("reuses an attachment's upload nonce across send retries", async () => {
   expect(firstCall.clientNonce).toContain("bot-1");
   expect(rpc.threads.send).toHaveBeenLastCalledWith(
     expect.objectContaining({ artifactIds: ["artifact-1"] }),
+  );
+});
+
+it("uploads multiple attachments in parallel while preserving artifact order and retry cache", async () => {
+  const fileA = new File(["a"], "a.txt", { type: "text/plain" });
+  const fileB = new File(["b"], "b.txt", { type: "text/plain" });
+  const uploadA = deferred<{ id: string }>();
+  const uploadB = deferred<{ id: string }>();
+  vi.mocked(uploadArtifactFile)
+    .mockReturnValueOnce(uploadA.promise)
+    .mockReturnValueOnce(uploadB.promise);
+  rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1" });
+  act(() => void latest.onAttachmentPick([fileA, fileB]));
+
+  let sent!: Promise<boolean>;
+  act(() => {
+    sent = latest.sendMessage("two files", [], "nonce-parallel");
+  });
+  await flush();
+  // Both uploads start concurrently before either resolves.
+  expect(uploadArtifactFile).toHaveBeenCalledTimes(2);
+  // Resolve the second upload first; artifactIds must still preserve attachment order.
+  uploadB.resolve({ id: "artifact-b" });
+  await flush();
+  uploadA.resolve({ id: "artifact-a" });
+  await act(async () => expect(await sent).toBe(true));
+
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({ artifactIds: ["artifact-a", "artifact-b"] }),
   );
 });
 

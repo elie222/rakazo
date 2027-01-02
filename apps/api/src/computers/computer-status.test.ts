@@ -338,6 +338,11 @@ it("reports the rejected backup separately from disk use until the next save or 
         ?.maximum,
     ).toBeUndefined();
   }
+  const blocked = status({
+    homeSaveLimit: { ...computer.homeSaveLimit, limit: "unreadable", selected: undefined },
+  });
+  expect(blocked.backupUnreadable).toBe(true);
+  expect(blocked.backupLimit).toBeUndefined();
   expect(status({ screenGeneration: 2 }).backupLimit).toBeUndefined();
   expect(status({ homeRevisionAt: new Date(saved.getTime() + 1) }).backupLimit).toBeUndefined();
   expect(status({ homeRevision: "new" }).backupLimit).toBeUndefined();

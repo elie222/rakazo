@@ -13,6 +13,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   DarkTheme,
+  DefaultTheme,
   Stack,
   ThemeProvider,
   useGlobalSearchParams,
@@ -197,8 +198,32 @@ const FULL_WINDOW_ROUTES = new Set([
   "/share",
 ]);
 
+function SinglePaneFrame({ children }: { children: ReactNode }) {
+  const tokens = useMobileTokens();
+  const access = useAppAccess();
+  return (
+    <View style={{ flex: 1, backgroundColor: tokens.background }}>
+      <AppAccess.Provider value={access}>
+        <InboxBesideContext.Provider value={false}>{children}</InboxBesideContext.Provider>
+      </AppAccess.Provider>
+    </View>
+  );
+}
+
 /** On a wide window the chat list stays on the left and the stack shows the open chat beside it. */
 function SplitFrame({ children }: { children: ReactNode }) {
+  const splitView = useSplitView();
+  if (!splitView.split) return <SinglePaneFrame>{children}</SinglePaneFrame>;
+  return <WideSplitFrame splitView={splitView}>{children}</WideSplitFrame>;
+}
+
+function WideSplitFrame({
+  splitView,
+  children,
+}: {
+  splitView: ReturnType<typeof useSplitView>;
+  children: ReactNode;
+}) {
   const pathname = usePathname();
   const segments = useSegments();
   const router = useRouter();
@@ -209,8 +234,7 @@ function SplitFrame({ children }: { children: ReactNode }) {
   useEffect(() => {
     paneSpace.current = pathname === "/" ? null : selectedSpaceId();
   }, [routeKey]);
-  const { split, inboxShown, inboxWidth, foldGap, foldActive, windowWidth, edgeInset } =
-    useSplitView();
+  const { split, inboxShown, inboxWidth, foldGap, foldActive, windowWidth, edgeInset } = splitView;
   const tokens = useMobileTokens();
   // iOS presents settings as a sheet over the window; Android pushes them as a page, which
   // takes the whole window rather than sitting beside the chat list.
@@ -359,18 +383,22 @@ function ChatContentProviders({
     (pageId: string) => router.push({ pathname: "/page", params: { pageId } }),
     [router],
   );
+  const linkPromptCopy = useMemo(
+    () => ({
+      title: t`Open external link?`,
+      cancel: t`Cancel`,
+      open: t`Open`,
+      alwaysOpen: (site: string) => t`Always open ${site}`,
+    }),
+    [t],
+  );
   useEffect(() => {
     void loadTrustedLinkSites().catch(() => undefined);
   }, [endpoint, session]);
   return (
     <MarkdownLinkPromptProvider
       appOrigin={endpoint}
-      copy={{
-        title: t`Open external link?`,
-        cancel: t`Cancel`,
-        open: t`Open`,
-        alwaysOpen: (site) => t`Always open ${site}`,
-      }}
+      copy={linkPromptCopy}
       trustedSites={openAllLinks ? "all" : trustedSites}
       trustSite={trustLinkSite}
     >
@@ -389,6 +417,60 @@ function ChatContentProviders({
   );
 }
 
+/** Keeps route-change analytics and monitoring out of LayoutContent so navigation does not re-render the root stack. */
+function ScreenAnalyticsObserver({ ready }: { ready: boolean }) {
+  const pathname = usePathname();
+  const screen = analyticsScreen(pathname);
+  const monitoringScreen = pathname === "/share" ? "share" : screen;
+  useEffect(() => setMobileMonitoringScreen(monitoringScreen), [monitoringScreen]);
+  useEffect(() => {
+    const surface = Platform.OS;
+    if (!ready || !screen || (surface !== "ios" && surface !== "android")) return;
+    let active = true;
+    void loadSessionToken()
+      .then((token) => {
+        if (active && token)
+          return rpc("analytics/screen", { screen, surface }, { skipSpaceAuthRecovery: true });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [ready, screen]);
+  return null;
+}
+
+/** Isolates pathname and safe-area inset updates to the bottom media tray. */
+function BottomMediaTray({
+  bottomControlsHeight,
+  backgroundColor,
+}: {
+  bottomControlsHeight: SharedValue<number>;
+  backgroundColor: string;
+}) {
+  const pathname = usePathname();
+  const insets = useSafeAreaInsets();
+  const floatingCall =
+    Platform.OS === "ios" && (pathname === "/thread" || pathname === "/group-thread");
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      onLayout={({ nativeEvent }) => {
+        bottomControlsHeight.value = nativeEvent.layout.height;
+      }}
+      style={{
+        flexGrow: 0,
+        flexShrink: 1,
+        maxHeight: "50%",
+        backgroundColor,
+      }}
+    >
+      {!floatingCall ? <CallCard /> : null}
+      <VoicePlayerBar style={{ marginTop: 8, marginBottom: insets.bottom + 8 }} />
+    </ScrollView>
+  );
+}
+
 export const unstable_settings = { anchor: "index" };
 
 function LayoutContent() {
@@ -396,7 +478,6 @@ function LayoutContent() {
   const threadDockHeight = useSharedValue(0);
   const call = useCallActive();
   const { t } = useLingui();
-  const insets = useSafeAreaInsets();
   // Beside the list a chat swaps in place, the way it does when picked from a sidebar.
   const { split, inboxHidden, foldActive } = useSplitView();
   const canInvite = Boolean(useReferral());
@@ -447,26 +528,6 @@ function LayoutContent() {
     if (!ready) return;
     return startIncomingCalls();
   }, [ready, callSession]);
-  const pathname = usePathname();
-  const floatingCall =
-    Platform.OS === "ios" && (pathname === "/thread" || pathname === "/group-thread");
-  const screen = analyticsScreen(pathname);
-  const monitoringScreen = pathname === "/share" ? "share" : screen;
-  useEffect(() => setMobileMonitoringScreen(monitoringScreen), [monitoringScreen]);
-  useEffect(() => {
-    const surface = Platform.OS;
-    if (!ready || !screen || (surface !== "ios" && surface !== "android")) return;
-    let active = true;
-    void loadSessionToken()
-      .then((token) => {
-        if (active && token)
-          return rpc("analytics/screen", { screen, surface }, { skipSpaceAuthRecovery: true });
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [ready, screen]);
   const [appearanceReady, setAppearanceReady] = useState(false);
   const resolved = useResolvedAppearance();
   const loadRemoteImages = useSyncExternalStore(
@@ -476,11 +537,12 @@ function LayoutContent() {
   );
   const navigationTheme = useMemo(() => {
     const tokens = mobileTokens();
+    const base = resolved === "dark" ? DarkTheme : DefaultTheme;
     return {
-      ...DarkTheme,
+      ...base,
       dark: resolved === "dark",
       colors: {
-        ...DarkTheme.colors,
+        ...base.colors,
         background: tokens.background,
         card: tokens.background,
         text: tokens.foreground,
@@ -538,29 +600,41 @@ function LayoutContent() {
         trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),
       ]),
     );
-    void untilSessionReadable(
-      async () => (await snapshotSessionToken()).ok,
-      () => AppState.currentState,
-      subscribeAppState,
-    )
-      .then(() =>
-        Promise.all([
-          Promise.all([
-            trackMobileStartup("server", loadApiBase()).then(() =>
-              bestEffort(
-                "preload local-first inbox cache",
-                trackMobileStartup("inboxCache", preloadStartupInbox()),
-              ),
-            ),
-            trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
-              setAppearanceReady(true),
-            ),
-            trackMobileStartup("inbox", loadInboxWidth()),
-            trackMobileStartup("openChat", loadOpenChat()),
-          ]).catch(() => undefined),
-          trackMobileStartup("language", bootstrapI18n()).catch(() => undefined),
-        ]),
-      )
+    const appearance = bestEffort(
+      "load mobile appearance preference",
+      trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
+        setAppearanceReady(true),
+      ),
+    );
+    const inbox = bestEffort(
+      "load mobile inbox width",
+      trackMobileStartup("inbox", loadInboxWidth()),
+    );
+    const openChat = bestEffort(
+      "load mobile open chat",
+      trackMobileStartup("openChat", loadOpenChat()),
+    );
+    const language = bestEffort(
+      "bootstrap mobile language",
+      trackMobileStartup("language", bootstrapI18n()),
+    );
+    const server = bestEffort(
+      "load mobile server startup state",
+      untilSessionReadable(
+        async () => (await snapshotSessionToken()).ok,
+        () => AppState.currentState,
+        subscribeAppState,
+      ).then(() =>
+        trackMobileStartup("server", loadApiBase()).then(() =>
+          bestEffort(
+            "preload local-first inbox cache",
+            trackMobileStartup("inboxCache", preloadStartupInbox()),
+          ),
+        ),
+      ),
+    );
+
+    void Promise.all([server, appearance, inbox, openChat, language])
       .then(() => {
         // The native poller stores the locale its notification copy uses, so the
         // restart waits for the language to load rather than saving the default.
@@ -616,6 +690,7 @@ function LayoutContent() {
                         headerTintColor: navigationTheme.colors.text,
                         headerShadowVisible: false,
                         headerBackButtonDisplayMode: "minimal",
+                        statusBarStyle: resolved === "light" ? "dark" : "light",
                         contentStyle: { backgroundColor: String(native.page) },
                       }}
                     >
@@ -647,12 +722,9 @@ function LayoutContent() {
                         name="(settings)"
                         options={{
                           headerShown: false,
-                          // One stack of settings pages in a sheet over the screen that opened it.
-                          // Android keeps pushed pages: it has no nested stack inside a formSheet.
-                          presentation: Platform.OS === "ios" ? "formSheet" : "card",
-                          sheetAllowedDetents: [0.95],
-                          sheetGrabberVisible: false,
-                          sheetExpandsWhenScrolledToEdge: false,
+                          // One stack of settings pages in a native sheet over the screen that opened it.
+                          // Android keeps pushed pages: it has no nested stack inside a sheet.
+                          presentation: Platform.OS === "ios" ? "modal" : "card",
                           contentStyle: { backgroundColor: native.groupedPage },
                         }}
                       />
@@ -850,24 +922,14 @@ function LayoutContent() {
                         }}
                       />
                     </Stack>
-                    <ScrollView
-                      keyboardShouldPersistTaps="handled"
-                      onLayout={({ nativeEvent }) => {
-                        bottomControlsHeight.value = nativeEvent.layout.height;
-                      }}
-                      style={{
-                        flexGrow: 0,
-                        flexShrink: 1,
-                        maxHeight: "50%",
-                        backgroundColor: navigationTheme.colors.background,
-                      }}
-                    >
-                      {!floatingCall ? <CallCard /> : null}
-                      <VoicePlayerBar style={{ marginTop: 8, marginBottom: insets.bottom + 8 }} />
-                    </ScrollView>
+                    <BottomMediaTray
+                      bottomControlsHeight={bottomControlsHeight}
+                      backgroundColor={navigationTheme.colors.background}
+                    />
                   </CallKeyboardFrame>
                 </CallKeyboardContext.Provider>
               </SplitFrame>
+              <ScreenAnalyticsObserver ready={ready} />
               <BotDeletionProgress bottomControlsHeight={bottomControlsHeight} />
               <ComputerUpdateProgress />
               <MessageMenuHost />

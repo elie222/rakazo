@@ -185,7 +185,7 @@ export function connectedAppBlock(
   defaultConnectorId: string,
 ): MessageBlock {
   return matchesAppConnection(block, connectorId, provider, defaultConnectorId) &&
-    block.status !== "connected"
+    block.status === "pending"
     ? { ...block, status: "connected" }
     : block;
 }
@@ -229,10 +229,15 @@ export function appConnectState(
   localStatus: AppConnectBlock["status"],
 ) {
   const shared = connections?.find((row) => row.id === block.organizationConnectionId);
+  const status =
+    block.status === "connected" || shared?.status === "connected"
+      ? "connected"
+      : block.status === "dismissed"
+        ? "dismissed"
+        : localStatus;
   return {
     canAuthorize: !block.organizationConnectionId || shared?.manageable === true,
-    status:
-      block.status === "connected" || shared?.status === "connected" ? "connected" : localStatus,
+    status,
   } as const;
 }
 

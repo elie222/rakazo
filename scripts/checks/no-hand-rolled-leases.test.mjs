@@ -20,7 +20,7 @@ const EXISTING = new Set([
   "Attempt.fence",
   "ModelOAuthSession.leaseExpiresAt",
   "MessagingOutbound.claimedAt",
-  "ModelCreditEntry.reconciliationAttempts",
+  "BillingEntry.reconciliationAttempts",
   // The primitive's own table.
   "Lease.fence",
   // Not long work in one process, so not for `withLease`: a person's page holds computer control

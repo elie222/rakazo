@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { ThreadMessage } from "@rakazo/contracts";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -13,6 +13,7 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("IntersectionObserver", undefined);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);

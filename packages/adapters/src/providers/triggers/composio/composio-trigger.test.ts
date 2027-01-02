@@ -24,14 +24,12 @@ function fakeClient(overrides: Partial<ComposioTriggersClient> = {}): ComposioTr
 
 describe("ComposioTriggerProvider", () => {
   it("stays off until both COMPOSIO_API_KEY and COMPOSIO_WEBHOOK_SECRET are set", () => {
-    expect(composioTriggerConfigFromEnv({})).toBeUndefined();
-    expect(composioTriggerConfigFromEnv({ COMPOSIO_API_KEY: "k" })).toBeUndefined();
-    expect(
-      composioTriggerConfigFromEnv({
-        COMPOSIO_API_KEY: "k",
-        COMPOSIO_WEBHOOK_SECRET: "whsec_test",
-      }),
-    ).toEqual({ apiKey: "k", webhookSecret: "whsec_test" });
+    expect(composioTriggerConfigFromEnv()).toBeUndefined();
+    expect(composioTriggerConfigFromEnv("k")).toBeUndefined();
+    expect(composioTriggerConfigFromEnv("k", "whsec_test")).toEqual({
+      apiKey: "k",
+      webhookSecret: "whsec_test",
+    });
   });
 
   it("creates and deletes trigger instances via the Composio triggers client", async () => {

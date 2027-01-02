@@ -13,6 +13,7 @@ import { FormModalSheet } from "../native/form-modal-sheet";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSwitch } from "../native/native-switch";
 import { SheetCloseButton } from "../native/sheet-close-button";
+import { ErrorText } from "../ui/error-text";
 import type { LoginFieldRow } from "../vault/login-fields-editor";
 import { LoginFieldsEditor } from "../vault/login-fields-editor";
 
@@ -154,11 +155,7 @@ export function SecretAskSheet({
           onValueChange={setRemember}
         />
       </View>
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
       {onDismiss ? (
         <NativeActionButton
           label={t`Dismiss request`}
@@ -184,6 +181,5 @@ function createStyles() {
     group: { backgroundColor: tokens.muted, borderRadius: 13, overflow: "hidden" },
     row: { flexDirection: "row", alignItems: "center", minHeight: 52, paddingHorizontal: 16 },
     switchLabel: { flex: 1, color: tokens.foreground, fontSize: 17 },
-    error: { color: tokens.destructive, fontSize: 13 },
   });
 }

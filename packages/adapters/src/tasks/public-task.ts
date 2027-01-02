@@ -1,4 +1,11 @@
 import type { MessageBlock, PublicTask, TaskStatus } from "@rakazo/contracts";
+import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
+import {
+  askOptionLetter,
+  chatAppTakeoverText,
+  isQuestionAskBlock,
+  isToolQuestionOpen,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { safeIsSpaceOwner, storedMessageBlocks } from "@rakazo/db";
 
@@ -21,12 +28,16 @@ export function publicTaskStatus(runStatus: string | undefined): TaskStatus {
 function openToolQuestion(
   block: MessageBlock,
 ): block is Extract<MessageBlock, { kind: "tool_question" }> {
-  return (
-    block.kind === "tool_question" &&
-    block.status === "pending" &&
-    Boolean(block.question) &&
-    Date.parse(block.expiresAt) > Date.now()
-  );
+  return isToolQuestionOpen(block) && block.kind === "tool_question" && Boolean(block.question);
+}
+
+/** A question carries its detail and options; an approval or secret request keeps to its title. */
+function askText(block: Extract<MessageBlock, { kind: "ask" }>): string {
+  if (!isQuestionAskBlock(block)) return block.text;
+  const options = (block.actions ?? [])
+    .filter((action) => action.id !== AGENT_IMPORT_ASK_ACTION_ID)
+    .map((action, index) => `${askOptionLetter(index)}. ${action.label}`);
+  return [block.text, block.detail?.trim(), ...options].filter(Boolean).join("\n");
 }
 
 function questionOf(block: MessageBlock): string | null {
@@ -37,7 +48,9 @@ function questionOf(block: MessageBlock): string | null {
     !block.dismissed &&
     !block.expired
   )
-    return block.text;
+    return askText(block);
+  // A takeover reads as it does in a chat app: the reason, and that only the app can do it.
+  if (block.kind === "computer") return chatAppTakeoverText(block) ?? null;
   // An integration's question waits on the person while the run itself still reads as running.
   if (openToolQuestion(block)) return block.question.message ?? "";
   if (block.kind === "choice" && !block.answerId && Array.isArray(block.options)) {

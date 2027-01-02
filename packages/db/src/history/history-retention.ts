@@ -1,7 +1,8 @@
-import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, DAY_MS } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { createRetentionPruner } from "../account/security-events.js";
 import type { PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { runAsSystem } from "../database/row-security.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -11,7 +12,6 @@ import { conversationRunsWhere } from "../runs/cancel-runs.js";
 import { SCRIPT_RETENTION_MS } from "../threads/code-mode.js";
 import { parseRetentionDays } from "./retention-days.js";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const THREAD_PAGE_SIZE = 200;
 /** Rows one transaction deletes, so a very old chat is cleared over several short ones. */
 const CHUNK_SIZE = 500;
@@ -42,9 +42,8 @@ async function pruneThreadChunk(
 ) {
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
-      // The lock every message writer takes: a send or a compaction save waits for this commit.
-      const [thread] = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
+      // A send or a compaction save waits for this commit.
+      const [thread] = await lockRows(tx, { threads: threadId }, { mode: "noKeyUpdate" });
       if (!thread) return;
       // A waiting question or takeover is still answered from this chat, helpers' included.
       const active = await tx.run.findFirst({
@@ -66,8 +65,19 @@ async function pruneThreadChunk(
         orderBy: { message: { seq: "asc" } },
         select: { message: { select: { seq: true } } },
       });
+      // Deleting a message deletes the side chats started from it. A side chat is pruned as a chat
+      // of its own, so keep its message until that has emptied it.
+      const sideChatStart = await tx.message.findFirst({
+        where: {
+          threadId,
+          sideChats: { some: { OR: [{ createdAt: { gte: cutoff } }, { messages: { some: {} } }] } },
+        },
+        orderBy: { seq: "asc" },
+        select: { seq: true },
+      });
       const stopAt = Math.min(
         firstKept?.seq ?? Number.POSITIVE_INFINITY,
+        sideChatStart?.seq ?? Number.POSITIVE_INFINITY,
         waiting?.message.seq ?? Number.POSITIVE_INFINITY,
       );
       const due = await tx.message.findMany({

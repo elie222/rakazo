@@ -1,6 +1,6 @@
 import type { RunStatus } from "@rakazo/contracts";
 import { RUN_TRIGGERS, RunStatus as RunStatusSchema } from "@rakazo/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { isRunTerminalEvent } from "../messages/events.js";
 import { canTransition, isActive, isBackgroundRunTrigger, isTerminal } from "../runs/run-state.js";

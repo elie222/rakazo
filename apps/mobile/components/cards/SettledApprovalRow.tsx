@@ -8,7 +8,7 @@ import {
 } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { allowsSpace } from "../../lib/cards/ask-action-label";
 import type { withUserBubble } from "../../lib/messages/user-bubble";
 import { NativeSymbol } from "../native/native-symbol";
@@ -123,7 +123,10 @@ export function SettledApprovalRow({
             color: tokens.mutedForeground,
             ...(askBlock.detailFormat === "text"
               ? typeScale.secondary
-              : { ...typeScale.caption, fontFamily: "Menlo" }),
+              : {
+                  ...typeScale.caption,
+                  fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+                }),
           }}
         >
           {askBlock.detail}

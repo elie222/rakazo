@@ -15,6 +15,7 @@ import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { mcpServerIn, serverSecretIn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
+import { matchesSecretRef } from "../../secrets/secret-changes.js";
 import { closeMcpResource } from "../mcp-close.js";
 import type { InstalledMcpBin } from "../mcp-package-installer.js";
 import {
@@ -182,9 +183,10 @@ export class McpSessions {
   ) {
     this.unsubscribe =
       this.secrets.onChange?.((ref) => {
-        for (const [key, entry] of this.sessions) if (entry.ref === ref) void this.evict(key);
+        for (const [key, entry] of this.sessions)
+          if (matchesSecretRef(ref, entry.ref)) void this.evict(key);
         for (const entry of this.connecting.values())
-          if (entry.ref === ref) entry.invalidated = true;
+          if (matchesSecretRef(ref, entry.ref)) entry.invalidated = true;
       }) ?? (() => {});
   }
 

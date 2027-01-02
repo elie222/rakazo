@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type * as CoreModule from "@rakazo/core";
 import { reduceThreadSnapshot, signalSpaceAvailabilityChange } from "@rakazo/core";
@@ -130,6 +130,56 @@ describe("thread foreground subscription", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     await act(async () => root.render(createElement(Probe, { chatThreadId: "private-chat" })));
     expect(refresh).toHaveBeenCalledTimes(2);
+    act(() => root.unmount());
+  });
+
+  it.each([
+    { loaded: "shared", ids: ["shared"], loads: 1 },
+    { loaded: "private", ids: ["shared"], loads: 2 },
+    { loaded: undefined, ids: ["shared", "private"], loads: 2 },
+  ])("loads $loads time(s) when $loaded loaded before the ID was $ids", async (chat) => {
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+    });
+    const snapRef = ref<MobileSnapshot | null>(null);
+    const refresh = vi.fn(async () => {
+      if (!chat.loaded) return undefined;
+      snapRef.current = { botId: "bot-1", threadId: chat.loaded, cursor: 3 } as MobileSnapshot;
+      return snapRef.current;
+    });
+    const options = {
+      botId: "bot-1",
+      foreground: true,
+      readOnly: false,
+      sessionEpoch: 1,
+      userId: "user-1",
+      historyEpoch: ref(0),
+      expandedHistoryThread: ref(null),
+      pinnedAroundRef: ref(null),
+      jumpScrollTarget: ref(null),
+      jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+      snapRef,
+      terminalRunIds: ref(new Set<string>()),
+      readVisibleTarget: ref(null),
+      showSavedThread: vi.fn(),
+      refresh,
+      commitSnap: vi.fn(),
+      setError: vi.fn(),
+      refreshMentionBots: vi.fn(async () => {}),
+      markReadIfVisible: vi.fn(),
+    };
+    const root = createRoot(document.createElement("div"));
+    function Probe({ chatThreadId }: { chatThreadId?: string }) {
+      useThreadLiveSubscription({ ...options, chatThreadId });
+      return null;
+    }
+    // Another Space's chat opens before its thread ID is known.
+    await act(async () => root.render(createElement(Probe, {})));
+    for (const chatThreadId of chat.ids) {
+      await act(async () => root.render(createElement(Probe, { chatThreadId })));
+      await act(async () => root.render(createElement(Probe, { chatThreadId })));
+    }
+    expect(refresh).toHaveBeenCalledTimes(chat.loads);
     act(() => root.unmount());
   });
 

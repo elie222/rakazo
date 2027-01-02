@@ -39,6 +39,7 @@ import {
   stopAllDesktopBrowsersCommand,
 } from "@rakazo/core/node/desktop-runtime";
 import { getLogger } from "@rakazo/logging";
+import { installBrowserEgressHelperCommand } from "../../browser/page-browser-install.js";
 import {
   BrowserStillRunningError,
   BrowserStoppedReleaseError,
@@ -366,12 +367,18 @@ export class LinuxDesktop {
     const key = screenSessionKey(context);
     const result = await this.host.runWithInput(
       computer,
-      configureBrowserEgressCommand(key, context.screenLeaseId, env),
+      [
+        `bash -c ${shellQuote(installBrowserEgressHelperCommand())} </dev/null >/dev/null 2>&1 || exit 78`,
+        configureBrowserEgressCommand(key, context.screenLeaseId, env),
+      ].join("\n"),
       JSON.stringify({ ...route, lease: context.screenLeaseId }),
       60_000,
       context,
     );
-    if (result.code === 78) return false;
+    if (result.code === 78) {
+      getLogger().warn("computer.browser_routing_unavailable", { kind: computer.kind });
+      return false;
+    }
     if (result.code === BROWSER_EGRESS_PROXY_CONFIGURED_EXIT) {
       getLogger().warn("computer.browser_routing_operator_proxy", { kind: computer.kind });
       return false;

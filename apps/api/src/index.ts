@@ -2,8 +2,12 @@ import type { Server } from "node:http";
 import { createIngressProvider, ingressPort, unwrapEnvFromKeyManager } from "@rakazo/adapters";
 import { deadlineSignal } from "@rakazo/core";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
-import { stopOnShutdownSignals } from "@rakazo/core/node/shutdown-signals";
+import {
+  exitOnShutdownSignalsDuringStartup,
+  stopOnShutdownSignals,
+} from "@rakazo/core/node/shutdown-signals";
 
+exitOnShutdownSignalsDuringStartup();
 loadRootEnv();
 await unwrapEnvFromKeyManager();
 
@@ -81,6 +85,14 @@ try {
     return stopped;
   };
   stopOnShutdownSignals(() => shutdown(false));
+  // Dying with the runs still leased would leave their chats stuck until the lease expires, so a
+  // crash hands them back as the worker does. Node also reports unhandled rejections here.
+  process.on("uncaughtException", (error) => {
+    logger.error("uncaughtException", error);
+    process.exitCode = 1;
+    setTimeout(() => process.exit(1), 30_000).unref();
+    void shutdown(false).catch(() => process.exit(1));
+  });
   // Sent only by a deploy that has already started the next API and waits for this one to exit:
   // stop taking requests at once, but let the chat turns running here end first.
   process.on(RUN_DRAIN_SIGNAL, () => void shutdown(true));

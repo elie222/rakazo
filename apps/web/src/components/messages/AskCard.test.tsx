@@ -1,10 +1,11 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
   BLOCKED_ITEM_ANSWER,
+  outgoingDraftAnswer,
   UNCHOSEN_ITEM_ANSWER,
 } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -1540,6 +1541,62 @@ it("conversation lifecycle keeps one stream across the initial read and catch-up
   } finally {
     await act(async () => root.render(null));
     stop.resolve();
+    Reflect.deleteProperty(rpc, "externalConversations");
+    Reflect.deleteProperty(rpc, "notifications");
+  }
+});
+
+it("sends an edited draft from a conversation's asks page", async () => {
+  const draft = {
+    kind: "ask",
+    approvalEffectId: "draft-effect",
+    text: "Telegram",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Send" },
+      { id: "deny", label: "Discard" },
+    ],
+    outgoingDraft: {
+      source: "Telegram",
+      keys: { to: "to", body: "message" },
+      fixedRecipient: true,
+      values: { kind: "message", to: "example-chat", body: "Yes, 2pm works." },
+    },
+  };
+  const answer = vi.fn(async () => ({ ok: true }));
+  Object.assign(rpc, {
+    externalConversations: {
+      asks: vi.fn(async () => ({
+        title: "Planning",
+        messages: [{ id: "message", runId: "run", blocks: [draft] }],
+      })),
+      answer,
+    },
+    notifications: { subscribe: async function* () {} },
+  });
+  try {
+    await openConversation();
+    await act(() => vi.dynamicImportSettled());
+    const body = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    expect(body.value).toBe("Yes, 2pm works.");
+    expect(container.querySelectorAll("textarea")).toHaveLength(1);
+    expect(container.textContent).toContain("example-chat");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+        body,
+        "Yes, 3pm works.",
+      );
+      body.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Send")!.click());
+    expect(answer).toHaveBeenCalledWith({
+      externalConversationId: "sample",
+      runId: "run",
+      messageId: "message",
+      answer: outgoingDraftAnswer({ kind: "message", to: "example-chat", body: "Yes, 3pm works." }),
+    });
+  } finally {
+    await act(async () => root.render(null));
     Reflect.deleteProperty(rpc, "externalConversations");
     Reflect.deleteProperty(rpc, "notifications");
   }

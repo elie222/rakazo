@@ -19,9 +19,11 @@ import {
   FREE_MONTH_DAYS,
   keepOrganizationTrialUse,
   ownerHadTrial,
+  trialTerms,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { deleteOrganization } from "../account/account-deletion.js";
+import { backfillTrialCards } from "../cli/admin/trial-card-backfill.js";
 import { createBillingService, TRIAL_DAYS } from "./billing.js";
 import { expireCheckoutLease, watchCheckoutLeaseClaims } from "./checkout-lease.test-support.js";
 
@@ -148,7 +150,7 @@ dbTests("own-key trial across organizations", () => {
     expect(granted).toHaveLength(1);
     await expect(billing.status(granted[0]!.actor)).resolves.toMatchObject({
       access: true,
-      balanceUsd: 2,
+      balanceUsd: trialTerms()!.includedCreditCents / 100,
       state: "trialing",
     });
     const { actor, token } = purchases.find((purchase) => purchase !== granted[0])!;
@@ -164,6 +166,78 @@ dbTests("own-key trial across organizations", () => {
       access: true,
       balanceUsd: 0,
       state: "active",
+    });
+  });
+
+  it("imports historical cards once without changing existing access", async () => {
+    const { first } = await ownerWith("historical");
+    await service.selectFunding(first.actor, "byok");
+    const customerId = await customerOf(first.organizationId);
+    provider.completeByokCheckout(customerId);
+    await service.sync(customerId);
+    const fingerprint = `historical-card-${stamp}`;
+    const old = { customerId, subscriptionId: "ended", fingerprint };
+    const history = [
+      old,
+      old,
+      { customerId, subscriptionId: "missing" },
+      { ...old, customerId: "unknown" },
+    ];
+    await expect(backfillTrialCards(prisma, history, false)).resolves.toMatchObject({
+      cards: 1,
+      missing: 1,
+      unmatched: 1,
+      inserted: 0,
+    });
+    expect((await backfillTrialCards(prisma, history, true)).inserted).toBe(1);
+    expect((await backfillTrialCards(prisma, history, true)).inserted).toBe(0);
+    await service.sync(customerId);
+    expect((await service.status(first.actor)).access).toBe(true);
+    const { first: other } = await ownerWith("after-import");
+    await service.selectFunding(other.actor, "byok");
+    const next = await customerOf(other.organizationId);
+    provider.completeByokCheckout(next, fingerprint);
+    await service.sync(next);
+    await expect(service.status(other.actor)).resolves.toMatchObject({
+      access: false,
+      trialCardBlocked: true,
+    });
+  });
+
+  it("grants one simultaneous trial per card across owners and lets the other pay", async () => {
+    const fingerprint = `shared-card-${stamp}`;
+    const start = async (name: string) => {
+      const { first } = await ownerWith(name);
+      await service.selectFunding(first.actor, "byok");
+      const customerId = await customerOf(first.organizationId);
+      provider.completeByokCheckout(customerId, fingerprint);
+      return { customerId, actor: first.actor };
+    };
+    const [left, right] = await Promise.all([start("left"), start("right")]);
+    await Promise.all([service.sync(left.customerId), service.sync(right.customerId)]);
+    const [accepted, denied] = (await service.status(left.actor)).access
+      ? [left, right]
+      : [right, left];
+    await service.sync(accepted.customerId);
+    await service.sync(denied.customerId);
+    await expect(service.status(accepted.actor)).resolves.toMatchObject({
+      state: "trialing",
+      access: true,
+      balanceUsd: trialTerms()!.includedCreditCents / 100,
+    });
+    await expect(service.status(denied.actor)).resolves.toMatchObject({
+      trialAvailable: false,
+      trialCardBlocked: true,
+      access: false,
+      balanceUsd: 0,
+    });
+    await service.selectFunding(denied.actor, "byok");
+    expect(provider.byokCheckouts.get(denied.customerId)?.trialDays).toBeUndefined();
+    provider.completeByokCheckout(denied.customerId, fingerprint);
+    await service.sync(denied.customerId);
+    await expect(service.status(denied.actor)).resolves.toMatchObject({
+      state: "active",
+      access: true,
     });
   });
 
@@ -573,13 +647,18 @@ dbTests("own-key trial hold lifecycle", () => {
         // A failure here shows as a wrong lease below; teardown waits for it either way.
         .catch(() => undefined);
       const newer = service.selectFunding(owner.first.actor, "byok");
-      // Unrelated work queued on the older instance's pool delays its next statement.
-      const queued = stalled.pool.query("SELECT pg_sleep(2)");
+      // Unrelated work queued on the older instance's pool delays its next statement
+      // until the newer checkout has finished.
+      await blocker.query("SELECT pg_advisory_lock(hashtext($1))", [owner.userId]);
+      const queued = stalled.pool.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+        owner.userId,
+      ]);
       await expect.poll(expiryWriteQueued, { interval: 10, timeout: 5_000 }).toBe(1);
       await blocker.query("COMMIT");
       await newer;
       const first = await customerOf(owner.first.organizationId);
       expect(provider.byokCheckouts.get(first)?.trialDays).toBe(TRIAL_DAYS);
+      await blocker.query("SELECT pg_advisory_unlock(hashtext($1))", [owner.userId]);
       await queued;
       await expect(older).resolves.toBeInstanceOf(Error);
       // The newer session is still payable, so it keeps holding the owner's trial.
@@ -588,6 +667,7 @@ dbTests("own-key trial hold lifecycle", () => {
       expect(provider.byokCheckouts.get(second)?.trialDays).toBeUndefined();
     } finally {
       await blocker.query("ROLLBACK").catch(() => {});
+      await blocker.query("SELECT pg_advisory_unlock_all()").catch(() => {});
       blocker.release();
       await stalled.prisma.$disconnect();
       await stalled.pool.end();
@@ -689,9 +769,14 @@ dbTests("own-key trial hold lifecycle", () => {
       })
     ).byokTrialCheckoutExpiresAt!;
     // The session is created only after this delay; it stays payable a day from then.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    provider.releaseByok();
-    await pending;
+    const realNow = Date.now;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + 2_000);
+    try {
+      provider.releaseByok();
+      await pending;
+    } finally {
+      nowSpy.mockRestore();
+    }
     const hold = (
       await prisma.user.findUniqueOrThrow({
         where: { id: owner.userId },

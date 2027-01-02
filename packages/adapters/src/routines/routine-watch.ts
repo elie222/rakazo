@@ -26,6 +26,7 @@ import type { ActionApprovalRule } from "@rakazo/core";
 import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
+  errorMessage,
   isAbortError,
   watchToolRefusal,
 } from "@rakazo/core";
@@ -61,6 +62,7 @@ import { storedWatchFilter } from "./routine-triggers.js";
 import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
+  routineNoisyHttpWatchHint,
   routineRestockNote,
   routineWatchNote,
 } from "./routine-watch.prompt.js";
@@ -82,12 +84,7 @@ import {
   RoutineWatchRetry,
   RoutineWatchToolFailure,
 } from "./routine-watch-errors.js";
-import {
-  clip,
-  errorText,
-  readHeldComputer,
-  withWatchComputerLease,
-} from "./routine-watch-lease.js";
+import { clip, readHeldComputer, withWatchComputerLease } from "./routine-watch-lease.js";
 import type { Reading } from "./routine-watch-reading.js";
 import {
   compareReading,
@@ -422,7 +419,7 @@ async function readTool(
   } catch (error) {
     if (await blockedMcpWatch(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
     throw new RoutineWatchToolFailure(
-      `Could not list the integration's tools: ${errorText(error)}`,
+      `Could not list the integration's tools: ${errorMessage(error)}`,
     );
   }
   // Discovery waits on every provider; the tool call gets its own full budget.
@@ -502,7 +499,7 @@ async function readTool(
       else if (event.type === "error") failure = event.message;
     }
   } catch (error) {
-    failure = errorText(error);
+    failure = errorMessage(error);
   }
   if (data && typeof data === "object") {
     const result = data as { isError?: boolean; error?: unknown };
@@ -665,11 +662,7 @@ export async function tickRoutineWatch(
       }
       return { run: false };
     }
-    const reason = corruptState
-      ? "The saved MCP event cursor is invalid."
-      : error instanceof Error
-        ? error.message
-        : String(error);
+    const reason = corruptState ? "The saved MCP event cursor is invalid." : errorMessage(error);
     const paused = await deps.prisma.routine.updateMany({
       where: scheduledWatch(routine, scheduledAt),
       data: {
@@ -706,21 +699,31 @@ export async function tickRoutineWatch(
   const nextRunAt = new Date(base + delay);
   const notice = outcome.notice && `${routine.name} routine: ${outcome.notice} I'll keep checking.`;
   if (outcome.changed) {
+    const consecutiveChanges = (previous?.consecutiveChanges ?? 0) + 1;
+    const baseNote = outcome.batch
+      ? routineMcpEventNote(outcome.batch)
+      : watch.kind === "restock"
+        ? routineRestockNote(watch.variant, outcome.state.detail)
+        : routineWatchNote(
+            // The run may open the page, so it needs to know which one.
+            watch.kind === "webpage" ? `web page ${watch.url}` : describeRoutineWatch(watch),
+            outcome.state.detail,
+            watch.kind === "tool" || watch.kind === "webpage",
+          );
+    const noisyHint =
+      watch.kind === "http" && !watch.track?.length && consecutiveChanges >= 3
+        ? routineNoisyHttpWatchHint(consecutiveChanges)
+        : "";
     return {
       run: true,
       // Older workers omit pageText from listings but still expose detail.
-      state: watch.kind === "webpage" ? { ...outcome.state, detail: null } : outcome.state,
+      state: {
+        ...outcome.state,
+        consecutiveChanges,
+        ...(watch.kind === "webpage" ? { detail: null } : {}),
+      },
       nextRunAt,
-      note: outcome.batch
-        ? routineMcpEventNote(outcome.batch)
-        : watch.kind === "restock"
-          ? routineRestockNote(watch.variant, outcome.state.detail)
-          : routineWatchNote(
-              // The run may open the page, so it needs to know which one.
-              watch.kind === "webpage" ? `web page ${watch.url}` : describeRoutineWatch(watch),
-              outcome.state.detail,
-              watch.kind === "tool" || watch.kind === "webpage",
-            ),
+      note: `${baseNote}${noisyHint}`,
       notice,
     };
   }
