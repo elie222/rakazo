@@ -7,10 +7,10 @@ import {
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { billingConfiguration, longestHoldSeconds } from "./billing-configuration.js";
 import {
+  completeCreditHoldTx,
   fundableCreditMicros,
   MICROS_PER_DOLLAR,
   reserveCredits,
-  settleCreditsTx,
 } from "./model-credits.js";
 
 /** A hold renews once less than this is left. */
@@ -49,22 +49,22 @@ type TimedHold = {
 const timedHoldCallId = (hold: Pick<TimedHold, "base" | "origin">, from: Date) =>
   from.getTime() === hold.origin.getTime() ? hold.base : `${hold.base}:${from.getTime()}`;
 
-/** Where the deployment bills credits under a billing configuration, the Space's organization. */
 export async function chargedOrganization(
   prisma: PrismaClient | Prisma.TransactionClient,
   spaceId: string | null,
 ) {
   if (!spaceId || !billingConfiguration()) return null;
-  const space = await prisma.space.findUnique({
-    where: { id: spaceId },
-    select: { organizationId: true },
-  });
-  if (!space) return null;
-  const settings = await prisma.deploymentSettings.findUnique({
-    where: { id: "default" },
-    select: { modelCreditsEnabled: true },
-  });
-  return settings?.modelCreditsEnabled ? space.organizationId : null;
+  const [space, settings] = await Promise.all([
+    prisma.space.findUnique({
+      where: { id: spaceId },
+      select: { organizationId: true },
+    }),
+    prisma.deploymentSettings.findUnique({
+      where: { id: "default" },
+      select: { modelCreditsEnabled: true },
+    }),
+  ]);
+  return space && settings?.modelCreditsEnabled ? space.organizationId : null;
 }
 
 /** How many seconds at `hourMicros` an hour the organization can fund now for this member. */
@@ -190,11 +190,7 @@ export async function settleTimedHoldsTx(
     const held = Number(-entry.amountMicros);
     const charged = index === entries.length - 1 ? left : Math.min(left, held);
     left -= charged;
-    await settleCreditsTx(tx, entry.id, charged / MICROS_PER_DOLLAR);
-    await tx.billingEntry.updateMany({
-      where: { id: entry.id },
-      data: { reconciliationState: "complete", nextReconcileAt: null },
-    });
+    await completeCreditHoldTx(tx, entry.id, charged / MICROS_PER_DOLLAR);
   }
 }
 

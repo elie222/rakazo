@@ -1,10 +1,8 @@
 import type { PrismaClient } from "../database/client.js";
 import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
-import type { Prisma } from "../generated/prisma/client.js";
 import { customerPriceUsd } from "./billing-configuration.js";
-import { reserveCredits, settleCreditsTx } from "./model-credits.js";
+import { completeCreditHoldTx, MICROS_PER_DOLLAR, reserveCredits } from "./model-credits.js";
 
-/** The ledger call one hosted web search is held under, keyed by the tool call that made it. */
 const webSearchCallId = (key: string) => `web_search:${key}`;
 
 /**
@@ -27,14 +25,6 @@ export function reserveWebSearch(
   });
 }
 
-async function settleTx(tx: Prisma.TransactionClient, id: string, costUsd: number) {
-  await settleCreditsTx(tx, id, costUsd);
-  await tx.billingEntry.updateMany({
-    where: { id },
-    data: { reconciliationState: "complete", nextReconcileAt: null },
-  });
-}
-
 /**
  * Charges a search what its provider charged times the multiple it was held at; zero, for a search
  * that failed or that a free fallback answered, returns the hold.
@@ -46,7 +36,7 @@ export async function settleWebSearch(prisma: PrismaClient, key: string, provide
       where: { id },
       select: { priceMultiple: true },
     });
-    if (entry) await settleTx(tx, id, providerCostUsd * (entry.priceMultiple ?? 1));
+    if (entry) await completeCreditHoldTx(tx, id, providerCostUsd * (entry.priceMultiple ?? 1));
   }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }
 
@@ -61,7 +51,6 @@ export async function reconcileWebSearchHold(prisma: PrismaClient, id: string) {
       where: { id },
       select: { amountMicros: true },
     });
-    // A settled hold keeps its charge; settling only marks it done.
-    if (entry) await settleTx(tx, id, Number(-entry.amountMicros) / 1_000_000);
+    if (entry) await completeCreditHoldTx(tx, id, Number(-entry.amountMicros) / MICROS_PER_DOLLAR);
   }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }

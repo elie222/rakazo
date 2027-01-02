@@ -134,16 +134,19 @@ export function readUsageBreakdown(
   input: UsageBreakdownInput,
   window?: { days: number },
 ): Promise<UsageBreakdown> {
-  // Every statement below is limited to the member's own rows in Spaces they belong to.
   return runAsSystem("a member's usage across their Spaces", async () => {
-    const memberships = await prisma.spaceMember.findMany({
-      where: { userId: actor.userId, ...(input.spaceId ? { spaceId: input.spaceId } : {}) },
-      select: { spaceId: true },
-    });
+    const [memberships, timezone] = await Promise.all([
+      prisma.spaceMember.findMany({
+        where: { userId: actor.userId, ...(input.spaceId ? { spaceId: input.spaceId } : {}) },
+        select: { spaceId: true },
+      }),
+      memberTimezone(prisma, actor.userId),
+    ]);
     return breakdown(
       prisma,
       actor.userId,
       memberships.map((membership) => membership.spaceId),
+      timezone,
       input,
       window?.days,
     );
@@ -154,12 +157,12 @@ async function breakdown(
   prisma: PrismaClient,
   userId: string,
   spaceIds: string[],
+  timezone: string,
   input: UsageBreakdownInput,
   windowDays?: number,
 ): Promise<UsageBreakdown> {
   const inSpaces = Prisma.sql`ANY(${spaceIds}::text[])`;
   const now = new Date();
-  const timezone = await memberTimezone(prisma, userId);
   const localDay = (at: Date) => wallClock(at, timezone).slice(0, 10);
   const lastDay = localDay(now);
 

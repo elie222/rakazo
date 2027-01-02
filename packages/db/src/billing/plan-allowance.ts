@@ -1,13 +1,22 @@
-import type { ByokInterval, ByokTier } from "@rakazo/contracts";
-import { ByokTierSchema } from "@rakazo/contracts";
+import type { ByokInterval } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import { lockRows } from "../database/row-locks.js";
 import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
-import { byokTierTerms, isUnifiedPlanPrice } from "./billing-configuration.js";
-import { prepareCreditLots, resizeCreditLot, syncLotBalance } from "./model-credit-lots.js";
+import {
+  byokTierTerms,
+  isUnifiedPlanPrice,
+  parseByokInterval,
+  parseByokTier,
+} from "./billing-configuration.js";
+import {
+  createCreditGrantLot,
+  MICROS_PER_CENT,
+  prepareCreditLots,
+  resizeCreditLot,
+  syncLotBalance,
+} from "./model-credit-lots.js";
 
-const MICROS_PER_CENT = 10_000n;
 const MAX_CONFIRMED_PLAN_LOTS = 4_096;
 const confirmedPlanLotsByPrisma = new WeakMap<object, Set<string>>();
 
@@ -69,8 +78,8 @@ export function neededUnifiedPlanAllowance(
   )
     return null;
 
-  const tier: ByokTier = ByokTierSchema.catch("standard").parse(billing.byokTier ?? "standard");
-  const interval: ByokInterval = billing.byokInterval === "year" ? "year" : "month";
+  const tier = parseByokTier(billing.byokTier);
+  const interval = parseByokInterval(billing.byokInterval);
   if (!isUnifiedPlanPrice(tier, interval, billing.byokPriceCents)) return null;
 
   const window = unifiedPlanAllowanceWindow(
@@ -103,6 +112,15 @@ function addUtcMonths(start: Date, months: number): Date {
       start.getUTCMilliseconds(),
     ),
   );
+}
+
+export function calendarMonthWindow(now: Date): { start: Date; end: Date } {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  return {
+    start: new Date(Date.UTC(year, month, 1)),
+    end: new Date(Date.UTC(year, month + 1, 1)),
+  };
 }
 
 /**
@@ -172,26 +190,11 @@ export async function ensureUnifiedPlanAllowanceInLockedTransaction(
       data: { balanceMicros: { increment: delta } },
     });
   } else {
-    await tx.billingEntry.create({
-      data: {
-        id: needed.lotId,
-        source: needed.lotId,
-        organizationId,
-        amountMicros: needed.targetMicros,
-      },
-    });
-    await tx.modelCreditLot.create({
-      data: {
-        id: needed.lotId,
-        organizationId,
-        amountMicros: needed.targetMicros,
-        availableMicros: needed.targetMicros,
-        expiresAt: needed.window.end,
-      },
-    });
-    await tx.modelCreditAccount.update({
-      where: { organizationId },
-      data: { balanceMicros: { increment: needed.targetMicros } },
+    await createCreditGrantLot(tx, {
+      id: needed.lotId,
+      organizationId,
+      amountMicros: needed.targetMicros,
+      expiresAt: needed.window.end,
     });
   }
   await syncLotBalance(tx, organizationId, withheldMicros);
