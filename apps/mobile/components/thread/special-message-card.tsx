@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, useNativeLinkConfirm } from "@rakazo/chat-ui/native";
 import type { MessageBlock, RpcInput } from "@rakazo/contracts";
@@ -258,8 +259,10 @@ export function SpecialMessageCard(props: SpecialMessageCardProps) {
     const running = special.status === "running";
     const failed = special.status !== "running" && special.status !== "finished";
     const prHref = cloudAgentHttpsUrl(special.prUrl);
-    const href = prHref ?? cloudAgentHttpsUrl(special.url);
-    return (
+    const agentHref = cloudAgentHttpsUrl(special.url);
+    const href = prHref ?? agentHref;
+    const missing = special.missingFiles;
+    const card = (
       <Pressable
         {...actionProps}
         onPress={() => {
@@ -300,6 +303,30 @@ export function SpecialMessageCard(props: SpecialMessageCardProps) {
           </Text>
         ) : null}
       </Pressable>
+    );
+    if (!missing) return card;
+    const missingLabel = t`${plural(missing.length, {
+      0: "Any files it made could not be copied",
+      one: "# file could not be copied",
+      other: "# files could not be copied",
+    })}`;
+    return (
+      <View style={{ width: "100%", gap: 4 }}>
+        {card}
+        <View style={{ alignItems: "flex-start", paddingHorizontal: 16 }}>
+          <Text numberOfLines={4} style={{ color: tokens.mutedForeground, ...typeScale.caption }}>
+            {[missingLabel, missing.join(", ")].filter(Boolean).join("\n")}
+          </Text>
+          {agentHref ? (
+            <NativeActionButton
+              label={t`Open agent`}
+              prominence="plain"
+              size="compact"
+              onPress={() => openLink(agentHref)}
+            />
+          ) : null}
+        </View>
+      </View>
     );
   }
   if (special.kind === "child_bot") {

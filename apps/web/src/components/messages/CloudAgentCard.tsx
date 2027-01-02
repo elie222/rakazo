@@ -1,4 +1,4 @@
-import { Trans } from "@lingui/react/macro";
+import { Plural, Trans } from "@lingui/react/macro";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "@rakazo/core";
@@ -13,11 +13,12 @@ export function CloudAgentCard({
 }) {
   const { open, dialog } = useExternalLinkOpener();
   const prHref = cloudAgentHttpsUrl(block.prUrl);
-  const href = prHref ?? cloudAgentHttpsUrl(block.url);
+  const agentHref = cloudAgentHttpsUrl(block.url);
+  const href = prHref ?? agentHref;
   const hold = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 && event.button !== 1) return;
     event.preventDefault();
-    if (href) open(href);
+    open(event.currentTarget.href);
   };
   const content = (
     <BuiCard
@@ -62,21 +63,49 @@ export function CloudAgentCard({
       ) : null}
     </BuiCard>
   );
-  return href ? (
+  const missing = block.missingFiles;
+  return (
     <>
-      <a
-        href={href}
-        target="_blank"
-        rel="noreferrer"
-        className="block max-w-full no-underline"
-        onClick={hold}
-        onAuxClick={hold}
-      >
-        {content}
-      </a>
+      {href ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          className="block max-w-full no-underline"
+          onClick={hold}
+          onAuxClick={hold}
+        >
+          {content}
+        </a>
+      ) : (
+        content
+      )}
+      {missing ? (
+        <div className="mt-1 w-80 max-w-full px-4 text-label text-muted-foreground">
+          <Plural
+            value={missing.length}
+            _0="Any files it made could not be copied"
+            one="# file could not be copied"
+            other="# files could not be copied"
+          />
+          <div className="line-clamp-3 wrap-anywhere" dir="auto">
+            {missing.join(", ")}
+          </div>
+          {agentHref ? (
+            <a
+              href={agentHref}
+              target="_blank"
+              rel="noreferrer"
+              className="text-foreground underline"
+              onClick={hold}
+              onAuxClick={hold}
+            >
+              <Trans>Open agent</Trans>
+            </a>
+          ) : null}
+        </div>
+      ) : null}
       {dialog}
     </>
-  ) : (
-    content
   );
 }

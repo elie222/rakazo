@@ -357,10 +357,10 @@ export interface HistoryAttachment {
  * Files and images on these messages that still exist in the history's Space.
  * A deleted file drops out, so a model-supplied reference never reaches it.
  */
-async function messageAttachments(
+export async function messageAttachments(
   prisma: PrismaClient,
   scope: Pick<HistoryScope, "spaceId">,
-  rows: readonly HistoryRow[],
+  rows: ReadonlyArray<Pick<HistoryRow, "id" | "blocks">>,
 ): Promise<Map<string, HistoryAttachment[]>> {
   const blocks = new Map(rows.map((row) => [row.id, historyAttachmentBlocks(row.blocks)]));
   const ids = [...new Set([...blocks.values()].flat().map((block) => block.artifactId))];

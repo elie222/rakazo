@@ -365,6 +365,7 @@ export async function loadTurnContext(
       id: message.id,
       role: message.role,
       runId: message.runId,
+      clientNonce: message.clientNonce,
       createdAt: message.createdAt,
       blocks: storedMessageBlocks(message),
     }));

@@ -1,6 +1,7 @@
 import type { ConnectorApp } from "@rakazo/adapter-kit";
 import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { postedCloudAgentFiles } from "../../cloud-agents/cloud-agent-files.js";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
 import { connectApp } from "../../integrations/connect-app.js";
 import { withAllowedConnections } from "../../integrations/connection-context.js";
@@ -33,15 +34,18 @@ import { connectorFileReader } from "./run-tools-files.js";
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
   const { name, args, effectKey } = call;
-  return call.finish(
-    await executeCloudAgentTool(
-      { ...deps, cloudAgent: ctx.providers.cloudAgent, deployment: deps.cloudAgent },
-      { ...context, operationId: effectKey, botId: bot.id },
-      run,
-      name,
-      args,
-    ),
+  const result = await executeCloudAgentTool(
+    { ...deps, cloudAgent: ctx.providers.cloudAgent, deployment: deps.cloudAgent },
+    { ...context, operationId: effectKey, botId: bot.id },
+    run,
+    name,
+    args,
   );
+  if (name !== "cloud_agent_status" || "error" in result) return call.finish(result);
+  const files = await postedCloudAgentFiles(deps.prisma, run, result.id);
+  // Copied before the next computer tool, as files history tools list are.
+  ctx.computer.copyEarlierFiles(files.map((file) => ({ kind: "file", ...file })));
+  return call.finish({ ...result, ...(files.length ? { files } : {}) });
 }
 
 export async function connectorTool(ctx: RunContext, call: ToolCall) {

@@ -20,6 +20,7 @@ import type {
 } from "./billing.js";
 import type {
   CloudAgentCapabilities,
+  CloudAgentFile,
   CloudAgentHandle,
   CloudAgentLaunchRequest,
   CloudAgentReplyRequest,
@@ -963,6 +964,8 @@ export interface CloudAgentProvider {
     context: AdapterContext,
   ): Promise<CloudAgentHandle>;
   cancel(id: string, context: AdapterContext, runId?: string): Promise<CloudAgentSnapshot>;
+  /** The files a run made or changed. Absent when the provider keeps none. */
+  files?(id: string, runId: string, context: AdapterContext): Promise<CloudAgentFile[]>;
 }
 
 /**

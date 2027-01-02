@@ -91,7 +91,8 @@ export const serviceTools: ConnectorTool[] = [
   },
   {
     name: "cloud_agent_status",
-    description: "Get status, branch, and PR url for a cloud coding agent.",
+    description:
+      "Get status, branch, PR url, and the files already shown in the chat for a cloud coding agent.",
     inputSchema: {
       type: "object",
       properties: {

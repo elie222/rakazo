@@ -415,6 +415,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     branch: z.string().optional(),
     prUrl: z.string().optional(),
     latestRunId: z.string().optional(),
+    /** Names of files that could not be copied to the chat. Empty when they could not be listed. */
+    missingFiles: z.array(z.string()).optional(),
   }),
   z.object({
     kind: z.literal("skill_draft"),

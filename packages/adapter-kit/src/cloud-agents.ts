@@ -39,6 +39,11 @@ export interface CloudAgentSnapshot {
   latestRunId?: string;
 }
 
+export interface CloudAgentFile {
+  path: string;
+  read(maxBytes: number): Promise<Uint8Array>;
+}
+
 export interface CloudAgentReplyRequest {
   prompt: string;
   images?: CloudAgentImage[];

@@ -141,6 +141,13 @@ describe("chat export", () => {
     );
   });
 
+  it("writes which of a coding agent's files are missing", () => {
+    const card = { agentId: "a", title: "Fix", status: "finished" as const, url: "" };
+    expect(
+      blocksMarkdown([{ kind: "cloud_agent", ...card, missingFiles: ["a.svg", "b.har"] }]),
+    ).toContain("📎 ✕ a.svg, b.har");
+  });
+
   it("writes a card's lines and products with price and store", () => {
     expect(
       blocksMarkdown([

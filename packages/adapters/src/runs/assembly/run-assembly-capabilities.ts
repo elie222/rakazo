@@ -23,6 +23,7 @@ import { getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { replayOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
+import { cloudAgentFileBlocks } from "../../cloud-agents/cloud-agent-files.js";
 import { recordComputerDisk } from "../../computers/computer-disk.js";
 import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/computer-idle.js";
 import {
@@ -288,6 +289,8 @@ export async function prepareRunComputer(
   };
   // Files from earlier messages that history tools surfaced this run.
   const earlierFiles = createEarlierFileQueue();
+  // An earlier run can have read the paths of a coding agent's files without using the computer.
+  earlierFiles.add(cloudAgentFileBlocks(historyMessages));
   let requestedAt: number;
   let provisionedAt: number;
   const runComputer = lazyRunComputer(

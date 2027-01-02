@@ -1,11 +1,14 @@
 import { CursorCloudAgentProvider } from "../providers/cloud-agent/cursor/cursor-cloud-agent.js";
 
 const EMULATOR_KEY = "fake-key";
+/** An address, not a name, so the link's safety check needs no DNS. Never contacted. */
+const ARTIFACT_ORIGIN = "https://8.8.8.8";
 const ACTIVE_RUN = new Set(["CREATING", "RUNNING"]);
 
 interface WireRun {
   id: string;
   status: string;
+  createdAt: string;
   branch?: string;
   prUrl?: string;
 }
@@ -19,6 +22,7 @@ interface WireAgent {
   latestRunId: string;
   runs: Map<string, WireRun>;
   runningGets: number;
+  artifacts: Map<string, { bytes: Uint8Array<ArrayBuffer>; updatedAt: string }>;
 }
 
 /**
@@ -36,6 +40,7 @@ export class CursorCloudAgentEmulator {
   failNextRequest: number | undefined;
   cancelPending = false;
   private sequence = 0;
+  private clock = 0;
 
   /** `autoFinishAfterGets` finishes a run after that many reads; null leaves it to `complete`. */
   constructor(private readonly options: { autoFinishAfterGets?: number | null } = {}) {}
@@ -43,6 +48,7 @@ export class CursorCloudAgentEmulator {
   readonly fetch: typeof fetch = async (input, init) => {
     init?.signal?.throwIfAborted();
     const url = new URL(String(input));
+    if (url.origin === ARTIFACT_ORIGIN) return this.signedDownload(url, init);
     if (url.origin !== "https://api.cursor.com") throw new Error("Unexpected emulator origin");
     if (new Headers(init?.headers).get("authorization") !== `Bearer ${this.apiKey}`)
       return Response.json({ code: "unauthorized", message: "Unauthorized" }, { status: 401 });
@@ -69,6 +75,7 @@ export class CursorCloudAgentEmulator {
         latestRunId: "",
         runs: new Map(),
         runningGets: 0,
+        artifacts: new Map(),
       };
       this.agents.set(agent.id, agent);
       const run = this.startRun(agent);
@@ -78,6 +85,14 @@ export class CursorCloudAgentEmulator {
       }
       return Response.json({ agent: this.agentJson(agent), run: this.runJson(agent, run) });
     }
+    const listing = /^\/v1\/agents\/([^/]+)\/artifacts(\/download)?$/.exec(url.pathname);
+    const artifacts = listing && this.agents.get(listing[1]!)?.artifacts;
+    if (artifacts && method === "GET")
+      return Response.json(
+        listing[2]
+          ? { url: `${ARTIFACT_ORIGIN}/${listing[1]}/${url.searchParams.get("path")}` }
+          : { items: [...artifacts].map(([path, { updatedAt }]) => ({ path, updatedAt })) },
+      );
     const match = /^\/v1\/agents\/([^/]+)(?:\/runs(?:\/([^/]+)(\/cancel)?)?)?$/.exec(url.pathname);
     const agent = match && this.agents.get(decodeURIComponent(match[1]!));
     if (!match || !agent) return error(404, "agent_not_found");
@@ -115,8 +130,30 @@ export class CursorCloudAgentEmulator {
     return error(404, "not_found");
   };
 
-  complete(id: string, options: { failed?: boolean; prUrl?: string } = {}) {
+  /** The signed link's host, which refuses a request that also carries the API key, as S3 does. */
+  private signedDownload(url: URL, init?: RequestInit) {
+    const [, id = "", ...path] = decodeURIComponent(url.pathname).split("/");
+    const file = this.agents.get(id)?.artifacts.get(path.join("/"));
+    return file && !new Headers(init?.headers).has("authorization")
+      ? new Response(file.bytes)
+      : error(400, "invalid_request");
+  }
+
+  private now() {
+    return new Date(++this.clock * 1000).toISOString();
+  }
+
+  complete(
+    id: string,
+    options: {
+      failed?: boolean;
+      prUrl?: string;
+      artifacts?: Record<string, Uint8Array<ArrayBuffer>>;
+    } = {},
+  ) {
     const agent = this.agents.get(id)!;
+    for (const [path, bytes] of Object.entries(options.artifacts ?? {}))
+      agent.artifacts.set(path, { bytes, updatedAt: this.now() });
     this.setRunStatus(id, options.failed ? "ERROR" : "FINISHED");
     const run = agent.runs.get(agent.latestRunId)!;
     run.branch = "emulator/task";
@@ -143,7 +180,7 @@ export class CursorCloudAgentEmulator {
   }
 
   private startRun(agent: WireAgent) {
-    const run = { id: `run-${++this.sequence}`, status: "CREATING" };
+    const run = { id: `run-${++this.sequence}`, status: "CREATING", createdAt: this.now() };
     agent.latestRunId = run.id;
     agent.runningGets = 0;
     agent.runs.set(run.id, run);
@@ -165,6 +202,7 @@ export class CursorCloudAgentEmulator {
       id: run.id,
       agentId: agent.id,
       status: run.status,
+      createdAt: run.createdAt,
       ...(run.branch
         ? {
             git: {

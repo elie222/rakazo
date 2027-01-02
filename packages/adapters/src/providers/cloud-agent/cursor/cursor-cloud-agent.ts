@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type {
   AdapterContext,
+  CloudAgentFile,
   CloudAgentHandle,
   CloudAgentLaunchRequest,
   CloudAgentProvider,
@@ -11,6 +12,7 @@ import type {
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import { z } from "zod";
 import { ProviderHttpError, providerHttpJson } from "../../../network/provider-http.js";
+import { fetchSafeWebBytes } from "../../../web/web-ssrf.js";
 
 const agentSchema = z.object({
   id: z.string().min(1),
@@ -29,6 +31,12 @@ const runSchema = z.object({
     })
     .optional(),
 });
+
+const startedRunSchema = z.object({ createdAt: z.coerce.date() });
+const artifactsSchema = z.object({
+  items: z.array(z.object({ path: z.string().min(1), updatedAt: z.coerce.date() })),
+});
+const downloadSchema = z.object({ url: z.string() });
 
 export interface CursorCloudAgentOptions {
   apiKey: string;
@@ -161,6 +169,34 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
     );
     // Cancellation may still be in progress. Never report success before observing it.
     return this.get(id, context, snapshot.latestRunId);
+  }
+
+  async files(id: string, runId: string, context: AdapterContext): Promise<CloudAgentFile[]> {
+    const agent = `/v1/agents/${encodeURIComponent(id)}`;
+    const read = (path: string) =>
+      this.request("GET", `${agent}${path}`, undefined, context.signal);
+    const run = startedRunSchema.parse(await read(`/runs/${encodeURIComponent(runId)}`));
+    const { items } = artifactsSchema.parse(await read("/artifacts"));
+    // The list keeps the files of earlier runs.
+    return items
+      .filter((item) => item.updatedAt >= run.createdAt)
+      .map(({ path }) => ({
+        path,
+        read: async (maxBytes) => {
+          const { url } = downloadSchema.parse(
+            await read(`/artifacts/download?path=${encodeURIComponent(path)}`),
+          );
+          // The signed link leads to another host, which never gets the API key.
+          const file = await fetchSafeWebBytes(url, {
+            fetch: this.fetchImpl,
+            maxBytes,
+            maxRedirects: 0,
+            timeoutMs: this.timeoutMs,
+            signal: context.signal,
+          });
+          return file.body;
+        },
+      }));
   }
 
   private async agent(id: string, signal: AbortSignal) {

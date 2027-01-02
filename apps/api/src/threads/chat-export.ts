@@ -173,7 +173,11 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   app_connect: (block) => [titled("🔌", block.name, block.status)],
   connect: (block) => [titled("🔌", block.name, block.status)],
   child_bot: (block) => [`@${oneLine(block.name)} ${STATUS_MARK[block.status] ?? ""}`],
-  cloud_agent: (block) => [titled("💻", block.title, block.status), block.prUrl ?? block.url],
+  cloud_agent: (block) => [
+    titled("💻", block.title, block.status),
+    block.prUrl ?? block.url,
+    block.missingFiles?.length ? `📎 ✕ ${block.missingFiles.map(oneLine).join(", ")}` : "",
+  ],
   feedback_receipt: (block) => [`✓ ${block.description}`],
   meta: (block) => [`_${oneLine(block.text)}_`],
   // chatMarkdown lists a message's files after its text.

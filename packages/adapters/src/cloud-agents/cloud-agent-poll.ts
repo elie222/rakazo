@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type {
   AdapterContext,
   BackgroundJobPayloads,
@@ -19,9 +20,12 @@ import {
   withLease,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { cloudAgentWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { CloudAgentPermissionDenied } from "./cloud-agent-factory.js";
+import type { CopiedFiles } from "./cloud-agent-files.js";
+import { cloudAgentFilesNonce, copyCloudAgentFiles } from "./cloud-agent-files.js";
 import type { CloudAgentDeps } from "./cloud-agent-service.js";
 import { cloudAgentBlock, cloudAgentFor, enqueueCloudAgent } from "./cloud-agent-service.js";
 import { cloudAgentLaunchSchema, cloudAgentPromptSchema } from "./cloud-agent-tools.js";
@@ -109,11 +113,12 @@ async function reconcile(
       const request = cloudAgentLaunchSchema.parse(agent.launchRequest);
       try {
         const snapshot = await provider.launch({ ...request, idempotencyKey: agent.id }, context);
-        await finishPoll(
+        await finishSnapshot(
           deps,
           agent,
+          provider,
+          snapshot,
           {
-            ...snapshotData(snapshot),
             remoteId: snapshot.id,
             launchRequest: {},
             cancelRequested: abandoned || agent.cancelRequested,
@@ -174,17 +179,14 @@ async function reconcile(
         await retryPoll(deps, agent);
         return;
       }
-      await finishPoll(
-        deps,
-        agent,
-        {
-          ...(pending ? { status: "cancelled" } : snapshotData(snapshot)),
-          cancelRequested: !pending && snapshot.status === "running",
-          followup: Prisma.DbNull,
-          followupDispatchedAt: null,
-        },
-        abandoned,
-      );
+      const data = {
+        cancelRequested: !pending && snapshot.status === "running",
+        followup: Prisma.DbNull,
+        followupDispatchedAt: null,
+      };
+      if (pending) await finishPoll(deps, agent, { ...data, status: "cancelled" }, abandoned);
+      // The run may have ended by itself before the stop reached it.
+      else await finishSnapshot(deps, agent, provider, snapshot, data, abandoned);
       return;
     }
     if (agent.followup) {
@@ -195,8 +197,7 @@ async function reconcile(
           await retryPoll(deps, agent, undefined, unsent ? { followupDispatchedAt: null } : {});
           return;
         }
-        await finishPoll(deps, agent, {
-          ...snapshotData(snapshot),
+        await finishSnapshot(deps, agent, provider, snapshot, {
           followup: Prisma.DbNull,
           followupDispatchedAt: null,
         });
@@ -215,8 +216,7 @@ async function reconcile(
           );
           if (!snapshot.latestRunId || snapshot.latestRunId === latestRunId)
             throw new Error("Cloud agent follow-up did not identify a new run");
-          await finishPoll(deps, agent, {
-            ...snapshotData(snapshot),
+          await finishSnapshot(deps, agent, provider, snapshot, {
             followup: Prisma.DbNull,
             followupDispatchedAt: null,
           });
@@ -246,7 +246,7 @@ async function reconcile(
     }
     // A specific run cannot regress to stale agent-level metadata after a follow-up.
     const snapshot = await provider.get(agent.remoteId, context, agent.latestRunId ?? undefined);
-    await finishPoll(deps, agent, snapshotData(snapshot));
+    await finishSnapshot(deps, agent, provider, snapshot);
   } catch (error) {
     if (agent.lease.signal.aborted) throw error;
     if (error instanceof CloudAgentRequestRejected && error.reason !== "invalid") {
@@ -331,11 +331,28 @@ async function retryPoll(
   if (saved.count) await enqueueCloudAgent(deps, agent.id, nextPollAt);
 }
 
+/** Saves what the provider reported, with the files of a run that just ended. */
+async function finishSnapshot(
+  deps: CloudAgentDeps,
+  agent: Polled,
+  provider: CloudAgentProvider,
+  snapshot: CloudAgentSnapshot,
+  data: Prisma.CloudAgentUpdateManyMutationInput = {},
+  abandoned = false,
+) {
+  const ended =
+    agent.status === "running" && snapshot.status !== "running" && snapshot.status !== "cancelled";
+  const copied =
+    ended && !abandoned ? await copyCloudAgentFiles(deps, agent, provider, snapshot) : undefined;
+  await finishPoll(deps, agent, { ...snapshotData(snapshot), ...data }, abandoned, copied);
+}
+
 async function finishPoll(
   deps: CloudAgentDeps,
   agent: Polled,
   data: Prisma.CloudAgentUpdateManyMutationInput,
   abandoned = false,
+  { files, missing }: CopiedFiles = { files: [] },
 ) {
   const committed = await deps.prisma.$transaction(async (tx) => {
     const [thread] = await lockRows(tx, { threads: agent.threadId }, { spaceId: agent.spaceId });
@@ -379,7 +396,7 @@ async function finishPoll(
     let seq: number | undefined;
     let wakeRunId: string | undefined;
     if (message && !detached) {
-      const nextBlock = cloudAgentBlock(saved);
+      const nextBlock = { ...cloudAgentBlock(saved), ...(missing && { missingFiles: missing }) };
       const next = changeMessageBlocks(message, (block) =>
         block.kind === "cloud_agent" &&
         block.agentId === agent.id &&
@@ -397,6 +414,20 @@ async function finishPoll(
           payload: { messageId: message.id, ...nextBlock },
         });
         seq = event.seq;
+      }
+      if (files.length && message.runId) {
+        const run = { ...agent, id: message.runId };
+        const posted = await persistMessageInTransaction(
+          tx,
+          run,
+          "bot",
+          files,
+          undefined,
+          // People choose the nonces of their own messages, so this one cannot be guessable.
+          `${cloudAgentFilesNonce(agent.id, saved.generation)}:${randomUUID()}`,
+          true,
+        );
+        seq = posted.eventSeq;
       }
       if (terminal && saved.wakeGeneration < saved.generation) {
         // Provider text is untrusted. Wake with local identity and status only.

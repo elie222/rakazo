@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { AdapterContext, BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
+import type { MessageBlock } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
   clearThread,
   createDb,
+  createThreadMessageInTransaction,
   RunHistoryWriteError,
   runAsSystem,
   runAsTenant,
@@ -22,9 +27,11 @@ import {
 import { createJobReconciler } from "../runs/wakeups/job-reconciler.js";
 import { withSecretPersistence } from "../secrets/secret-persistence.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
+import { LocalArtifactStore } from "../storage/artifacts.js";
 import { CursorCloudAgentEmulator } from "./cloud-agent-emulator.js";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
 import { CloudAgentPermissionDenied } from "./cloud-agent-factory.js";
+import { postedCloudAgentFiles } from "./cloud-agent-files.js";
 import { pollCloudAgent } from "./cloud-agent-poll.js";
 import {
   cloudAgentAccess,
@@ -43,13 +50,16 @@ const describePostgres =
 describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulator)", () => {
   let prisma: PrismaClient;
   let db: ReturnType<typeof createDb>;
+  let files: string;
   const users: string[] = [];
-  beforeAll(() => {
+  beforeAll(async () => {
     db = createDb(process.env.DATABASE_URL!);
     prisma = db.prisma;
+    files = await mkdtemp(path.join(tmpdir(), "cloud-agent-files-"));
   });
   afterAll(async () => {
     if (!db) return;
+    await rm(files, { recursive: true, force: true });
     await asSystem(prisma).cloudAgent.deleteMany({ where: { userId: { in: users } } });
     await prisma.organization.deleteMany({ where: { id: { in: users } } });
     await prisma.user.deleteMany({ where: { id: { in: users } } });
@@ -110,7 +120,11 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     const deps = {
       prisma,
       jobs,
-      events: { notify: vi.fn(async () => undefined) },
+      events: {
+        notify: vi.fn(async () => undefined),
+        publishSpaceChange: vi.fn(async () => undefined),
+      },
+      artifacts: new LocalArtifactStore(files),
       cloudAgent: connection,
     };
     const context: AdapterContext & { botId: string } = {
@@ -149,9 +163,27 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       );
     const wakes = () =>
       asSystem(prisma).run.findMany({ where: { threadId: thread.id, trigger: "cloud_agent" } });
-    const finish = async (agentId: string) => {
-      wire.complete((await state(agentId)).remoteId!);
+    const finish = async (agentId: string, artifacts?: Record<string, Uint8Array<ArrayBuffer>>) => {
+      wire.complete((await state(agentId)).remoteId!, { artifacts });
       await poll(agentId);
+    };
+    const missingFiles = async () => {
+      const card = await asSystem(prisma).message.findFirst({
+        where: { threadId: thread.id },
+        orderBy: { seq: "asc" },
+      });
+      const [block] = card!.blocks as MessageBlock[];
+      return block?.kind === "cloud_agent" ? block.missingFiles : undefined;
+    };
+    /** The names of the files in each message after the agent's card. */
+    const postedFiles = async () => {
+      const [, ...messages] = await asSystem(prisma).message.findMany({
+        where: { threadId: thread.id },
+        orderBy: { seq: "asc" },
+      });
+      return messages.map(({ blocks }) =>
+        (blocks as MessageBlock[]).map((block) => "name" in block && block.name),
+      );
     };
     // Age an ambiguous follow-up past the window in which a late acceptance could appear.
     const settle = (agentId: string) =>
@@ -179,6 +211,8 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       clear,
       wakes,
       finish,
+      postedFiles,
+      missingFiles,
       settle,
       runs,
     };
@@ -309,6 +343,142 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     await asSystem(prisma).cloudAgent.update({ where: { id }, data: { nextPollAt: new Date() } });
     await h.poll(id);
     expect(await h.wakes()).toHaveLength(1);
+  });
+
+  it("posts the files each run made, a failed one's too, once", async () => {
+    const h = await setup();
+    const id = await h.launch();
+    await h.poll(id);
+    const bytes = new TextEncoder().encode("made by the agent");
+    await h.finish(id, {
+      "artifacts/report/notes.md": bytes,
+      "artifacts/tool.bin": bytes,
+      "artifacts/demo.png": bytes,
+    });
+    expect(await h.postedFiles()).toEqual([["demo.png", "notes.md"]]);
+    expect(await h.missingFiles()).toEqual(["tool.bin"]);
+    const chat = { spaceId: h.id, threadId: (await h.state(id)).threadId };
+    expect(await postedCloudAgentFiles(asSystem(prisma), chat, id)).toMatchObject([
+      { name: "demo.png", path: expect.stringMatching(/^attachments\/.+\.png$/) },
+      { name: "notes.md" },
+    ]);
+    await h.tool("cancel", { id });
+    await h.poll(id);
+    await h.tool("reply", { id, prompt: "Add a summary" });
+    await h.poll(id);
+    h.wire.complete((await h.state(id)).remoteId!, {
+      failed: true,
+      artifacts: { "artifacts/summary.md": bytes },
+    });
+    await h.poll(id);
+    expect((await h.state(id)).status).toBe("failed");
+    expect(await h.postedFiles()).toEqual([["demo.png", "notes.md"], ["summary.md"]]);
+    expect(await h.missingFiles()).toBeUndefined();
+    expect(await h.wakes()).toHaveLength(2);
+  });
+
+  it("finishes with the files it could copy and names the rest", async () => {
+    const h = await setup();
+    const id = await h.launch();
+    await h.poll(id);
+    h.connection.provider = new CursorCloudAgentProvider({
+      apiKey: "fake-key",
+      fetch: async (url, init) =>
+        String(url).endsWith("/broken.png")
+          ? new Response(null, { status: 500 })
+          : h.wire.fetch(url, init),
+    });
+    const bytes = new TextEncoder().encode("made by the agent");
+    await h.finish(id, { "artifacts/broken.png": bytes, "artifacts/notes.md": bytes });
+    expect(await h.state(id)).toMatchObject({ status: "finished", nextPollAt: null });
+    expect(await h.postedFiles()).toEqual([["notes.md"]]);
+    expect(await h.missingFiles()).toEqual(["broken.png"]);
+  });
+
+  it("tries ten files at most and never downloads a type the chat cannot hold", async () => {
+    const h = await setup();
+    const id = await h.launch();
+    await h.poll(id);
+    const downloads: string[] = [];
+    h.connection.provider = new CursorCloudAgentProvider({
+      apiKey: "fake-key",
+      fetch: async (url, init) => {
+        const { pathname, searchParams } = new URL(String(url));
+        if (!pathname.endsWith("/artifacts/download")) return h.wire.fetch(url, init);
+        downloads.push(searchParams.get("path")!);
+        return new Response(null, { status: 500 });
+      },
+    });
+    const bytes = new TextEncoder().encode("made by the agent");
+    const names = ["tool.bin", ...Array.from({ length: 12 }, (_, index) => `${index}.png`)];
+    await h.finish(id, Object.fromEntries(names.map((name) => [`artifacts/${name}`, bytes])));
+    expect(downloads).toHaveLength(10);
+    expect(downloads).not.toContain("artifacts/tool.bin");
+    expect((await h.missingFiles())?.toSorted()).toEqual(names.toSorted());
+  });
+
+  it.each(["before its end is seen", "while its files are copied"])(
+    "keeps the files of an ended agent stopped %s",
+    async (moment) => {
+      const h = await setup();
+      const id = await h.launch();
+      await h.poll(id);
+      const stop = () => h.tool("cancel", { id });
+      let copying = moment === "while its files are copied";
+      if (!copying) await stop();
+      h.connection.provider = new CursorCloudAgentProvider({
+        apiKey: "fake-key",
+        fetch: async (url, init) => {
+          if (copying && String(url).endsWith("/demo.png")) {
+            copying = false;
+            await stop();
+          }
+          return h.wire.fetch(url, init);
+        },
+      });
+      const bytes = new TextEncoder().encode("made by the agent");
+      await h.finish(id, { "artifacts/demo.png": bytes, "artifacts/tool.bin": bytes });
+      await h.poll(id);
+      expect(await h.state(id)).toMatchObject({ status: "finished", cancelRequested: false });
+      expect(await h.postedFiles()).toEqual([["demo.png"]]);
+      expect(await h.missingFiles()).toEqual(["tool.bin"]);
+      expect(await h.wakes()).toHaveLength(1);
+    },
+  );
+
+  it("posts the files once when a person's message took a guessed nonce", async () => {
+    const h = await setup();
+    const id = await h.launch();
+    await h.poll(id);
+    await asSystem(prisma).$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
+        threadId: h.thread.id,
+        role: "user",
+        blocks: [{ kind: "text", text: "Hello" }],
+        clientNonce: `cloud-agent-files:${id}:0`,
+      }),
+    );
+    await h.finish(id, { "artifacts/demo.png": new TextEncoder().encode("made by the agent") });
+    await h.poll(id);
+    expect(await h.state(id)).toMatchObject({ status: "finished", nextPollAt: null });
+    expect(await h.postedFiles()).toEqual([[false], ["demo.png"]]);
+    expect(await asSystem(prisma).artifact.count({ where: { spaceId: h.id } })).toBe(1);
+    expect(await h.wakes()).toHaveLength(1);
+  });
+
+  it("keeps no file of a chat cleared while it was copied", async () => {
+    const h = await setup();
+    const id = await h.launch();
+    await h.poll(id);
+    h.connection.provider = new CursorCloudAgentProvider({
+      apiKey: "fake-key",
+      fetch: async (url, init) => {
+        if (String(url).endsWith("/demo.png")) await h.clear();
+        return h.wire.fetch(url, init);
+      },
+    });
+    await h.finish(id, { "artifacts/demo.png": new TextEncoder().encode("made by the agent") });
+    expect(await asSystem(prisma).artifact.count({ where: { spaceId: h.id } })).toBe(0);
   });
 
   it("recovers an accepted launch whose response was lost without creating a second remote agent", async () => {

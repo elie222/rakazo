@@ -988,6 +988,17 @@ describe("thread cards", () => {
     expect(onLongPress).toHaveBeenCalledTimes(1);
   });
 
+  it("says which of a cloud agent's files are missing and opens the agent for them", () => {
+    const missingFiles = ["demo.webm", "logo.svg"];
+    renderBlocks([{ ...cloud, prUrl: "https://example.test/pull/1", missingFiles }]);
+    expect(container.textContent).toContain("2 files could not be copied\ndemo.webm, logo.svg");
+    const open = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Open agent",
+    );
+    act(() => open!.click());
+    expect(linkConfirm).toHaveBeenCalledWith("https://example.test/task");
+  });
+
   it("opens helpers independently and keeps each header in view through the toggle callback", () => {
     const onLongPress = vi.fn();
     const measurements: number[][] = [];
