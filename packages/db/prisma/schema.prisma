@@ -2083,6 +2083,7 @@ model ExternalEffect {
   @@index([runId, status])
   @@index([spaceId, kind, status])
   @@index([kind, status, updatedAt])
+  // Partial index external_effects_uncleared_idx (requests and results still to clear) is created in SQL.
   @@map("external_effects")
 }
 

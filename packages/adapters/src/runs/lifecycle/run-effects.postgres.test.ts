@@ -1,9 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { createDb, createThreadEvents, RunHistoryWriteError, runAsSystem } from "@rakazo/db";
+import {
+  clearEndedRunEffects,
+  createDb,
+  createThreadEvents,
+  RunHistoryWriteError,
+  runAsSystem,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { resolveDuplicateEffectGate } from "../../approvals/approval-effect.js";
 import { withRunLease } from "../assembly/run-messages.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { claimEffect, recordEffect } from "./run-effects.js";
+import { claimEffect, completeEffect, recordEffect } from "./run-effects.js";
 
 const postgres =
   process.env.VERIFY_DATABASE === "1" && process.env.DATABASE_URL ? describe : describe.skip;
@@ -116,5 +123,31 @@ postgres("tool effects under the run lease (PostgreSQL)", () => {
 
     await sendTool(attempt("worker-2", 2), `${id}-takeover`);
     expect(send).toHaveBeenCalledWith(`${id}-takeover`);
+  });
+
+  it("still recognises a repeated call after its run ended and its result was cleared", async () => {
+    const key = `${id}-repeated`;
+    const deps = attempt("worker-2", 2);
+    const { effect } = await sendTool(deps, key);
+    const ended = new Date("2024-06-01T00:00:00.000Z");
+    await fixture(async () => {
+      await completeEffect(prisma, effect.id, "intended", { ok: true });
+      await prisma.run.update({
+        where: { id: run.id },
+        data: { status: "completed", updatedAt: ended },
+      });
+    });
+    await clearEndedRunEffects(prisma, new Date("2024-06-02T00:00:00.000Z"));
+
+    const repeated = await sendTool(deps, key);
+    expect(repeated).toMatchObject({
+      duplicate: true,
+      effect: { id: effect.id, request: {}, result: null },
+    });
+    expect(resolveDuplicateEffectGate(repeated.effect, "send_fixture")).toEqual({
+      action: "return",
+      result: { duplicate: true },
+    });
+    expect(await effectCount(key)).toBe(1);
   });
 });

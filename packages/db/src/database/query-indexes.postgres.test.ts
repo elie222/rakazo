@@ -77,6 +77,12 @@ const hotQueries = [
       ORDER BY "controlLeaseExpiresAt", id LIMIT 100`,
   },
   {
+    name: "tool requests and results still to clear",
+    index: "external_effects_uncleared_idx",
+    sql: `SELECT id FROM external_effects WHERE kind <> 'media_generation_job'
+      AND (request <> '{}'::jsonb OR result IS NOT NULL) AND id > $1 ORDER BY id LIMIT 200`,
+  },
+  {
     name: "a thread's messages after a cursor",
     index: "messages_threadId_seq_key",
     sql: `SELECT id FROM messages WHERE "threadId" = $1 AND seq > 0 ORDER BY seq LIMIT 100`,
