@@ -1,3 +1,4 @@
+import type { Me, Space } from "@rakazo/contracts";
 import { chatSnoozed, chatWoke, groupBotsForSidebar, unifiedInboxGroups } from "@rakazo/core";
 
 type SidebarChat = {
@@ -166,6 +167,19 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
   // chats lead the list.
   const untitledTiles = groups.filter((group) => group.tiles && group.title === null);
   return [...untitledTiles, ...groups.filter((group) => !untitledTiles.includes(group))];
+}
+
+/**
+ * Where an empty Space opens. Onboarding reloads the page, so it is only for someone it still has
+ * a step for: a model to connect, or the first bot, which the server makes only in a person's own
+ * default Space that has never held a chat.
+ */
+export function emptySpacePath(
+  space: Pick<Space, "isDefault" | "hasContent"> | undefined,
+  me: Pick<Me, "needsModel" | "starterCredits"> | null | undefined,
+) {
+  const firstBotPossible = space?.isDefault && !space.hasContent;
+  return !me || firstBotPossible || me.needsModel || me.starterCredits ? "/onboarding" : "/app";
 }
 
 /** Count the unread flags the roster renders. Pass unfiltered groups for the app badge. */
