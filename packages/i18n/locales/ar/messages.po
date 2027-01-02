@@ -1947,6 +1947,7 @@ msgstr "استخدام الذكاء الاصطناعي هذا الشهر"
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/organization/activity.tsx
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/components/audit/AuditFilters.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
@@ -3290,6 +3291,7 @@ msgstr "كلاهما"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/app/search.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -4431,6 +4433,7 @@ msgstr "سر العميل (اختياري)"
 #: apps/mobile/components/media/table-preview.tsx
 #: apps/mobile/components/native/sheet-close-button.ios.tsx
 #: apps/mobile/components/native/sheet-close-button.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -6337,6 +6340,7 @@ msgstr "تعذّر فتح الملف"
 msgid "Could not open image"
 msgstr "تعذّر فتح الصورة"
 
+#: apps/mobile/lib/thread/thread-find.ts
 #: apps/mobile/lib/thread/thread-paging.ts
 #: apps/mobile/lib/thread/thread-sync.ts
 msgid "Could not open message"
@@ -9332,6 +9336,10 @@ msgstr "الحقول المراد مقارنتها (اختياري)"
 msgid "File"
 msgstr "ملف"
 
+#: apps/mobile/app/search.tsx
+msgid "Files"
+msgstr "الملفات"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Files or folders on the computer"
 msgstr "ملفات أو مجلدات على الحاسوب"
@@ -9392,6 +9400,8 @@ msgstr "المالية"
 msgid "Find a page"
 msgstr "البحث عن صفحة"
 
+#: apps/mobile/components/thread/header/thread-header-right.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Find in chat"
@@ -9798,6 +9808,10 @@ msgstr "Grok Bot"
 #: packages/i18n/src/search.ts
 msgid "Group"
 msgstr "مجموعة"
+
+#: apps/mobile/app/search.tsx
+msgid "Group Chats"
+msgstr "محادثات المجموعات"
 
 #: apps/mobile/app/group-settings.tsx
 msgid "Group name"
@@ -11742,6 +11756,10 @@ msgstr "رسالة…"
 msgid "Messaged {peer}"
 msgstr "راسل {peer}"
 
+#: apps/mobile/app/search.tsx
+msgid "Messages"
+msgstr "الرسائل"
+
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
 msgid "Messages can be up to {limit} characters."
@@ -12410,6 +12428,7 @@ msgstr "التالي"
 msgid "Next image"
 msgstr "الصورة التالية"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Next match"
 msgstr "المطابقة التالية"
@@ -12613,6 +12632,7 @@ msgstr "لم يعد نشطًا"
 
 #: apps/mobile/app/(settings)/approval-rule-add.tsx
 #: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -14425,6 +14445,7 @@ msgstr "الصورة السابقة"
 msgid "Previous instructions"
 msgstr "التعليمات السابقة"
 
+#: apps/mobile/components/thread/thread-find-bar.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
 msgid "Previous match"
 msgstr "المطابقة السابقة"
@@ -15892,6 +15913,7 @@ msgstr "بدأ الروتين"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/bot-profile.tsx
+#: apps/mobile/app/search.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Routines"
