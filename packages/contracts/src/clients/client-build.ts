@@ -23,6 +23,7 @@ export const CLIENT_KINDS = ["web", "mobile"] as const;
 export type ClientKind = (typeof CLIENT_KINDS)[number];
 export type MinimumClientBuilds = Partial<Record<ClientKind, string>>;
 
+export const DESKTOP_DOWNLOAD_URL = "https://rakazo.com/download/";
 export const IOS_APP_STORE_URL = "https://apps.apple.com/app/rakazo/id6801531099";
 export const ANDROID_APK_URL =
   "https://github.com/elie222/rakazo/releases/download/android/rakazo.apk";

@@ -7,7 +7,8 @@ Chat with your bots, answer their questions, watch their computers and take call
 - iPhone, iPhone Duo and iPad: [App Store](https://apps.apple.com/app/rakazo/id6801531099).
 - Android: [Google Play](https://play.google.com/store/apps/details?id=com.rakazo.app).
 
-You can also choose **Get the mobile app** from the account menu in the web or desktop app.
+You can also choose **Get the mobile app** from the account menu in a mobile browser or the
+installed desktop app. Desktop browsers offer **Get the desktop app** instead.
 
 ## Sign in
 

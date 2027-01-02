@@ -5,7 +5,12 @@ import type {
   WorkspaceAppDescriptor,
   WorkspaceAppId,
 } from "@rakazo/contracts";
-import { ANDROID_APP_STORE_URL, CHANGELOG_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
+import {
+  ANDROID_APP_STORE_URL,
+  CHANGELOG_URL,
+  DESKTOP_DOWNLOAD_URL,
+  IOS_APP_STORE_URL,
+} from "@rakazo/contracts";
 import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
 import {
   AppMarkStack,
@@ -32,6 +37,7 @@ import {
   LogOut,
   Mail,
   MessageSquare,
+  Monitor,
   Plug,
   Plus,
   Power,
@@ -47,6 +53,7 @@ import {
 import { useLayoutEffect, useRef, useState } from "react";
 import { useSidebarUpdate } from "../../../components/DesktopUpdates";
 import { IconTooltip } from "../../../components/IconTooltip";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import type { Organization } from "../../../lib/spaces/organizations";
 
 type Props = {
@@ -140,6 +147,13 @@ export function SidebarFooter({
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
+  const android = /Android/i.test(navigator.userAgent);
+  const mobileBrowser =
+    android ||
+    /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  // The installed desktop app still offers the companion mobile app.
+  const offerDesktop = !desktopBridge() && !mobileBrowser;
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
@@ -328,13 +342,26 @@ export function SidebarFooter({
             <a
               className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
               href={
-                /Android/i.test(navigator.userAgent) ? ANDROID_APP_STORE_URL : IOS_APP_STORE_URL
+                offerDesktop
+                  ? DESKTOP_DOWNLOAD_URL
+                  : android
+                    ? ANDROID_APP_STORE_URL
+                    : IOS_APP_STORE_URL
               }
               target="_blank"
               rel="noreferrer"
             >
-              <Smartphone className="text-muted-foreground" strokeWidth={1.75} />
-              <Trans>Get the mobile app</Trans>
+              {offerDesktop ? (
+                <>
+                  <Monitor className="text-muted-foreground" strokeWidth={1.75} />
+                  <Trans>Get the desktop app</Trans>
+                </>
+              ) : (
+                <>
+                  <Smartphone className="text-muted-foreground" strokeWidth={1.75} />
+                  <Trans>Get the mobile app</Trans>
+                </>
+              )}
             </a>
             {onInvite ? (
               <Button

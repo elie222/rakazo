@@ -15,6 +15,11 @@ test("an operator menu link opens its page sandboxed inside the app", async ({
   await completeOnboarding(page);
 
   await page.getByTestId("user-menu-trigger").click();
+  await expect(page.getByRole("link", { name: "Get the desktop app" })).toHaveAttribute(
+    "href",
+    "https://rakazo.com/download/",
+  );
+  await captureScreenshot(page, testInfo, "desktop-download-account-menu");
   await page.getByRole("button", { name: "Clients", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/x\/clients$/);
   await expect(page.getByRole("heading", { name: "Clients", exact: true })).toBeVisible();
