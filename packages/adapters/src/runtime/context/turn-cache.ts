@@ -87,12 +87,7 @@ function turnComponents(
   };
 }
 
-function turnDigest(
-  config: AgentRunModel,
-  model: Model<Api>,
-  head: string,
-  hashes: string[],
-) {
+function turnDigest(config: AgentRunModel, model: Model<Api>, head: string, hashes: string[]) {
   return digest([...route(config, model), head, hashes]);
 }
 
