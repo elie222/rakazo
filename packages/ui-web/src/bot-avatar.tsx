@@ -144,36 +144,34 @@ function AvatarFace({
   );
 
   const portrait = isIllustratedSet(avatarSet) && parseBotAvatarValue(color).kind === "color";
-  const moving = portrait && size >= 32;
-  const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLDivElement>(moving);
-  if (portrait || (imageUrl && imageUrl !== failedImage)) {
+  if (portrait) {
+    return (
+      <IllustratedPortraitAvatar
+        avatarSet={avatarSet}
+        color={color}
+        glowColor={colorDef.hex}
+        identity={effectiveId}
+        size={size}
+        isWorking={isWorking}
+        className={className}
+      />
+    );
+  }
+  if (imageUrl && imageUrl !== failedImage) {
     return (
       <div
-        ref={ref}
         className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
         data-working={isWorking}
         style={{ width: size, height: size }}
       >
-        {portrait ? (
-          <Suspense fallback={null}>
-            <IllustratedAvatar
-              animate={moving && visible && !reducedMotion}
-              avatarSet={avatarSet}
-              color={color}
-              identity={effectiveId}
-              size={size}
-            />
-          </Suspense>
-        ) : (
-          <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
-            <img
-              src={imageUrl}
-              alt=""
-              className="h-full w-full object-cover"
-              onError={() => setFailedImage(imageUrl)}
-            />
-          </div>
-        )}
+        <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
+          <img
+            src={imageUrl}
+            alt=""
+            className="h-full w-full object-cover"
+            onError={() => setFailedImage(imageUrl)}
+          />
+        </div>
         {isWorking ? (
           <svg
             className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
@@ -241,6 +239,75 @@ function AvatarFace({
     />
   );
 }
+
+/** Illustrated sets (matte, graphic, birds) move like the original mascot while working. */
+const IllustratedPortraitAvatar = memo(function IllustratedPortraitAvatar({
+  avatarSet,
+  color,
+  glowColor,
+  identity,
+  size,
+  isWorking,
+  className,
+}: {
+  avatarSet?: BotAvatarSet;
+  color: string;
+  glowColor: string;
+  identity: string;
+  size: number;
+  isWorking: boolean;
+  className?: string;
+}) {
+  const moving = isWorking || size >= 32;
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLDivElement>(moving);
+  const seed = avatarIdentitySeed(identity);
+  const phaseMs = avatarPhaseMs(seed);
+
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || !isWorking || !visible || reducedMotion) return;
+    syncAvatarAnimations(node, phaseMs);
+  }, [ref, isWorking, visible, reducedMotion, phaseMs]);
+
+  return (
+    <div
+      ref={ref}
+      className={cn(
+        "rakazo-bot-avatar rakazo-illustrated-avatar relative shrink-0 select-none",
+        className,
+      )}
+      data-working={isWorking}
+      data-paused={!visible}
+      data-shape-family={seed % 10}
+      style={
+        {
+          width: size,
+          height: size,
+          "--rakazo-mascot-unit": `${size / 120}px`,
+        } as CSSProperties
+      }
+    >
+      <div
+        className="rakazo-illustrated-avatar-body h-full w-full"
+        style={{
+          filter: isWorking
+            ? `drop-shadow(0 0 ${Math.max(2, Math.round(size * 0.08))}px ${glowColor})`
+            : undefined,
+        }}
+      >
+        <Suspense fallback={null}>
+          <IllustratedAvatar
+            animate={size >= 32 && visible && !reducedMotion}
+            avatarSet={avatarSet}
+            color={color}
+            identity={identity}
+            size={size}
+          />
+        </Suspense>
+      </div>
+    </div>
+  );
+});
 
 /** Only live Rakazo consumers subscribe to public activity updates. */
 function LiveLogoAvatar({
