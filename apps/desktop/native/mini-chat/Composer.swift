@@ -34,6 +34,18 @@ struct TranscriptRows {
   var messages: [Message]
   var sendingID: String?
   var awaitingEcho = false
+
+  // The start of a stretch that fills the panel about twice. The length of the
+  // text stands in for its height, plus the bubble around it.
+  func start(before end: Int) -> Int {
+    var index = end
+    var length = 0
+    while index > 0 && length < 2000 {
+      index -= 1
+      length += messages[index].text.utf8.count + 80
+    }
+    return index
+  }
 }
 
 struct Departure {

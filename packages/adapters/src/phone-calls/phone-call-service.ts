@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import type {
   JobPublisher,
   NotificationProvider,
@@ -23,13 +22,17 @@ import type {
   PhoneCallTranscript,
 } from "@rakazo/contracts";
 import { abortableDelay, ClientError, deadlineSignal, sliceWellFormed } from "@rakazo/core";
+import { hashToken, mintToken } from "@rakazo/core/node/opaque-token";
 import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  advisoryLock,
   appendEventInTransaction,
   assertLeaseHeld,
   createThreadMessageInTransaction,
   holdSession,
+  lockRows,
   minuteKindHourMicros,
+  phoneCallDailyLock,
   runAsSystem,
   runAsTenant,
   sessionFundedSeconds,
@@ -40,7 +43,6 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
-import { advisoryLock } from "../locks/advisory-lock.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -51,7 +53,7 @@ import {
   phoneCallCardNonce,
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
-import { callIdFor, hashToken } from "./phone-call-identity.js";
+import { callIdFor } from "./phone-call-identity.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
 import {
   ENDED_BY,
@@ -206,7 +208,7 @@ export class PhoneCallService {
     if (funded !== null && funded < START_MIN_SECONDS) return { error: CREDITS_REFUSAL };
     const line = await userPhoneLine(this.deps, run, this.inboundUrl());
     if ("error" in line) return line;
-    const token = randomBytes(32).toString("base64url");
+    const token = mintToken();
     const maxSeconds = this.deps.limits.maxCallMinutes * 60;
     const block: PhoneCallBlock = {
       kind: "phone_call",
@@ -225,7 +227,7 @@ export class PhoneCallService {
         ): Promise<
           { error: string } | { status: string } | { seq: number; firstResponse: boolean }
         > => {
-          await advisoryLock(tx, "phone-call-daily", run.userId);
+          await advisoryLock(tx, phoneCallDailyLock(run.userId));
           // A retry of the same step may have placed it while this one waited for the lock.
           const placed = await tx.phoneCall.findUnique({
             where: { id: callId },
@@ -424,8 +426,7 @@ export class PhoneCallService {
   ): Promise<boolean> {
     const card = await runAsSystem("update a call's status", () =>
       this.deps.prisma.$transaction(async (tx) => {
-        // Match finish and thread deletion: lock the thread before updating the call.
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
+        await lockRows(tx, { threads: call.threadId });
         const moved = await tx.phoneCall.updateMany({
           where: {
             id: call.id,
@@ -534,8 +535,8 @@ export class PhoneCallService {
           select: { threadId: true },
         });
         if (!target) return null;
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-        await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
+        await lockRows(tx, { threads: target.threadId });
+        await lockRows(tx, { phone_calls: callId });
         // Read through the client: toLabel and outcome are sealed content.
         const call = await tx.phoneCall.findUnique({
           where: { id: callId },
@@ -637,7 +638,7 @@ export class PhoneCallService {
     const wake = await runAsSystem("wake after the call transcript is complete", () =>
       this.deps.prisma.$transaction(async (tx) => {
         // Serialize with a callback that saw the lease but has not committed yet.
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+        await lockRows(tx, { threads: threadId });
         const call = await tx.phoneCall.findUnique({
           where: { id: callId, threadId, wakePending: true },
           select: {
@@ -707,7 +708,7 @@ export class PhoneCallService {
     return runAsSystem("record a phone hangup", () =>
       this.deps.prisma.$transaction(async (tx) => {
         if ("lease" in input) {
-          await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
+          await lockRows(tx, { phone_calls: callId });
           await assertLeaseHeld(tx, { key: phoneCallLeaseKey(callId), fence: input.lease.fence });
           // A user may have requested hangup already. Keep their reason and the agent's summary.
           if (input.outcome) {
@@ -957,7 +958,7 @@ export class PhoneCallService {
 
   /** Points the call's audio back at this deployment under a fresh token. */
   async redirect(callId: string, externalId: string, holder: MediaHolder) {
-    const token = randomBytes(32).toString("base64url");
+    const token = mintToken();
     const rotated = await runAsSystem("rotate a call's media token", () =>
       this.deps.prisma.$transaction(async (tx) => {
         const result = await tx.phoneCall.updateMany({

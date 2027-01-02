@@ -2,8 +2,8 @@ import type { BackgroundJobPayloads, JobPublisher, JobQueueOrder } from "@rakazo
 import { messagingInboundSettleJobKey, messagingInboundSettleQueue } from "@rakazo/adapter-kit";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
-  ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MAX_COUNT,
+  ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES,
   isAllowedAttachmentMimeType,
 } from "@rakazo/contracts";
 import {
@@ -24,6 +24,7 @@ import {
   SpaceDeletionInProgressError,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { detectImageMimeType } from "../../media/image-mime-type.js";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import {
   isLinkedChat,
@@ -64,19 +65,41 @@ export function inboundAttachmentMimeType(name: string, reportedType: string): s
   return inferAttachmentMimeType(name, base) ?? base;
 }
 
+/** Teams reports an inline image as `image/*` with no concrete subtype; the bytes decide later. */
+function isUnresolvedInboundImageType(mimeType: string): boolean {
+  return mimeType === "image/*";
+}
+
 /**
  * Why an inbound file is refused before it is downloaded: a type the bot cannot take, or a
  * reported size over the upload limit. The store and the backup settle job both judge by this.
+ * An unresolved image family type is left for the download, which reads the type from the bytes.
  */
 export function inboundAttachmentRefusal(
   attachment: { name: string; mimeType: string; size?: number },
   maxBytes: number,
 ): "unsupported type" | "too large" | undefined {
   const name = attachment.name.slice(0, ARTIFACT_NAME_MAX_LENGTH);
-  if (!isAllowedAttachmentMimeType(inboundAttachmentMimeType(name, attachment.mimeType))) {
+  const mimeType = inboundAttachmentMimeType(name, attachment.mimeType);
+  if (!isAllowedAttachmentMimeType(mimeType) && !isUnresolvedInboundImageType(mimeType)) {
     return "unsupported type";
   }
   if ((attachment.size ?? 0) > maxBytes) return "too large";
+  return undefined;
+}
+
+/**
+ * The type an inbound file is stored as. A concrete allowed type stays as reported or inferred
+ * from the name. An unresolved `image/*` type is taken from PNG, JPEG, GIF or WebP bytes.
+ */
+export function inboundStoredAttachmentMimeType(
+  name: string,
+  reportedType: string,
+  bytes: Uint8Array,
+): string | undefined {
+  const mimeType = inboundAttachmentMimeType(name, reportedType);
+  if (isAllowedAttachmentMimeType(mimeType)) return mimeType;
+  if (isUnresolvedInboundImageType(mimeType)) return detectImageMimeType(bytes);
   return undefined;
 }
 
@@ -234,7 +257,10 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
   const nonces = payload.attachments
     .slice(0, ATTACHMENT_MAX_COUNT)
     .map((_, index) => messagingAttachmentClientNonce(provider, handle, index));
-  const maxBytes = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
+  const maxBytes = Math.min(
+    deps.maxUploadSizeBytes ?? ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES,
+    ATTACHMENT_SINGLE_UPLOAD_MAX_BYTES,
+  );
   const deliver = async (
     thread: { id: string; memberUserId: string | null },
     allowRetry: boolean,

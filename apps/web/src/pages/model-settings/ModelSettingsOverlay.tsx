@@ -9,10 +9,10 @@ import {
 } from "@rakazo/contracts";
 import {
   catalogEntryFor,
+  connectableModelProviders,
   connectionModels,
   connectionServesModel,
   isFirstModelConnection,
-  popularModelProvidersFirst,
 } from "@rakazo/core";
 import { localizeModelEntry, moreModelsSection } from "@rakazo/i18n/model-provider";
 import { Button, Disclosure, FormActions, SectionHeading, Spinner } from "@rakazo/ui-web";
@@ -82,7 +82,6 @@ export function ModelSettingsOverlay({
     disconnectName,
     disconnectPreviewLoading,
     disconnectWarning,
-    endpointPresets,
     error,
     groups,
     handleClose,
@@ -116,24 +115,7 @@ export function ModelSettingsOverlay({
   }, [page]);
 
   // Adding another account is open to every provider, connected or not.
-  const allProviders = popularModelProvidersFirst<ConnectableProvider>(
-    [
-      ...groups.map((group) => ({
-        id: group.id,
-        name: group.name,
-        ...(group.entries[0]?.auth ? { auth: group.entries[0].auth } : {}),
-      })),
-      ...(groups.some((group) => group.id === OPENAI_COMPATIBLE_PROVIDER_ID)
-        ? endpointPresets.map((preset) => ({
-            id: OPENAI_COMPATIBLE_PROVIDER_ID,
-            name: preset.name,
-            baseUrl: preset.baseUrl,
-          }))
-        : []),
-    ],
-    (entry) => entry.id,
-    (entry) => entry.name,
-  );
+  const allProviders = connectableModelProviders(catalog, localizeModelEntry);
   const providers = allProviders.filter((entry) =>
     entry.baseUrl
       ? !savedCompatibleEndpointMatches(
@@ -204,7 +186,7 @@ export function ModelSettingsOverlay({
     at: string,
   ) {
     setPage(null);
-    model.chooseProvider(next.id, next.baseUrl, credentialId);
+    model.chooseProvider(next.id, next.baseUrl, credentialId, next.connectAuth);
     intentRef.current = {
       makeDefault: intent?.makeDefault ?? false,
       onConnected: async (choice) => {
@@ -227,19 +209,24 @@ export function ModelSettingsOverlay({
       return;
     }
     if (loading || appliedInitialProvider.current === initialProvider) return;
-    if (credentialByProvider.has(initialProvider)) {
+    const direct = credentials.find((entry) => entry.id === initialProvider);
+    if (direct || credentialByProvider.has(initialProvider)) {
       if (!refreshed) return;
       appliedInitialProvider.current = initialProvider;
-      const matching = credentials.filter((entry) => entry.provider === initialProvider);
-      const attention =
+      const matching = direct
+        ? []
+        : credentials.filter((entry) => entry.provider === initialProvider);
+      const target =
+        direct ??
         matching.find((entry) => entry.reconnectRequired) ??
         matching
           .filter(
             (entry): entry is typeof entry & { signInExpiresAt: string } =>
               typeof entry.signInExpiresAt === "string",
           )
-          .sort((left, right) => left.signInExpiresAt.localeCompare(right.signInExpiresAt))[0];
-      if (attention) openProviderRef.current(attention.id);
+          .sort((left, right) => left.signInExpiresAt.localeCompare(right.signInExpiresAt))[0] ??
+        matching[0];
+      if (target) openProviderRef.current(target.id);
       onClearInitialProvider?.();
       return;
     }
@@ -247,7 +234,7 @@ export function ModelSettingsOverlay({
     if (!target) return;
     appliedInitialProvider.current = initialProvider;
     openConnectionRef.current(
-      target,
+      { ...target, connectAuth: undefined },
       firstConnection ? { makeDefault: true, onConnected: async () => undefined } : null,
       null,
       firstConnection ? "main" : "providers:add",
@@ -514,6 +501,7 @@ export function ModelSettingsOverlay({
               onManage={(_id, credentialId) => openProvider(credentialId)}
               onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
               panel={connectionAt === "approval" ? panelFor(true) : null}
+              thinking
             />
           ) : null}
           {!firstConnection && promoteComputerModel ? computerModelSection : null}

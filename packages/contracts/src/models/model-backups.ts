@@ -1,5 +1,8 @@
 import type { ModelBackupChoice, ModelCatalogEntry, ModelCredential } from "./model-connections.js";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./model-connections.js";
+import {
+  OPENAI_COMPATIBLE_PROVIDER_ID,
+  OPENAI_COMPATIBLE_PROVIDER_NAME,
+} from "./model-connections.js";
 import { canonicalPiProviderId } from "./model-provider.js";
 import type { ModelRoleChoice } from "./model-roles.js";
 
@@ -199,6 +202,18 @@ export function providerDisplayName(
 }
 
 /**
+ * The name of a provider offered for a new personal connection. Hosted models can carry
+ * their service's name; the compatible connection itself is still a custom server.
+ */
+export function connectionProviderName(
+  entry: Pick<ModelCatalogEntry, "provider" | "providerName" | "subscriptionName" | "auth">,
+): string {
+  return entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+    ? OPENAI_COMPATIBLE_PROVIDER_NAME
+    : providerDisplayName(entry);
+}
+
+/**
  * How a connection is named: its own label, prefixed by the provider when the label
  * does not already say which provider it is (a renamed key or a signed-in account).
  */
@@ -250,7 +265,9 @@ export function modelConnectionNames(
   const providerName =
     !credential && entry.managed
       ? (entry.providerName ?? entry.provider)
-      : providerDisplayName(entry, credential?.authKind);
+      : credential && entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+        ? OPENAI_COMPATIBLE_PROVIDER_NAME
+        : providerDisplayName(entry, credential?.authKind);
   return {
     providerName,
     connectionName:
@@ -335,8 +352,7 @@ export function connectedBackupOptions(
   }
   // Number all servers before a role filters out models.
   const compatible = OPENAI_COMPATIBLE_PROVIDER_ID;
-  const compatibleName =
-    catalog.find((entry) => entry.provider === compatible)?.providerName ?? compatible;
+  const compatibleName = OPENAI_COMPATIBLE_PROVIDER_NAME;
   const names = distinctConnectionNames(
     (connections.get(compatible) ?? []).map(
       (c) => [c.id, connectionDisplayName(c, compatibleName)] as const,

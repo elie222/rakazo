@@ -1,17 +1,13 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "@rakazo/contracts";
+import { searchKey } from "@rakazo/core";
 import { useState } from "react";
 import { AccessibilityInfo, Pressable, Text, TextInput, View } from "react-native";
 import type { MobileBot } from "../../lib/api/mobile-types";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { BotAvatar } from "../bots/bot-avatar";
 import { NativeSymbol } from "../native/native-symbol";
-
-// Lowercasing can create new composable sequences, so normalize again afterward.
-function searchKey(value: string): string {
-  return value.normalize("NFC").toLowerCase().normalize("NFC");
-}
 
 export function BotChipPicker({
   bots,

@@ -68,4 +68,7 @@ export const antigravityAgent: AcpAgentDescriptor = {
           : undefined;
     return name?.replace(/^mcp_/, "");
   },
+  // Antigravity CLI 1.6.4 still exposes its built-in `manage_task` tool despite `enabledTools: []`
+  // and `tools: []`. Cancel/ignore it instead of aborting the entire turn.
+  deniedOwnTools: new Set(["manage_task"]),
 };

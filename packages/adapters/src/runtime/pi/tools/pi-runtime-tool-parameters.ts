@@ -529,6 +529,16 @@ export function jsonField(spec: unknown): ReturnType<typeof Type.String> {
     const literal = enumUnion([definition.const], options);
     if (literal) return literal as never;
   }
+  // An object schema can also carry oneOf/anyOf that only constrain which keys are
+  // required (for example "exactly one of id or name"). That is not a union of field
+  // variants: each branch is just `{required:[...]}`, has no type, and would fall back
+  // to a string. Keep the whole object schema, as jsonSchemaParameters does at the root.
+  if (
+    definition.type === "object" &&
+    (Array.isArray(definition.oneOf) || Array.isArray(definition.anyOf))
+  ) {
+    return jsonSchemaParameters(definition, options) as never;
+  }
   // A discriminated union arrives as oneOf/anyOf with no sibling `type`; the string
   // default would tell the model to send an object-valued field as a bare string.
   const variants = Array.isArray(definition.oneOf)

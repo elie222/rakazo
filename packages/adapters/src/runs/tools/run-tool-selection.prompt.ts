@@ -28,6 +28,10 @@ export function computerUnavailableToolReason(name: string): string {
   return `${name} is not available because no computer is configured for this bot.`;
 }
 
+export function computerModeToolUnavailableReason(name: string): string {
+  return `${name} is only available in computer mode. Call enter_computer_mode first.`;
+}
+
 export function devSandboxUnavailableReason(provider: string): string {
   return `This ${provider} computer works without a dev sandbox connection. The operator can configure a supported sandbox provider (${supportedDevSandboxProviders.join(", ")}).`;
 }

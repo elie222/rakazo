@@ -1,6 +1,6 @@
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import { RELEASED_CONTROL } from "@rakazo/core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   damageRecovery,

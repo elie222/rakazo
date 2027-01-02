@@ -27,26 +27,46 @@ export function useReplyAnnouncement(
   const nameOf = useRef(senderName);
   nameOf.current = senderName;
   useEffect(() => {
-    const finished = messages.filter(isDurableMessage);
     const previous = shown.current;
-    shown.current = {
-      ids: new Set(finished.map((message) => message.id)),
-      // Jumping to older history can temporarily hide the latest page.
-      lastSeq: finished.reduce(
-        (last, message) => Math.max(last, message.seq),
-        previous?.lastSeq ?? -1,
-      ),
-    };
-    if (!previous) return;
-    const reply = finished.findLast(
-      (message) =>
+    // Fast path during streaming: when only trailing non-durable progress deltas change, skip
+    // scanning and rebuilding the durable ID set.
+    let durableCount = 0;
+    let maxSeq = previous?.lastSeq ?? -1;
+    let lastDurableId: string | null = null;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const message = messages[i]!;
+      if (!isDurableMessage(message)) continue;
+      durableCount += 1;
+      if (lastDurableId === null) lastDurableId = message.id;
+      if (message.seq > maxSeq) maxSeq = message.seq;
+    }
+    if (
+      previous &&
+      durableCount === previous.ids.size &&
+      maxSeq === previous.lastSeq &&
+      (lastDurableId === null || previous.ids.has(lastDurableId))
+    ) {
+      return;
+    }
+    const ids = new Set<string>();
+    let reply: ThreadMessage | undefined;
+    for (const message of messages) {
+      if (!isDurableMessage(message)) continue;
+      ids.add(message.id);
+      if (
+        previous &&
         message.role === "bot" &&
         message.seq > previous.lastSeq &&
         !previous.ids.has(message.id) &&
-        !isPeerReceiptBlocks(message.blocks),
-    );
-    const text = reply ? truncatedPlainText(selectableMessageText(reply), ANNOUNCED_CHARS) : "";
-    if (reply && text) {
+        !isPeerReceiptBlocks(message.blocks)
+      ) {
+        reply = message;
+      }
+    }
+    shown.current = { ids, lastSeq: maxSeq };
+    if (!previous || !reply) return;
+    const text = truncatedPlainText(selectableMessageText(reply), ANNOUNCED_CHARS);
+    if (text) {
       const next = `${nameOf.current(reply)}: ${text}`;
       setAnnouncement((current) => ({ text: next, repeat: current?.text === next }));
     }

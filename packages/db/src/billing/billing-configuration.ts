@@ -7,8 +7,11 @@ import type {
   DevSandboxSize,
 } from "@rakazo/contracts";
 import { BillingConfigurationSchema, ByokTierSchema } from "@rakazo/contracts";
+import { createCachedJsonParser } from "@rakazo/core";
 
-let cached: { raw: string; value: BillingConfiguration } | undefined;
+const parseBillingConfiguration = createCachedJsonParser("BILLING_CONFIGURATION", (value) =>
+  BillingConfigurationSchema.parse(value),
+);
 
 /**
  * The deployment's prices and plans, from `BILLING_CONFIGURATION`. Undefined when unset: the
@@ -18,23 +21,9 @@ let cached: { raw: string; value: BillingConfiguration } | undefined;
 export function billingConfiguration(
   env: NodeJS.ProcessEnv = process.env,
 ): BillingConfiguration | undefined {
-  const raw = env.BILLING_CONFIGURATION;
-  if (raw === undefined) return undefined;
-  if (cached?.raw === raw) return cached.value;
-  try {
-    const value = BillingConfigurationSchema.parse(JSON.parse(raw));
-    cached = { raw, value };
-    return value;
-  } catch {
-    // Configuration errors must not echo input, which could contain misplaced secrets.
-    throw new Error("Invalid BILLING_CONFIGURATION configuration");
-  }
+  return parseBillingConfiguration(env.BILLING_CONFIGURATION);
 }
 
-/**
- * A deployment that bills must say what its plans cost: without a configuration they would be
- * free, so it refuses to start instead. Only a deployment with billing off runs without one.
- */
 export function requireBillingConfiguration(billingEnabled: boolean) {
   const configured = billingConfiguration();
   if (billingEnabled && !configured)
@@ -108,7 +97,6 @@ export function byokTierComputerSize(tier: ByokTier): ComputerSize {
   return byokTierTerms(tier)?.computerSize ?? "standard";
 }
 
-/** The trial's terms, or null where no plans are sold. */
 export function trialTerms() {
   return billingConfiguration()?.plans.trial ?? null;
 }
@@ -134,6 +122,14 @@ export function isUnifiedPlanPrice(
   return amountCents > (terms.legacyPriceCents?.[interval] ?? 0);
 }
 
+export function parseByokTier(tier: string | null | undefined): ByokTier {
+  return ByokTierSchema.catch("standard").parse(tier);
+}
+
+export function parseByokInterval(interval: string | null | undefined): ByokInterval {
+  return interval === "year" ? "year" : "month";
+}
+
 /** Whether a billing snapshot or database record belongs to a unified AI-included plan. */
 export function isUnifiedPlanSubscription(
   billing:
@@ -147,9 +143,11 @@ export function isUnifiedPlanSubscription(
     | undefined,
 ): boolean {
   if (!billing || billing.creditAmountCents) return false;
-  const tier = ByokTierSchema.catch("standard").parse(billing.byokTier ?? "standard");
-  const interval: ByokInterval = billing.byokInterval === "year" ? "year" : "month";
-  return isUnifiedPlanPrice(tier, interval, billing.byokPriceCents);
+  return isUnifiedPlanPrice(
+    parseByokTier(billing.byokTier),
+    parseByokInterval(billing.byokInterval),
+    billing.byokPriceCents,
+  );
 }
 
 /**
@@ -167,7 +165,7 @@ export function limitingPlan(billing: {
   if (!plans || billing.creditAmountCents) return null;
   if (billing.status === "trialing") return plans.trial;
   if (billing.status !== "active" || !isUnifiedPlanSubscription(billing)) return null;
-  return plans[ByokTierSchema.catch("standard").parse(billing.byokTier ?? "standard")];
+  return plans[parseByokTier(billing.byokTier)];
 }
 
 /** Whether any plan limits this kind, so a reservation of any other kind skips the check. */

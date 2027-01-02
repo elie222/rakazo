@@ -81,7 +81,18 @@ describe("mobile API server and Space selection", () => {
   });
 
   it("drops a Space selection if the account changes during storage cleanup", async () => {
-    await selectSpace("space-home");
+    const store = new Map<string, string>([
+      [
+        "rakazo.space_rollback",
+        JSON.stringify({ apiBase: currentApiBase(), spaceId: "space-home" }),
+      ],
+    ]);
+    mockSecureStore(store);
+    vi.mocked(SecureStore.setItemAsync).mockImplementationOnce(async () => {
+      throw new Error("device locked");
+    });
+    await loadApiBase();
+    vi.mocked(SecureStore.setItemAsync).mockClear();
     const cleanup = deferred();
     vi.mocked(SecureStore.deleteItemAsync).mockReturnValueOnce(cleanup.promise);
     const pending = selectSpace("space-stale");
@@ -106,7 +117,17 @@ describe("mobile API server and Space selection", () => {
   });
 
   it("does not switch spaces when stale recovery cannot be cleared", async () => {
-    await selectSpace("space-support");
+    const store = new Map<string, string>([
+      [
+        "rakazo.space_rollback",
+        JSON.stringify({ apiBase: currentApiBase(), spaceId: "space-support" }),
+      ],
+    ]);
+    mockSecureStore(store);
+    vi.mocked(SecureStore.setItemAsync).mockImplementationOnce(async () => {
+      throw new Error("device locked");
+    });
+    await loadApiBase();
     vi.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
       if (key === "rakazo.space_rollback") throw new Error("device locked");
     });
@@ -121,6 +142,31 @@ describe("mobile API server and Space selection", () => {
     vi.mocked(SecureStore.setItemAsync).mockReset();
     vi.mocked(SecureStore.deleteItemAsync).mockReset();
     await selectSpace("");
+  });
+
+  it("skips rollback storage work and notification await when no rollback record exists", async () => {
+    const store = new Map<string, string>([
+      ["rakazo.session_token", "fake-token"],
+      ["rakazo.space_id", "space-home"],
+    ]);
+    mockSecureStore(store);
+    await loadApiBase();
+    vi.mocked(SecureStore.getItemAsync).mockClear();
+    vi.mocked(SecureStore.deleteItemAsync).mockClear();
+    const resume = deferred<boolean>();
+    vi.mocked(resumeLiveNotifications).mockReturnValueOnce(resume.promise);
+
+    await expect(selectSpace("space-next", () => true)).resolves.toBe(true);
+    expect(SecureStore.getItemAsync).not.toHaveBeenCalledWith("rakazo.space_rollback");
+    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalledWith("rakazo.space_rollback");
+    await vi.waitFor(() =>
+      expect(resumeLiveNotifications).toHaveBeenCalledWith(
+        currentApiBase(),
+        "fake-token",
+        "space-next",
+      ),
+    );
+    resume.resolve(true);
   });
 
   it("clears server-specific session and space state when the API endpoint changes", async () => {
@@ -1453,13 +1499,14 @@ describe("mobile API server and Space selection", () => {
   });
 
   it("keeps a newer selection when a widget rollback backup lands late", async () => {
-    const store = new Map([["rakazo.space_id", "original"]]);
+    const store = new Map([
+      ["rakazo.space_rollback", JSON.stringify({ apiBase: currentApiBase(), spaceId: "original" })],
+    ]);
     mockSecureStore(store);
+    vi.mocked(SecureStore.setItemAsync).mockImplementationOnce(async () => {
+      throw new Error("device locked");
+    });
     await loadApiBase();
-    store.set(
-      "rakazo.space_rollback",
-      JSON.stringify({ apiBase: currentApiBase(), spaceId: "original" }),
-    );
     const started = deferred();
     const release = deferred();
     vi.mocked(SecureStore.setItemAsync).mockImplementationOnce(async (key, value) => {
@@ -1477,14 +1524,14 @@ describe("mobile API server and Space selection", () => {
   });
 
   it("does not claim a widget selection cancelled during rollback cleanup", async () => {
-    const store = new Map([["rakazo.space_id", "original"]]);
+    const store = new Map([
+      ["rakazo.space_rollback", JSON.stringify({ apiBase: currentApiBase(), spaceId: "original" })],
+    ]);
     mockSecureStore(store);
+    vi.mocked(SecureStore.setItemAsync).mockImplementationOnce(async () => {
+      throw new Error("device locked");
+    });
     await loadApiBase();
-    store.delete("rakazo.space_id");
-    store.set(
-      "rakazo.space_rollback",
-      JSON.stringify({ apiBase: currentApiBase(), spaceId: "original" }),
-    );
     const cleanup = deferred();
     const started = deferred();
     const controller = new AbortController();
@@ -1504,8 +1551,20 @@ describe("mobile API server and Space selection", () => {
   });
 
   it("does not commit a selection superseded during rollback cleanup", async () => {
-    const storage = new Map<string, string>([["rakazo.space_id", "space-current"]]);
+    const storage = new Map<string, string>([
+      [
+        "rakazo.space_rollback",
+        JSON.stringify({ apiBase: currentApiBase(), spaceId: "space-current" }),
+      ],
+    ]);
     vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => storage.get(key) ?? null);
+    vi.mocked(SecureStore.setItemAsync).mockImplementationOnce(async () => {
+      throw new Error("device locked");
+    });
+    vi.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
+      storage.delete(key);
+    });
+    await loadApiBase();
     let releaseOlderCleanup!: Deferred;
     let heldOlderCleanup = false;
     vi.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
@@ -1519,7 +1578,6 @@ describe("mobile API server and Space selection", () => {
     vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
       storage.set(key, value);
     });
-    await loadApiBase();
     expect(selectedSpaceId()).toBe("space-current");
 
     const previousSeq = spaceSelectionSeq();
@@ -1609,7 +1667,7 @@ describe("mobile API server and Space selection", () => {
     await expect(pendingA).resolves.toBe(true);
     expect(selectedSpaceId()).toBe("space-b");
     expect(storage.get("rakazo.space_id")).toBe("space-b");
-    expect(resumeLiveNotifications).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(resumeLiveNotifications).toHaveBeenCalledTimes(1));
     expect(resumeLiveNotifications).toHaveBeenLastCalledWith(
       currentApiBase(),
       expect.anything(),
@@ -1642,7 +1700,7 @@ describe("mobile API server and Space selection", () => {
     await expect(pendingA).resolves.toBe(true);
     expect(selectedSpaceId()).toBe("space-a");
     expect(storage.get("rakazo.space_id")).toBe("space-a");
-    expect(resumeLiveNotifications).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(resumeLiveNotifications).toHaveBeenCalledTimes(2));
     expect(resumeLiveNotifications).toHaveBeenLastCalledWith(
       currentApiBase(),
       "fake-token",
@@ -1677,7 +1735,7 @@ describe("mobile API server and Space selection", () => {
     await expect(pendingA).resolves.toBe(true);
     expect(selectedSpaceId()).toBe("space-b");
     expect(storage.get("rakazo.space_id")).toBe("space-b");
-    expect(resumeLiveNotifications).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(resumeLiveNotifications).toHaveBeenCalledOnce());
     expect(resumeLiveNotifications).toHaveBeenCalledWith(currentApiBase(), "fake-token", "space-b");
   });
 
@@ -1791,7 +1849,7 @@ describe("mobile API server and Space selection", () => {
     await expect(pendingA).resolves.toBe(true);
     expect(selectedSpaceId()).toBe("space-a");
     expect(storage.get("rakazo.space_id")).toBe("space-a");
-    expect(resumeLiveNotifications).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(resumeLiveNotifications).toHaveBeenCalledOnce());
     expect(resumeLiveNotifications).toHaveBeenCalledWith(currentApiBase(), "fake-token", "space-a");
   });
 

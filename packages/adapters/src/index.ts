@@ -65,7 +65,7 @@ export type {
   SettingsComputerProvider,
 } from "./computers/computer-provider-descriptor.js";
 export * from "./computers/computer-provider-registry.js";
-export { needsOriginalDisk } from "./computers/computer-recovery.js";
+export { lostComputerDiskUpdate } from "./computers/computer-recovery.js";
 export * from "./computers/computer-shutdown.js";
 export * from "./computers/computer-update.js";
 export * from "./computers/computer-wake.js";
@@ -129,7 +129,6 @@ export * from "./integrations/plugin-connectors.js";
 export * from "./integrations/plugin-marketplace.js";
 export * from "./integrations/remote-mcp-details.js";
 export * from "./integrations/third-party-connector-emulator.js";
-export * from "./locks/advisory-lock.js";
 export * from "./mcp/events/event-client.js";
 export * from "./mcp/mcp-connector.js";
 export * from "./mcp/mcp-emulator.js";
@@ -155,6 +154,7 @@ export * from "./meetings/calendar/calendar-accounts.js";
 export * from "./meetings/calendar/calendar-notifications.js";
 export * from "./meetings/calendar/calendar-service.js";
 export * from "./meetings/meeting-provider.js";
+export * from "./meetings/meeting-recap.js";
 export * from "./meetings/meeting-service.js";
 export { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "./meetings/meeting-transcript.js";
 export * from "./memory/account-memory-provider.js";
@@ -286,6 +286,7 @@ export * from "./providers/partner-program/dub/dub-partner-program.js";
 export * from "./providers/secret-store/infisical/infisical-secret-store.js";
 export {
   AppTriggerRegistry,
+  type AppTriggerRuntimeEnv,
   configuredAppTriggerRegistry,
 } from "./providers/triggers/configured.js";
 export {
@@ -313,6 +314,7 @@ export {
   routineEndInZone,
   runBeforeEnd,
 } from "./routines/routine-end.js";
+export { resumeCreditPausedRoutines } from "./routines/routine-failure-pause.js";
 export * from "./routines/routine-notice.js";
 export * from "./routines/routine-owner-computer.js";
 export { routineGroupThreadId, routineHomeThreadId } from "./routines/routine-thread.js";
@@ -359,6 +361,7 @@ export type {
   PiOAuthMeasure,
   PiOAuthPending,
 } from "./runtime/pi/models/pi-oauth-ended.js";
+export { createModelOAuthLogin } from "./runtime/pi/models/pi-oauth-login.js";
 export * from "./runtime/pi/models/pi-openai-compatible-provider.js";
 export * from "./runtime/pi/pi-runtime.js";
 export { TOOL_RESULT_TEXT_LIMIT } from "./runtime/pi/pi-runtime-limits.js";
@@ -401,6 +404,7 @@ export {
 } from "./secrets/bot-secrets.js";
 export * from "./secrets/key-provider-factory.js";
 export * from "./secrets/run-secret.js";
+export { matchesSecretRef } from "./secrets/secret-changes.js";
 export * from "./secrets/secret-cleanup.js";
 export * from "./secrets/secret-migration.js";
 export * from "./secrets/secret-persistence.js";
@@ -448,8 +452,9 @@ export * from "./tools/builtin.tool-definition.js";
 export * from "./tools/builtin-skills.prompt.js";
 export * from "./tools/builtin-tool-bridge.js";
 export * from "./tools/fleet-tools.js";
-export { isLazyCatalogControlRoute } from "./tools/lazy-tool-catalog.js";
+export { isLazyCatalogControlRoute, UnknownCatalogToolError } from "./tools/lazy-tool-catalog.js";
 export * from "./tools/schedule-tools.js";
+export * from "./tools/skill-edits.js";
 export * from "./tools/skill-tools.js";
 export { AppTriggerService } from "./triggers/app-triggers.js";
 export { formatAppTriggerPrompt } from "./triggers/app-triggers.prompt.js";

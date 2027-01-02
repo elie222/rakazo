@@ -11,14 +11,16 @@ import type {
   ConnectorTool,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { isRecord, mcpApprovalProvider } from "@rakazo/core";
+import { isRecord, mcpApprovalProvider, requestDeadline, withAbort } from "@rakazo/core";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { loadUsableBotMcpServers } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
 import {
+  classifyConnectorError,
   combineSignals,
+  connectorError,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../integrations/connector-safety.js";
@@ -69,6 +71,7 @@ import {
   keepsMcpSession,
   McpDiscoveryTimeoutError,
   McpSecretChangedError,
+  McpServerUnavailableError,
 } from "./sessions/mcp-connection-errors.js";
 import type { McpConnectorOptions, SessionEntry } from "./sessions/mcp-sessions.js";
 import {
@@ -170,13 +173,22 @@ function discoveryErrorMessage(error: unknown, secrets: string[], endpoint?: str
 }
 
 /** Reject after `timeoutMs` without cancelling `promise`, which may finish in the background. */
-function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+async function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   if (timeoutMs <= 0) return promise;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new McpDiscoveryTimeoutError(timeoutMs)), timeoutMs);
-  });
-  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+  const deadline = requestDeadline(timeoutMs, "MCP discovery timed out");
+  try {
+    return await withAbort(promise, deadline.signal);
+  } catch (error) {
+    if (deadline.signal.aborted) throw new McpDiscoveryTimeoutError(timeoutMs);
+    throw error;
+  } finally {
+    deadline.dispose();
+  }
+}
+
+/** Whether a catalog id addresses this server. */
+function idNamesServer(id: string, server: { id: string; slug: string }): boolean {
+  return id.startsWith(`${server.id}:`) || id.startsWith(`mcp__${server.slug}__`);
 }
 
 /** Whether a check after `since` (by this or another process) found the server working. */
@@ -285,7 +297,8 @@ export class McpConnector implements ConnectorProvider {
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
     if (!call.route && call.tool.startsWith("mcp__")) {
       const args = { id: call.tool, arguments: call.args };
-      return resolveCatalogCall({ ...call, args }, await this.catalogFor(context, args));
+      const entries = await this.catalogFor(context, args, true, call.tool);
+      return resolveCatalogCall({ ...call, args }, entries);
     }
     // Wrappers have no resourceId; real tools always do.
     if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
@@ -296,13 +309,17 @@ export class McpConnector implements ConnectorProvider {
   private readonly relistedInRun = new WeakMap<AbortSignal, Set<string>>();
 
   /** The bot's catalog. Tool lists are cached per session, so a tool the cached lists lack
-   * (added or renamed on the server since) lists its server again once per run before failing. */
+   * (added or renamed on the server since) lists its server again once per run before failing.
+   * With `reportUnavailable`, a tool of a server that cannot be listed fails with the reason.
+   * A full `tool` name starts with its server's slug, so no other server is asked for it. */
   private async catalogFor(
     context: AdapterContext,
     lookup: Record<string, unknown>,
+    reportUnavailable = true,
+    tool?: string,
   ): Promise<CatalogEntry[]> {
     const id = String(lookup.id ?? "");
-    const entries = catalogEntries(await this.authorizedTools(context, { id }));
+    const entries = catalogEntries(await this.authorizedTools(context, { id, tool }));
     try {
       loadCatalogEntry(entries, lookup);
       return entries;
@@ -312,15 +329,51 @@ export class McpConnector implements ConnectorProvider {
       // never spend a server's rate limit on more listings.
       const relisted = this.relistedInRun.get(context.signal) ?? new Set<string>();
       this.relistedInRun.set(context.signal, relisted);
-      return catalogEntries(
-        await this.authorizedTools(context, { id }, (serverId, slug) => {
+      const fresh = catalogEntries(
+        await this.authorizedTools(context, { id, tool }, (serverId, slug) => {
           if (relisted.has(serverId)) return false;
-          if (!id.startsWith(`${serverId}:`) && !id.startsWith(`mcp__${slug}__`)) return false;
+          if (!idNamesServer(id, { id: serverId, slug })) return false;
           relisted.add(serverId);
           return true;
         }),
       );
+      if (reportUnavailable) await this.assertServerListed(context, fresh, lookup);
+      return fresh;
     }
+  }
+
+  /** Fail with the reason when the server that a missing tool's id names could not be listed. */
+  private async assertServerListed(
+    context: AdapterContext,
+    entries: CatalogEntry[],
+    lookup: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      loadCatalogEntry(entries, lookup);
+      return;
+    } catch (error) {
+      if (!(error instanceof UnknownCatalogToolError)) return;
+    }
+    const id = String(lookup.id ?? "");
+    // `docs` and `docs__work` can both begin a tool's name; the longer one owns it.
+    const server = (await this.assignments(context))
+      .map((assignment) => assignment.server)
+      .filter((candidate) => idNamesServer(id, candidate))
+      .sort((a, b) => b.slug.length - a.slug.length)[0];
+    if (
+      server &&
+      entries.some(
+        ({ tool: { route } }) =>
+          route?.resourceId === server.id && route.toolName === UNAVAILABLE_TOOL,
+      )
+    )
+      throw new McpServerUnavailableError(this.unavailableMessage(server, context));
+  }
+
+  private unavailableMessage(server: McpServer, context: AdapterContext): string {
+    const reason =
+      this.unavailable.get(this.sessions.sessionKey(server, context)) ?? "it could not be started";
+    return `MCP server "${server.name}" is unavailable: ${reason}`;
   }
 
   private async assignments(context: AdapterContext) {
@@ -343,15 +396,16 @@ export class McpConnector implements ConnectorProvider {
 
   private async authorizedTools(
     context: AdapterContext,
-    { id, group }: { id?: string; group?: string } = {},
+    { id, tool, group }: { id?: string; tool?: string; group?: string } = {},
     refresh: (serverId: string, slug: string) => boolean = () => false,
   ): Promise<ConnectorTool[]> {
     const assignments = await this.assignments(context);
     const catalogGroups = mcpCatalogGroups(assignments.map(({ server }) => server));
     // A canonical id addresses one server. Unqualified names still need collision checks.
     const target = id && assignments.find(({ server }) => id.startsWith(`${server.id}:`));
+    const asked = assignments.filter(({ server }) => !tool || idNamesServer(tool, server));
     const groups = await Promise.all(
-      (target ? [target] : assignments).map(async (assignment): Promise<ConnectorTool[]> => {
+      (target ? [target] : asked).map(async (assignment): Promise<ConnectorTool[]> => {
         const startedAt = Date.now();
         const server = assignment.server;
         const catalogGroup = catalogGroups.get(server.id);
@@ -371,13 +425,10 @@ export class McpConnector implements ConnectorProvider {
         // A package still installing finishes in the background; this run goes on without it.
         if (!live && this.sessions.isInstalling(key)) {
           timing.finish("installing");
-          return [
-            unavailableTool(
-              server,
-              "it is still installing its package; its tools will be available on a later turn",
-              catalogGroup,
-            ),
-          ];
+          const reason =
+            "it is still installing its package; its tools will be available on a later turn";
+          this.unavailable.set(key, reason);
+          return [unavailableTool(server, reason, catalogGroup)];
         }
         // A server that just failed is not retried on every turn; a live session, a new
         // revision (the user changed it), or a later successful check recorded by any
@@ -615,7 +666,7 @@ export class McpConnector implements ConnectorProvider {
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
     if (call.route?.connectorId !== "mcp") {
-      yield { type: "error", message: `MCP route required for ${call.tool}` };
+      yield connectorError("invalid_request", `MCP route required for ${call.tool}`);
       return;
     }
     if (isLazyCatalogControlRoute(call.route)) {
@@ -628,39 +679,35 @@ export class McpConnector implements ConnectorProvider {
                   group: String(call.args.group ?? "").trim(),
                 }),
               )
-            : await this.catalogFor(context, call.args),
+            : // find_tool (withCatalogSchemas) asks every catalog for each id, and any error
+              // but "unknown" drops that catalog's other hits.
+              await this.catalogFor(context, call.args, !call.withCatalogSchemas),
           (resolved) => this.execute(resolved, context),
         );
       } catch (error) {
-        yield { type: "error", message: sanitizeConnectorError(error) };
+        yield connectorError(classifyConnectorError(error), sanitizeConnectorError(error));
       }
       return;
     }
     if (!call.route.resourceId) {
-      yield { type: "error", message: `MCP route required for ${call.tool}` };
+      yield connectorError("invalid_request", `MCP route required for ${call.tool}`);
       return;
     }
     if (!context.botId) {
-      yield { type: "error", message: "MCP tools require a bot context" };
+      yield connectorError("invalid_request", "MCP tools require a bot context");
       return;
     }
     const assignment = await currentMcpAssignment(this.prisma, call.route.resourceId, context);
     if (assignment && call.route.toolName === UNAVAILABLE_TOOL) {
-      const reason =
-        this.unavailable.get(this.sessions.sessionKey(assignment.server, context)) ??
-        "it could not be started";
-      yield {
-        type: "error",
-        message: `MCP server "${assignment.server.name}" is unavailable: ${reason}`,
-      };
+      yield connectorError("unavailable", this.unavailableMessage(assignment.server, context));
       return;
     }
     if (!assignment || !mcpToolAllowed(assignment, call.route.toolName)) {
-      yield { type: "error", message: "MCP tool is not assigned to this bot" };
+      yield connectorError("permission_denied", "MCP tool is not assigned to this bot");
       return;
     }
     if (call.approvalBinding && assignment.server.revision !== call.route.resourceRevision) {
-      yield { type: "error", message: new McpApprovalConnectionChanged().message };
+      yield connectorError("permission_denied", new McpApprovalConnectionChanged().message);
       return;
     }
     const { server } = assignment;
@@ -695,7 +742,7 @@ export class McpConnector implements ConnectorProvider {
       call.approvalBinding,
     );
     if ("error" in outcome) {
-      yield { type: "error", message: outcome.error };
+      yield { type: "error", reason: outcome.reason, message: outcome.error };
       return;
     }
     const { result, secrets } = outcome;
@@ -779,24 +826,26 @@ export class McpConnector implements ConnectorProvider {
         };
       });
     } catch (error) {
-      if (error instanceof McpApprovalConnectionChanged) return { error: error.message };
+      if (error instanceof McpApprovalConnectionChanged) {
+        return { error: error.message, reason: "permission_denied" };
+      }
       // Drop broken connections. Leave a replacement session or an open session with a
       // cancellation or protocol error alone.
       const replaced = used !== undefined && this.sessions.get(key)?.session !== used;
-      if (
-        !replaced &&
-        !context.signal.aborted &&
-        (error instanceof UnauthorizedError ||
-          ((error instanceof StreamableHTTPError || error instanceof SseError) &&
-            error.code === 401) ||
-          (error instanceof McpError && error.message.includes(MISSING_CREDENTIAL)) ||
-          isRejectedTokenError(error) ||
-          needsMcpReauthorization(error))
-      )
-        await recordAuth(true);
+      const authFailed =
+        error instanceof UnauthorizedError ||
+        ((error instanceof StreamableHTTPError || error instanceof SseError) &&
+          error.code === 401) ||
+        (error instanceof McpError && error.message.includes(MISSING_CREDENTIAL)) ||
+        isRejectedTokenError(error) ||
+        needsMcpReauthorization(error);
+      if (!replaced && !context.signal.aborted && authFailed) await recordAuth(true);
       if (!replaced && !keepsMcpSession(used, error, context.signal))
         await this.sessions.evictOnFailure(key, error, context.signal);
-      return { error: sanitizeConnectorError(error, secrets()) };
+      return {
+        error: sanitizeConnectorError(error, secrets()),
+        reason: authFailed ? "auth_required" : classifyConnectorError(error),
+      };
     }
   }
 

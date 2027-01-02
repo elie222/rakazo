@@ -105,7 +105,7 @@ it("shows a failed link's redirect error on the SSO row, not under Delete accoun
     expect(host.firstElementChild?.contains(alerts[0]!)).toBe(true);
     await click("Delete");
     await click("Sign in again");
-    const clean = `${window.location.origin}/`;
+    const clean = `${window.location.origin}/?confirm-deletion=1`;
     expect(authClient.signIn.social).toHaveBeenCalledWith(
       expect.objectContaining({ errorCallbackURL: `popup:${clean}` }),
     );
@@ -117,15 +117,31 @@ it("uses the shared desktop flow for account-bound deletion reauthentication", a
   await render();
   await click("Delete");
   await click("Sign in again");
-  expect(runSessionSsoFlow).toHaveBeenCalledWith(expect.any(Function), [window.location.href]);
+  const returnTo = new URL(window.location.href);
+  returnTo.searchParams.set("confirm-deletion", "1");
+  expect(runSessionSsoFlow).toHaveBeenCalledWith(expect.any(Function), [returnTo.href]);
   expect(authClient.signIn.social).toHaveBeenCalledWith(
     expect.objectContaining({
       disableRedirect: true,
       additionalData: { reauthenticate: true },
-      callbackURL: `popup:${window.location.href}`,
-      errorCallbackURL: `popup:${window.location.href}`,
+      callbackURL: `popup:${returnTo.href}`,
+      errorCallbackURL: `popup:${returnTo.href}`,
     }),
   );
+});
+it("returns to a separate final confirmation after Google authentication", async () => {
+  window.history.replaceState(null, "", "/?confirm-deletion=1");
+  vi.mocked(fetchAccountSecurity).mockResolvedValue({
+    ...security,
+    recentDeletionAuth: true,
+    emailDeletion: true,
+    googleDeletion: true,
+  });
+  await render();
+  expect(deleteButton().disabled).toBe(false);
+  expect(host.textContent).not.toContain("Send deletion code");
+  expect(authClient.deleteUser).not.toHaveBeenCalled();
+  expect(window.location.search).toBe("");
 });
 it("shows the password deletion path for legacy account security", async () => {
   vi.mocked(fetchAccountSecurity).mockResolvedValue({ ...security, hasPassword: true, sso: null });

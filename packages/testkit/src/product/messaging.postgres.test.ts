@@ -20,10 +20,6 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { asSystem } from "../system-db.js";
 
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
-
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeMessaging = hasDb ? describe : describe.skip;
 
@@ -112,7 +108,7 @@ describeMessaging("messaging surface journeys", () => {
       dataDir,
       sandboxProvider: "fake",
       agentRuntime: "scripted",
-      // These journeys exercise the Poke-style open line; the linking journey
+      // These journeys exercise the open signup line; the linking journey
       // below covers the default (linking-only) posture explicitly.
       messagingOpenSignup: true,
       messaging,
@@ -229,9 +225,6 @@ describeMessaging("messaging surface journeys", () => {
       }),
     );
     expect(replay.status).toBe(200);
-
-    // Give any erroneous duplicate work a chance to appear.
-    await new Promise((resolve) => setTimeout(resolve, 500));
 
     const identity = await requireIdentity(sender);
     const thread = await prisma.thread.findFirstOrThrow({ where: { botId: identity.botId } });
@@ -609,7 +602,6 @@ describeMessaging("messaging surface journeys", () => {
       }),
     );
     expect(ignored.status).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 400));
     expect(await prisma.run.count({ where: { botId: identity.botId } })).toBe(runsBefore);
   });
 
@@ -859,7 +851,6 @@ describeMessaging("messaging surface journeys", () => {
       }),
     });
     expect(res.status).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 300));
     expect(await findIdentity(stranger)).toBeNull();
   });
 

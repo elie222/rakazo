@@ -53,6 +53,36 @@ describe("buildApprovalAskBlock", () => {
     });
   });
 
+  it("says how much a cut detail leaves out and offers no Always allow", () => {
+    const secret = "fake-token".repeat(10);
+    const body = `${secret}${"x".repeat(10_000)}`;
+    const block = buildApprovalAskBlock("effect", "notes_write", { body }, [secret]);
+
+    expect(block).toMatchObject({ actions: [{ id: "allow" }, { id: "deny" }] });
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail?.length).toBeLessThanOrEqual(4_000);
+    // Both counts are of the redacted text, so they say nothing more about the secret.
+    const [, shown = "", omitted] =
+      block.detail?.match(/^(.*)\n… ([\d,]+) of 10,016 characters are not shown$/) ?? [];
+    expect(shown.length + Number(omitted?.replace(",", ""))).toBe(10_016);
+  });
+
+  it("keeps a detail that just fits, with Always allow", () => {
+    const body = "x".repeat(4_000 - "Body: ".length);
+    expect(buildApprovalAskBlock("effect", "notes_write", { body }, [])).toMatchObject({
+      detail: `Body: ${body}`,
+      actions: [{ id: "allow" }, { id: "always" }, { id: "deny" }],
+    });
+  });
+
+  it("offers no Always allow when a summary's lines are cut", () => {
+    const summary = { title: "Create group “Launch”?", lines: ["y".repeat(4_001)] };
+    expect(buildApprovalAskBlock("effect", "create_group", {}, [], { summary })).toMatchObject({
+      detail: expect.stringMatching(/\n… [\d,]+ of 4,001 characters are not shown$/),
+      actions: [{ id: "allow" }, { id: "deny" }],
+    });
+  });
+
   it("binds the approval to its effect and redacts secrets", () => {
     const block = buildApprovalAskBlock(
       "effect-1",

@@ -5,7 +5,6 @@ import {
 } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import {
-  encodeStripeForm,
   mapStripeSubscriptionStatus,
   parseStripeWebhook,
   StripeBillingProvider,
@@ -14,6 +13,7 @@ import {
 } from "./stripe-billing.js";
 import type { StripeFailure } from "./stripe-emulator.js";
 import { StripeEmulator } from "./stripe-emulator.js";
+import { encodeStripeForm } from "./stripe-form.js";
 
 function setup(wrapFetch?: (wire: StripeEmulator) => typeof fetch) {
   const wire = new StripeEmulator();
@@ -49,6 +49,19 @@ async function seedHistory(
 }
 
 describe("Stripe billing HTTP boundary", () => {
+  it("finds cards on ended trials across pages and skips paid-only subscriptions", async () => {
+    const { wire, provider } = setup();
+    wire.pageSize = 1;
+    const { customerId } = await provider.createCustomer(owner);
+    await provider.createCheckout({ customerId, seats: 1, trialDays: 7, ...urls });
+    wire.completeCheckout(customerId, "canceled", "trial-card");
+    await provider.createCheckout({ customerId, seats: 1, ...urls });
+    wire.completeCheckout(customerId, "active", "paid-card");
+    expect(await provider.listTrialCards()).toEqual([
+      { customerId, subscriptionId: wire.subscriptions[0]!.id, fingerprint: "trial-card" },
+    ]);
+  });
+
   it("encodes nested form keys and omits undefined values", () => {
     expect(
       decodeURIComponent(
@@ -362,10 +375,17 @@ describe("Stripe billing HTTP boundary", () => {
     const { wire, provider } = setup();
     const { customerId } = await provider.createCustomer(owner);
     await provider.createCheckout({ customerId, seats: 1, trialDays: 7, ...urls });
-    wire.completeCheckout(customerId, undefined, "fp_card_1");
+    wire.completeCheckout(customerId, undefined, "fp_card_1", {
+      brand: "Visa",
+      funding: "Prepaid",
+      country: "gb",
+    });
     await expect(provider.getCustomerSubscription(customerId)).resolves.toMatchObject({
       status: "trialing",
       cardFingerprint: "fp_card_1",
+      cardBrand: "visa",
+      cardFunding: "prepaid",
+      cardCountry: "GB",
     });
     await provider.grantBalanceCredit(customerId, 1000, "referral_1");
     await provider.grantBalanceCredit(customerId, 1000, "referral_1");

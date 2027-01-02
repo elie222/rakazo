@@ -24,6 +24,7 @@ import {
   VAULT_KINDS,
   vaultKind,
 } from "@rakazo/contracts";
+import { searchKey } from "@rakazo/core";
 
 export type CredentialAuth = NonNullable<BotSecretMetadata["auth"]>;
 export type VaultItem = BotSecretMetadata & { auth: CredentialAuth };
@@ -65,11 +66,6 @@ export function vaultItemSubtitle(item: BotSecretMetadata): string {
     expires: (date) => t`Expires ${date}`,
     expired: (date) => t`Expired ${date}`,
   });
-}
-
-function searchKey(value: string): string {
-  // Lowercasing can create new composable sequences, so normalize again afterward.
-  return value.normalize("NFC").toLowerCase().normalize("NFC");
 }
 
 /** The items a kind filter and a search keep, in the list's order. */

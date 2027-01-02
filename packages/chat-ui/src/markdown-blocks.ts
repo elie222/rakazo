@@ -3,7 +3,7 @@ import remarkBreaks from "remark-breaks";
 import remarkParse from "remark-parse";
 import type { PluggableList } from "unified";
 import { unified } from "unified";
-import { chatGfm } from "./markdown";
+import { chatGfm, hasDocumentDefinition } from "./markdown";
 import { chatMathSyntax } from "./markdown-math";
 
 export const remarkPlugins: PluggableList = [chatGfm, ...chatMathSyntax, remarkBreaks];
@@ -13,22 +13,14 @@ export const blockParser = unified().use(remarkParse).use(remarkPlugins);
 // elements, so a table keeps its sort, page and dialog when text before it changes.
 type SourceBlock = { start: number; source: string; type: string; key: string };
 type SplitMode = "blocks" | "bubbles";
-type SplitSource = { text: string; blocks: SourceBlock[] };
+export type SplitSource = { text: string; blocks: SourceBlock[] };
 
 export function hasReplyBreak(text: string) {
   return /\n[ \t]*\r?\n/.test(text);
 }
 
 type MarkdownNode = ReturnType<typeof blockParser.parse>["children"][number];
-
-// Definitions inside lists or quotes can still resolve references elsewhere in the reply.
-function hasDefinition(node: MarkdownNode): boolean {
-  return (
-    node.type === "definition" ||
-    node.type === "footnoteDefinition" ||
-    ("children" in node && node.children.some(hasDefinition))
-  );
-}
+type BlockParser = { parse(text: string): { children: MarkdownNode[] } };
 
 function bubbleStarts(text: string, children: MarkdownNode[]) {
   const starts: MarkdownNode[] = [];
@@ -60,16 +52,21 @@ function bubbleStarts(text: string, children: MarkdownNode[]) {
  * Top-level blocks of streamed text. Appended text can still change the last block, or join the
  * one before it (a list continued after a blank line), so only those two are parsed again.
  */
-export function splitSource(text: string, mode: SplitMode, previous?: SplitSource): SplitSource {
+export function splitSource(
+  text: string,
+  mode: SplitMode,
+  previous?: SplitSource,
+  parser: BlockParser = blockParser,
+): SplitSource {
   const whole = { text, blocks: [{ start: 0, source: text, type: "root", key: "root-0" }] };
+  if (hasDocumentDefinition(text)) return whole;
   if (mode === "bubbles" && !hasReplyBreak(text)) return whole;
   const kept = previous && text.startsWith(previous.text) ? previous.blocks.slice(0, -2) : [];
   const from = previous?.blocks[kept.length]?.start ?? 0;
   const tail = text.slice(from);
   let parsed: { start: number; type: string }[];
   try {
-    const children = blockParser.parse(tail).children;
-    if (tail.includes("]:") && children.some(hasDefinition)) return whole;
+    const children = parser.parse(tail).children;
     const starts = mode === "bubbles" ? bubbleStarts(tail, children) : children;
     parsed = starts.map((child, index) => ({
       start: index === 0 ? 0 : tail.lastIndexOf("\n", (child.position?.start.offset ?? 1) - 1) + 1,
@@ -97,6 +94,14 @@ export function splitSource(text: string, mode: SplitMode, previous?: SplitSourc
       }),
     ],
   };
+}
+
+export function splitMarkdownBlocks(
+  text: string,
+  previous: SplitSource | undefined,
+  parser: BlockParser,
+) {
+  return splitSource(text, "blocks", previous, parser);
 }
 
 export function useMarkdownBlocks(text: string, mode: SplitMode | false) {

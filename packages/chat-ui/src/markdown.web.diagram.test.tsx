@@ -79,7 +79,7 @@ describe("web markdown diagrams", () => {
     document.documentElement.dataset.theme = "light";
     await render(`\`\`\`mermaid\n${freshDiagram()}\n\`\`\``);
     expect(mermaid.initialize).toHaveBeenCalledWith(
-      expect.objectContaining({ securityLevel: "strict", htmlLabels: false, darkMode: false }),
+      expect.objectContaining({ securityLevel: "strict", imageLabels: false, darkMode: false }),
     );
   });
 

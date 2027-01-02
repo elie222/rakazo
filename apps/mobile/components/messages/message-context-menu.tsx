@@ -1,7 +1,7 @@
 import type { MenuAction } from "@expo/ui/community/menu";
 import { MenuView } from "@expo/ui/community/menu";
 import type { ReactNode } from "react";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import type { ColorSchemeName, GestureResponderEvent } from "react-native";
 import { Platform, Pressable, View } from "react-native";
 import { createDoubleTapDetector } from "../../lib/messages/double-tap";
@@ -61,6 +61,11 @@ export function MessageContextMenu({
   const release = (event: GestureResponderEvent) => {
     if (detector.end(tapPoint(event))) onDoubleTap?.();
   };
+  const nativeActions = useMemo(() => actions.map(toMenuAction), [actions]);
+  const handlePressAction = useCallback(
+    (event: { nativeEvent: { event: string } }) => onAction(event.nativeEvent.event),
+    [onAction],
+  );
   if (Platform.OS !== "ios") {
     return (
       <Pressable
@@ -78,29 +83,33 @@ export function MessageContextMenu({
       </Pressable>
     );
   }
+  const inner = (
+    <View
+      style={{ maxWidth, width: fullWidth ? maxWidth : undefined, flexShrink: 1 }}
+      onStartShouldSetResponder={() => Boolean(onDoubleTap || onSwipeStart)}
+      onResponderGrant={start}
+      onResponderMove={(event) => detector.move(tapPoint(event))}
+      onResponderRelease={release}
+      onResponderTerminationRequest={() => true}
+      onResponderTerminate={() => {
+        detector.cancel();
+        onSwipeCancel?.();
+      }}
+    >
+      {children}
+    </View>
+  );
+  if (!nativeActions.length) return inner;
   return (
     <MenuView
-      actions={actions.map(toMenuAction)}
+      actions={nativeActions}
       colorScheme={colorScheme}
-      onPressAction={(event) => onAction(event.nativeEvent.event)}
+      onPressAction={handlePressAction}
       shouldOpenOnLongPress
       style={{ maxWidth: "100%", flexShrink: 1 }}
     >
       {/* The SwiftUI bridge measures its trigger without a horizontal constraint. */}
-      <View
-        style={{ maxWidth, width: fullWidth ? maxWidth : undefined, flexShrink: 1 }}
-        onStartShouldSetResponder={() => Boolean(onDoubleTap || onSwipeStart)}
-        onResponderGrant={start}
-        onResponderMove={(event) => detector.move(tapPoint(event))}
-        onResponderRelease={release}
-        onResponderTerminationRequest={() => true}
-        onResponderTerminate={() => {
-          detector.cancel();
-          onSwipeCancel?.();
-        }}
-      >
-        {children}
-      </View>
+      {inner}
     </MenuView>
   );
 }

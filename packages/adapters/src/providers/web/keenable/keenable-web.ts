@@ -9,7 +9,6 @@ import type {
 import { WebProviderBusyError } from "@rakazo/adapter-kit";
 import { withAbort } from "@rakazo/core";
 import { z } from "zod";
-import { combineSignals } from "../../../integrations/connector-safety.js";
 import type { RemoteTransportDependencies } from "../../../mcp/remote-mcp.js";
 import { callRemoteMcpTool } from "../../../mcp/remote-mcp.js";
 import { publishedDay } from "../../../web/json-web-search.js";
@@ -18,12 +17,15 @@ import {
   clampMaxChars,
   clampMaxResults,
   clampOffset,
+  describeMcpWebProvider,
+  MCP_WEB_USER_AGENT,
   pageWindow,
+  publicPageUrl,
+  webRequestSignal,
 } from "../../../web/web-limits.js";
 import { assertSafeWebUrl } from "../../../web/web-ssrf.js";
 
 const ENDPOINT = "https://api.keenable.ai/mcp";
-const USER_AGENT = "Rakazo/0.1 (+https://github.com/elie222/rakazo; web tools)";
 const MAX_SNIPPET_CHARS = 8_000;
 // Even escaped multibyte text stays inside the transport's 1 MB result limit.
 const KEENABLE_MAX_READ_CHARS = 100_000;
@@ -67,29 +69,14 @@ export class KeenableWebProvider implements WebProvider {
   constructor(private readonly options: KeenableWebOptions = {}) {}
 
   describe() {
-    return {
-      id: "keenable",
-      contractVersion: "1",
-      adapterVersion: "0.1.0",
-      capabilities: {
-        search: true,
-        fetch: true,
-        keyless: true,
-        native: false,
-        readability: true,
-        ...(this.apiKey ? { searchCostUsd: SEARCH_COST_USD } : {}),
-      },
-    };
+    return describeMcpWebProvider("keenable", this.apiKey ? SEARCH_COST_USD : undefined);
   }
 
   async search(request: WebSearchRequest, context: AdapterContext): Promise<WebSearchHit[]> {
     const query = request.query.trim();
     if (!query) throw new Error("query is required");
     const maxResults = clampMaxResults(request.maxResults);
-    const signal = this.signal(
-      combineSignals(request.signal, context.signal),
-      this.options.searchTimeoutMs,
-    );
+    const signal = webRequestSignal([request.signal, context.signal], this.options.searchTimeoutMs);
     const response = await this.call(
       "search_web_pages",
       { query, max_results: maxResults },
@@ -122,10 +109,7 @@ export class KeenableWebProvider implements WebProvider {
       );
     }
     const maxChars = Math.min(clampMaxChars(request.maxChars), room);
-    const signal = this.signal(
-      combineSignals(request.signal, context.signal),
-      this.options.fetchTimeoutMs,
-    );
+    const signal = webRequestSignal([request.signal, context.signal], this.options.fetchTimeoutMs);
     // Validate before disclosing the requested URL to the remote extraction service.
     const url = await assertSafeWebUrl(request.url, this.options.resolveHostname, signal);
     // Ask for one extra character so a longer page keeps the truncation flag.
@@ -145,11 +129,6 @@ export class KeenableWebProvider implements WebProvider {
     };
   }
 
-  private signal(parent: AbortSignal, timeoutMs = 30_000) {
-    parent.throwIfAborted();
-    return combineSignals(parent, AbortSignal.timeout(timeoutMs));
-  }
-
   private async call<T>(
     name: string,
     args: Record<string, unknown>,
@@ -158,7 +137,7 @@ export class KeenableWebProvider implements WebProvider {
   ): Promise<T> {
     signal.throwIfAborted();
     const headers: Record<string, string> = {
-      "User-Agent": USER_AGENT,
+      "User-Agent": MCP_WEB_USER_AGENT,
       "X-Keenable-Title": "rakazo",
     };
     if (this.apiKey) headers["X-API-Key"] = this.apiKey;
@@ -200,16 +179,4 @@ export class KeenableWebProvider implements WebProvider {
     if (!response.success) throw new Error("Invalid Keenable MCP response");
     return response.data;
   }
-}
-
-/** Keep citations public HTTP(S) URLs without embedded credentials. */
-function publicPageUrl(value: string): string | undefined {
-  try {
-    const url = new URL(value);
-    if ((url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password)
-      return url.href;
-  } catch {
-    /* Malformed provider URLs are not usable citations. */
-  }
-  return undefined;
 }

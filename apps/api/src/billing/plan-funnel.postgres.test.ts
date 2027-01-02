@@ -123,6 +123,7 @@ dbTests("plan choice funnel", () => {
       tier: "pro",
       interval: "year",
       amountCents: PLANS.pro.annualPriceCents,
+      billingProvider: provider.describe().id,
     } as const;
     const subscriptionId = provider.completeByokCheckout(customer);
     // The first payment is still pending when the checkout returns.
@@ -140,7 +141,13 @@ dbTests("plan choice funnel", () => {
     await service.sync(customer);
     await service.sync(customer);
     expect(events).toEqual([
-      { name: "checkout_opened", plan: "credits", interval: "month", amountCents: 2000 },
+      {
+        name: "checkout_opened",
+        plan: "credits",
+        interval: "month",
+        amountCents: 2000,
+        billingProvider: provider.describe().id,
+      },
       { name: "checkout_opened", ...terms },
       { name: "subscription_started", ...terms, billingCustomerId: customer, trial: true },
       { name: "model_credit_granted" },
@@ -218,6 +225,7 @@ dbTests("plan choice funnel", () => {
       tier: "standard",
       interval: "month",
       amountCents: PLANS.standard.monthlyPriceCents,
+      billingProvider: provider.describe().id,
       billingCustomerId: customer,
     };
     expect(events.slice(before).filter((event) => event.name !== "checkout_opened")).toEqual([
@@ -249,6 +257,7 @@ dbTests("plan choice funnel", () => {
       tier: "standard",
       interval: "month",
       amountCents: GOOGLE_PLAY_OWN_KEY.priceCents.month,
+      billingProvider: "google-play",
       billingCustomerId: account!.customerId,
     };
     const sync = async (change: Parameters<typeof store.update>[1]) => {
@@ -260,30 +269,45 @@ dbTests("plan choice funnel", () => {
   const lifecycle = (from: number) =>
     events.slice(from).filter((event) => event.name !== "model_credit_granted");
 
-  it("reports a Play trial from its start through its first payment", async () => {
+  it("reports a Play trial from checkout through its first payment", async () => {
     const before = events.length;
     const { terms, sync } = await playTrial(play);
     await sync({});
     await sync({ freeTrial: false });
     await sync({});
     expect(lifecycle(before)).toEqual([
+      {
+        name: "checkout_opened",
+        plan: "own_key",
+        tier: "standard",
+        interval: "month",
+        amountCents: PLANS.standard.monthlyPriceCents,
+        billingProvider: "google-play",
+      },
       { name: "subscription_started", ...terms, trial: true },
       { name: "subscription_first_paid", ...terms },
       { name: "trial_ended", ...terms, converted: true, outcome: "paid" },
     ]);
   });
 
-  it("ends a Play trial unpaid after its grace period, and reports the later payment as a recovery", async () => {
+  it("cancels a Play trial immediately when payment enters grace period", async () => {
     const before = events.length;
     const { terms, sync } = await playTrial(grace);
-    await sync({ freeTrial: false, subscriptionState: "SUBSCRIPTION_STATE_IN_GRACE_PERIOD" });
-    await sync({ subscriptionState: "SUBSCRIPTION_STATE_ON_HOLD" });
-    await sync({ subscriptionState: "SUBSCRIPTION_STATE_ACTIVE" });
+    await sync({ subscriptionState: "SUBSCRIPTION_STATE_IN_GRACE_PERIOD" });
+    await sync({ freeTrial: false, subscriptionState: "SUBSCRIPTION_STATE_ACTIVE" });
     expect(lifecycle(before)).toEqual([
+      {
+        name: "checkout_opened",
+        plan: "own_key",
+        tier: "standard",
+        interval: "month",
+        amountCents: PLANS.standard.monthlyPriceCents,
+        billingProvider: "google-play",
+      },
       { name: "subscription_started", ...terms, trial: true },
-      { name: "trial_ended", ...terms, converted: false, outcome: "payment_failed" },
+      { name: "trial_ended", ...terms, converted: false, outcome: "cancelled" },
       { name: "subscription_first_paid", ...terms },
-      { name: "payment_recovered", ...terms },
+      { name: "subscription_started", ...terms, trial: false },
     ]);
   });
 });

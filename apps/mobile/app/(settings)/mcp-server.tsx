@@ -21,7 +21,7 @@ import {
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
 import { McpHeaderGroup } from "../../components/integrations/mcp-header-group";
 import { McpOAuthClientGroup } from "../../components/integrations/mcp-oauth-client-group";
@@ -39,11 +39,11 @@ import {
 } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { SpaceAvailabilityPicker } from "../../components/settings/space-availability";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { selectedSpaceId } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { useThemedStyles } from "../../lib/native/native";
@@ -482,9 +482,7 @@ function McpServerScreen({ id }: { id: string }) {
           }}
         />
       ) : error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
+        <ErrorText>{error}</ErrorText>
       ) : null}
       {server && manageable ? (
         <NativeActionButton
@@ -503,7 +501,6 @@ function createStyles() {
   return StyleSheet.create({
     content: { padding: 16, gap: 20 },
     segment: { paddingHorizontal: 16, paddingVertical: 10 },
-    error: { color: mobileTokens().destructive, fontSize: 13 },
   });
 }
 
@@ -516,7 +513,6 @@ function ServerTools({
   tools: AppPermissionTool[] | undefined;
   error: Error | null;
 }) {
-  const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
   const [draft, setDraft] = useState<McpToolDraft>();
   const access = mcpToolAccess(server, tools ?? [], draft);
@@ -587,9 +583,7 @@ function ServerTools({
         </SettingsGroup>
       ) : null}
       {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {errorText(error, t`Could not load permissions`)}
-        </Text>
+        <ErrorText>{errorText(error, t`Could not load permissions`)}</ErrorText>
       ) : !tools ? (
         <LoadingIndicator
           accessible

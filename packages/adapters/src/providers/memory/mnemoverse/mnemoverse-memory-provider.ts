@@ -11,11 +11,14 @@ import type {
   SemanticMemorySaveRequest,
 } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
+import { memoryConnectionIdentity } from "../../../memory/memory-provider-descriptor.js";
 import type { MnemoverseConnectionConfig } from "./mnemoverse-client.js";
 import {
   boundedLimit,
   deleteMnemoverseAtom,
+  deleteMnemoverseDomain,
   getMnemoverseAtomDomain,
+  MNEMOVERSE_BASE_URL,
   probeMnemoverse,
   readMnemoverse,
   writeMnemoverse,
@@ -52,8 +55,9 @@ export async function prepareMnemoverseConnection(
 export function createMnemoverseProvider(
   _settings: Record<string, string>,
   credentials: Record<string, string>,
+  connectionVersion?: string,
 ): SemanticMemoryProvider {
-  return new MnemoverseMemoryProvider({ apiKey: requiredKey(credentials) });
+  return new MnemoverseMemoryProvider({ apiKey: requiredKey(credentials) }, connectionVersion);
 }
 
 /** A namespace this build owns, kept within the length Mnemoverse accepts. */
@@ -85,7 +89,14 @@ function recallDomains(scope: DurableMemoryScope, botId: string, spaceId: string
 }
 
 export class MnemoverseMemoryProvider implements SemanticMemoryProvider {
-  constructor(private readonly connection: MnemoverseConnectionConfig) {}
+  readonly connectionIdentity?: string;
+
+  constructor(
+    private readonly connection: MnemoverseConnectionConfig,
+    connectionVersion?: string,
+  ) {
+    this.connectionIdentity = memoryConnectionIdentity(connectionVersion, MNEMOVERSE_BASE_URL);
+  }
 
   describe() {
     return {
@@ -97,6 +108,7 @@ export class MnemoverseMemoryProvider implements SemanticMemoryProvider {
         save: true,
         purgeHistory: true,
         sharedScope: true,
+        deletesBotStore: true,
       } as const,
     };
   }
@@ -165,11 +177,12 @@ export class MnemoverseMemoryProvider implements SemanticMemoryProvider {
   }
 
   async purgeHistory(
-    _request: SemanticMemoryPurgeHistoryRequest,
-    _context: AdapterContext,
+    request: SemanticMemoryPurgeHistoryRequest,
+    context: AdapterContext,
   ): Promise<SemanticMemoryResponse> {
-    // History generations are never written to Mnemoverse.
-    return { ok: true, value: undefined };
+    // History generations are never written to Mnemoverse, so only a deleted bot leaves something.
+    if (!request.botDeleted) return { ok: true, value: undefined };
+    return deleteMnemoverseDomain(this.connection, isolatedDomain(request.botId), context.signal);
   }
 
   async forget(

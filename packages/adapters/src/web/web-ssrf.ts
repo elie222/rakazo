@@ -5,6 +5,7 @@ import {
   parseRetryAfter,
   ResponseTooLargeError,
   readBoundedResponseBytes,
+  readResponsePrefix,
   withAbort,
 } from "@rakazo/core";
 import type { Dispatcher } from "undici";
@@ -64,6 +65,29 @@ export interface SafeWebFetchOptions {
 
 const defaultResolveHostname: ResolveHostname = (hostname) =>
   lookup(hostname, { all: true, verbatim: true });
+
+const SHARED_LOOKUP_MS = 30_000;
+
+/**
+ * One lookup per host for a burst of reads: a running or recent answer is shared, a failure is
+ * not kept. It keeps the resolver's answer, never a verdict, so every use is still checked.
+ */
+export function shareLookups(resolve: ResolveHostname = defaultResolveHostname): ResolveHostname {
+  const answers = new Map<string, ReturnType<ResolveHostname>>();
+  return (hostname) => {
+    const shared = answers.get(hostname);
+    if (shared) return shared;
+    const answer = resolve(hostname);
+    const forget = () => {
+      if (answers.get(hostname) === answer) answers.delete(hostname);
+    };
+    answers.set(hostname, answer);
+    answer.catch(forget);
+    // Counted from the question, so a lookup that hangs is asked again too.
+    setTimeout(forget, SHARED_LOOKUP_MS).unref();
+    return answer;
+  };
+}
 
 export async function assertSafeWebUrl(
   value: string,
@@ -218,13 +242,13 @@ export async function fetchSafeHttpRequest(
       } as RequestInit & { dispatcher: Dispatcher }),
       signal,
     );
-    const body = await readBodyPrefix(response, maxBytes + 1, signal);
+    const { bytes: body, truncated } = await readResponsePrefix(response, { maxBytes, signal });
     return {
       url: validated.href,
       status: response.status,
       headers: response.headers,
-      body: body.slice(0, maxBytes),
-      truncated: body.byteLength > maxBytes,
+      body,
+      truncated,
     };
   });
 }
@@ -380,7 +404,7 @@ async function followRedirects(
   }
 
   const body = state.truncate
-    ? await readBodyPrefix(response, state.maxBytes, state.signal)
+    ? (await readResponsePrefix(response, { maxBytes: state.maxBytes, signal: state.signal })).bytes
     : await readBodyCapped(response, state.maxBytes, state.signal);
 
   return {
@@ -414,33 +438,6 @@ export async function readBodyCapped(
       return withAbort(operation(), signal);
     },
   });
-}
-
-/** Read at most maxBytes and release the rest of the stream unread. */
-async function readBodyPrefix(
-  response: Response,
-  maxBytes: number,
-  signal: AbortSignal,
-): Promise<Uint8Array> {
-  if (!response.body) {
-    const buffer = await withAbort(response.arrayBuffer(), signal);
-    return new Uint8Array(buffer).slice(0, maxBytes);
-  }
-  const reader = response.body.getReader();
-  const prefix = new Uint8Array(maxBytes);
-  let total = 0;
-  try {
-    while (total < maxBytes) {
-      const { done, value } = await withAbort(reader.read(), signal);
-      if (done) break;
-      const take = Math.min(value.byteLength, maxBytes - total);
-      prefix.set(value.subarray(0, take), total);
-      total += take;
-    }
-  } finally {
-    void Promise.resolve(reader.cancel()).catch(() => undefined);
-  }
-  return prefix.slice(0, total);
 }
 
 function assertPublicAddresses(addresses: ResolvedAddress[]): void {

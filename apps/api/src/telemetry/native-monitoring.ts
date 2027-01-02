@@ -13,6 +13,8 @@ const decompress = promisify(gunzip);
 const MAX_BYTES = 1024 * 1024;
 const MAX_ITEMS = 20;
 const UPDATE_FAILURES = new Set<unknown>(["signature", "other", "install-on-quit"]);
+const DESKTOP_PLATFORMS = new Set<unknown>(["darwin", "win32", "linux"]);
+const DESKTOP_ARCHES = new Set<unknown>(["arm64", "x64", "ia32"]);
 const MICROPHONE_SOURCES = new Set<unknown>(["call-audio", "live-capture", "dictation"]);
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
@@ -101,6 +103,19 @@ export function sanitizeNativeEvent(
   if (surface === "mobile" && MICROPHONE_SOURCES.has(tags.source))
     safeTags.source = tags.source as string;
   if (surface === "desktop") {
+    if (DESKTOP_PLATFORMS.has(tags["desktop.platform"]))
+      safeTags["desktop.platform"] = tags["desktop.platform"] as string;
+    if (DESKTOP_ARCHES.has(tags["desktop.arch"]))
+      safeTags["desktop.arch"] = tags["desktop.arch"] as string;
+    const crashCode = tags["crash.code"];
+    const crashLocation = tags["crash.location"];
+    if (typeof crashCode === "string" && /^0x[0-9a-f]{1,8}$/.test(crashCode))
+      safeTags["crash.code"] = crashCode;
+    if (
+      typeof crashLocation === "string" &&
+      /^[a-zA-Z0-9._-]{1,64}\+0x[0-9a-f]{1,12}$/.test(crashLocation)
+    )
+      safeTags["crash.location"] = crashLocation;
     const name = tags["process.name"];
     const exitCode = tags["process.exit_code"];
     if (typeof name === "string" && /^[a-zA-Z0-9_. -]{1,100}$/.test(name))

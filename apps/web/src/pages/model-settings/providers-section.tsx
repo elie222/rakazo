@@ -2,7 +2,12 @@ import { ph } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { MAX_MODEL_CONNECTION_LABEL } from "@rakazo/contracts";
-import { daysUntilSignInExpiry, modelMark } from "@rakazo/core";
+import {
+  connectableProviderKey,
+  daysUntilSignInExpiry,
+  MAIN_MODEL_PROVIDER_OPTIONS,
+  modelMark,
+} from "@rakazo/core";
 import {
   Button,
   Command,
@@ -67,7 +72,10 @@ export function ProvidersSection({
                 onClick={() => onOpen(credential)}
                 leading={
                   <ModelMarkIcon
-                    mark={modelMark({ provider: credential.provider })}
+                    mark={modelMark({
+                      provider: credential.provider,
+                      providerName: credential.endpointName,
+                    })}
                     className="size-4 shrink-0 text-foreground"
                   />
                 }
@@ -164,6 +172,8 @@ export function ConnectionNameField({
   );
 }
 
+const MAIN_PROVIDER_IDS = new Set(MAIN_MODEL_PROVIDER_OPTIONS.map((option) => option.provider));
+
 function AddProvider({
   providers,
   disabled,
@@ -176,17 +186,25 @@ function AddProvider({
   const { t } = useLingui();
   const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const {
     query,
     setQuery,
     showSearch,
     visible: matching,
   } = useListSearch(providers, { text: (provider) => provider.name });
+  const mainMatching =
+    showSearch && !query.trim() && !showAll
+      ? matching.filter((provider) => MAIN_PROVIDER_IDS.has(provider.id))
+      : [];
+  const hasMore = mainMatching.length > 0 && mainMatching.length < matching.length;
+  const shown = hasMore ? mainMatching : matching;
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
         setQuery("");
+        setShowAll(false);
         setOpen(next);
       }}
     >
@@ -224,23 +242,36 @@ function AddProvider({
               placeholder={t`Search`}
             />
           ) : null}
-          <CommandList className="rk-scroll max-h-80">
+          <CommandList className="rk-scroll max-h-76">
             <CommandEmpty>
               <Trans>No results</Trans>
             </CommandEmpty>
             <CommandGroup>
-              {matching.map((provider) => (
+              {shown.map((provider) => (
                 <CommandItem
-                  key={`${provider.id}:${provider.baseUrl ?? ""}`}
-                  value={`${provider.id}:${provider.baseUrl ?? ""}`}
+                  key={connectableProviderKey(provider)}
+                  value={connectableProviderKey(provider)}
                   onSelect={() => {
                     setOpen(false);
                     onPick(provider);
                   }}
                 >
+                  <ModelMarkIcon
+                    mark={modelMark({ provider: provider.id, providerName: provider.name })}
+                    className="size-4 shrink-0 text-foreground"
+                  />
                   <span className="min-w-0 truncate">{provider.name}</span>
                 </CommandItem>
               ))}
+              {hasMore ? (
+                <CommandItem
+                  value="more-providers"
+                  className="text-muted-foreground"
+                  onSelect={() => setShowAll(true)}
+                >
+                  {t`More providers`}
+                </CommandItem>
+              ) : null}
             </CommandGroup>
           </CommandList>
         </Command>

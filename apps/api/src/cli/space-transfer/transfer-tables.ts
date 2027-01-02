@@ -238,6 +238,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   organization_mcp_server_spaces: bySpace,
   agent_skills: SHARED_ITEM,
+  content_revisions: SHARED_ITEM,
   agent_skill_spaces: {
     space: `${IN_SPACES} AND "skillId" IN (${sharedItemIds("agent_skills")})`,
   },
@@ -336,6 +337,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   phone_calls: { skip: "phone numbers belong to the source deployment", ...leftWith(IN_SPACES) },
   mcp_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   model_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
+  artifact_upload_parts: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   messaging_install_sessions: {
     skip: TRANSIENT,
     ...leftWith(`${IN_SPACES} OR "botId" IN (${SPACE_BOTS})`),
@@ -354,6 +356,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     ...leftWith(IN_SPACES),
   },
   billing_accounts: { skip: BILLING },
+  trial_card_claims: { skip: BILLING },
   referral_codes: { skip: BILLING },
   referrals: { skip: BILLING },
   partner_sales: { skip: BILLING },

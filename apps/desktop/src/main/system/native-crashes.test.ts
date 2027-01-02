@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   writePrivateFile: vi.fn(async () => {}),
   readdir: vi.fn(async () => [{ name: "crash.dmp", isFile: () => true }]),
   stat: vi.fn(async () => ({ mtimeMs: 200 })),
+  readMinidumpMetadata: vi.fn(async () => null as { code: string; location?: string } | null),
   contents: {
     id: 7,
     isDestroyed: () => false,
@@ -30,6 +31,9 @@ vi.mock("node:fs/promises", () => ({ readdir: mocks.readdir, stat: mocks.stat })
 vi.mock("../setup/setup-store.js", () => ({
   readPrivateFile: mocks.readPrivateFile,
   writePrivateFile: mocks.writePrivateFile,
+}));
+vi.mock("./minidump-metadata.js", () => ({
+  readMinidumpMetadata: mocks.readMinidumpMetadata,
 }));
 beforeEach(() => {
   vi.resetModules();
@@ -58,6 +62,29 @@ describe("native crash metadata", () => {
     expect(mocks.start).toHaveBeenCalledTimes(1);
     expect(capture).toHaveBeenCalledTimes(1);
     expect(mocks.readdir).toHaveBeenCalledTimes(3);
+  });
+
+  it("includes exception code and module offset when minidump metadata is available", async () => {
+    mocks.readPrivateFile.mockResolvedValue(JSON.stringify(checkpoint));
+    mocks.readMinidumpMetadata.mockResolvedValueOnce({
+      code: "0xc0000005",
+      location: "Rakazo.exe+0x7f6e477",
+    });
+    const capture = vi.fn();
+    const native = await import("./native-crashes.js");
+    native.configureNativeCrashReporting(base, capture);
+    await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(1));
+    expect(capture).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "Desktop native process crashed (0xc0000005 at Rakazo.exe+0x7f6e477)",
+      }),
+      "desktop.startup",
+      {
+        "native.crash": "true",
+        "crash.code": "0xc0000005",
+        "crash.location": "Rakazo.exe+0x7f6e477",
+      },
+    );
   });
 
   it("names the child process that stopped unexpectedly", async () => {

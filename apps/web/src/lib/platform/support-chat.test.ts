@@ -29,3 +29,17 @@ it("loads Crisp once for the user and hides it when the paywall leaves", () => {
   expect(crisp?.slice(3, 4)).toEqual([["do", "chat:hide"]]);
   expect(crisp?.at(-1)).toEqual(["do", "chat:show"]);
 });
+
+it("hides Crisp through the replaced window.$crisp object after l.js loads", () => {
+  const hide = showSupportChat(chat);
+  const initialQueue = (window as { $crisp?: unknown[][] }).$crisp;
+  const liveCommands: unknown[][] = [];
+  (window as { $crisp?: { push: (...items: unknown[][]) => number } }).$crisp = {
+    push: (...items) => liveCommands.push(...items),
+  };
+
+  hide();
+
+  expect(initialQueue).not.toContainEqual(["do", "chat:hide"]);
+  expect(liveCommands).toEqual([["do", "chat:hide"]]);
+});

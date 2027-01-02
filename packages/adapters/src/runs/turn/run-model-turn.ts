@@ -231,6 +231,7 @@ function modelTurnRequest(
   const { computerInstruction, workspaceInstruction } = turn.computerInstructions;
   const {
     agentSkillsLine,
+    rakazoSkillAvailable,
     botDirectory,
     hasHistoricalContext,
     pluginLine,
@@ -337,7 +338,7 @@ function modelTurnRequest(
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
-    ...(personalCheck ? { contextBudgetTokens: 32000, wrapUpAfterToolCalls: 6 } : {}),
+    ...(personalCheck ? { contextBudgetTokens: 32000, wrapUpAfterToolCalls: 12 } : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
     ...(shouldUseLongRoutineCache(run.trigger, routineNextRunAt, hold.executionStartedAt)
       ? { preferLongAnthropicCache: true }
@@ -379,6 +380,7 @@ function modelTurnRequest(
       botDirectory,
       pluginLine,
       agentSkillsLine,
+      rakazoSkillAvailable,
       taughtSkillsLine,
       replyGuidance: runReplyGuidance(run.trigger, replyMode),
       // These runs get a narrow tool set, so guidance names only the tools they have.
@@ -582,6 +584,7 @@ function modelTurnRequest(
           messageId: currentTurnMessage?.id,
           hasImages: Boolean(currentTurnImages?.length),
           computerAvailable: turn.computer.computerAvailable,
+          computerKind: turn.computer.computerKind,
           resumeAnswerReplyContexts,
         },
       );

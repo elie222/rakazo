@@ -152,6 +152,11 @@ test("compact bot sidebar hides previews and preserves roster status accessibly"
   await expect(page.getByTestId("composer-error")).toBeVisible({ timeout: 30_000 });
   await expect(previewRow).toHaveAttribute("data-roster-error", "true");
   await expect(previewRow.locator('[data-roster-status="error"]')).toContainText("Error");
+  // A status line must not make the row taller, or the rows below it jump.
+  const errorHeight = await previewRow.evaluate(
+    (element) => element.getBoundingClientRect().height,
+  );
+  expect(errorHeight).toBe(compactHeight);
   await captureScreenshot(page, testInfo, "sidebar-density-compact-error");
 
   await selectedRow.click();

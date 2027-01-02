@@ -19,7 +19,7 @@ import { botChatApps, routineMessagingApp } from "@rakazo/core/messaging-provide
 import { toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { REVEAL_MS } from "../../components/vault/VaultItemDetail";
+import { REVEAL_MS } from "../../components/vault/vault-constants";
 import { parseModelOptionKey } from "../../lib/models/model-catalog";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import { sharedInflight } from "../../lib/query/shared-inflight";
@@ -31,8 +31,8 @@ import {
   emptyRoutineDraftState,
   eventFiltersFromDraft,
   routineDefaults,
+  routineDraftArmsOneShot,
   routineDraftEventTriggered,
-  routineNeedsOneShotArm,
   subscriptionsFromDraft,
   watchFromDraft,
 } from "../../lib/routines/routine-draft";
@@ -172,8 +172,9 @@ export function useRoutineEditor({
     setRoutineDraft(routine ? draftStateFromRoutine(routine) : emptyRoutineDraftState());
     setRevealedWebhookSecrets({});
   }
-  function startRoutine(routine?: Routine) {
+  function startRoutine(routine?: Routine, turnOn?: boolean) {
     restoreRoutine(routine ?? null);
+    if (turnOn) setRoutineDraft((current) => ({ ...current, active: true }));
     setPanel("routine");
   }
   function resetRoutineTarget() {
@@ -321,7 +322,7 @@ export function useRoutineEditor({
             };
             let saved: Routine;
             if (targetRoutine) {
-              const armOneShot = routineNeedsOneShotArm(targetRoutine, crons);
+              const armOneShot = routineDraftArmsOneShot(routineDraft, targetRoutine);
               let runAt: string | undefined;
               if (armOneShot) {
                 const current =

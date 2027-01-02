@@ -1,5 +1,6 @@
-import { ATTACHMENT_MAX_BASE64_LENGTH } from "@rakazo/contracts";
 import { imageHeaderDimensions } from "../../media/image-dimensions.js";
+
+const INLINE_IMAGE_MAX_BASE64_LENGTH = Math.ceil((10 * 1024 * 1024) / 3) * 4;
 
 const IMAGE_MAX_EDGE = 2048;
 const IMAGE_TILE_PIXELS = 512;
@@ -133,10 +134,10 @@ export function estimatePiImageTokens(image: object): number | undefined {
   if (!("mimeType" in image) || typeof image.mimeType !== "string") return;
   // GIF frame descriptors can occur throughout the file. Decode only within the attachment limit.
   if (image.mimeType === "image/gif") {
-    if (image.data.length > ATTACHMENT_MAX_BASE64_LENGTH) return;
+    if (image.data.length > INLINE_IMAGE_MAX_BASE64_LENGTH) return;
     return gifFrameTokens(Buffer.from(image.data, "base64"));
   }
-  if (image.mimeType === "image/webp" && image.data.length <= ATTACHMENT_MAX_BASE64_LENGTH) {
+  if (image.mimeType === "image/webp" && image.data.length <= INLINE_IMAGE_MAX_BASE64_LENGTH) {
     const header = Buffer.from(image.data.slice(0, 48), "base64");
     if (header.toString("ascii", 12, 16) === "VP8X" && (header[20]! & 0x02) !== 0) {
       return animatedWebpFrameTokens(Buffer.from(image.data, "base64"));

@@ -7,6 +7,7 @@ import type {
 import { lifecycleEmailJob } from "@rakazo/adapter-kit";
 import type { LifecycleEmailKind } from "@rakazo/contracts";
 import { ActorSchema } from "@rakazo/contracts";
+import { DAY_MS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   claimProductEmail,
@@ -20,8 +21,6 @@ import { getLogger } from "@rakazo/logging";
 
 /** No person gets two of our mails closer together than this, whichever kinds they are. */
 export const LIFECYCLE_EMAIL_GAP_MS = 24 * 60 * 60 * 1000;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** No use for this long means a person has gone quiet. */
 export const QUIET_AFTER_MS = 3 * DAY_MS;

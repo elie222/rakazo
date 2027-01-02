@@ -1,11 +1,17 @@
 import { createHash } from "node:crypto";
-import type { DurableMemoryScope, SecretStore, SemanticMemoryProvider } from "@rakazo/adapter-kit";
+import type {
+  DurableMemoryScope,
+  SecretStore,
+  SemanticMemoryProvider,
+  SemanticMemoryResponse,
+} from "@rakazo/adapter-kit";
 import type { MemoryProviderDescriptor } from "@rakazo/contracts";
 import { settingsFieldProblem, visibleSettingsFields } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { isOwnerRole, runAsSystem } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { accountPreferencesChangesScope, isOwnerRole, runAsSystem } from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
+  ACCOUNT_MEMORY_PROVIDER_KIND,
   isUnreadableAccountMemoryProvider,
   loadAccountMemoryProvider,
 } from "./account-memory-provider.js";
@@ -207,6 +213,10 @@ export interface EffectiveMemoryProvider {
   defaultMemoryScope: "isolated" | "shared";
   /** Changes when the stored connection does, so work bound to the old one stops. */
   connectionVersion: string;
+  secretId: string;
+  accountRefusedAt: Date | null;
+  /** Topic scope for `memory` change signals when this connection's refusal status changes. */
+  changeScope: string;
   loadCredentials(): Promise<Record<string, string>>;
 }
 
@@ -224,17 +234,22 @@ export async function findEffectiveMemoryProvider(
     where: { spaceId },
   });
   if (own) {
-    const inlineSecret = (own as { secret?: { id: string; ciphertext: string } }).secret;
+    const inlineSecret = (
+      own as { secret?: { id: string; ciphertext: string; accountRefusedAt?: Date | null } }
+    ).secret;
     const secret =
       inlineSecret ??
       (await prisma.secret.findUniqueOrThrow({
         where: { id: own.secretId },
-        select: { id: true, ciphertext: true },
+        select: { id: true, ciphertext: true, accountRefusedAt: true },
       }));
     return {
       ...spaceMemoryConnection({ ...own, secret }, secrets),
       // Memory connection saves create a new secret ID when credentials change.
       connectionVersion: JSON.stringify([own.id, own.secretId, own.provider]),
+      secretId: own.secretId,
+      accountRefusedAt: secret.accountRefusedAt ?? null,
+      changeScope: spaceId,
     };
   }
   const owners = await prisma.spaceMember.findMany({
@@ -251,9 +266,7 @@ export async function findEffectiveMemoryProvider(
     // A record that opens but no longer reads as a connection counts as none, as Settings shows
     // it, so the owner can connect again. Any other failure is one to retry.
     if (!isUnreadableAccountMemoryProvider(error)) throw error;
-    getLogger().warn("Account memory provider could not be read", {
-      "error.message": error instanceof Error ? error.message : String(error),
-    });
+    getLogger().warn("Account memory provider could not be read", { error });
     return null;
   });
   if (!account) return null;
@@ -269,7 +282,89 @@ export async function findEffectiveMemoryProvider(
       account.provider,
       createHash("sha256").update(JSON.stringify(credentials)).digest("hex"),
     ]),
+    secretId: account.secret.id,
+    accountRefusedAt: account.accountRefusedAt,
+    changeScope: accountPreferencesChangesScope(ownerId),
     loadCredentials: async () => account.credentials,
+  };
+}
+
+type MemoryChangeEvents = Pick<ThreadEvents, "publishSpaceChange">;
+
+async function recordAccountRefusal(
+  prisma: EffectiveMemoryClient,
+  secretId: string,
+  changeScope: string,
+  events?: MemoryChangeEvents,
+): Promise<void> {
+  const updated = await bestEffort(
+    "record memory account refusal",
+    runAsSystem("update memory provider refusal state", () =>
+      prisma.secret.updateMany({
+        where: {
+          id: secretId,
+          kind: { in: ["memory-provider", ACCOUNT_MEMORY_PROVIDER_KIND] },
+          accountRefusedAt: null,
+        },
+        data: { accountRefusedAt: new Date() },
+      }),
+    ),
+  );
+  if (updated?.count) {
+    await bestEffort(
+      "publish memory account refusal",
+      events?.publishSpaceChange?.(changeScope, "memory"),
+    );
+  }
+}
+
+/**
+ * Records a connection's account refusal on its secret once. Cleared only when the owner saves
+ * the connection (which re-probes the provider), never by local no-op calls like `purgeHistory`.
+ */
+function trackMemoryAccountRefusal(
+  prisma: EffectiveMemoryClient,
+  secretId: string,
+  changeScope: string,
+  initiallyRefused: boolean,
+  provider: SemanticMemoryProvider,
+  events?: MemoryChangeEvents,
+): SemanticMemoryProvider {
+  let refused = initiallyRefused;
+  async function observe<T extends SemanticMemoryResponse<unknown>>(call: Promise<T>): Promise<T> {
+    const result = await call;
+    if (!result.ok && result.accountRefused && !refused) {
+      refused = true;
+      await recordAccountRefusal(prisma, secretId, changeScope, events);
+    }
+    return result;
+  }
+  return {
+    ...(provider.indexNotes !== undefined && { indexNotes: provider.indexNotes }),
+    ...(provider.conversationStorage !== undefined && {
+      conversationStorage: provider.conversationStorage,
+    }),
+    ...(provider.connectionIdentity !== undefined && {
+      connectionIdentity: provider.connectionIdentity,
+    }),
+    describe: () => provider.describe(),
+    recall: (request, context) => observe(provider.recall(request, context)),
+    save: (request, context) => observe(provider.save(request, context)),
+    purgeHistory: (request, context) => observe(provider.purgeHistory(request, context)),
+    ...(provider.forget && {
+      forget: (request, context) => observe(provider.forget!(request, context)),
+    }),
+    ...(provider.retainConversation && {
+      retainConversation: (request, context) =>
+        observe(provider.retainConversation!(request, context)),
+    }),
+    ...(provider.retainedConversationSettled && {
+      retainedConversationSettled: (pending, context) =>
+        observe(provider.retainedConversationSettled!(pending, context)),
+    }),
+    ...(provider.reflect && {
+      reflect: (request, context) => observe(provider.reflect!(request, context)),
+    }),
   };
 }
 
@@ -277,6 +372,8 @@ export class SpaceMemoryProviderResolver implements MemoryProviderResolver {
   constructor(
     private readonly prisma: EffectiveMemoryClient,
     private readonly secrets: Pick<SecretStore, "load">,
+    private readonly allowPrivateEndpoint: boolean,
+    private readonly events?: MemoryChangeEvents,
   ) {}
 
   async resolve(
@@ -288,7 +385,7 @@ export class SpaceMemoryProviderResolver implements MemoryProviderResolver {
     const { settings } = config;
     if (memoryProviderRequiresPrivateEndpoint(config.provider, settings)) {
       // Saved configurations cannot bypass an operator's current network policy.
-      if (process.env.MCP_ALLOW_PRIVATE_ENDPOINT !== "true") return null;
+      if (!this.allowPrivateEndpoint) return null;
     }
     const adapter = memoryProviderAdapter(config.provider);
     try {
@@ -298,12 +395,20 @@ export class SpaceMemoryProviderResolver implements MemoryProviderResolver {
       getLogger().warn("Semantic memory disabled: endpoint revalidation failed");
       return null;
     }
+    const provider = createMemoryProvider(
+      config.provider,
+      settings,
+      await config.loadCredentials(),
+      config.connectionVersion,
+    );
     return {
-      provider: createMemoryProvider(
-        config.provider,
-        settings,
-        await config.loadCredentials(),
-        config.connectionVersion,
+      provider: trackMemoryAccountRefusal(
+        this.prisma,
+        config.secretId,
+        config.changeScope,
+        config.accountRefusedAt !== null,
+        provider,
+        this.events,
       ),
       defaultScope: config.defaultMemoryScope,
     };

@@ -13,6 +13,7 @@ import {
   signupSurveySourceValue,
   signupWalkthrough,
 } from "@rakazo/contracts";
+import { pickOnboardingApps } from "@rakazo/core";
 import { signupSourceChoices, signupUseChoices } from "@rakazo/i18n/signup-survey";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -60,14 +61,18 @@ const BOT_ORANGE_FLAGSHIP = require("../../assets/onboarding/sales-outbound.png"
  */
 export default function SignupSurvey() {
   const me = useScreenQuery(rpcQuery("me"));
-  if (me.data?.onboardingWalkthrough) return <WalkthroughSignupSurvey />;
-  return <ClassicSignupSurvey />;
+  const appsCatalog = useScreenQuery(rpcQuery("connections/catalog"));
+  const hasOnboardingApps = pickOnboardingApps(appsCatalog.data ?? [], []).length > 0;
+  if (me.data?.onboardingWalkthrough)
+    return <WalkthroughSignupSurvey hasOnboardingApps={hasOnboardingApps} />;
+  return <ClassicSignupSurvey hasOnboardingApps={hasOnboardingApps} />;
 }
 
-function ClassicSignupSurvey() {
+function ClassicSignupSurvey({ hasOnboardingApps }: { hasOnboardingApps: boolean }) {
   const call = useContext(CallKeyboardContext);
   const sideInsets = useSideInsets();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const styles = useThemedStyles(createStyles);
@@ -80,7 +85,8 @@ function ClassicSignupSurvey() {
   const answers = useSave({
     target: ACCOUNT_SETTINGS,
     save: async (survey: SignupSurveyAnswers, send) => {
-      closeSettingsSheet();
+      if (hasOnboardingApps) router.replace("/onboarding/apps");
+      else closeSettingsSheet();
       await send("onboarding/signupSurvey", survey);
     },
     closesScreen: true,
@@ -220,7 +226,7 @@ function ClassicChoiceRow<T extends string>({
   );
 }
 
-function WalkthroughSignupSurvey() {
+function WalkthroughSignupSurvey({ hasOnboardingApps }: { hasOnboardingApps: boolean }) {
   const call = useContext(CallKeyboardContext);
   const sideInsets = useSideInsets();
   const insets = useSafeAreaInsets();
@@ -239,7 +245,8 @@ function WalkthroughSignupSurvey() {
     target: ACCOUNT_SETTINGS,
     save: async (survey: SignupSurveyAnswers, send) => {
       // Answers are optional, so a slow or failed save never holds up the new account.
-      closeSettingsSheet();
+      if (hasOnboardingApps) router.replace("/onboarding/apps");
+      else closeSettingsSheet();
       await send("onboarding/signupSurvey", survey);
     },
     closesScreen: true,

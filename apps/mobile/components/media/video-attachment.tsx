@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { PressableProps, ViewInstance } from "react-native";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { withAlpha } from "../../lib/appearance/ripple";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
@@ -10,6 +10,7 @@ import { openMobileArtifact, playableArtifactUri } from "../../lib/artifacts/art
 import { useMobileTokens } from "../../lib/native/native";
 import { ThreadMediaViewportContext } from "../../lib/thread/scroll/thread-media-viewport";
 import { GlassIconButton } from "../native/glass-icon-button";
+import { ErrorText } from "../ui/error-text";
 import { VideoPreview, videoPlayerAvailable } from "./video-preview";
 
 type VideoAttachmentProps = {
@@ -143,9 +144,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
         </View>
       </Pressable>
       {playRequested && state.status === "error" ? (
-        <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-          {t`Could not play that clip.`}
-        </Text>
+        <ErrorText>{t`Could not play that clip.`}</ErrorText>
       ) : null}
     </View>
   );

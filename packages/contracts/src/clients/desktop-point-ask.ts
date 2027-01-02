@@ -89,7 +89,11 @@ export function isPointAccelerator(value: unknown): value is string {
 }
 
 export const LiveConsentSchema = z.object({
-  scope: z.string().regex(/^[a-f0-9]{64}$/),
+  // Older servers send only the hash; newer ones prefix it with a revision.
+  scope: z
+    .string()
+    .max(128)
+    .regex(/^(?:\d+\.)?[a-f0-9]{64}$/),
   version: z.string().min(1).max(64),
   recipients: z
     .array(

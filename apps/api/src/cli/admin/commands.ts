@@ -8,6 +8,7 @@ import { billingAnalyticsBackfillCommand } from "./billing-analytics-backfill.js
 import { billingCancelCommand, billingRefundCommand } from "./billing-commands.js";
 import { botWebhookKeyCommand } from "./bot-webhook-key.js";
 import { computerDeleteCommand } from "./computer-delete.js";
+import { creditsGrantCommand } from "./credits-grant.js";
 import {
   messagingEnableCommand,
   messagingPauseCommand,
@@ -23,6 +24,7 @@ import {
 } from "./plugin-review.js";
 import { signupSurveyAnalyticsBackfillCommand } from "./signup-survey-analytics-backfill.js";
 import { spacePauseCommand, spaceResumeCommand, spaceStatusCommand } from "./space-pause.js";
+import { trialCardBackfillCommand } from "./trial-card-backfill.js";
 import { webhooksCheckCommand, webhooksUnpublishCommand } from "./webhooks-commands.js";
 
 const ADMIN_COMMANDS: readonly AdminCommand[] = [
@@ -30,10 +32,12 @@ const ADMIN_COMMANDS: readonly AdminCommand[] = [
   accountDeleteCommand,
   accountPasswordResetCommand,
   billingAnalyticsBackfillCommand,
+  trialCardBackfillCommand,
   billingCancelCommand,
   billingRefundCommand,
   botWebhookKeyCommand,
   computerDeleteCommand,
+  creditsGrantCommand,
   messagingAccessCommand,
   messagingEnableCommand,
   messagingPauseCommand,

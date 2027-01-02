@@ -14,6 +14,14 @@ export const CHAT_APP_ASK_NOTE = "(Answer in the app.)";
  */
 export function chatAppAskText(block: MessageBlock, appUrl?: string): string | undefined {
   if (block.kind !== "ask" || block.status === "answered") return undefined;
+  const draft = block.outgoingDraft;
+  if (draft) {
+    const recipient = draft.values.kind === "post" ? undefined : `To: ${draft.values.to}`;
+    const note = appUrl ? `Answer in the app: ${appUrl}` : CHAT_APP_ASK_NOTE;
+    return [`${draft.source} draft`, recipient, draft.values.body.trim(), note]
+      .filter(Boolean)
+      .join("\n\n");
+  }
   const lines = isQuestionAskBlock(block)
     ? [
         block.detail?.trim(),
@@ -50,4 +58,12 @@ export function chatAppTakeoverText(block: {
  */
 export function chatAppCardText(appUrl?: string): string {
   return `A connected app sent a card. ${appUrl ? `Open it in the app: ${appUrl}` : "(Open it in the app.)"}`;
+}
+
+/**
+ * A pending request to connect an app or approve a tool server in a 1:1 chat app. Like
+ * `chatAppCardText`, it leaves out the name, which a bot can set.
+ */
+export function chatAppConnectText(appUrl?: string): string {
+  return `Review the connection request in the app${appUrl ? `: ${appUrl}` : "."}`;
 }

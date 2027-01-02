@@ -9,7 +9,12 @@ import { MediaGenerationError } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { messageBlockForArtifact } from "@rakazo/core";
 import type { ExternalEffect, Prisma, PrismaClient } from "@rakazo/db";
-import { isUniqueViolation, readJsonColumn, releaseMediaHold } from "@rakazo/db";
+import {
+  CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+  isUniqueViolation,
+  readJsonColumn,
+  releaseMediaHold,
+} from "@rakazo/db";
 import { z } from "zod";
 import {
   mediaPromptSchema,
@@ -93,7 +98,11 @@ async function failSubmission(
       result: { provider, failure: { stage, code, ...(diagnostic && { diagnostic }) } },
     },
   });
-  if (failed.count && held) await prisma.$transaction((tx) => releaseMediaHold(tx, id));
+  if (failed.count && held)
+    await prisma.$transaction(
+      (tx) => releaseMediaHold(tx, id),
+      CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+    );
 }
 
 export async function generateMediaFromTool(options: {
@@ -366,12 +375,12 @@ export async function generateMediaFromTool(options: {
           },
         });
         if (updated.count && output.status === "failed") {
-          if (heldMicros) await releaseMediaHold(tx, reservation.id);
           await options.onSettled?.(tx, "failed");
+          if (heldMicros) await releaseMediaHold(tx, reservation.id);
         }
       };
       if (output.status === "failed" && (options.onSettled || heldMicros))
-        await prisma.$transaction(settle);
+        await prisma.$transaction(settle, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
       else await settle(prisma);
     }
     if (output.status !== "completed")

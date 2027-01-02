@@ -10,7 +10,7 @@ export type MailActor = {
 export type MailMailbox = {
   id: string;
   provider: MailProviderKind;
-  address: string;
+  address: string | null;
   displayName: string;
   botId?: string;
   botColor?: string;

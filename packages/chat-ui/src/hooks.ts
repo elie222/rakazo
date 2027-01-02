@@ -104,6 +104,36 @@ export function useTimeout(callback: () => void, ms: number | null, restartKey?:
   }, [ms, restartKey]);
 }
 
+/**
+ * Imperative one-shot timer that never triggers a React re-render when scheduled or cancelled.
+ * Always invokes the latest `callback` and cleans up automatically on unmount.
+ */
+export function useImperativeTimeout(callback: () => void): {
+  schedule: (ms: number) => void;
+  cancel: () => void;
+} {
+  const fire = useEffectEvent(callback);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancel = useCallback(() => {
+    if (timer.current !== null) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }, []);
+  const schedule = useCallback(
+    (ms: number) => {
+      cancel();
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        fire();
+      }, ms);
+    },
+    [cancel],
+  );
+  useEffect(() => cancel, [cancel]);
+  return useMemo(() => ({ schedule, cancel }), [schedule, cancel]);
+}
+
 /** `Date.now()`, refreshed every `ms` while it is not `null` and at once when it resumes. */
 export function useNow(ms: number | null): number {
   const [now, setNow] = useState(Date.now);
@@ -200,7 +230,7 @@ export function useChatWakeTimer(chats: Iterable<{ snoozedUntil?: string | null 
   );
   const tick = useCallback(() => setNow(Date.now()), []);
   useTimeout(tick, wait, now);
-  return { now, tick };
+  return { now, tick, hasWake: next !== null };
 }
 
 /**
@@ -251,6 +281,44 @@ export function useExpiringModelSignIn<
       if (key) setDismissedKey(key);
     },
   };
+}
+
+/**
+ * Calls `onDismiss` when the active chat switches to a different model while the same failed run's
+ * model/provider error is still shown, so switching to a working model clears the stale banner.
+ */
+export function useDismissOnModelChange({
+  botId,
+  runId,
+  modelKey,
+  shouldDismiss,
+  onDismiss,
+}: {
+  botId?: string | undefined;
+  runId: string | null;
+  modelKey: string;
+  shouldDismiss: boolean;
+  onDismiss: () => void;
+}): void {
+  const errorModelRef = useRef<{ botId: string; runId: string; modelKey: string } | null>(null);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  useEffect(() => {
+    if (!botId || !runId || !shouldDismiss) {
+      errorModelRef.current = null;
+      return;
+    }
+    const prev = errorModelRef.current;
+    if (prev && prev.botId === botId && prev.runId === runId) {
+      if (modelKey && prev.modelKey !== modelKey) {
+        const hadPrevious = Boolean(prev.modelKey);
+        errorModelRef.current = { botId, runId, modelKey };
+        if (hadPrevious) onDismissRef.current();
+      }
+      return;
+    }
+    errorModelRef.current = { botId, runId, modelKey };
+  }, [botId, runId, modelKey, shouldDismiss]);
 }
 
 export { useReplyChain } from "./use-reply-chain.js";

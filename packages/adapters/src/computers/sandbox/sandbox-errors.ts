@@ -1,4 +1,4 @@
-import { ClientError } from "@rakazo/core";
+import { ClientError, errorMessage } from "@rakazo/core";
 
 function hasCause(error: unknown, matches: (current: Error) => boolean): boolean {
   for (let current: unknown = error; current instanceof Error; current = current.cause) {
@@ -18,7 +18,7 @@ const SHELL_MISSING_TARGET = /command not found|no such file|^path .* not found/
  */
 export function isSandboxGoneError(error: unknown): boolean {
   if (isSandboxUnsafeStopError(error)) return false;
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   if (SHELL_MISSING_TARGET.test(message)) return false;
   if (SANDBOX_GONE_MESSAGE.test(message)) return true;
   return hasCause(error, (current) => current.name === "SandboxNotFoundError");
