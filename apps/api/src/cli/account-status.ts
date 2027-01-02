@@ -77,6 +77,7 @@ export async function runAccountStatus(
           await configuredMeetingProviders(
             rawEnv,
             new PrismaMeetingCalendarAccounts(prisma, env.encryptionKey),
+            prisma,
           )
         ).calendar;
     const meetingCalendar =
