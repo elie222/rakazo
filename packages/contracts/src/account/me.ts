@@ -18,7 +18,7 @@ const AccountLabsSchema = z
   .default([])
   .transform((labs) => labs.filter((lab) => lab !== "brief_updates"));
 
-export const MeSchema = z.object({
+const meObject = z.object({
   meetingsEnabled: z.boolean().optional(),
   /** The public origin outside services post webhooks to, when the deployment publishes one. */
   inboundOrigin: z.string().optional(),
@@ -33,6 +33,8 @@ export const MeSchema = z.object({
   phoneCallsEnabled: z.boolean().default(false),
   /** Operator-configured menu links. Absent from older servers. */
   navLinks: z.array(NavLinkSchema).default([]),
+  /** False when the operator turned off the mobile support offer. Absent from older servers. */
+  supportPromptEnabled: z.boolean().optional(),
   userId: Id,
   email: z.string().email(),
   name: z.string(),
@@ -98,6 +100,10 @@ export const MeSchema = z.object({
   /** Product changelog entry ids this user has dismissed. Absent from older servers. */
   dismissedChangelogIds: z.array(z.string()).optional(),
 });
+type MeObject = typeof meObject;
+// Named so the app contract's type refers to it; spelled out it passes TypeScript's limit (TS7056).
+export interface MeSchema extends MeObject {}
+export const MeSchema: MeSchema = meObject;
 export type Me = z.infer<typeof MeSchema>;
 
 export const AppBootstrapSchema = z.object({

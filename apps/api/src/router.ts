@@ -205,6 +205,7 @@ export interface RouterDeps {
     /** The public origin webhooks reach, when an ingress provider publishes one. */
     publishedInboundOrigin?: string;
     navLinks?: NavLink[];
+    supportPromptEnabled?: boolean;
     adminEmails?: string[];
     creditCodes?: Map<string, CreditCode>;
     /** Labs features this deployment turns on for every account. */
@@ -304,6 +305,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     desktopPushEnabled: Boolean(env.apnsVoip),
     phoneCallRingSeconds: env.phoneCallRingSeconds,
     navLinks: env.navLinks,
+    supportPromptEnabled: env.supportPromptEnabled,
     adminEmails: env.adminEmails,
     creditCodes: env.creditCodes,
     maxUploadSizeBytes: env.maxUploadSizeBytes,

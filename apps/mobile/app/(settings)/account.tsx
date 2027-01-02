@@ -706,12 +706,14 @@ export default function Account() {
                 title={t`Self-hosting guide`}
                 onPress={() => void openExternalUrl(`${SELF_HOST_URL}/#configure-and-operate`)}
               />
-              <SettingsRow
-                accessibilityRole="button"
-                leading={icon({ ios: "heart", android: "heart-outline" })}
-                title={t`Support Rakazo`}
-                onPress={showSelfHostedSupport}
-              />
+              {me && me.supportPromptEnabled !== false ? (
+                <SettingsRow
+                  accessibilityRole="button"
+                  leading={icon({ ios: "heart", android: "heart-outline" })}
+                  title={t`Support Rakazo`}
+                  onPress={showSelfHostedSupport}
+                />
+              ) : null}
             </>
           ) : null}
           {writeReviewUrl() ? (

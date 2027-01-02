@@ -99,6 +99,8 @@ export interface AppEnv
   contentEncryption: boolean;
   /** Opt-in Pi JSONL session recording under DATA_DIR/pi-sessions. Default off. */
   piSessionRecording: boolean;
+  /** SUPPORT_PROMPT_ENABLED=false stops the mobile app offering paid Rakazo support. Default on. */
+  supportPromptEnabled: boolean;
   /** Private address peers use to reach this instance's desktop sockets, if different from its bind address. */
   userDeviceForwardOrigin?: string;
   /** COMPUTER_SETTINGS_ENABLED=true lets Settings choose where computers run. Default off. */
@@ -364,6 +366,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     blockDisposableEmails: source.BLOCK_DISPOSABLE_EMAILS === "true",
     contentEncryption: resolveContentEncryption(source),
     piSessionRecording: source.PI_SESSION_RECORDING === "true",
+    supportPromptEnabled: parseEnvFlag(
+      "SUPPORT_PROMPT_ENABLED",
+      source.SUPPORT_PROMPT_ENABLED,
+      true,
+    ),
     userDeviceForwardOrigin: userDeviceForwardOrigin(source.USER_DEVICE_FORWARD_ORIGIN),
     computerSettingsEnabled: source.COMPUTER_SETTINGS_ENABLED === "true",
     navLinks: parseNavLinks(source.RAKAZO_NAV_LINKS),
