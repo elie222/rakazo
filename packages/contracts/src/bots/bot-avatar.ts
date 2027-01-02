@@ -103,6 +103,9 @@ export const BOT_COLORS: readonly string[] = BOT_COLOR_LIST.map((color) => color
 /** Matches the eight shipped mascot shapes in `@rakazo/core`. */
 export const BOT_AVATAR_SHAPE_COUNT = 8;
 
+/** Matches the ten organic silhouette families in `@rakazo/core`. */
+export const BOT_AVATAR_ORGANIC_FAMILY_COUNT = 10;
+
 /**
  * 256x256 webp data URLs from Avatar Studio stay well under this. Cap writes so
  * a pasted raw photo cannot bloat every bot list payload.
@@ -111,6 +114,7 @@ export const BOT_AVATAR_VALUE_MAX_LENGTH = 200_000;
 
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const SHAPE_SUFFIX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})::shape_\d+$/;
+const ORGANIC_SUFFIX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})::organic_\d+$/;
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export const BOT_AVATAR_FILE_PATH = "/api/v1/bot-avatars";
@@ -194,10 +198,27 @@ export function botPaletteColor(key: string) {
   return BOT_COLOR_LIST.find((item) => item.id === clean || item.name.toLowerCase() === clean);
 }
 
+export function parseOrganicAvatarPreset(
+  raw: string,
+): { color: string; family: number } | undefined {
+  if (!ORGANIC_SUFFIX.test(raw)) return undefined;
+  const [color, rawFamily = "0"] = raw.split("::organic_");
+  const parsed = Number(rawFamily);
+  if (!color || !Number.isSafeInteger(parsed)) return undefined;
+  return { color, family: parsed % BOT_AVATAR_ORGANIC_FAMILY_COUNT };
+}
+
+export function organicAvatarPresetValue(color: string, family: number): string {
+  const index = Math.abs(Math.trunc(family)) % BOT_AVATAR_ORGANIC_FAMILY_COUNT;
+  return `${color}::organic_${index}`;
+}
+
 export function parseBotAvatarValue(raw: string): ParsedBotAvatar {
   if (raw.startsWith("data:image/") || isBotAvatarFileUrl(raw)) {
     return { kind: "image", imageUrl: raw };
   }
+  const organic = parseOrganicAvatarPreset(raw);
+  if (organic) return { kind: "color", color: organic.color };
   if (raw.includes("::shape_")) {
     const parts = raw.split("::shape_");
     const color = parts[0] || "#F97316";
@@ -214,11 +235,15 @@ export function parseBotAvatarValue(raw: string): ParsedBotAvatar {
   return { kind: "other", raw };
 }
 
-/** True for values we persist on `bots.color` (hex, encoded shape, or data image). */
+/** True for values we persist on `bots.color` (hex, encoded shape, organic preset, or data image). */
 export function isBotAvatarValue(raw: string): boolean {
   if (!raw || raw.length > BOT_AVATAR_VALUE_MAX_LENGTH) return false;
   return (
-    HEX_COLOR.test(raw) || SHAPE_SUFFIX.test(raw) || DATA_IMAGE.test(raw) || !!parseWardrobe(raw)
+    HEX_COLOR.test(raw) ||
+    ORGANIC_SUFFIX.test(raw) ||
+    SHAPE_SUFFIX.test(raw) ||
+    DATA_IMAGE.test(raw) ||
+    !!parseWardrobe(raw)
   );
 }
 

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   AgentImportCreateInput,
+  BOT_AVATAR_ORGANIC_FAMILY_COUNT,
   BOT_AVATAR_VALUE_MAX_LENGTH,
   BotAvatarValueSchema,
   CreateBotInput,
   ExportManifestSchema,
   isBotAvatarValue,
+  organicAvatarPresetValue,
   parseBotAvatarValue,
+  parseOrganicAvatarPreset,
   resolveBotAvatarSet,
   UpdateBotInput,
 } from "../index.js";
@@ -113,5 +116,19 @@ describe("per-bot avatar sets", () => {
       expect(imported.avatarSet).toBe("rakazo");
       expect(imported.color).toBe(color);
     }
+  });
+
+  it("encodes, validates, and parses explicit organic avatar family presets", () => {
+    const value = organicAvatarPresetValue("#8B5CF6", 6);
+    expect(value).toBe("#8B5CF6::organic_6");
+    expect(isBotAvatarValue(value)).toBe(true);
+    expect(parseOrganicAvatarPreset(value)).toEqual({ color: "#8B5CF6", family: 6 });
+    expect(parseBotAvatarValue(value)).toEqual({ kind: "color", color: "#8B5CF6" });
+    expect(parseOrganicAvatarPreset("#8B5CF6::organic_12")).toEqual({
+      color: "#8B5CF6",
+      family: 12 % BOT_AVATAR_ORGANIC_FAMILY_COUNT,
+    });
+    expect(isBotAvatarValue("#8B5CF6::organic_bad")).toBe(false);
+    expect(parseOrganicAvatarPreset("#8B5CF6::shape_3")).toBeUndefined();
   });
 });
