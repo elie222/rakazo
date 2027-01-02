@@ -558,6 +558,14 @@ export class ConfiguredSandbox implements SandboxProvider {
       : probeBackgroundWork(provider, computer, markerId, context);
   }
 
+  async serveControlStream(
+    ...args: Parameters<NonNullable<SandboxProvider["serveControlStream"]>>
+  ) {
+    const provider = await this.route(args[0]);
+    if (!provider.serveControlStream) throw new Error("Computer stream unavailable");
+    return provider.serveControlStream(...args);
+  }
+
   async connectScreen(computer: ComputerRef, request: ScreenRequest, context: AdapterContext) {
     return (await this.route(computer)).connectScreen(computer, request, context);
   }

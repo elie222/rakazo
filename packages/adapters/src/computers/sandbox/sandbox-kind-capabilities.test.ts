@@ -31,6 +31,7 @@ type Row = [
 const EXPECTED: Record<KnownSandboxKind, Row> = {
   none: [false, false, false, false, DEFAULT_SCREEN, "never", false, false],
   docker: [true, true, false, false, DEFAULT_SCREEN, "always", false, true],
+  clusterbase: [true, true, false, false, { width: 1440, height: 900 }, "never", false, false],
   e2b: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   novita: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   daytona: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
@@ -100,6 +101,7 @@ const IN_GUEST_REMOTE_DISK: string[] = [
 // Not boat: after a forced stop it can resume an older disk under the same reference.
 const REF_NAMES_LATEST_DISK: string[] = [
   "boxd",
+  "clusterbase",
   "createos",
   "daytona",
   "digitalocean",

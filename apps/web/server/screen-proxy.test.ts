@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import { createServer, Socket } from "node:net";
 import {
+  SCREEN_TARGET_ENDPOINT,
   SCREEN_UNCONFIRMED_MAX_MS,
   sealScreenCapability,
 } from "@rakazo/core/node/screen-capability";
@@ -15,6 +16,7 @@ import {
   screenProbePath,
   screenProbeStatus,
   screenRefusal,
+  screenSocketTarget,
   screenUpstreamReachable,
   watchScreenAuthorization,
 } from "./screen-proxy.js";
@@ -594,3 +596,28 @@ function connectTargetPort(args: unknown[]): number | undefined {
   }
   return undefined;
 }
+
+it("sends provider socket credentials exclusively to the configured API", () => {
+  const target = {
+    protocol: "https:",
+    hostname: "guest.example",
+    port: 443,
+    path: "/websockify",
+    interactive: true,
+    headers: { authorization: "Bearer guest" },
+  } as const;
+  const args = ["https://api.example:8443", "internal", "/sealed"] as const;
+  expect(screenSocketTarget(target, ...args)).toBe(target);
+  const socket = screenSocketTarget({ ...target, providerStream: "screen" }, ...args);
+  expect(socket).toMatchObject({
+    hostname: "api.example",
+    port: 8443,
+    path: SCREEN_TARGET_ENDPOINT,
+  });
+  expect(
+    safeProxyHeaders({ authorization: "client", "x-screen-path": "bad" }, socket),
+  ).toMatchObject({
+    authorization: "Bearer internal",
+    "x-screen-path": Buffer.from("/sealed").toString("base64url"),
+  });
+});

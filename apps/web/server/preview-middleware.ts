@@ -57,6 +57,7 @@ import {
   screenProbePath,
   screenProbeStatus,
   screenRefusal,
+  screenSocketTarget,
   screenUpstreamReachable,
   watchScreenAuthorization,
 } from "./screen-proxy.js";
@@ -194,6 +195,11 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
       });
     });
     if (res.destroyed) return;
+    // A provider terminal has no HTTP server. Only its authenticated upgrade reaches the API.
+    if (target?.providerStream === "terminal") {
+      res.writeHead(probe ? 204 : 404).end();
+      return;
+    }
     if (probe) {
       // Only a connection attempt reaches the computer; the proxy writes the whole answer.
       const reachable = target ? await screenUpstreamReachable(target) : false;
@@ -401,7 +407,8 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
       socket.destroy();
       return;
     }
-    const upstream = openScreenUpstream(target);
+    const destination = screenSocketTarget(target, api, secret, path);
+    const upstream = openScreenUpstream(destination);
     let upgraded = false;
     let closed = false;
     const logClose = (side: "client" | "upstream") => {
@@ -451,10 +458,10 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
     });
     upstream.once("ready", () => {
       const headerLines = [
-        `${req.method ?? "GET"} ${target.path} HTTP/1.1`,
-        `Host: ${target.hostname.includes(":") ? `[${target.hostname}]` : target.hostname}:${target.port}`,
+        `${req.method ?? "GET"} ${destination.path} HTTP/1.1`,
+        `Host: ${destination.hostname.includes(":") ? `[${destination.hostname}]` : destination.hostname}:${destination.port}`,
       ];
-      for (const [key, value] of Object.entries(safeProxyHeaders(req.headers, target))) {
+      for (const [key, value] of Object.entries(safeProxyHeaders(req.headers, destination))) {
         headerLines.push(`${key}: ${Array.isArray(value) ? value.join(",") : value}`);
       }
       upstream.write(`${headerLines.join("\r\n")}\r\n\r\n`);

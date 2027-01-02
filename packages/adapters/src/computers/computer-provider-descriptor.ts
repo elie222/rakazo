@@ -47,6 +47,8 @@ export interface SandboxProviderOptions {
   hostComputerToken?: string;
   supervisorUrl?: string;
   supervisorToken?: string;
+  clusterbaseToken?: string;
+  clusterbaseOrganizationId?: string;
   e2bApiKey?: string;
   novitaApiKey?: string;
   sandboxTemplate?: string;

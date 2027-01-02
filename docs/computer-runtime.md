@@ -81,6 +81,7 @@ The web and desktop computer view opens a terminal and a file browser from a doc
   - It runs as the computer's workspace user (never root), with the same environment as the bot's `shell` tool. Docker execs inherit the container's non-root user; E2B, Daytona, and Boat use the same command runner as `shell`. When the computer runs as a host uid without a passwd entry (Docker on macOS), the terminal names it `rakazo` through nss_wrapper for its own session, so prompts and `whoami` work; `/etc/passwd` stays unchanged.
   - Releasing control, expiry, or screen teardown stops it, disconnects every shell, and removes its session files.
 - Providers opt in through `SandboxProvider.connectTerminal`. Docker, E2B, Daytona, and Boat support it. Host (`desktop`) computers never expose a browser shell; other computers without it show only Activity.
+- Clusterbase uses the SDK on the standard desktop. For interactive sessions the web proxy forwards the authorized socket to the API. The API renews desktop control while connected and releases it on disconnect. Shell connections start an SDK terminal as `cluster-desktop` and terminate it on disconnect. Both use the same lease and generation checks as other providers.
 - The fake provider serves an emulated shell from a loopback websocket gateway that speaks the same frame protocol. Tests can then drive the browser terminal through the sealed capability and web proxy without exposing a host shell.
 
 **Files**

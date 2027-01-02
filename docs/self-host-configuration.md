@@ -56,6 +56,8 @@ MAX_TOOL_CALLS_PER_TURN=  # optional Pi turn tool-call fuse; unset/0 = unlimited
 RAKAZO_MESSAGE_USER_MAX_CHARS=500 # message_user length cap; narration stays at 500
 # RAKAZO_BOT_MEMORY_MAX_KB=4 # legacy override for both limits in KB (defaults 16,000 stored and 4,000 inline characters)
 RAKAZO_MAX_PARALLEL_SUBAGENTS=4 # subagents one bot may have working at once, any positive whole number; more can raise model use and cost
+CLUSTERBASE_ACCESS_TOKEN= # when SANDBOX_PROVIDER=clusterbase
+CLUSTERBASE_ORGANIZATION_ID= # optional when the token has a default organization
 E2B_API_KEY=              # when SANDBOX_PROVIDER=e2b
 NOVITA_API_KEY=           # when SANDBOX_PROVIDER=novita; build its template first
 DAYTONA_API_KEY=          # when SANDBOX_PROVIDER=daytona

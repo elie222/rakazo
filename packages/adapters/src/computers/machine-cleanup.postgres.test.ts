@@ -44,7 +44,7 @@ class RecordingSandbox extends FakeSandboxProvider {
   }
 
   override async provision(
-    request: { botId: string; homePath: string },
+    request: Parameters<SandboxProvider["provision"]>[0],
     context: AdapterContext,
   ): Promise<ComputerRef> {
     const ref = await super.provision(request, context);
@@ -119,7 +119,14 @@ describePostgres("machine cleanup (PostgreSQL)", () => {
     await prisma.computerExecutionLease.deleteMany({ where: { computerId } });
     await prisma.computer.update({
       where: { id: computerId },
-      data: { kind: "fake", state: "stopped", providerRef: null, restorePending: false },
+      data: {
+        kind: "fake",
+        state: "stopped",
+        pendingCreateKey: null,
+        maintenanceId: null,
+        providerRef: null,
+        restorePending: false,
+      },
     });
     await jobs.cancel(key);
   });
@@ -141,6 +148,61 @@ describePostgres("machine cleanup (PostgreSQL)", () => {
     }
     await db.prisma.$disconnect();
     await db.pool.end();
+  });
+
+  it("keeps one reserved key through a lost response and cancels its backup on activation", async () => {
+    const observed: string[] = [];
+    const original = sandbox.provision.bind(sandbox);
+    vi.spyOn(sandbox, "provision").mockImplementation(async (input, context) => {
+      const { key: reserved } = await input.beginCreate!({});
+      await machineCleanupRecords(jobs).record(
+        { provider: "fake", machineId: reserved, homeKey: input.botId },
+        new Date(Date.now() + 60_000),
+      );
+      observed.push(reserved);
+      expect((await row()).pendingCreateKey).toBe(reserved);
+      const backup = machineCleanupJobKey("fake", reserved);
+      expect(await queued(backup)).toBe(true);
+      if (observed.length === 1) throw new Error("lost response");
+      const ref = await original(input, context);
+      return { ...ref, providerRef: reserved };
+    });
+    await expect(start()).rejects.toThrow("lost response");
+    const recovered = await start();
+    expect(observed).toEqual([recovered.providerRef, recovered.providerRef]);
+    expect((await row()).pendingCreateKey).toBeNull();
+    expect(await queued(machineCleanupJobKey("fake", recovered.providerRef))).toBe(false);
+  });
+
+  it.each([
+    { state: "suspending", maintenanceId: null },
+    { state: "booting", maintenanceId: "maintenance" },
+  ])(
+    "leaves a $state replacement intact until maintenance releases it",
+    async ({ state, maintenanceId }) => {
+      const claim = await prisma.computer.update({
+        where: { id: computerId },
+        data: { state, maintenanceId, updatedAt: new Date(0), pendingCreateKey: machine.machineId },
+      });
+      await expect(cleanup()).rejects.toThrow("still in progress");
+      expect(await row()).toMatchObject({
+        updatedAt: claim.updatedAt,
+        pendingCreateKey: machine.machineId,
+      });
+      expect(sandbox.deleteMachine).not.toHaveBeenCalled();
+    },
+  );
+
+  it("fences a dead start before deleting its reserved machine", async () => {
+    await prisma.computer.update({
+      where: { id: computerId },
+      data: { state: "booting", pendingCreateKey: machine.machineId },
+    });
+    await expect(cleanup()).rejects.toThrow("still in progress");
+    await prisma.computer.update({ where: { id: computerId }, data: { updatedAt: new Date(0) } });
+    await cleanup();
+    expect(await row()).toMatchObject({ state: "error", pendingCreateKey: null });
+    expect(sandbox.deleteMachine).toHaveBeenCalledOnce();
   });
 
   it("fences a late create reply and lets the next boot reclaim the machine", async () => {

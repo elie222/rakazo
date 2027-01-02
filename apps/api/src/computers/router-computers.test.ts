@@ -234,6 +234,20 @@ describe("computer screen url", () => {
     });
   });
 
+  it("expires cached screen links with the provider grant", async () => {
+    const now = Date.now();
+    const upstreamExpiresAt = now + 120_000;
+    const { response } = await callScreenUrl(async () => ({
+      url: "https://screen.example/vnc.html",
+      upstreamExpiresAt,
+    }));
+    const path = new URL((await response.json()).json.url).pathname;
+    expect(openScreenCapability(path, "fake-test-secret", now + 61_000)?.expiresAt).toBe(
+      upstreamExpiresAt,
+    );
+    expect(openScreenCapability(path, "fake-test-secret", upstreamExpiresAt)).toBeNull();
+  });
+
   it("returns desktop provider screen URLs without sealing them", async () => {
     const { response } = await callScreenUrl(async () => ({
       url: "desktop://screen/computer-1",
@@ -795,6 +809,17 @@ describe("computer terminal and file transfer", () => {
     });
     await expect(call("boot", {})).resolves.toMatchObject({ status: 500 });
     expect(prisma.computer.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("seals a provider terminal without requesting a guest desktop URL", async () => {
+    const { sandbox, call } = setup(controlled);
+    sandbox.connectTerminal.mockResolvedValue({ providerStream: true });
+    const { body } = await call("terminalUrl", {});
+    const url = new URL(body.json.url);
+    expect(openScreenCapability(url.pathname, "fake-test-secret")).toMatchObject({
+      scope: { controlLeaseId: "lease-1", stream: { kind: "terminal", cwd: "bots/bot-1" } },
+      target: { interactive: true, providerStream: "terminal" },
+    });
   });
 
   it("opens a terminal only for the user holding this bot's control lease", async () => {

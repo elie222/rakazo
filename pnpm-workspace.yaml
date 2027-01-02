@@ -131,6 +131,7 @@ allowBuilds:
   react-native-enriched-markdown: false
   ssh2: false
 minimumReleaseAgeExclude:
+  - "@clusterbase/sdk@0.7.1"
   - "@expo/cli@58.1.24"
   - "@expo/log-box@58.0.16"
   - "@expo/metro-config@58.0.26"

@@ -1078,6 +1078,9 @@ importers:
       '@chat-adapter/whatsapp':
         specifier: 4.49.0
         version: 4.49.0(@opentelemetry/api@1.10.0)(supports-color@8.1.1)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
+      '@clusterbase/sdk':
+        specifier: 0.7.1
+        version: 0.7.1
       '@composio/core':
         specifier: 0.36.0
         version: 0.36.0(@aws-sdk/credential-provider-node@3.973.4)(@smithy/signature-v4@5.7.6)(effect@3.22.4)(google-auth-library@10.9.1(supports-color@8.1.1))(ws@8.23.4)(zod@4.6.7(patch_hash=289c9c22eb38400a627c1552516c94baad0a7df2bf272de26e772e32de4856fd))
@@ -1222,6 +1225,9 @@ importers:
       railway:
         specifier: 3.26.0
         version: 3.26.0(@opentelemetry/api@1.10.0)
+      rfb2:
+        specifier: 1.1.0
+        version: 1.1.0
       sendblue:
         specifier: 3.24.20
         version: 3.24.20
@@ -3016,6 +3022,9 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@bufbuild/protobuf@2.14.0':
+    resolution: {integrity: sha512-C3UGsiCwSprE2NKIIFA3hCDlpXTMCAXRZuEVp88L1GY36Y41+rYL5fryE+nOFhp4p4JPQvdV8PQ4DWgHgeTE+w==}
+
   '@bufbuild/protobuf@2.17.0':
     resolution: {integrity: sha512-hcPkSz6D7MiTU/5VBBhK+kxaYDoOdQ6yJRFJ3kS8Nydp+VZXfg1vrpABKPNod8bXMufsVCmiUJVIKFzCzta4uw==}
 
@@ -3067,6 +3076,10 @@ packages:
   '@clack/prompts@1.9.0':
     resolution: {integrity: sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==}
     engines: {node: '>= 20.12.0'}
+
+  '@clusterbase/sdk@0.7.1':
+    resolution: {integrity: sha512-657qQ0xxPOo4xqebera3AXkD733yCJxrqgZ1INNZRnqegNjTG2dzAVS739s/Q9jFs5B6kvEDstuQVQbT8euHFA==}
+    engines: {node: '>=22'}
 
   '@colors/colors@1.5.0':
     resolution: {integrity: sha512-ooWCrlZP11i8GImSjTHYHLkvFDP48nS4+204nGb1RiX/WXYHmJA2III9/e2DWVabCESdW7hBAEzHRqUn9OUVvQ==}
@@ -12734,6 +12747,10 @@ packages:
     resolution: {integrity: sha512-g6QUff04oZpHs0eG5p83rFLhHeV00ug/Yf9nZM6fLeUrPguBTkTQOdpAWWspMh55TZfVQDPaN3NQJfbVRAxdIw==}
     engines: {iojs: '>=1.0.0', node: '>=0.10.0'}
 
+  rfb2@1.1.0:
+    resolution: {integrity: sha512-Cwhy/yIWli6akZ28racdIBoYKhLW8YQ2+C/m7eNZ61oNtZhPQN4EZLmwDyvX14oDmksQENXUfmQWE6kqj0NB8A==}
+    engines: {node: '>=22.12.0'}
+
   rfc4648@1.5.4:
     resolution: {integrity: sha512-rRg/6Lb+IGfJqO05HZkN50UtY7K/JhxJag1kP23+zyMfrvoB0B7RWv06MbOzoc79RgCdNTiUaNsTT1AJZ7Z+cg==}
 
@@ -15995,6 +16012,8 @@ snapshots:
   '@bruits/satteri-win32-x64-msvc@0.11.7':
     optional: true
 
+  '@bufbuild/protobuf@2.14.0': {}
+
   '@bufbuild/protobuf@2.17.0': {}
 
   '@capsizecss/unpack@4.0.1':
@@ -16100,6 +16119,11 @@ snapshots:
       fast-string-width: 3.0.2
       fast-wrap-ansi: 0.2.2
       sisteransi: 2.0.1
+
+  '@clusterbase/sdk@0.7.1':
+    dependencies:
+      '@bufbuild/protobuf': 2.14.0
+      '@grpc/grpc-js': 1.14.7
 
   '@colors/colors@1.5.0':
     optional: true
@@ -27096,6 +27120,8 @@ snapshots:
   retry@0.13.1: {}
 
   reusify@1.1.0: {}
+
+  rfb2@1.1.0: {}
 
   rfc4648@1.5.4: {}
 
