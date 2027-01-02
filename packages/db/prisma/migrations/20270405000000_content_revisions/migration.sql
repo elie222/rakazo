@@ -65,10 +65,10 @@ CREATE POLICY "content_revisions_system" ON "content_revisions"
 -- (including deletes from a previous release during rolling deploys).
 CREATE FUNCTION delete_content_revisions_for_target() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path = public, pg_catalog, pg_temp
+    SET search_path = pg_catalog, pg_temp
     AS $$
     BEGIN
-        DELETE FROM "content_revisions"
+        DELETE FROM public."content_revisions"
         WHERE "targetKind" = TG_ARGV[0] AND "targetId" = OLD."id";
         RETURN OLD;
     END;
