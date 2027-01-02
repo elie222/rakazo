@@ -15,6 +15,7 @@ import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
+import type { MeetingChat } from "../../meetings/meeting-chat.js";
 import { shownRecalledMemory } from "../../memory/recalled-memory.js";
 import { firstRoutineOfferOpen } from "../../routines/first-routine-offer.js";
 import { FIRST_ROUTINE_OFFER_NOTE } from "../../routines/first-routine-offer.prompt.js";
@@ -83,7 +84,7 @@ export async function createRunContext(
     capabilities: RunCapabilities;
     tools: SelectedRunTools;
     computerInstructions: ComputerInstructions;
-    meetingChat: boolean;
+    meetingChat: MeetingChat | undefined;
     media: RunMediaSources;
   },
 ) {

@@ -40,6 +40,7 @@ import {
   keepDeletedBotMeetingsCounted,
   MEETING_DAILY_LIMIT,
 } from "./meeting-quota.js";
+import { sendMeetingRecap } from "./meeting-recap.js";
 import {
   meetingTranscriptArtifact,
   readMeetingAttendance,
@@ -757,8 +758,8 @@ export class MeetingService {
         )
       : undefined;
     signal.throwIfAborted();
-    const artifactAdded = await prisma.$transaction(async (tx) => {
-      const [saved] = await tx.meetingSession.updateManyAndReturn({
+    const transcriptArtifact = await prisma.$transaction(async (tx) => {
+      const [updated] = await tx.meetingSession.updateManyAndReturn({
         select: { shareTranscript: true },
         where: { id: row.id, status: "processing", recordingId: row.recordingId },
         data: {
@@ -769,17 +770,21 @@ export class MeetingService {
           error: null,
         },
       });
-      if (saved) {
-        if (saved.shareTranscript) {
-          await tx.artifact.create({ data: meetingTranscriptArtifact(row, turns) });
-        }
-        const cleanup = workJob(row.id, "cleanup", new Date(Date.now() + BACKUP_AFTER));
-        cleanup.payload.detached = { provider: row.provider, recordingId: row.recordingId! };
-        await jobs.enqueueIn(tx, cleanup);
-      }
-      return Boolean(saved?.shareTranscript);
+      if (!updated) return undefined;
+      const savedArtifact = updated.shareTranscript
+        ? await tx.artifact.create({
+            data: meetingTranscriptArtifact(row, turns),
+            select: { id: true, name: true, mimeType: true, size: true },
+          })
+        : undefined;
+      const cleanup = workJob(row.id, "cleanup", new Date(Date.now() + BACKUP_AFTER));
+      cleanup.payload.detached = { provider: row.provider, recordingId: row.recordingId! };
+      await jobs.enqueueIn(tx, cleanup);
+      return savedArtifact;
     });
-    await this.notify(row.spaceId, artifactAdded);
+    if (transcriptArtifact && turns.some(({ text }) => text.trim()))
+      await bestEffort("send meeting recap", sendMeetingRecap(this.deps, row, transcriptArtifact));
+    await this.notify(row.spaceId, Boolean(transcriptArtifact));
     await this.cleanupRecording({ ...row, recordingId: row.recordingId }, signal);
     await jobs.cancel(workKey(row.id, "cleanup"));
   }
