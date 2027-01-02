@@ -13,7 +13,12 @@ import {
   offeredCreditAmounts,
   usdToCredits,
 } from "@rakazo/contracts";
-import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
+import {
+  ownKeySubscriptionCents,
+  subscribedTier,
+  subscriptionLive,
+  tierPriceCents,
+} from "@rakazo/core";
 import {
   billingDateLabel,
   formatBillingAmount,
@@ -210,9 +215,25 @@ export function ModelCreditsSettings({
   const checkoutAnnualPrice = checkoutAnnualCents
     ? formatBillingAmount(checkoutAnnualCents, "usd", i18n.locale)
     : null;
+  const planCard = Boolean(ownKeyPrice || status.storeManaged);
+  const cancelPlan =
+    status.canManage && subscriptionLive(status.state) && !status.cancelAtPeriodEnd ? (
+      <Button
+        variant="ghost"
+        disabled={pending}
+        onClick={() =>
+          action(async (client) => {
+            const { url } = await client.billing.portal({ flow: "cancel" });
+            window.location.assign(url);
+          })
+        }
+      >
+        {status.state === "trialing" ? <Trans>Cancel trial</Trans> : <Trans>Cancel plan</Trans>}
+      </Button>
+    ) : null;
   return (
     <div data-testid="model-credits" className="space-y-5">
-      {ownKeyPrice || status.storeManaged ? (
+      {planCard ? (
         <SettingsCard data-testid="own-key-plan">
           <SectionHeading variant="label">
             {status.unifiedPlan ? <Trans>Plan</Trans> : <Trans>Your subscription or API key</Trans>}
@@ -228,7 +249,7 @@ export function ModelCreditsSettings({
                 : `${currentTier.name} · ${tierComputerDescription(currentTier)}`}
             </p>
           ) : null}
-          {tierChange || yearlySavings !== null ? (
+          {tierChange || yearlySavings !== null || cancelPlan ? (
             <div className="mt-5 flex flex-wrap items-center gap-3">
               {tierChange ? (
                 <ByokTierSelect
@@ -247,6 +268,7 @@ export function ModelCreditsSettings({
                   <span className="text-success">−{yearlySavings}%</span>
                 </Button>
               ) : null}
+              {cancelPlan}
             </div>
           ) : null}
         </SettingsCard>
@@ -554,34 +576,39 @@ export function ModelCreditsSettings({
             </Button>
           </div>
           {status.hasCustomer ? (
-            <Button
-              className="mt-4"
-              variant="ghost"
-              disabled={pending}
-              onClick={() =>
-                action(async (client) => {
-                  const { url } = await client.billing.portal();
-                  window.location.assign(url);
-                })
-              }
-            >
-              <Trans>Manage billing</Trans>
-            </Button>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Button
+                variant="ghost"
+                disabled={pending}
+                onClick={() =>
+                  action(async (client) => {
+                    const { url } = await client.billing.portal();
+                    window.location.assign(url);
+                  })
+                }
+              >
+                <Trans>Manage billing</Trans>
+              </Button>
+              {planCard ? null : cancelPlan}
+            </div>
           ) : null}
         </SettingsCard>
       ) : status.canManage && status.unifiedPlan && status.hasCustomer ? (
-        <Button
-          variant="ghost"
-          disabled={pending}
-          onClick={() =>
-            action(async (client) => {
-              const { url } = await client.billing.portal();
-              window.location.assign(url);
-            })
-          }
-        >
-          <Trans>Manage billing</Trans>
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="ghost"
+            disabled={pending}
+            onClick={() =>
+              action(async (client) => {
+                const { url } = await client.billing.portal();
+                window.location.assign(url);
+              })
+            }
+          >
+            <Trans>Manage billing</Trans>
+          </Button>
+          {planCard ? null : cancelPlan}
+        </div>
       ) : null}
       {status.canManage &&
       status.funding === "byok" &&
@@ -616,6 +643,11 @@ export function ModelCreditsSettings({
         >
           <Trans>Use my subscription or API key</Trans>
         </Button>
+      ) : null}
+      {!status.canManage && subscriptionLive(status.state) ? (
+        <p className="text-body text-muted-foreground">
+          <Trans>Only the organization owner can change or cancel billing.</Trans>
+        </p>
       ) : null}
       <Dialog open={purchaseOpen} onOpenChange={setPurchaseOpen}>
         <DialogContent className="sm:max-w-sm">

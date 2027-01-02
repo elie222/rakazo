@@ -1,4 +1,5 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { subscriptionLive } from "@rakazo/core";
 import { billingDateLabel, formatBillingPrice } from "@rakazo/i18n/billing";
 import { Button, SectionHeading, Skeleton } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -98,6 +99,11 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
           </Button>
         ) : null}
       </div>
+      {status && !status.canManage && subscriptionLive(status.state) ? (
+        <p className="mt-3 text-body text-muted-foreground">
+          <Trans>Only the organization owner can change or cancel billing.</Trans>
+        </p>
+      ) : null}
       {error ? (
         <Notice tone="error" className="mt-3">
           {t`Could not load billing`}

@@ -88,7 +88,12 @@ vi.mock("@expo/ui/community/menu", () => ({
 }));
 vi.mock("../../components/settings/settings-group", () => ({
   useStackedSettings: () => false,
-  SettingsGroup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  SettingsGroup: ({ children, footer }: { children?: ReactNode; footer?: string }) => (
+    <div>
+      {children}
+      <small>{footer}</small>
+    </div>
+  ),
   SettingsRow: ({
     title,
     value,
@@ -215,6 +220,33 @@ it("opens the portal once for a double tap and refreshes the status in the Space
   expect(options.requestContext.headers["x-rakazo-space-id"]).toBe("space-1");
   await vi.waitFor(() => expect(container.textContent).toContain("Available credits"));
   expect(button("Manage billing").disabled).toBe(false);
+});
+
+it.each([
+  [{ state: "active" }, "Cancel plan", false],
+  [{ state: "trialing" }, "Cancel trial", false],
+  [{ state: "trialing", cancelAtPeriodEnd: true }, null, false],
+  [{ state: "active", canManage: false }, null, true],
+  [{ state: "none", canManage: false }, null, false],
+])("offers to cancel a live plan to its owner only: %o", async (overrides, label, note) => {
+  mocks.platform.OS = "android";
+  const shown = { ...status, ...overrides };
+  mocks.rpc.mockImplementation(async (method: string) => {
+    if (method === "billing/status" || method === "billing/refresh") return shown;
+    if (method === "billing/portal") return { url: "https://billing.example.test/cancel" };
+    throw new Error(`Unexpected ${method}`);
+  });
+  await render();
+
+  const offered = [...container.querySelectorAll("button")]
+    .map((candidate) => candidate.textContent)
+    .filter((text) => text?.startsWith("Cancel "));
+  expect(offered).toEqual(label ? [label] : []);
+  expect(container.textContent?.includes("Only the organization owner can")).toBe(note);
+  if (!label) return;
+  await act(async () => button(label).click());
+  await vi.waitFor(() => expect(sent("billing/refresh")).toHaveLength(1));
+  expect(sent("billing/portal")[0]?.[1]).toEqual({ client: "mobile", flow: "cancel" });
 });
 
 it("says the card was not charged when the server refuses payment", async () => {

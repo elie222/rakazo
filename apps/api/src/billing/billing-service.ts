@@ -48,7 +48,7 @@ export interface BillingService extends ComputerSizes {
   abandonStorePurchase(actor: Actor): Promise<void>;
   verifyStorePurchase(actor: Actor, token: string): Promise<void>;
   syncStorePurchase(token: string): Promise<void>;
-  portal(actor: Actor, client?: BillingClient): Promise<{ url: string }>;
+  portal(actor: Actor, client?: BillingClient, flow?: "cancel"): Promise<{ url: string }>;
   /** Ends the organization's trial and bills the first period now. */
   endTrial(actor: Actor): Promise<void>;
   switchToYearly(actor: Actor, quote?: ByokPlanQuote): Promise<void>;

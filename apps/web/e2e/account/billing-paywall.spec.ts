@@ -642,6 +642,7 @@ test("end an own-key trial early to get full computer hours", async ({ page }, t
   await expect(
     settings.getByText("Trials get fewer hours to prevent abuse.", { exact: true }),
   ).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Cancel trial", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "billing-trial-computer-hours");
   await settings.getByRole("button", { name: "Start plan now", exact: true }).click();
   const confirm = page.getByRole("alertdialog", { name: "Start your plan now?" });
@@ -649,6 +650,15 @@ test("end an own-key trial early to get full computer hours", async ({ page }, t
   await captureScreenshot(page, testInfo, "billing-end-trial-confirm");
   await confirm.getByRole("button", { name: "Start plan", exact: true }).click();
   await expect.poll(() => ended).toBe(true);
+
+  trial.canManage = false;
+  await page.reload();
+  const member = await openUserSettings(page, "billing");
+  await expect(
+    member.getByText("Only the organization owner can change or cancel billing.", { exact: true }),
+  ).toBeVisible();
+  await expect(member.getByRole("button", { name: "Cancel trial", exact: true })).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "billing-member");
 });
 
 test("a cancelled yearly trial renews on a monthly plan", async ({ page }, testInfo) => {
