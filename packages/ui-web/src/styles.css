@@ -309,34 +309,58 @@
   animation: rakazo-mascot-eyes-loop-3 7.8s ease-in-out -2.1s infinite;
 }
 
-.rakazo-mascot-avatar[data-shape-family="0"] .rakazo-mascot-avatar-body-working {
+.rakazo-illustrated-avatar-body {
+  transform-origin: center;
+}
+
+.rakazo-mascot-avatar[data-shape-family="0"] .rakazo-mascot-avatar-body-working,
+.rakazo-illustrated-avatar[data-working="true"][data-shape-family="0"]
+  .rakazo-illustrated-avatar-body {
   animation: rakazo-mascot-float 1.8s ease-in-out infinite;
 }
 
-.rakazo-mascot-avatar[data-shape-family="1"] .rakazo-mascot-avatar-body-working {
+.rakazo-mascot-avatar[data-shape-family="1"] .rakazo-mascot-avatar-body-working,
+.rakazo-illustrated-avatar[data-working="true"][data-shape-family="1"]
+  .rakazo-illustrated-avatar-body {
   animation: rakazo-mascot-stretch 1.35s ease-in-out infinite;
 }
 
 .rakazo-mascot-avatar[data-shape-family="2"] .rakazo-mascot-avatar-body-working,
-.rakazo-mascot-avatar[data-shape-family="8"] .rakazo-mascot-avatar-body-working {
+.rakazo-mascot-avatar[data-shape-family="8"] .rakazo-mascot-avatar-body-working,
+.rakazo-illustrated-avatar[data-working="true"][data-shape-family="2"]
+  .rakazo-illustrated-avatar-body,
+.rakazo-illustrated-avatar[data-working="true"][data-shape-family="8"]
+  .rakazo-illustrated-avatar-body {
   animation: rakazo-mascot-sway 1.6s ease-in-out infinite;
 }
 
 .rakazo-mascot-avatar[data-shape-family="3"] .rakazo-mascot-avatar-body-working,
-.rakazo-mascot-avatar[data-shape-family="4"] .rakazo-mascot-avatar-body-working {
+.rakazo-mascot-avatar[data-shape-family="4"] .rakazo-mascot-avatar-body-working,
+.rakazo-illustrated-avatar[data-working="true"][data-shape-family="3"]
+  .rakazo-illustrated-avatar-body,
+.rakazo-illustrated-avatar[data-working="true"][data-shape-family="4"]
+  .rakazo-illustrated-avatar-body {
   animation: rakazo-mascot-turn 2.4s ease-in-out infinite;
 }
 
 .rakazo-mascot-avatar[data-shape-family="5"] .rakazo-mascot-avatar-body-working,
-.rakazo-mascot-avatar[data-shape-family="9"] .rakazo-mascot-avatar-body-working {
+.rakazo-mascot-avatar[data-shape-family="9"] .rakazo-mascot-avatar-body-working,
+.rakazo-illustrated-avatar[data-working="true"][data-shape-family="5"]
+  .rakazo-illustrated-avatar-body,
+.rakazo-illustrated-avatar[data-working="true"][data-shape-family="9"]
+  .rakazo-illustrated-avatar-body {
   animation: rakazo-mascot-squash 1.35s ease-in-out infinite;
 }
 
-.rakazo-mascot-avatar[data-shape-family="6"] .rakazo-mascot-avatar-body-working {
+.rakazo-mascot-avatar[data-shape-family="6"] .rakazo-mascot-avatar-body-working,
+.rakazo-illustrated-avatar[data-working="true"][data-shape-family="6"]
+  .rakazo-illustrated-avatar-body {
   animation: rakazo-mascot-pulse 1.1s ease-in-out infinite;
 }
 
-.rakazo-mascot-avatar[data-shape-family="7"] .rakazo-mascot-avatar-body-working {
+.rakazo-mascot-avatar[data-shape-family="7"] .rakazo-mascot-avatar-body-working,
+.rakazo-illustrated-avatar[data-working="true"][data-shape-family="7"]
+  .rakazo-illustrated-avatar-body {
   transform-origin: center 20%;
   animation: rakazo-mascot-ring 1.35s ease-in-out infinite;
 }
@@ -345,7 +369,9 @@
 .rakazo-mascot-avatar[data-paused="true"] .rakazo-mascot-avatar-body,
 .rakazo-mascot-avatar[data-paused="true"] .rakazo-mascot-avatar-eyes,
 .rakazo-mascot-avatar[data-working="false"] .rakazo-mascot-avatar-body-working,
-.rakazo-mascot-avatar[data-working="false"] .rakazo-mascot-avatar-eyes-working {
+.rakazo-mascot-avatar[data-working="false"] .rakazo-mascot-avatar-eyes-working,
+.rakazo-illustrated-avatar[data-working="true"][data-paused="true"]
+  .rakazo-illustrated-avatar-body {
   animation-play-state: paused;
 }
 
@@ -540,6 +566,11 @@
     animation: none;
     d: var(--rakazo-mascot-path);
     transition: none;
+  }
+
+  .rakazo-illustrated-avatar[data-working="true"][data-shape-family]
+    .rakazo-illustrated-avatar-body {
+    animation: none;
   }
 
   .rakazo-mascot-avatar[data-eye-pattern] .rakazo-mascot-avatar-eyes {
