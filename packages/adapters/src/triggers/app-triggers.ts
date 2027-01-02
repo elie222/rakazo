@@ -409,15 +409,20 @@ export class AppTriggerService {
         userId,
         account.credentialsCiphertext,
       );
-      const created = await provider.subscribe({
-        accountId: account.id,
-        externalAccountId: account.externalAccountId,
-        app: sub.app,
-        event: sub.event,
-        ...(sub.config ? { config: sub.config } : {}),
-        credentials,
-        webhookUrl: this.webhookUrl(sub.provider),
-      });
+      // A refused event must not block the others; the worker's next pass tries it again.
+      const created = await bestEffort(
+        `subscribe app trigger (${sub.provider}:${sub.event})`,
+        provider.subscribe({
+          accountId: account.id,
+          externalAccountId: account.externalAccountId,
+          app: sub.app,
+          event: sub.event,
+          ...(sub.config ? { config: sub.config } : {}),
+          credentials,
+          webhookUrl: this.webhookUrl(sub.provider),
+        }),
+      );
+      if (!created) continue;
       await this.prisma.externalTrigger.upsert({
         where: {
           spaceId_userId_provider_app_event_accountId_configHash: {

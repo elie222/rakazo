@@ -1,3 +1,4 @@
+import type { LegendListRenderItemProps } from "@legendapp/list/react-native";
 import { useLingui } from "@lingui/react/macro";
 import type { ThreadItem } from "@rakazo/core";
 import {
@@ -14,7 +15,6 @@ import {
   voiceChatHoldsMessage,
 } from "@rakazo/core";
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef } from "react";
-import type { ListRenderItemInfo } from "react-native";
 import { StyleSheet, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
 import { callClock } from "../../lib/calls/call-session";
@@ -208,7 +208,7 @@ export function useThreadRows({
     return retained;
   }, [settledVisibleMessages]);
   const prevContinuedSenderIds = useRef<ReadonlySet<string>>(new Set());
-  // Group calls in reading order, then reverse for the inverted list.
+  // Group calls in chronological reading order (oldest at top, newest at bottom).
   const { liveItems, continuedSenderIds } = useMemo(() => {
     const retainedItems = visibleStreamingTail.length
       ? [
@@ -231,7 +231,7 @@ export function useThreadRows({
       ),
     );
     prevContinuedSenderIds.current = nextContinued;
-    return { liveItems: [...retainedItems].reverse(), continuedSenderIds: nextContinued };
+    return { liveItems: retainedItems, continuedSenderIds: nextContinued };
   }, [settledItems, visibleStreamingTail, separatorIds, unreadDividerId]);
   // Reply targets are always settled messages; avoid rebuilding the Map on every streamed token.
   const messagesById = useMemo(
@@ -332,7 +332,7 @@ export function useThreadRows({
             {links}
           </Fragment>
         );
-      // Only the inverted list needs a wrapper to keep links below the message.
+      // Keep side-chat receipt links attached below their message row inside the list cell.
       return (
         <View key={message.id} collapsable={false}>
           {row}
@@ -381,37 +381,38 @@ export function useThreadRows({
   );
 
   const firstVisibleMessageId = visibleMessages[0]?.id;
-  const renderItemImplRef = useRef(({ item }: ListRenderItemInfo<ThreadItem<MobileMessage>>) =>
-    item.kind === "voiceChat" ? (
-      <View
-        style={[
-          rowStyles.row,
-          threadHeaderFloats() && item.messages[0]?.id === firstVisibleMessageId
-            ? { marginTop: 0 }
-            : undefined,
-        ]}
-      >
-        {item.messages[0] && separatorIds.has(item.messages[0].id) ? (
-          <TimeSeparator createdAt={item.messages[0].createdAt} />
-        ) : null}
-        {voiceChatHoldsMessage(item, unreadDividerId) ? (
-          <UnreadDivider
-            afterSeparator={Boolean(item.messages[0] && separatorIds.has(item.messages[0].id))}
+  const renderItemImplRef = useRef(
+    ({ item }: LegendListRenderItemProps<ThreadItem<MobileMessage>>) =>
+      item.kind === "voiceChat" ? (
+        <View
+          style={[
+            rowStyles.row,
+            threadHeaderFloats() && item.messages[0]?.id === firstVisibleMessageId
+              ? { marginTop: 0 }
+              : undefined,
+          ]}
+        >
+          {item.messages[0] && separatorIds.has(item.messages[0].id) ? (
+            <TimeSeparator createdAt={item.messages[0].createdAt} />
+          ) : null}
+          {voiceChatHoldsMessage(item, unreadDividerId) ? (
+            <UnreadDivider
+              afterSeparator={Boolean(item.messages[0] && separatorIds.has(item.messages[0].id))}
+            />
+          ) : null}
+          <VoiceChatCard
+            callClock={callClock}
+            group={item}
+            selectedIds={selectedIds}
+            onToggleSelection={rowActions.toggleSelection}
+            onStartSelection={rowActions.startSelection}
           />
-        ) : null}
-        <VoiceChatCard
-          callClock={callClock}
-          group={item}
-          selectedIds={selectedIds}
-          onToggleSelection={rowActions.toggleSelection}
-          onStartSelection={rowActions.startSelection}
-        />
-      </View>
-    ) : (
-      renderMessageRow(item.message)
-    ),
+        </View>
+      ) : (
+        renderMessageRow(item.message)
+      ),
   );
-  renderItemImplRef.current = ({ item }: ListRenderItemInfo<ThreadItem<MobileMessage>>) =>
+  renderItemImplRef.current = ({ item }: LegendListRenderItemProps<ThreadItem<MobileMessage>>) =>
     item.kind === "voiceChat" ? (
       <View
         style={[
@@ -442,11 +443,11 @@ export function useThreadRows({
     );
 
   const renderItem = useCallback(
-    (info: ListRenderItemInfo<ThreadItem<MobileMessage>>) => renderItemImplRef.current(info),
+    (info: LegendListRenderItemProps<ThreadItem<MobileMessage>>) => renderItemImplRef.current(info),
     [],
   );
 
-  // Only cross-row inputs that affect already-settled rows invalidate FlatList cells.
+  // Only cross-row inputs that affect already-settled rows invalidate list cells.
   const listExtraData = useMemo(
     () => ({
       receipts,

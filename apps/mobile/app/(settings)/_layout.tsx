@@ -94,6 +94,7 @@ export default function SettingsLayout() {
         }}
       />
       <Stack.Screen name="signup-survey" options={{ headerShown: false }} />
+      <Stack.Screen name="onboarding/apps" options={{ headerShown: false }} />
       <Stack.Screen name="language" options={glassHeaderOptions(t`Language`)} />
       <Stack.Screen
         name="appearance/custom-theme"
@@ -219,6 +220,7 @@ export default function SettingsLayout() {
       />
       {/* Titled by the screen once the skill loads. */}
       <Stack.Screen name="skill" options={glassHeaderOptions("")} />
+      <Stack.Screen name="skill/changes" options={glassHeaderOptions(t`Changes`)} />
       <Stack.Screen
         name="memory"
         options={{

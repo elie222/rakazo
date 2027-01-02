@@ -33,6 +33,11 @@ After a multi-step task, ask the bot to "save that as a skill". It writes the sk
 other bots, can repeat the task next time. A skill a bot saves stays in the [space](./spaces.md) it
 was made in.
 
+Bots can also change your skills and their files. Open a skill and choose **Edited by** or **See edit
+history** to read each change and who made it. **Roll back** undoes the bot's latest change, and
+**Redo** brings it back. If a skill changes while you are editing it, your text stays and you choose
+whether to keep it or use the newer version.
+
 ## Teach a task by showing it
 
 Some tasks are easier to show than describe.

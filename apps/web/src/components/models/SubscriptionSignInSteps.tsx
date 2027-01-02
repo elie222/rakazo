@@ -3,7 +3,9 @@ import type { ModelCatalogEntry, ModelOAuthBegin } from "@rakazo/contracts";
 import type { StepperStep } from "@rakazo/ui-web";
 import { Button, buttonVariants, FormActions, Input, Stepper } from "@rakazo/ui-web";
 import { ArrowUpRight, Check } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
+
+type ButtonProps = ComponentProps<typeof Button>;
 
 /**
  * Signing in with a subscription, one step at a time: any setting the provider needs turned on,
@@ -14,6 +16,8 @@ export function SubscriptionSignInSteps({
   oauth,
   setup,
   startLabel,
+  startVariant,
+  startSize,
   starting,
   disabled = starting,
   onStart,
@@ -30,6 +34,8 @@ export function SubscriptionSignInSteps({
   oauth: ModelOAuthBegin | null;
   setup: ModelCatalogEntry["signInSetup"];
   startLabel: ReactNode;
+  startVariant?: ButtonProps["variant"];
+  startSize?: ButtonProps["size"];
   starting: boolean;
   /** Also while other work on the connection is saving. */
   disabled?: boolean;
@@ -48,7 +54,13 @@ export function SubscriptionSignInSteps({
 }) {
   const { t } = useLingui();
   const start = (
-    <Button className="mt-2" disabled={disabled} onClick={onStart}>
+    <Button
+      className="mt-2"
+      variant={startVariant}
+      size={startSize}
+      disabled={disabled}
+      onClick={onStart}
+    >
       {starting ? <Trans>Starting…</Trans> : startLabel}
     </Button>
   );

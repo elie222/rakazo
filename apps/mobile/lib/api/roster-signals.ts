@@ -65,6 +65,7 @@ function followIdentity(listener: () => void): () => void {
 
 async function follow(signal: AbortSignal) {
   let retry = 1_000;
+  let reconnecting = false;
   // Keep the resume cursor across background→foreground pauses; reset if Space or session changed.
   if (currentIdentity() !== resumeIdentity) resetResume();
   while (!signal.aborted) {
@@ -87,11 +88,14 @@ async function follow(signal: AbortSignal) {
       await subscribeRosterSignals(
         (chatOnly) => {
           if (connection.signal.aborted) return;
+          const opening = !opened && !reconnecting && !chatOnly;
           opened = true;
+          // Mount and foreground already read the roster; only later changes and reconnects re-read.
+          if (opening) return;
           void refreshOrganizationUnread();
           if (!chatOnly) void refreshRpcQueriesAfterInFlight("spaces/members/list");
           invalidateWatchChat("roster");
-          // Each connection opens with a signal, so a reconnect catches up on what it missed.
+          // Each reconnect opens with a signal so it catches up on what it missed.
           rosterListeners.emit();
         },
         connection.signal,
@@ -155,6 +159,7 @@ async function follow(signal: AbortSignal) {
           }
           if (kind === "mail") {
             void refreshRpcQueries("bots/emailAddress");
+            void refreshRpcQueries("bots/emailAddresses");
             void refreshRpcQueries("mail/mailboxes");
             void refreshRpcQueries("mail/threads");
             void refreshRpcQueries("mail/thread");
@@ -200,6 +205,7 @@ async function follow(signal: AbortSignal) {
     unfollowIdentity();
     signal.removeEventListener("abort", abort);
     if (connection.signal.aborted) retry = 1_000;
+    reconnecting = true;
   }
 }
 
@@ -227,8 +233,7 @@ export function useLiveStream(enabled: boolean): void {
 
 /**
  * Runs `read` while enabled: once when enabled or back in the foreground, then on each roster
- * signal, including the one each (re)connection opens with: a change made before the stream
- * subscribed reaches the app only through that opening signal.
+ * signal, including the one each reconnect opens with.
  */
 export function useRosterSignals(read: () => unknown, enabled: boolean): void {
   useLiveStream(enabled);

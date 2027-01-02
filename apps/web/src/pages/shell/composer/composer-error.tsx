@@ -36,6 +36,11 @@ export type ModelSignInRecovery = {
   } | null;
 };
 
+type ModelConnectionRecovery = {
+  authKind?: string;
+  onOpen: () => void;
+};
+
 export type ComposerErrorProps = {
   sendError: string | null;
   /** A recoverable image/model mismatch: a warning with its two ways forward. */
@@ -45,6 +50,8 @@ export type ComposerErrorProps = {
   runErrorId: string | null;
   /** The viewer's connection behind an expired sign-in, once known. */
   modelSignIn?: ModelSignInRecovery | null;
+  /** The active chat's model connection, so auth/key errors open it directly with the right label. */
+  modelConnection?: ModelConnectionRecovery | null;
   /** Bot target for one-click backup switch+retry when the composer model picker is on. */
   modelFallback?: ModelFallbackTarget | null;
   /** Opens the composer model picker directly, when shown in this chat. */
@@ -66,6 +73,7 @@ export function ComposerError({
   runError,
   runErrorId,
   modelSignIn,
+  modelConnection,
   modelFallback,
   onSwitchModel,
   onRunErrorPresented,
@@ -206,17 +214,29 @@ export function ComposerError({
       onSwitchModel &&
       runErrorOffersModelFallback(normalizedRunError),
   );
+  const connectionAction =
+    recovery === "connection"
+      ? {
+          label:
+            normalizedRunError?.kind !== "auth"
+              ? t`Connect a model`
+              : modelConnection?.authKind === "oauth"
+                ? t`Sign in again`
+                : t`Replace key`,
+          onClick:
+            normalizedRunError?.kind === "auth" || normalizedRunError?.kind === "key"
+              ? (modelConnection?.onOpen ?? onOpenConnections)
+              : onOpenConnections,
+        }
+      : null;
   const recoveryAction =
     recovery === "model"
       ? {
           label: canSwitchModelOnError ? t`Switch model` : t`Choose a model`,
           onClick: canSwitchModelOnError && onSwitchModel ? onSwitchModel : onOpenModels,
         }
-      : recovery === "connection"
-        ? {
-            label: normalizedRunError?.kind === "auth" ? t`Replace key` : t`Connect a model`,
-            onClick: onOpenConnections,
-          }
+      : connectionAction
+        ? connectionAction
         : recovery === "signIn"
           ? signIn?.renewed
             ? null

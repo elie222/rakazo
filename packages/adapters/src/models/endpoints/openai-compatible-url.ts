@@ -25,6 +25,7 @@ export const COMPATIBLE_ENDPOINT_PRESETS: CompatibleEndpointPreset[] = [
     baseUrl: "https://api.concentrate.ai/v1",
     publicModels: true,
     apiProtocol: "responses",
+    modelRouter: true,
   },
   { id: "deepinfra", name: "DeepInfra", baseUrl: "https://api.deepinfra.com/v1/openai" },
 ];

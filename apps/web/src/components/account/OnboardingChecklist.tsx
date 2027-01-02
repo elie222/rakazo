@@ -3,13 +3,13 @@ import type {
   AnalyticsOnboardingChecklistAction,
   OnboardingChecklistStepId,
 } from "@rakazo/contracts";
-import { summarizeOnboardingChecklist } from "@rakazo/contracts";
+import { DOWNLOAD_URL, summarizeOnboardingChecklist } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button, cn } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { analyticsSurface } from "../../lib/platform/desktop";
+import { analyticsSurface, desktopBridge } from "../../lib/platform/desktop";
 import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { isOnboardingChecklistIncomplete } from "../../lib/query/space-changes";
@@ -118,6 +118,7 @@ export function OnboardingChecklist({
   const { completedCount, totalCount, allDone, progressPercent } = summarizeOnboardingChecklist(
     data.steps,
   );
+  const isDesktop = Boolean(desktopBridge());
 
   function dismiss() {
     if (dismissedKey) writeFlag(dismissedKey, true);
@@ -137,6 +138,7 @@ export function OnboardingChecklist({
     connect_app: t`Connect an app`,
     create_routine: t`Create a routine`,
     second_bot: t`Create a second bot`,
+    get_app: isDesktop ? t`Get mobile app` : t`Get desktop app`,
   };
 
   function handleStepClick(stepId: OnboardingChecklistStepId) {
@@ -147,6 +149,7 @@ export function OnboardingChecklist({
     } else if (stepId === "connect_app") onOpenIntegrations();
     else if (stepId === "create_routine") onOpenRoutines();
     else if (stepId === "second_bot") onCreateBot();
+    else if (stepId === "get_app") window.open(DOWNLOAD_URL, "_blank", "noopener,noreferrer");
   }
 
   return (

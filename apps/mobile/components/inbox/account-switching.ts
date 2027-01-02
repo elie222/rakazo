@@ -19,6 +19,7 @@ import type { ParkedAccount, SignedInAccount } from "../../lib/api/server-sessio
 import { currentSessionAccount, parkedAccounts } from "../../lib/api/server-sessions";
 import { currentSessionGeneration } from "../../lib/api/session";
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
+import { primeSavedChatsScope } from "../../lib/inbox/saved-chats";
 import { organizationSwitchEpoch } from "../../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../../lib/thread/send/unsent-send-warning";
 
@@ -79,8 +80,9 @@ export function useAccountSwitching(
 
   const switchToAccount = (
     target: ParkedAccount,
-    open?: () => void,
+    open?: () => void | Promise<void>,
     beforeSwitch?: () => Promise<void>,
+    options?: { skipProbe?: boolean; primeSpaceId?: string },
   ) =>
     run(async (stillCurrent) => {
       const listed = () => stillCurrent() && parkedAccounts().includes(target);
@@ -90,7 +92,7 @@ export function useAccountSwitching(
       }
       const sameServer = target.apiBase === current;
       const server = accountServer(target);
-      if (!sameServer) {
+      if (!sameServer && !options?.skipProbe) {
         const probed = await probeApiBase(server.apiBase, fetch, server.headers);
         if (!listed()) return;
         if (!probed.ok) {
@@ -105,8 +107,16 @@ export function useAccountSwitching(
         if (
           currentApiBase() === target.apiBase &&
           currentSessionAccount(target.apiBase)?.userId === target.userId
-        )
-          open?.();
+        ) {
+          if (options?.primeSpaceId) {
+            await primeSavedChatsScope({
+              apiBase: target.apiBase,
+              userId: target.userId,
+              spaceId: options.primeSpaceId,
+            });
+          }
+          await open?.();
+        }
       } else if (navigation.isFocused()) Alert.alert(t`Could not switch accounts`, switched.error);
     });
 

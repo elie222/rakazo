@@ -29,7 +29,6 @@ export type BotEmail = {
   address: BotEmailAddress;
   /** The domain of the signed-in owner's own email, for "Anyone at". */
   ownerDomain: string;
-  setAddress: (address: string) => void;
 };
 
 /** The bot's email address and the owner's domain, read once for the screen. */
@@ -39,16 +38,9 @@ export function useBotEmail(botId: string): BotEmail {
   // an answer the screen offers no address; returning to it reads again.
   const read = useScreenQuery(rpcQuery("bots/emailAddress", { botId }), { onForeground: false });
   const me = useScreenQuery(accountRpcQuery("me"), { onForeground: false }).data;
-  // An address is the bot's for good: a read that started before a claim never undoes it.
-  const [claimed, setClaimed] = useState<{ botId: string; address: string } | null>(null);
-  const email = read.data ?? null;
   return {
-    address:
-      email && claimed?.botId === botId && !email.address
-        ? { ...email, address: claimed.address }
-        : email,
+    address: read.data ?? null,
     ownerDomain: me ? me.email.slice(me.email.lastIndexOf("@") + 1) : "",
-    setAddress: (address) => setClaimed({ botId, address }),
   };
 }
 
@@ -60,10 +52,12 @@ export function useBotEmailRows({
   botId,
   botName,
   email,
+  onUnlinked,
 }: {
   botId: string;
   botName: string;
   email: BotEmail;
+  onUnlinked?: () => void;
 }): ReactElement[] {
   const { t } = useLingui();
   const [name, setName] = useState(() => suggestedEmailName(botName));
@@ -87,7 +81,24 @@ export function useBotEmailRows({
       void refreshRpcQueries("mail/mailboxes");
       return claimed;
     },
-    onSaved: (claimed) => email.setAddress(claimed.address),
+  });
+  const unlink = useSave({
+    save: async (address: string, send) => {
+      const result = await send("bots/unlinkEmailAddress", { botId, address });
+      await writeSaved(queryClient, rpcQuery("bots/emailAddress", { botId }).queryKey, (prior) =>
+        prior?.address === address
+          ? {
+              ...prior,
+              address: null,
+              ...(prior.allowedRecipients ? { allowedRecipients: [] } : {}),
+            }
+          : prior,
+      );
+      void refreshRpcQueries("bots/emailAddresses");
+      void refreshRpcQueries("mail/mailboxes");
+      return result;
+    },
+    onSaved: () => onUnlinked?.(),
   });
   const [recipient, setRecipient] = useState("");
   const change = useSave({
@@ -146,6 +157,33 @@ export function useBotEmailRows({
           })
         }
       />,
+      ...(onUnlinked
+        ? [
+            <SettingsRow
+              key="unlink"
+              title={t`Unlink email address`}
+              accessibilityRole="button"
+              dimmed={unlink.pending}
+              onPress={() =>
+                Alert.alert(
+                  t`Unlink ${address}?`,
+                  t`This address will stop receiving mail and can never be claimed again. The bot and its existing mail are kept.`,
+                  [
+                    { text: t`Cancel`, style: "cancel" },
+                    { text: t`Unlink`, style: "destructive", onPress: () => unlink.run(address) },
+                  ],
+                )
+              }
+            />,
+            ...(unlink.error
+              ? [
+                  <ErrorText key="unlinkError" style={{ padding: 16 }}>
+                    {errorText(unlink.error, t`Could not unlink email address`)}
+                  </ErrorText>,
+                ]
+              : []),
+          ]
+        : []),
       ...(recipients
         ? [
             ...recipients.map((item) => (

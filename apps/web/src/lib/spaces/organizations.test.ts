@@ -1,7 +1,7 @@
 import { deferred } from "@rakazo/core/test-async";
 import { QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { queryClient, spaceQueries } from "../query/query";
+import { lastChatKey, queryClient, spaceQueries, spaceSeedKey } from "../query/query";
 import type * as RpcModule from "../query/rpc";
 import { clearSpaceSelection, rpc, selectSpace } from "../query/rpc";
 import {
@@ -120,6 +120,24 @@ describe("leaving an organization", () => {
     expect(queryClient.getQueryData(spaceQueries("user-1", "home").me.queryKey())).toEqual({
       spaceId: "home",
     });
+  });
+
+  it("keeps bootstrap seeds and last chats for the departed organization while dropping other queries and null-space cache", async () => {
+    queryClient.setQueryData(spaceSeedKey("user-1", "home"), { me: { spaceId: "home" } } as never);
+    queryClient.setQueryData(lastChatKey("user-1", "home"), { botId: "bot-1" });
+    queryClient.setQueryData(spaceSeedKey("user-1", null), { me: { spaceId: "home" } } as never);
+    queryClient.setQueryData(spaceQueries("user-1", "home").me.queryKey(), {
+      spaceId: "home",
+    } as never);
+
+    await leaveOrganization("user-1", "home", "work-home");
+
+    expect(queryClient.getQueryData(spaceSeedKey("user-1", "home"))).toEqual({
+      me: { spaceId: "home" },
+    });
+    expect(queryClient.getQueryData(lastChatKey("user-1", "home"))).toEqual({ botId: "bot-1" });
+    expect(queryClient.getQueryData(spaceSeedKey("user-1", null))).toBeUndefined();
+    expect(queryClient.getQueryData(spaceQueries("user-1", "home").me.queryKey())).toBeUndefined();
   });
 
   it("keeps everything when moving between Spaces of one organization", async () => {

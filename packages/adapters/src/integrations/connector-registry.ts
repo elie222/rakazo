@@ -127,7 +127,9 @@ export class ConnectorRegistry implements ConnectorProvider {
     call: ConnectorCall,
     context: AdapterContext,
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
-    const connectorId = call.route?.connectorId;
+    // Only a custom MCP server answers to this prefix, so an outage elsewhere cannot block it.
+    const connectorId =
+      call.route?.connectorId ?? (call.tool.startsWith("mcp__") ? "mcp" : undefined);
     if (!connectorId) {
       for (const provider of this.providers.values()) {
         const resolved = await provider.resolveCall?.(call, context);

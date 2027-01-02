@@ -140,6 +140,8 @@ export const BotSchema = z.object({
   isPrimary: z.boolean().optional(),
   proactiveEnabled: z.boolean().optional(),
   canBePrimary: z.boolean().optional(),
+  /** True when more than one person belongs to the bot's space. */
+  spaceShared: z.boolean().optional(),
   fleetManagement: z.boolean().default(true),
   replyMode: ReplyModeSchema.default("chat"),
   conversationMode: ConversationModeSchema.default("shared"),

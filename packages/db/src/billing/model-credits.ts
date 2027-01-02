@@ -2,28 +2,32 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentUsage, BillingCreditPurchase } from "@rakazo/adapter-kit";
 import type { BillingKind } from "@rakazo/contracts";
-import { BillingKindSchema } from "@rakazo/contracts";
 import {
   BillingKindLimitError,
   MODEL_CREDITS_EXHAUSTED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
 } from "@rakazo/core";
-import type { PrismaClient } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import { lockRows } from "../database/row-locks.js";
 import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
-import { Prisma } from "../generated/prisma/client.js";
 import { FREE_BYOK_ACCOUNT_SELECT } from "./billing.js";
-import { kindHasLimit, limitingPlan } from "./billing-configuration.js";
+import { kindHasLimit } from "./billing-configuration.js";
+import {
+  BILLING_SNAPSHOT_SELECT,
+  billingSnapshot,
+  includedKindRoom,
+  periodStart,
+} from "./kind-limits.js";
 import { enforceMemberBudget, memberBudgetRoomMicros } from "./member-budget.js";
 import { enforceModelCreditCap, modelCreditCapRoomMicros } from "./model-credit-cap.js";
-import type { CreditAllocation } from "./model-credit-lots.js";
 import {
   allocateCreditLots,
   allocatedMicros,
+  allocateKindCreditLots,
   eligibleLotTotals,
   expireCreditLots,
-  INCLUDED_LOT_ID_SQL,
+  MICROS_PER_CENT,
   prepareCreditLots,
   resizeCreditLot,
   returnCreditLots,
@@ -35,8 +39,9 @@ import {
   ensureUnifiedPlanAllowanceInLockedTransaction,
   markConfirmedPlanLot,
   neededUnifiedPlanAllowance,
-  unifiedPlanAllowanceWindow,
 } from "./plan-allowance.js";
+
+export { includedKindLimits, usedUpKindLimits } from "./kind-limits.js";
 
 export const MICROS_PER_DOLLAR = 1_000_000;
 /** A charge the reconciler settled from counted tokens once the provider could not report one. */
@@ -256,11 +261,10 @@ export async function reconcileCreditPurchase(
     if (existing && existing.organizationId !== organizationId)
       throw new Error("Credit purchase belongs to another account");
     if (read !== undefined && existing && read < existing.purchaseRead) return 0;
-    // Only what a dispute holds can come back; a refund or a lost dispute lowers the ceiling for good.
     const ceiling = existing ? existing.amountMicros + existing.disputedMicros : undefined;
-    const paid = BigInt(purchase.amountCents) * 10_000n;
+    const paid = BigInt(purchase.amountCents) * MICROS_PER_CENT;
     const kept = ceiling !== undefined && ceiling < paid ? ceiling : paid;
-    const held = BigInt(disputedCents) * 10_000n;
+    const held = BigInt(disputedCents) * MICROS_PER_CENT;
     const amountMicros = held < kept ? kept - held : 0n;
     const disputedMicros = kept - amountMicros;
     if (!existing && kept === 0n) return 0;
@@ -324,7 +328,6 @@ export async function reconcileCreditPurchase(
     const owedBefore = owed(previousLot);
     const owedNow = owed(await tx.modelCreditLot.findUniqueOrThrow({ where: { id: entry.id } }));
     const charged = existing ? storedCreditAllocations(existing) : [];
-    // Read before the return, which lowers the stored allocations in place.
     const chargedMicros = allocatedMicros(charged);
     const covering =
       owedNow > owedBefore
@@ -347,87 +350,6 @@ export async function reconcileCreditPurchase(
   }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }
 
-type BillingSnapshot = {
-  billingStatus: string | null;
-  billingByokTier: string | null;
-  billingByokInterval: string | null;
-  billingByokPriceCents: number | null;
-  billingCreditAmountCents: number | null;
-  billingPeriodStartsAt: Date | null;
-  billingPeriodEndsAt: Date | null;
-};
-
-function billingSnapshot(
-  billing: {
-    status: string | null;
-    byokTier: string | null;
-    byokInterval: string | null;
-    byokPriceCents: number | null;
-    creditAmountCents: number | null;
-    currentPeriodStartsAt: Date | null;
-    currentPeriodEndsAt: Date | null;
-  } | null,
-): BillingSnapshot | null {
-  return (
-    billing && {
-      billingStatus: billing.status,
-      billingByokTier: billing.byokTier,
-      billingByokInterval: billing.byokInterval,
-      billingByokPriceCents: billing.byokPriceCents,
-      billingCreditAmountCents: billing.creditAmountCents,
-      billingPeriodStartsAt: billing.currentPeriodStartsAt,
-      billingPeriodEndsAt: billing.currentPeriodEndsAt,
-    }
-  );
-}
-
-function kindLimitCents(state: BillingSnapshot, kind: BillingKind) {
-  return limitingPlan({
-    status: state.billingStatus,
-    byokTier: state.billingByokTier,
-    byokInterval: state.billingByokInterval,
-    byokPriceCents: state.billingByokPriceCents,
-    creditAmountCents: state.billingCreditAmountCents,
-  })?.limits[kind];
-}
-
-/** The plan's current monthly window, else the calendar month in UTC. */
-function periodWindow(state: BillingSnapshot | null, now: Date): { start: Date; end: Date } {
-  return (
-    (state?.billingPeriodStartsAt &&
-      state.billingPeriodEndsAt &&
-      unifiedPlanAllowanceWindow(
-        state.billingPeriodStartsAt,
-        state.billingPeriodEndsAt,
-        state.billingByokInterval === "year" ? "year" : "month",
-        now,
-      )) || {
-      start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
-      end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
-    }
-  );
-}
-
-function periodStart(state: BillingSnapshot | null, now: Date): Date {
-  return periodWindow(state, now).start;
-}
-
-/** The kinds whose limit on included credits is used up this period, and when it resets. */
-export async function usedUpKindLimits(
-  prisma: PrismaClient,
-  organizationId: string,
-  now = new Date(),
-): Promise<Array<{ kind: BillingKind; resetsAt: Date }>> {
-  const limits = await includedKindLimits(prisma, organizationId, BillingKindSchema.options, now);
-  const usedUp = limits.filter((limit) => limit.limitMicros > 0n && limit.leftMicros === 0n);
-  if (!usedUp.length) return [];
-  const { end } = periodWindow(
-    billingSnapshot(await prisma.billingAccount.findUnique({ where: { organizationId } })),
-    now,
-  );
-  return usedUp.map((limit) => ({ kind: limit.kind, resetsAt: end }));
-}
-
 /**
  * What each computer was charged this period, in micros, by computer id. Time still held is
  * counted once its run settles.
@@ -438,7 +360,12 @@ export async function computerChargesThisPeriod(
   now = new Date(),
 ): Promise<Map<string, number>> {
   const since = periodStart(
-    billingSnapshot(await prisma.billingAccount.findUnique({ where: { organizationId } })),
+    billingSnapshot(
+      await prisma.billingAccount.findUnique({
+        where: { organizationId },
+        select: BILLING_SNAPSHOT_SELECT,
+      }),
+    ),
     now,
   );
   const rows = await prisma.$queryRaw<Array<{ computerId: string; micros: bigint }>>`
@@ -448,57 +375,6 @@ export async function computerChargesThisPeriod(
       AND "createdAt" >= ${since}
     GROUP BY 1`;
   return new Map(rows.map((row) => [row.computerId, Number(row.micros)]));
-}
-
-/**
- * How much more of the plan's included credits this kind may spend this period, or null when
- * the plan does not limit it. The period is the plan's monthly window, else the calendar month.
- */
-async function includedKindRoom(
-  tx: Prisma.TransactionClient,
-  organizationId: string,
-  kind: BillingKind,
-  state: BillingSnapshot,
-  now: Date,
-): Promise<bigint | null> {
-  const limitCents = kindLimitCents(state, kind);
-  if (limitCents === undefined) return null;
-  const since = periodStart(state, now);
-  const [row] = await tx.$queryRaw<[{ spent: bigint }]>`
-    SELECT COALESCE(SUM((a->>'amountMicros')::bigint), 0)::bigint AS "spent"
-    FROM model_credit_entries e
-    CROSS JOIN LATERAL jsonb_array_elements(
-      CASE WHEN jsonb_typeof(e.allocations) = 'array' THEN e.allocations ELSE '[]'::jsonb END
-    ) a
-    WHERE e."organizationId"=${organizationId} AND e.kind=${kind} AND e."createdAt" >= ${since}
-      AND e.source LIKE 'call:%' AND ${INCLUDED_LOT_ID_SQL(Prisma.sql`a->>'lotId'`)}`;
-  const room = BigInt(limitCents) * 10_000n - BigInt(row?.spent ?? 0n);
-  return room > 0n ? room : 0n;
-}
-
-/**
- * Each limited kind's monthly limit on the organization's included credits and what is left of
- * it, in micros; kinds the plan does not limit are left out.
- */
-export async function includedKindLimits(
-  prisma: PrismaClient,
-  organizationId: string,
-  kinds: readonly BillingKind[],
-  now = new Date(),
-): Promise<Array<{ kind: BillingKind; limitMicros: bigint; leftMicros: bigint }>> {
-  if (!kinds.some(kindHasLimit)) return [];
-  const state = billingSnapshot(
-    await prisma.billingAccount.findUnique({ where: { organizationId } }),
-  );
-  if (!state) return [];
-  const limits = [];
-  for (const kind of kinds) {
-    const limitCents = kindLimitCents(state, kind);
-    const left = await includedKindRoom(prisma, organizationId, kind, state, now);
-    if (limitCents !== undefined && left !== null)
-      limits.push({ kind, limitMicros: BigInt(limitCents) * 10_000n, leftMicros: left });
-  }
-  return limits;
 }
 
 /**
@@ -514,21 +390,24 @@ export async function fundableCreditMicros(
   now = new Date(),
 ): Promise<bigint> {
   await ensureUnifiedPlanAllowance(prisma, organizationId, now);
-  const balance = await unexpiredCreditBalance(prisma, organizationId, now);
-  const totals = await eligibleLotTotals(prisma, organizationId, kind, now);
+  const [balance, totals, included, memberRoom, capRoom] = await Promise.all([
+    unexpiredCreditBalance(prisma, organizationId, now),
+    eligibleLotTotals(prisma, organizationId, kind, now),
+    kindHasLimit(kind)
+      ? prisma.billingAccount
+          .findUnique({ where: { organizationId }, select: BILLING_SNAPSHOT_SELECT })
+          .then((billing) => {
+            const state = billingSnapshot(billing);
+            return state ? includedKindRoom(prisma, organizationId, kind, state, now) : null;
+          })
+      : Promise.resolve(null),
+    memberBudgetRoomMicros(prisma, organizationId, userId, now),
+    modelCreditCapRoomMicros(prisma, userId),
+  ]);
   const rooms = [balance.balanceMicros - totals.excluded];
-  if (kindHasLimit(kind)) {
-    const state = billingSnapshot(
-      await prisma.billingAccount.findUnique({ where: { organizationId } }),
-    );
-    const included = state && (await includedKindRoom(prisma, organizationId, kind, state, now));
-    if (included != null) rooms.push(included + totals.bought);
-  }
-  for (const room of [
-    await memberBudgetRoomMicros(prisma, organizationId, userId, now),
-    await modelCreditCapRoomMicros(prisma, userId),
-  ])
-    if (room !== null) rooms.push(room);
+  if (included != null) rooms.push(included + totals.bought);
+  if (memberRoom !== null) rooms.push(memberRoom);
+  if (capRoom !== null) rooms.push(capRoom);
   const fundable = rooms.reduce((least, room) => (room < least ? room : least));
   return fundable > 0n ? fundable : 0n;
 }
@@ -752,27 +631,18 @@ export async function reserveCredits(
         data: { balanceMicros: { decrement: amountMicros } },
       });
       if (reserved.count !== 1) throw new Error(MODEL_CREDITS_EXHAUSTED_ERROR);
-      let allocations: CreditAllocation[];
-      if (includedRoom === null) {
-        allocations = await allocateCreditLots(tx, organizationId, amountMicros, now, { kind });
-        if (allocatedMicros(allocations) < amountMicros)
-          throw new Error(MODEL_CREDITS_EXHAUSTED_ERROR);
-      } else {
-        const included = await allocateCreditLots(
-          tx,
-          organizationId,
-          includedRoom < amountMicros ? includedRoom : amountMicros,
-          now,
-          { kind, funding: "included" },
-        );
-        const rest = amountMicros - allocatedMicros(included);
-        allocations = [
-          ...included,
-          ...(await allocateCreditLots(tx, organizationId, rest, now, { kind, funding: "bought" })),
-        ];
-        // The wallet held enough, so what no lot could pay is what the limit kept from it.
-        if (allocatedMicros(allocations) < amountMicros) throw new BillingKindLimitError();
-      }
+      const allocations = await allocateKindCreditLots(
+        tx,
+        organizationId,
+        amountMicros,
+        now,
+        kind,
+        includedRoom,
+      );
+      if (allocatedMicros(allocations) < amountMicros)
+        throw includedRoom === null
+          ? new Error(MODEL_CREDITS_EXHAUSTED_ERROR)
+          : new BillingKindLimitError();
       return (
         await tx.billingEntry.create({
           data: {
@@ -817,15 +687,24 @@ export async function settleCreditsTx(
 ) {
   if (costUsd === null) return;
   if (!Number.isFinite(costUsd) || costUsd < 0) throw new Error("Invalid model cost");
-  const scope = await tx.billingEntry.findUnique({ where: { id: reservationId } });
+  const scope = await tx.billingEntry.findUnique({
+    where: { id: reservationId },
+    select: { organizationId: true },
+  });
   if (!scope) return;
   await lockRows(tx, { model_credit_accounts: scope.organizationId });
   await lockRows(tx, { model_credit_entries: reservationId });
+  const current = await tx.billingEntry.findUnique({
+    where: { id: reservationId },
+    select: { pending: true, kind: true, amountMicros: true, unbilledMicros: true },
+  });
+  if (!current || (!current.pending && !reconcile)) return;
+  const cost = chargeMicros(costUsd, current.kind);
+  if (!current.pending && cost === current.unbilledMicros - current.amountMicros) return;
   const withheldMicros = await prepareCreditLots(tx, scope.organizationId, now);
   await expireCreditLots(tx, scope.organizationId, now);
   const entry = await tx.billingEntry.findUnique({ where: { id: reservationId } });
   if (!entry || (!entry.pending && !reconcile)) return;
-  const cost = chargeMicros(costUsd, entry.kind);
   const previous = entry.unbilledMicros - entry.amountMicros;
   if (!entry.pending && cost === previous) return;
   let unbilledMicros = entry.unbilledMicros;
@@ -865,10 +744,19 @@ export async function settleCreditsTx(
   await syncLotBalance(tx, entry.organizationId, withheldMicros);
 }
 
-/**
- * Pays a charge above the hold as reservation does: included credits only up to what the kind's
- * limit leaves in the entry's period, bought credits beyond. What neither pays stays unfunded.
- */
+export async function completeCreditHoldTx(
+  tx: Prisma.TransactionClient,
+  id: string,
+  costUsd: number,
+  reconcile = false,
+) {
+  await settleCreditsTx(tx, id, costUsd, reconcile);
+  await tx.billingEntry.updateMany({
+    where: { id },
+    data: { reconciliationState: "complete", nextReconcileAt: null },
+  });
+}
+
 async function allocateExtraCharge(
   tx: Prisma.TransactionClient,
   entry: { organizationId: string; kind: string; createdAt: Date },
@@ -878,25 +766,15 @@ async function allocateExtraCharge(
   const kind = entry.kind as BillingKind;
   const billing = kindHasLimit(kind)
     ? billingSnapshot(
-        await tx.billingAccount.findUnique({ where: { organizationId: entry.organizationId } }),
+        await tx.billingAccount.findUnique({
+          where: { organizationId: entry.organizationId },
+          select: BILLING_SNAPSHOT_SELECT,
+        }),
       )
     : null;
   const room =
     billing && (await includedKindRoom(tx, entry.organizationId, kind, billing, entry.createdAt));
-  if (room == null)
-    return allocateCreditLots(tx, entry.organizationId, amountMicros, now, { kind });
-  const included = await allocateCreditLots(
-    tx,
-    entry.organizationId,
-    room < amountMicros ? room : amountMicros,
-    now,
-    { kind, funding: "included" },
-  );
-  const rest = amountMicros - allocatedMicros(included);
-  return [
-    ...included,
-    ...(await allocateCreditLots(tx, entry.organizationId, rest, now, { kind, funding: "bought" })),
-  ];
+  return allocateKindCreditLots(tx, entry.organizationId, amountMicros, now, kind, room);
 }
 
 /** Unknown usage leaves a visible hold; no timeout can invent a zero-cost result. */

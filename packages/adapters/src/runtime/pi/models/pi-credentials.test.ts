@@ -1,6 +1,10 @@
 import type { OAuthCredential } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import type { ModelCredentialFailedState, ModelCredentialRetireReason } from "@rakazo/adapter-kit";
+import type {
+  AgentModelOAuthCredential,
+  ModelCredentialFailedState,
+  ModelCredentialRetireReason,
+} from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import { serializeModelSecret } from "../../../models/model-secret.js";
@@ -429,5 +433,38 @@ describe("PiRuntimeCredentialStore", () => {
     );
     await expect(cancelled).rejects.toThrow("run cancelled");
     expect(store.accessToken).toBe("old-access");
+  });
+
+  it("refreshes a rejected non-expired access token through refreshOAuth and skips if already rotated", async () => {
+    const refreshOAuth = vi.fn(
+      async (
+        held: AgentModelOAuthCredential,
+        _refresh: (
+          stored: AgentModelOAuthCredential,
+          signal: AbortSignal,
+        ) => Promise<AgentModelOAuthCredential | undefined>,
+        opts?: { rejectedAccessToken?: string },
+      ) => ({
+        ...held,
+        access: `refreshed-from-${opts?.rejectedAccessToken ?? "none"}`,
+        refresh: "new-refresh",
+      }),
+    );
+    const store = new PiRuntimeCredentialStore(
+      "openai-codex",
+      credential({ access: "old-access" }),
+      undefined,
+      undefined,
+      refreshOAuth,
+    );
+
+    await expect(store.refreshRejected("old-access")).resolves.toBe(true);
+    expect(refreshOAuth).toHaveBeenCalledTimes(1);
+    expect(refreshOAuth.mock.calls[0]?.[2]).toEqual({ rejectedAccessToken: "old-access" });
+    expect(store.accessToken).toBe("refreshed-from-old-access");
+
+    // A second caller reporting the same old access token adopts the already-rotated token without refreshing again.
+    await expect(store.refreshRejected("old-access")).resolves.toBe(true);
+    expect(refreshOAuth).toHaveBeenCalledTimes(1);
   });
 });

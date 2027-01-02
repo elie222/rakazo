@@ -344,6 +344,39 @@ it("finds a meeting transcript by its recorded words, not by the note around the
   expect(await search("untrusted")).toEqual([]);
 });
 
+it("finds a word inside a card, but not a message's field names, kinds or ids", async () => {
+  const { prisma } = fixture(0);
+  prisma.artifact.findMany.mockResolvedValue([]);
+  const blocks = {
+    plain: { kind: "text", text: "hello" },
+    file: { kind: "file", artifactId: "kind-text", mimeType: "text/plain", name: "a.md", size: 1 },
+    secret: { kind: "ask", text: "Which one?", detailFormat: "text", input: "text" },
+    choice: { kind: "choice", question: "Which kind of text?", options: [] },
+    point: { kind: "point_source", app: "Notes", label: "Title", role: "text" },
+    receipt: { kind: "feedback_receipt", reportId: "rep-7", reportKind: "bug", description: "" },
+    agent: { kind: "cloud_agent", agentId: "a-1", title: "Fix", status: "finished", url: "" },
+  };
+  prisma.$queryRaw.mockImplementation(async (sql: Prisma.Sql) =>
+    sql.text.includes('b.id AS "botId"')
+      ? Object.entries(blocks).map(([id, block], seq) => ({
+          id,
+          threadId: "thread-1",
+          seq,
+          botId: "bot-1",
+          botName: "Bot",
+          blocks: [block],
+        }))
+      : [],
+  );
+
+  const found = async (query: string) =>
+    (await querySpaceSearch(prisma as never, actor, query)).map((hit) => hit.messageId);
+  expect(await found("text")).toEqual(["choice"]);
+  expect(await found("kind")).toEqual(["choice"]);
+  expect(await found("rep-7")).toEqual(["receipt"]);
+  expect(await found("finished")).toEqual(["agent"]);
+});
+
 it("returns no hits without querying Postgres when the query contains a NUL byte", async () => {
   const { prisma } = fixture(0);
 

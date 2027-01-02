@@ -38,6 +38,7 @@ import {
   firstVisibleTranscriptRow,
   transcriptCanSnapAfterFrame,
   transcriptIsNearEnd,
+  transcriptRowTop,
 } from "../../../lib/chat/transcript-scroll";
 import { relistPagesForBlocks } from "../../../lib/pages/page-actions";
 import { markOnce } from "../../../lib/platform/performance";
@@ -489,7 +490,7 @@ export function useThreadSync({
     // Hold the first visible row steady: a plain height delta would also count
     // content appended at the bottom while the older page was loading.
     const anchorRow = firstVisibleTranscriptRow(scrollElement);
-    const anchorTop = anchorRow?.offsetTop ?? null;
+    const anchorTop = anchorRow ? transcriptRowTop(anchorRow) : null;
     const previousHeight = scrollElement?.scrollHeight ?? 0;
     const epoch = historyEpoch.current;
     const before = snapshot.olderCursor;
@@ -523,7 +524,7 @@ export function useThreadSync({
         if (!element || element !== scrollElement || !stillCurrent()) return;
         element.scrollTop +=
           anchorRow?.isConnected && anchorTop !== null
-            ? anchorRow.offsetTop - anchorTop
+            ? transcriptRowTop(anchorRow) - anchorTop
             : element.scrollHeight - previousHeight;
       });
     } finally {

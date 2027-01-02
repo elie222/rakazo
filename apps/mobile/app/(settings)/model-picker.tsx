@@ -18,6 +18,7 @@ export default function SettingsModelPickerScreen() {
       connectChoices={request?.connectChoices}
       selectedKey={request?.selectedKey ?? ""}
       providerLabel={request?.providerLabel}
+      rootTitle={request?.title}
       header={
         request?.connectionNotice ? (
           <SettingsFooter>{request.connectionNotice}</SettingsFooter>
