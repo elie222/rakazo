@@ -22,6 +22,7 @@ vi.mock("../../../lib/query/rpc", () => {
     mail: { mailboxes: vi.fn() },
     bots: {
       get: vi.fn(),
+      getAccess: vi.fn(),
       update: vi.fn(),
       browserEgress: vi.fn(async () => ({ available: false, setting: null })),
       clearBrowserEgress: vi.fn(async () => null),
@@ -425,15 +426,39 @@ it("asks once before switching who sees the bot's chats", async () => {
   expect(onSave).toHaveBeenCalledWith({ conversationMode: "private" });
 });
 
-it("hides Conversations and Share in a solo space", async () => {
-  await render("Chief", {
+it("hides Conversations and Share in a solo space until its organization has someone to add", async () => {
+  const solo = {
     canChangeConversationMode: true,
     canManageAccess: true,
+    conversationMode: "private" as const,
     spaceShared: false,
+  };
+  const conversations = () =>
+    container.querySelector('[role="combobox"][id$="-conversations"]') !== null;
+  const person = { userId: "user-2", name: "Sample", email: "sample@example.test", image: null };
+  vi.mocked(rpc.bots.getAccess).mockResolvedValue({
+    botId: "bot-1",
+    access: "space",
+    spaceRole: "user",
+    members: [],
+    owners: [],
+    spaceMembers: [],
+    canRestrictReason: null,
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    organizationSharing: { spaceName: "Support", people: [person] },
   });
+  await render("Chief", solo);
   await openSettings();
-  expect(container.querySelector('[role="combobox"][id$="-conversations"]')).toBeNull();
+  expect(conversations()).toBe(false);
   expect(container.textContent).not.toContain("Who can use");
+
+  // The list leaves colleagues outside the space out; the bot read on its own counts them.
+  vi.mocked(rpc.bots.get).mockResolvedValue(bot("Chief", { ...solo, spaceShared: true }) as never);
+  await act(() => queryClient.invalidateQueries());
+  await act(flush);
+  expect(conversations()).toBe(true);
+  await act(flush);
+  expect(container.textContent).toContain("Organization members");
 });
 
 describe("BotSettings model choices", () => {

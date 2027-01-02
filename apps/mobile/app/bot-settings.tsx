@@ -727,7 +727,7 @@ function BotSettings() {
               {computerMaintenanceRows}
               {computerHomeVersionRows}
             </SettingsGroup>
-            {/* Multi-member conversation mode only matters once more than one person is in the space. */}
+            {/* Multi-member conversation mode only matters when someone else is or can be in the space. */}
             {(bot?.spaceShared ?? true) &&
             (bot?.canChangeConversationMode || conversationMode.value === "private") ? (
               <SettingsGroup>

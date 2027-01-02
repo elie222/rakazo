@@ -288,6 +288,26 @@ export async function addableOrganizationMembers(
     .map(({ userId, user }) => ({ userId, ...user }));
 }
 
+/** Whether `addableOrganizationMembers` would return anyone, without reading them all. */
+export async function hasAddableOrganizationMember(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  organizationId: string,
+  spaceId: string,
+) {
+  const found = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT m.id FROM member m
+    WHERE m."organizationId" = ${organizationId} AND m.role <> ${GUEST_ROLE}
+      AND NOT EXISTS (
+        SELECT 1 FROM space_members s WHERE s."spaceId" = ${spaceId} AND s."userId" = m."userId"
+      )
+      AND (
+        SELECT COUNT(*) FROM space_members s
+        WHERE s."organizationId" = m."organizationId" AND s."userId" = m."userId"
+      ) < ${MAX_SPACES_PER_MEMBER}
+    LIMIT 1`;
+  return found.length > 0;
+}
+
 /**
  * Owner only: adds someone who is already a full member of the Space's organization, so nobody
  * outside it joins without an invite link. False when they already belonged to it.

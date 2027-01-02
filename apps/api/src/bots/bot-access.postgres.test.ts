@@ -14,6 +14,7 @@ import {
   crossSpaceCommunicationAllowed,
   getBotAccess,
   IsolationError,
+  MAX_SPACES_PER_MEMBER,
   removeSpaceMember,
   runAsTenant,
   setBotAccess,
@@ -564,6 +565,64 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     expect((await as(carol, spaceB).bots.get({ botId })).canEdit).toBe(false);
     await owner.update({ botId, conversationMode: "shared" });
     await expect(as(carol, spaceB).bots.update({ botId, name: "Changed" })).rejects.toThrow();
+  });
+
+  it("offers sharing to someone alone in a Space whose organization has others to add", async () => {
+    const organizationId = `access-solo-org-${suffix}`;
+    const spaceId = `access-solo-space-${suffix}`;
+    await system.organization.create({
+      data: { id: organizationId, name: "Solo", slug: organizationId, createdAt: new Date() },
+    });
+    const join = (userId: string, role: "owner" | "member" | "guest") =>
+      system.member.create({
+        data: {
+          id: `solo-${userId}`,
+          organizationId,
+          userId,
+          role,
+          createdAt: new Date(),
+        },
+      });
+    await join(alice, "owner");
+    await join(carol, "guest");
+    await system.space.create({ data: { id: spaceId, organizationId, name: "Alone" } });
+    await system.spaceMember.create({
+      data: {
+        id: `sm-solo-${suffix}`,
+        spaceId,
+        organizationId,
+        userId: alice,
+        role: "owner",
+        createdAt: new Date(),
+      },
+    });
+    const { botId } = await seedBot(`solo-${suffix}`, { spaceId, conversationMode: "private" });
+    const bots = as(alice, spaceId).bots;
+    const offered = async () =>
+      (await bots.getAccess({ botId })).organizationSharing?.people.map(({ userId }) => userId);
+
+    // Bob is in as many Spaces as one person may be, so nobody can add him to another.
+    await join(bob, "member");
+    const full = Array.from({ length: MAX_SPACES_PER_MEMBER }, (_, n) => `${spaceId}-full-${n}`);
+    await system.space.createMany({
+      data: full.map((id) => ({ id, organizationId, name: "Full" })),
+    });
+    await system.spaceMember.createMany({
+      data: full.map((id) => ({
+        id: `sm-${id}`,
+        spaceId: id,
+        organizationId,
+        userId: bob,
+        createdAt: new Date(),
+      })),
+    });
+
+    expect((await bots.get({ botId })).spaceShared).toBe(false);
+    expect(await offered()).toBeUndefined();
+    await join(dave, "member");
+    expect((await bots.get({ botId })).spaceShared).toBe(true);
+    expect(await offered()).toEqual([dave]);
+    await system.organization.delete({ where: { id: organizationId } });
   });
 
   it("distributes a private bot atomically to a colleague without granting edit rights", async () => {
