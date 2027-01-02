@@ -213,6 +213,7 @@ jobs:
             run_bg "PR screenshot section tests" python3 .github/scripts/pr-screenshots.test.py
             run_bg "PR preview cleanup tests" python3 infra/preview/reclaim-capacity.test.py
             run_bg "Changed-area classification tests" python3 .github/scripts/changed-areas.test.py
+            run_bg "PR metadata tree tests" python3 .github/scripts/pr-metadata-tree.test.py
             run_bg "Mobile OTA base selection tests" python3 .github/scripts/ota-base.test.py
             run_bg "Desktop Point and Ask Linux helper tests" python3 apps/desktop/native/point/point-linux.test.py
             run_bg "App Store review submission tests" node --test .github/scripts/app-store-review.test.mjs
