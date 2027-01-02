@@ -1,6 +1,7 @@
 // @vitest-environment ctrl-dom
 
 import { deferred } from "@rakazo/core/test-async";
+import { QueryObserver } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -61,6 +62,47 @@ describe("thread roster refresh", () => {
       ]);
     },
   );
+
+  it("reads the archived names before a bot leaves the roster", async () => {
+    const lee = { id: "lee", name: "Lee" } as MobileBot;
+    const west = { id: "west", name: "Lee West" } as MobileBot;
+    let active = [lee, west];
+    vi.mocked(rpc).mockImplementation(async () => active);
+    const answers = [Promise.resolve<MobileBot[]>([])];
+    const read = vi.fn(() => answers.at(-1)!);
+    const observer = new QueryObserver(queryClient, {
+      queryKey: ["bots/listArchived"],
+      queryFn: read,
+      retry: false,
+    });
+    const stop = observer.subscribe(() => undefined);
+    await act(async () => root.render(createElement(Thread, { botId: "lee" })));
+    await act(async () => state.refreshMentionBots());
+    await act(async () => state.refreshMentionBots());
+    expect(read).toHaveBeenCalledTimes(1);
+
+    active = [lee];
+    read.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => state.refreshMentionBots());
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(state.mentionBots).toEqual([lee, west]);
+
+    const archived = deferred<MobileBot[]>();
+    answers.push(archived.promise);
+    let refresh: Promise<void> | undefined;
+    await act(async () => {
+      refresh = state.refreshMentionBots();
+    });
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(state.mentionBots).toEqual([lee, west]);
+    await act(async () => {
+      archived.resolve([west]);
+      await refresh;
+    });
+    expect(observer.getCurrentResult().data).toEqual([west]);
+    expect(state.mentionBots).toEqual([lee]);
+    stop();
+  });
 
   it("starts from the roster the last chat loaded and keeps it when the refresh matches", async () => {
     const bots = [{ id: "bot-1", name: "Bot" }] as MobileBot[];

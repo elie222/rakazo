@@ -56,6 +56,9 @@ vi.mock("@rakazo/core", async (importOriginal) => ({
   threadWindowMessages: (messages: unknown[]) => messages,
 }));
 
+vi.mock("./archived-reply-bots", () => ({
+  ArchivedReplyBotsProvider: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock("react-native-keyboard-controller", () => ({ KeyboardController: {} }));
 vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => false }));
 

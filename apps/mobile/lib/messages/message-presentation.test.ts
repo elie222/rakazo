@@ -13,6 +13,7 @@ import {
   messageHasInlineControls,
   messagePresentationSegments,
   quotableMessageSegments,
+  replyMayTagBots,
   threadCardWidth,
 } from "./message-presentation";
 
@@ -94,6 +95,18 @@ describe("mobile message presentation", () => {
       pendingToolNames: ["browser"],
     };
     expect(messagePresentationSegments([mixed])).toEqual([{ kind: "content", blocks: [mixed] }]);
+  });
+
+  it("finds a possible bot tag in a reply still being written but not in tool activity", () => {
+    const reply = (block: MessageBlock) => ({ role: "bot", blocks: [block] });
+    expect(replyMayTagBots(reply({ kind: "progress", text: "Ask @Design" }))).toBe(true);
+    expect(replyMayTagBots(reply({ kind: "text", text: "Ask @Design" }))).toBe(true);
+    expect(
+      replyMayTagBots(reply({ kind: "progress", text: "Messaging @Design", activity: true })),
+    ).toBe(false);
+    expect(replyMayTagBots({ role: "user", blocks: [{ kind: "text", text: "@Design" }] })).toBe(
+      false,
+    );
   });
 
   it("keeps only response content around tool activity", () => {

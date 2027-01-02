@@ -16,6 +16,7 @@ import {
 } from "../../lib/thread/scroll/thread-media-viewport";
 import type { useThreadPaging } from "../../lib/thread/thread-paging";
 import { TAP_SLOP } from "../ui/drag-safe-pressable";
+import { ArchivedReplyBotsProvider } from "./archived-reply-bots";
 import { JumpToLatestButton } from "./thread-list-controls";
 import { ThreadScrollSurface } from "./thread-scroll-surface";
 
@@ -167,95 +168,100 @@ export function ThreadMessageList({
   );
 
   return (
-    // The floor keeps a tall suggestion list from sliding under the transparent header.
-    <View
-      ref={scroll.helperViewport}
-      collapsable={false}
-      style={{ flex: 1, minHeight: headerClearance.minHeight, position: "relative" }}
-    >
-      <ThreadMediaViewportIdleCheck viewport={mediaViewport} />
-      <ThreadMediaViewportContext value={mediaViewport}>
-        {showPinnedPage ? (
-          <ThreadScrollSurface key={`pinned:${pinnedSurfaceKey}`}>
-            <ScrollView
-              key={pinnedSurfaceKey}
-              ref={scroll.pinnedList}
-              style={styles.list}
-              // A pinned page always shows the floating jump button (44pt, 12pt from the
-              // bottom), so its last message must be able to scroll clear of it.
-              contentContainerStyle={{
-                paddingTop: headerClearance.padding,
-                paddingBottom: bottomInset + 12 + 44 + 16,
-                ...columnPadding,
-              }}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
-              maintainVisibleContentPosition={messageListPosition}
-              scrollEventThrottle={16}
-              {...pinnedListHandlers}
-              {...mediaHandlers}
-            >
-              {loadEarlierControl}
-              {threadWindowMessages(visibleMessages, pinnedNewerCursor).map((message, index) =>
-                renderMessageRow(message, { enableJump: true, index }),
-              )}
-              {pinnedNewerCursor === null ? failedSendBubbles : null}
-              {errorNotice}
-              {pinnedNewerCursor === null ? (
-                workingFooter
-              ) : loadingNewer ? (
-                <ActivityIndicator color={tokens.mutedForeground} style={{ marginVertical: 12 }} />
-              ) : null}
-            </ScrollView>
-          </ThreadScrollSurface>
-        ) : (
-          <ThreadScrollSurface key={`live:${threadKey}`}>
-            <LegendList
-              key={threadKey}
-              dataKey={threadKey}
-              ref={scroll.list}
-              data={liveItems}
-              keyExtractor={threadItemKey}
-              getItemType={threadItemType}
-              // Track only cross-row state that affects settled cells, avoiding full-list redraws on every stream chunk.
-              extraData={extraData ?? renderMessageRow}
-              style={styles.list}
-              // On iOS a swipe down hides the keyboard, following the finger; Android keeps it open.
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
-              contentContainerStyle={listContentStyle}
-              alignItemsAtEnd
-              initialScrollAtEnd
-              maintainScrollAtEnd={liveMaintainScrollAtEnd}
-              maintainScrollAtEndThreshold={0}
-              maintainVisibleContentPosition
-              estimatedItemSize={120}
-              drawDistance={500}
-              alwaysRender={{ keys: used.threadKey === threadKey ? used.keys : [] }}
-              scrollEventThrottle={16}
-              {...scroll.liveListHandlers}
-              {...mediaHandlers}
-              ListHeaderComponent={loadEarlierControl ?? undefined}
-              ListFooterComponent={listFooter}
-              renderItem={renderListRow}
-            />
-          </ThreadScrollSurface>
-        )}
-      </ThreadMediaViewportContext>
-      {showPinnedPage || state.detached ? (
-        <JumpToLatestButton
-          bottomInset={bottomInset}
-          insetEnd={columnPadding.paddingEnd}
-          unread={state.unread}
-          onPress={() => {
-            if (showPinnedPage) {
-              showLatest();
-              return;
-            }
-            scroll.follow(behavior.current.jumpToLatest());
-          }}
-        />
-      ) : null}
-    </View>
+    <ArchivedReplyBotsProvider messages={visibleMessages}>
+      {/* The floor keeps a tall suggestion list from sliding under the transparent header. */}
+      <View
+        ref={scroll.helperViewport}
+        collapsable={false}
+        style={{ flex: 1, minHeight: headerClearance.minHeight, position: "relative" }}
+      >
+        <ThreadMediaViewportIdleCheck viewport={mediaViewport} />
+        <ThreadMediaViewportContext value={mediaViewport}>
+          {showPinnedPage ? (
+            <ThreadScrollSurface key={`pinned:${pinnedSurfaceKey}`}>
+              <ScrollView
+                key={pinnedSurfaceKey}
+                ref={scroll.pinnedList}
+                style={styles.list}
+                // A pinned page always shows the floating jump button (44pt, 12pt from the
+                // bottom), so its last message must be able to scroll clear of it.
+                contentContainerStyle={{
+                  paddingTop: headerClearance.padding,
+                  paddingBottom: bottomInset + 12 + 44 + 16,
+                  ...columnPadding,
+                }}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
+                maintainVisibleContentPosition={messageListPosition}
+                scrollEventThrottle={16}
+                {...pinnedListHandlers}
+                {...mediaHandlers}
+              >
+                {loadEarlierControl}
+                {threadWindowMessages(visibleMessages, pinnedNewerCursor).map((message, index) =>
+                  renderMessageRow(message, { enableJump: true, index }),
+                )}
+                {pinnedNewerCursor === null ? failedSendBubbles : null}
+                {errorNotice}
+                {pinnedNewerCursor === null ? (
+                  workingFooter
+                ) : loadingNewer ? (
+                  <ActivityIndicator
+                    color={tokens.mutedForeground}
+                    style={{ marginVertical: 12 }}
+                  />
+                ) : null}
+              </ScrollView>
+            </ThreadScrollSurface>
+          ) : (
+            <ThreadScrollSurface key={`live:${threadKey}`}>
+              <LegendList
+                key={threadKey}
+                dataKey={threadKey}
+                ref={scroll.list}
+                data={liveItems}
+                keyExtractor={threadItemKey}
+                getItemType={threadItemType}
+                // Track only cross-row state that affects settled cells, avoiding full-list redraws on every stream chunk.
+                extraData={extraData ?? renderMessageRow}
+                style={styles.list}
+                // On iOS a swipe down hides the keyboard, following the finger; Android keeps it open.
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
+                contentContainerStyle={listContentStyle}
+                alignItemsAtEnd
+                initialScrollAtEnd
+                maintainScrollAtEnd={liveMaintainScrollAtEnd}
+                maintainScrollAtEndThreshold={0}
+                maintainVisibleContentPosition
+                estimatedItemSize={120}
+                drawDistance={500}
+                alwaysRender={{ keys: used.threadKey === threadKey ? used.keys : [] }}
+                scrollEventThrottle={16}
+                {...scroll.liveListHandlers}
+                {...mediaHandlers}
+                ListHeaderComponent={loadEarlierControl ?? undefined}
+                ListFooterComponent={listFooter}
+                renderItem={renderListRow}
+              />
+            </ThreadScrollSurface>
+          )}
+        </ThreadMediaViewportContext>
+        {showPinnedPage || state.detached ? (
+          <JumpToLatestButton
+            bottomInset={bottomInset}
+            insetEnd={columnPadding.paddingEnd}
+            unread={state.unread}
+            onPress={() => {
+              if (showPinnedPage) {
+                showLatest();
+                return;
+              }
+              scroll.follow(behavior.current.jumpToLatest());
+            }}
+          />
+        ) : null}
+      </View>
+    </ArchivedReplyBotsProvider>
   );
 }
