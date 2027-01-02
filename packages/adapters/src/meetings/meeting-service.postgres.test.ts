@@ -358,6 +358,7 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
             botId,
             name: "Post-meeting CRM sync",
             prompt: "Sync meeting outcomes to CRM",
+            crons: [],
             subscriptions: [{ kind: "event", topic: "meeting.transcript.ready" }],
             active: true,
           },
