@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Dirent } from "node:fs";
 import { constants } from "node:fs";
-import { mkdir, open, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getLogger } from "@rakazo/logging";
@@ -277,7 +277,16 @@ class BestEffortPiSession implements PiSessionHandle {
           value: id,
         },
       ];
-      const file = await open(this.file, constants.O_WRONLY | constants.O_APPEND);
+      // O_NOFOLLOW refuses a swapped symlink on POSIX. Windows has no equivalent flag, so
+      // check the final component first and refuse a link there instead of following it.
+      if (process.platform === "win32") {
+        const info = await lstat(this.file);
+        if (info.isSymbolicLink()) throw new Error("Pi session transcript is a symbolic link");
+      }
+      const file = await open(
+        this.file,
+        constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW,
+      );
       try {
         await file.writeFile(`${JSON.stringify(records)}\n`);
       } finally {
