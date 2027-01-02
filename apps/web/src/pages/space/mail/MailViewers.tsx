@@ -71,7 +71,7 @@ export function ThreadViewer({
   besideRail?: boolean;
   replyInputRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const [draft, setDraft] = useState<ReplyDraft>({ text: "" });
   const latest = detail.messages.at(-1);
   const lastInbound = [...detail.messages].reverse().find((m) => !m.sent);
@@ -243,7 +243,7 @@ export function ThreadViewer({
                 ) : null}
               </div>
               <span className="shrink-0 text-caption tabular-nums text-muted-foreground">
-                {formatMailTimestamp(message.receivedAt)}
+                {formatMailTimestamp(message.receivedAt, i18n.locale)}
               </span>
             </div>
             <EmailBodyFrame text={message.text} title={message.subject || t`Email message`} />

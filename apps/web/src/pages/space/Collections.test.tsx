@@ -582,6 +582,45 @@ it("shows an all-day record's days instead of a time", async () => {
   expect(sheet.textContent).not.toContain("12:00");
 });
 
+it("shows an open record's dates in the app's language", async () => {
+  const locale = i18n.locale;
+  onTestFinished(() => i18n.activate(locale));
+  i18n.loadAndActivate({ locale: "de", messages: {} });
+  api.collections.list.mockResolvedValue([
+    {
+      ...collection,
+      fields: [...collection.fields, { id: "due", name: "Due", type: "date" as const }],
+    },
+  ]);
+  api.collections.records.list.mockResolvedValue([
+    {
+      ...record,
+      values: { ...record.values, due: "2026-12-26" },
+      startsAt: new Date(2026, 1, 3).toISOString(),
+      endsAt: new Date(2026, 1, 6).toISOString(),
+      allDay: true,
+    },
+  ]);
+  api.collections.records.activities.mockResolvedValue([
+    { id: "activity-1", kind: "created", occurredAt: new Date(2026, 3, 9, 12).toISOString() },
+  ]);
+  const view = mount();
+  const card = await waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    ),
+  );
+  act(() => card.click());
+  const sheet = await waitForElement(() =>
+    Array.from(document.body.querySelectorAll('[data-slot="sheet-content"]')).find((el) =>
+      el.textContent?.includes("created"),
+    ),
+  );
+  expect(sheet.textContent).toContain("26. Dez. 2026");
+  expect(sheet.textContent).toContain("Di., 3. Feb. 2026 - Do., 5. Feb. 2026");
+  expect(sheet.textContent).toContain("9.4.2026");
+});
+
 it("holds the list name while creation is pending", async () => {
   api.collections.list.mockResolvedValue([]);
   const creating = deferred<typeof collection>();

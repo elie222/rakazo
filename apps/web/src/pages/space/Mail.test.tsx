@@ -1,5 +1,6 @@
 // @vitest-environment ctrl-dom
 
+import { i18n } from "@lingui/core";
 import type { MailLabelDto, MailThreadDetailDto, MailThreadSummaryDto } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -110,6 +111,7 @@ let client: QueryClient;
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   api.notifications.subscribe.mockReset().mockResolvedValue({
@@ -228,6 +230,21 @@ function conversationsStopAnswering() {
 }
 
 const labelsSent = () => api.mail.labels.setOnThread.mock.calls.map(([input]) => input.labelIds);
+
+it("shows mail dates and times in the app's language", async () => {
+  i18n.loadAndActivate({ locale: "es", messages: {} });
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 15, 16) });
+  const older = { ...first, lastMessageAt: new Date(2024, 1, 3, 12).toISOString() };
+  const recent = { ...second, lastMessageAt: new Date(2026, 5, 15, 15, 5).toISOString() };
+  api.mail.threads.mockResolvedValue({ threads: [older, recent] });
+  api.mail.thread.mockResolvedValue(opened(older, []));
+  await renderMail();
+  expect(container.textContent).toContain("3 feb 2024");
+  expect(container.textContent).toContain("15:05");
+
+  await openConversation(older.subject);
+  expect(container.querySelector("article")?.textContent).toContain("3 feb 2024");
+});
 
 it("sends every saved label with the next one ticked before the conversation reads again", async () => {
   const saving = deferred<void>();

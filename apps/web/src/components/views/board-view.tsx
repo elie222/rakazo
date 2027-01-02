@@ -37,7 +37,7 @@ function BoardColumns({
   onSelectRecord,
   onMoveRecord,
 }: BoardProps & { board: ReturnType<typeof collectionBoard> }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const boardId = useId();
   const drag = useColumnDrag<string, string>({
     dragType: RECORD_DRAG_TYPE,
@@ -106,7 +106,13 @@ function BoardColumns({
               {items.map((record) => {
                 const title = collectionRecordTitle(fields, record, t`Untitled`);
                 const meta = summaryField
-                  ? formatFieldValue(summaryField, record.values[summaryField.id], t`Yes`, t`No`)
+                  ? formatFieldValue(
+                      summaryField,
+                      record.values[summaryField.id],
+                      t`Yes`,
+                      t`No`,
+                      i18n.locale,
+                    )
                   : "";
                 return (
                   <button

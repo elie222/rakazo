@@ -34,6 +34,7 @@ import { WorkspaceAppIllustration } from "../../components/ui/workspace-app-illu
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
+import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
@@ -46,6 +47,7 @@ import { useBackToSettings } from "../../lib/settings/back-to-settings";
 export default function MailScreen() {
   useBackToSettings();
   const { t } = useLingui();
+  const dateLocale = useDateLocale();
   const router = useRouter();
   const colorScheme = useResolvedAppearance();
   const styles = useThemedStyles(createStyles);
@@ -402,7 +404,7 @@ export default function MailScreen() {
                       {message.fromName || message.fromAddress}
                     </Text>
                     <Text style={styles.timestamp}>
-                      {formatMailTimestamp(message.receivedAt, "compact")}
+                      {formatMailTimestamp(message.receivedAt, dateLocale, "compact")}
                     </Text>
                   </View>
                   <Text style={styles.recipients} numberOfLines={1}>
@@ -487,7 +489,7 @@ export default function MailScreen() {
                   </Text>
                 </View>
                 <Text style={styles.timestamp}>
-                  {formatMailTimestamp(item.lastMessageAt, "compact")}
+                  {formatMailTimestamp(item.lastMessageAt, dateLocale, "compact")}
                 </Text>
               </View>
               <Text

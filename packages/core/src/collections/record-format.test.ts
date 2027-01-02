@@ -69,6 +69,7 @@ it("keeps a calendar date even when the viewer's zone skipped the whole day", ()
         year: "numeric",
       }),
     );
+    expect(formatFieldValue(field, "2011-12-30", "Yes", "No", "tr")).toBe("30 Ara 2011");
   } finally {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;

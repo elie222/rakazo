@@ -421,7 +421,13 @@ export function RecordDetailSheet({
             <div className="flex flex-col gap-5">
               <dl className="divide-y divide-border rounded-xl border border-border bg-card">
                 {displayFields.map((field) => {
-                  const formatted = formatFieldValue(field, record.values[field.id], t`Yes`, t`No`);
+                  const formatted = formatFieldValue(
+                    field,
+                    record.values[field.id],
+                    t`Yes`,
+                    t`No`,
+                    i18n.locale,
+                  );
                   return (
                     <div
                       key={field.id}
@@ -486,7 +492,7 @@ export function RecordDetailSheet({
                       >
                         <span className="truncate text-foreground">{item.kind}</span>
                         <span className="shrink-0 tabular-nums text-muted-foreground">
-                          {new Date(item.occurredAt).toLocaleDateString()}
+                          {new Date(item.occurredAt).toLocaleDateString(i18n.locale)}
                         </span>
                       </div>
                     ))}
