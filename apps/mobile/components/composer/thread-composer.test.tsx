@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { buildComposerMentionOptions } from "@rakazo/core";
 import { MAX_FONT_SCALE } from "@rakazo/ui-tokens";
@@ -573,17 +573,6 @@ describe("thread composer isolation", () => {
     select(1);
     act(() => composer.current!.addReply("Pick B"));
     expect(JSON.parse(field().dataset.selection!)).toEqual({ start: 11, end: 11 });
-  });
-
-  it("says when text is added to it, so a bar covering the box can close, but not on typing", () => {
-    const onTextAdded = vi.fn();
-    render({ onTextAdded });
-    type("then");
-    expect(onTextAdded).not.toHaveBeenCalled();
-    act(() => composer.current!.addReply("Pick B"));
-    expect(onTextAdded).toHaveBeenCalledTimes(1);
-    act(() => composer.current!.insert("shared text"));
-    expect(onTextAdded).toHaveBeenCalledTimes(2);
   });
 
   it("says when the user deletes the last of its text", () => {
@@ -1540,16 +1529,6 @@ describe("thread composer isolation", () => {
     expect(container.querySelector(labelled("Dictate"))).toBeNull();
     press("Stop dictating");
     expect(dictation.toggle).toHaveBeenCalledTimes(1);
-  });
-
-  it("closes the microphone for a bar that covers it, and never opens it", () => {
-    render();
-    composer.current!.stopDictation();
-    expect(dictation.toggle).not.toHaveBeenCalled();
-    dictation.status = "listening";
-    render();
-    composer.current!.stopDictation();
-    expect(dictation.toggle).toHaveBeenCalledOnce();
   });
 
   it("sends a dictation once its words are in when Send is pressed while it records", () => {

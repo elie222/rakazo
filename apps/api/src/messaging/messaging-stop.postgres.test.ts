@@ -106,9 +106,8 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
       threadId: identity.threadId,
       userId: identity.userId,
     };
-    const task = await system.task.create({ data: { ...owner, prompt: "work", status: "queued" } });
     return system.run.create({
-      data: { ...owner, taskId: task.id, status: "running", trigger: "user" },
+      data: { ...owner, prompt: "work", status: "running", trigger: "user" },
     });
   };
   const status = async (id: string) =>

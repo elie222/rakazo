@@ -1,8 +1,9 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import type { Bot, BotSection, Group, Space, SpaceBot } from "@rakazo/contracts";
+import { toast } from "@rakazo/ui-web";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -193,6 +194,52 @@ describe("useChatMenu across spaces", () => {
     expect(remoteRpc.bots.duplicate).toHaveBeenCalledWith({ botId: "bot-other" });
     expect(openSpaceChat).toHaveBeenCalledWith("space-2", "/app/copy-1");
 
+    await act(async () => root.unmount());
+  });
+
+  it.each([
+    ["onTogglePinned", "update"],
+    ["onMoveToSection", "update"],
+    ["onDuplicate", "duplicate"],
+    ["onArchive", "archive"],
+  ] as const)("says why %s was refused", async (action, method) => {
+    const toastError = vi.spyOn(toast, "error");
+    const refusal = "Only this Space's owner can create bots here";
+    remoteRpc.bots[method].mockRejectedValueOnce(new Error(refusal));
+    const options = {
+      rpc: remoteRpc,
+      bots: [{ id: "bot-1", spaceId: "space-1", name: "Home", sectionId: null }],
+      groups: [],
+      sections: [],
+      spaceId: "space-1",
+      refreshBots: vi.fn(async () => undefined),
+    } as unknown as Parameters<typeof useChatMenu>[0];
+    let menuState: ChatMenuState | undefined;
+
+    function Harness() {
+      menuState = useChatMenu(options);
+      return <>{menuState.content}</>;
+    }
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <Harness />
+        </I18nProvider>,
+      );
+    });
+    await act(async () => {
+      menuState!.setMenu({ kind: "bot", id: "bot-1" });
+    });
+
+    await act(async () => {
+      (capturedMenu.props![action] as (sectionId: string) => void)("sec-1");
+    });
+
+    expect(toastError).toHaveBeenCalledWith(refusal);
+    expect(options.refreshBots).not.toHaveBeenCalled();
+    toastError.mockRestore();
     await act(async () => root.unmount());
   });
 });

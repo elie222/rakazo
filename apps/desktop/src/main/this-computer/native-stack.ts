@@ -1,7 +1,6 @@
 // This computer without Docker: API, worker and web run locally, Postgres and bot computers run
 // as VMs through the `local-vm` sandbox provider, driving the same setup state as Docker.
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { connect } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import type {
@@ -9,6 +8,8 @@ import type {
   DesktopLocalStackState,
   DesktopUpdateState,
 } from "@rakazo/contracts";
+import { errorMessage } from "@rakazo/core";
+import { tryLockMacStack } from "@rakazo/core/node/desktop-stack-lock";
 import type { ForkNode } from "@rakazo/core/node/node-process";
 import { STOP_WITH_COMPUTERS_SIGNAL } from "@rakazo/core/node/shutdown-signals";
 import { bestEffort } from "@rakazo/logging";
@@ -50,6 +51,7 @@ import {
   RuntimeTooOldError,
   resolveContainerRuntime,
 } from "./mac-runtime.js";
+import { choosePort, postgresAnswers } from "./native-ports.js";
 import type { Launch, ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
 import { runNode, Service, spawnProcess } from "./native-stack-processes.js";
 import { nativePhoneAccessMatches, resolveNativePhoneAccessEnv } from "./phone-access.js";
@@ -70,7 +72,7 @@ const PULL_IMAGE = ["image", "pull", "--platform", VM_PLATFORM, "--progress", "p
 const NATIVE_OWNER = "rakazo";
 const NATIVE_DATABASE = "rakazo";
 /** Written once a Docker move has copied everything, so a cut-short move reruns. */
-const DOCKER_IMPORTED = ".docker-imported";
+export const DOCKER_IMPORTED = ".docker-imported";
 const COMPUTER_IMAGE = "ghcr.io/elie222/rakazo/computer";
 const POSTGRES_LISTENING = "listening on IPv4 address";
 const POSTGRES_READY = "database system is ready to accept connections";
@@ -78,35 +80,12 @@ const HEALTH_POLL_INTERVAL_MS = 1_000;
 const POSTGRES_READY_TIMEOUT_MS = 120_000;
 /** The VM logs ready before its published port reliably carries connections, so the host asks too. */
 const DATABASE_ANSWER_ATTEMPTS = 30;
-const DATABASE_ANSWER_TIMEOUT_MS = 1_000;
-/** Postgres's SSLRequest: a length of 8 and the code 80877103, answered with one byte, S or N. */
-const SSL_REQUEST = Buffer.from([0, 0, 0, 8, 4, 210, 22, 47]);
 const MIGRATE_TIMEOUT_MS = 10 * 60_000;
 const CLI_TIMEOUT_MS = 60_000;
 const IMAGE_PULL_TIMEOUT_MS = 60 * 60_000;
 const STOP_GRACE_MS = 10_000;
 /** Longer than the worker's own limits: a minute for its jobs, then three for its computers. */
 const WORKER_SHUTDOWN_GRACE_MS = 5 * 60_000;
-
-/** Resolves once Postgres itself answers on the loopback port; a forwarder that only accepts is not enough. */
-export function postgresAnswers(port: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const socket = connect({ host: "127.0.0.1", port, signal });
-    const fail = (error: Error) => {
-      socket.destroy();
-      reject(error);
-    };
-    socket.setTimeout(DATABASE_ANSWER_TIMEOUT_MS, () => fail(new Error("Postgres did not answer")));
-    socket.once("connect", () => socket.write(SSL_REQUEST));
-    socket.once("data", (reply) => {
-      socket.destroy();
-      if (reply[0] === 0x4e || reply[0] === 0x53) resolve();
-      else reject(new Error("Postgres sent an unexpected reply"));
-    });
-    socket.once("error", fail);
-    socket.once("close", () => reject(new Error("Postgres closed the connection")));
-  });
-}
 
 interface NativePorts {
   postgres?: number;
@@ -200,29 +179,6 @@ const WEB_ENV = [
   "LOG_FORMAT",
 ];
 
-/**
- * A saved port is kept while it is free, so the web origin (and its sign-in) survives relaunches.
- * `taken` holds ports already chosen for this start that nothing has bound yet.
- */
-export async function choosePort(
-  saved: number | undefined,
-  portFree: (port: number) => Promise<boolean>,
-  allocate: () => Promise<number>,
-  taken: number[] = [],
-): Promise<number> {
-  if (
-    saved !== undefined &&
-    saved >= 1024 &&
-    saved <= 65535 &&
-    !taken.includes(saved) &&
-    (await portFree(saved))
-  )
-    return saved;
-  let port = await allocate();
-  while (taken.includes(port)) port = await allocate();
-  return port;
-}
-
 const downloadFailed = () =>
   t("Downloading Rakazo failed. Check the internet connection, then retry.");
 const servicesFailed = () =>
@@ -232,6 +188,7 @@ export class NativeStackController extends StackLifecycle {
   private background: AbortController | null = null;
   private services: Service[] = [];
   private reclaimed = false;
+  private unlock: (() => void) | null = null;
   private quitStop: Promise<void> | "done" | null = null;
   /** The app version a downloaded update installs, whose server bundle is fetched ahead. */
   private nextVersion: string | null = null;
@@ -267,9 +224,30 @@ export class NativeStackController extends StackLifecycle {
     return this.quitStop;
   }
 
+  private claimStack(): boolean {
+    if (process.platform !== "darwin") return true;
+    this.unlock ??= tryLockMacStack(this.deps.stackDir);
+    return this.unlock !== null;
+  }
+
+  private async releaseStack() {
+    this.prefetch?.abort.abort();
+    await this.prefetch?.done;
+    this.unlock?.();
+    this.unlock = null;
+  }
+
   protected recordAliasOwnership() {
+    // A valid proof identifies the server, but its supervisor may still be alive.
+    try {
+      if (!this.claimStack()) return false;
+    } catch {
+      // An unreadable or replaced directory cannot establish ownership.
+      return false;
+    }
     // A stack from this session is already stopped through its service handles.
     if (this.services.length === 0) this.reclaimed = true;
+    return true;
   }
 
   /** Only processes this app started count: an orphan from a crashed launch is replaced. */
@@ -300,7 +278,7 @@ export class NativeStackController extends StackLifecycle {
 
   private startPrefetch() {
     const version = this.nextVersion;
-    if (version === null || this.prefetch !== null) return;
+    if (version === null || this.prefetch !== null || this.stopInFlight()) return;
     const abort = new AbortController();
     const deps: RuntimeDeps = {
       dir: this.dir("runtime"),
@@ -334,7 +312,7 @@ export class NativeStackController extends StackLifecycle {
       await this.stopOrphans(new AbortController().signal);
       this.reclaimed = false;
     }
-    this.prefetch?.abort.abort();
+    await this.releaseStack();
     this.appliedPhoneAccess = null;
     this.setState(initialStackState(this.deps.imageTag));
   }
@@ -342,6 +320,7 @@ export class NativeStackController extends StackLifecycle {
   protected async attemptFailed(error: unknown, signal: AbortSignal) {
     // Only a stop or a quit aborts a start.
     await this.stopServices({ withComputers: signal.aborted });
+    if (!this.reclaimed) await this.releaseStack();
     if (signal.aborted) {
       this.push({ type: "failed", message: startInterrupted() });
     } else if (error instanceof StartFailure) {
@@ -350,7 +329,7 @@ export class NativeStackController extends StackLifecycle {
       this.push({
         type: "failed",
         message: servicesFailed(),
-        output: [error instanceof Error ? error.message : String(error)],
+        output: [errorMessage(error)],
       });
     }
   }
@@ -361,6 +340,11 @@ export class NativeStackController extends StackLifecycle {
 
   protected async attempt(signal: AbortSignal) {
     this.push({ type: "check-start" });
+    if (!this.claimStack()) {
+      throw new StartFailure(servicesFailed(), [
+        "Another Rakazo app manages this Mac’s server. Quit that app before starting it here.",
+      ]);
+    }
     await this.stopServices();
     for (const sub of ["runtime", "logs", "run", "data"]) {
       await mkdir(this.dir(sub), { recursive: true, mode: 0o700 });
@@ -412,7 +396,7 @@ export class NativeStackController extends StackLifecycle {
       installing.abort();
       await Promise.allSettled(installs);
       if (signal.aborted) throw error;
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail = errorMessage(error);
       if (error instanceof DownloadError) throw new StartFailure(downloadFailed(), [detail]);
       if (error instanceof RuntimeTooOldError)
         throw new StartFailure(
@@ -496,7 +480,7 @@ export class NativeStackController extends StackLifecycle {
         if (signal.aborted) throw error;
         throw new StartFailure(
           t("Could not move your data from Docker. Check the output below, then retry."),
-          [error instanceof Error ? error.message : String(error)],
+          [errorMessage(error)],
         );
       }
     }
@@ -758,7 +742,7 @@ export class NativeStackController extends StackLifecycle {
         if (signal.aborted) throw error;
         if (attempt === DATABASE_ANSWER_ATTEMPTS)
           throw new StartFailure(servicesFailed(), [
-            `Postgres did not answer on 127.0.0.1:${port}: ${error instanceof Error ? error.message : String(error)}`,
+            `Postgres did not answer on 127.0.0.1:${port}: ${errorMessage(error)}`,
           ]);
         await sleep(HEALTH_POLL_INTERVAL_MS, signal);
       }

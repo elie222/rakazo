@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ThreadScrollState } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
@@ -379,18 +379,6 @@ it.each(["success", "failure"])("keeps newer replies during jump page %s", async
     });
     expect(probe.history.snap?.messages.map((message) => message.id)).toEqual(["first", "reply"]);
     expect(probe.history.snapRef.current?.cursor).toBe(2);
-  } finally {
-    unmount();
-  }
-});
-
-it("says when the message it was asked to open is gone", async () => {
-  const snap = snapshot(["msg-1"]);
-  vi.mocked(rpc).mockResolvedValue(snap as never);
-  const { probe, render, unmount } = mountSync({ botId: "bot-1", messageId: "deleted" });
-  try {
-    await render();
-    expect(probe.errors.at(-1)).toBe("Could not open message");
   } finally {
     unmount();
   }

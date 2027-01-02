@@ -9,6 +9,8 @@ import {
   cancelRunsInTransaction,
   createPendingSteeringRun,
   databaseOutage,
+  isSpaceMember,
+  lockRows,
   RunHistoryWriteError,
   retryWhileDatabaseUnavailable,
   runTimingFields,
@@ -27,7 +29,7 @@ import {
   renewComputerExecutionLease,
 } from "../../computers/computer-lifecycle.js";
 import { runComputerTarget } from "../../computers/member-computers.js";
-import { sandboxAllowanceUsedUp } from "../../computers/sandbox/sandbox-allowance.js";
+import { billedComputerTimeLeft } from "../../computers/sandbox/sandbox-billing.js";
 import { lateRoutineRunDueAt } from "../../routines/routine-lateness.js";
 import type {
   RunComputerUseState,
@@ -85,15 +87,8 @@ export async function findContinuableRun(
         })
       : null,
     row.trigger === "user" && row.status === "queued" && row.leaseFence === 0
-      ? deps.prisma.spaceMember.findUnique({
-          where: {
-            spaceId_userId: { spaceId: row.spaceId, userId: row.userId },
-            space: { pausedAt: null },
-            member: { user: { deactivatedAt: null } },
-          },
-          select: { id: true },
-        })
-      : null,
+      ? isSpaceMember(deps.prisma, row, { activeAccount: true, notPaused: true })
+      : false,
   ]);
   const run = { ...row, sourceMessage, routine };
   // Logs and security events raised by this run's tools name its account and space.
@@ -116,11 +111,9 @@ export async function findContinuableRun(
   }
   // A miss still needs the individual checks and the cancellation locks below.
   if (eligible) return run;
-  const membership = () =>
-    deps.prisma.spaceMember.findUnique({
-      where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
-      select: { id: true },
-    });
+  // A Space being deleted holds follow-ups queued until deletion commits or rolls back; only a
+  // departed member's runs are cancelled here.
+  const membership = () => isSpaceMember(deps.prisma, run, { includeDeleting: true });
   const [deactivated, paused, member] = await Promise.all([
     accountDeactivated(deps.prisma, run.userId),
     spacePaused(deps.prisma, run.spaceId),
@@ -376,6 +369,8 @@ export interface RunHold extends RunClaim {
   pauseComputerLeaseRenewal: () => Promise<void>;
   /** Every value redacted from what the run shows or stores. Grows during setup and the turn. */
   secrets: string[];
+  /** Setup starts live recall before the runtime can take responsibility for closing it. */
+  closeLiveMemory?: () => void;
   /** Replaced when a takeover is released while the turn is being assembled. */
   takeover: TakeoverContinuePlan;
   /** Empty until assembly opens the run's abort signal; a lost lease aborts whatever is there. */
@@ -421,7 +416,8 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const settleHelpers = () => settleRunningHelpers(deps, run, runningHelpers);
 
   const renewProvider = async (ref: ComputerRef) => {
-    if (await sandboxAllowanceUsedUp(deps, { ...ref, spaceId: run.spaceId })) return;
+    // Out of credit, the computer is left to stop on its own check.
+    if ((await billedComputerTimeLeft(deps, ref))?.usedUp) return;
     if (
       lease.valid &&
       !lease.completed &&
@@ -507,6 +503,7 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
 }
 
 export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId: string) => void) {
+  hold.closeLiveMemory?.();
   const {
     deps,
     run,
@@ -556,7 +553,7 @@ async function cancelRunOfFormerMember(
   },
 ): Promise<void> {
   const cancelled = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
+    await lockRows(tx, { threads: run.threadId }, { mode: "noKeyUpdate" });
     const current = await tx.run.findUnique({
       where: { id: run.id },
       select: {

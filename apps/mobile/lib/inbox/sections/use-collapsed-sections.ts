@@ -1,9 +1,10 @@
+import { createListeners } from "@rakazo/core";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { CollapsedSections } from "./collapsed-sections";
 import { loadCollapsedSections, saveCollapsedSections } from "./collapsed-sections";
 
 // The share picker can sit above a mounted inbox. Both edit the same device preference.
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 let current: CollapsedSections | null = null;
 let pending: ReturnType<typeof loadCollapsedSections> | undefined;
 let keepWarm = false;
@@ -14,7 +15,7 @@ function snapshot() {
 
 function publish(value: CollapsedSections) {
   current = value;
-  for (const notify of listeners) notify();
+  listeners.emit();
 }
 
 /** Loads collapsed sections during startup so the first inbox render is already folded without a spinner. */
@@ -28,7 +29,7 @@ export async function preloadCollapsedSections(): Promise<void> {
 }
 
 function subscribe(notify: () => void) {
-  listeners.add(notify);
+  const unsubscribe = listeners.subscribe(notify);
   if (listeners.size === 1 && !current) {
     const read = pending ?? loadCollapsedSections();
     pending = read;
@@ -37,7 +38,7 @@ function subscribe(notify: () => void) {
     });
   }
   return () => {
-    listeners.delete(notify);
+    unsubscribe();
     if (!listeners.size && !keepWarm) {
       pending = undefined;
       current = null;

@@ -121,6 +121,49 @@ describe("createDb", () => {
     }
   });
 
+  it("logs timings, instance, and failures from the primary pool's query checkout", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink], level: "debug" }));
+    let clock = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    vi.spyOn(Client.prototype, "connect").mockImplementation(function (this: Client, callback) {
+      clock += 1200;
+      const done = callback as (error: Error | null, client: Client) => void;
+      done(null, this);
+    });
+    vi.spyOn(Client.prototype, "query").mockImplementation(((...args: unknown[]) => {
+      const callback = args.at(-1);
+      if (typeof callback === "function") return callback(null, { rows: [] });
+      clock += 50;
+      return Promise.resolve({ rows: [] });
+    }) as Client["query"]);
+    vi.spyOn(Client.prototype, "end").mockImplementation((callback) => (callback as () => void)());
+    const { pool } = createDb("postgres://rakazo:rakazo@127.0.0.1:9/rakazo", {
+      applicationName: "rakazo-api",
+    });
+    try {
+      const client = await pool.connect();
+      client.release();
+
+      const warnings = sink.events.filter((event) => event.message === "db.pool.saturated");
+      expect(warnings).toMatchObject([
+        {
+          "db.pool.name": "rakazo-api",
+          "db.pool.instance": expect.any(String),
+          "db.pool.connection": "new",
+          "db.pool.queue_ms": 0,
+          "db.pool.connect_ms": 1250,
+          "db.pool.session_ms": 50,
+          "db.pool.wait_ms": 1300,
+        },
+      ]);
+    } finally {
+      await pool.end();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("retries 53300 connect errors on the key pool", async () => {
     let attempts = 0;
     vi.spyOn(Client.prototype, "connect").mockImplementation(function (this: Client, callback) {

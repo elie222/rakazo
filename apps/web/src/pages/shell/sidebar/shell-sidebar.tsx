@@ -20,7 +20,6 @@ import {
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { FeedbackDialog } from "../../../components/account/FeedbackDialog";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
 
 const ProductChangelogCard = lazy(() =>
@@ -46,9 +45,8 @@ import type { SpaceQueries } from "../../../lib/query/query";
 import { useQueryUserId } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { switchOrganization, useOrganizations } from "../../../lib/spaces/organizations";
-import { useWorkspaceApps } from "../../../lib/use-lab";
 import { SpaceSearchResults } from "../../space/SpaceSearch";
-import { isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS, useAppRail } from "../app-rail";
+import { isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS, useAppRail, useRailApps } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import { CreateOrganizationDialog, InviteDialog } from "../organization-dialogs";
 import type { Panel } from "../right-panel-state";
@@ -67,6 +65,10 @@ const OnboardingChecklist = lazyComponent(() =>
 
 const ActivityList = lazyComponent(() =>
   import("../../space/ActivityList").then((m) => m.ActivityList),
+);
+
+const FeedbackDialog = lazyComponent(() =>
+  import("../../../components/account/FeedbackDialog").then((m) => m.FeedbackDialog),
 );
 
 /** Focuses the search box once it renders, its text selected so typing replaces it. */
@@ -176,7 +178,7 @@ export function ShellSidebar({
   const rail = useAppRail();
   const wideRail = isWideAppRail();
   const [onboardingVisible, setOnboardingVisible] = useState(true);
-  const workspaceApps = useWorkspaceApps();
+  const workspaceApps = useRailApps();
   const dragEdgeScroll = useDragEdgeScroll();
   const {
     query,
@@ -716,12 +718,14 @@ function ShellSidebarFooter({
           <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
         </Suspense>
       ) : null}
-      {billingEnabled !== undefined ? (
-        <FeedbackDialog
-          billingEnabled={billingEnabled}
-          open={feedbackOpen}
-          onOpenChange={setFeedbackOpen}
-        />
+      {billingEnabled !== undefined && feedbackOpen ? (
+        <Suspense fallback={null}>
+          <FeedbackDialog
+            billingEnabled={billingEnabled}
+            open={feedbackOpen}
+            onOpenChange={setFeedbackOpen}
+          />
+        </Suspense>
       ) : null}
     </>
   );

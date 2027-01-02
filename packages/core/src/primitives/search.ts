@@ -5,6 +5,7 @@ import {
   textBoundary,
   truncatePlainText,
 } from "../messages/markdown-plain.js";
+import { LINK_END_PUNCTUATION } from "./link-end.js";
 import { sliceWellFormed } from "./slice-well-formed.js";
 
 /** The exact query the server receives after trimming and safely cutting the raw input. */
@@ -12,14 +13,11 @@ export function normalizeSpaceSearchQuery(query: string): string {
   return sliceWellFormed(query.trim(), SEARCH_QUERY_MAX_LENGTH);
 }
 
-// A bare link never contains CJK or typographic punctuation, or the quotes and guillemets that wrap
-// one. Ideographs, kana and hangul stay in the link: Wikipedia paths use them. A right single quote
-// stays too, since it is an apostrophe in paths such as O’Connor; linkUrl drops it when it closes a
-// left single quote before the link.
-const URL_PATTERN =
-  /https?:\/\/[^\s<>"'`\]、。〈-】（）！，：；？‘“”«»][^\s<>"'`、。〈-】（）！，：；？‘“”«»]*/gi;
-
-const URL_START = /https?:\/\/[^\s<>"'`\]、。〈-】（）！，：；？‘“”«»]/gi;
+// A right single quote stays in the link, since it is an apostrophe in paths such as O’Connor;
+// linkUrl drops it when it closes a left single quote before the link.
+const LINK_END = `\\s<>"'\`${LINK_END_PUNCTUATION}`;
+const URL_START = new RegExp(`https?://[^\\]${LINK_END}]`, "gi");
+const URL_PATTERN = new RegExp(`${URL_START.source}[^${LINK_END}]*`, "gi");
 
 const TRAILING_LINK_PUNCTUATION = /[.,;:!?]+$/;
 
@@ -70,48 +68,19 @@ export function extractLinksFromText(text: string): string[] {
   return [...new Set(findLinks(text))];
 }
 
-function straightQuotes(text: string): string {
-  return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
-}
-
-/**
- * A query with quotes as a Postgres pattern in which each one matches its straight and its curly
- * forms, or nothing for a query without any. JSON text escapes a straight double quote, but not a
- * curly one.
- */
-export function quotePattern(query: string, stored: "text" | "json"): string | undefined {
-  const straight = straightQuotes(query);
-  if (!/['"]/.test(straight)) return;
-  const written = (part: string) =>
-    (stored === "json" ? JSON.stringify(part).slice(1, -1) : part).replace(
-      /[\\^$.*+?()[\]{}|]/g,
-      "\\$&",
-    );
-  return straight
-    .split(/(['"])/)
-    .map((part) =>
-      part === "'" ? "['‘’]" : part === '"' ? `(?:${written(part)}|[“”])` : written(part),
-    )
-    .join("");
-}
-
-/** Lowercase and with straight quotes, at the same offsets. */
-function searchForm(text: string): string {
-  return straightQuotes(text.toLowerCase());
-}
-
-/** Where the query first stands in the text, or -1. */
-export function searchMatchIndex(text: string, query: string): number {
-  return searchForm(text).indexOf(searchForm(query.trim()));
+/** The form both sides of a search compare in: any casing, and accents stored either way. */
+export function searchKey(value: string): string {
+  // Lowercasing can create new composable sequences, so normalize again afterward.
+  return value.normalize("NFC").toLowerCase().normalize("NFC");
 }
 
 export function matchesSearchQuery(
   query: string,
   ...fields: Array<string | undefined | null>
 ): boolean {
-  const q = searchForm(query.trim());
+  const q = searchKey(query.trim());
   if (!q) return false;
-  return fields.some((field) => field && searchForm(field).includes(q));
+  return fields.some((field) => field && searchKey(field).includes(q));
 }
 
 /**
@@ -154,18 +123,33 @@ export function originalLowercaseOffset(text: string, lower: string, index: numb
   return originalOffset;
 }
 
+/** Where `key` (from `searchKey`) first matches in composed `text`, at a letter with its marks. */
+function searchKeyOffset(text: string, key: string): number {
+  const index = searchKey(text).indexOf(key);
+  if (index < 0) return index;
+  let keyOffset = 0;
+  let offset = 0;
+  for (const [character] of text.matchAll(/.\p{M}*/gsu)) {
+    keyOffset += searchKey(character).length;
+    if (keyOffset > index) break;
+    offset += character.length;
+  }
+  return offset;
+}
+
 /** 按 UTF-16 长度生成搜索摘要，保持原有匹配逻辑并避免在边界切断代理对。 */
 export function snippetAroundMatch(text: string, query: string, maxLen = 120): string {
-  const q = searchForm(query.trim());
+  const q = searchKey(query.trim());
   if (!q) return truncatePlainText(text, maxLen);
-  const lower = searchForm(text);
-  const originalIndex = originalLowercaseOffset(text, lower, lower.indexOf(q));
-  if (originalIndex < 0) return truncatePlainText(text, maxLen);
-  const start = wordStart(text, textBoundary(text, Math.max(0, originalIndex - 40)), originalIndex);
-  const end = textBoundary(text, Math.min(text.length, start + maxLen));
+  // Composed first, so a cut cannot fall between a letter and an accent it composes with.
+  const composed = text.normalize("NFC");
+  const match = searchKeyOffset(composed, q);
+  if (match < 0) return truncatePlainText(text, maxLen);
+  const start = wordStart(composed, textBoundary(composed, Math.max(0, match - 40)), match);
+  const end = textBoundary(composed, Math.min(composed.length, start + maxLen));
   const prefix = start > 0 ? "…" : "";
-  const suffix = end < text.length ? "…" : "";
-  return `${prefix}${text.slice(start, end)}${suffix}`;
+  const suffix = end < composed.length ? "…" : "";
+  return `${prefix}${composed.slice(start, end)}${suffix}`;
 }
 
 export type SearchThreadTarget =

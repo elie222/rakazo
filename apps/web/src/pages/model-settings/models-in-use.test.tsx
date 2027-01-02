@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import type { ModelCatalogEntry } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -139,11 +139,21 @@ const rowTexts = () =>
   [...host.querySelectorAll('[data-testid="models-in-use-row"]')].map((row) => row.textContent);
 async function pick(label: string, option: string) {
   await click(host.querySelector(`button[aria-label="${label}"]`));
-  await click(
-    [...document.querySelectorAll('[role="option"]')].find((entry) =>
-      entry.textContent?.startsWith(option),
-    ),
+  let found = [...document.querySelectorAll('[role="option"]')].find((entry) =>
+    entry.textContent?.startsWith(option),
   );
+  if (!found) {
+    const router = [...document.querySelectorAll('[role="option"]')].find((entry) =>
+      entry.getAttribute("aria-label")?.startsWith("OpenRouter"),
+    );
+    if (router) {
+      await click(router);
+      found = [...document.querySelectorAll('[role="option"]')].find((entry) =>
+        entry.textContent?.startsWith(option),
+      );
+    }
+  }
+  await click(found);
 }
 
 it("keeps an inherited shared model distinct from a personal connection", async () => {

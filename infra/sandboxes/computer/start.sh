@@ -4,6 +4,31 @@ set -uo pipefail
 if (( EUID == 0 )); then
   exec /usr/bin/setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs /bin/bash "$0" "$@"
 fi
+# Some Kubernetes network plugins apply a pod's policies a moment after it starts. Anything here could
+# reach what they block until then, and keep that connection, so nothing from the home runs before. The
+# blocked port is served beside the allowed one: only the policies can be why just one of them answers.
+if [[ -n "${RAKAZO_NETWORK_CHECK:-}" ]]; then
+  IFS=: read -r check_host allowed_port blocked_port <<<"$RAKAZO_NETWORK_CHECK"
+  trap 'exit 143' TERM INT
+  port_opens() {
+    timeout "$1" bash -c ': <"/dev/tcp/$0/$1"' "$check_address" "$2" 2>/dev/null
+  }
+  # Tried twice, so that one lost packet does not look like a closed port.
+  policies_hold() {
+    check_address=$(getent ahosts "$check_host" | awk 'NR == 1 { print $1 }')
+    [[ -n "$check_address" ]] || return 1
+    port_opens 2 "$allowed_port" || return 1
+    if port_opens 0.3 "$blocked_port" || port_opens 0.3 "$blocked_port"; then return 1; fi
+    port_opens 2 "$allowed_port"
+  }
+  until policies_hold; do
+    if (( SECONDS >= 60 )); then
+      echo "Not starting: $check_host must answer on port $allowed_port and not on port $blocked_port" >&2
+      exit 1
+    fi
+    sleep 0.05
+  done
+fi
 source /usr/local/lib/rakazo-user-env.sh
 export DISPLAY="${DISPLAY:-:1}"
 export HOME="${HOME:-/home/rakazo}"
@@ -67,14 +92,9 @@ if dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS"; then
     > /tmp/rakazo/dbus-session
 fi
 
-# Chromium's file chooser talks to xdg-desktop-portal over the session bus.
-# Without a running portal backend, the select-file dialog opens but the
-# chosen file never reaches the page — uploads silently do nothing. The
-# daemons install as flat files in /usr/libexec on Debian trixie.
-if [ -x /usr/libexec/xdg-desktop-portal ] && [ -x /usr/libexec/xdg-desktop-portal-gtk ]; then
-  /usr/libexec/xdg-desktop-portal >/tmp/rakazo/portal.log 2>&1 &
-  /usr/libexec/xdg-desktop-portal-gtk >/tmp/rakazo/portal-gtk.log 2>&1 &
-fi
+# Chromium's file chooser talks to xdg-desktop-portal over the session bus. The bus starts the
+# portal and its GTK backend from their service files on first use, with this script's DISPLAY,
+# so a computer that opens no browser does not hold them.
 
 xsetroot -solid "#111113" >/dev/null 2>&1 || true
 mkdir -p /tmp/fluxbox-home/.fluxbox

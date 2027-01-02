@@ -4221,6 +4221,26 @@ describe("Pi runtime empty replies", () => {
     expect(events.at(-1)).toEqual({ type: "done", text: "from backup" });
   });
 
+  it("reports empty replies alongside the last backup's credit failure", async () => {
+    const credit = "Your credit balance is too low to access the Anthropic API";
+    providerState.stream.mockImplementation((target: Model<"openai-completions">) =>
+      target.provider === backupB.provider
+        ? stream(target, message(target, [], "error", credit))
+        : stream(target, message(target, thinkingOnly, "stop")),
+    );
+    const failure = await run(
+      request([backupA, backupB].map(({ provider, id }) => ({ provider, id, apiKey: "fake-key" }))),
+    ).catch((error: Error) => error);
+    expect(failure).toMatchObject({ name: "ModelAccountError" });
+    const { details, kind } = normalizeRunError((failure as Error).message);
+    expect(kind).toBe("output");
+    expect(details.split("\n")).toEqual([
+      `Provider returned an empty response (${primary.provider} ${primary.id})`,
+      `${backupA.provider} ${backupA.id}: Provider returned an empty response`,
+      `${backupB.provider} ${backupB.id}: ${credit}`,
+    ]);
+  });
+
   it("shows the empty-response text only after every attempt is empty", async () => {
     providerState.stream.mockImplementation((target: Model<"openai-completions">) =>
       stream(target, message(target, [], "stop")),

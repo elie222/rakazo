@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isCloudMetadataHost, isPrivateNetworkHost } from "../clients/network-host.js";
 import { Id } from "../ids.js";
 import { settingsScopeInput } from "../settings-scope.js";
+import { tryParseUrl } from "../text/try-parse-url.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
 import { BotAvatarSetSchema } from "./bot-avatar.js";
 import { isExternalLoginValue } from "./external-credentials.js";
@@ -333,8 +334,8 @@ export function authenticatorKey(text: string): AuthenticatorKey | undefined {
   let secret = text;
   const options = { algorithm: "sha1", digits: 6, period: 30 } as AuthenticatorKey;
   if (/^otpauth:/i.test(text.trim())) {
-    if (!URL.canParse(text.trim())) return undefined;
-    const url = new URL(text.trim());
+    const url = tryParseUrl(text.trim());
+    if (!url) return undefined;
     if (url.host.toLowerCase() !== "totp") return undefined;
     // Parameter names are matched without case, so a link with SECRET= reads as one with secret=.
     const params = new URLSearchParams(

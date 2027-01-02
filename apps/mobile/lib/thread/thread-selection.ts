@@ -1,11 +1,10 @@
 import { copyableMessagesText } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useState } from "react";
-import { Keyboard } from "react-native";
+import { BackHandler, Keyboard } from "react-native";
 import type { MobileMessage } from "../api/mobile-types";
 import { canSelectMessage, selectedMessages, toggleSelected } from "../messages/message-selection";
 import { hapticSuccess } from "../native/haptics";
-import { useBackPress } from "../native/use-back-press";
 
 /**
  * The chat's multi-select mode: which messages are chosen (null while not selecting) and the
@@ -26,6 +25,7 @@ export function useThreadSelection({
   } | null>(null);
   // A selection belongs to the chat it was made in.
   const ids = state && state.threadKey === threadKey ? state.ids : null;
+  const selecting = ids !== null;
   const chosen = selectedMessages(messages, ids);
 
   useEffect(() => setState(null), [threadKey]);
@@ -56,7 +56,14 @@ export function useThreadSelection({
   );
 
   // Only the focused chat answers Back, so a screen opened over it still closes first.
-  useBackPress(ids !== null && focused, cancel);
+  useEffect(() => {
+    if (!selecting || !focused) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      cancel();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [selecting, focused, cancel]);
 
   const copy = useCallback(async () => {
     const text = copyableMessagesText(chosen);

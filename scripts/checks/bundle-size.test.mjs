@@ -19,7 +19,14 @@ function fakeBuild(t, sizes = {}) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), content);
   };
-  const { entry = 3000, vendor = 2000, styles = 1000, lazy = 500_000, main = 4000 } = sizes;
+  const {
+    entry = 3000,
+    vendor = 2000,
+    styles = 1000,
+    lazy = 500_000,
+    main = 4000,
+    shared = 1000,
+  } = sizes;
   write(
     "apps/web/dist/index.html",
     `<!doctype html>
@@ -41,6 +48,8 @@ function fakeBuild(t, sizes = {}) {
   write("apps/web/dist/assets/SettingsPage-j0k1l2.js", randomBytes(lazy));
   write("apps/desktop/dist/launch.js", randomBytes(0));
   write("apps/desktop/dist/main.js", randomBytes(main));
+  write("apps/desktop/dist/main-shared.js", randomBytes(shared));
+  write("apps/desktop/dist/mini-chat.js", randomBytes(lazy));
   write("apps/desktop/dist/main.js.map", randomBytes(100_000));
   write("apps/desktop/dist/preload.cjs", randomBytes(200));
   write("apps/desktop/dist/setup-preload.cjs", randomBytes(100));
@@ -52,12 +61,12 @@ test("passes when the startup set fits, whatever the lazily loaded chunks weigh"
   assert.deepEqual(failures, []);
   assert.equal(passed.length, 2);
   assert.match(passed[0], /^web-startup: 6\.\d kB of 10\.0 kB$/);
-  assert.equal(passed[1], "desktop-main: 4.3 kB of 10.0 kB");
+  assert.equal(passed[1], "desktop-main: 5.3 kB of 10.0 kB");
 });
 
 test("an over-budget web startup names the budget, the sizes, the largest files and the fix", (t) => {
   const { passed, failures } = checkBundleSizes(fakeBuild(t, { vendor: 9000 }), BUDGETS);
-  assert.deepEqual(passed, ["desktop-main: 4.3 kB of 10.0 kB"]);
+  assert.deepEqual(passed, ["desktop-main: 5.3 kB of 10.0 kB"]);
   assert.equal(failures.length, 1);
   const [failure] = failures;
   assert.match(failure, /^Over budget: web-startup, web startup \(/);
@@ -80,12 +89,13 @@ test("an over-budget web startup names the budget, the sizes, the largest files 
   );
 });
 
-test("an over-budget desktop bundle says how its one-file bundle can shrink", (t) => {
-  const { failures } = checkBundleSizes(fakeBuild(t, { main: 20_000 }), BUDGETS);
+test("the desktop startup budget includes code shared with a lazy entry", (t) => {
+  const { failures } = checkBundleSizes(fakeBuild(t, { main: 9000, shared: 1500 }), BUDGETS);
   assert.equal(failures.length, 1);
   assert.match(failures[0], /^Over budget: desktop-main, /);
-  assert.match(failures[0], /Measured 20\.3 kB, limit 10\.0 kB, over by 10\.3 kB\./);
-  assert.match(failures[0], /20\.0 kB {2}apps\/desktop\/dist\/main\.js/);
+  assert.match(failures[0], /Measured 10\.8 kB, limit 10\.0 kB, over by 0\.8 kB\./);
+  assert.match(failures[0], /9\.0 kB {2}apps\/desktop\/dist\/main\.js/);
+  assert.match(failures[0], /1\.5 kB {2}apps\/desktop\/dist\/main-shared\.js/);
   assert.match(failures[0], /"external" in apps\/desktop\/scripts\/build\.mjs/);
   assert.match(failures[0], /raise "desktop-main" in scripts\/checks\/bundle-size\.budgets\.json/);
 });

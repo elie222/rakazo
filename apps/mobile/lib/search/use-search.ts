@@ -3,16 +3,14 @@ import type { SearchHit } from "@rakazo/contracts";
 import { normalizeSpaceSearchQuery } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "../api/user-error";
-import type { SearchScope } from "./search";
 import { querySpaceSearch } from "./search";
 
-export function useSearch(query: string, scope: SearchScope = {}) {
+export function useSearch(query: string) {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const sent = normalizeSpaceSearchQuery(query);
-  const requestKey = sent && JSON.stringify([sent, scope.kind, scope.botId, scope.groupId]);
+  const requestKey = normalizeSpaceSearchQuery(query);
   // Each query and retry gets its own signal, aborted once a newer one replaces it.
   const searchAbort = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -29,7 +27,7 @@ export function useSearch(query: string, scope: SearchScope = {}) {
       const abort = searchAbort.current;
       if (!abort) return;
       // Pass raw input: trimming the capped key could drop a space at the cut.
-      void querySpaceSearch(query, abort.signal, scope)
+      void querySpaceSearch(query, abort.signal)
         .then((hits) => {
           if (!abort.signal.aborted) setHits(hits);
         })

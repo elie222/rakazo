@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { ThreadScrollState } from "@rakazo/core";
 import {
@@ -299,38 +299,6 @@ describe("mobile search jump", () => {
       const firstJumpId = probe.pinned?.jumpId;
       await act(() => probe.jump({ botId: "target-1", messageId: "msg-1" }));
       expect(probe.pinned?.jumpId).toBeGreaterThan(firstJumpId ?? 0);
-    } finally {
-      unmount();
-    }
-  });
-
-  it.each([
-    ["a reaction", "reaction", "answer"],
-    ["an announcement of new bots", "announcement", "answer"],
-  ])("opens the message %s is folded into", async (_name, folded, shown) => {
-    const messages: MobileSnapshot["messages"] = [
-      {
-        id: "announcement",
-        seq: 1,
-        role: "bot",
-        blocks: [{ kind: "child_bot", botId: "scout", name: "Scout", status: "created" }],
-      },
-      { id: "answer", seq: 2, role: "bot", blocks: [{ kind: "text", text: "Scout is ready." }] },
-      {
-        id: "reaction",
-        seq: 3,
-        role: "user",
-        replyToMessageId: "answer",
-        blocks: [{ kind: "text", text: "👍" }],
-      },
-    ];
-    const latest = { threadId: "thread-1", cursor: 3, olderCursor: null, run: null, messages };
-    const page = { threadId: "thread-1", olderCursor: null, messages: structuredClone(messages) };
-    const { probe, container, unmount } = mountJumpProbe(latest, page, "botId");
-    try {
-      await act(() => probe.jump({ botId: "target-1", messageId: folded }));
-      expect(container.querySelector(`[data-target="${shown}"]`)).not.toBeNull();
-      expect(probe.pinned?.messageId).toBe(shown);
     } finally {
       unmount();
     }

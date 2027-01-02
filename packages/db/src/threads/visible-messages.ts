@@ -1,41 +1,11 @@
-import { MessageBlock } from "@rakazo/contracts";
 import {
   BACKGROUND_RUN_TRIGGERS,
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
   isPeerReplyBlock,
 } from "@rakazo/core";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { storedMessageBlocks } from "./message-blocks.js";
-
-/** Peer receipts (chips), ask cards, and the bot's reply content stay in the chat of a peer run. */
-function isShownInPeerRun(block: { kind: unknown }): boolean {
-  return (
-    block.kind === "bot_message_sent" ||
-    block.kind === "bot_message_received" ||
-    block.kind === "ask" ||
-    isPeerReplyBlock(block) ||
-    block.kind === "app"
-  );
-}
-
-function hasBlockSql(shown: (block: { kind: string }) => boolean): Prisma.Sql {
-  const kinds = MessageBlock.options.map((option) => option.shape.kind.value);
-  const tests = kinds.filter((kind) => shown({ kind })).map((kind) => `@.kind == "${kind}"`);
-  return Prisma.sql`m.blocks @? ${`$[*] ? (${tests.join(" || ")})`}::jsonpath`;
-}
-
-/**
- * `withoutPeerRunMessages` for rows of `messages m`, so a query can limit to messages people see.
- * A block's kind stays readable when its content is encrypted.
- */
-export const SHOWN_MESSAGE = Prisma.sql`COALESCE((
-  SELECT CASE
-    WHEN r.trigger = ANY(${[...BACKGROUND_RUN_TRIGGERS]}::text[]) THEN ${hasBlockSql(isBackgroundInputBlock)}
-    WHEN r.trigger = 'bot_message' THEN ${hasBlockSql(isShownInPeerRun)}
-    ELSE true END
-  FROM runs r WHERE r.id = m."runId"), true)`;
 
 export async function withoutPeerRunMessages<
   T extends {
@@ -67,7 +37,16 @@ export async function withoutPeerRunMessages<
       return blocks.some(isBackgroundInputBlock);
     }
     if (!peerRunIds.has(row.runId)) return true;
-    return blocks.some(isShownInPeerRun);
+    // Keep peer receipts (chips), user-input cards, and the bot's reply content.
+    return blocks.some(
+      (block) =>
+        block.kind === "bot_message_sent" ||
+        block.kind === "bot_message_received" ||
+        isBackgroundInputBlock(block) ||
+        block.kind === "choice" ||
+        isPeerReplyBlock(block) ||
+        block.kind === "app",
+    );
   });
 }
 

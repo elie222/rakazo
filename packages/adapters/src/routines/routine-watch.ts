@@ -20,11 +20,13 @@ import {
   ROUTINE_WATCH_MIN_MINUTES,
   RoutineWatchSchema,
   RoutineWatchStateSchema,
+  StoredRoutineWatchStateSchema,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
+  errorMessage,
   isAbortError,
   watchToolRefusal,
 } from "@rakazo/core";
@@ -60,6 +62,7 @@ import { storedWatchFilter } from "./routine-triggers.js";
 import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
+  routineNoisyHttpWatchHint,
   routineRestockNote,
   routineWatchNote,
 } from "./routine-watch.prompt.js";
@@ -80,12 +83,7 @@ import {
   RoutineWatchRetry,
   RoutineWatchToolFailure,
 } from "./routine-watch-errors.js";
-import {
-  clip,
-  errorText,
-  readHeldComputer,
-  withWatchComputerLease,
-} from "./routine-watch-lease.js";
+import { clip, readHeldComputer, withWatchComputerLease } from "./routine-watch-lease.js";
 import type { Reading } from "./routine-watch-reading.js";
 import {
   compareReading,
@@ -121,6 +119,7 @@ const WORKSPACE = "/home/rakazo";
 
 /** A busy or still-booting computer is tried again this soon, not counted as a failure. */
 const RETRY_AFTER_MS = 60_000;
+const MAX_REMOTE_RETRY_MINUTES = 6 * 60;
 
 export type RoutineWatchDeps = {
   prisma: PrismaClient;
@@ -414,7 +413,7 @@ async function readTool(
   } catch (error) {
     if (await blockedMcpWatch(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
     throw new RoutineWatchToolFailure(
-      `Could not list the integration's tools: ${errorText(error)}`,
+      `Could not list the integration's tools: ${errorMessage(error)}`,
     );
   }
   // Discovery waits on every provider; the tool call gets its own full budget.
@@ -494,7 +493,7 @@ async function readTool(
       else if (event.type === "error") failure = event.message;
     }
   } catch (error) {
-    failure = errorText(error);
+    failure = errorMessage(error);
   }
   if (data && typeof data === "object") {
     const result = data as { isError?: boolean; error?: unknown };
@@ -551,7 +550,7 @@ export async function tickRoutineWatch(
   scheduledAt: Date,
 ): Promise<RoutineWatchTick> {
   const watch = parseRoutineWatch(routine.watch);
-  const previous = parseRoutineWatchState(routine.watchState);
+  const previous = StoredRoutineWatchStateSchema.safeParse(routine.watchState).data;
   const now = new Date();
   const attempt: ComputerCheck = {};
   // Measure the scheduled read separately from claiming or delivering any resulting run.
@@ -601,24 +600,31 @@ export async function tickRoutineWatch(
     if (shouldRetry) {
       if (error instanceof VaultKeyUnavailableError)
         getLogger().warn("routine.watch_deferred", { "routine.id": routine.id, error });
-      // These wait a full interval and record the failure, so the next check can tell.
+      // Retry once at the normal interval. Never poll faster than the owner requested.
       const remoteCheck =
         watch?.kind === "http" || watch?.kind === "mcp" || watch?.kind === "restock";
-      const recorded = watch && (remoteCheck || oneMoreCheck);
+      const retryMinutes =
+        remoteCheck && previous?.retrying
+          ? Math.max(
+              watch.everyMinutes,
+              Math.min(MAX_REMOTE_RETRY_MINUTES, 2 * (previous.retryMinutes ?? watch.everyMinutes)),
+            )
+          : undefined;
       const retryAt =
-        recorded || watch?.kind === "tool"
-          ? nextRoutineWatchAt(watch, now)
+        remoteCheck || watch?.kind === "tool"
+          ? nextRoutineWatchAt({ everyMinutes: retryMinutes ?? watch.everyMinutes }, now)
           : new Date(now.getTime() + RETRY_AFTER_MS);
       const deferred = await deps.prisma.routine.updateMany({
         where: scheduledWatch(routine, scheduledAt),
         data: {
           nextRunAt: retryAt,
-          ...(recorded
+          ...(remoteCheck || oneMoreCheck
             ? {
                 watchState: {
                   checkedAt: now.toISOString(),
                   outcome: "failed",
                   retrying: true,
+                  ...(retryMinutes !== undefined ? { retryMinutes } : {}),
                   fingerprint: previous?.fingerprint ?? null,
                   ...(mcp ? { mcp } : {}),
                   ...(toolState?.installId ? { installId: toolState.installId } : {}),
@@ -646,11 +652,7 @@ export async function tickRoutineWatch(
       }
       return { run: false };
     }
-    const reason = corruptState
-      ? "The saved MCP event cursor is invalid."
-      : error instanceof Error
-        ? error.message
-        : String(error);
+    const reason = corruptState ? "The saved MCP event cursor is invalid." : errorMessage(error);
     const paused = await deps.prisma.routine.updateMany({
       where: scheduledWatch(routine, scheduledAt),
       data: {
@@ -686,19 +688,25 @@ export async function tickRoutineWatch(
   const delay = Math.max(interval, outcome.delayMs ?? 0);
   const nextRunAt = new Date(base + delay);
   if (outcome.changed) {
+    const consecutiveChanges = (previous?.consecutiveChanges ?? 0) + 1;
+    const baseNote = outcome.batch
+      ? routineMcpEventNote(outcome.batch)
+      : watch.kind === "restock"
+        ? routineRestockNote(watch.variant, outcome.state.detail)
+        : routineWatchNote(
+            describeRoutineWatch(watch),
+            outcome.state.detail,
+            watch.kind === "tool",
+          );
+    const noisyHint =
+      watch.kind === "http" && !watch.track?.length && consecutiveChanges >= 3
+        ? routineNoisyHttpWatchHint(consecutiveChanges)
+        : "";
     return {
       run: true,
-      state: outcome.state,
+      state: { ...outcome.state, consecutiveChanges },
       nextRunAt,
-      note: outcome.batch
-        ? routineMcpEventNote(outcome.batch)
-        : watch.kind === "restock"
-          ? routineRestockNote(watch.variant, outcome.state.detail)
-          : routineWatchNote(
-              describeRoutineWatch(watch),
-              outcome.state.detail,
-              watch.kind === "tool",
-            ),
+      note: `${baseNote}${noisyHint}`,
     };
   }
   if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };

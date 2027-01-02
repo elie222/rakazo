@@ -1,5 +1,5 @@
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import {
   plainTextFromMarkdown,
@@ -588,31 +588,5 @@ describe("previewSnippet", () => {
   it("returns an empty snippet when there is no message text", () => {
     expect(previewSnippet("")).toBe("");
     expect(previewSnippet("   **  **   ")).toBe("");
-  });
-});
-
-describe("plainTextFromMarkdown on text made to be slow", () => {
-  it.each([
-    ["unclosed bold", "**a "],
-    ["an address that never ends", "@a."],
-    ["fences that only another kind closes", "~~~x\n```\n"],
-  ])("reads %s in one pass", (_name, part) => {
-    const source = `<${part.repeat(Math.ceil(95_000 / part.length))} TAIL_MARKER`;
-    for (const drawAddress of [undefined, (address: string) => address])
-      expectLinearTime(() => plainTextFromMarkdown(source, { maxSource: Infinity, drawAddress }));
-  });
-
-  it("reads a whole message with many unclosed tags in one pass", () => {
-    const tail = "x <a y ".repeat(Math.ceil(300_000 / 7));
-    expectLinearTime(() =>
-      expect(plainTextFromMarkdown(`a <b> c ${tail}`, { maxSource: Infinity })).toBe(
-        `a c ${tail.trim()}`,
-      ),
-    );
-  });
-
-  it("reads links nested past any call stack", () => {
-    const source = `${"[".repeat(20_000)}deep${"](x)".repeat(20_000)}`;
-    expect(plainTextFromMarkdown(source, { maxSource: Infinity })).toBe("deep");
   });
 });

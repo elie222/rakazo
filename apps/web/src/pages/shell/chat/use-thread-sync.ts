@@ -8,10 +8,12 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import {
+  activeThreadRuns,
   appendNewerThreadPage,
   createRefreshCoalescer,
   forwardProbeAfterPage,
   isRunTerminalEvent,
+  isRunWorking,
   isThreadSnapshotEvent,
   leaveThreadWindow,
   needsThreadSnapshotAfterEvent,
@@ -29,18 +31,20 @@ import {
   openLogoAvatarActivityFeed,
   webLogoAvatarActivity,
 } from "../../../lib/bots/logo-avatar-activity.js";
+import { localCache } from "../../../lib/cache/local-cache";
 import { firstFrameThread } from "../../../lib/chat/first-frame";
 import { noteThreadCached, takeInflightThread } from "../../../lib/chat/preload-chats";
 import {
   firstVisibleTranscriptRow,
   transcriptCanSnapAfterFrame,
   transcriptIsNearEnd,
+  transcriptRowTop,
 } from "../../../lib/chat/transcript-scroll";
 import { relistPagesForBlocks } from "../../../lib/pages/page-actions";
 import { markOnce } from "../../../lib/platform/performance";
 import { endReply } from "../../../lib/platform/reply-timing";
 import type { SpaceQueries } from "../../../lib/query/query";
-import { queryClient } from "../../../lib/query/query";
+import { queryClient, scopeIdsFromQueryKey } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import {
   isComputerStatusEvent,
@@ -86,6 +90,7 @@ export function useThreadSync({
   searchParamsRef,
   refreshBots,
   notifyBrowserForEvent,
+  routinesVisible = true,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
@@ -102,6 +107,7 @@ export function useThreadSync({
   searchParamsRef: RefObject<URLSearchParams>;
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   notifyBrowserForEvent: ReturnType<typeof useBrowserNotifications>["notifyBrowserForEvent"];
+  routinesVisible?: boolean;
 }) {
   const {
     snapshot,
@@ -198,6 +204,13 @@ export function useThreadSync({
     if (pinnedAroundRef.current?.threadId === value.threadId) return;
     queryClient.setQueryData(threadKey, value);
     noteThreadCached(threadKey);
+    const { userId, spaceId } = scopeIdsFromQueryKey(threadKey);
+    const target = value.groupId
+      ? { groupId: value.groupId }
+      : value.botId
+        ? { botId: value.botId }
+        : null;
+    if (target) void localCache.persistThread(userId, spaceId, target, value);
   }
 
   function snapTranscriptToEndAfterFrame() {
@@ -242,22 +255,45 @@ export function useThreadSync({
     });
   }
 
+  const routinesVisibleRef = useRef(routinesVisible);
+  routinesVisibleRef.current = routinesVisible;
+
+  function fetchBotRoutines(id: string, fresh: boolean) {
+    const options = queries.routines?.list?.queryOptions?.({ input: { botId: id } });
+    if (!options) return undefined;
+    return bestEffort(
+      "load bot routines",
+      fresh ? fetchFresh(queryClient, options) : queryClient.fetchQuery(options),
+    );
+  }
+
+  function fetchBotSkills(id: string, fresh: boolean) {
+    const options = queries.skills?.list?.queryOptions?.({ input: { botId: id } });
+    if (!options) return undefined;
+    return bestEffort(
+      "load bot skills",
+      fresh ? fetchFresh(queryClient, options) : queryClient.fetchQuery(options),
+    );
+  }
+
   function loadBotSideData(
     id: string,
     epoch: number,
     request: number,
-    { readScreen }: { readScreen: boolean },
+    { readScreen, fresh = false }: { readScreen: boolean; fresh?: boolean },
   ) {
+    const loadRoutines = routinesVisibleRef.current;
+    if (!loadRoutines && fresh) {
+      const options = queries.routines?.list?.queryOptions?.({ input: { botId: id } });
+      if (options?.queryKey) {
+        void queryClient.invalidateQueries({ queryKey: options.queryKey, exact: true });
+      }
+      // The chat's subscription outlives this render, so the loaded list's owner is read late.
+      setRoutinesBotId((current) => (current === id ? null : current));
+    }
     void Promise.all([
-      // Runs after routine changes and revisits too, so an older read in flight is not reused.
-      bestEffort(
-        "load bot routines",
-        fetchFresh(queryClient, queries.routines.list.queryOptions({ input: { botId: id } })),
-      ),
-      bestEffort(
-        "load bot skills",
-        fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } })),
-      ),
+      loadRoutines ? fetchBotRoutines(id, fresh) : undefined,
+      fetchBotSkills(id, fresh),
       readScreen ? bestEffort("refresh computer screen", refreshComputerScreen(id)) : undefined,
     ]).then(([routines, skills]) => {
       if (
@@ -277,6 +313,17 @@ export function useThreadSync({
       }
     });
   }
+
+  useEffect(() => {
+    if (!active || !routinesVisible || thread.routinesBotId === active.id) return;
+    const id = active.id;
+    const epoch = historyEpoch.current;
+    void fetchBotRoutines(id, false)?.then((routines) => {
+      if (!routines || activeBotId.current !== id || epoch !== historyEpoch.current) return;
+      setRoutines(routines);
+      setRoutinesBotId(id);
+    });
+  }, [active?.id, routinesVisible, thread.routinesBotId, queries]);
 
   function refreshGroupThread(
     id: string,
@@ -320,7 +367,7 @@ export function useThreadSync({
     markOnce("rk:renderer:thread-response");
     if (
       (group ? activeGroupId : activeBotId).current !== id ||
-      (!group && epoch !== historyEpoch.current) ||
+      epoch !== historyEpoch.current ||
       request !== generation.current
     ) {
       return snap;
@@ -350,7 +397,7 @@ export function useThreadSync({
     ) {
       snapTranscriptToEndAfterFrame();
     }
-    if (!group) loadBotSideData(id, epoch, request, { readScreen });
+    if (!group) loadBotSideData(id, epoch, request, { readScreen, fresh: !joinPrefetch });
     return snap;
   }
 
@@ -443,7 +490,7 @@ export function useThreadSync({
     // Hold the first visible row steady: a plain height delta would also count
     // content appended at the bottom while the older page was loading.
     const anchorRow = firstVisibleTranscriptRow(scrollElement);
-    const anchorTop = anchorRow?.offsetTop ?? null;
+    const anchorTop = anchorRow ? transcriptRowTop(anchorRow) : null;
     const previousHeight = scrollElement?.scrollHeight ?? 0;
     const epoch = historyEpoch.current;
     const before = snapshot.olderCursor;
@@ -477,7 +524,7 @@ export function useThreadSync({
         if (!element || element !== scrollElement || !stillCurrent()) return;
         element.scrollTop +=
           anchorRow?.isConnected && anchorTop !== null
-            ? anchorRow.offsetTop - anchorTop
+            ? transcriptRowTop(anchorRow) - anchorTop
             : element.scrollHeight - previousHeight;
       });
     } finally {
@@ -520,7 +567,21 @@ export function useThreadSync({
         }
         // Pending search jumps load the around-page separately; avoid replacing it with latest.
         if (pendingJump) return rpc.threads.get({ botId: active.id }, { signal: abort.signal });
-        if (paintedCached && typeof rpc.threads.head === "function") {
+        const cachedStatusMatches =
+          !paintedCached ||
+          active.threadStatus === undefined ||
+          activeThreadRuns(paintedCached).some((run) => isRunWorking(run.status)) ===
+            isRunWorking(active.threadStatus);
+        // Disk-hydrated snapshots always revalidate once via threads.get (matching web-thread-cache.tla:
+        // memSource="cached" -> "live") so member statuses, runs, and computer state catch up.
+        // Once live in this session, skip threads.head when unread or working status changed.
+        if (
+          paintedCached &&
+          !localCache.isDiskHydrated(threadKey) &&
+          !active.unread &&
+          cachedStatusMatches &&
+          typeof rpc.threads.head === "function"
+        ) {
           const head = await bestEffort(
             "check bot thread head",
             rpc.threads.head({ botId: active.id }, { signal: abort.signal }),
@@ -673,7 +734,12 @@ export function useThreadSync({
       signal: abort.signal,
       loadInitial: async () => {
         if (pendingJump) return rpc.threads.get({ groupId }, { signal: abort.signal });
-        if (paintedCached && typeof rpc.threads.head === "function") {
+        if (
+          paintedCached &&
+          !localCache.isDiskHydrated(threadKey) &&
+          !activeGroup.unread &&
+          typeof rpc.threads.head === "function"
+        ) {
           const head = await bestEffort(
             "check group thread head",
             rpc.threads.head({ groupId }, { signal: abort.signal }),

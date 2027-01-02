@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { deferred } from "@rakazo/core/test-async";
 import { QueryObserver } from "@tanstack/react-query";
@@ -162,28 +162,31 @@ describe("useRosterSignals", () => {
     queryClient.clear();
   });
 
-  it("reads once when shown, then on every signal and never on a timer", async () => {
+  it("reads once when shown, skips the initial opening signal, then reads on each later signal and never on a timer", async () => {
     const onChange = vi.fn();
     await act(async () => root.render(<Harness enabled onChange={onChange} />));
     expect(streams).toHaveLength(1);
     expect(onChange).toHaveBeenCalledTimes(1);
+    // Opening roster frame on the initial connection does not double-fetch.
     await act(async () => streams[0]!.signal());
+    expect(onChange).toHaveBeenCalledTimes(1);
     await act(async () => streams[0]!.signal());
-    expect(onChange).toHaveBeenCalledTimes(3);
+    expect(onChange).toHaveBeenCalledTimes(2);
     await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
-    expect(onChange).toHaveBeenCalledTimes(3);
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 
   it("re-reads on the opening signal of a reconnect", async () => {
     const onChange = vi.fn();
     await act(async () => root.render(<Harness enabled onChange={onChange} />));
     await act(async () => streams[0]!.signal());
+    expect(onChange).toHaveBeenCalledTimes(1);
     await act(async () => streams[0]!.end());
     await act(() => vi.advanceTimersByTimeAsync(1_000));
     expect(streams).toHaveLength(2);
-    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenCalledTimes(1);
     await act(async () => streams[1]!.signal());
-    expect(onChange).toHaveBeenCalledTimes(3);
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 
   it("re-reads when the app returns to the foreground", async () => {

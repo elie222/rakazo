@@ -12,10 +12,6 @@ type Listing = {
   nextCursor: string | null;
 };
 
-process.env.WAKEUP_DRIVER = "memory";
-process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
-
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 
 describe.skipIf(!hasDb)("artifacts.listSpace made by bots", () => {

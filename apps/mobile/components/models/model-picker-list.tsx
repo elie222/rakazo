@@ -1,9 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
-import { useListSearch, useTimeout } from "@rakazo/chat-ui/hooks";
-import { withConnectionName } from "@rakazo/contracts";
-import type { ChatModelChoice } from "@rakazo/core";
+import { useListSearch } from "@rakazo/chat-ui/hooks";
+import type { ChatModelChoice, ModelPickerDrillRow, ModelPickerPath } from "@rakazo/core";
 import {
-  collapseOlderModels,
+  buildModelPickerView,
   groupModelChoices,
   modelChoiceSearchText,
   modelMark,
@@ -19,10 +18,10 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ListViewToken } from "react-native";
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  BackHandler,
   Platform,
   SectionList,
   StyleSheet,
@@ -34,11 +33,26 @@ import { useContentBottomInset } from "../../lib/layout/content-bottom-inset";
 import { useFloatingHeaderInset } from "../../lib/layout/floating-header";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
+import { iosAtLeast } from "../../lib/native/native-controls";
+import { NativeActionButton } from "../native/native-action-button";
 import { SettingsLabel, SettingsRow } from "../settings/settings-group";
 import { ListSearchInput } from "../ui/list-search-input";
 import { Checkmark } from "../ui/row-accessories";
 import { TextOnlyMark } from "../ui/text-only-mark";
 import { ModelMarkIcon } from "./model-mark";
+
+type PickerRowItem =
+  | { kind: "model"; choice: ChatModelChoice }
+  | { kind: "drill"; drill: ModelPickerDrillRow }
+  | { kind: "more-providers"; label: string };
+
+type PickerListSection = {
+  key: string;
+  heading?: string;
+  collapsed: boolean;
+  connect: boolean;
+  data: PickerRowItem[];
+};
 
 /** Searchable grouped model cells shared by chat and connection settings. */
 export function ModelPickerList({
@@ -47,9 +61,11 @@ export function ModelPickerList({
   onSelect,
   error,
   providerLabel,
+  rootTitle,
   emptyMessage,
   connectChoices,
   header,
+  footer,
   latestOnly = false,
 }: {
   choices: readonly ChatModelChoice[] | null;
@@ -57,6 +73,8 @@ export function ModelPickerList({
   latestOnly?: boolean;
   /** Settings for the chosen model, above the list so they never need a scroll. */
   header?: ReactElement;
+  /** Controls shown after the model list (for example, adding another provider). */
+  footer?: ReactElement;
   /** Providers that need a connection first, listed after the models. */
   connectChoices?: readonly ChatModelChoice[];
   selectedKey: string;
@@ -65,6 +83,8 @@ export function ModelPickerList({
   emptyMessage?: string;
   /** A single-provider picker only needs vendor headings. */
   providerLabel?: string;
+  /** Title restored on the navigation header when stepping back to the top level. */
+  rootTitle?: string;
 }) {
   const { t } = useLingui();
   const navigation = useNavigation();
@@ -73,19 +93,10 @@ export function ModelPickerList({
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const headerInset = useFloatingHeaderInset();
-  const list = useRef<SectionList<ChatModelChoice>>(null);
-  const initialScroll = useRef({
-    ready: false,
-    handled: false,
-    cancelled: false,
-    retried: false,
-    target: null as { sectionIndex: number; itemIndex: number; key: string } | null,
-  });
-  const [retryingScroll, setRetryingScroll] = useState(false);
-  const cancelInitialScroll = useCallback(() => {
-    initialScroll.current.cancelled = true;
-    setRetryingScroll(false);
-  }, []);
+  const list = useRef<SectionList<PickerRowItem, PickerListSection>>(null);
+  const [path, setPath] = useState<ModelPickerPath>({});
+  const wasDrilledIn = useRef(false);
+
   const rows = [
     ...(choices ?? []).map((choice) => ({ choice, connect: false })),
     ...(connectChoices ?? []).map((choice) => ({
@@ -98,136 +109,179 @@ export function ModelPickerList({
   });
   const changeQuery = useCallback(
     (text: string) => {
-      cancelInitialScroll();
       setQuery(text);
     },
-    [cancelInitialScroll],
+    [setQuery],
   );
-  useLayoutEffect(() => {
-    if (Platform.OS === "android") return;
-    navigation.setOptions({
-      headerSearchBarOptions: showSearch
-        ? {
-            placeholder: t`Search`,
-            hideWhenScrolling: false,
-            hideNavigationBar: false,
-            autoCapitalize: "none",
-            onChangeText: (event: { nativeEvent: { text: string } }) =>
-              changeQuery(event.nativeEvent.text),
-            onCancelButtonPress: () => changeQuery(""),
-            onClose: () => changeQuery(""),
-          }
-        : undefined,
-    });
-  }, [navigation, t, changeQuery, showSearch]);
 
-  // Older versions of each model wait behind Show more, one provider at a time.
+  // Older versions and excess models wait behind Show more, one provider at a time;
+  // multi-vendor routers sit behind drill-down rows. Searching reveals all matches in scope.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const sections = useMemo(() => {
-    if (!choices) return [];
-    const grouped = groupModelChoices(
+  const [showAllProviders, setShowAllProviders] = useState(false);
+  const searching = Boolean(query.trim());
+
+  const view = useMemo(() => {
+    if (!choices) return null;
+    return buildModelPickerView(
       visible.flatMap((row) => (row.connect ? [] : [row.choice])),
-      "",
+      {
+        selectedKey,
+        path,
+        searching,
+        latestOnly,
+        expanded,
+        showAllProviders,
+        singleProviderLabel: providerLabel,
+      },
     );
-    const models = (
-      latestOnly
-        ? collapseOlderModels(grouped, selectedKey, expanded)
-        : grouped.map((section) => ({ ...section, collapsed: false }))
-    ).map((section) => ({
-      ...section,
-      connect: false,
-      heading:
-        providerLabel && section.heading === providerLabel
-          ? undefined
-          : providerLabel && section.heading?.endsWith(withConnectionName("", providerLabel))
-            ? section.heading.slice(0, -withConnectionName("", providerLabel).length)
-            : section.heading,
-    }));
-    const connect = groupModelChoices(
-      visible.flatMap((row) => (row.connect ? [row.choice] : [])),
-      "",
-    ).flatMap((section) => section.data);
-    return connect.length
-      ? [
-          ...models,
-          { key: "connect", heading: undefined, collapsed: false, connect: true, data: connect },
-        ]
-      : models;
-  }, [choices, visible, providerLabel, selectedKey, expanded, latestOnly]);
-  const opensAtTop = Boolean(header);
-  const sectionsRef = useRef(sections);
-  useLayoutEffect(() => {
-    sectionsRef.current = sections;
-  }, [sections]);
-  const scrollToTarget = useCallback((target: { sectionIndex: number; itemIndex: number }) => {
-    const section = sectionsRef.current[target.sectionIndex];
-    if (!section || target.itemIndex < 0 || target.itemIndex >= section.data.length) return;
-    list.current?.scrollToLocation({
-      sectionIndex: target.sectionIndex,
-      itemIndex: target.itemIndex,
-      viewPosition: 0.5,
-      animated: false,
-    });
+  }, [
+    choices,
+    visible,
+    selectedKey,
+    path,
+    searching,
+    latestOnly,
+    expanded,
+    showAllProviders,
+    providerLabel,
+  ]);
+
+  const isDrilledIn = Boolean(view?.parentPath);
+
+  const navigateTo = useCallback((nextPath: ModelPickerPath) => {
+    setPath(nextPath);
+    list.current?.getScrollResponder()?.scrollTo({ y: 0, animated: false });
   }, []);
-  useTimeout(
-    () => {
-      setRetryingScroll(false);
-      const state = initialScroll.current;
-      if (!state.cancelled && state.target) scrollToTarget(state.target);
-    },
-    retryingScroll ? 100 : null,
-  );
+
+  const stepBack = useCallback(() => {
+    if (!view?.parentPath) return;
+    navigateTo(view.parentPath);
+  }, [view?.parentPath, navigateTo]);
+
   useLayoutEffect(() => {
-    const state = initialScroll.current;
-    // A header holds settings meant to be seen first, so the list opens at the top.
-    if (opensAtTop) state.cancelled = true;
-    if (state.handled || state.cancelled || choices === null) return;
-    state.ready = true;
-    state.target = null;
-    for (const [sectionIndex, section] of sections.entries()) {
-      const itemIndex = section.data.findIndex((item) => item.key === selectedKey);
-      if (itemIndex !== -1) {
-        state.target = { sectionIndex, itemIndex, key: selectedKey };
-        break;
-      }
+    const searchOptions =
+      Platform.OS === "android"
+        ? undefined
+        : {
+            headerSearchBarOptions: showSearch
+              ? {
+                  placeholder: t`Search`,
+                  hideWhenScrolling: false,
+                  hideNavigationBar: false,
+                  autoCapitalize: "none",
+                  onChangeText: (event: { nativeEvent: { text: string } }) =>
+                    changeQuery(event.nativeEvent.text),
+                  onCancelButtonPress: () => changeQuery(""),
+                  onClose: () => changeQuery(""),
+                }
+              : undefined,
+          };
+
+    let nextOptions: Record<string, unknown> | undefined = searchOptions;
+    if (view?.parentPath) {
+      wasDrilledIn.current = true;
+      nextOptions = {
+        ...searchOptions,
+        title: view.title ?? rootTitle ?? t`Model`,
+        headerBackVisible: false,
+        ...(iosAtLeast(26)
+          ? {
+              unstable_headerLeftItems: () => [
+                {
+                  type: "button" as const,
+                  label: t`Back`,
+                  icon: { type: "sfSymbol" as const, name: "chevron.backward" as const },
+                  onPress: stepBack,
+                },
+              ],
+            }
+          : {
+              headerLeft: () => (
+                <NativeActionButton
+                  fill={false}
+                  label={t`Back`}
+                  prominence="secondary"
+                  onPress={stepBack}
+                />
+              ),
+            }),
+      };
+    } else if (wasDrilledIn.current) {
+      wasDrilledIn.current = false;
+      nextOptions = {
+        ...searchOptions,
+        title: rootTitle ?? t`Model`,
+        headerBackVisible: true,
+        headerLeft: undefined,
+        ...(iosAtLeast(26) ? { unstable_headerLeftItems: undefined } : {}),
+      };
     }
-  }, [choices, sections, selectedKey, opensAtTop]);
+    if (nextOptions) navigation.setOptions(nextOptions);
+  }, [navigation, t, changeQuery, showSearch, view?.parentPath, view?.title, rootTitle, stepBack]);
 
-  // Viewability is reported after layout, including when an async catalog arrives.
-  const revealInitialSelection = useCallback(
-    ({ viewableItems }: { viewableItems: ListViewToken[] }) => {
-      const state = initialScroll.current;
-      if (
-        !state.ready ||
-        state.handled ||
-        state.cancelled ||
-        !viewableItems.some((item) => item.index !== null)
-      )
-        return;
-      state.handled = true;
-      if (
-        !state.target ||
-        viewableItems.some((item) => item.index !== null && item.item.key === state.target?.key)
-      )
-        return;
-      scrollToTarget(state.target);
-    },
-    [scrollToTarget],
-  );
+  useEffect(() => {
+    if (!view?.parentPath || !BackHandler?.addEventListener) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      stepBack();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [view?.parentPath, stepBack]);
 
-  const retryInitialSelection = useCallback(
-    ({ averageItemLength, index }: { averageItemLength: number; index: number }) => {
-      const state = initialScroll.current;
-      if (!state.handled || state.cancelled || state.retried || !state.target) return;
-      state.retried = true;
-      // Move the render window near an unmeasured row before trying its location once more.
-      list.current
-        ?.getScrollResponder()
-        ?.scrollTo({ y: averageItemLength * index, animated: false });
-      setRetryingScroll(true);
-    },
-    [],
-  );
+  const sections = useMemo<PickerListSection[]>(() => {
+    if (!view) return [];
+    const modelSections: PickerListSection[] = view.sections.map((section) => ({
+      key: section.key,
+      heading: section.heading,
+      collapsed: section.collapsed,
+      connect: false,
+      data: section.data.map((choice) => ({ kind: "model" as const, choice })),
+    }));
+    const drillSection: PickerListSection[] = view.drillRows.length
+      ? [
+          {
+            key: `drill:${path.router ?? "root"}`,
+            heading: undefined,
+            collapsed: false,
+            connect: false,
+            data: view.drillRows.map((drill) => ({ kind: "drill" as const, drill })),
+          },
+        ]
+      : [];
+    const moreProvidersSection: PickerListSection[] = view.hasMoreProviders
+      ? [
+          {
+            key: "more-providers",
+            heading: undefined,
+            collapsed: false,
+            connect: false,
+            data: [{ kind: "more-providers" as const, label: t`More providers` }],
+          },
+        ]
+      : [];
+    const connect = isDrilledIn
+      ? []
+      : groupModelChoices(
+          visible.flatMap((row) => (row.connect ? [row.choice] : [])),
+          "",
+        ).flatMap((section) => section.data);
+    return [
+      ...modelSections,
+      ...drillSection,
+      ...moreProvidersSection,
+      ...(connect.length
+        ? [
+            {
+              key: "connect",
+              heading: undefined,
+              collapsed: false,
+              connect: true,
+              data: connect.map((choice) => ({ kind: "model" as const, choice })),
+            },
+          ]
+        : []),
+    ];
+  }, [view, path.router, isDrilledIn, visible, t]);
 
   const noMatchesMessage = emptyMessage ?? t`No matching models`;
   const noMatches = choices !== null && sections.length === 0;
@@ -237,13 +291,15 @@ export function ModelPickerList({
     if (noMatches) AccessibilityInfo.announceForAccessibility(noMatchesMessage);
   }, [noMatches, noMatchesMessage]);
 
+  const visibleHeader = isDrilledIn ? undefined : header;
+  const visibleFooter = isDrilledIn ? undefined : footer;
+
   return (
     <SectionList
       ref={list}
-      onViewableItemsChanged={revealInitialSelection}
-      onScrollToIndexFailed={retryInitialSelection}
-      onScrollBeginDrag={cancelInitialScroll}
-      key={Platform.OS === "android" ? "android" : query}
+      key={
+        Platform.OS === "android" ? "android" : `${path.router ?? ""}:${path.vendor ?? ""}:${query}`
+      }
       style={[styles.screen, sideInsets]}
       contentContainerStyle={[
         styles.content,
@@ -256,25 +312,24 @@ export function ModelPickerList({
       keyboardShouldPersistTaps="handled"
       sections={sections}
       stickySectionHeadersEnabled={false}
-      renderSectionHeader={({ section }) =>
-        section.heading ? (
+      renderSectionHeader={({ section }) => {
+        if (!section.heading) return null;
+        const models = section.data.flatMap((item) => (item.kind === "model" ? [item.choice] : []));
+        const mark = sectionMark(models);
+        return (
           <View style={styles.sectionHeading}>
             <SettingsLabel
               leading={
-                sectionMark(section.data) ? (
-                  <ModelMarkIcon
-                    mark={sectionMark(section.data)}
-                    size={12}
-                    color={native.secondaryLabel}
-                  />
+                mark ? (
+                  <ModelMarkIcon mark={mark} size={12} color={native.secondaryLabel} />
                 ) : undefined
               }
             >
               {section.heading}
             </SettingsLabel>
           </View>
-        ) : null
-      }
+        );
+      }}
       renderSectionFooter={({ section }) => (
         <>
           {section.collapsed ? (
@@ -291,7 +346,13 @@ export function ModelPickerList({
           <View style={styles.sectionGap} />
         </>
       )}
-      keyExtractor={(choice) => choice.key || "space-default"}
+      keyExtractor={(item) =>
+        item.kind === "model"
+          ? item.choice.key || "space-default"
+          : item.kind === "drill"
+            ? item.drill.key
+            : "more-providers"
+      }
       ItemSeparatorComponent={() => (
         <View style={styles.cell}>
           <View style={styles.separator} />
@@ -301,12 +362,13 @@ export function ModelPickerList({
         Platform.OS === "android" && showSearch ? (
           <>
             <ListSearchInput query={query} setQuery={changeQuery} />
-            {header}
+            {visibleHeader}
           </>
         ) : (
-          header
+          visibleHeader
         )
       }
+      ListFooterComponent={visibleFooter}
       ListEmptyComponent={
         error || noMatches ? (
           <Text style={styles.empty}>{error ?? noMatchesMessage}</Text>
@@ -315,7 +377,48 @@ export function ModelPickerList({
         )
       }
       renderItem={({ item, index, section }) => {
-        const selected = item.key === selectedKey;
+        if (item.kind === "more-providers") {
+          return (
+            <View style={[styles.cell, styles.first, styles.last]}>
+              <SettingsRow
+                accessibilityRole="button"
+                title={item.label}
+                tinted
+                onPress={() => setShowAllProviders(true)}
+              />
+            </View>
+          );
+        }
+        if (item.kind === "drill") {
+          const mark = modelMark(item.drill.markSource);
+          return (
+            <View
+              style={[
+                styles.cell,
+                index === 0 && styles.first,
+                index === section.data.length - 1 && styles.last,
+              ]}
+            >
+              <SettingsRow
+                accessibilityRole="button"
+                accessibilityLabel={
+                  item.drill.selectedLabel
+                    ? `${item.drill.label}, ${item.drill.selectedLabel}`
+                    : item.drill.label
+                }
+                leading={
+                  mark ? <ModelMarkIcon mark={mark} size={18} color={native.label} /> : undefined
+                }
+                title={item.drill.label}
+                value={item.drill.selectedLabel}
+                chevron="right"
+                onPress={() => navigateTo(item.drill.nextPath)}
+              />
+            </View>
+          );
+        }
+        const choice = item.choice;
+        const selected = choice.key === selectedKey;
         return (
           <View
             style={[
@@ -326,18 +429,29 @@ export function ModelPickerList({
           >
             <SettingsRow
               accessibilityRole="button"
-              accessibilityLabel={item.detail ? `${item.label}, ${item.detail}` : item.label}
-              accessibilityHint={item.images === false ? t`Can't read images` : undefined}
+              accessibilityLabel={
+                choice.detail ? `${choice.label}, ${choice.detail}` : choice.label
+              }
+              accessibilityHint={choice.images === false ? t`Can't read images` : undefined}
               accessibilityState={{ selected }}
-              onPress={() => onSelect(item)}
-              title={item.title ?? item.label}
-              detail={item.detail}
+              onPress={() => onSelect(choice)}
+              leading={
+                !section.heading && choice.provider ? (
+                  <ModelMarkIcon
+                    mark={modelMark({ provider: choice.provider, providerName: choice.label })}
+                    size={18}
+                    color={native.label}
+                  />
+                ) : undefined
+              }
+              title={choice.title ?? choice.label}
+              detail={choice.detail}
               value={section.connect ? t`Connect` : undefined}
               chevron={section.connect ? "right" : undefined}
               trailing={
-                item.images === false || selected ? (
+                choice.images === false || selected ? (
                   <View style={styles.trailing}>
-                    {item.images === false ? <TextOnlyMark /> : null}
+                    {choice.images === false ? <TextOnlyMark /> : null}
                     {selected ? <Checkmark /> : null}
                   </View>
                 ) : null

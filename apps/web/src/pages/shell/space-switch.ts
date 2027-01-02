@@ -1,3 +1,5 @@
+import type { AppBootstrap, Space } from "@rakazo/contracts";
+import { createListeners } from "@rakazo/core";
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { NavigateFunction, NavigateOptions, To } from "react-router-dom";
@@ -8,7 +10,7 @@ import type { NavigateFunction, NavigateOptions, To } from "react-router-dom";
  * without reloading the page.
  */
 let epoch = 0;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 /** Resolves the transition currently waiting for the new shell, if any. */
 let shellReady: (() => void) | null = null;
 let activeTransitions = 0;
@@ -17,15 +19,8 @@ let activeTransitions = 0;
 const READY_TIMEOUT_MS = 1_500;
 const SWITCHING_CLASS = "rk-space-switching";
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
 export function useSpaceEpoch(): number {
-  return useSyncExternalStore(subscribe, () => epoch);
+  return useSyncExternalStore(listeners.subscribe, () => epoch);
 }
 
 /**
@@ -41,7 +36,7 @@ export function remountShellForSpace(commit: () => boolean, complete = false): v
   const remount = () => {
     if (!commit()) return false;
     epoch += 1;
-    for (const listener of listeners) listener();
+    listeners.emit();
     return true;
   };
   if (complete) {
@@ -94,6 +89,41 @@ export function guardShellNavigate(
     const navigate = getNavigate();
     return typeof to === "number" ? navigate(to) : navigate(to, options);
   };
+}
+
+/**
+ * What a space visited before opens with: its saved chat, beside the sidebar on screen now. The
+ * sidebar saved with it is from the last visit, so chats deleted or renamed since would come back.
+ * Nothing when the chat to open was added since: the space loads first, or another chat would show.
+ */
+export function seedForSwitch(
+  saved: AppBootstrap,
+  shown: Space[],
+  { botId, groupId }: { botId?: string; groupId?: string },
+): AppBootstrap | undefined {
+  const space = shown.find(({ id }) => id === saved.me.spaceId);
+  const seed = space
+    ? {
+        ...saved,
+        spaces: shown,
+        bots: relist(saved.bots, space.bots),
+        groups: relist(saved.groups, space.groups),
+        botSections: space.botSections,
+      }
+    : saved;
+  const hasChat = groupId
+    ? seed.groups.some(({ id }) => id === groupId)
+    : !botId || seed.bots.some(({ id }) => id === botId);
+  return hasChat ? seed : undefined;
+}
+
+/** The `shown` rows over their saved records. One added since has no record until the load answers. */
+function relist<T extends { id: string }>(saved: T[], shown: (Partial<T> & { id: string })[]): T[] {
+  const records = new Map(saved.map((record) => [record.id, record]));
+  return shown.flatMap((row) => {
+    const record = records.get(row.id);
+    return record ? [{ ...record, ...row }] : [];
+  });
 }
 
 export function spaceSwitchDecision(

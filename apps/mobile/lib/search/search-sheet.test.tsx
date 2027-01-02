@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
@@ -138,18 +138,6 @@ vi.mock("../../components/native/glass-icon-button", () => ({
     </button>
   ),
 }));
-vi.mock("../../components/ui/filter-chips", () => ({
-  FilterChips: ({
-    options,
-    onChange,
-  }: {
-    options: { value: string; label: string }[];
-    onChange: (value: string) => void;
-  }) =>
-    options.map(({ value, label }) => (
-      <button key={value} type="button" aria-label={label} onClick={() => onChange(value)} />
-    )),
-}));
 vi.mock("react-native", () => ({
   AccessibilityInfo: { announceForAccessibility: state.announce },
   Platform: state.platform,
@@ -273,7 +261,7 @@ it("debounces typing, renders server hits and preserves the message jump destina
   await act(async () => vi.advanceTimersByTime(199));
   expect(state.search).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTime(1));
-  expect(state.search).toHaveBeenCalledWith("matching", expect.any(AbortSignal), {});
+  expect(state.search).toHaveBeenCalledWith("matching", expect.any(AbortSignal));
   expect(container.querySelectorAll('button[aria-label^="Found note, Message, "]')).toHaveLength(1);
   expect(row("Found note, Message").textContent).toContain("Scout: A matching line");
   await act(async () => row("Found note, Message").click());
@@ -400,7 +388,7 @@ it("says the search failed instead of no results, ignoring superseded and cleare
   );
   expect(container.textContent).toBe("CloseSearching…");
   await act(async () => vi.advanceTimersByTime(200));
-  expect(state.search).toHaveBeenLastCalledWith("first", expect.any(AbortSignal), {});
+  expect(state.search).toHaveBeenLastCalledWith("first", expect.any(AbortSignal));
   await act(async () => pending[1]!.resolve([]));
   expect(container.textContent).toBe("CloseNo results");
   expect(state.announce).toHaveBeenCalledExactlyOnceWith("No results");
@@ -715,42 +703,4 @@ it("returns to the original space when a reopened tap supersedes a pending resto
   expect(state.replace).not.toHaveBeenCalled();
   expect(state.spaceId).toBe("space-a");
   expect(state.persistedSpaceId).toBe("space-a");
-});
-
-it("searches again for the picked kind, and says No results only once something was typed", async () => {
-  await act(async () => row("Files").click());
-  expect(container.textContent).toBe("Close");
-  await act(async () => row("Bots").click());
-  expect(row("Scout, Bot")).not.toBeNull();
-  expect(container.textContent).not.toContain("Team");
-
-  await act(async () => row("Files").click());
-  await type("matching");
-  await act(async () => vi.advanceTimersByTime(200));
-  expect(container.textContent).toContain("No results");
-
-  state.search.mockResolvedValue([message]);
-  await act(async () => row("Messages").click());
-  await act(async () => vi.advanceTimersByTime(200));
-  expect(state.search).toHaveBeenLastCalledWith("matching", expect.any(AbortSignal), {
-    kind: "message",
-  });
-  expect(row("Found note, Message")).not.toBeNull();
-});
-
-it("says No results before typing only where chats would be listed", async () => {
-  const chats = spaces.splice(0);
-  await act(async () => root.render(<SearchSheet key="empty" />));
-  for (const [filter, text] of [
-    ["All", "CloseNo results"],
-    ["Bots", "CloseNo results"],
-    ["Group Chats", "CloseNo results"],
-    ["Messages", "Close"],
-    ["Files", "Close"],
-    ["Routines", "Close"],
-  ] as const) {
-    await act(async () => row(filter).click());
-    expect(container.textContent).toBe(text);
-  }
-  spaces.push(...chats);
 });

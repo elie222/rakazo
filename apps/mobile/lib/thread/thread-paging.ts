@@ -161,8 +161,6 @@ export function useThreadPaging({
   }
 
   function loadNewerNearEnd() {
-    // A list still on screen from before the newest jump knows nothing of its target.
-    if (scroll.pinnedTarget?.jumpId !== pinnedAroundRef.current?.jumpId) return;
     // Wait until the matched row has a real offset. Prefetching from the top
     // of the page changes the content size and lands back on an older reply.
     // A hit that is not drawn (filtered out of the transcript) must not hold
@@ -199,14 +197,13 @@ export function useThreadPaging({
   const pinnedListHandlers = {
     onLayout: (event: LayoutChangeEvent) => {
       pinnedScrollMetrics.current.viewport = event.nativeEvent.layout.height;
-      // The keyboard resizes the list, and the words found must not end up behind it.
-      if (jumpAnchor.current.depth) scroll.alignJump();
       loadNewerNearEnd();
     },
     onContentSizeChange: (_width: number, height: number) => {
       pinnedScrollMetrics.current.content = height;
       if (scroll.correctHelperResize()) return;
-      scroll.alignJump();
+      const jumpOffset = jumpAnchor.current.align(anchor);
+      if (jumpOffset != null) scroll.scrollPinnedTo(jumpOffset);
       const armedAt = joinPinnedAfterLayout.current;
       if (armedAt != null && height !== armedAt) {
         joinPinnedAfterLayout.current = null;

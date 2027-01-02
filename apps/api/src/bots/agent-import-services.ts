@@ -17,11 +17,9 @@ import type { createGroupRepos, createRepos } from "@rakazo/db";
 import {
   findModelCredential,
   IsolationError,
-  Prisma,
   parseComputerMode,
   personalModelIn,
   serverSecretIn,
-  withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { managedAppCatalog } from "../account/onboarding.js";
@@ -67,13 +65,7 @@ export function createAgentImportServices({
   const agentImportServices: AgentImportServices<ImportKey> = {
     prisma: deps.prisma,
     // Serializable so the create-only key check cannot race a connection saved meanwhile.
-    createBot: (actor, input) =>
-      withTransactionRetry(() =>
-        repos.createBot(actor, {
-          ...input,
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        }),
-      ),
+    createBot: (actor, input) => repos.createBot(actor, { ...input, serializable: true }),
     hasModelConnection: async (actor, provider) =>
       Boolean(await findModelCredential(deps.prisma, actor, provider)),
     mcpCredentialValues: async (actor, server) => {

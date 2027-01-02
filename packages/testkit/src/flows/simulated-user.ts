@@ -5,6 +5,7 @@ import type {
   AgentRunRequest,
   AgentRuntime,
 } from "@rakazo/adapter-kit";
+import { errorMessage } from "@rakazo/core";
 import type { TranscriptEntry } from "./flow.js";
 
 /** A card the bot is waiting on, as the person would see it. */
@@ -129,7 +130,7 @@ export function createSimulatedUser(
       } catch (error) {
         // A person re-reads the screen; repeated misses are a harness failure, not a bot one.
         if (signal.aborted || attempt >= MOVE_ATTEMPTS) throw error;
-        correction = error instanceof Error ? error.message : String(error);
+        correction = errorMessage(error);
       }
     }
   };

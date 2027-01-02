@@ -26,33 +26,3 @@ it("sends a short query trimmed and unchanged", async () => {
   await querySpaceSearch("  quarterly plan  ");
   expect(sentQuery().q).toBe("quarterly plan");
 });
-
-it("asks to update a server that ignores the chat it was asked for", async () => {
-  const hit = { kind: "message" as const, title: "", snippet: "", messageId: "m" };
-  const wanted = { ...hit, botId: "bot-1" };
-  const find = () => querySpaceSearch("plan", undefined, { kind: "message", botId: "bot-1" });
-  for (const other of [
-    { ...hit, botId: "bot-2" },
-    { ...hit, groupId: "group-1" },
-  ]) {
-    vi.mocked(rpc).mockResolvedValueOnce({ hits: [wanted, other] });
-    await expect(find()).rejects.toThrow("Update your server to find text in a chat.");
-  }
-  vi.mocked(rpc).mockResolvedValueOnce({ hits: [wanted, { ...wanted, kind: "file" as const }] });
-  expect(await find()).toEqual([wanted]);
-  expect(vi.mocked(rpc).mock.calls[0]![1]).toEqual({ q: "plan", kind: "message", botId: "bot-1" });
-});
-
-it("asks to update such a server when files of the same chat fill its answer", async () => {
-  const files = Array.from({ length: 25 }, (_, index) => ({
-    kind: "file" as const,
-    title: "",
-    snippet: "",
-    botId: "bot-1",
-    artifactId: `file-${index}`,
-  }));
-  vi.mocked(rpc).mockResolvedValueOnce({ hits: files });
-  await expect(
-    querySpaceSearch("plan", undefined, { kind: "message", botId: "bot-1" }),
-  ).rejects.toThrow("Update your server to find text in a chat.");
-});

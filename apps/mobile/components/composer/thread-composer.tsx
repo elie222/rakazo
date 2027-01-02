@@ -47,6 +47,7 @@ import type { ComposerDraftScope } from "../../lib/composer/composer-draft";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
+import type { UserBubble } from "../../lib/messages/user-bubble";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
 import { GlassSurface } from "../native/glass-surface";
@@ -67,8 +68,6 @@ type NativeEdit = {
 
 export type ThreadComposerHandle = {
   dictationPending: boolean;
-  /** Closes the microphone and keeps the words it heard. */
-  stopDictation: () => void;
   focus: () => void;
   snapshot: (appendReply?: string) => ComposerSnapshot;
   reset: () => void;
@@ -108,10 +107,10 @@ type ThreadComposerProps = {
   onSlashAction: (action: SlashActionId) => void;
   /** The composer holds no text: the last of it was deleted or sent. */
   onEmptied?: () => void;
-  /** Text arrived from outside the box, such as a purchase, a page's reply or a share. */
-  onTextAdded?: () => void;
   /** The chat's model, shown in the box when the person turned the model picker on. */
   model?: ComposerModel;
+  /** The bot's chat bubble colors; send and voice call actions match them, as on web. */
+  userBubble?: UserBubble;
 };
 
 export function ThreadComposer({
@@ -135,8 +134,8 @@ export function ThreadComposer({
   onSlashAction,
   allowSideChat,
   onEmptied,
-  onTextAdded,
   model,
+  userBubble,
 }: ThreadComposerProps) {
   const tokens = useMobileTokens();
   // A mention is plain text in the link blue; it turns bold while a backspace has it selected.
@@ -173,6 +172,7 @@ export function ThreadComposer({
     setSelectedMention(start);
   }
   function updateBindings(next: ComposerMentionBinding[]) {
+    if (bindingsRef.current.length === 0 && next.length === 0) return;
     bindingsRef.current = next;
     setMentionBindings(next);
   }
@@ -254,65 +254,66 @@ export function ThreadComposer({
     const current = draftRef.current.trimEnd();
     return current ? `${current} ${text}` : text;
   }
-  useImperativeHandle(ref, () => ({
-    dictationPending: recording || sendAfterDictation,
-    stopDictation: () => void (recording && dictation.toggle()),
-    focus: () => inputRef.current?.focus(),
-    snapshot: (appendReply) => {
-      const text = appendReply === undefined ? draftRef.current : withReply(appendReply);
-      return {
-        promptText: serializeComposerPrompt(text, selectedSkills),
-        mentions: composerMentionsForPrompt(text, selectedSkills, bindingsRef.current),
-        skills: selectedSkills,
-        replyTargetId,
-        replyQuotes,
-        attachmentIds,
-      };
-    },
-    reset: () => {
-      dictation.cancel();
-      // Empty the native field as well. It measures its height from the text it last reported,
-      // so clearing only the draft would leave it as tall as the message just sent.
-      inputRef.current?.clear();
-      draftRef.current = "";
-      setDraft("");
-      setWrapped(false);
-      nativeSelection.current = { start: 0, end: 0 };
-      completedSelection.current = null;
-      setSelection({ start: 0, end: 0 });
-      setMentionQuery(null);
-      setSlashQuery(null);
-      setSelectedSkills([]);
-      updateBindings([]);
-      selectMention(null);
-      selectionHistory.current = [];
-      pendingNativeEdit.current = null;
-    },
-    insert: (text) => {
-      setSlashQuery(null);
-      setMentionQuery(null);
-      // A delayed selection must not replay the edit from before the share.
-      pendingNativeEdit.current = null;
-      const current = draftRef.current;
-      draftRef.current = current ? `${current}\n${text}` : text;
-      setDraft(draftRef.current);
-      onTextAdded?.();
-    },
-    addReply: (text) => {
-      setSlashQuery(null);
-      setMentionQuery(null);
-      draftRef.current = withReply(text);
-      setDraft(draftRef.current);
-      // Typing continues after the reply, not where the caret was left earlier.
-      const end = draftRef.current.length;
-      pendingNativeEdit.current = null;
-      nativeSelection.current = { start: end, end };
-      selectionHistory.current = [nativeSelection.current];
-      completedSelection.current = null;
-      setSelection(nativeSelection.current);
-      onTextAdded?.();
-    },
-  }));
+  useImperativeHandle(
+    ref,
+    () => ({
+      dictationPending: recording || sendAfterDictation,
+      focus: () => inputRef.current?.focus(),
+      snapshot: (appendReply) => {
+        const text = appendReply === undefined ? draftRef.current : withReply(appendReply);
+        return {
+          promptText: serializeComposerPrompt(text, selectedSkills),
+          mentions: composerMentionsForPrompt(text, selectedSkills, bindingsRef.current),
+          skills: selectedSkills,
+          replyTargetId,
+          replyQuotes,
+          attachmentIds,
+        };
+      },
+      reset: () => {
+        dictation.cancel();
+        // Empty the native field as well. It measures its height from the text it last reported,
+        // so clearing only the draft would leave it as tall as the message just sent.
+        inputRef.current?.clear();
+        draftRef.current = "";
+        setDraft("");
+        setWrapped(false);
+        nativeSelection.current = { start: 0, end: 0 };
+        completedSelection.current = null;
+        setSelection({ start: 0, end: 0 });
+        setMentionQuery(null);
+        setSlashQuery(null);
+        setSelectedSkills([]);
+        updateBindings([]);
+        selectMention(null);
+        selectionHistory.current = [];
+        pendingNativeEdit.current = null;
+      },
+      insert: (text) => {
+        setSlashQuery(null);
+        setMentionQuery(null);
+        // A delayed selection must not replay the edit from before the share.
+        pendingNativeEdit.current = null;
+        const current = draftRef.current;
+        draftRef.current = current ? `${current}\n${text}` : text;
+        setDraft(draftRef.current);
+      },
+      addReply: (text) => {
+        setSlashQuery(null);
+        setMentionQuery(null);
+        draftRef.current = withReply(text);
+        setDraft(draftRef.current);
+        // Typing continues after the reply, not where the caret was left earlier.
+        const end = draftRef.current.length;
+        pendingNativeEdit.current = null;
+        nativeSelection.current = { start: end, end };
+        selectionHistory.current = [nativeSelection.current];
+        completedSelection.current = null;
+        setSelection(nativeSelection.current);
+      },
+    }),
+    [recording, sendAfterDictation, selectedSkills, replyTargetId, replyQuotes, attachmentIds],
+  );
   const mentionOptions = useMemo(() => {
     if (mentionQuery === null || composerMentionTargets.length === 0) return [];
     return filterComposerMentionTargets(composerMentionTargets, mentionQuery.query);
@@ -361,12 +362,12 @@ export function ThreadComposer({
             [...composerMentionTargets, ...composerSelectedMentions(bindingsRef.current)],
             bindingsRef.current,
           );
-    if (!samePickerQuery(mentionQuery, nextMention) || !samePickerQuery(slashQuery, nextSlash)) {
-      setPickerIndex(null);
-    }
+    const slashChanged = !samePickerQuery(slashQuery, nextSlash);
+    const mentionChanged = !samePickerQuery(mentionQuery, nextMention);
+    if (slashChanged || mentionChanged) setPickerIndex(null);
+    if (slashChanged) setSlashQuery(nextSlash);
+    if (mentionChanged) setMentionQuery(nextMention);
     if (nextMention) onMentionRequested?.();
-    setSlashQuery(nextSlash);
-    setMentionQuery(nextMention);
   }
 
   function updateDraft(nativeValue: string) {
@@ -399,7 +400,9 @@ export function ThreadComposer({
       beforeSelections: [nativeSelection.current, ...selectionHistory.current.toReversed()],
       selectedMention: selectedMentionRef.current,
     };
-    pendingNativeEdit.current = edit;
+    if (bindingsRef.current.length > 0 || selectedMentionRef.current !== null) {
+      pendingNativeEdit.current = edit;
+    }
     selectionHistory.current = [];
     const { text: value, caret: widenedCaret } = applyNativeEdit(edit, nativeSelection.current);
     const caret = widenedCaret ?? nativeValue.length - suffix;
@@ -549,6 +552,8 @@ export function ThreadComposer({
     }
   }
 
+  const actionBg = userBubble?.background ?? tokens.primary;
+  const actionFg = userBubble?.foreground ?? tokens.primaryForeground;
   const sendButton = (
     <Pressable
       accessibilityRole="button"
@@ -559,16 +564,11 @@ export function ThreadComposer({
       style={{ marginBottom: pillInset, opacity: sendBlocked ? 0.5 : 1 }}
     >
       <GlassSurface
-        tint={tokens.primary}
+        tint={actionBg}
         style={composerPillStyle}
-        fallbackStyle={{ backgroundColor: tokens.primary }}
+        fallbackStyle={{ backgroundColor: actionBg }}
       >
-        <NativeSymbol
-          ios="arrow.up"
-          android="arrow-up"
-          size={15}
-          color={tokens.primaryForeground}
-        />
+        <NativeSymbol ios="arrow.up" android="arrow-up" size={15} color={actionFg} />
       </GlassSurface>
     </Pressable>
   );
@@ -975,15 +975,15 @@ export function ThreadComposer({
                   style={{ marginBottom: pillInset }}
                 >
                   <GlassSurface
-                    tint={tokens.primary}
+                    tint={actionBg}
                     style={composerPillStyle}
-                    fallbackStyle={{ backgroundColor: tokens.primary }}
+                    fallbackStyle={{ backgroundColor: actionBg }}
                   >
                     <NativeSymbol
                       ios="waveform"
                       android="pulse-outline"
                       size={15}
-                      color={tokens.primaryForeground}
+                      color={actionFg}
                     />
                   </GlassSurface>
                 </Pressable>

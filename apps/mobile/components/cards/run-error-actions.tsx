@@ -32,29 +32,6 @@ function RunErrorAction({
   );
 }
 
-export function RunErrorTextAction({
-  label,
-  onPress,
-  expanded,
-}: {
-  label: string;
-  onPress: () => void;
-  expanded?: boolean;
-}) {
-  return (
-    <NativeActionButton
-      variant="text"
-      label={label}
-      onPress={onPress}
-      fill={false}
-      icon={
-        expanded === undefined
-          ? undefined
-          : {
-              ios: expanded ? "chevron.down" : "chevron.right",
-              android: expanded ? "chevron-down" : "chevron-forward",
-            }
-      }
-    />
-  );
+export function RunErrorTextAction({ label, onPress }: { label: string; onPress: () => void }) {
+  return <NativeActionButton variant="text" label={label} onPress={onPress} fill={false} />;
 }

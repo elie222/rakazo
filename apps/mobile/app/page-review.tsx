@@ -15,6 +15,7 @@ import { useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import { ErrorText } from "../components/ui/error-text";
 import { currentApiBase } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
@@ -185,15 +186,11 @@ function Review({ pageId }: { pageId: string }) {
             />
           </SettingsGroup>
         ) : null}
-        {problem ? (
-          <Text accessibilityRole="alert" style={[styles.banner, { color: tokens.destructive }]}>
-            {errorText(problem)}
-          </Text>
-        ) : null}
+        {problem ? <ErrorText style={styles.banner}>{errorText(problem)}</ErrorText> : null}
         {!problem && stateSaver.failed && readerState ? (
-          <Text accessibilityRole="alert" style={[styles.banner, { color: tokens.destructive }]}>
+          <ErrorText style={styles.banner}>
             {t`Your changes aren't saved. Check your connection.`}
-          </Text>
+          </ErrorText>
         ) : null}
         {page.version !== page.currentVersion && !draftId ? (
           <Text

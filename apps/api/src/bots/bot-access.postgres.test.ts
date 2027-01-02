@@ -486,12 +486,6 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       querySpaceSearch(db, actor(carol), token),
     );
     expect(carolHits).toEqual([]);
-    const findIn = (user: string) =>
-      runAsTenant(actor(user), () =>
-        querySpaceSearch(db, actor(user), token, undefined, { botId: restrictedA }),
-      );
-    expect(await findIn(carol)).toEqual([]);
-    expect(await findIn(bob)).toMatchObject([{ kind: "message", botId: restrictedA }]);
     const bobHits = await runAsTenant(actor(bob), () => querySpaceSearch(db, actor(bob), token));
     expect(bobHits.length).toBeGreaterThan(0);
 
@@ -531,17 +525,16 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     expect(await system.artifact.findUnique({ where: { id: botlessArtifact.id } })).toBeNull();
 
     // Revocation: create a task owned by bob on restrictedA, verify bob can read it, then revoke bob -> null.
-    const task = await system.task.create({
-      data: {
-        id: `task-${suffix}`,
-        spaceId: spaceA,
-        botId: restrictedA,
-        threadId: threadA,
-        userId: bob,
-        prompt: "hi",
-        status: "completed",
-      },
-    });
+    const task = {
+      id: `task-${suffix}`,
+      spaceId: spaceA,
+      botId: restrictedA,
+      threadId: threadA,
+      userId: bob,
+      prompt: "hi",
+      status: "completed",
+    };
+    await system.run.create({ data: { ...task, taskId: task.id, trigger: "user" } });
     const beforeRevoke = await runAsTenant(actor(bob), () =>
       readPublicTask(db, { taskId: task.id, userId: bob, spaceId: spaceA }),
     );

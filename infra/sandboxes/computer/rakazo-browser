@@ -470,10 +470,15 @@ gpu_usable() {
   done
   return 1
 }
+# Chrome keeps the pages a tab has left alive, each in its own process, so that going back is
+# instant. Five pages in one tab held about 230 MB more than keeping only the last one, which
+# still makes one step back instant with what was typed in it. Further back reloads the page.
+FEATURES="BackForwardCacheSize:cache_size/1/foreground_cache_size/1"
 GPU_FLAGS="--use-gl=angle --use-angle=gl --ignore-gpu-blocklist --enable-unsafe-swiftshader"
 if gpu_usable; then
   # SwiftShader stays allowed so WebGL falls back to software if the GPU fails later.
-  GPU_FLAGS="--use-angle=vulkan --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --enable-unsafe-swiftshader"
+  GPU_FLAGS="--use-angle=vulkan --enable-unsafe-swiftshader"
+  FEATURES="Vulkan,VulkanFromANGLE,DefaultANGLEVulkan,$FEATURES"
 fi
 # A caller may still pass the old software flags; --disable-gpu would bring SwiftShader back.
 for arg in "$@"; do
@@ -514,7 +519,8 @@ PROXY_PAC_URL="${RAKAZO_BROWSER_PROXY_PAC_URL:-}"
 case "$PROXY_PAC_URL" in
   *[[:space:]]*) PROXY_PAC_URL="" ;;
 esac
-FLAGS="--no-sandbox --disable-dev-shm-usage $GPU_FLAGS $LANGUAGE_FLAGS --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=$DEBUG_PORT"
+# Chrome reads only the last --enable-features, so every feature goes in this one.
+FLAGS="--no-sandbox --disable-dev-shm-usage $GPU_FLAGS --enable-features=$FEATURES $LANGUAGE_FLAGS --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=$DEBUG_PORT"
 # A Chromium profile records the last directory opened. Keep the original
 # browser on its own directory after switching back from an optional one.
 marker="$ACTUAL_PROFILE/.rakazo-return-profile"

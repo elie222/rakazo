@@ -58,11 +58,16 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
     ));
     provisioned = true;
     const startRun = async (trigger: string) => {
-      const task = await system.task.create({
-        data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "running" },
-      });
       const run = await system.run.create({
-        data: { spaceId, botId, threadId, taskId: task.id, userId, status: "running", trigger },
+        data: {
+          spaceId,
+          botId,
+          threadId,
+          prompt: "fixture",
+          userId,
+          status: "running",
+          trigger,
+        },
       });
       return run.id;
     };
@@ -122,15 +127,13 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
     let created = Date.now() - 60_000;
     const routineRun = async (status: string, clientNonce?: string) => {
       created += 1_000;
-      const task = await system.task.create({
-        data: { spaceId, botId, threadId, userId, prompt: "Send it", status },
-      });
+
       return system.run.create({
         data: {
           spaceId,
           botId,
           threadId,
-          taskId: task.id,
+          prompt: "Send it",
           userId,
           status,
           trigger: "routine",
@@ -239,15 +242,13 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
       posted.push(id);
       return id;
     };
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "completed" },
-    });
+
     const ownerTurn = await system.run.create({
       data: {
         spaceId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "fixture",
         userId,
         status: "completed",
         trigger: "user",
@@ -258,7 +259,7 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
         spaceId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "fixture",
         userId,
         status: "running",
         trigger: "routine",
@@ -296,15 +297,22 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
     const routine = await system.routine.create({
       data: { spaceId, botId, userId, threadId, name: "Digest", prompt: "Send it", crons: [] },
     });
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "Send it", status: "completed" },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      spaceId,
+      botId,
+      threadId,
+      userId,
+      prompt: "Send it",
+      status: "completed",
+    };
     const earlier = await system.run.create({
       data: {
         spaceId,
         botId,
         threadId,
         taskId: task.id,
+        prompt: task.prompt,
         userId,
         status: "completed",
         trigger: "routine",
@@ -360,7 +368,7 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
         data: { historyCompactedUpToSeq: null },
       });
       await system.message.deleteMany({ where: { id: { in: posted } } });
-      await system.task.delete({ where: { id: task.id } });
+      await system.run.delete({ where: { taskId: task.id } });
       await system.routine.delete({ where: { id: routine.id } });
     }
   });

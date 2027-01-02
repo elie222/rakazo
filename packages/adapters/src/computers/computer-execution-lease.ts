@@ -17,7 +17,7 @@ import {
   computerLeaseTopic,
   computerServesBot,
   expireComputerExecutionLeases,
-  isUniqueViolation,
+  lockRows,
   runsOnComputer,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -165,26 +165,33 @@ export async function acquireDedicatedScreenLeaseFence(
 ): Promise<ComputerExecutionLease> {
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
-      // Lock in a fixed order and fail fast if assignment or worker ownership is changing.
-      // A member's computer for a private bot is no bot's link, so its own row names the bot.
-      const assignedBot = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT b.id FROM bots b
-      WHERE b.id = ${input.botId}
-        AND b."computerSwitching" = false
-        AND (b."computerId" = ${input.computerId} OR EXISTS (
-          SELECT 1 FROM computers m
-          WHERE m.id = ${input.computerId} AND m.scope = 'member' AND m."memberBotId" = b.id
-            AND b."conversationMode" = 'private'))
-      FOR UPDATE OF b SKIP LOCKED`;
-      if (assignedBot.length !== 1) throw new ComputerBusyError();
-
-      const computer = await tx.$queryRaw<Array<{ id: string; scope: string }>>`
-      SELECT id, scope FROM computers WHERE id = ${input.computerId} FOR UPDATE SKIP LOCKED`;
-      if (computer.length !== 1 || computer[0]?.scope === "team") {
-        throw new ComputerBusyError();
-      }
-
+      // Fail fast if worker ownership or assignment is changing.
       await lockOwnedRun(tx, input);
+      // One at a time: locking the computer after missing the bot can make both runs lose.
+      for (const row of [{ bots: input.botId }, { computers: input.computerId }]) {
+        const [locked] = await lockRows(tx, row, { wait: "skipLocked" });
+        if (!locked) throw new ComputerBusyError();
+      }
+      // A member's computer for a private bot is no bot's link, so its own row names the bot.
+      const assignedBot = await tx.bot.findFirst({
+        where: {
+          id: input.botId,
+          computerSwitching: false,
+          OR: [
+            { computerId: input.computerId },
+            {
+              conversationMode: "private",
+              memberComputers: { some: { id: input.computerId, scope: "member" } },
+            },
+          ],
+        },
+        select: { id: true },
+      });
+      const computer = await tx.computer.findUnique({
+        where: { id: input.computerId },
+        select: { scope: true },
+      });
+      if (!assignedBot || !computer || computer.scope === "team") throw new ComputerBusyError();
       await tx.run.update({
         where: { id: input.runId },
         data: { computerUseStartedAt: new Date() },
@@ -226,27 +233,26 @@ export async function acquireDedicatedScreenLeaseFence(
         select: { leaseFence: true },
       });
       const fence = Math.max(input.runFence, latest?.leaseFence ?? 0) + 1;
-      try {
-        const created = await tx.computerExecutionLease.create({
-          data: {
+      const [created] = await tx.computerExecutionLease.createManyAndReturn({
+        data: [
+          {
             computerId: input.computerId,
             botId: input.botId,
             runId: input.runId,
             fence,
             expiresAt,
           },
-          select: { fence: true },
-        });
-        return {
-          computerId: input.computerId,
-          botId: input.botId,
-          runId: input.runId,
-          fence: created.fence,
-        };
-      } catch (error) {
-        if (isUniqueViolation(error)) throw new ComputerBusyError();
-        throw error;
-      }
+        ],
+        skipDuplicates: true,
+        select: { fence: true },
+      });
+      if (!created) throw new ComputerBusyError();
+      return {
+        computerId: input.computerId,
+        botId: input.botId,
+        runId: input.runId,
+        fence: created.fence,
+      };
     }),
   );
 }
@@ -255,6 +261,8 @@ async function lockOwnedRun(
   tx: Prisma.TransactionClient,
   input: { computerId: string; runId: string; botId: string; workerId: string; runFence: number },
 ): Promise<void> {
+  const [locked] = await lockRows(tx, { runs: input.runId }, { wait: "skipLocked" });
+  if (!locked) throw new ComputerBusyError();
   const now = new Date();
   const people = [...PERSON_RUN_TRIGGERS];
   // Background work leaves a free computer to a person's run waiting for that same computer, but
@@ -302,8 +310,7 @@ async function lockOwnedRun(
       AND status = 'running'
       AND "leaseOwner" = ${input.workerId}
       AND "leaseFence" = ${input.runFence}
-      AND "leaseExpiresAt" > ${now}
-    FOR UPDATE SKIP LOCKED`;
+      AND "leaseExpiresAt" > ${now}`;
   if (currentRun.length !== 1 || currentRun[0]?.yieldsToPerson) throw new ComputerBusyError();
 }
 
@@ -333,12 +340,15 @@ export async function acquireComputerExecutionLease(
       // Only the locked current worker claim may reclaim a live same-run lease.
       // API operations have no worker claim and may acquire only new or expired leases.
       if (ownsRun) {
-        const assigned = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM bots WHERE id = ${input.botId}
-          AND "computerId" = ${input.computerId} AND "computerSwitching" = false
-        FOR UPDATE SKIP LOCKED`;
-        if (assigned.length !== 1) throw new ComputerBusyError();
         await lockOwnedRun(tx, input);
+        const [locked] = await lockRows(tx, { bots: input.botId }, { wait: "skipLocked" });
+        const assigned =
+          locked &&
+          (await tx.bot.findFirst({
+            where: { id: locked, computerId: input.computerId, computerSwitching: false },
+            select: { id: true },
+          }));
+        if (!assigned) throw new ComputerBusyError();
         await tx.run.update({
           where: { id: input.runId },
           data: { computerUseStartedAt: new Date() },
@@ -371,31 +381,30 @@ export async function acquireComputerExecutionLease(
           ownsRun,
         );
       }
-      try {
-        const created = await tx.computerExecutionLease.create({
-          data: {
+      const [created] = await tx.computerExecutionLease.createManyAndReturn({
+        data: [
+          {
             computerId: input.computerId,
             botId: input.botId,
             runId: input.runId,
             fence: 1,
             expiresAt,
           },
-          select: { fence: true },
-        });
-        return validateAcquiredComputerLease(
-          tx,
-          {
-            computerId: input.computerId,
-            botId: input.botId,
-            runId: input.runId,
-            fence: created.fence,
-          },
-          ownsRun,
-        );
-      } catch (error) {
-        if (isUniqueViolation(error)) throw new ComputerBusyError();
-        throw error;
-      }
+        ],
+        skipDuplicates: true,
+        select: { fence: true },
+      });
+      if (!created) throw new ComputerBusyError();
+      return validateAcquiredComputerLease(
+        tx,
+        {
+          computerId: input.computerId,
+          botId: input.botId,
+          runId: input.runId,
+          fence: created.fence,
+        },
+        ownsRun,
+      );
     }),
   );
 }
@@ -418,14 +427,17 @@ async function validateAcquiredComputerLease(
   }
   // Waiters acquire leases before provisioning. Serialize admission on a stale claim
   // so two waiters cannot each commit a lease that blocks the other's recovery.
-  const locked = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM computers WHERE id = ${lease.computerId}
-      AND state = ${computer.state} AND "updatedAt" = ${computer.updatedAt}
-    FOR NO KEY UPDATE SKIP LOCKED`;
-  if (locked.length !== 1) throw new ComputerBusyError();
+  const [locked] = await lockRows(
+    prisma,
+    { computers: lease.computerId },
+    { mode: "noKeyUpdate", wait: "skipLocked" },
+  );
+  if (!locked) throw new ComputerBusyError();
   const eligible = await prisma.computer.findFirst({
     where: {
       id: lease.computerId,
+      state: computer.state,
+      updatedAt: computer.updatedAt,
       ...heldByNobodyElse({ ownerId: lease.runId, fence: lease.fence }),
     },
     select: { id: true },
@@ -776,5 +788,19 @@ export async function noBlockingExecutionLease(
       expiresAt: { gt: now },
       ...(heldForTakeover.length > 0 ? { NOT: heldForTakeover } : {}),
     },
+  };
+}
+
+/** Provider callbacks and renewals fence on the same boot stamp. A failed write
+ * must still let the next writer check its claim. */
+export function bootClaimWrites() {
+  let bootClaimWrite = Promise.resolve();
+  return <T>(write: () => Promise<T>): Promise<T> => {
+    const next = bootClaimWrite.then(write, write);
+    bootClaimWrite = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   };
 }

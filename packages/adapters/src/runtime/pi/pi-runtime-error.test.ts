@@ -2,7 +2,10 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
 import {
+  BILLING_KIND_LIMIT_ERROR,
+  MODEL_ACCESS_REQUIRED_RUN_ERROR,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
+  MODEL_CREDIT_CAP_REACHED_ERROR,
   MODEL_CREDITS_EXHAUSTED_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
@@ -187,6 +190,9 @@ describe("Pi runtime errors", () => {
     MODEL_CONTEXT_TOO_SMALL_ERROR,
     "Prompt tokens limit exceeded: 11298 > 992. To increase, visit https://openrouter.ai/settings/credits and upgrade to a paid account",
     MODEL_CREDITS_EXHAUSTED_ERROR,
+    MODEL_CREDIT_CAP_REACHED_ERROR,
+    MODEL_ACCESS_REQUIRED_RUN_ERROR,
+    BILLING_KIND_LIMIT_ERROR,
     MODEL_UNPRICED_FOR_CREDITS_ERROR,
     `400: {"type":"server_error","message":"Upstream request failed: This example model requires Global regions. Select Global in your workspace's Privacy settings to use it."}`,
     'OAuth refresh failed for anthropic: Anthropic token refresh request failed. url=https://example.invalid/v1/oauth/token; details=Error: HTTP request failed. status=400; body={"error": "invalid_grant", "error_description": "Refresh token not found or invalid"}',

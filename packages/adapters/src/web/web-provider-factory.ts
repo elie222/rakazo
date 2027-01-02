@@ -6,6 +6,7 @@ import { ParallelWebProvider } from "../providers/web/parallel/parallel-web.js";
 import type { JsonWebSearch } from "./json-web-search.js";
 import { webWithJsonSearch } from "./json-web-search.js";
 import { webWithFetchFallback, webWithProviderFallbacks } from "./web-fetch-fallback.js";
+import { createPublicOnlyFetch } from "./web-ssrf.js";
 
 type WebProviderOptions = ConstructorParameters<typeof KeylessHttpWebProvider>[0];
 
@@ -40,6 +41,9 @@ export function createWebProvider(
       .map((name) => (name === "keyless" ? "keyless-http" : name)),
   );
   const [primaryKind = "keyless-http", ...fallbackKinds] = kinds;
+  if (kinds.has("json") && kinds.has("searxng")) {
+    throw new Error("Choose only one of JSON or SearXNG per WEB_SEARCH_URL");
+  }
   const direct = new KeylessHttpWebProvider(options);
   const primary = singleWebProvider(primaryKind, direct, options);
   if (!fallbackKinds.length) {
@@ -50,7 +54,7 @@ export function createWebProvider(
 
   const fallbacks = fallbackKinds.map((name) => singleWebProvider(name, direct, options));
   if ([primary, ...fallbacks].filter(({ usesSharedSearchKey }) => usesSharedSearchKey).length > 1) {
-    throw new Error("Choose only one of Brave, Exa, or Octen per WEB_SEARCH_API_KEY");
+    throw new Error("Choose only one of Brave, Exa, Octen, or JSON per WEB_SEARCH_API_KEY");
   }
   const otherReaders = new Set([...fallbacks.map(({ reader }) => reader), direct]);
   otherReaders.delete(primary.reader);
@@ -74,8 +78,15 @@ function singleWebProvider(
   const jsonSearch = (
     load: () => Promise<JsonWebSearch>,
     usesSharedSearchKey: boolean,
+    searchCostUsd?: number,
+    fetch = options?.fetch,
   ): WebProviderSelection => ({
-    provider: webWithJsonSearch({ id: kind, keyless: !usesSharedSearchKey }, direct, load, options),
+    provider: webWithJsonSearch(
+      { id: kind, keyless: !usesSharedSearchKey, searchCostUsd },
+      direct,
+      load,
+      { ...options, fetch },
+    ),
     reader: direct,
     usesSharedSearchKey,
   });
@@ -88,17 +99,38 @@ function singleWebProvider(
       return jsonSearch(
         async () => (await import("../providers/web/brave/brave-web.js")).braveSearch,
         true,
+        // List price per search: $5 per 1,000 requests.
+        0.005,
       );
     case "exa":
       return jsonSearch(
         async () => (await import("../providers/web/exa/exa-web.js")).exaSearch,
         true,
+        // List price per search with highlights: $7 per 1,000 requests.
+        0.007,
       );
     case "octen":
       return jsonSearch(
         async () => (await import("../providers/web/octen/octen-web.js")).octenSearch,
         true,
+        // List price per search: $5 per 1,000 requests.
+        0.005,
       );
+    case "json": {
+      const raw = process.env.WEB_SEARCH_COST_USD?.trim() ?? "";
+      const cost = Number(raw);
+      if (!/^\d+(?:\.\d{1,6})?$/.test(raw) || cost > Number.MAX_SAFE_INTEGER / 1_000_000) {
+        throw new Error(
+          "Set WEB_SEARCH_COST_USD to the cost per JSON search with up to six decimal places, or 0 if free",
+        );
+      }
+      return jsonSearch(
+        async () => (await import("../providers/web/json/json-web.js")).jsonSearch,
+        true,
+        cost,
+        createPublicOnlyFetch(options?.resolveHostname, options?.fetch),
+      );
+    }
     case "searxng":
       return jsonSearch(
         async () => (await import("../providers/web/searxng/searxng-web.js")).searxngSearch,

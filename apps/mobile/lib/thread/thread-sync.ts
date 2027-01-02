@@ -237,35 +237,19 @@ export function useThreadSync({
     activeGroupId,
     setExpandedPeerMarkers,
     showSavedFallback: showSavedFromScope,
-    onMissing: () => {
-      throw new Error(t`Could not open message`);
-    },
   };
 
   const pendingJump = useRef<AbortController | null>(null);
-  function dropPendingJump() {
-    pendingJump.current?.abort();
-    pendingJump.current = null;
-  }
-  useEffect(() => dropPendingJump, [botId, groupId, sessionEpoch]);
+  useEffect(() => () => pendingJump.current?.abort(), [botId, groupId, sessionEpoch]);
 
-  /** Opens a message in place of any jump still loading. Aborting `controller` stops this one alone. */
-  async function applyMessageJump(
-    target: {
-      botId?: string;
-      groupId?: string;
-      messageId: string;
-      words?: string;
-      onArrive?: () => void;
-    },
-    controller = new AbortController(),
-  ) {
-    dropPendingJump();
-    pendingJump.current = controller;
-    await applyThreadMessageJump(threadJump, { ...target, sideThreadId }, controller.signal);
-    // Nothing else loads a chat opened at a message, so a stopped jump gives way to that one again.
-    const stopped = controller.signal.aborted && pendingJump.current === controller;
-    if (stopped && messageId && !snapRef.current) startMessageJump(messageId);
+  function applyMessageJump(target: { botId?: string; groupId?: string; messageId: string }) {
+    pendingJump.current?.abort();
+    pendingJump.current = new AbortController();
+    return applyThreadMessageJump(
+      threadJump,
+      { ...target, sideThreadId },
+      pendingJump.current.signal,
+    );
   }
 
   function startMessageJump(targetMessageId: string) {
@@ -280,7 +264,7 @@ export function useThreadSync({
   }
 
   function showLatest() {
-    dropPendingJump();
+    pendingJump.current?.abort();
     showLatestThread(threadJump);
   }
 
@@ -329,7 +313,7 @@ export function useThreadSync({
       return;
     }
     handledNotificationJump.current = null;
-    dropPendingJump();
+    pendingJump.current?.abort();
     jumpGeneration.current += 1;
     jumpAnchor.current.release();
     if (!jumpScrollTarget.current && !expandedHistoryThread.current) {

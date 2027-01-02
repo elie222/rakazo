@@ -1,5 +1,6 @@
 import type {
   Bot,
+  CompatibleEndpointPreset,
   ModelApiProtocol,
   ModelCatalogEntry,
   ModelSettings,
@@ -8,16 +9,28 @@ import type {
 } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  compatibleEndpointPresets,
   compatibleModelLabel,
+  connectionProviderName,
   distinctConnectionNames,
+  matchCompatibleEndpointPreset,
   modelConnectionNames,
   normalizeOpenAiCompatibleBaseUrl,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  providerDisplayName,
   selectCompatibleModelCredential,
   visibleModelLabel,
   withConnectionName,
 } from "@rakazo/contracts";
 import { listSearch } from "../primitives/list-search.js";
+import { newestModelsFirst } from "./model-picker-collapse.js";
+
+export {
+  collapseOlderModels,
+  collapseVendorSections,
+  latestModelChoices,
+  newestModelsFirst,
+} from "./model-picker-collapse.js";
 
 /** Bots that pick their own model ignore the space default and its changes. */
 export function botsWithOwnModel<T extends Pick<Bot, "modelProvider" | "modelId">>(
@@ -126,6 +139,107 @@ export function popularModelProvidersFirst<T>(
   );
 }
 
+/** A provider row that can be connected from settings or pickers. */
+export type ConnectableModelProvider = {
+  id: string;
+  name: string;
+  /** Catalog auth capability (e.g. "cli", "oauth", "both", "api-key"). */
+  auth?: ModelCatalogEntry["auth"];
+  /** Chosen auth mode when a provider offers both subscription sign-in and an API key. */
+  connectAuth?: ModelProviderAuth;
+  /** Preset base URL for a hosted OpenAI-compatible service. */
+  baseUrl?: string;
+};
+
+/** Stable key for a connectable provider, distinguishing split sign-in/key entries and presets. */
+export function connectableProviderKey(
+  provider: Pick<ConnectableModelProvider, "id" | "connectAuth" | "baseUrl">,
+): string {
+  return `${provider.id}:${provider.connectAuth ?? ""}:${provider.baseUrl ?? ""}`;
+}
+
+type ConnectableCatalogEntry = Pick<
+  ModelCatalogEntry,
+  | "provider"
+  | "providerName"
+  | "subscriptionName"
+  | "subscriptionNameId"
+  | "auth"
+  | "signIn"
+  | "endpointPresets"
+>;
+
+/**
+ * Every connectable provider in the same curated order as sign-up: subscriptions and main API
+ * providers first, then every other provider and hosted compatible preset alphabetically.
+ */
+export function connectableModelProviders<T extends ConnectableCatalogEntry>(
+  catalog: readonly T[],
+  localize: (entry: T) => T = (entry) => entry,
+): ConnectableModelProvider[] {
+  const byId = new Map<string, T>();
+  for (const entry of catalog) {
+    if (!byId.has(entry.provider)) byId.set(entry.provider, localize(entry));
+  }
+  const hasCodex = byId.has("openai-codex");
+  const main: ConnectableModelProvider[] = [];
+  const included = new Set<string>();
+  for (const option of MAIN_MODEL_PROVIDER_OPTIONS) {
+    const entry = byId.get(option.provider);
+    if (!entry) continue;
+    const hasSignIn = entry.signIn !== undefined || entry.auth === "oauth" || entry.auth === "both";
+    if (option.auth === "sign-in") {
+      if (!hasSignIn) continue;
+      included.add(option.provider);
+      main.push({
+        id: option.provider,
+        name: providerDisplayName(entry, "sign-in"),
+        ...(entry.auth ? { auth: entry.auth } : {}),
+        connectAuth: "sign-in",
+      });
+      continue;
+    }
+    if (option.auth === "key") {
+      if (entry.auth === "oauth" || entry.auth === "cli") continue;
+      included.add(option.provider);
+      main.push({
+        id: option.provider,
+        name: hasSignIn
+          ? (option.apiLabel ?? providerDisplayName(entry, "key"))
+          : providerDisplayName(entry),
+        ...(entry.auth ? { auth: entry.auth } : {}),
+        ...(hasSignIn ? { connectAuth: "key" as const } : {}),
+      });
+      continue;
+    }
+    included.add(option.provider);
+    const useApiLabel = option.provider === "openai" ? hasCodex : true;
+    main.push({
+      id: option.provider,
+      name: (useApiLabel ? option.apiLabel : undefined) ?? providerDisplayName(entry),
+      ...(entry.auth ? { auth: entry.auth } : {}),
+    });
+  }
+  const rest: ConnectableModelProvider[] = [];
+  for (const [id, entry] of byId) {
+    if (included.has(id)) continue;
+    rest.push({
+      id,
+      name: connectionProviderName(entry),
+      ...(entry.auth ? { auth: entry.auth } : {}),
+    });
+  }
+  for (const preset of compatibleEndpointPresets(catalog)) {
+    rest.push({
+      id: OPENAI_COMPATIBLE_PROVIDER_ID,
+      name: preset.name,
+      baseUrl: preset.baseUrl,
+    });
+  }
+  rest.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  return [...main, ...rest];
+}
+
 /**
  * Model to preselect when a provider row is opened: the saved/preferred id
  * when that provider carries it, otherwise its recommended model, then its
@@ -176,6 +290,8 @@ export type ConnectedModelChoice = {
   modelLabel?: string;
   /** The catalog says whether the model reads images; unknown for free-form ids. */
   images?: boolean;
+  /** True when the serving connection is a multi-vendor model router (e.g. OpenRouter, Concentrate). */
+  modelRouter?: boolean;
 };
 
 type CatalogModelRef = {
@@ -188,6 +304,7 @@ type CatalogModelRef = {
   auth?: ModelCatalogEntry["auth"];
   placeholder?: boolean;
   images?: boolean;
+  endpointPresets?: CompatibleEndpointPreset[];
   /** The connections that serve the model, when not every connection of its provider does. */
   credentialIds?: readonly string[];
 };
@@ -198,6 +315,8 @@ type CredentialModelRef = {
   authKind?: string;
   provider: string;
   label: string;
+  baseUrl?: string;
+  endpointName?: string;
   modelId?: string | null;
   enabledModelIds?: readonly string[] | null;
   modelLabels?: Readonly<Record<string, string>>;
@@ -487,6 +606,16 @@ export function connectedModelChoices(
     const label = original.id && names.get(original.id);
     return label && label !== original.label ? { ...original, label } : original;
   });
+  const endpointPresets = compatibleEndpointPresets(catalog);
+  const isCredentialRouter = (credential: CredentialModelRef): boolean => {
+    if (canonicalPiProviderId(credential.provider) === "openrouter") return true;
+    if (credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) return false;
+    const preset = matchCompatibleEndpointPreset(endpointPresets, credential.baseUrl);
+    if (preset?.modelRouter || preset?.id === "concentrate") return true;
+    if (credential.endpointName?.toLowerCase().includes("concentrate")) return true;
+    if (credential.baseUrl?.toLowerCase().includes("concentrate.ai")) return true;
+    return false;
+  };
   for (const credential of namedCredentials) {
     const allProviderModels =
       modelsByProvider.get(canonicalPiProviderId(credential.provider)) ?? [];
@@ -530,6 +659,10 @@ export function connectedModelChoices(
           : catalogChoices(providerModels, credential.preserveModelOrder);
     if (credential.displayOnlyModelId)
       next = next.filter((row) => row.modelId !== credential.displayOnlyModelId);
+    const router = isCredentialRouter(credential);
+    if (router) {
+      next = next.map((choice) => ({ ...choice, modelRouter: true }));
+    }
     choices.push(
       ...(ownRows(credential)
         ? next.map((choice) => ({
@@ -699,6 +832,8 @@ export type ChatModelChoice = {
   title?: string;
   detail?: string;
   images?: boolean;
+  /** True when this choice comes from a multi-vendor model router (e.g. OpenRouter, Concentrate). */
+  modelRouter?: boolean;
 };
 
 function modelHeading(choice: ChatModelChoice) {
@@ -743,155 +878,6 @@ export function groupModelChoices(choices: readonly ChatModelChoice[], query: st
     section.data = [...others, ...own];
   }
   return sections;
-}
-
-/**
- * Splits a section into the newest model of each family and the older ones behind it, keeping
- * the section's order. The selected model and a connection's own ordered models stay in view.
- */
-export function latestModelChoices<C extends ChatModelChoice>(
-  choices: readonly C[],
-  selectedKey: string,
-): { latest: C[]; older: C[] } {
-  const releases = new Map(
-    choices.map((choice) => [
-      choice,
-      choice.preserveModelOrder || !choice.modelId ? null : modelRelease(choice),
-    ]),
-  );
-  const newest = new Map<string, { choice: C; release: ModelRelease }>();
-  for (const [choice, release] of releases) {
-    if (!release) continue;
-    const current = newest.get(release.family);
-    if (!current || compareReleases(release, current.release) > 0) {
-      newest.set(release.family, { choice, release });
-    }
-  }
-  const latest: C[] = [];
-  const older: C[] = [];
-  for (const [choice, release] of releases) {
-    const shown =
-      !release || newest.get(release.family)?.choice === choice || choice.key === selectedKey;
-    (shown ? latest : older).push(choice);
-  }
-  return { latest, older };
-}
-
-/**
- * A picker's provider sections with each model's older versions held back, unless the section's
- * key is in `expanded`; `collapsed` says the section has more to show.
- */
-export function collapseOlderModels<
-  S extends { key: string; heading?: string; data: ChatModelChoice[] },
->(
-  sections: readonly S[],
-  selectedKey: string,
-  expanded: ReadonlySet<string>,
-): (S & { collapsed: boolean })[] {
-  return sections.map((section) => {
-    const { latest, older } = section.heading
-      ? latestModelChoices(section.data, selectedKey)
-      : { latest: section.data, older: [] };
-    const collapsed = older.length > 0 && !expanded.has(section.key);
-    return { ...section, data: collapsed ? latest : section.data, collapsed };
-  });
-}
-
-type ModelRelease = { family: string; version: number[]; tagged: boolean; date: number[] };
-
-/**
- * Reads a model id as its vendor path, words, sizes (`120b`, `0.5b`, `4o`), a version, a date and
- * a local tag:
- * `claude-sonnet-4-5-20250929` is family `claude-sonnet`, version 4.5, dated 20250929.
- */
-function modelRelease(choice: ChatModelChoice): ModelRelease {
-  const id = (choice.modelId ?? "").toLowerCase();
-  // A vendor path (`anthropic/`) and a local tag (`:8b-instruct-q4_0`) name different models
-  // rather than releases, so they stay whole in the family.
-  const vendor = id.slice(0, id.lastIndexOf("/") + 1);
-  const [name = "", tag] = id.slice(vendor.length).split(/:(.*)/s);
-  const words: string[] = [];
-  const version: number[] = [];
-  const date: number[] = [];
-  let tagged = false;
-  const parts = name.match(/\d+(?:\.\d+)?[a-z][a-z\d]*|[a-z]+|\d+/g) ?? [];
-  let wordAfterVersion = false;
-  for (const [index, part] of parts.entries()) {
-    if (!/^\d+$/.test(part)) {
-      if (RELEASE_TAGS.has(part)) tagged = true;
-      else words.push(part);
-      if (version.length) wordAfterVersion = true;
-    } else if (
-      // A date: `20250929`, `1106`, `001`, or numbers after a word that follows the version. A
-      // bare `0` is a version part, as in `2.0`.
-      date.length ||
-      part.length >= 4 ||
-      /^0\d/.test(part) ||
-      wordAfterVersion ||
-      // A month before a closing year (`08-2024`), not a version before `2025-08-07`.
-      (/^20\d\d$/.test(parts[index + 1] ?? "") && !/^\d+$/.test(parts[index + 2] ?? ""))
-    ) {
-      date.push(Number(part));
-    } else version.push(Number(part));
-  }
-  return {
-    family: `${choice.provider ?? ""}:${choice.providerLabel ?? ""}:${vendor}${words.join("-")}:${tag ?? ""}`,
-    version,
-    tagged,
-    // A year leads, so `12-2023` sorts before `08-2024`.
-    date: [...date.filter(isYear), ...date.filter((part) => !isYear(part))],
-  };
-}
-
-function isYear(part: number): boolean {
-  return part >= 1990 && part <= 2099;
-}
-
-/**
- * Higher versions first. Within one version a stable id beats a preview, and an undated id (which
- * follows the newest) beats snapshots.
- */
-function compareReleases(left: ModelRelease, right: ModelRelease): number {
-  return (
-    compareNumbers(left.version, right.version) ||
-    Number(right.tagged) - Number(left.tagged) ||
-    Number(!left.date.length) - Number(!right.date.length) ||
-    compareNumbers(left.date, right.date)
-  );
-}
-
-function compareNumbers(left: readonly number[], right: readonly number[]): number {
-  for (let index = 0; index < Math.max(left.length, right.length); index++) {
-    const difference = (left[index] ?? -1) - (right[index] ?? -1);
-    if (difference) return difference;
-  }
-  return 0;
-}
-
-const RELEASE_TAGS = new Set(["latest", "preview", "exp"]);
-const MODEL_VERSION = /\d+(?:[.-]\d{1,2}(?![\da-z]))*/i;
-
-/**
- * The version a model id starts with, such as `[6, 1]` for `gpt-6.1-sol` or `[4, 5]` for
- * `x-4-5`. A part followed by letters is a size or variant, as in `llama-3-8b`, not a version.
- */
-function modelVersion(id: string): number[] {
-  const match = MODEL_VERSION.exec(id);
-  return match ? match[0].split(/[.-]/).map(Number) : [];
-}
-
-/** Models with a higher version in their id first; the catalog's order otherwise stays. */
-export function newestModelsFirst<T extends { id: string }>(models: readonly T[]): T[] {
-  const versions = new Map(models.map((model) => [model.id, modelVersion(model.id)]));
-  return [...models].sort((left, right) => {
-    const a = versions.get(left.id) ?? [];
-    const b = versions.get(right.id) ?? [];
-    for (let index = 0; index < Math.max(a.length, b.length); index++) {
-      const difference = (b[index] ?? -1) - (a[index] ?? -1);
-      if (difference) return difference;
-    }
-    return 0;
-  });
 }
 
 /**

@@ -22,7 +22,7 @@ Duet.
 
 Learn more at [rakazo.com](https://rakazo.com).
 
-Looking for the experimental clients? See [Blood Bot](./apps/blood-bot/) (pre-alpha) or [Rakazo Exact](./apps/exact/) (alpha).
+Looking for the experimental clients? See [BloodBot](https://github.com/rakazobot/bloodbot) (pre-alpha) or [ExactBot](https://github.com/rakazobot/exactbot) (alpha).
 
 ## Features
 
@@ -266,10 +266,10 @@ Workspace exports reject files above 64 MiB without truncating them. Set `RAILWA
 
 The Electron and Expo apps are clients of the same Rakazo API used by the web app.
 
-Rakazo Exact, a client built with [Exact](https://github.com/expo/exact), is in **alpha** for macOS,
+ExactBot, a client built with [Exact](https://github.com/expo/exact), is in **alpha** for macOS,
 iOS and web.
-See [macOS alpha packaging](./apps/exact/README.md#build-a-macos-alpha-download) or
-[run the Exact client from source](./apps/exact/README.md#run-the-macos-alpha).
+See [macOS alpha packaging](https://github.com/rakazobot/exactbot/blob/main/apps/exact/README.md#build-a-macos-alpha-download) or
+[run the Exact client from source](https://github.com/rakazobot/exactbot/blob/main/apps/exact/README.md#run-the-macos-alpha).
 
 With the development stack running, launch Electron with:
 
@@ -330,7 +330,7 @@ Português (Brasil), 简体中文, 繁體中文, Español, Русский, Fran�
 **Account → Language**. A device language or
 `EXPO_PUBLIC_DEFAULT_UI_LOCALE` still selects the starting catalog before a saved choice.
 Native Electron setup and menus also support the web UI's languages, following the saved app
-choice or, on first launch, the system language. The marketing homepage (`apps/www`) offers
+choice or, on first launch, the system language. The rakazo.com home page offers
 15 languages through footer links, including `/zh/` and `/zh-tw/`; other marketing pages remain
 primarily English.
 

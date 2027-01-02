@@ -7,7 +7,22 @@ export { shellQuote } from "../primitives/shell-quote.js";
 
 export { optionalBrowserCache } from "./browser-launch.js";
 
+import {
+  acceptLeaseCommand,
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
+  browserEgressPath,
+  buildClearStaleBrowserEgressCommand,
+  buildInstallBrowserEgressCommand,
+  buildRetireBrowserEgressCommand,
+  clearBrowserEgressCommand,
+  installBrowserEgressBody,
+  readBrowserEgressLease,
+  stopAllBrowserEgressLines,
+} from "./browser-egress.js";
 import { assignedBrowserProfiles, browserExecLines } from "./browser-launch.js";
+
+export { BROWSER_EGRESS_PROXY_CONFIGURED_EXIT };
+
 import { browserRunningFunction } from "./browser-process.js";
 import { browserReadyCommand } from "./browser-ready.js";
 import { controlX11vncLines } from "./control-x11vnc.js";
@@ -358,27 +373,6 @@ function browserSessionBusLines(index: number | undefined, env: DesktopEnvironme
   return [`if [ -r ${bus} ]; then . ${bus}; else unset DBUS_SESSION_BUS_ADDRESS; fi`];
 }
 
-function browserEgressPath(screenId: string) {
-  return `/tmp/rakazo/browser-egress-${browserKeyForScreen(screenId)}`;
-}
-
-function clearBrowserEgressCommand(screenId: string, keepLease = false) {
-  const file = shellQuote(browserEgressPath(screenId));
-  return [
-    `if [ -f ${file} ]; then`,
-    `  egress_pid=$(sed -n '2p' ${file})`,
-    `  egress_instance=$(sed -n '4p' ${file})`,
-    // Chromium caches the PAC. Keep its lease until Chromium is confirmed stopped.
-    keepLease
-      ? `  egress_lease=$(sed -n '1p' ${file}); printf '%s\\n' "$egress_lease" >${file}`
-      : `  rm -f -- ${file}`,
-    '  if [ -n "$egress_pid" ] && [ -n "$egress_instance" ]; then',
-    '    rakazo-browser-egress --stop "$egress_pid" "$egress_instance" 2>/dev/null || true',
-    "  fi",
-    "fi",
-  ].join("\n");
-}
-
 function browserLauncherCommand(
   index: number | undefined,
   screenId: string,
@@ -574,6 +568,7 @@ export function resetDesktopRuntimeCommand(env = DEFAULT_DESKTOP_ENV) {
     `pkill -f ${shellQuote(gatewayPattern)} || true`,
     "sleep 0.1",
     `pkill -KILL -f ${shellQuote(gatewayPattern)} || true`,
+    ...stopAllBrowserEgressLines(),
     stopAllDesktopBrowsersCommand(env),
     "for marker in /tmp/rakazo/browser-profile-*; do",
     '  [ -f "$marker" ] || continue',
@@ -586,7 +581,7 @@ export function resetDesktopRuntimeCommand(env = DEFAULT_DESKTOP_ENV) {
     "done",
     // Retire the default image's legacy primary VNC process too.
     "pkill -f '^([^ ]*/)?x11vnc .* -rfbport 5900( |$)' || true",
-    `rm -f ${TARGETS}/view-* ${TARGETS}/control-* /tmp/rakazo/browser-pid-* /tmp/rakazo/browser-profile-* /tmp/rakazo/browser-launch-*`,
+    `rm -f ${TARGETS}/view-* ${TARGETS}/control-* /tmp/rakazo/browser-pid-* /tmp/rakazo/browser-profile-* /tmp/rakazo/browser-launch-* /tmp/rakazo/browser-egress-*`,
   ].join("\n");
 }
 
@@ -708,7 +703,9 @@ function renderStopExtraScreenCommand(
     "set -eu",
     // Stop every client before touching browser state or recycling the display.
     renderStopScreenTransportsCommand(index, env),
+    clearBrowserEgressCommand(screenId, true),
     stopBrowserCommand(screenId, env),
+    clearBrowserEgressCommand(screenId),
     `rm -f /tmp/rakazo/browser-profile-${layout.displayNumber} ${browserLauncherPath(layout.displayNumber)}`,
     ...renderStopScreenSessionCommand(index, env),
     ...(index === 0 && env.preservePrimaryDisplay
@@ -955,50 +952,45 @@ function registryLockCommand(screenId: string) {
   ];
 }
 
-function acceptLeaseCommand(
-  leaseId?: string,
-  release = false,
-  readCurrent = 'sed -n "2p" "$slot"',
-) {
-  return [
-    `incoming=${shellQuote(leaseId ?? "")}`,
-    `current=$(${readCurrent} 2>/dev/null || true)`,
-    'if [ -n "$incoming" ] && [ -n "$current" ] && [ "$incoming" != "$current" ]; then',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-    "  incoming_fence=${incoming##*:}; current_fence=${current##*:}",
-    '  case "$incoming_fence:$current_fence" in *[!0-9:]*|:*|*:) exit 75 ;; esac',
-    release
-      ? // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
-        '  [ "${incoming%:*}" = "${current%:*}" ] && [ "$incoming_fence" -ge "$current_fence" ] || exit 75'
-      : '  [ "$incoming_fence" -gt "$current_fence" ] || exit 75',
-    "fi",
-  ];
-}
-
-function readBrowserEgressLease(screenId: string) {
-  return `sed -n '1p' ${shellQuote(browserEgressPath(screenId))}`;
-}
-
-export const BROWSER_EGRESS_PROXY_CONFIGURED_EXIT = 79;
-
 export function configureBrowserEgressCommand(
   screenId: string,
   leaseId: string,
   env: DesktopEnvironment,
 ) {
-  const marker = shellQuote(browserEgressPath(screenId));
   return [
     ...registryLockCommand(screenId),
     ...acceptLeaseCommand(leaseId),
     ...acceptLeaseCommand(leaseId, false, readBrowserEgressLease(screenId)),
     "flock -u 9; exec 9>&-",
-    `if [ -n "\${RAKAZO_BROWSER_PROXY_PAC_URL:-}" ]; then exit ${BROWSER_EGRESS_PROXY_CONFIGURED_EXIT}; fi`,
-    "command -v rakazo-browser >/dev/null && command -v rakazo-browser-egress >/dev/null || exit 78",
-    clearBrowserEgressCommand(screenId, true),
-    stopBrowserCommand(screenId, env),
-    `rm -f -- ${marker}`,
-    `exec rakazo-browser-egress ${marker}`,
+    ...installBrowserEgressBody(screenId, stopBrowserCommand(screenId, env)),
   ].join("\n");
+}
+
+/** Install a browser egress relay for callers that serialize screen state outside the container. */
+export function installBrowserEgressCommand(
+  screenId: string,
+  leaseId: string,
+  env = DEFAULT_DESKTOP_ENV,
+) {
+  return buildInstallBrowserEgressCommand(screenId, leaseId, stopBrowserCommand(screenId, env));
+}
+
+/** Stop a browser egress relay and its Chromium when its lease matches or precedes `leaseId`. */
+export function retireBrowserEgressCommand(
+  screenId: string,
+  leaseId: string | undefined,
+  env = DEFAULT_DESKTOP_ENV,
+) {
+  return buildRetireBrowserEgressCommand(screenId, leaseId, stopBrowserCommand(screenId, env));
+}
+
+/** Remove an earlier or incomplete browser egress marker before starting a screen for `leaseId`. */
+export function clearStaleBrowserEgressCommand(
+  screenId: string,
+  leaseId: string,
+  env = DEFAULT_DESKTOP_ENV,
+) {
+  return buildClearStaleBrowserEgressCommand(screenId, leaseId, stopBrowserCommand(screenId, env));
 }
 
 export function desktopWorkCommand(

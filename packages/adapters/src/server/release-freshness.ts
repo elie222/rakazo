@@ -1,10 +1,9 @@
-import { deadlineSignal, OFFICIAL_REPO_URL, readBoundedJsonResponse } from "@rakazo/core";
+import { DAY_MS, deadlineSignal, OFFICIAL_REPO_URL, readBoundedJsonResponse } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 
 const API = `https://api.github.com/repos${new URL(OFFICIAL_REPO_URL).pathname}`;
 const STABLE_TAG = /^v\d+\.\d+\.\d+$/;
 const COMMIT = /^[0-9a-f]{40}$/;
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** Releases ship every few days; two weeks behind means fixes the operator is missing. */
 const BEHIND_AFTER_DAYS = 14;
 /** One lookup per process per period, failures included, so admin page views never reach out. */

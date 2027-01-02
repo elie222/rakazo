@@ -6,8 +6,6 @@ import {
   leaveThreadWindow,
   openThreadWindow,
   peerExchangeLines,
-  projectBotMentions,
-  projectMessageReactions,
   spaceAvailabilityGeneration,
   waitForSpaceChange,
 } from "@rakazo/core";
@@ -19,7 +17,6 @@ import type { SavedChatsScope } from "../inbox/saved-chats";
 import { liveSavedChatsScope } from "../inbox/saved-chats";
 import type { ThreadScrollBehavior } from "./scroll/thread-scroll";
 import type { ThreadJumpAnchor } from "./thread-jump";
-import { matchDepth } from "./thread-jump";
 
 /** The page a search jump pinned the chat to, until it rejoins the live thread. */
 export type PinnedThreadWindow = {
@@ -59,8 +56,6 @@ export type ThreadJump = ThreadWindow & {
   setShowingSaved: (showing: boolean) => void;
   /** Shows the saved copy on disk when a jump fails on an otherwise blank chat. */
   showSavedFallback?: (scope: SavedChatsScope) => void;
-  /** Runs once the chat shows its latest messages because the one asked for is gone. */
-  onMissing?: () => void;
 };
 
 /** Leaves a pinned page for the live thread, which mounts at the latest message. */
@@ -79,18 +74,10 @@ export function showLatestThread(thread: ThreadWindow) {
   thread.commitSnap(snap && pinned ? leaveThreadWindow(snap, pinned.newerCursor) : snap);
 }
 
-/** Opens the page around a message, at the words to find in it, and pins the chat to it. */
+/** Opens the page around a message and pins the chat to it. */
 export async function applyThreadMessageJump(
   jump: ThreadJump,
-  target: {
-    sideThreadId?: string;
-    botId?: string;
-    groupId?: string;
-    messageId: string;
-    words?: string;
-    /** Runs right before the chat moves, so a jump that is stopped or fails leaves things as they are. */
-    onArrive?: () => void;
-  },
+  target: { sideThreadId?: string; botId?: string; groupId?: string; messageId: string },
   signal: AbortSignal,
 ) {
   const threadTarget = target.groupId
@@ -185,19 +172,12 @@ export async function applyThreadMessageJump(
     jump.setShowingSaved(false);
     throw pageResult.reason;
   }
-  target.onArrive?.();
   const page = pageResult.value;
   // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
   const transcript = foldPeerReplies(page.messages, { includePeerReceipts: true });
   const receiptId = jumpTargetId(transcript, target.messageId);
-  const lineId = peerExchangeLines(transcript).lineOf.get(receiptId) ?? receiptId;
-  // New bots are announced in the reply that follows, and a reaction sits beneath its message.
-  const messageId =
-    projectBotMentions(transcript.messages).foldedInto.get(lineId) ??
-    projectMessageReactions(transcript.messages).foldedInto.get(lineId) ??
-    lineId;
-  const found = page.messages.find((message) => message.id === messageId);
-  const targetInPage = Boolean(found);
+  const messageId = peerExchangeLines(transcript).lineOf.get(receiptId) ?? receiptId;
+  const targetInPage = page.messages.some((message) => message.id === messageId);
   const opened = targetInPage ? openThreadWindow<MobileMessage, MobileSnapshot>(snap, page) : null;
   jump.expandedHistoryThread.current = targetInPage ? page.threadId : null;
   jump.pinnedAroundRef.current = opened
@@ -209,10 +189,7 @@ export async function applyThreadMessageJump(
         jumpId,
       }
     : null;
-  jump.jumpAnchor.current.begin(
-    targetInPage ? messageId : null,
-    found && target.words ? matchDepth(found, target.words) : 0,
-  );
+  jump.jumpAnchor.current.begin(targetInPage ? messageId : null);
   jump.jumpScrollTarget.current = targetInPage ? messageId : null;
   jump.newerLoadFailed.current = false;
   jump.joinPinnedAfterLayout.current = null;
@@ -232,7 +209,6 @@ export async function applyThreadMessageJump(
   }
   jump.commitSnap(next);
   jump.setShowingSaved(false);
-  if (!targetInPage) jump.onMissing?.();
 }
 
 /** Provider recovery belongs to the live end; a page with newer messages still to load hides it. */

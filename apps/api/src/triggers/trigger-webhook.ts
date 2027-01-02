@@ -1,3 +1,4 @@
+import type { AppTriggerRuntimeEnv } from "@rakazo/adapters";
 import {
   AppTriggerService,
   configuredAppTriggerRegistry,
@@ -34,14 +35,16 @@ const OAuthCompleteBodySchema = z.object({
 
 export function createAppTriggerService(
   prisma: PrismaClient,
-  env: { encryptionKey: string; webOrigin: string },
+  env: AppTriggerRuntimeEnv & { webOrigin: string },
 ): AppTriggerService {
   const apiOrigin = process.env.API_URL?.trim() || env.webOrigin;
-  const registry = configuredAppTriggerRegistry({
-    ...process.env,
-    API_URL: apiOrigin,
-    ENCRYPTION_KEY: env.encryptionKey,
-  });
+  const registry = configuredAppTriggerRegistry(
+    {
+      ...process.env,
+      API_URL: apiOrigin,
+    },
+    env,
+  );
   return new AppTriggerService(prisma, registry, {
     encryptionKey: env.encryptionKey,
     apiOrigin,

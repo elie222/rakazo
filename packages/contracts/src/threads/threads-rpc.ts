@@ -13,6 +13,12 @@ import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
 import { CodeModeActivity } from "./code-mode.js";
+import {
+  DashboardDismissInputSchema,
+  DashboardDismissOutputSchema,
+  DashboardListInputSchema,
+  DashboardListOutputSchema,
+} from "./dashboard.js";
 import { ProductEventSchema } from "./events.js";
 import {
   ExternalConversationAsksSchema,
@@ -20,7 +26,7 @@ import {
   UpdateExternalConversationPolicyInput,
 } from "./external-conversations.js";
 import { MessageReactionSchema } from "./reactions.js";
-import { SEARCH_QUERY_MAX_LENGTH, SearchHitKindSchema, SearchQueryOutputSchema } from "./search.js";
+import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
 import { CartItemSchema, PinnedMessageSchema, ThreadMessageSchema } from "./thread-message.js";
 import {
@@ -293,7 +299,7 @@ export const threadsRpc = {
     /** Answers a tool's question card while its call waits; only the run's own user may. */
     answerToolQuestion: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           messageId: Id,
           action: z.enum(["accept", "decline"]),
           values: z
@@ -307,6 +313,7 @@ export const threadsRpc = {
     markRead: oc
       .input(
         chatTarget.safeExtend({
+          expectedThreadId: Id.optional(),
           // Highest sequence the client has actually rendered. Caps the advance so a cached
           // transcript cannot acknowledge unseen messages (rakazo#8449); omitted reads to latest.
           displayedSeq: z.number().int().nonnegative().optional(),
@@ -450,16 +457,7 @@ export const threadsRpc = {
   },
   search: {
     query: oc
-      .input(
-        z.object({
-          q: z.string().max(SEARCH_QUERY_MAX_LENGTH),
-          /** Only hits of this kind, unless a chat is given. */
-          kind: SearchHitKindSchema.optional(),
-          /** Only messages in this bot's or group's chat whose own text matches, whatever `kind` says. */
-          botId: Id.optional(),
-          groupId: Id.optional(),
-        }),
-      )
+      .input(z.object({ q: z.string().max(SEARCH_QUERY_MAX_LENGTH) }))
       .output(SearchQueryOutputSchema),
   },
   links: {
@@ -490,5 +488,11 @@ export const threadsRpc = {
           .refine(answersOrDismisses, ANSWERS_OR_DISMISSES),
       )
       .output(z.object({ ok: z.literal(true) })),
+  },
+  dashboard: {
+    /** Pending and recently resolved interactive approval/question cards across visible bots. */
+    list: oc.input(DashboardListInputSchema).output(DashboardListOutputSchema),
+    /** Dismiss/clear a pending interactive card directly from the Dashboard. */
+    dismiss: oc.input(DashboardDismissInputSchema).output(DashboardDismissOutputSchema),
   },
 };

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type * as TimersPromises from "node:timers/promises";
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { SandboxDamagedError } from "@rakazo/adapter-kit";
+import { SandboxDamagedError, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,10 @@ import {
   FakeBoatApi,
   fakeBoatProvider,
 } from "../providers/computer/boat/boat-sandbox.test-support.js";
+import {
+  BoatSimulation,
+  loseReply,
+} from "../providers/computer/boat/boat-simulation.test-support.js";
 import { InMemoryJobQueue } from "../runs/wakeups/wakeup.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
 import { ComputerRecoveryRequiredError, provisionComputer } from "./computer-lifecycle.js";
@@ -55,13 +59,9 @@ async function damagedComputer(damage: "resume_heals" | "persists" = "resume_hea
   // The adapter binds the API's methods when it is built, so spy first.
   const stop = vi.spyOn(FakeBoatApi.prototype, "stop");
   const resume = vi.spyOn(FakeBoatApi.prototype, "resume");
-  const api = new FakeBoatApi();
+  const api = new BoatSimulation();
   const sandbox = fakeBoatProvider(api);
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-    if (init?.method !== "PUT") return api.serveDownload(String(url));
-    api.completeUpload(String(url), new Uint8Array(init.body as Buffer));
-    return new Response(null, { status: 204 });
-  });
+  api.routeTransfers();
   const home = new LocalAgentHomeStore(path.join(root, "homes"));
   const first = await sandbox.provision({ botId: "bot", homePath: root }, context);
   const write = (name: string) =>
@@ -86,6 +86,8 @@ async function damagedComputer(damage: "resume_heals" | "persists" = "resume_hea
     scope: "dedicated",
     state: "running",
     providerRef: first.providerRef as string | null,
+    pendingCreateKey: null as string | null,
+    pendingCreateTemplate: null as string | null,
     kind: "boat",
     controlHolder: "none",
     controlLeaseId: null,
@@ -114,6 +116,8 @@ async function damagedComputer(damage: "resume_heals" | "persists" = "resume_hea
     computerRun: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       createMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     run: { findFirst: vi.fn().mockResolvedValue(null) },
     space: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -160,6 +164,19 @@ describe("a computer whose system is damaged", () => {
     ]);
   });
 
+  it("keeps the recovered disk when the first resume succeeds but its reply is lost", async () => {
+    const { api, deps, row, first, resume, stop } = await damagedComputer();
+    api.next("resume", { after: loseReply });
+
+    const ref = await provisionComputer(deps, row.id, context);
+
+    expect(stop.mock.calls.filter(([request]) => request.stopRequest?.force)).toHaveLength(1);
+    expect(resume).toHaveBeenCalledTimes(2);
+    expect(api.creates).toHaveLength(1);
+    expect(row).toMatchObject({ state: "running", providerRef: first.providerRef });
+    expect(text(await deps.sandbox.readFile(ref, "snapshot.txt", context))).toBe("snapshot.txt");
+  });
+
   it("is recovered when its damage first shows while laying out the workspace", async () => {
     const { api, deps, row, first } = await damagedComputer();
     // Already prepared in this process, so only a team computer's layout runs a command.
@@ -187,6 +204,32 @@ describe("a computer whose system is damaged", () => {
     expect(row).toMatchObject({ state: "running", providerRef: ref.providerRef });
     // The older copy is stopped, not deleted.
     expect(api.state(first.id)).toBe("archived");
+  });
+
+  it("reclaims a billed replacement after both replies disappear and the worker restarts", async () => {
+    const { api, deps, row, first } = await damagedComputer();
+    api.delete(first.id);
+    for (let i = 0; i < 2; i++)
+      api.next("create", {
+        before: () => {
+          expect(row.pendingCreateKey).toBeTruthy();
+        },
+        after: loseReply,
+      });
+
+    await expect(provisionComputer(deps, row.id, context)).rejects.toBeInstanceOf(
+      SandboxUnresponsiveError,
+    );
+    expect(row.pendingCreateKey).toBeTruthy();
+    expect(api.creates).toHaveLength(2);
+    // A new lookup would choose a plain machine while the snapshot is being saved.
+    for (const snapshot of api.savedSnapshots.values()) snapshot.status = "saving";
+    const sandbox = fakeBoatProvider(api);
+    const ref = await provisionComputer({ ...deps, sandbox }, row.id, context);
+
+    expect(api.creates).toHaveLength(2);
+    expect(row).toMatchObject({ providerRef: ref.id, pendingCreateKey: null, state: "running" });
+    expect(text(await sandbox.readFile(ref, "saved.txt", context))).toBe("saved.txt");
   });
 
   it("is replaced by one new computer when the one it just created is damaged", async () => {

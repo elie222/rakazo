@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { LiveThreadMessage } from "@rakazo/core";
 import { resolveComposerSendPlan } from "@rakazo/core";

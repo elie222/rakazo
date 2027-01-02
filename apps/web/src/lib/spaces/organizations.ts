@@ -6,8 +6,14 @@ import {
   refreshQueriesAfterSignal,
 } from "@rakazo/core";
 import type { QueryFilters } from "@tanstack/react-query";
-import { queryOptions, useQuery } from "@tanstack/react-query";
-import { queryClient, spaceQueries, useQueryUserId } from "../query/query";
+import { hashKey, queryOptions, useQuery } from "@tanstack/react-query";
+import {
+  lastChatKey,
+  queryClient,
+  spaceQueries,
+  spaceSeedKey,
+  useQueryUserId,
+} from "../query/query";
 import { ORGANIZATION_SPACES_STORAGE_KEY, rpc, selectedSpaceId, selectSpace } from "../query/rpc";
 
 export type Organization = OrganizationList["organizations"][number];
@@ -103,7 +109,8 @@ export function landingSpaceId(organization: Organization): string {
 
 /**
  * Called as the selection moves from one Space to another. Crossing into another organization
- * remembers where the user was in the one being left and drops what was cached for its Spaces.
+ * remembers where the user was in the one being left and drops its Space queries other than the
+ * saved bootstrap seed and last chat, so switching back paints from cache while refreshing.
  */
 export async function leaveOrganization(
   userId: string | null,
@@ -123,9 +130,17 @@ export async function leaveOrganization(
   window.setTimeout(() => {
     const current = selectedSpaceId();
     if (current && from.spaceIds.includes(current)) return;
-    for (const spaceId of [...from.spaceIds, null]) {
-      queryClient.removeQueries({ queryKey: spaceQueries(userId, spaceId).key() });
+    for (const spaceId of from.spaceIds) {
+      const preserved = new Set([
+        hashKey(spaceSeedKey(userId, spaceId)),
+        hashKey(lastChatKey(userId, spaceId)),
+      ]);
+      queryClient.removeQueries({
+        queryKey: spaceQueries(userId, spaceId).key(),
+        predicate: ({ queryKey }) => !preserved.has(hashKey(queryKey)),
+      });
     }
+    queryClient.removeQueries({ queryKey: spaceQueries(userId, null).key() });
   }, 0);
 }
 

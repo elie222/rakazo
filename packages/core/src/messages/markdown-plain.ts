@@ -11,15 +11,11 @@ const MAX_PREVIEW_SOURCE = 4_096;
 /**
  * Markdown source → a single plain line for previews and notifications.
  * `maxSource` caps how much source is read; a caller that converts content the
- * user explicitly asked for, one line at a time, can raise it. `drawAddress` gives the words
- * a chat draws: web addresses as it returns them, tags as typed, and no image descriptions.
+ * user explicitly asked for, one line at a time, can raise it.
  */
 export function plainTextFromMarkdown(
   markdown: string,
-  {
-    maxSource = MAX_PREVIEW_SOURCE,
-    drawAddress,
-  }: { maxSource?: number; drawAddress?: (address: string) => string } = {},
+  { maxSource = MAX_PREVIEW_SOURCE }: { maxSource?: number } = {},
 ): string {
   // Fixed one-char tokens: literal mark characters are stashed first so tokens
   // never collide, and token length stays constant regardless of input — an
@@ -43,7 +39,7 @@ export function plainTextFromMarkdown(
 
   const source = boundedPreviewSource(markdown, maxSource);
   let text = source.text.replaceAll(PAYLOAD_MARK, markToken);
-  text = takeFencedCode(text, stash, source.truncated || Boolean(drawAddress));
+  text = takeFencedCode(text, stash, source.truncated);
   // Recognize the closing marker before inline formatting changes the line.
   text = text.replace(
     /(^|\n)( {0,3}#{1,6}(?=[ \t])[^\n]*?)[ \t]#+[ \t]*(?=\n|$)/g,
@@ -55,18 +51,12 @@ export function plainTextFromMarkdown(
   text = takeInlineCode(text, stash);
   text = takeEscapes(text, stash);
   // Autolinks may contain stashed escapes; flatten only those literal payloads.
-  const address = (url: string) => {
-    const literal = restore(url);
-    return stash(drawAddress ? drawAddress(literal) : literal);
-  };
-  text = takeLinks(text, Boolean(drawAddress))
-    .replace(/<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*)>/g, (_match, url: string) => address(url))
-    .replace(/<([^<>\s]+)>/g, (match, email: string) =>
-      isEmail(email) ? stash(restore(email)) : match,
-    );
-  if (drawAddress) text = text.replace(BARE_URL, address);
-  else text = stripHtmlTags(text);
-  text = stripUnderscoreEmphasis(text);
+  text = takeLinks(text)
+    .replace(/<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*)>/g, (_match, url: string) =>
+      stash(restore(url)),
+    )
+    .replace(/<([^<>\s]+@[^<>\s]+\.[^<>\s]+)>/g, (_match, email: string) => stash(restore(email)));
+  text = stripUnderscoreEmphasis(stripHtmlTags(text));
   // Table rows keep only their cells; a separator row is pure syntax.
   // flattenTableRows also strips heading/list/quote/break markers per line so
   // it can see them: a marked line interrupts the table instead of becoming a
@@ -75,10 +65,9 @@ export function plainTextFromMarkdown(
   // Emphasis needs CommonMark flanking: the opener is followed by a non-space
   // and the closer is preceded by one, so `2 * y * 3` and `2 ** 3 ** 4` keep
   // their operators. A preview that is only an empty marker pair stays empty.
-  text = flattenTableRows(text, drawAddress ? " " : ", ")
+  text = flattenTableRows(text)
     .replace(/^\s*(?:\*\*[ \t]*\*\*|\*[ \t]+\*)\s*$/, "")
-    // An opener that nothing closes takes the rest of its line, so later ones do not search it again.
-    .replace(/\*\*(?=\S)(?:(.*?\S)\*\*|.*)/g, (match, bold?: string) => bold ?? match)
+    .replace(/(\*\*)(?=\S)(.*?\S)\1/g, "$2")
     .replace(/(\*)(?=\S)([^*\n]*[^*\s])\1/g, "$2")
     .replace(/~~(.*?)~~/g, "$1");
   // Entities decode last, outside stashed code, so `&amp;` in code stays literal.
@@ -87,16 +76,6 @@ export function plainTextFromMarkdown(
     decodeHtmlEntities(part).replaceAll(PAYLOAD_MARK, markToken),
   );
   return restore(text).replace(/\s+/g, " ").trim();
-}
-
-/** A bare web address, without the punctuation that ends a sentence or closes a wrapper after it. */
-export const BARE_URL =
-  /https?:\/\/[^\s<>|"'`，。、；：！？）】」]*[^\s<>|"'`，。、；：！？）】」.,;:!?*_~)\]]/gi;
-
-/** `name@host.tld`, checked in one pass: a pattern for it backtracks on a long run of `@` and `.`. */
-function isEmail(text: string): boolean {
-  const at = text.indexOf("@", 1);
-  return at > 0 && text.lastIndexOf(".", text.length - 2) > at + 1;
 }
 
 const TABLE_ROW = /^\s*\|(.+)\|\s*$/;
@@ -124,12 +103,12 @@ function stripLineMarker(line: string): string {
 }
 
 /** Row text → "a, b"; edge pipes only produce empty ends, which drop out. */
-function tableCells(line: string, separator: string): string {
+function tableCells(line: string): string {
   return line
     .split("|")
     .map((cell) => cell.trim())
     .filter(Boolean)
-    .join(separator);
+    .join(", ");
 }
 
 /**
@@ -143,7 +122,7 @@ function tableCells(line: string, separator: string): string {
  * table — but a quoted stand-alone row like `> | a |` still flattens, while a
  * marked separator row stays syntax.
  */
-function flattenTableRows(text: string, separator: string): string {
+function flattenTableRows(text: string): string {
   const out: string[] = [];
   let inTable = false;
   let prevHadPipe = false;
@@ -156,7 +135,7 @@ function flattenTableRows(text: string, separator: string): string {
       prevFlattened = false;
       // A separator row stays syntax even behind a quote or list marker.
       if (!isTableSeparator(line)) {
-        out.push(TABLE_ROW.test(line) ? tableCells(line, separator) : line);
+        out.push(TABLE_ROW.test(line) ? tableCells(line) : line);
       }
       continue;
     }
@@ -168,7 +147,7 @@ function flattenTableRows(text: string, separator: string): string {
       continue;
     }
     if (inTable) {
-      out.push(tableCells(line, separator));
+      out.push(tableCells(line));
       prevHadPipe = true;
       prevFlattened = true;
       continue;
@@ -177,12 +156,12 @@ function flattenTableRows(text: string, separator: string): string {
       if (prevHadPipe) {
         inTable = true;
         // A header written without outer pipes was emitted raw; flatten it now.
-        if (!prevFlattened) out[out.length - 1] = tableCells(out[out.length - 1] ?? "", separator);
+        if (!prevFlattened) out[out.length - 1] = tableCells(out[out.length - 1] ?? "");
       }
       continue;
     }
     if (TABLE_ROW.test(line)) {
-      out.push(tableCells(line, separator));
+      out.push(tableCells(line));
       prevFlattened = true;
     } else {
       out.push(line);
@@ -272,24 +251,34 @@ export function truncatePlainText(text: string, maxChars: number): string {
   return text.slice(0, textBoundary(text, maxChars));
 }
 
-/**
- * For each position, the `>` that closes a tag whose rest starts there, ignoring `>` inside quoted
- * attributes, or -1. Read once from the end, so many unclosed tags do not each scan the text.
- */
-function htmlTagCloses(text: string): Int32Array {
-  const closes = new Int32Array(text.length + 1).fill(-1);
-  const next: Record<string, number> = { ">": -1, '"': -1, "'": -1 };
-  for (let i = text.length - 1; i >= 0; i--) {
-    const ch = text[i] ?? "";
-    const seen = next[ch];
-    if (seen === undefined) closes[i] = closes[i + 1] ?? -1;
-    else if (ch === ">") closes[i] = i;
-    else if (seen !== -1) closes[i] = closes[seen + 1] ?? -1;
-    // An unclosed quote ends at the first `>`, or else at the end so attribute text cannot leak.
-    else closes[i] = next[">"] === -1 ? text.length - 1 : (next[">"] ?? -1);
-    if (seen !== undefined) next[ch] = i;
+/** Matching `>` for a tag at `<`, ignoring `>` inside quoted attributes. */
+function htmlTagClose(text: string, open: number): number {
+  if (text.startsWith("<!--", open)) {
+    const close = text.indexOf("-->", open + 4);
+    return close === -1 ? text.length - 1 : close + 2;
   }
-  return closes;
+  let quote: '"' | "'" | undefined;
+  let gtInOpenQuote = -1;
+  for (let i = open + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) {
+        quote = undefined;
+        gtInOpenQuote = -1;
+        continue;
+      }
+      if (ch === ">" && gtInOpenQuote === -1) gtInOpenQuote = i;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === ">") return i;
+  }
+  if (gtInOpenQuote !== -1) return gtInOpenQuote;
+  // Unclosed quote with no `>`: consume the rest so attribute text cannot leak.
+  return quote && text.length > open + 1 ? text.length - 1 : -1;
 }
 
 // A tag opens with `!`, `?`, or a name of letters, digits and hyphens followed by
@@ -305,17 +294,9 @@ function isHtmlTagStart(text: string, at: number): boolean {
 function stripHtmlTags(text: string): string {
   let out = "";
   let i = 0;
-  let closes: Int32Array | undefined;
   while (i < text.length) {
     if (text[i] === "<" && isHtmlTagStart(text, i)) {
-      let close: number;
-      if (text.startsWith("<!--", i)) {
-        const end = text.indexOf("-->", i + 4);
-        close = end === -1 ? text.length - 1 : end + 2;
-      } else {
-        closes ??= htmlTagCloses(text);
-        close = closes[i + 1] ?? -1;
-      }
+      const close = htmlTagClose(text, i);
       if (close !== -1) {
         out += " ";
         i = close + 1;
@@ -355,90 +336,129 @@ function boundedPreviewSource(
 function takeFencedCode(
   text: string,
   stash: (payload: string) => string,
-  runsToEnd: boolean,
+  truncated: boolean,
 ): string {
   const lines = text.split("\n");
-  const fences = lines.map((line) => {
-    const [, marker = "", info = ""] = OPEN_FENCE.exec(line) ?? [];
-    const char = marker.charAt(0);
-    return { char, length: marker.length, info, closes: char !== "" && !info.trim() };
-  });
-  // The longest closing fence below each opener, so one that nothing closes costs no scan.
-  const below = new Map<number, number>();
-  const longest: Record<string, number> = {};
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const { char, length, closes } = fences[i]!;
-    if (!char) continue;
-    below.set(i, longest[char] ?? 0);
-    if (closes) longest[char] = Math.max(longest[char] ?? 0, length);
-  }
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const open = fences[i];
-    if (!open?.char || (open.char === "`" && open.info.includes("`"))) {
-      out.push(lines[i] ?? "");
+    const line = lines[i] ?? "";
+    const open = line.match(OPEN_FENCE);
+    const marker = open?.[1];
+    if (!marker) {
+      out.push(line);
       continue;
     }
-    if ((below.get(i) ?? 0) < open.length) {
-      // The cap removed the closing fence, or a chat draws all the rest as code. Keep the
-      // body verbatim: the opener stays out, and later passes cannot strip the code.
-      if (runsToEnd) {
-        out.push(stash(lines.slice(i + 1).join("\n")));
+    const fenceChar = marker[0];
+    if (fenceChar === "`" && (open?.[2] ?? "").includes("`")) {
+      out.push(line);
+      continue;
+    }
+    const body: string[] = [];
+    let closed = false;
+    // Blank-info fence lines are the only closers. If this scan sees none,
+    // no later opener can close either, so the tail is not scanned again.
+    let sawCloser = false;
+    let j = i + 1;
+    for (; j < lines.length; j++) {
+      const close = lines[j]?.match(OPEN_FENCE);
+      const closeMarker = close?.[1];
+      if (closeMarker && (close?.[2] ?? "").trim() === "") {
+        sawCloser = true;
+        if (closeMarker[0] === fenceChar && closeMarker.length >= marker.length) {
+          closed = true;
+          break;
+        }
+      }
+      body.push(lines[j] ?? "");
+    }
+    if (!closed) {
+      // The cap removed the closing fence. Keep the body verbatim: the opener
+      // stays out of the preview, and later passes cannot strip the code.
+      if (truncated && j === lines.length) {
+        out.push(stash(body.join("\n")));
         break;
       }
-      out.push(lines[i] ?? "");
+      out.push(line);
+      if (!sawCloser) {
+        for (let k = i + 1; k < lines.length; k++) out.push(lines[k] ?? "");
+        break;
+      }
       continue;
     }
-    let close = i + 1;
-    for (let fence = fences[close]; fence; fence = fences[++close])
-      if (fence.closes && fence.char === open.char && fence.length >= open.length) break;
-    out.push(stash(lines.slice(i + 1, close).join("\n")));
-    i = close;
+    out.push(stash(body.join("\n")));
+    i = j;
   }
   return out.join("\n");
 }
 
 function takeInlineCode(text: string, stash: (payload: string) => string): string {
-  // Every second part is a run of backticks, which the next run of the same length closes.
-  const parts = text.split(/(`+)/);
-  const last = new Map(parts.map((part, i) => [part, i]));
   let out = "";
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i] ?? "";
-    if (i % 2 && last.get(part) !== i) {
-      const close = parts.indexOf(part, i + 1);
-      out += stash(parts.slice(i + 1, close).join(""));
-      i = close;
-    } else out += part;
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== "`") {
+      out += text[i];
+      i += 1;
+      continue;
+    }
+    let n = 0;
+    while (text[i + n] === "`") n += 1;
+    const close = findInlineCodeClose(text, i + n, n);
+    if (close === -1) {
+      out += text.slice(i, i + n);
+      i += n;
+      continue;
+    }
+    out += stash(text.slice(i + n, close));
+    i = close + n;
   }
   return out;
 }
 
-/** Links as their labels, and images as their descriptions unless those are left out. */
-function takeLinks(text: string, skipImages: boolean): string {
-  if (!text.includes("](")) return text;
-  const closeBracket = closerAt(text, "[", "]");
-  const closeParen = closerAt(text, "(", ")");
-  // The labels being read, innermost last: where each ends, and where the text goes on after it.
-  const labels: Array<[end: number, next: number]> = [];
+function findInlineCodeClose(text: string, from: number, n: number): number {
+  for (let i = from; i < text.length; i++) {
+    if (text[i] !== "`") continue;
+    let m = 0;
+    while (text[i + m] === "`") m += 1;
+    if (m === n) return i;
+    i += m - 1;
+  }
+  return -1;
+}
+
+function takeLinks(text: string): string {
+  return takeLinksRange(text, closerAt(text, "[", "]"), closerAt(text, "(", ")"), 0, text.length);
+}
+
+function takeLinksRange(
+  text: string,
+  closeBracket: Array<number | undefined>,
+  closeParen: Array<number | undefined>,
+  start: number,
+  end: number,
+): string {
   let out = "";
-  for (let i = 0; i < text.length; i++) {
-    const [limit, next] = labels.at(-1) ?? [text.length, 0];
-    if (i === limit) {
-      labels.pop();
-      i = next;
-      continue;
+  let i = start;
+  while (i < end) {
+    const image = text[i] === "!" && i + 1 < end && text[i + 1] === "[";
+    if (image || text[i] === "[") {
+      const open = image ? i + 1 : i;
+      const labelEnd = closeBracket[open];
+      if (
+        labelEnd !== undefined &&
+        labelEnd < end &&
+        labelEnd + 1 < end &&
+        text[labelEnd + 1] === "("
+      ) {
+        const destEnd = closeParen[labelEnd + 1];
+        if (destEnd !== undefined && destEnd < end) {
+          out += takeLinksRange(text, closeBracket, closeParen, open + 1, labelEnd);
+          i = destEnd + 1;
+          continue;
+        }
+      }
     }
-    const image = text[i] === "!" && text[i + 1] === "[";
-    const open = image ? i + 1 : i;
-    const end = closeBracket[open] ?? limit;
-    const destEnd = text[end + 1] === "(" ? (closeParen[end + 1] ?? limit) : limit;
-    if (destEnd >= limit) out += text[i];
-    else if (image && skipImages) i = destEnd;
-    else {
-      labels.push([end, destEnd]);
-      i = open;
-    }
+    out += text[i];
+    i += 1;
   }
   return out;
 }
