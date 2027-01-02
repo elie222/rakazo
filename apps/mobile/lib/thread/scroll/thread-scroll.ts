@@ -52,13 +52,19 @@ export function threadScrollDistanceFromEnd({
   return Math.max(0, contentHeight - viewportHeight - contentOffsetY);
 }
 
+/** A reader this close to the end still follows it. */
+const FOLLOW_DISTANCE = 80;
+
 export class ThreadScrollBehavior {
   private threadKey: string | null = null;
   private laidOut = false;
   private contentReady = false;
   private viewportHeight: number | null = null;
   private contentHeight: number | null = null;
+  private grewAtEnd = false;
   private distanceFromEnd = 0;
+  /** The distance at the last scroll event. Content that grew since does not count. */
+  private scrolledTo = 0;
   private dragging = false;
   private userScrolling = false;
   private pendingFollow = false;
@@ -75,7 +81,9 @@ export class ThreadScrollBehavior {
     this.followingOwnSend = null;
     this.viewportHeight = null;
     this.contentHeight = null;
+    this.grewAtEnd = false;
     this.distanceFromEnd = 0;
+    this.scrolledTo = 0;
     this.dragging = false;
     this.userScrolling = false;
     this.pendingFollow = false;
@@ -111,7 +119,11 @@ export class ThreadScrollBehavior {
     const ownSendAction = this.followingOwnSend;
     const outboxRemoved = previous?.unsentKeys.some((key) => !next.unsentKeys.includes(key));
     if ((messageChanged && next.own) || outboxRemoved) this.followingOwnSend = null;
-    if (!messageChanged && !outboxAdded) return null;
+    if (!messageChanged && !outboxAdded) {
+      // The list follows neither a taller composer nor growth under a reader just short of the end.
+      const follow = this.grewAtEnd && !this.userScrolling && !this.currentState.detached;
+      return follow ? "jump" : null;
+    }
     const initial =
       previous === null || (previous.messageId === null && previous.unsentKeys.length === 0);
     const own = !messageChanged || next.own;
@@ -135,6 +147,7 @@ export class ThreadScrollBehavior {
 
   onUserDragStart(): void {
     this.followingOwnSend = null;
+    this.grewAtEnd = false;
     this.dragging = true;
     this.userScrolling = true;
   }
@@ -147,12 +160,13 @@ export class ThreadScrollBehavior {
     if (this.dragging) return null;
     this.userScrolling = false;
     if (this.followingOwnSend) return this.followingOwnSend;
-    const follow = this.pendingFollow && !this.currentState.detached;
+    const follow = (this.pendingFollow || this.grewAtEnd) && !this.currentState.detached;
     this.pendingFollow = false;
     return follow ? this.jumpToLatest() : null;
   }
 
   onProgrammaticScroll(): void {
+    this.scrolledTo = 0;
     this.pendingFollow = false;
     this.userScrolling = this.dragging;
   }
@@ -161,7 +175,16 @@ export class ThreadScrollBehavior {
     return this.userScrolling;
   }
 
+  /** Every scroll, also one without a drag to track, such as a status bar tap. */
+  onScroll(distanceFromEnd: number): void {
+    this.scrolledTo = distanceFromEnd;
+  }
+
   onContentSizeChanged(height: number): ThreadScrollState {
+    this.grewAtEnd =
+      this.contentHeight !== null &&
+      height > this.contentHeight &&
+      this.scrolledTo <= FOLLOW_DISTANCE;
     this.contentHeight = height;
     return this.onUserScroll(this.distanceFromEnd);
   }
@@ -173,7 +196,7 @@ export class ThreadScrollBehavior {
         ? Number.POSITIVE_INFINITY
         : Math.max(0, this.contentHeight - this.viewportHeight);
     this.distanceFromEnd = Math.min(maxDistance, Math.max(0, distanceFromEnd));
-    const detached = this.distanceFromEnd > 80;
+    const detached = this.distanceFromEnd > FOLLOW_DISTANCE;
     this.currentState = {
       detached,
       unread: detached ? this.currentState.unread || this.pendingFollow : false,

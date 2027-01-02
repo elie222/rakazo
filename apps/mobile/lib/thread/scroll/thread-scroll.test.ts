@@ -184,6 +184,44 @@ describe("mobile thread initial scroll", () => {
     expect(behavior.onContentChanged(false, latestThreadRowKey("m1"))).toBe(null);
   });
 
+  it("follows the latest row when it grows at the end", () => {
+    const behavior = createScrollBehavior();
+    behavior.onLayout(600);
+    behavior.onContentSizeChanged(1800);
+    behavior.onContentChanged(false, latestThreadRowKey("m1"));
+
+    behavior.onContentSizeChanged(1860);
+    expect(behavior.onContentChanged(false, latestThreadRowKey("m1"))).toBe("jump");
+    behavior.onContentSizeChanged(1800);
+    expect(behavior.onContentChanged(false, latestThreadRowKey("m1"))).toBe(null);
+    // A status bar tap left the end without a drag.
+    behavior.onScroll(1200);
+    behavior.onContentSizeChanged(1860);
+    expect(behavior.onContentChanged(false, latestThreadRowKey("m1"))).toBe(null);
+  });
+
+  it.each([
+    { distance: 40, settled: "smooth", grown: "jump" },
+    { distance: 120, settled: null, grown: null },
+  ])("handles growth after a nudge of $distance points", ({ distance, settled, grown }) => {
+    const behavior = createScrollBehavior();
+    behavior.onLayout(600);
+    behavior.onContentSizeChanged(1800);
+    behavior.onContentChanged(false, latestThreadRowKey("m1"));
+    behavior.onUserDragStart();
+    behavior.onScroll(distance);
+    behavior.onUserScroll(distance);
+    behavior.onContentSizeChanged(1860);
+    expect(behavior.onContentChanged(false, latestThreadRowKey("m1"))).toBe(null);
+    behavior.onUserDragEnd();
+    behavior.onContentSizeChanged(1880);
+    expect(behavior.onContentChanged(false, latestThreadRowKey("m1"))).toBe(null);
+    expect(behavior.onUserMomentumEnd()).toBe(settled);
+
+    behavior.onContentSizeChanged(1900);
+    expect(behavior.onContentChanged(false, latestThreadRowKey("m1"))).toBe(grown);
+  });
+
   it("leaves a detached reader in place and records unread messages", () => {
     const behavior = createScrollBehavior();
     behavior.onLayout();
