@@ -185,7 +185,13 @@ export const integrationsRpc = {
           pluginParts: z.array(PluginPartSchema).min(1).max(2).optional(),
         }),
       )
-      .output(CapabilityInstallSchema),
+      .output(
+        CapabilityInstallSchema.extend({
+          /** After an API import: the operations kept, and those left out because they did not fit. */
+          operationCount: z.number().int().nonnegative().optional(),
+          omittedOperationCount: z.number().int().nonnegative().optional(),
+        }),
+      ),
     /** Add or remove parts of an installed plugin at its pinned version; no parts removes it. */
     pluginParts: oc
       .input(z.object({ id: Id, parts: z.array(PluginPartSchema).max(2) }))

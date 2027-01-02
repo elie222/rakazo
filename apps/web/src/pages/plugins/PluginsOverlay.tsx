@@ -20,6 +20,7 @@ import {
   organizationOfSpace,
   presetsOutsideCatalog,
 } from "@rakazo/core";
+import { omittedOperationsNotice } from "@rakazo/i18n/integration-summary";
 import {
   Button,
   Dialog,
@@ -33,6 +34,7 @@ import {
   DropdownMenuTrigger,
   Input,
   Spinner,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, X } from "lucide-react";
@@ -350,7 +352,7 @@ export function PluginsOverlay({
         authType === "header"
           ? { type: "header" as const, name: authName.trim() }
           : { type: authType === "bearer" ? ("bearer" as const) : ("none" as const) };
-      await client.capabilities.install({
+      const install = await client.capabilities.install({
         kind: sourceKind,
         name,
         source: sourceUrl.trim(),
@@ -363,9 +365,13 @@ export function PluginsOverlay({
               ? { auth }
               : { preset: "custom", auth },
       });
-      sourceForm.setCredential("");
-      sourceForm.setSourceKind(null);
-      setView("manage");
+      if (action === sourceAction.current) {
+        const omitted = omittedOperationsNotice(install);
+        if (omitted) toast(omitted);
+        sourceForm.setCredential("");
+        sourceForm.setSourceKind(null);
+        setView("manage");
+      }
       await refresh();
     } catch (err) {
       if (savedForOauth) {

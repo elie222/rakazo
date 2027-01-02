@@ -2,8 +2,10 @@ import { useLingui } from "@lingui/react/macro";
 import type { McpSourcePreset } from "@rakazo/contracts";
 import type { CatalogMcpServer } from "@rakazo/core";
 import { addMenuPresets, customMcpServerInput, presetAuth } from "@rakazo/core";
+import { omittedOperationsNotice } from "@rakazo/i18n/integration-summary";
 import type { QueryKey } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import { Alert } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { captureSessionScope } from "../../lib/api/verified-scope";
 import { useSave } from "../../lib/query/query";
@@ -60,12 +62,16 @@ export function useCustomSourceForm({
       const sameForm = captureSessionScope();
       const opened = formOpened.current;
       const focused = captureFocus();
-      /** Closes the form as soon as the source is added, while the lists read again behind it. */
+      /**
+       * Closes the form as soon as the source is added, while the lists read again behind it.
+       * False when the form the add was sent from is gone.
+       */
       const closeAfterAdding = () => {
-        if (!sameForm() || formOpened.current !== opened) return;
+        if (!sameForm() || formOpened.current !== opened) return false;
         setCredential("");
         setSourceKind(null);
         setAdding(null);
+        return true;
       };
       const displayName =
         name.trim() ||
@@ -103,7 +109,7 @@ export function useCustomSourceForm({
         closeAfterAdding();
         return { serverId: created.id, focused };
       }
-      await send("capabilities/install", {
+      const install = await send("capabilities/install", {
         kind,
         name: displayName,
         source: url.trim(),
@@ -116,7 +122,8 @@ export function useCustomSourceForm({
               ? { auth }
               : { preset: "custom", auth },
       });
-      closeAfterAdding();
+      const omitted = omittedOperationsNotice(install);
+      if (closeAfterAdding() && focused() && omitted) Alert.alert(omitted);
       return null;
     },
     stale,

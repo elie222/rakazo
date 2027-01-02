@@ -24,3 +24,16 @@ export function inventoryUnavailable() {
 export function inventoryNote() {
   return t`Counts use saved connection status and enabled MCP servers. Personal servers with unknown origins are excluded.`;
 }
+
+/** What to say after an API import that could not keep every operation; null when it kept all. */
+export function omittedOperationsNotice({
+  operationCount,
+  omittedOperationCount,
+}: Pick<RpcOutput<"capabilities/install">, "operationCount" | "omittedOperationCount">) {
+  if (!operationCount || !omittedOperationCount) return null;
+  const total = operationCount + omittedOperationCount;
+  return plural(total, {
+    one: `Added the first ${operationCount} of # operation.`,
+    other: `Added the first ${operationCount} of # operations.`,
+  });
+}

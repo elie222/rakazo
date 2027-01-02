@@ -366,6 +366,8 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         }
         let source = input.source.trim();
         let config = input.config;
+        let operationCount: number | undefined;
+        let omittedOperationCount: number | undefined;
         const credential = input.credential?.trim() || undefined;
         if (
           credential &&
@@ -412,6 +414,8 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           });
           source = prepared.source;
           config = prepared.config;
+          operationCount = prepared.operationCount;
+          omittedOperationCount = prepared.omittedOperationCount;
         }
         if (input.kind === "graphql") {
           const prepared = await prepareGraphqlInstall({
@@ -425,7 +429,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           source = prepared.source;
           config = prepared.config;
         }
-        return await persistCapabilityInstall(context.actor, {
+        const install = await persistCapabilityInstall(context.actor, {
           kind: input.kind,
           name: input.name,
           source,
@@ -434,6 +438,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           operationId: "capabilities.install",
           signal: context.signal,
         });
+        return { ...install, operationCount, omittedOperationCount };
       }),
       pluginPreview: authed.capabilities.pluginPreview.handler(async ({ context, input }) => {
         try {

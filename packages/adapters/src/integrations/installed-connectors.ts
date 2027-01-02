@@ -8,7 +8,7 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
-import { asRecord, cancelResponseBody } from "@rakazo/core";
+import { asRecord } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { allowedCapabilityInstallWhere, availableInSpace, itemSecretIn } from "@rakazo/db";
 import { z } from "zod";
@@ -67,7 +67,7 @@ import {
   isUnavailableInstallCall,
   unavailableInstallError,
 } from "./installed-connector-unavailable.js";
-import { parseOpenApiText } from "./openapi-text.js";
+import { loadOpenApiDocument } from "./openapi-text.js";
 
 const ModelHeaderName = HeaderName.refine(
   (name) => !isSensitiveHeader(name),
@@ -472,7 +472,12 @@ export async function prepareApiInstall(input: {
   remote?: RemoteConnectorDependencies;
   /** Loopback / LAN endpoint escape: operator-configured instance flag. */
   allowPrivateEndpoint?: boolean;
-}): Promise<{ source: string; config: Record<string, unknown>; operationCount: number }> {
+}): Promise<{
+  source: string;
+  config: Record<string, unknown>;
+  operationCount: number;
+  omittedOperationCount?: number;
+}> {
   const remote = { ...input.remote, allowPrivateEndpoint: input.allowPrivateEndpoint };
   if (input.config.preset !== undefined) {
     const prepared = await prepareApiSourcePreset({
@@ -490,6 +495,7 @@ export async function prepareApiInstall(input: {
   assertNoSensitiveQuery(input.source);
   let source = input.source;
   let operationsValue = input.config.operations;
+  let omittedOperationCount: number | undefined;
   if (input.config.openApi === true || input.config.openapi === true) {
     const documentUrl = new URL(input.source);
     const documentHeaders: Record<string, string> = {
@@ -513,6 +519,7 @@ export async function prepareApiInstall(input: {
     );
     source = imported.baseUrl;
     operationsValue = imported.operations;
+    omittedOperationCount = imported.omittedOperationCount;
   }
   await checkConnectorSource(
     () => assertSafeRemoteUrl(source, remote.resolveHostname, remote),
@@ -523,46 +530,7 @@ export async function prepareApiInstall(input: {
     headers,
     operations: operationsValue,
   });
-  return {
-    source,
-    config,
-    operationCount: config.operations.length,
-  };
-}
-
-type DocumentRequest = { url: URL; headers: Record<string, string> };
-
-/** The document's host need not be the API's, so it gets the credential only when it asks. */
-async function loadOpenApiDocument(
-  open: DocumentRequest,
-  keyed: DocumentRequest | undefined,
-  signal?: AbortSignal,
-  remote: RemoteRequestPolicy = {},
-): Promise<Record<string, unknown>> {
-  const safeFetch = createSafeRemoteFetch(remote.fetch, remote.resolveHostname, remote);
-  const deadline = combineSignals(signal, AbortSignal.timeout(15_000));
-  const send = ({ url, headers }: DocumentRequest) => safeFetch(url, { headers, signal: deadline });
-  try {
-    let response = await send(open);
-    if (keyed && (response.status === 401 || response.status === 403)) {
-      cancelResponseBody(response);
-      response = await send(keyed);
-    }
-    if (!response.ok) {
-      cancelResponseBody(response);
-      throw new ConnectionSetupError(`OpenAPI document returned HTTP ${response.status}`);
-    }
-    const size = Number(response.headers.get("content-length") ?? 0);
-    if (size > 2_000_000) {
-      cancelResponseBody(response);
-      throw new ConnectionSetupError("OpenAPI document is too large");
-    }
-    const { text, truncated } = await readBoundedText(response, 2_000_000);
-    if (truncated) throw new ConnectionSetupError("OpenAPI document is too large");
-    return parseOpenApiText(text);
-  } finally {
-    await safeFetch.close().catch(() => undefined);
-  }
+  return { source, config, operationCount: config.operations.length, omittedOperationCount };
 }
 
 const OPENAPI_SERVER_VARIABLE = /\{([^{}]+)\}/g;
@@ -588,6 +556,7 @@ export function importOpenApiDocument(
 ): {
   baseUrl: string;
   operations: ApiOperation[];
+  omittedOperationCount: number;
 } {
   const server = asRecord(Array.isArray(document.servers) ? document.servers[0] : undefined);
   const hasServerUrl = typeof server?.url === "string" && server.url !== "";
@@ -641,6 +610,7 @@ export function importOpenApiDocument(
   }
   const refs: OpenApiRefs = { document, size: 0, literalSizes: new Map() };
   const operations: ApiOperation[] = [];
+  let usableCount = 0;
   for (const [path, pathValue] of Object.entries(paths)) {
     if (!pathValue || typeof pathValue !== "object" || Array.isArray(pathValue)) continue;
     for (const method of ["get", "post", "put", "patch", "delete"] as const) {
@@ -649,6 +619,8 @@ export function importOpenApiDocument(
       const operation = raw as Record<string, unknown>;
       const id = typeof operation.operationId === "string" ? operation.operationId : undefined;
       if (!id) continue;
+      usableCount += 1;
+      if (operations.length >= 100) continue;
       refs.size = 0;
       const properties: Record<string, unknown> = {};
       const required: string[] = [];
@@ -728,14 +700,12 @@ export function importOpenApiDocument(
         headerParameters,
         ...(bodyMediaType && bodyMediaType !== "application/json" ? { bodyMediaType } : {}),
       });
-      if (operations.length >= 100) break;
     }
-    if (operations.length >= 100) break;
   }
   if (operations.length === 0) {
     throw new ConnectionSetupError("OpenAPI document has no operations with operationId");
   }
-  return { baseUrl, operations };
+  return { baseUrl, operations, omittedOperationCount: usableCount - operations.length };
 }
 
 /** Longer same-document `$ref` chains resolve as unknown, like remote and cyclic refs. */
