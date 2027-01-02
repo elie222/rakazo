@@ -924,4 +924,90 @@ describePages("pages", () => {
       error: expect.stringContaining("sidebar pins"),
     });
   });
+
+  it("auto-shares new shared-chat pages with the Space when its policy is enabled, while keeping widgets private", async () => {
+    const ownerCookie = await signup(app, `page-autoshare-owner-${stamp}@rakazo.test`, "Owner");
+    const owner = await rpc<{ userId: string; spaceId: string }>(app, ownerCookie, "me");
+    const space = await db().space.findUniqueOrThrow({
+      where: { id: owner.spaceId },
+      select: { organizationId: true },
+    });
+    const memberCookie = await signup(app, `page-autoshare-member-${stamp}@rakazo.test`, "Member");
+    const member = await rpc<{ userId: string }>(app, memberCookie, "me");
+    await db().member.deleteMany({ where: { userId: member.userId } });
+    await db().member.create({
+      data: {
+        id: `page-autoshare-org-${stamp}`,
+        organizationId: space.organizationId,
+        userId: member.userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    const outsiderCookie = await signup(
+      app,
+      `page-autoshare-outsider-${stamp}@rakazo.test`,
+      "Outsider",
+    );
+
+    await rpc(
+      app,
+      ownerCookie,
+      "spacePolicy/save",
+      {
+        model: null,
+        membersCreateBots: true,
+        sharePagesWithSpace: true,
+        allowedTools: null,
+      },
+      owner.spaceId,
+    );
+
+    const bot = await createBot(app, ownerCookie, "TeamReporter");
+    await sendAndWait(
+      app,
+      ownerCookie,
+      bot.id,
+      {
+        text: `call save_page with ${JSON.stringify({ title: "Team KPIs", source: page("KPIs") })}`,
+      },
+      owner.spaceId,
+    );
+    const created = (await lastResult(bot.id)) as { pageId: string; sharedWithPeople?: boolean };
+    expect(created.sharedWithPeople).toBe(true);
+    expect(await db().page.findUniqueOrThrow({ where: { id: created.pageId } })).toMatchObject({
+      visibility: "people",
+      spaceAccess: "view",
+      spaceFirstVersion: 1,
+    });
+    // A Space member can open the auto-shared page; a non-member cannot.
+    expect(
+      await rpc<PageReview>(
+        app,
+        memberCookie,
+        "pageReviews/get",
+        { pageId: created.pageId },
+        owner.spaceId,
+      ),
+    ).toMatchObject({ id: created.pageId, title: "Team KPIs", owner: false });
+    expect(
+      (await raw(app, outsiderCookie, "pageReviews/get", { pageId: created.pageId })).status,
+    ).toBe(404);
+
+    // Home Screen widget pages stay private so the owner keeps widget functionality.
+    const widgetSource = `/* page-sources\n${JSON.stringify({ sales: { snapshot: { count: 3 }, widget: { layout: "metrics", fields: [{ label: "Count", path: ["count"] }] } } })}\n*/\nconst App = () => (\n  <Page title="Widget">\n    <WidgetPreview source="sales" />\n  </Page>\n);\nexport default App;\n`;
+    await sendAndWait(
+      app,
+      ownerCookie,
+      bot.id,
+      { text: `call save_page with ${JSON.stringify({ title: "Widget", source: widgetSource })}` },
+      owner.spaceId,
+    );
+    const widget = (await lastResult(bot.id)) as { pageId: string; sharedWithPeople?: boolean };
+    expect(widget.sharedWithPeople).toBeUndefined();
+    expect(await db().page.findUniqueOrThrow({ where: { id: widget.pageId } })).toMatchObject({
+      visibility: "private",
+      spaceAccess: null,
+    });
+  });
 });

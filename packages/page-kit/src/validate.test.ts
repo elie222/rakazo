@@ -631,3 +631,38 @@ describe("lists a page reads", () => {
     });
   });
 });
+
+describe("private-only page features", () => {
+  it.each([
+    [
+      "global RunRoutineButton",
+      `export default function App() { return <Page><RunRoutineButton label="Run" routineId="r1" /></Page>; }`,
+    ],
+    [
+      "named import",
+      `import { Page, RunRoutineButton } from "rakazo/page";\nexport default function App() { return <Page><RunRoutineButton label="Run" routineId="r1" /></Page>; }`,
+    ],
+    [
+      "aliased import",
+      `import { Page, RunRoutineButton as Btn } from "rakazo/page";\nexport default function App() { return <Page><Btn label="Run" routineId="r1" /></Page>; }`,
+    ],
+    [
+      "local alias",
+      `const Btn = RunRoutineButton;\nexport default function App() { return <Page><Btn label="Run" routineId="r1" /></Page>; }`,
+    ],
+    [
+      "namespace import",
+      `import * as Kit from "rakazo/page";\nexport default function App() { return <Kit.Page><Kit.Text>Hi</Kit.Text></Kit.Page>; }`,
+    ],
+  ])("marks %s as privateOnly", (_, src) => {
+    expect(checkPageSource(src)).toMatchObject({ ok: true, privateOnly: true });
+  });
+
+  it("leaves an ordinary page eligible for sharing", () => {
+    const result = checkPageSource(
+      `import { Page, Text } from "rakazo/page";\nexport default function App() { return <Page><Text>Hi</Text></Page>; }`,
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect("privateOnly" in result && result.privateOnly).toBeFalsy();
+  });
+});

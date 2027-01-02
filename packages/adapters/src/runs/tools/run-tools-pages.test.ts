@@ -45,7 +45,9 @@ function context(
     },
     pageReaderState: { findUnique: vi.fn(async () => null) },
     pageComment: { findMany: vi.fn(async () => comments) },
-    $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(tx)),
+    $transaction: vi.fn(async (work: (client: unknown) => unknown) =>
+      work({ spacePolicy: { findUnique: vi.fn(async () => null) }, ...tx }),
+    ),
   };
   return {
     deps: { prisma },
@@ -104,6 +106,180 @@ describe("save_page", () => {
     Object.assign((ctx as RunContext).deps, { events: { publishSpaceChange } });
     await pageTools.save_page!(ctx, call({ title: "New", source: source("New") }));
     expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith("pages:user-1", "pages");
+  });
+
+  it("auto-shares a new shared-chat page with the Space when its policy allows, and keeps private contexts and owner-only features private", async () => {
+    const makeTx = (
+      sharePagesWithSpace = true,
+      liveBot: { access: string; conversationMode: string } = {
+        access: "space",
+        conversationMode: "shared",
+      },
+    ) => ({
+      $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
+      bot: { findUnique: vi.fn(async () => liveBot) },
+      spacePolicy: {
+        findUnique: vi.fn(async () => ({
+          modelProvider: null,
+          modelId: null,
+          membersCreateBots: true,
+          sharePagesWithSpace,
+          restrictTools: false,
+          allowedTools: [],
+        })),
+      },
+      page: {
+        create: vi.fn(async (_args: { data: Record<string, unknown> }) => ({
+          id: "page-shared",
+          title: "Shared plan",
+        })),
+      },
+    });
+
+    // Shared Space bot: locks the bot row FOR SHARE, creates shared with the Space, and signals members.
+    const sharedTx = makeTx();
+    const sharedCtx = context(sharedTx) as RunContext;
+    const publishSpaceChange = vi.fn(async () => {});
+    Object.assign(sharedCtx.deps.prisma.page, {
+      findUnique: vi.fn(async () => ({
+        userId: "user-1",
+        spaceId: "space-1",
+        visibility: "people",
+        spaceAccess: "view",
+        grants: [],
+      })),
+    });
+    Object.assign(sharedCtx.deps.prisma, {
+      spaceMember: {
+        findMany: vi.fn(async () => [{ userId: "user-1" }, { userId: "user-2" }]),
+      },
+    });
+    Object.assign(sharedCtx.deps, { events: { publishSpaceChange } });
+    const sharedResult = (await pageTools.save_page!(
+      sharedCtx,
+      call({ title: "Shared plan", source: source("Shared plan") }),
+    )) as Record<string, unknown>;
+    expect(sharedTx.$queryRaw).toHaveBeenCalledOnce();
+    expect(sharedTx.page.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        visibility: "people",
+        spaceAccess: "view",
+        spaceFirstVersion: 1,
+      }),
+    });
+    expect(sharedResult).toMatchObject({ pageId: "page-shared", sharedWithPeople: true });
+    expect(publishSpaceChange).toHaveBeenCalledWith("pages:user-1", "pages");
+    expect(publishSpaceChange).toHaveBeenCalledWith("pages:user-2", "pages");
+
+    // Policy row present with sharePagesWithSpace off stays private without locking the bot.
+    const policyOffTx = makeTx(false);
+    await pageTools.save_page!(
+      context(policyOffTx),
+      call({ title: "Private", source: source("Private") }),
+    );
+    expect(policyOffTx.$queryRaw).not.toHaveBeenCalled();
+    expect(policyOffTx.page.create.mock.calls[0]?.[0]?.data.visibility).toBeUndefined();
+
+    // Bot restricted mid-run stays private because live bot access is re-checked under FOR SHARE.
+    const restrictedMidRunTx = makeTx(true, { access: "selected", conversationMode: "shared" });
+    await pageTools.save_page!(
+      context(restrictedMidRunTx),
+      call({ title: "Mid-run", source: source("Mid-run") }),
+    );
+    expect(restrictedMidRunTx.$queryRaw).toHaveBeenCalledOnce();
+    expect(restrictedMidRunTx.page.create.mock.calls[0]?.[0]?.data.visibility).toBeUndefined();
+
+    // Private contexts and owner-only page features stay private even when the policy is on.
+    const widgetSource = `/* page-sources\n${JSON.stringify({ sales: { snapshot: { count: 3 }, widget: { layout: "metrics", fields: [{ label: "Count", path: ["count"] }] } } })}\n*/\nconst App = () => (\n  <Page title="Widget">\n    <WidgetPreview source="sales" />\n  </Page>\n);\nexport default App;\n`;
+    const routineSource = `const App = () => (\n  <Page title="Report">\n    <RunRoutineButton label="Refresh" routineId="r1" />\n  </Page>\n);\nexport default App;\n`;
+    const blocked: Array<[string, (ctx: RunContext) => void, string?]> = [
+      ["private chat", (ctx) => Object.assign(ctx, { privateMemberUserId: "user-1" })],
+      ["private bot", (ctx) => Object.assign(ctx.bot, { conversationMode: "private" })],
+      ["restricted bot", (ctx) => Object.assign(ctx.bot, { access: "selected" })],
+      [
+        "business chat",
+        (ctx) => {
+          Object.assign(ctx.thread, { externalConversationId: "ext-1" });
+          Object.assign(ctx.deps.prisma, {
+            run: {
+              findUnique: vi.fn(async () => ({
+                thread: {
+                  id: "t-1",
+                  helperBotId: null,
+                  externalConversation: { workspaceId: "biz:conn-1", userId: "user-1" },
+                },
+                sourceMessage: null,
+              })),
+            },
+          });
+        },
+      ],
+      [
+        "helper from business chat",
+        (ctx) => {
+          Object.assign(ctx.thread, { helperBotId: "bot-1" });
+          Object.assign(ctx.run, { sourceMessageId: "msg-1" });
+          Object.assign(ctx.deps.prisma, {
+            run: {
+              findUnique: vi.fn(async () => ({
+                thread: { id: "t-helper", helperBotId: "bot-1", externalConversation: null },
+                sourceMessage: {
+                  thread: {
+                    id: "t-biz",
+                    externalConversation: { workspaceId: "biz:conn-1", userId: "user-1" },
+                  },
+                },
+              })),
+            },
+          });
+        },
+      ],
+      [
+        "helper with deleted source message",
+        (ctx) => {
+          Object.assign(ctx.thread, { helperBotId: "bot-1" });
+          Object.assign(ctx.run, { sourceMessageId: null });
+        },
+      ],
+      [
+        "helper whose source message was cleared mid-run",
+        (ctx) => {
+          Object.assign(ctx.thread, { helperBotId: "bot-1" });
+          Object.assign(ctx.run, { sourceMessageId: "msg-1" });
+          Object.assign(ctx.deps.prisma, {
+            run: {
+              findUnique: vi
+                .fn()
+                .mockResolvedValueOnce({
+                  thread: { id: "t-helper", helperBotId: "bot-1", externalConversation: null },
+                  sourceMessage: null,
+                })
+                .mockResolvedValueOnce({ sourceMessageId: null }),
+            },
+          });
+        },
+      ],
+      ["home screen widget page", () => undefined, widgetSource],
+      ["routine action page", () => undefined, routineSource],
+      [
+        "imported routine action page",
+        () => undefined,
+        `import { Page, RunRoutineButton as Btn } from "rakazo/page";\nexport default function App() {\n  return <Page title="Report"><Btn label="Refresh" routineId="r1" /></Page>;\n}\n`,
+      ],
+    ];
+    for (const [label, apply, pageSource] of blocked) {
+      const tx = makeTx();
+      const ctx = context(tx) as RunContext;
+      apply(ctx);
+      const result = (await pageTools.save_page!(
+        ctx,
+        call({ title: "Private", source: pageSource ?? source("Private") }),
+      )) as Record<string, unknown>;
+      const data = tx.page.create.mock.calls[0]?.[0]?.data as Record<string, unknown>;
+      expect(data.visibility, label).toBeUndefined();
+      expect(data.spaceAccess, label).toBeUndefined();
+      expect(result.sharedWithPeople, label).toBeUndefined();
+    }
   });
 
   it("records outsideText when it reads a page's stored source, but not when it saves one", async () => {

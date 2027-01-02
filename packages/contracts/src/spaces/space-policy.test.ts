@@ -4,6 +4,7 @@ import {
   canonicalSpaceToolKey,
   memberLimits,
   NO_SPACE_POLICY,
+  SpacePolicySaveSchema,
   SpacePolicySchema,
   spaceToolAllowed,
   spaceToolKey,
@@ -42,8 +43,23 @@ describe("member limits", () => {
   const strict = {
     model: { provider: "openrouter", modelId: "model-a" },
     membersCreateBots: false,
+    sharePagesWithSpace: false,
     allowedTools: [],
   };
+
+  it("accepts a save from an older client that omits sharePagesWithSpace", () => {
+    expect(
+      SpacePolicySaveSchema.parse({
+        model: null,
+        membersCreateBots: false,
+        allowedTools: null,
+      }),
+    ).toEqual({
+      model: null,
+      membersCreateBots: false,
+      allowedTools: null,
+    });
+  });
 
   it("hold a member to every limit", () => {
     expect(memberLimits({ ...strict, canEdit: false })).toEqual({

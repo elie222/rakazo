@@ -1,7 +1,7 @@
 import type {
   Actor,
   ModelCatalogEntry,
-  SpacePolicy,
+  SpacePolicySaveInput,
   SpacePolicyView,
   SpaceToolKind,
 } from "@rakazo/contracts";
@@ -41,12 +41,12 @@ export async function spacePolicyView(
  * The policy with a newly locked model checked against the models the deployment runs for any
  * member, so no member's run needs a connection of their own. A model already locked stays.
  */
-export async function lockableSpacePolicy(
+export async function lockableSpacePolicy<T extends SpacePolicySaveInput>(
   prisma: PrismaClient,
   actor: Scope,
-  policy: SpacePolicy,
+  policy: T,
   catalog: () => Promise<ModelCatalogEntry[]>,
-): Promise<SpacePolicy> {
+): Promise<T> {
   const { model } = policy;
   // Saving refuses anyone else, so only an owner's choice is worth checking.
   if (!model || !(await isSpaceOwner(prisma, actor))) return policy;
@@ -88,11 +88,11 @@ async function availableInSpaceWhere(
  * The policy with only tools its Space can use, so allowing someone else's server or plugin by id
  * never makes its owner answer to this Space when they change it.
  */
-export async function spacePolicyOwnTools(
+export async function spacePolicyOwnTools<T extends SpacePolicySaveInput>(
   prisma: PrismaClient,
   actor: Scope,
-  policy: SpacePolicy,
-): Promise<SpacePolicy> {
+  policy: T,
+): Promise<T> {
   const ids = (kind: string) =>
     (policy.allowedTools ?? []).flatMap((key) =>
       key.startsWith(`${kind}:`) ? [key.slice(kind.length + 1)] : [],

@@ -11,6 +11,7 @@ import {
   declaredSources,
   pageCollectionBindings,
   pageViewerCode,
+  pageWidget,
 } from "./compile.js";
 import {
   PAGE_GLOBALS,
@@ -32,7 +33,14 @@ const MAX_REPORTED_ERRORS = 20;
  * the reader would see verbatim.
  */
 type PageSourceCheck =
-  | { ok: true; code: string; abilities: PageAbility[]; warnings?: string[] }
+  | {
+      ok: true;
+      code: string;
+      abilities: PageAbility[];
+      /** Uses Home Screen widgets or RunRoutineButton, both of which only work on private pages. */
+      privateOnly?: boolean;
+      warnings?: string[];
+    }
   | { ok: false; errors: string[] };
 
 /** The kit helpers each ability comes from. */
@@ -252,9 +260,14 @@ export function checkPageSource(source: string): PageSourceCheck {
   }
   const code = pageViewerCode(source, compiled);
   const abilities = abilitiesIn(tokens, source);
-  return warnings.length
-    ? { ok: true, code, abilities, warnings: warnings.slice(0, MAX_REPORTED_ERRORS) }
-    : { ok: true, code, abilities };
+  const privateOnly = Boolean(pageWidget(source)) || usesRoutineButton(tokens, source);
+  return {
+    ok: true,
+    code,
+    abilities,
+    ...(privateOnly ? { privateOnly: true } : {}),
+    ...(warnings.length ? { warnings: warnings.slice(0, MAX_REPORTED_ERRORS) } : {}),
+  };
 }
 
 type Tokens = ReturnType<typeof parse>["tokens"];
@@ -321,6 +334,18 @@ function abilitiesIn(tokens: Tokens, source: string): PageAbility[] {
     if (ability) found.add(ability);
   });
   return PAGE_ABILITIES.filter((ability) => found.has(ability));
+}
+
+/** Whether the source references RunRoutineButton or imports the kit as a namespace. */
+function usesRoutineButton(tokens: Tokens, source: string): boolean {
+  return tokens.some((token, index) => {
+    if (token.type === TokenType.star && tokens[index - 1]?.type === TokenType._import) {
+      const from = tokens.slice(index).find((next) => next.type === TokenType.string);
+      return Boolean(from && source.slice(from.start + 1, from.end - 1) === PAGE_KIT_MODULE);
+    }
+    if (token.type !== TokenType.name && token.type !== TokenType.jsxName) return false;
+    return identifierName(source.slice(token.start, token.end)) === "RunRoutineButton";
+  });
 }
 
 // Plain HTML and SVG elements are fine for custom visuals; these would load or run something

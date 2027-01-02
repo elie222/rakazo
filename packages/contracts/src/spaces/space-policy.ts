@@ -22,12 +22,23 @@ export const SpacePolicySchema = z.object({
     .nullable(),
   /** Whether members who don't own the Space may create bots in it. */
   membersCreateBots: z.boolean(),
+  /** Whether new pages created in shared chats start shared with everyone in the Space. */
+  sharePagesWithSpace: z.boolean(),
   /** Null allows every tool; otherwise runs use only these and members connect nothing else. */
   allowedTools: z.array(SpaceToolKeySchema).max(SPACE_ALLOWED_TOOLS_MAX).nullable(),
 });
 export type SpacePolicy = z.infer<typeof SpacePolicySchema>;
 
-export const SpacePolicyViewSchema = SpacePolicySchema.extend({
+/**
+ * Older clients omit `sharePagesWithSpace` when saving; leaving it out preserves the saved value.
+ * compat-shim(after v0.51.0): require `sharePagesWithSpace` on save and view once rolled out.
+ */
+export const SpacePolicySaveSchema = SpacePolicySchema.extend({
+  sharePagesWithSpace: z.boolean().optional(),
+});
+export type SpacePolicySaveInput = z.infer<typeof SpacePolicySaveSchema>;
+
+export const SpacePolicyViewSchema = SpacePolicySaveSchema.extend({
   /**
    * Whether this member owns the Space, which lets them change the policy. A tool they connect
    * while tools are limited joins the allowed ones.
@@ -43,6 +54,7 @@ export type SpacePolicyView = z.infer<typeof SpacePolicyViewSchema>;
 export const NO_SPACE_POLICY: SpacePolicy = {
   model: null,
   membersCreateBots: true,
+  sharePagesWithSpace: false,
   allowedTools: null,
 };
 
