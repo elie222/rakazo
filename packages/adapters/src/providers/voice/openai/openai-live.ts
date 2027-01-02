@@ -202,6 +202,7 @@ export function openOpenAILiveSession(
       delegates: true,
       appendAudio: (audio) => {
         lastInputAt = Date.now();
+        conversation.callerAudio(Buffer.from(audio, "base64"));
         return handle.send({ type: "session.input_audio.append", audio }, { dropIfBackedUp: true });
       },
       instruct: (text) =>

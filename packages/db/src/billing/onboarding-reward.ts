@@ -1,11 +1,16 @@
 import type { OnboardingChecklistStepId } from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { lockRows } from "../database/row-locks.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { hasBillingAccess } from "./billing.js";
-import { prepareCreditLots, syncLotBalance } from "./model-credit-lots.js";
+import {
+  createCreditGrantLot,
+  MICROS_PER_CENT,
+  prepareCreditLots,
+  syncLotBalance,
+} from "./model-credit-lots.js";
 import { creditAccount } from "./model-credits.js";
-
-const MICROS_PER_CENT = 10_000n;
 
 /**
  * One-time ledger source per user and onboarding step. Prefixed with `grant:` so the billing audit
@@ -43,11 +48,11 @@ export async function grantOnboardingReward(
   await creditAccount(prisma, organizationId);
   try {
     return await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
-      if (await tx.modelCreditEntry.findUnique({ where: { source: id }, select: { id: true } })) {
+      await lockRows(tx, { model_credit_accounts: organizationId });
+      if (await tx.billingEntry.findUnique({ where: { source: id }, select: { id: true } })) {
         return "already-granted";
       }
-      await tx.$queryRaw`SELECT "organizationId" FROM billing_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+      await lockRows(tx, { billing_accounts: organizationId });
       const organization = await tx.organization.findUnique({
         where: { id: organizationId },
         select: {
@@ -59,19 +64,10 @@ export async function grantOnboardingReward(
       }
       const amountMicros = BigInt(rewardCents) * MICROS_PER_CENT;
       const withheldMicros = await prepareCreditLots(tx, organizationId, now);
-      await tx.modelCreditEntry.create({
-        data: { id, source: id, organizationId, userId, amountMicros },
-      });
-      await tx.modelCreditAccount.update({
-        where: { organizationId },
-        data: { balanceMicros: { increment: amountMicros } },
-      });
-      await tx.modelCreditLot.create({
-        data: { id, organizationId, amountMicros, availableMicros: amountMicros },
-      });
+      await createCreditGrantLot(tx, { id, organizationId, userId, amountMicros });
       await syncLotBalance(tx, organizationId, withheldMicros);
       return "granted";
-    });
+    }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
   } catch (error) {
     if (isUniqueViolation(error)) return "already-granted";
     throw error;

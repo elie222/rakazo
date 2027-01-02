@@ -140,6 +140,8 @@ export const BotSchema = z.object({
   isPrimary: z.boolean().optional(),
   proactiveEnabled: z.boolean().optional(),
   canBePrimary: z.boolean().optional(),
+  /** True when more than one person belongs to the bot's space. */
+  spaceShared: z.boolean().optional(),
   fleetManagement: z.boolean().default(true),
   replyMode: ReplyModeSchema.default("chat"),
   conversationMode: ConversationModeSchema.default("shared"),
@@ -152,6 +154,9 @@ export const BotSchema = z.object({
   /** The viewer may manage sharing, archive, or delete the bot (bot owner or Space owner). */
   canManageAccess: z.boolean().optional(),
   disabledBuiltinTools: z.array(z.string()).default([]),
+  /** When true (default), the bot sees every visible skill in the Space. When false, only `allowedSkillIds`. */
+  allSkills: z.boolean().optional(),
+  allowedSkillIds: z.array(z.string()).optional(),
   webhookConfigured: z.boolean(),
   /** Present when created with an idempotency key (e.g. onboarding:first). */
   spawnKey: z.string().nullable(),
@@ -209,6 +214,7 @@ export type BotSection = z.infer<typeof BotSectionSchema>;
 export const BOT_NAME_MAX_LENGTH = 80;
 export const BOT_DESCRIPTION_MAX_LENGTH = 4000;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 20000;
+export const AllowedSkillIdsSchema = z.array(z.string().trim().min(1).max(120)).max(200);
 
 export const AVATAR_DESIGNER_PREFIX = "avatar-designer:";
 

@@ -38,6 +38,7 @@ import {
   firstVisibleTranscriptRow,
   transcriptCanSnapAfterFrame,
   transcriptIsNearEnd,
+  transcriptRowTop,
 } from "../../../lib/chat/transcript-scroll";
 import { relistPagesForBlocks } from "../../../lib/pages/page-actions";
 import { markOnce } from "../../../lib/platform/performance";
@@ -89,6 +90,7 @@ export function useThreadSync({
   searchParamsRef,
   refreshBots,
   notifyBrowserForEvent,
+  routinesVisible = true,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
@@ -105,6 +107,7 @@ export function useThreadSync({
   searchParamsRef: RefObject<URLSearchParams>;
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   notifyBrowserForEvent: ReturnType<typeof useBrowserNotifications>["notifyBrowserForEvent"];
+  routinesVisible?: boolean;
 }) {
   const {
     snapshot,
@@ -252,22 +255,45 @@ export function useThreadSync({
     });
   }
 
+  const routinesVisibleRef = useRef(routinesVisible);
+  routinesVisibleRef.current = routinesVisible;
+
+  function fetchBotRoutines(id: string, fresh: boolean) {
+    const options = queries.routines?.list?.queryOptions?.({ input: { botId: id } });
+    if (!options) return undefined;
+    return bestEffort(
+      "load bot routines",
+      fresh ? fetchFresh(queryClient, options) : queryClient.fetchQuery(options),
+    );
+  }
+
+  function fetchBotSkills(id: string, fresh: boolean) {
+    const options = queries.skills?.list?.queryOptions?.({ input: { botId: id } });
+    if (!options) return undefined;
+    return bestEffort(
+      "load bot skills",
+      fresh ? fetchFresh(queryClient, options) : queryClient.fetchQuery(options),
+    );
+  }
+
   function loadBotSideData(
     id: string,
     epoch: number,
     request: number,
-    { readScreen }: { readScreen: boolean },
+    { readScreen, fresh = false }: { readScreen: boolean; fresh?: boolean },
   ) {
+    const loadRoutines = routinesVisibleRef.current;
+    if (!loadRoutines && fresh) {
+      const options = queries.routines?.list?.queryOptions?.({ input: { botId: id } });
+      if (options?.queryKey) {
+        void queryClient.invalidateQueries({ queryKey: options.queryKey, exact: true });
+      }
+      // The chat's subscription outlives this render, so the loaded list's owner is read late.
+      setRoutinesBotId((current) => (current === id ? null : current));
+    }
     void Promise.all([
-      // Runs after routine changes and revisits too, so an older read in flight is not reused.
-      bestEffort(
-        "load bot routines",
-        fetchFresh(queryClient, queries.routines.list.queryOptions({ input: { botId: id } })),
-      ),
-      bestEffort(
-        "load bot skills",
-        fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } })),
-      ),
+      loadRoutines ? fetchBotRoutines(id, fresh) : undefined,
+      fetchBotSkills(id, fresh),
       readScreen ? bestEffort("refresh computer screen", refreshComputerScreen(id)) : undefined,
     ]).then(([routines, skills]) => {
       if (
@@ -287,6 +313,17 @@ export function useThreadSync({
       }
     });
   }
+
+  useEffect(() => {
+    if (!active || !routinesVisible || thread.routinesBotId === active.id) return;
+    const id = active.id;
+    const epoch = historyEpoch.current;
+    void fetchBotRoutines(id, false)?.then((routines) => {
+      if (!routines || activeBotId.current !== id || epoch !== historyEpoch.current) return;
+      setRoutines(routines);
+      setRoutinesBotId(id);
+    });
+  }, [active?.id, routinesVisible, thread.routinesBotId, queries]);
 
   function refreshGroupThread(
     id: string,
@@ -330,7 +367,7 @@ export function useThreadSync({
     markOnce("rk:renderer:thread-response");
     if (
       (group ? activeGroupId : activeBotId).current !== id ||
-      (!group && epoch !== historyEpoch.current) ||
+      epoch !== historyEpoch.current ||
       request !== generation.current
     ) {
       return snap;
@@ -360,7 +397,7 @@ export function useThreadSync({
     ) {
       snapTranscriptToEndAfterFrame();
     }
-    if (!group) loadBotSideData(id, epoch, request, { readScreen });
+    if (!group) loadBotSideData(id, epoch, request, { readScreen, fresh: !joinPrefetch });
     return snap;
   }
 
@@ -453,7 +490,7 @@ export function useThreadSync({
     // Hold the first visible row steady: a plain height delta would also count
     // content appended at the bottom while the older page was loading.
     const anchorRow = firstVisibleTranscriptRow(scrollElement);
-    const anchorTop = anchorRow?.offsetTop ?? null;
+    const anchorTop = anchorRow ? transcriptRowTop(anchorRow) : null;
     const previousHeight = scrollElement?.scrollHeight ?? 0;
     const epoch = historyEpoch.current;
     const before = snapshot.olderCursor;
@@ -487,7 +524,7 @@ export function useThreadSync({
         if (!element || element !== scrollElement || !stillCurrent()) return;
         element.scrollTop +=
           anchorRow?.isConnected && anchorTop !== null
-            ? anchorRow.offsetTop - anchorTop
+            ? transcriptRowTop(anchorRow) - anchorTop
             : element.scrollHeight - previousHeight;
       });
     } finally {

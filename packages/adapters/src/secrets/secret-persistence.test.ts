@@ -227,7 +227,7 @@ function database() {
         [...tables].map(([name, rows]) => [name, rows.map((row) => ({ ...row }))]),
       );
       try {
-        return await (Array.isArray(callback) ? Promise.all(callback) : callback(extended));
+        return await (Array.isArray(callback) ? Promise.all(callback) : callback({ ...extended }));
       } catch (error) {
         for (const [name, rows] of tables) rows.splice(0, rows.length, ...snapshot.get(name)!);
         throw error;

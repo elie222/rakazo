@@ -4,13 +4,14 @@ import { HeaderBackButton } from "expo-router/react-navigation";
 import { useEffect } from "react";
 import { Platform } from "react-native";
 import { floatingHeaderOptions, glassHeaderOptions } from "../../components/native/glass-title";
-import { native, useMobileTokens } from "../../lib/native/native";
+import { native, useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { registerSettingsSheet, settingsSheetCloser } from "../../lib/settings/settings-sheet";
 
 /** Settings pages share one stack, which the root layout presents as a sheet on iOS. */
 export default function SettingsLayout() {
   const { t } = useLingui();
   const tokens = useMobileTokens();
+  const resolved = useResolvedAppearance();
   const sheet = useNavigation();
   const close = settingsSheetCloser(sheet);
 
@@ -24,8 +25,7 @@ export default function SettingsLayout() {
         headerTintColor: tokens.foreground,
         headerShadowVisible: false,
         headerBackButtonDisplayMode: "minimal",
-        // Settings has no visible title, so iOS's long-press back menu would list it as a blank entry.
-        headerBackButtonMenuEnabled: false,
+        statusBarStyle: resolved === "light" ? "dark" : "light",
         contentStyle: { backgroundColor: String(native.page) },
         // The first page closes the sheet, or returns Home when opened by a cold deep link.
         // The inner stack has no native back arrow on its first page.
@@ -57,11 +57,8 @@ export default function SettingsLayout() {
     >
       <Stack.Screen
         name="account"
-        // The sheet's first page shows only its close button on iOS; "Settings" still names it.
-        // A title function returning null would fall back to showing the title text.
         options={{
           ...glassHeaderOptions(t`Settings`),
-          ...(Platform.OS === "ios" ? { headerTitle: "" } : null),
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />
@@ -97,7 +94,15 @@ export default function SettingsLayout() {
         }}
       />
       <Stack.Screen name="signup-survey" options={{ headerShown: false }} />
+      <Stack.Screen name="onboarding/apps" options={{ headerShown: false }} />
       <Stack.Screen name="language" options={glassHeaderOptions(t`Language`)} />
+      <Stack.Screen
+        name="appearance/custom-theme"
+        options={{
+          ...glassHeaderOptions(t`Custom theme`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
       <Stack.Screen name="app-icon" options={glassHeaderOptions(t`App icon`)} />
       <Stack.Screen name="model-picker" options={glassHeaderOptions(t`Model`)} />
       <Stack.Screen name="model-connection" options={glassHeaderOptions(t`Model`)} />
@@ -215,6 +220,7 @@ export default function SettingsLayout() {
       />
       {/* Titled by the screen once the skill loads. */}
       <Stack.Screen name="skill" options={glassHeaderOptions("")} />
+      <Stack.Screen name="skill/changes" options={glassHeaderOptions(t`Changes`)} />
       <Stack.Screen
         name="memory"
         options={{

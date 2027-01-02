@@ -74,26 +74,58 @@ export function useThreadTranscript(
     () => snapshotMessages && threadWindowMessages(snapshotMessages, newerCursor),
     [snapshotMessages, newerCursor],
   );
+  // Split settled prefix from trailing `progress:` messages so 60Hz streaming tokens stay O(1)
+  // instead of re-running peer folding, mention/reaction projection, and retainMap diffs over all N rows.
+  const prevSettledRef = useRef<readonly MobileMessage[]>([]);
+  const { settled, streamingTail } = useMemo(() => {
+    const list = messages ?? [];
+    let splitAt = list.length;
+    while (splitAt > 0 && list[splitAt - 1]!.id.startsWith("progress:")) splitAt -= 1;
+    const prev = prevSettledRef.current;
+    let nextSettled: readonly MobileMessage[];
+    if (splitAt === list.length) {
+      nextSettled = list;
+    } else if (prev.length === splitAt && prev.every((item, index) => item === list[index])) {
+      nextSettled = prev;
+    } else {
+      nextSettled = list.slice(0, splitAt);
+    }
+    prevSettledRef.current = nextSettled;
+    return {
+      settled: nextSettled,
+      streamingTail: splitAt < list.length ? list.slice(splitAt) : [],
+    };
+  }, [messages]);
   const [dismissedChoiceQuestions, setDismissedChoiceQuestions] = useState<
     ReadonlyMap<string, ReadonlySet<string>>
   >(() => new Map());
   const [expandedPeerMarkers, setExpandedPeerMarkers] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const showBotSenderName = useMemo(
-    () =>
-      shouldShowBotSenderName({
-        isGroup: inGroup,
-        hasOtherPeople: (messages ?? []).some((message) => otherAuthor(message.author, userId)),
-        speakerBotIds: (messages ?? [])
-          .filter((message) => message.role === "bot")
-          .map((message) => message.botId),
-      }),
-    [inGroup, messages, userId],
+  const settledSenderMeta = useMemo(
+    () => ({
+      hasOtherPeople: settled.some((message) => otherAuthor(message.author, userId)),
+      speakerBotIds: settled
+        .filter((message) => message.role === "bot")
+        .map((message) => message.botId),
+    }),
+    [settled, userId],
   );
+  const showBotSenderName = useMemo(() => {
+    const tailBotIds = streamingTail
+      .filter((message) => message.role === "bot")
+      .map((message) => message.botId);
+    return shouldShowBotSenderName({
+      isGroup: inGroup,
+      hasOtherPeople: settledSenderMeta.hasOtherPeople,
+      speakerBotIds: tailBotIds.length
+        ? [...settledSenderMeta.speakerBotIds, ...tailBotIds]
+        : settledSenderMeta.speakerBotIds,
+    });
+  }, [inGroup, settledSenderMeta, streamingTail]);
   const peerTranscript = useMemo(
-    () => foldPeerReplies(messages ?? [], { includePeerReceipts: true }),
-    [messages],
+    () => foldPeerReplies(settled, { includePeerReceipts: true }),
+    [settled],
   );
   const prevReactionsRef = useRef<ReturnType<typeof projectMessageReactions>["reactions"]>(
     new Map(),
@@ -149,12 +181,29 @@ export function useThreadTranscript(
     prevExchangeLinesRef.current = lines;
     return lines === next.lines ? next : { ...next, lines };
   }, [peerTranscript, reactionView]);
-  const visibleMessages = useMemo(
+  const settledVisibleMessages = useMemo(
     () =>
       reactionView.visibleMessages.filter(
         (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
       ),
     [reactionView, exchanges],
+  );
+  const visibleStreamingTail = useMemo(
+    () =>
+      streamingTail.length
+        ? streamingTail.filter(
+            (message) =>
+              hasVisibleMessagePresentation(message.blocks) || Boolean(message.replyQuotes?.length),
+          )
+        : [],
+    [streamingTail],
+  );
+  const visibleMessages = useMemo(
+    () =>
+      visibleStreamingTail.length
+        ? [...settledVisibleMessages, ...visibleStreamingTail]
+        : settledVisibleMessages,
+    [settledVisibleMessages, visibleStreamingTail],
   );
 
   return {
@@ -164,6 +213,9 @@ export function useThreadTranscript(
     setExpandedPeerMarkers,
     dismissChoice,
     exchanges,
+    settled,
+    settledVisibleMessages,
+    visibleStreamingTail,
     visibleMessages,
   };
 }

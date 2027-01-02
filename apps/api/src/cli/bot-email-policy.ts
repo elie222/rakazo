@@ -1,122 +1,131 @@
 // Operator-only: bot-email-policy.js status <email> | limit <email> <0..1000> | replies|approvals <email> on|off | allow|deny <email> <recipient>
+
 import { contentKeyProviderFromEnv, unwrapEnvFromKeyManager } from "@rakazo/adapters/key-provider";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
-import { createDb, runAsSystem } from "@rakazo/db";
+import { createDb, lockRows, runAsSystem } from "@rakazo/db";
+import type { CliRunResult } from "./cli-main.js";
+import { runCliMain, runCliWithDb } from "./cli-main.js";
 
-const [action, address, value, ...extra] = process.argv.slice(2);
-const recipient = BotEmailRecipientSchema.safeParse(value?.trim());
-if (
-  !address ||
-  extra.length ||
-  !(
-    (action === "status" && value === undefined) ||
-    (action === "limit" && /^(?:0|[1-9]\d{0,3})$/.test(value ?? "") && Number(value) <= 1000) ||
-    ((action === "replies" || action === "approvals") && (value === "on" || value === "off")) ||
-    ((action === "allow" || action === "deny") && recipient.success)
-  )
-) {
-  process.stderr.write(
-    "Usage: bot-email-policy.js status <email> | limit <email> <0..1000> | replies|approvals <email> on|off | allow|deny <email> <recipient>\n",
-  );
-  process.exit(2);
-}
+export async function runBotEmailPolicy(
+  args: readonly string[],
+  sourceEnv: NodeJS.ProcessEnv = process.env,
+): Promise<CliRunResult> {
+  const [action, address, value, ...extra] = args;
+  const recipient = BotEmailRecipientSchema.safeParse(value?.trim());
+  if (
+    !address ||
+    extra.length ||
+    !(
+      (action === "status" && value === undefined) ||
+      (action === "limit" && /^(?:0|[1-9]\d{0,3})$/.test(value ?? "") && Number(value) <= 1000) ||
+      ((action === "replies" || action === "approvals") && (value === "on" || value === "off")) ||
+      ((action === "allow" || action === "deny") && recipient.success)
+    )
+  ) {
+    return {
+      status: 2,
+      stdout: "",
+      stderr:
+        "Usage: bot-email-policy.js status <email> | limit <email> <0..1000> | replies|approvals <email> on|off | allow|deny <email> <recipient>\n",
+    };
+  }
 
-await unwrapEnvFromKeyManager();
-if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
-const { prisma, pool } = createDb(process.env.DATABASE_URL, {
-  keyProvider: contentKeyProviderFromEnv(),
-});
-try {
-  await runAsSystem("manage an account's bot email sending policy", () =>
-    prisma.$transaction(async (tx) => {
-      const matches = await tx.user.findMany({
-        where: { email: { equals: address.trim(), mode: "insensitive" } },
-        select: { id: true },
-        take: 2,
-      });
-      if (matches.length !== 1) throw new Error("No single account has that email");
-      const userId = matches[0]!.id;
-      await tx.$queryRaw`SELECT id FROM "user" WHERE id=${userId} FOR NO KEY UPDATE`;
-      const select = {
-        botEmailDailyLimit: true,
-        botEmailRepliesEnabled: true,
-        botEmailOwnerApprovals: true,
-        botEmailAllowedRecipients: true,
-      } as const;
-      const previous = await tx.user.findUniqueOrThrow({
-        where: { id: userId },
-        select: { ...select, email: true },
-      });
-      if (previous.email.toLowerCase() !== address.trim().toLowerCase())
-        throw new Error("Account email changed while waiting; no policy change was applied");
-      const policy =
-        action === "status"
-          ? previous
-          : await tx.user.update({
-              where: { id: userId },
-              data:
-                action === "limit"
-                  ? { botEmailDailyLimit: Number(value) }
-                  : action === "approvals"
-                    ? { botEmailOwnerApprovals: value === "on" }
-                    : action === "replies"
-                      ? { botEmailRepliesEnabled: value === "on" }
-                      : {
-                          botEmailAllowedRecipients:
-                            action === "allow"
-                              ? [
-                                  ...new Set([
-                                    ...previous.botEmailAllowedRecipients,
-                                    recipient.data!,
-                                  ]),
-                                ]
-                              : previous.botEmailAllowedRecipients.filter(
-                                  (address) => address !== recipient.data!,
-                                ),
-                        },
-              select,
-            });
-      if (action !== "status")
-        await tx.securityEvent.create({
-          data: {
-            type: "bot_email.policy.changed",
-            userId,
-            metadata: {
-              by: "operator",
-              previousLimit: previous.botEmailDailyLimit,
-              ...(action === "approvals"
-                ? {
-                    previousApprovals: previous.botEmailOwnerApprovals,
-                    approvals: policy.botEmailOwnerApprovals,
-                  }
-                : {}),
-              previousReplies: previous.botEmailRepliesEnabled,
-              limit: policy.botEmailDailyLimit,
-              replies: policy.botEmailRepliesEnabled,
-              recipientCount: policy.botEmailAllowedRecipients.length,
-              previousRecipientCount: previous.botEmailAllowedRecipients.length,
-              change: action,
-              changed:
-                previous.botEmailOwnerApprovals !== policy.botEmailOwnerApprovals ||
-                previous.botEmailDailyLimit !== policy.botEmailDailyLimit ||
-                previous.botEmailRepliesEnabled !== policy.botEmailRepliesEnabled ||
-                previous.botEmailAllowedRecipients.length !==
-                  policy.botEmailAllowedRecipients.length,
-              ...((action === "allow" || action === "deny") && recipient.success
-                ? { recipient: recipient.data }
-                : {}),
-            },
-          },
+  const rawEnv: NodeJS.ProcessEnv = { ...sourceEnv };
+  await unwrapEnvFromKeyManager(rawEnv);
+  if (!rawEnv.DATABASE_URL) throw new Error("DATABASE_URL is required");
+  const { prisma, pool } = createDb(rawEnv.DATABASE_URL, {
+    keyProvider: contentKeyProviderFromEnv(rawEnv),
+  });
+  return runCliWithDb({ prisma, pool }, () =>
+    runAsSystem("manage an account's bot email sending policy", () =>
+      prisma.$transaction(async (tx) => {
+        let stdout = "";
+        const matches = await tx.user.findMany({
+          where: { email: { equals: address.trim(), mode: "insensitive" } },
+          select: { id: true },
+          take: 2,
         });
-      process.stdout.write(
-        `Daily recipient allowance: ${policy.botEmailDailyLimit}\nExternal replies: ${policy.botEmailRepliesEnabled ? "on" : "off"}\nOwner approvals: ${policy.botEmailOwnerApprovals ? "on" : "off"}\nApproved recipients: ${policy.botEmailAllowedRecipients.length}\n`,
-      );
-      if (action === "status")
-        for (const approved of policy.botEmailAllowedRecipients)
-          process.stdout.write(`${approved}\n`);
-    }),
+        if (matches.length !== 1) throw new Error("No single account has that email");
+        const userId = matches[0]!.id;
+        await lockRows(tx, { user: userId }, { mode: "noKeyUpdate" });
+        const select = {
+          botEmailDailyLimit: true,
+          botEmailRepliesEnabled: true,
+          botEmailOwnerApprovals: true,
+          botEmailAllowedRecipients: true,
+        } as const;
+        const previous = await tx.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: { ...select, email: true },
+        });
+        if (previous.email.toLowerCase() !== address.trim().toLowerCase())
+          throw new Error("Account email changed while waiting; no policy change was applied");
+        const policy =
+          action === "status"
+            ? previous
+            : await tx.user.update({
+                where: { id: userId },
+                data:
+                  action === "limit"
+                    ? { botEmailDailyLimit: Number(value) }
+                    : action === "approvals"
+                      ? { botEmailOwnerApprovals: value === "on" }
+                      : action === "replies"
+                        ? { botEmailRepliesEnabled: value === "on" }
+                        : {
+                            botEmailAllowedRecipients:
+                              action === "allow"
+                                ? [
+                                    ...new Set([
+                                      ...previous.botEmailAllowedRecipients,
+                                      recipient.data!,
+                                    ]),
+                                  ]
+                                : previous.botEmailAllowedRecipients.filter(
+                                    (address) => address !== recipient.data!,
+                                  ),
+                          },
+                select,
+              });
+        if (action !== "status")
+          await tx.securityEvent.create({
+            data: {
+              type: "bot_email.policy.changed",
+              userId,
+              metadata: {
+                by: "operator",
+                previousLimit: previous.botEmailDailyLimit,
+                ...(action === "approvals"
+                  ? {
+                      previousApprovals: previous.botEmailOwnerApprovals,
+                      approvals: policy.botEmailOwnerApprovals,
+                    }
+                  : {}),
+                previousReplies: previous.botEmailRepliesEnabled,
+                limit: policy.botEmailDailyLimit,
+                replies: policy.botEmailRepliesEnabled,
+                recipientCount: policy.botEmailAllowedRecipients.length,
+                previousRecipientCount: previous.botEmailAllowedRecipients.length,
+                change: action,
+                changed:
+                  previous.botEmailOwnerApprovals !== policy.botEmailOwnerApprovals ||
+                  previous.botEmailDailyLimit !== policy.botEmailDailyLimit ||
+                  previous.botEmailRepliesEnabled !== policy.botEmailRepliesEnabled ||
+                  previous.botEmailAllowedRecipients.length !==
+                    policy.botEmailAllowedRecipients.length,
+                ...((action === "allow" || action === "deny") && recipient.success
+                  ? { recipient: recipient.data }
+                  : {}),
+              },
+            },
+          });
+        stdout += `Daily recipient allowance: ${policy.botEmailDailyLimit}\nExternal replies: ${policy.botEmailRepliesEnabled ? "on" : "off"}\nOwner approvals: ${policy.botEmailOwnerApprovals ? "on" : "off"}\nApproved recipients: ${policy.botEmailAllowedRecipients.length}\n`;
+        if (action === "status")
+          for (const approved of policy.botEmailAllowedRecipients) stdout += `${approved}\n`;
+        return stdout;
+      }),
+    ),
   );
-} finally {
-  await prisma.$disconnect();
-  await pool.end();
 }
+
+await runCliMain(import.meta.url, runBotEmailPolicy);

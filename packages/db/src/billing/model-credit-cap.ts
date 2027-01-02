@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { MODEL_CREDIT_CAP_REACHED_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
@@ -12,6 +13,17 @@ async function committedModelCredits(tx: Prisma.TransactionClient, userId: strin
     FROM billing_audit_events
     WHERE "userId"=${userId} AND "callId" IS NOT NULL AND source LIKE 'credit:%'`;
   return row!.micros;
+}
+
+/** What an operator-set cap leaves the user, in micros, or null when uncapped. Runs as system. */
+export async function modelCreditCapRoomMicros(
+  tx: Prisma.TransactionClient,
+  userId: string,
+): Promise<bigint | null> {
+  const [user] = await tx.$queryRaw<{ modelCreditCapMicros: bigint | null }[]>`
+    SELECT "modelCreditCapMicros" FROM "user" WHERE id=${userId}`;
+  if (user?.modelCreditCapMicros == null) return null;
+  return user.modelCreditCapMicros - (await committedModelCredits(tx, userId));
 }
 
 /** Only capped reservations reach here. The user lock covers calls across billing organizations. */
@@ -38,7 +50,7 @@ export async function setModelCreditCap(
   if (capMicros !== null && (capMicros < 0n || capMicros > 10_000_000_000n))
     throw new Error("Usage cap must be between $0 and $10,000");
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "user" WHERE id=${userId} FOR UPDATE`;
+    await lockRows(tx, { user: userId });
     const previous = await tx.user.findUniqueOrThrow({
       where: { id: userId },
       select: { modelCreditCapMicros: true },
@@ -56,15 +68,24 @@ export async function setModelCreditCap(
         },
       },
     });
-    return modelCreditCapStatusTx(tx, userId);
+    return modelCreditCapStatusTx(tx, userId, capMicros);
   });
 }
 
-async function modelCreditCapStatusTx(tx: Prisma.TransactionClient, userId: string) {
-  const { modelCreditCapMicros: capMicros } = await tx.user.findUniqueOrThrow({
-    where: { id: userId },
-    select: { modelCreditCapMicros: true },
-  });
+async function modelCreditCapStatusTx(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  knownCapMicros?: bigint | null,
+) {
+  const capMicros =
+    knownCapMicros !== undefined
+      ? knownCapMicros
+      : (
+          await tx.user.findUniqueOrThrow({
+            where: { id: userId },
+            select: { modelCreditCapMicros: true },
+          })
+        ).modelCreditCapMicros;
   const committedMicros = await committedModelCredits(tx, userId);
   const remaining = capMicros === null ? null : capMicros - committedMicros;
   return {

@@ -1,7 +1,7 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Actor } from "@rakazo/contracts";
 import type { WatchCallCredential } from "@rakazo/contracts/voice-live";
 import { VOICE_LIVE_WATCH_PATH } from "@rakazo/contracts/voice-live";
+import { deriveKey, signedToken } from "@rakazo/core/node/signed-token";
 import type { PrismaClient } from "@rakazo/db";
 import { requireMembershipStatus, runAsSystem } from "@rakazo/db";
 import type { Hono } from "hono";
@@ -35,21 +35,14 @@ export function watchCallAccess(deps: {
   sessions: Pick<ReturnType<typeof requestSessions>, "admit" | "requestSession" | "sessionActor">;
 }) {
   const { prisma, sessions } = deps;
-  const key = createHmac("sha256", deps.authSecret).update("rakazo:watch-live-call:v1").digest();
-  const sign = (payload: string) => createHmac("sha256", key).update(payload).digest();
-
-  const read = (credential: string): Claims | null => {
-    const [payload, signature, extra] = credential.split(".");
-    if (!payload || !signature || extra !== undefined) return null;
-    const given = Buffer.from(signature, "base64url");
-    const expected = sign(payload);
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
-    const claims = Claims.parse(JSON.parse(Buffer.from(payload, "base64url").toString()));
-    return claims.expiresAt > Date.now() ? claims : null;
-  };
+  const credentials = signedToken(
+    deriveKey(deps.authSecret, "rakazo:watch-live-call:v1"),
+    Claims,
+    (claims) => claims.expiresAt,
+  );
 
   const watchActor = async (credential: string): Promise<Actor | null> => {
-    const claims = read(credential);
+    const claims = credentials.verify(credential);
     if (!claims) return null;
     const session = await runAsSystem("check the sign-in behind a watch call", () =>
       prisma.session.findFirst({
@@ -83,9 +76,8 @@ export function watchCallAccess(deps: {
         spaceId: actor.spaceId,
         expiresAt: Date.now() + LIFETIME_MS,
       };
-      const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
       return {
-        credential: `${PREFIX}${payload}.${sign(payload).toString("base64url")}`,
+        credential: `${PREFIX}${credentials.sign(claims)}`,
         expiresAt: new Date(claims.expiresAt).toISOString(),
       };
     },

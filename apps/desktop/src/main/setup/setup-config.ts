@@ -2,7 +2,13 @@ import { createHash } from "node:crypto";
 import type { DesktopSetup, DesktopStackProbeResponse } from "@rakazo/contracts";
 import { parseServerHeaders } from "@rakazo/contracts";
 import { isLoopbackHost, normalizeServerUrl } from "@rakazo/contracts/network-host";
-import { isAbortError, isTimeoutError } from "@rakazo/core";
+import {
+  errorMessage,
+  isAbortError,
+  isTimeoutError,
+  ResponseTooLargeError,
+  readBoundedJsonResponse,
+} from "@rakazo/core";
 import { t } from "../i18n.js";
 
 /** Managed desktop origin; development keeps its usual web/API ports. */
@@ -192,7 +198,7 @@ export function probeFailureMessage(error: unknown): string {
     return t("Timed out reaching that address.");
   }
 
-  const detail = error instanceof Error ? error.message : String(error);
+  const detail = errorMessage(error);
   if (detail.includes("CONNECTION_REFUSED") || detail.includes("ECONNREFUSED")) {
     return t("Nothing is listening at that address yet.");
   }
@@ -275,57 +281,11 @@ export function desktopStackImageTag(value: unknown): string | null {
 
 /** Reads a small probe response without letting an untrusted stream stall on cleanup. */
 export async function readProbeJson(response: Response): Promise<unknown> {
-  const declared = Number(response.headers.get("content-length") ?? 0);
-  if (Number.isFinite(declared) && declared > PROBE_RESPONSE_LIMIT_BYTES) {
-    cancelProbeBody(response.body);
-    return null;
-  }
   if (response.body === null) return null;
-
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > PROBE_RESPONSE_LIMIT_BYTES) {
-        cancelProbeBody(reader);
-        return null;
-      }
-      chunks.push(value);
-    }
+    return await readBoundedJsonResponse<unknown>(response, PROBE_RESPONSE_LIMIT_BYTES);
   } catch (error) {
-    cancelProbeBody(reader);
+    if (error instanceof ResponseTooLargeError || error instanceof SyntaxError) return null;
     throw error;
-  } finally {
-    try {
-      reader.releaseLock();
-    } catch {
-      // already cancelled or released
-    }
-  }
-
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  try {
-    return JSON.parse(new TextDecoder().decode(body));
-  } catch {
-    return null;
-  }
-}
-
-function cancelProbeBody(
-  body: ReadableStream<Uint8Array> | ReadableStreamDefaultReader<Uint8Array> | null,
-): void {
-  try {
-    void Promise.resolve(body?.cancel()).catch(() => undefined);
-  } catch {
-    // Probe cleanup is best-effort.
   }
 }

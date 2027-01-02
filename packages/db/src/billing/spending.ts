@@ -7,8 +7,8 @@ import {
 } from "@rakazo/contracts";
 import { spendingPeriodStart } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import { advisoryLock, spendingLock } from "../database/advisory-locks.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
 
 type SpendingClient = Pick<
@@ -20,7 +20,7 @@ type SpendingTx = Pick<
   "spendingLimit" | "payment" | "user" | "$queryRaw"
 >;
 
-export type StoredSpendingLimit = SpendingLimit & { startsAt: Date };
+type StoredSpendingLimit = SpendingLimit & { startsAt: Date };
 
 /** A payment about to go through. `amount` and `currency` are null when the page's total could not be read. */
 export type PaymentInput = {
@@ -45,7 +45,7 @@ export type PaymentRefusal = {
   spent: number;
 };
 
-export async function loadSpendingLimit(
+async function loadSpendingLimit(
   prisma: Pick<PrismaClient, "spendingLimit"> | Pick<Prisma.TransactionClient, "spendingLimit">,
   userId: string,
 ): Promise<StoredSpendingLimit | null> {
@@ -234,6 +234,7 @@ export async function recentPayments(
     take,
     select: { id: true, site: true, amount: true, currency: true, botId: true, createdAt: true },
   });
+  if (rows.length === 0) return [];
   const bots = await runAsSystem("payment bot names in the user's Spaces", () =>
     prisma.bot.findMany({
       where: {
@@ -283,7 +284,5 @@ export async function saveSpendingLimit(
 
 /** One user's payments and limit changes are decided one at a time. */
 async function lockSpending(tx: Pick<Prisma.TransactionClient, "$queryRaw">, userId: string) {
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`spending:${userId}`}, 0))::text AS "lock"
-  `);
+  await advisoryLock(tx, spendingLock(userId));
 }

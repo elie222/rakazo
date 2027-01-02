@@ -3,14 +3,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, JobPublisher } from "@rakazo/adapter-kit";
-import { SandboxUnresponsiveError } from "@rakazo/adapter-kit";
+import { SandboxAllowanceUsedError, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   asSystem,
+  billingConfiguration,
   createDb,
+  creditAccount,
   reconcileComputerRuns,
+  reconcileCreditPurchase,
   recordComputerRunEnd,
   recordComputerRunStart,
+  reserveCredits,
   runAsSystem,
   runAsTenant,
 } from "@rakazo/db";
@@ -91,8 +95,117 @@ describePostgres("computer runs (PostgreSQL)", () => {
         where: { computerId: computer.id },
         orderBy: { startedAt: "asc" },
       });
-    return { id, computer, sandbox, tenant, start, sleep, runs };
+    return { id, computer, sandbox, tenant, start, sleep, runs, jobs: deps.jobs };
   }
+
+  describe("charged to credits", () => {
+    let settings: { modelCreditsEnabled: boolean } | null;
+    const configuration = billingConfiguration()!;
+    beforeAll(async () => {
+      settings = await system.deploymentSettings.findUnique({
+        where: { id: "default" },
+        select: { modelCreditsEnabled: true },
+      });
+      await system.deploymentSettings.upsert({
+        where: { id: "default" },
+        create: { id: "default", modelCreditsEnabled: true },
+        update: { modelCreditsEnabled: true },
+      });
+    });
+    afterAll(async () => {
+      vi.unstubAllEnvs();
+      if (settings)
+        await system.deploymentSettings.update({ where: { id: "default" }, data: settings });
+      else await system.deploymentSettings.delete({ where: { id: "default" } });
+    });
+    // $0.36 an hour, 100 micros a second, at every size; ten-minute holds.
+    const billed = () => {
+      vi.stubEnv(
+        "BILLING_CONFIGURATION",
+        JSON.stringify({
+          ...configuration,
+          kinds: {
+            ...configuration.kinds,
+            computer: {
+              unitPricesUsd: { "standard-hour": 0.36, "large-hour": 0.36, "xlarge-hour": 0.36 },
+              longestHoldMinutes: 10,
+            },
+          },
+        }),
+      );
+    };
+    const fund = (id: string, cents: number) =>
+      reconcileCreditPurchase(system, id, { id: `${id}-${cents}`, amountCents: cents });
+
+    it("holds a billed computer's time, stops it when no more can be funded and charges what it ran", async () => {
+      billed();
+      const o = await owner();
+      Object.assign(o.sandbox, { billsWhileRunning: () => true });
+      await creditAccount(system, o.id);
+      await expect(o.start()).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
+
+      await fund(o.id, 100);
+      await o.start();
+      const [run] = await o.runs();
+      expect(run).toMatchObject({ hourlyPriceMicros: 360_000n });
+      // Ten minutes, plus the seconds provisioning ran before the hold.
+      const held = run!.heldUntil!.getTime() - run!.startedAt.getTime();
+      expect(held).toBeGreaterThanOrEqual(600_000);
+      expect(held).toBeLessThan(610_000);
+      expect(o.jobs.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payload: { computerId: o.id },
+          replaceKey: `computer.billing-hold:${o.id}`,
+        }),
+      );
+
+      // Another charge takes the rest, and the hold is about to run out.
+      const { balanceMicros } = await creditAccount(system, o.id);
+      await reserveCredits(system, "model", o.id, Number(balanceMicros) / 1_000_000);
+      await system.computerRun.update({
+        where: { id: run!.id },
+        data: { heldUntil: new Date(Date.now() + 30_000) },
+      });
+      await o.sleep();
+
+      expect((await system.computer.findUniqueOrThrow({ where: { id: o.id } })).state).toBe(
+        "suspended",
+      );
+      const [ended] = await o.runs();
+      expect(ended).toMatchObject({ endReason: "allowance" });
+      expect(ended!.settledAt).not.toBeNull();
+      const seconds = (ended!.endedAt!.getTime() - ended!.startedAt.getTime()) / 1000;
+      const [hold] = await system.billingEntry.findMany({
+        where: { id: { startsWith: `computer:${o.id}:` } },
+      });
+      expect(hold).toMatchObject({
+        pending: false,
+        amountMicros: -BigInt(Math.ceil(seconds * 100)),
+      });
+    });
+
+    it("only records a computer on its owner's own provider account", async () => {
+      billed();
+      const o = await owner();
+      const provision = o.sandbox.provision.bind(o.sandbox);
+      Object.assign(o.sandbox, {
+        billsWhileRunning: () => true,
+        ownConnection: async () => true,
+        provision: async (...args: Parameters<typeof provision>) => ({
+          ...(await provision(...args)),
+          ownConnection: true,
+        }),
+      });
+      await creditAccount(system, o.id);
+
+      await o.start();
+      expect(await o.runs()).toMatchObject([{ ownConnection: true, hourlyPriceMicros: null }]);
+      await o.sleep();
+      expect(
+        await system.billingEntry.count({ where: { id: { startsWith: `computer:${o.id}:` } } }),
+      ).toBe(0);
+    });
+  });
 
   it("stops a computer on shutdown despite the lease a killed turn left behind", async () => {
     const o = await owner();

@@ -25,8 +25,9 @@ Read each pull request's title and `## What`/`## Why`/`## Risk` (`gh pr view N -
 
 Pick the version: patch for fixes, minor when users get new capability or self-hosters must act. Replace `## [Unreleased]` content (fold in anything already there) with `## [X.Y.Z] - YYYY-MM-DD` above the previous release, and leave an empty `## [Unreleased]` on top.
 
-- Order: `### Security`, `### Added`, `### Changed`, `### Removed`, `### Fixed`, then `### Self-host upgrade notes` for anything an operator must do (new required settings, commands to rerun, behavior that changes by default).
+- Order: `### Added`, `### Security`, `### Changed`, `### Removed`, `### Fixed`, then `### Self-host upgrade notes` for anything an operator must do (new required settings, commands to rerun, behavior that changes by default).
 - Include what a user or self-hoster would notice. Drop refactors, tests, CI, internal tooling, docs-only and marketing-site changes, and fixes to bugs that never shipped in a release.
+- Within each section, lead with the changes users will notice most.
 - One entry per change, merging PRs that are steps of one feature. Say what changed for the reader in plain words, link the relevant doc, and name settings exactly.
 - When a change applies only to specific apps or platforms, lead with a bold scope prefix (such as **Desktop:**, **macOS:**, **Windows:**, **Web:**, **Mobile:**, **iOS:**, **Android:**, or **Self-host:**). Leave cross-platform changes untagged.
 - Every security fix gets an entry. Public repo rules apply: no metrics, private hosts, or account details.

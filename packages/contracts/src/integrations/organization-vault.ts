@@ -1,6 +1,7 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { Id } from "../ids.js";
+import { tryParseUrl } from "../text/try-parse-url.js";
 import { otherSiteOrigin } from "./vault-items.js";
 
 const signInPage = z
@@ -9,9 +10,8 @@ const signInPage = z
   .max(2048)
   .refine(
     (site) => {
-      if (!URL.canParse(site)) return false;
-      const url = new URL(site);
-      return url.protocol === "https:" && !url.port;
+      const url = tryParseUrl(site);
+      return Boolean(url && url.protocol === "https:" && !url.port);
     },
     { message: "Protected sign-in requires an HTTPS site on port 443" },
   );

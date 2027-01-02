@@ -1,6 +1,14 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { FetchError } from "@boatdev/sdk";
 import type {
   AgentHomeStore,
@@ -52,6 +60,7 @@ import {
 } from "./computer-idle.js";
 import { EXECUTION_LEASE_MS } from "./computer-lifecycle.js";
 import { stopRunningComputers } from "./computer-shutdown.js";
+import { BACKGROUND_WORK_MAX_AGE_SECONDS } from "./linux-background-holders.js";
 import { SandboxPausedError } from "./sandbox/sandbox-errors.js";
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
 
@@ -1259,23 +1268,6 @@ describe("sandbox idle", () => {
     },
   );
 
-  it("stops on shutdown without the allowance note when the allowance is spent", async () => {
-    const harness = idleHarness({
-      billsWhileRunning: true,
-      runningSince: new Date(Date.now() - 60_000),
-      computerHours: 37.5,
-    });
-
-    await sleepComputerIfIdle(harness.deps, harness.computer.id, "shutdown");
-
-    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
-    expect(harness.computer.state).toBe("suspended");
-    expect(harness.prisma.computerRun.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ endReason: "stopped" }) }),
-    );
-    expect(harness.prisma.message.create).not.toHaveBeenCalled();
-  });
-
   it("stops waiting for a save that outlasts the shutdown limit and leaves its computer up", async () => {
     const harness = idleHarness();
     harness.home.commit.mockReturnValue(deferred<string>().promise);
@@ -2097,138 +2089,6 @@ describe("maximum active lifetime", () => {
   });
 });
 
-describe("monthly computer allowance", () => {
-  const now = new Date("2026-01-20T12:00:00.000Z").getTime();
-
-  beforeEach(() => {
-    vi.stubEnv("SANDBOX_IDLE_MS", undefined);
-    vi.stubEnv("COMPUTER_MAX_ACTIVE_MS", undefined);
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(now);
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-    vi.unstubAllEnvs();
-  });
-
-  it("does not renew a viewer's billed computer after the allowance is spent", async () => {
-    const harness = idleHarness({
-      billsWhileRunning: true,
-      runningSince: new Date(now),
-      computerHours: 37.5,
-    });
-    await touchRunningComputer(harness.deps, harness.computer);
-    expect(harness.sandbox.keepAlive).not.toHaveBeenCalled();
-    expect(harness.jobs.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ availableAt: new Date(now) }),
-    );
-  });
-
-  it("saves and stops a computer once the month's allowance is spent, and says so once", async () => {
-    // $5 at the default $0.20 an hour.
-    const harness = idleHarness({
-      billsWhileRunning: true,
-      runningSince: new Date(now - 60_000),
-      backgroundWorkProbeCode: 0,
-      computerHours: 37.5,
-    });
-    Object.assign(harness.computer, { awakeUntil: new Date(now + 3600000) });
-    harness.prisma.run.findFirst.mockResolvedValue({ id: "executing" });
-
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
-
-    expect(harness.prisma.$queryRaw).toHaveBeenCalled();
-    expect(harness.home.commit).toHaveBeenCalledOnce();
-    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
-    expect(harness.computer.state).toBe("suspended");
-    expect(harness.prisma.computerRun.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ endReason: "allowance" }) }),
-    );
-    expect(harness.prisma.message.create).toHaveBeenCalledOnce();
-    expect(harness.prisma.message.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          role: "system",
-          blocks: [
-            {
-              kind: "meta",
-              text: "No computer hours left. The computer was saved and stopped.",
-            },
-          ],
-        }),
-      }),
-    );
-  });
-
-  it("keeps a busy computer running while allowance is left", async () => {
-    const harness = idleHarness({
-      billsWhileRunning: true,
-      runningSince: new Date(now - 60_000),
-      backgroundWorkProbeCode: 0,
-      computerHours: 37,
-    });
-
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
-
-    expect(harness.sandbox.stop).not.toHaveBeenCalled();
-    expect(harness.computer.state).toBe("running");
-  });
-
-  it("stops a computer whose allowance is spent even while a person is in control", async () => {
-    const harness = idleHarness({
-      billsWhileRunning: true,
-      runningSince: new Date(now - 60_000),
-      computerHours: 37.5,
-    });
-    Object.assign(harness.computer, {
-      controlHolder: "user",
-      controlLeaseId: "lease",
-      controlLeaseExpiresAt: new Date(now + 60_000),
-    });
-
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
-
-    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
-    expect(harness.computer).toMatchObject({ state: "suspended", controlHolder: "none" });
-    // Control ends through the shared helper, which drafts a recording made under it.
-    expect(harness.deps.events.draftRecordingsOfLease).toHaveBeenCalledWith({
-      spaceId: harness.computer.spaceId,
-      leaseId: "lease",
-    });
-  });
-
-  it("stops a computer whose allowance is spent even while a coding agent works", async () => {
-    const harness = idleHarness({
-      billsWhileRunning: true,
-      runningSince: new Date(now - 60_000),
-      codingAgent: "codex",
-      computerHours: 37.5,
-    });
-
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
-
-    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
-    expect(harness.computer.state).toBe("suspended");
-  });
-
-  it("never limits a computer that does not bill while running", async () => {
-    const harness = idleHarness({
-      billsWhileRunning: false,
-      runningSince: new Date(now - 60_000),
-      backgroundWorkProbeCode: 0,
-      computerHours: 500,
-    });
-
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
-
-    expect(harness.prisma.$queryRaw).not.toHaveBeenCalled();
-    expect(harness.sandbox.stop).not.toHaveBeenCalled();
-  });
-});
-
 describe("background work launch and probe", () => {
   const children: ReturnType<typeof spawn>[] = [];
   const markers = new Set<string>();
@@ -2288,6 +2148,102 @@ describe("background work launch and probe", () => {
       expect(existsSync(marker)).toBe(true);
       hold(2, "/usr/bin/sleep");
       expect(await probeBackgroundWork(id, "", probe)).toBe(0);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "reaps Linux background holders with a deleted cwd or past the max lifetime while keeping healthy ones",
+    async () => {
+      const id = randomUUID();
+      const proc = `/tmp/rakazo-proc-${id}`;
+      const existingDir = `/tmp/rakazo-cwd-ok-${id}`;
+      const literalDeletedNameDir = `/tmp/rakazo-cwd-${id} (deleted)`;
+      const deletedCwdMarker = `/tmp/rakazo-background-${id}-run-deleted-cwd`;
+      const expiredMarker = `/tmp/rakazo-background-${id}-run-expired-marker`;
+      const expiredStatMarker = `/tmp/rakazo-background-${id}-run-expired-stat`;
+      const healthyMarker = `/tmp/rakazo-background-${id}-run-healthy`;
+      const literalNameMarker = `/tmp/rakazo-background-${id}-run-literal-name`;
+      for (const p of [
+        proc,
+        existingDir,
+        literalDeletedNameDir,
+        deletedCwdMarker,
+        expiredMarker,
+        expiredStatMarker,
+        healthyMarker,
+        literalNameMarker,
+      ]) {
+        markers.add(p);
+      }
+      mkdirSync(proc, { recursive: true });
+      mkdirSync(existingDir, { recursive: true });
+      mkdirSync(literalDeletedNameDir, { recursive: true });
+      for (const m of [
+        deletedCwdMarker,
+        expiredMarker,
+        expiredStatMarker,
+        healthyMarker,
+        literalNameMarker,
+      ]) {
+        writeFileSync(m, "");
+      }
+      const expiredTime = new Date(Date.now() - (BACKGROUND_WORK_MAX_AGE_SECONDS + 60) * 1000);
+      utimesSync(expiredMarker, expiredTime, expiredTime);
+
+      const spawnSleeper = () => {
+        const child = spawn("sleep", ["30"], { stdio: "ignore", detached: true });
+        children.push(child);
+        return child;
+      };
+      const deletedCwdChild = spawnSleeper();
+      const expiredMarkerChild = spawnSleeper();
+      const expiredStatChild = spawnSleeper();
+      const healthyChild = spawnSleeper();
+      const literalNameChild = spawnSleeper();
+
+      const register = (pid: number, marker: string, cwd: string, startTicks: number) => {
+        mkdirSync(`${proc}/${pid}/fd`, { recursive: true });
+        symlinkSync(marker, `${proc}/${pid}/fd/9`);
+        symlinkSync(cwd, `${proc}/${pid}/cwd`);
+        // 19 fields after ") ": state + 18 fields, then starttime (field 22).
+        writeFileSync(
+          `${proc}/${pid}/stat`,
+          `${pid} (sleep (bg)) S ${"0 ".repeat(18)}${startTicks} 0\n`,
+        );
+      };
+      const uptimeSeconds = BACKGROUND_WORK_MAX_AGE_SECONDS + 10_000;
+      writeFileSync(`${proc}/uptime`, `${uptimeSeconds}.00 0.00\n`);
+
+      register(
+        deletedCwdChild.pid!,
+        deletedCwdMarker,
+        `/tmp/gone-${id} (deleted)`,
+        uptimeSeconds * 100,
+      );
+      register(expiredMarkerChild.pid!, expiredMarker, existingDir, uptimeSeconds * 100);
+      register(expiredStatChild.pid!, expiredStatMarker, existingDir, 100);
+      register(healthyChild.pid!, healthyMarker, existingDir, uptimeSeconds * 100);
+      register(
+        literalNameChild.pid!,
+        literalNameMarker,
+        literalDeletedNameDir,
+        uptimeSeconds * 100,
+      );
+
+      const probe = BACKGROUND_WORK_PROBE.replaceAll("/proc", proc);
+      await probeBackgroundWork(id, "", probe);
+
+      await expect
+        .poll(() => deletedCwdChild.exitCode !== null || deletedCwdChild.signalCode !== null)
+        .toBe(true);
+      await expect
+        .poll(() => expiredMarkerChild.exitCode !== null || expiredMarkerChild.signalCode !== null)
+        .toBe(true);
+      await expect
+        .poll(() => expiredStatChild.exitCode !== null || expiredStatChild.signalCode !== null)
+        .toBe(true);
+      expect(healthyChild.kill(0)).toBe(true);
+      expect(literalNameChild.kill(0)).toBe(true);
     },
   );
 
@@ -2657,7 +2613,6 @@ function idleHarness(
     takeoverSinceSave?: boolean;
     runningAtProvider?: boolean;
     /** Hours an own-key organization's computers ran this month; unset leaves billing off. */
-    computerHours?: number;
   } = {},
 ) {
   const backgroundWorkProbeCodes = [...(options.backgroundWorkProbeCodes ?? [])];
@@ -2682,14 +2637,13 @@ function idleHarness(
   const notices = new Map<string, { id: string }>();
   const prisma = {
     $transaction: async <T>(work: (tx: unknown) => Promise<T>): Promise<T> => work(prisma),
-    $queryRaw: vi.fn(async () => [{ kind: "e2b", hours: options.computerHours ?? 0 }]),
+    $queryRaw: vi.fn(async () => []),
     deploymentSettings: {
-      findUnique: vi.fn(async () => ({ modelCreditsEnabled: options.computerHours !== undefined })),
+      findUnique: vi.fn(async () => ({ modelCreditsEnabled: false })),
     },
     organization: {
       findUnique: vi.fn(async () => ({ modelCredits: { mode: "byok" }, billing: null })),
     },
-    computerAllowanceGrant: { aggregate: vi.fn(async () => ({ _sum: { amountCents: null } })) },
     space: { findUnique: vi.fn(async () => ({ organizationId: "organization" })) },
     thread: { update: vi.fn().mockResolvedValue({ nextMessageSeq: 1, nextEventSeq: 1 }) },
     message: {
@@ -2744,7 +2698,11 @@ function idleHarness(
     },
     computerExecutionLease: { findMany: vi.fn().mockResolvedValue([]) },
     agentHome: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-    computerRun: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    computerRun: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     $executeRaw: vi.fn().mockResolvedValue(1),
     bot: {
       findMany: vi.fn().mockResolvedValue([{ id: "bot", thread: { id: "thread" } }]),

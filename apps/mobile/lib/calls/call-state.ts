@@ -15,6 +15,8 @@ export type CallState = {
   muted: boolean;
   /** The connection is lost and the live call is being taken back. */
   reconnecting?: boolean;
+  /** Where the call ends because its credits allow no more. */
+  endsAt?: string;
   transcriptOpen: boolean;
   caption: string;
   heard: string;

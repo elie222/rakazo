@@ -1,0 +1,56 @@
+import type { PrismaClient } from "../database/client.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
+import { customerPriceUsd } from "./billing-configuration.js";
+import { completeCreditHoldTx, MICROS_PER_DOLLAR, reserveCredits } from "./model-credits.js";
+
+const webSearchCallId = (key: string) => `web_search:${key}`;
+
+/**
+ * Holds the most a hosted search can cost, its provider price times the kind's multiple, before
+ * it is sent. Refuses as any reservation does.
+ */
+export function reserveWebSearch(
+  prisma: PrismaClient,
+  organizationId: string,
+  key: string,
+  providerCostUsd: number,
+  attribution: { userId: string; spaceId: string; botId: string; runId: string; provider: string },
+) {
+  const multiple = customerPriceUsd("web_search", 1);
+  return reserveCredits(prisma, "web_search", organizationId, providerCostUsd * multiple, {
+    ...attribution,
+    model: "search",
+    callId: webSearchCallId(key),
+    priceMultiple: multiple,
+  });
+}
+
+/**
+ * Charges a search what its provider charged times the multiple it was held at; zero, for a search
+ * that failed or that a free fallback answered, returns the hold.
+ */
+export async function settleWebSearch(prisma: PrismaClient, key: string, providerCostUsd: number) {
+  const id = webSearchCallId(key);
+  await prisma.$transaction(async (tx) => {
+    const entry = await tx.billingEntry.findUnique({
+      where: { id },
+      select: { priceMultiple: true },
+    });
+    if (entry) await completeCreditHoldTx(tx, id, providerCostUsd * (entry.priceMultiple ?? 1));
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
+}
+
+/**
+ * Settles a search hold its request never settled, at the hold: a search lasts seconds, so one
+ * still held when the reconciler looks was sent by a process that stopped before it heard back,
+ * and the provider charged for it. Runs as system.
+ */
+export async function reconcileWebSearchHold(prisma: PrismaClient, id: string) {
+  await prisma.$transaction(async (tx) => {
+    const entry = await tx.billingEntry.findUnique({
+      where: { id },
+      select: { amountMicros: true },
+    });
+    if (entry) await completeCreditHoldTx(tx, id, Number(-entry.amountMicros) / MICROS_PER_DOLLAR);
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
+}

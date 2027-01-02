@@ -416,18 +416,34 @@ function watchLeaseHarness(
         return [{ fence: row.fence }];
       },
     ),
-    create: vi.fn(
+    createManyAndReturn: vi.fn(
       async ({
         data,
+        skipDuplicates,
       }: {
-        data: { computerId: string; botId: string; runId: string; fence: number; expiresAt: Date };
+        data: Array<{
+          computerId: string;
+          botId: string;
+          runId: string;
+          fence: number;
+          expiresAt: Date;
+        }>;
+        skipDuplicates?: boolean;
       }) => {
-        if (
-          leases.some((lease) => lease.computerId === data.computerId && lease.botId === data.botId)
-        )
-          throw Object.assign(new Error("unique"), { code: "P2002" });
-        leases.push({ ...data });
-        return { fence: data.fence };
+        const inserted: Array<{ fence: number }> = [];
+        for (const entry of data) {
+          if (
+            leases.some(
+              (lease) => lease.computerId === entry.computerId && lease.botId === entry.botId,
+            )
+          ) {
+            if (skipDuplicates) continue;
+            throw Object.assign(new Error("unique"), { code: "P2002" });
+          }
+          leases.push({ ...entry });
+          inserted.push({ fence: entry.fence });
+        }
+        return inserted;
       },
     ),
     updateMany: vi.fn(

@@ -5,6 +5,7 @@ import { computerHoursOut, creditsExhausted } from "@rakazo/contracts";
 import {
   isModelRequiredSendError,
   normalizeRunError,
+  runErrorDisplay,
   runErrorOffersModelFallback,
   runErrorOffersRetry,
 } from "@rakazo/core";
@@ -35,6 +36,11 @@ export type ModelSignInRecovery = {
   } | null;
 };
 
+type ModelConnectionRecovery = {
+  authKind?: string;
+  onOpen: () => void;
+};
+
 export type ComposerErrorProps = {
   sendError: string | null;
   /** A recoverable image/model mismatch: a warning with its two ways forward. */
@@ -44,6 +50,8 @@ export type ComposerErrorProps = {
   runErrorId: string | null;
   /** The viewer's connection behind an expired sign-in, once known. */
   modelSignIn?: ModelSignInRecovery | null;
+  /** The active chat's model connection, so auth/key errors open it directly with the right label. */
+  modelConnection?: ModelConnectionRecovery | null;
   /** Bot target for one-click backup switch+retry when the composer model picker is on. */
   modelFallback?: ModelFallbackTarget | null;
   /** Opens the composer model picker directly, when shown in this chat. */
@@ -65,6 +73,7 @@ export function ComposerError({
   runError,
   runErrorId,
   modelSignIn,
+  modelConnection,
   modelFallback,
   onSwitchModel,
   onRunErrorPresented,
@@ -192,26 +201,42 @@ export function ComposerError({
       ? t`Your trial's computer hours are used up.`
       : hoursOut === "cancelled_trial"
         ? t`Cancelled trials have no computer hours.`
-        : hoursOut === "plan"
-          ? t`This month's computer hours are used up.`
-          : null;
+        : hoursOut === "credits"
+          ? t`You're out of Rakazo credits, which pay for computer time.`
+          : hoursOut === "credits_plan"
+            ? t`You're out of this month's included usage, which pays for computer time.`
+            : hoursOut === "plan"
+              ? t`This month's computer hours are used up.`
+              : null;
   const canSwitchModelOnError = Boolean(
     !sendError &&
       normalizedRunError &&
       onSwitchModel &&
       runErrorOffersModelFallback(normalizedRunError),
   );
+  const connectionAction =
+    recovery === "connection"
+      ? {
+          label:
+            normalizedRunError?.kind !== "auth"
+              ? t`Connect a model`
+              : modelConnection?.authKind === "oauth"
+                ? t`Sign in again`
+                : t`Replace key`,
+          onClick:
+            normalizedRunError?.kind === "auth" || normalizedRunError?.kind === "key"
+              ? (modelConnection?.onOpen ?? onOpenConnections)
+              : onOpenConnections,
+        }
+      : null;
   const recoveryAction =
     recovery === "model"
       ? {
           label: canSwitchModelOnError ? t`Switch model` : t`Choose a model`,
           onClick: canSwitchModelOnError && onSwitchModel ? onSwitchModel : onOpenModels,
         }
-      : recovery === "connection"
-        ? {
-            label: normalizedRunError?.kind === "auth" ? t`Replace key` : t`Connect a model`,
-            onClick: onOpenConnections,
-          }
+      : connectionAction
+        ? connectionAction
         : recovery === "signIn"
           ? signIn?.renewed
             ? null
@@ -223,7 +248,13 @@ export function ComposerError({
                     ? t`Start plan now`
                     : hoursOut === "cancelled_trial"
                       ? t`Renew plan`
-                      : t`Upgrade`,
+                      : hoursOut === "credits"
+                        ? t`Add credits`
+                        : hoursOut === "credits_plan"
+                          ? t`Manage billing`
+                          : billing.creditPurchasesEnabled
+                            ? t`Add extra credits`
+                            : t`Upgrade`,
                 onClick: onOpenBilling,
               }
             : canSwitchModelOnError && onSwitchModel
@@ -292,6 +323,16 @@ export function ComposerError({
     ) : null;
   const notice = Boolean(expiring) || Boolean(creditsOut);
   const warning = notice || (Boolean(sendError) && imageConfirmation);
+  const displayRunError = !sendError ? runErrorDisplay(normalizedRunError) : null;
+  const showRunErrorDetails = Boolean(
+    !sendError &&
+      runError &&
+      !signInSummary &&
+      !expiringSummary &&
+      !creditsOutSummary &&
+      !hoursOutSummary &&
+      displayRunError?.hasMoreDetails,
+  );
   return sendError || runError || notice ? (
     <div
       ref={runErrorRef}
@@ -322,7 +363,7 @@ export function ComposerError({
           expiringSummary ??
           creditsOutSummary ??
           hoursOutSummary ??
-          normalizedRunError?.summary ??
+          displayRunError?.headline ??
           null)
         )}
         {warning && onSendAsFile ? (
@@ -378,7 +419,7 @@ export function ComposerError({
             {secondaryAction.label}
           </Button>
         ) : null}
-        {!sendError && runError ? (
+        {showRunErrorDetails ? (
           <Disclosure key={runError} className="mt-1" summary={t`Details`}>
             <pre className="mt-2 whitespace-pre-wrap break-words text-label">
               {normalizedRunError?.details}

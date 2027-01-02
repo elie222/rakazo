@@ -61,6 +61,24 @@ export function scheduleHoldRenewal(jobs: JobPublisher, computerId: string, unti
 }
 
 /**
+ * An idle check at `at` that renews the computer's credit hold, or stops it when nothing more is
+ * funded. Its own key keeps activity that postpones the idle check from postponing this one.
+ */
+export function scheduleComputerBillingCheck(jobs: JobPublisher, computerId: string, at: Date) {
+  jobs
+    .enqueue({
+      name: "computer.sleep",
+      payload: { computerId },
+      replaceKey: `computer.billing-hold:${computerId}`,
+      availableAt: at,
+    })
+    .catch((error) => {
+      // The idle sweeper's checks schedule it again.
+      getLogger().warn("computer.billing_schedule_failed", { "computer.id": computerId, error });
+    });
+}
+
+/**
  * Gives every computer that may still be up on its provider a pending idle check. Each sleep job
  * schedules the next one, but a job that exhausted its retries, or died with its worker, leaves
  * its computer running and billing until the next use. Runs about every ten minutes on the

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { BOT_COLORS, BOT_SETTINGS_SECTIONS } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -53,7 +53,10 @@ const offered = [
   { identifier: "voice-b", name: "Beth", language: "en-GB" },
 ];
 
-vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../layout/side-insets", () => ({
+  useSideInsets: () => ({}),
+  useSheetPadding: () => ({}),
+}));
 vi.mock("./bot-voices", () => ({
   voiceLabel: (voice: { language: string; name: string }) => `${voice.name} (${voice.language})`,
   deviceVoices: mocks.deviceVoices,
@@ -332,6 +335,9 @@ vi.mock("../../components/native/native-switch", () => ({
       onClick: () => onValueChange(!value),
     }),
 }));
+vi.mock("../../components/native/native-segmented-control", () => ({
+  NativeSegmentedControl: () => null,
+}));
 vi.mock("../../components/native/native-symbol", () => ({
   NativeSymbol: ({ ios, android }: { ios: string; android: string }) =>
     createElement("i", { "data-ios": ios, "data-android": android }),
@@ -491,6 +497,18 @@ describe("bot settings device voice menu", () => {
       botId: "bot-fixture",
       proactiveEnabled: true,
     });
+  });
+
+  it("hides Conversations and Share in a solo space", async () => {
+    mocks.saved = {
+      conversationMode: "shared",
+      canChangeConversationMode: true,
+      canManageAccess: true,
+      spaceShared: false,
+    };
+    await render();
+    expect(container.textContent).not.toContain("Conversations");
+    expect(container.textContent).not.toContain("Who can use");
   });
 
   it("keeps a turned-off daily check-ins switch so it can be turned back on", async () => {

@@ -6,6 +6,7 @@ import {
   normalizeRunError,
   routineHistoryPage,
   routineRunAt,
+  runErrorDisplay,
 } from "@rakazo/core";
 import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
 import { translateRunError } from "@rakazo/i18n/run-error";
@@ -120,13 +121,24 @@ function RunRow({ run }: { run: RoutineRun }) {
         <div className={lineClass}>{line}</div>
       )}
       {run.status === "failed" && run.error ? (
-        <div className="-mt-1 pb-2 text-destructive">
-          <p>{normalizeRunError(run.error, translateRunError, locale).summary}</p>
-          <Disclosure key={run.error} className="mt-1" summary={t`Details`}>
-            <pre className="mt-2 whitespace-pre-wrap break-words text-label">{run.error}</pre>
-          </Disclosure>
-        </div>
+        <FailedRunError error={run.error} locale={locale} />
       ) : null}
     </li>
+  );
+}
+
+function FailedRunError({ error, locale }: { error: string; locale: string }) {
+  const { t } = useLingui();
+  const classified = normalizeRunError(error, translateRunError, locale);
+  const display = runErrorDisplay(classified);
+  return (
+    <div className="-mt-1 pb-2 text-destructive">
+      <p>{display?.headline ?? classified.summary}</p>
+      {display?.hasMoreDetails ? (
+        <Disclosure key={error} className="mt-1" summary={t`Details`}>
+          <pre className="mt-2 whitespace-pre-wrap break-words text-label">{error}</pre>
+        </Disclosure>
+      ) : null}
+    </div>
   );
 }

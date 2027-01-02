@@ -53,6 +53,8 @@ export type MessagingEnvironmentValues = {
   apiUrl?: string | undefined;
   /** The origin vendors that push delivery status call back to: the published one, else API_URL. */
   inboundOrigin?: string | undefined;
+  slackClientId?: string | undefined;
+  slackClientSecret?: string | undefined;
 } & { [K in keyof PlatformValues]?: PlatformValues[K] | undefined };
 
 const definitions = Object.values(messagingPlatforms) as MessagingPlatformDefinition[];
@@ -64,6 +66,8 @@ export function messagingEnvFromProcess(
   const values: Record<string, unknown> = {
     apiUrl: clean(env.API_URL),
     inboundOrigin: inboundOrigin(env) ?? clean(env.API_URL),
+    slackClientId: clean(env.SLACK_CLIENT_ID),
+    slackClientSecret: clean(env.SLACK_CLIENT_SECRET),
   };
   for (const definition of definitions) {
     for (const [option, binding] of Object.entries(definition.env)) {

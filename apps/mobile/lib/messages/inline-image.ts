@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { artifactPreviewKind } from "@rakazo/contracts";
 
 export type ImageSize = { width: number; height: number };
 
@@ -22,6 +23,15 @@ export function isInlineImageMimeType(mimeType: string | undefined): boolean {
 
 export function isInlineImageBlock(block: MessageBlock): boolean {
   return block.kind === "image" && !!block.artifactId && isInlineImageMimeType(block.mimeType);
+}
+
+export function isInlineVideoBlock(block: MessageBlock): boolean {
+  return (
+    block.kind === "file" &&
+    !!block.artifactId &&
+    !!block.mimeType &&
+    artifactPreviewKind(block.mimeType) === "video"
+  );
 }
 
 /**

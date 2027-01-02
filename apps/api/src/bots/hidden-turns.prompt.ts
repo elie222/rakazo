@@ -26,11 +26,18 @@ export function botIntroPrompt(input: {
   spaceName: string | null;
   disabledBuiltinTools: readonly string[];
   signupSurvey?: BotIntroSignupSurvey | null;
+  connectedApps?: readonly string[];
 }): string {
   const canAsk = !input.disabledBuiltinTools.includes("ask_user");
   const canUpdate = !input.disabledBuiltinTools.includes("update_bot");
   const byName = input.userName ? " by first name" : "";
   const surveyLines = formatSignupSurveyContext(input.signupSurvey);
+  const connectedApps = (input.connectedApps ?? [])
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
+  const connectedLine = connectedApps.length
+    ? `They already connected ${connectedApps.map((name) => JSON.stringify(name)).join(", ")}.`
+    : undefined;
   const hasReason = Boolean(input.signupSurvey?.reason?.trim());
   const options =
     "two to four short, concrete task options grounded in what you know about them and anything your profile already says — avoid vague slogans or stock lists";
@@ -40,15 +47,19 @@ export function botIntroPrompt(input: {
       input.userName ? `${input.userName} made you.` : undefined,
       input.spaceName ? `Their team space is called "${input.spaceName}".` : undefined,
       ...surveyLines,
+      connectedLine,
     ]
       .filter(Boolean)
       .join(" "),
     // The greeting goes in the question itself, so the card stands on its own.
     canAsk
-      ? `Call ask_user right away, with no text before it. Its question greets them${byName} in a few words and asks what they want you for (or, if your profile already makes that clear, what to tackle first), with ${options}. They can also type their own answer.`
+      ? `Call ask_user right away, with no text before it. Its question greets them${byName} in a few words and asks what they want you for (or, if your profile already makes that clear, what to tackle first), with ${options}. Never add an "Other" or "Something else" option — the UI provides one.`
       : `Greet them${byName} in a few words and ask in one sentence what they want you for (or, if your profile already makes that clear, what to tackle first), suggesting ${options}.`,
     hasReason
       ? "Build directly on what they said they signed up for instead of asking from scratch."
+      : undefined,
+    connectedApps.length
+      ? "Anchor your options in the apps they connected so their first pick runs real work right away."
       : undefined,
     canUpdate
       ? 'Once you know what you are for, use update_bot to set what is already clear: a one-line description of what you do, your instructions on how you do it, and a short name if yours is still a placeholder like "New Bot". Leave anything vague unset to fill in later as the work becomes clearer, and otherwise keep your name and look.'

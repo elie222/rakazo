@@ -14,6 +14,7 @@ interface GooglePlayRecord {
   acknowledged: boolean;
   basePlanId: string;
   startTime: string;
+  orderCreateTime?: string;
   servicePeriodStartTime: string;
   expiryTime: string;
   autoRenewEnabled: boolean;
@@ -130,6 +131,7 @@ export class GooglePlayEmulator {
       const order = [...this.subscriptions.values()].find((record) => orderId(record) === path);
       if (!order) return Response.json({}, { status: 404 });
       return Response.json({
+        createTime: order.orderCreateTime ?? order.servicePeriodStartTime,
         lineItems: [
           {
             productId: GOOGLE_PLAY_OWN_KEY.productId,

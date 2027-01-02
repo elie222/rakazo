@@ -3,17 +3,18 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { SandboxState } from "@daytona/sdk";
+import type { ProcessResult, SandboxState } from "@daytona/sdk/v2";
 import {
-  DaytonaAuthenticationError,
-  DaytonaConflictError,
+  AuthenticationError,
+  ConflictError,
   DaytonaError,
-  DaytonaGoneError,
-  DaytonaNotFoundError,
-  DaytonaProcessExecutionTimeoutError,
-  DaytonaRateLimitError,
-  DaytonaTimeoutError,
-} from "@daytona/sdk";
+  DISABLED,
+  GoneError,
+  NotFoundError,
+  RateLimitError,
+  RequestTimeoutError,
+  SandboxTerminalStateError,
+} from "@daytona/sdk/v2";
 import type { PageBrowserCommand } from "@rakazo/adapter-kit";
 import {
   SandboxRateLimitError,
@@ -32,9 +33,8 @@ import {
   settleMachineCleanup,
 } from "../../../computers/sandbox/sandbox-test-support.js";
 import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
-import type { DaytonaSandbox } from "./daytona-sandbox.js";
 import { DaytonaSandboxProvider } from "./daytona-sandbox.js";
-import { daytonaFixture } from "./daytona-sandbox.test-support.js";
+import { daytonaFixture, processResult } from "./daytona-sandbox.test-support.js";
 
 const context = {
   operationId: "test",
@@ -68,35 +68,41 @@ describe("DaytonaSandboxProvider", () => {
     const computer = await provider.provision({ botId: "team-home", homePath: "/unused" }, context);
     await provider.prepare(computer, context);
     expect(
-      fixture.executeCommand.mock.calls.some(
-        ([command]) => parse(command).at(-1) === installPageBrowserCommand(),
+      fixture.runCommand.mock.calls.some(
+        ([command]) =>
+          typeof command === "string" && parse(command).at(-1) === installPageBrowserCommand(),
       ),
     ).toBe(true);
     let inputFile = "";
-    fixture.sandbox.fs.uploadFile.mockImplementation(async (content, target) => {
+    fixture.sandbox.fs.writeBytes.mockImplementation(async (target, content) => {
       inputFile = target;
-      await writeFile(target, content, { mode: 0o600 });
+      const buf =
+        content instanceof ArrayBuffer
+          ? Buffer.from(content)
+          : Buffer.from(content.buffer, content.byteOffset, content.byteLength);
+      await writeFile(target, buf, { mode: 0o600 });
     });
-    const original = fixture.executeCommand.getMockImplementation()!;
+    const original = fixture.runCommand.getMockImplementation()!;
     const run = promisify(execFile);
     const registry = await mkdtemp(path.join(tmpdir(), "daytona-page-test-"));
     temporaryRoots.push(registry);
-    fixture.executeCommand.mockImplementation(async (command, cwd, env, timeout) => {
-      if (!command.includes("/tmp/rakazo-page-input-")) return original(command, cwd, env, timeout);
+    fixture.runCommand.mockImplementation(async (command, opts) => {
+      const cmd = typeof command === "string" ? command : "";
+      if (!cmd.includes("/tmp/rakazo-page-input-")) return original(command, opts);
       const helper = [
         "const fs = require('node:fs');",
         "const request = JSON.parse(fs.readFileSync(0, 'utf8'));",
         `if (fs.existsSync(${JSON.stringify(inputFile)}) || fs.existsSync(${JSON.stringify(inputFile.slice(0, inputFile.lastIndexOf("/")))})) process.exit(1);`,
         "console.log(JSON.stringify({ok:true,completed:request.actions.length,display:process.env.DISPLAY,port:process.env.RAKAZO_CDP_PORT}));",
       ].join("\n");
-      const script = parse(command).at(-1);
+      const script = parse(cmd).at(-1);
       let actual =
-        typeof script === "string" && command.startsWith("bash -c ")
+        typeof script === "string" && cmd.startsWith("bash -c ")
           ? script.replace(
               "/usr/local/bin/rakazo-page-browser act",
               `node -e ${shellQuote(helper)}`,
             )
-          : command;
+          : cmd;
       if (actual.includes("RAKAZO_BROWSER_ARGS_STDIN")) {
         const slot = actual.match(/slot="\$dir\/([^"/]+)"/)?.[1];
         if (!slot) throw new Error("Expected a fenced desktop command");
@@ -107,7 +113,7 @@ describe("DaytonaSandboxProvider", () => {
         actual = actual.replaceAll("/tmp/rakazo/desktop-assignments", registry);
       }
       const result = await run("bash", ["-c", `flock() { :; }\n${actual}`]);
-      return { exitCode: 0, result: result.stdout };
+      return processResult(0, result.stdout);
     });
     const request: PageBrowserCommand = {
       command: "act",
@@ -128,18 +134,17 @@ describe("DaytonaSandboxProvider", () => {
     await expect(
       provider.pageBrowser(computer, request, { ...context, botId: "researcher" }),
     ).resolves.toMatchObject({ ok: true, completed: 1, display: ":21", port: "9242" });
-    expect(new Set(fixture.sandbox.fs.uploadFile.mock.calls.map(([, target]) => target)).size).toBe(
+    expect(new Set(fixture.sandbox.fs.writeBytes.mock.calls.map(([target]) => target)).size).toBe(
       2,
     );
     expect(
-      fixture.executeCommand.mock.calls.every(
-        ([command]) => !command.includes("fake-vault-password"),
+      fixture.runCommand.mock.calls.every(
+        ([command]) => !String(command).includes("fake-vault-password"),
       ),
     ).toBe(true);
-    expect(fixture.sandbox.fs.uploadFile).toHaveBeenCalledWith(
-      Buffer.from(`${JSON.stringify(request)}\n`),
+    expect(fixture.sandbox.fs.writeBytes).toHaveBeenCalledWith(
       inputFile,
-      25,
+      Buffer.from(`${JSON.stringify(request)}\n`),
     );
   });
 
@@ -149,13 +154,13 @@ describe("DaytonaSandboxProvider", () => {
       const fixture = daytonaFixture();
       const provider = new DaytonaSandboxProvider({}, fixture.client);
       const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
-      const original = fixture.executeCommand.getMockImplementation()!;
-      fixture.executeCommand.mockImplementation(async (command, cwd, env, timeout) => {
-        if (parse(command).at(-1) === installPageBrowserCommand()) {
+      const original = fixture.runCommand.getMockImplementation()!;
+      fixture.runCommand.mockImplementation(async (command, opts) => {
+        if (typeof command === "string" && parse(command).at(-1) === installPageBrowserCommand()) {
           if (throws) throw new Error("installer timed out");
-          return { exitCode: 1, result: "installer unavailable" };
+          return processResult(1, "installer unavailable");
         }
-        return original(command, cwd, env, timeout);
+        return original(command, opts);
       });
       await expect(provider.prepare(computer, context)).resolves.toBeUndefined();
       await expect(provider.observe(computer, context)).resolves.toMatchObject({ width: 1280 });
@@ -168,22 +173,25 @@ describe("DaytonaSandboxProvider", () => {
       const fixture = daytonaFixture();
       const provider = new DaytonaSandboxProvider({}, fixture.client);
       const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
-      const original = fixture.executeCommand.getMockImplementation()!;
+      const original = fixture.runCommand.getMockImplementation()!;
       const controller = new AbortController();
       let dispatched = 0;
       let inputFile = "";
-      fixture.sandbox.fs.uploadFile.mockImplementation(async (_content, target) => {
+      fixture.sandbox.fs.writeBytes.mockImplementation(async (target) => {
         inputFile = target;
         if (failure === "upload") throw new Error("fake-vault-password");
         if (failure === "cancel") controller.abort();
       });
-      fixture.executeCommand.mockImplementation(async (command, cwd, env, timeout) => {
-        if (command.includes("/usr/local/bin/rakazo-page-browser snapshot")) {
+      fixture.runCommand.mockImplementation(async (command, opts) => {
+        if (
+          typeof command === "string" &&
+          command.includes("/usr/local/bin/rakazo-page-browser snapshot")
+        ) {
           dispatched++;
-          if (failure === "timeout") throw new DaytonaProcessExecutionTimeoutError("timed out");
+          if (failure === "timeout") return { ...processResult(137, ""), reason: "timed_out" };
           throw new Error("fake-vault-password");
         }
-        return original(command, cwd, env, timeout);
+        return original(command, opts);
       });
       const result = provider.pageBrowser(
         computer,
@@ -200,11 +208,9 @@ describe("DaytonaSandboxProvider", () => {
               : "Page browser unavailable or interrupted",
       );
       expect(dispatched).toBe(failure === "execute" || failure === "timeout" ? 1 : 0);
-      expect(fixture.executeCommand.mock.calls.at(-1)).toEqual([
+      expect(fixture.runCommand.mock.calls.at(-1)).toEqual([
         expect.stringContaining(`rm -f -- '${inputFile}'`),
-        undefined,
-        undefined,
-        10,
+        { executionTimeoutSeconds: 10, timeoutSeconds: 10 },
       ]);
     },
   );
@@ -213,18 +219,21 @@ describe("DaytonaSandboxProvider", () => {
     const fixture = daytonaFixture();
     const provider = new DaytonaSandboxProvider({}, fixture.client);
     const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
-    const original = fixture.executeCommand.getMockImplementation()!;
+    const original = fixture.runCommand.getMockImplementation()!;
     const dispatched = deferred();
-    const finished = deferred<{ exitCode: number; result: string }>();
+    const finished = deferred<ProcessResult>();
     const controller = new AbortController();
     let calls = 0;
-    fixture.executeCommand.mockImplementation(async (command, cwd, env, timeout) => {
-      if (command.includes("/usr/local/bin/rakazo-page-browser snapshot")) {
+    fixture.runCommand.mockImplementation(async (command, opts) => {
+      if (
+        typeof command === "string" &&
+        command.includes("/usr/local/bin/rakazo-page-browser snapshot")
+      ) {
         calls++;
         dispatched.resolve();
         return finished.promise;
       }
-      return original(command, cwd, env, timeout);
+      return original(command, opts);
     });
     const result = provider.pageBrowser(
       computer,
@@ -244,20 +253,24 @@ describe("DaytonaSandboxProvider", () => {
     controller.abort();
     await Promise.resolve();
     expect(settled).toBe(false);
-    finished.resolve({ exitCode: 0, result: '{"ok":true}' });
+    finished.resolve(processResult(0, '{"ok":true}'));
     await expect(result).rejects.toThrow(/abort/i);
     expect(calls).toBe(1);
-    expect(fixture.executeCommand.mock.calls.at(-1)?.[0]).toMatch(/^rm -f -- /);
+    expect(fixture.runCommand.mock.calls.at(-1)?.[0]).toMatch(/^rm -f -- /);
   });
 
-  it("forwards an optional snapshot name to create()", async () => {
+  it("uses createFromSnapshot() when an optional snapshot name is configured", async () => {
     const fixture = daytonaFixture();
     const provider = new DaytonaSandboxProvider({ snapshot: "rakazo-computer" }, fixture.client);
     await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
-    expect(fixture.create).toHaveBeenCalledWith(
-      expect.objectContaining({ snapshot: "rakazo-computer" }),
-      { timeout: 120 },
+    expect(fixture.createFromSnapshot).toHaveBeenCalledWith(
+      "rakazo-computer",
+      expect.objectContaining({
+        lifecyclePolicy: { idleExpirySeconds: DISABLED },
+        waitSeconds: 120,
+      }),
     );
+    expect(fixture.create).not.toHaveBeenCalled();
   });
 
   it("falls back to DAYTONA_SNAPSHOT when config.snapshot is unset", async () => {
@@ -265,9 +278,9 @@ describe("DaytonaSandboxProvider", () => {
     const fixture = daytonaFixture();
     const provider = new DaytonaSandboxProvider({}, fixture.client);
     await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
-    expect(fixture.create).toHaveBeenCalledWith(
-      expect.objectContaining({ snapshot: "env-snapshot" }),
-      { timeout: 120 },
+    expect(fixture.createFromSnapshot).toHaveBeenCalledWith(
+      "env-snapshot",
+      expect.objectContaining({ waitSeconds: 120 }),
     );
   });
 
@@ -276,9 +289,23 @@ describe("DaytonaSandboxProvider", () => {
     const fixture = daytonaFixture();
     const provider = new DaytonaSandboxProvider({ snapshot: " config-snapshot " }, fixture.client);
     await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    expect(fixture.createFromSnapshot).toHaveBeenCalledWith(
+      "config-snapshot",
+      expect.objectContaining({ waitSeconds: 120 }),
+    );
+  });
+
+  it("passes configured target as region on sandbox creation", async () => {
+    const fixture = daytonaFixture();
+    const provider = new DaytonaSandboxProvider({ target: " us " }, fixture.client);
+    await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
     expect(fixture.create).toHaveBeenCalledWith(
-      expect.objectContaining({ snapshot: "config-snapshot" }),
-      { timeout: 120 },
+      expect.objectContaining({
+        region: "us",
+        persistent: true,
+        lifecyclePolicy: { idleExpirySeconds: DISABLED, onTimeout: "pause" },
+        waitSeconds: 120,
+      }),
     );
   });
 
@@ -299,7 +326,7 @@ describe("DaytonaSandboxProvider", () => {
     ]) {
       await provider.writeFile(computer, { path: file, content: Buffer.from("ok") }, context);
     }
-    const listing = vi.spyOn(fixture.sandbox.fs, "listFiles");
+    const listing = vi.spyOn(fixture.sandbox.fs, "list");
     const files = [];
     for await (const file of provider.exportWorkspace(computer, context)) files.push(file.path);
     expect(files.sort()).toEqual([
@@ -325,7 +352,7 @@ describe("DaytonaSandboxProvider", () => {
       { path: ".cache/uv/data", content: Buffer.alloc(100) },
       context,
     );
-    const download = vi.spyOn(fixture.sandbox.fs, "downloadFile");
+    const download = vi.spyOn(fixture.sandbox.fs, "readBytes");
     const exportWith = async (limits: { maxBytes: number; maxFiles: number }) => {
       const files = [];
       for await (const file of provider.exportWorkspace(computer, context, limits)) {
@@ -358,7 +385,7 @@ describe("DaytonaSandboxProvider", () => {
       { path: "models/model.bin", content: Buffer.alloc(10) },
       context,
     );
-    const download = vi.spyOn(fixture.sandbox.fs, "downloadFile");
+    const download = vi.spyOn(fixture.sandbox.fs, "readBytes");
     const limits = { maxBytes: 4, maxFiles: 10 };
     const exporting = async () => {
       const files = [];
@@ -372,12 +399,13 @@ describe("DaytonaSandboxProvider", () => {
     expect(download.mock.calls.map(([target]) => target.split("/").at(-1))).toEqual(["notes.txt"]);
   });
 
-  it("omits snapshot from create() when unset", async () => {
+  it("uses create() instead of createFromSnapshot() when snapshot is unset", async () => {
     vi.stubEnv("DAYTONA_SNAPSHOT", "   ");
     const fixture = daytonaFixture();
     const provider = new DaytonaSandboxProvider({}, fixture.client);
     await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
-    expect(fixture.create.mock.calls[0]?.[0]).not.toHaveProperty("snapshot");
+    expect(fixture.create).toHaveBeenCalledOnce();
+    expect(fixture.createFromSnapshot).not.toHaveBeenCalled();
   });
 
   it("preserves desktop command output in failures", async () => {
@@ -385,9 +413,29 @@ describe("DaytonaSandboxProvider", () => {
     const provider = new DaytonaSandboxProvider({}, fixture.client);
     const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
     await provider.prepare(computer, context);
-    fixture.executeCommand.mockResolvedValueOnce({ exitCode: 1, result: "could not start Xvfb" });
+    fixture.runCommand.mockResolvedValueOnce(processResult(1, "could not start Xvfb"));
 
     await expect(provider.observe(computer, context)).rejects.toThrow("could not start Xvfb");
+  });
+
+  it("reports a command stopped at its time limit, after the output it wrote", async () => {
+    const fixture = daytonaFixture();
+    const provider = new DaytonaSandboxProvider({}, fixture.client);
+    const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    await provider.prepare(computer, context);
+    fixture.runCommand.mockResolvedValueOnce({
+      ...processResult(137, "half done\n"),
+      reason: "timed_out",
+    });
+
+    const events = [];
+    const request = { argv: ["sleep", "600"], timeoutMs: 1_000 };
+    for await (const event of provider.execute(computer, request, context)) events.push(event);
+    expect(events).toEqual([
+      { type: "stdout", data: "half done\n" },
+      { type: "stderr", data: "command timed out after 1000 ms\n" },
+      { type: "exit", code: 124 },
+    ]);
   });
 
   it("implements the portable command, file, screen, and computer-use contract", async () => {
@@ -406,10 +454,12 @@ describe("DaytonaSandboxProvider", () => {
     expect(fixture.create).toHaveBeenCalledWith(
       expect.objectContaining({
         name: expect.stringMatching(/^rakazo-/),
+        persistent: true,
         labels: { botId: "bot-a", rakazo: "computer" },
-        envVars: { VNC_RESOLUTION: "1280x800" },
+        env: { VNC_RESOLUTION: "1280x800" },
+        lifecyclePolicy: { idleExpirySeconds: DISABLED, onTimeout: "pause" },
+        waitSeconds: 120,
       }),
-      { timeout: 120 },
     );
 
     const events = [];
@@ -425,12 +475,12 @@ describe("DaytonaSandboxProvider", () => {
       { type: "exit", code: 0 },
     ]);
     // Secrets go in the env field, never in command text.
-    expect(fixture.executeCommand).toHaveBeenCalledWith(
-      "'env' '-u' 'FAILED' '--' 'echo' 'hello'",
-      "/home/daytona/rakazo-home",
-      { FAKE_TOKEN: "fake-secret" },
-      300,
-    );
+    expect(fixture.runCommand).toHaveBeenCalledWith("'env' '-u' 'FAILED' '--' 'echo' 'hello'", {
+      cwd: "/home/daytona/rakazo-home",
+      env: { FAKE_TOKEN: "fake-secret" },
+      executionTimeoutSeconds: 300,
+      timeoutSeconds: 300,
+    });
 
     const binary = Uint8Array.from([0, 255, 1, 128]);
     await provider.writeFile(
@@ -478,17 +528,13 @@ describe("DaytonaSandboxProvider", () => {
       context,
     );
     expect(result).toEqual({ completed: 5 });
-    expect(fixture.executeCommand).toHaveBeenCalledWith(
+    expect(fixture.runCommand).toHaveBeenCalledWith(
       expect.stringContaining("mousemove 10 20 mousedown 1"),
-      undefined,
-      undefined,
-      300,
+      { executionTimeoutSeconds: 300, timeoutSeconds: 300 },
     );
-    expect(fixture.executeCommand).toHaveBeenCalledWith(
+    expect(fixture.runCommand).toHaveBeenCalledWith(
       expect.stringContaining("mousemove 30 40 mouseup 1"),
-      undefined,
-      undefined,
-      300,
+      { executionTimeoutSeconds: 300, timeoutSeconds: 300 },
     );
     const [screen, interactiveScreen] = await Promise.all([
       provider.connectScreen(computer, { view: "stream", interactive: false }, context),
@@ -504,12 +550,12 @@ describe("DaytonaSandboxProvider", () => {
     expect(new URL(interactiveScreen.url!).searchParams.get("path")).toBe(
       "websockify?token=control-1",
     );
-    expect(fixture.getSignedPreviewUrl).toHaveBeenCalledOnce();
+    expect(fixture.signedPreviewLink).toHaveBeenCalledOnce();
 
     await provider.stop(computer, context);
-    expect(fixture.expireSignedPreviewUrl).toHaveBeenCalledWith(6100, "preview-token");
+    expect(fixture.expireSignedPreviewLinks).toHaveBeenCalledOnce();
     expect(fixture.sandbox.computerUse.stop).toHaveBeenCalledOnce();
-    expect(fixture.stop).toHaveBeenCalledWith(120);
+    expect(fixture.stop).toHaveBeenCalledWith({ timeoutSeconds: 120 });
   });
 
   it("reconnects stopped sandboxes and replaces missing ones", async () => {
@@ -524,7 +570,7 @@ describe("DaytonaSandboxProvider", () => {
       },
       context,
     );
-    expect(existing.start).toHaveBeenCalledWith(120);
+    expect(existing.start).toHaveBeenCalledWith({ timeoutSeconds: 120 });
     expect(reconnected).toMatchObject({
       providerRef: "existing",
       fresh: false,
@@ -555,42 +601,21 @@ describe("DaytonaSandboxProvider", () => {
 
     type Case = {
       state: SandboxState;
-      desiredState?: DaytonaSandbox["desiredState"];
-      recoverable?: boolean;
       /** States Daytona reports on later refreshes, as a background transition progresses. */
       later?: SandboxState[];
       expected: "running" | "started" | "replaced";
-      call?: "start" | "recover" | "waitUntilStarted";
+      call?: "start" | "resume" | "wait";
       timeout?: number;
     };
     const cases: Case[] = [
       { state: "started", expected: "running" },
-      {
-        state: "started",
-        desiredState: "stopped",
-        later: ["stopped"],
-        expected: "started",
-        call: "start",
-        // One poll of the start budget has passed.
-        timeout: 119,
-      },
-      { state: "stopped", desiredState: "stopped", expected: "started", call: "start" },
-      { state: "paused", desiredState: "paused", expected: "started", call: "start" },
-      {
-        state: "archived",
-        desiredState: "archived",
-        expected: "started",
-        call: "start",
-        timeout: 600,
-      },
-      { state: "starting", expected: "started", call: "waitUntilStarted" },
-      { state: "restoring", expected: "started", call: "waitUntilStarted", timeout: 600 },
-      { state: "creating", expected: "started", call: "waitUntilStarted" },
-      { state: "pulling_snapshot", expected: "started", call: "waitUntilStarted" },
-      { state: "resuming", expected: "started", call: "waitUntilStarted" },
+      { state: "stopped", expected: "started", call: "start" },
+      { state: "paused", expected: "started", call: "resume" },
+      { state: "starting", expected: "started", call: "wait" },
+      { state: "creating", expected: "started", call: "wait" },
+      { state: "queued", expected: "started", call: "wait" },
       {
         state: "stopping",
-        desiredState: "stopped",
         later: ["stopping", "stopped"],
         expected: "started",
         call: "start",
@@ -598,30 +623,25 @@ describe("DaytonaSandboxProvider", () => {
         timeout: 118,
       },
       {
-        state: "archiving",
-        desiredState: "archived",
-        later: ["archived"],
+        state: "pausing",
+        later: ["paused"],
         expected: "started",
-        call: "start",
-        // One poll of the restore budget has passed.
-        timeout: 599,
+        call: "resume",
+        // One poll of the 120 second budget has passed.
+        timeout: 119,
       },
       { state: "unknown", later: ["started"], expected: "started" },
-      { state: "error", recoverable: true, expected: "started", call: "recover" },
-      { state: "error", recoverable: false, expected: "replaced" },
-      { state: "build_failed", expected: "replaced" },
-      { state: "destroying", desiredState: "destroyed", expected: "replaced" },
-      { state: "destroyed", desiredState: "destroyed", expected: "replaced" },
+      { state: "error", expected: "replaced" },
+      { state: "destroying", expected: "replaced" },
+      { state: "destroyed", expected: "replaced" },
     ];
 
-    it.each(cases)("$state (recoverable: $recoverable) -> $expected", async (testCase) => {
+    it.each(cases)("$state -> $expected", async (testCase) => {
       vi.useFakeTimers();
       const fixture = daytonaFixture({
         id: "existing",
         createdId: "replacement",
         state: testCase.state,
-        desiredState: testCase.desiredState ?? "started",
-        recoverable: testCase.recoverable,
         later: testCase.later,
       });
       const provider = new DaytonaSandboxProvider({}, fixture.client);
@@ -636,8 +656,15 @@ describe("DaytonaSandboxProvider", () => {
       expect(computer).toMatchObject({ providerRef: "existing", fresh: false });
       expect(computer.started).toBe(testCase.expected === "started" ? true : undefined);
       expect(fixture.create).not.toHaveBeenCalled();
-      if (testCase.call) {
-        expect(fixture[testCase.call]).toHaveBeenCalledWith(testCase.timeout ?? 120);
+      if (testCase.call === "wait") {
+        expect(fixture.wait).toHaveBeenCalledWith({
+          until: "started",
+          timeoutSeconds: testCase.timeout ?? 120,
+        });
+      } else if (testCase.call) {
+        expect(fixture[testCase.call]).toHaveBeenCalledWith({
+          timeoutSeconds: testCase.timeout ?? 120,
+        });
       }
     });
 
@@ -647,37 +674,47 @@ describe("DaytonaSandboxProvider", () => {
       arrange: (fixture: DaytonaFixture) => void;
       expected: "started" | "replaced" | Error;
     };
-    const rateLimited = new DaytonaRateLimitError("Too many requests", 429);
-    const unauthorized = new DaytonaAuthenticationError("Invalid API key", 401);
-    const regionMissing = new DaytonaNotFoundError("Region not found", 404);
+    const rateLimited = new RateLimitError("Too many requests", { statusCode: 429 });
+    const unauthorized = new AuthenticationError("Invalid API key", { statusCode: 401 });
+    const regionMissing = new NotFoundError("Region not found", { statusCode: 404 });
     const errorCases: ErrorCase[] = [
       {
         name: "409 while another state change is in progress waits for it",
         arrange: (fixture) =>
           fixture.start.mockImplementationOnce(async () => {
             fixture.remote.state = "starting";
-            fixture.remote.desiredState = "started";
-            throw new DaytonaConflictError("Sandbox state change in progress", 409);
+            throw new ConflictError("Sandbox state change in progress", { statusCode: 409 });
           }),
         expected: "started",
       },
       {
         name: "410 from start is gone",
         arrange: (fixture) =>
-          fixture.start.mockRejectedValueOnce(new DaytonaGoneError("Sandbox is gone", 410)),
+          fixture.start.mockRejectedValueOnce(
+            new GoneError("Sandbox is gone", { statusCode: 410 }),
+          ),
         expected: "replaced",
       },
       {
         name: "410 from get is gone",
         arrange: (fixture) =>
-          fixture.get.mockRejectedValueOnce(new DaytonaGoneError("Sandbox is gone", 410)),
+          fixture.get.mockRejectedValueOnce(new GoneError("Sandbox is gone", { statusCode: 410 })),
         expected: "replaced",
       },
       {
-        name: "400 because the sandbox errored after lookup is gone when unrecoverable",
+        name: "terminal state error from start is gone",
+        arrange: (fixture) =>
+          fixture.start.mockRejectedValueOnce(
+            new SandboxTerminalStateError("existing", "error", {
+              operation: "start",
+            }),
+          ),
+        expected: "replaced",
+      },
+      {
+        name: "400 because the sandbox errored after lookup is gone",
         arrange: (fixture) => {
           fixture.remote.state = "error";
-          fixture.remote.recoverable = false;
           fixture.get.mockImplementationOnce(async () => {
             fixture.sandbox.state = "stopped";
             return fixture.sandbox;
@@ -686,24 +723,12 @@ describe("DaytonaSandboxProvider", () => {
         expected: "replaced",
       },
       {
-        name: "a start that ends in an unrecoverable error is gone",
+        name: "a start that ends in an error is gone",
         arrange: (fixture) =>
           fixture.start.mockImplementationOnce(async () => {
             fixture.remote.state = "error";
-            fixture.remote.recoverable = false;
             throw new DaytonaError("Sandbox existing failed to start with status: error");
           }),
-        expected: "replaced",
-      },
-      {
-        name: "a recovery that fails again is gone",
-        state: "error",
-        arrange: (fixture) => {
-          fixture.remote.recoverable = true;
-          fixture.recover.mockRejectedValueOnce(
-            new DaytonaError("Sandbox existing failed to start with status: error"),
-          );
-        },
         expected: "replaced",
       },
       {
@@ -725,16 +750,7 @@ describe("DaytonaSandboxProvider", () => {
         name: "a transition that never settles times out instead of hanging",
         state: "stopping",
         arrange: () => undefined,
-        expected: new DaytonaTimeoutError("Daytona sandbox existing is still stopping"),
-      },
-      {
-        name: "an archived sandbox that keeps conflicting times out instead of hanging",
-        state: "archived",
-        arrange: (fixture) =>
-          fixture.start.mockRejectedValue(
-            new DaytonaConflictError("Sandbox state change in progress", 409),
-          ),
-        expected: new DaytonaTimeoutError("Daytona sandbox existing is still archived"),
+        expected: new RequestTimeoutError("Daytona sandbox existing is still stopping"),
       },
     ];
 
@@ -744,7 +760,6 @@ describe("DaytonaSandboxProvider", () => {
         id: "existing",
         createdId: "replacement",
         state: state ?? "stopped",
-        desiredState: "stopped",
       });
       arrange(fixture);
       const provider = new DaytonaSandboxProvider({}, fixture.client);
@@ -795,7 +810,9 @@ describe("DaytonaSandboxProvider", () => {
       const fixture = daytonaFixture({ id: "existing", state: "started" });
       const provider = new DaytonaSandboxProvider({}, fixture.client);
       const controller = new AbortController();
-      fixture.stop.mockRejectedValueOnce(new DaytonaNotFoundError("Region not found", 404));
+      fixture.stop.mockRejectedValueOnce(
+        new NotFoundError("Region not found", { statusCode: 404 }),
+      );
       fixture.refreshData.mockImplementationOnce(async () => {
         controller.abort();
       });
@@ -815,10 +832,7 @@ describe("DaytonaSandboxProvider", () => {
       { state: "started", stops: true },
       { state: "paused", stops: true },
       { state: "stopped", stops: false },
-      { state: "archived", stops: false },
-      { state: "archiving", stops: false },
       { state: "error", stops: false },
-      { state: "build_failed", stops: false },
       { state: "destroying", stops: false },
       { state: "destroyed", stops: false },
       { state: "stopping", later: ["stopping", "stopped"], stops: false },
@@ -843,7 +857,7 @@ describe("DaytonaSandboxProvider", () => {
       arrange: (fixture: DaytonaFixture) => void;
       expected?: Error;
     };
-    const rateLimited = new DaytonaRateLimitError("Too many requests", 429);
+    const rateLimited = new RateLimitError("Too many requests", { statusCode: 429 });
     const errorCases: ErrorCase[] = [
       {
         name: "409 while another state change is in progress waits for it",
@@ -851,20 +865,20 @@ describe("DaytonaSandboxProvider", () => {
         arrange: (fixture) =>
           fixture.stop.mockImplementationOnce(async () => {
             fixture.remote.state = "stopping";
-            throw new DaytonaConflictError("Sandbox state change in progress", 409);
+            throw new ConflictError("Sandbox state change in progress", { statusCode: 409 });
           }),
       },
       {
         name: "410 from stop is already gone",
         arrange: (fixture) =>
-          fixture.stop.mockRejectedValueOnce(new DaytonaGoneError("Sandbox is gone", 410)),
+          fixture.stop.mockRejectedValueOnce(new GoneError("Sandbox is gone", { statusCode: 410 })),
       },
       {
         name: "404 from stop after the sandbox was deleted is already gone",
         arrange: (fixture) =>
           fixture.stop.mockImplementationOnce(async () => {
             fixture.remote.missing = true;
-            throw new DaytonaNotFoundError("Sandbox not found", 404);
+            throw new NotFoundError("Sandbox not found", { statusCode: 404 });
           }),
       },
       {
@@ -894,7 +908,7 @@ describe("DaytonaSandboxProvider", () => {
         name: "a stop that never settles times out instead of hanging",
         state: "stopping",
         arrange: () => undefined,
-        expected: new DaytonaTimeoutError("Daytona sandbox existing is still stopping"),
+        expected: new RequestTimeoutError("Daytona sandbox existing is still stopping"),
       },
     ];
 
@@ -910,7 +924,7 @@ describe("DaytonaSandboxProvider", () => {
     });
   });
 
-  it("skips guest shutdown and force-stops with discardUnsaved while revoking previews", async () => {
+  it("skips guest shutdown with discardUnsaved while revoking previews", async () => {
     const fixture = daytonaFixture();
     const provider = new DaytonaSandboxProvider({}, fixture.client);
     const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
@@ -918,13 +932,13 @@ describe("DaytonaSandboxProvider", () => {
     await provider.stop(computer, context, { discardUnsaved: true });
 
     expect(fixture.sandbox.computerUse.stop).not.toHaveBeenCalled();
-    expect(fixture.stop).toHaveBeenCalledWith(120, true);
-    expect(fixture.expireSignedPreviewUrl).toHaveBeenCalledWith(6100, "preview-token");
+    expect(fixture.stop).toHaveBeenCalledWith({ timeoutSeconds: 120 });
+    expect(fixture.expireSignedPreviewLinks).toHaveBeenCalledOnce();
   });
 
   it("deletes the sandbox a timed-out create left behind", async () => {
     const fixture = daytonaFixture();
-    const timeout = new DaytonaTimeoutError(
+    const timeout = new RequestTimeoutError(
       "Failed to create and start sandbox within 120 seconds",
     );
     fixture.create.mockImplementationOnce(async (params) => {
@@ -940,13 +954,13 @@ describe("DaytonaSandboxProvider", () => {
     );
     const name = fixture.create.mock.calls[0]?.[0].name;
     expect(name).toMatch(/^rakazo-/);
-    expect(fixture.get).toHaveBeenCalledWith(name);
+    expect(fixture.findByName).toHaveBeenCalledWith(name);
     expect(fixture.deleteSandbox).toHaveBeenCalledOnce();
     expect(fixture.remote.missing).toBe(true);
   });
 
   describe("a sandbox a timed-out create left behind", () => {
-    const timeout = new DaytonaTimeoutError(
+    const timeout = new RequestTimeoutError(
       "Failed to create and start sandbox within 120 seconds",
     );
     async function start(fixture: ReturnType<typeof daytonaFixture>, records?: MachineRecords) {
@@ -987,7 +1001,7 @@ describe("DaytonaSandboxProvider", () => {
       expect(error).toBe(timeout);
       expect(fixture.deleteSandbox).toHaveBeenCalledTimes(4);
       // Seconds: what its try has left of the cleanup's time, never a minute of its own.
-      expect(fixture.deleteSandbox).toHaveBeenNthCalledWith(1, 10);
+      expect(fixture.deleteSandbox).toHaveBeenNthCalledWith(1, { timeoutSeconds: 10 });
       expect(left).toEqual([{ provider: "daytona", machineId: name }]);
     });
 
@@ -1039,9 +1053,6 @@ describe("DaytonaSandboxProvider", () => {
   });
 
   describe("Daytona rate limits", () => {
-    /** Daytona's error headers are axios headers; a plain record stands in for them here. */
-    const retryAfter = (value: string) =>
-      ({ "retry-after": value }) as unknown as DaytonaError["headers"];
     const computer = {
       id: "existing",
       botId: "bot-a",
@@ -1050,7 +1061,7 @@ describe("DaytonaSandboxProvider", () => {
       fresh: false,
     };
 
-    function expectRateLimit(error: unknown, cause: DaytonaRateLimitError) {
+    function expectRateLimit(error: unknown, cause: RateLimitError) {
       expect(error).toBeInstanceOf(SandboxRateLimitError);
       expect((error as SandboxRateLimitError).cause).toBe(cause);
       expect((error as SandboxRateLimitError).retryAfterMs).toBe(30_000);
@@ -1058,7 +1069,10 @@ describe("DaytonaSandboxProvider", () => {
 
     it("reports a refused create as a rate limit and skips deleting the sandbox", async () => {
       const fixture = daytonaFixture();
-      const rejected = new DaytonaRateLimitError("Too many requests", 429, retryAfter("30"));
+      const rejected = new RateLimitError("Too many requests", {
+        statusCode: 429,
+        retryAfterSeconds: 30,
+      });
       fixture.create.mockRejectedValueOnce(rejected);
       const provider = new DaytonaSandboxProvider({}, fixture.client);
 
@@ -1079,7 +1093,7 @@ describe("DaytonaSandboxProvider", () => {
     const cases: {
       name: string;
       state: SandboxState;
-      arrange: (fixture: DaytonaFixture, cause: DaytonaRateLimitError) => void;
+      arrange: (fixture: DaytonaFixture, cause: RateLimitError) => void;
       call: (provider: DaytonaSandboxProvider) => Promise<unknown>;
     }[] = [
       {
@@ -1126,7 +1140,10 @@ describe("DaytonaSandboxProvider", () => {
 
     it.each(cases)("reports a Daytona 429 from $name as a rate limit", async (testCase) => {
       const fixture = daytonaFixture({ id: "existing", state: testCase.state });
-      const cause = new DaytonaRateLimitError("Too many requests", 429, retryAfter("30"));
+      const cause = new RateLimitError("Too many requests", {
+        statusCode: 429,
+        retryAfterSeconds: 30,
+      });
       testCase.arrange(fixture, cause);
       const provider = new DaytonaSandboxProvider({}, fixture.client);
 
@@ -1170,7 +1187,6 @@ describe("DaytonaSandboxProvider", () => {
     await provider.prepare(computer, context);
     // Stopped outside Rakazo, for example from the Daytona dashboard.
     fixture.remote.state = "stopped";
-    fixture.remote.desiredState = "stopped";
 
     const reconnected = await provider.provision(
       { botId: "bot-a", homePath: "/unused", providerRef: "daytona-box", providerKind: "daytona" },
@@ -1178,6 +1194,76 @@ describe("DaytonaSandboxProvider", () => {
     );
     expect(reconnected).toMatchObject({ providerRef: "daytona-box", fresh: false, started: true });
     expect(fixture.start).toHaveBeenCalledOnce();
+  });
+
+  it("lengthens Daytona's time limit on new and known computers and renews it", async () => {
+    const fixture = daytonaFixture();
+    const provider = new DaytonaSandboxProvider({}, fixture.client);
+    const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    expect(fixture.updateLifecyclePolicy).toHaveBeenCalledExactlyOnceWith({
+      timeoutSeconds: 86_400,
+      onTimeout: "pause",
+    });
+
+    await provider.keepAlive(computer);
+    expect(fixture.updateLifecyclePolicy).toHaveBeenCalledTimes(2);
+
+    // Daytona paused it anyway: resuming it asks for the longer limit again.
+    fixture.remote.state = "paused";
+    const known = {
+      botId: "bot-a",
+      homePath: "/unused",
+      providerRef: "daytona-box",
+      providerKind: "daytona",
+    } as const;
+    await expect(provider.provision(known, context)).resolves.toMatchObject({ started: true });
+    expect(fixture.resume).toHaveBeenCalledOnce();
+    expect(fixture.updateLifecyclePolicy).toHaveBeenCalledTimes(3);
+
+    // A computer this process has not seen yet, such as one from before a restart.
+    await new DaytonaSandboxProvider({}, fixture.client).provision(known, context);
+    expect(fixture.updateLifecyclePolicy).toHaveBeenCalledTimes(4);
+  });
+
+  it("renews the longest time limit an organization allows", async () => {
+    const fixture = daytonaFixture();
+    let cap = 4 * 60 * 60;
+    fixture.updateLifecyclePolicy.mockImplementation(async ({ timeoutSeconds } = {}) => {
+      if (timeoutSeconds && timeoutSeconds > cap)
+        throw new DaytonaError("timeout is above the organization's cap", { statusCode: 400 });
+      return { wakeOnRequest: false };
+    });
+    const provider = new DaytonaSandboxProvider({}, fixture.client);
+    const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    expect(computer).toMatchObject({ fresh: true });
+    expect(fixture.updateLifecyclePolicy).toHaveBeenLastCalledWith({
+      timeoutSeconds: 3_600,
+      onTimeout: "pause",
+    });
+
+    // A limit Daytona gave the computer may end before the next renewal, so it comes last.
+    Object.assign(fixture.sandbox, { lifecyclePolicy: { timeoutSeconds: 300 } });
+    for (const [allowed, timeoutSeconds] of [
+      [1_800, 900],
+      [600, 300],
+    ] as const) {
+      cap = allowed;
+      await provider.keepAlive(computer);
+      expect(fixture.updateLifecyclePolicy).toHaveBeenLastCalledWith({
+        timeoutSeconds,
+        onTimeout: "pause",
+      });
+    }
+  });
+
+  it("lengthens the time limit of a snapshot's computer that cannot pause", async () => {
+    const fixture = daytonaFixture();
+    Object.assign(fixture.sandbox, { persistent: false });
+    const provider = new DaytonaSandboxProvider({ snapshot: "desktop" }, fixture.client);
+    await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    expect(fixture.updateLifecyclePolicy).toHaveBeenCalledExactlyOnceWith({
+      timeoutSeconds: 86_400,
+    });
   });
 
   it("coalesces concurrent reconnect and workspace preparation", async () => {
@@ -1199,7 +1285,7 @@ describe("DaytonaSandboxProvider", () => {
     expect(fixture.get).toHaveBeenCalledTimes(1);
     expect(fixture.start).toHaveBeenCalledTimes(1);
     expect(
-      fixture.executeCommand.mock.calls.filter(([command]) =>
+      fixture.runCommand.mock.calls.filter(([command]) =>
         String(command).startsWith("mkdir -p -- "),
       ),
     ).toHaveLength(1);
@@ -1240,15 +1326,12 @@ describe("DaytonaSandboxProvider", () => {
       providerRef: "remote",
     };
 
-    fixture.remote.desiredState = "stopped";
     expect(await provider.isRunning(computer, context)).toBe(false);
-    fixture.remote.state = "started";
+    fixture.remote.state = "stopping";
     await expect(provider.isRunning(computer, context)).rejects.toBeInstanceOf(
       SandboxUnavailableError,
     );
-    fixture.remote.desiredState = "started";
-    expect(await provider.isRunning(computer, context)).toBe(true);
-    fixture.remote.desiredState = undefined;
+    fixture.remote.state = "started";
     expect(await provider.isRunning(computer, context)).toBe(true);
     expect(await provider.isRunning({ ...computer, kind: "e2b" }, context)).toBe(false);
     fixture.remote.missing = true;
@@ -1281,7 +1364,7 @@ describe("DaytonaSandboxProvider", () => {
     const failure = new Error("temporary Daytona outage");
     fixture.deleteSandbox
       .mockRejectedValueOnce(failure)
-      .mockRejectedValueOnce(new DaytonaNotFoundError("Sandbox not found", 404));
+      .mockRejectedValueOnce(new NotFoundError("Sandbox not found", { statusCode: 404 }));
 
     await expect(provider.destroy(computer, context)).rejects.toBe(failure);
     await expect(provider.destroy(computer, context)).resolves.toBeUndefined();
@@ -1300,11 +1383,10 @@ describe("DaytonaSandboxProvider", () => {
     const writer = { ...context, botId: "writer" };
     const researcher = { ...context, botId: "researcher" };
 
-    fixture.getSignedPreviewUrl.mockImplementation(async (port: number) => ({
-      sandboxId: "daytona-box",
-      port,
+    fixture.signedPreviewLink.mockImplementation(async (port: number) => ({
       url: `https://${port}-preview.proxy.daytona.test`,
       token: `token-${port}`,
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     }));
     await provider.observe(computer, writer);
     await provider.observe(computer, researcher);
@@ -1320,7 +1402,9 @@ describe("DaytonaSandboxProvider", () => {
     );
     expect(writerView.url).toContain("6100-preview");
     expect(
-      fixture.executeCommand.mock.calls.some(([command]) => command.includes("0.0.0.0:6100 8>&-")),
+      fixture.runCommand.mock.calls.some(([command]) =>
+        String(command).includes("0.0.0.0:6100 8>&-"),
+      ),
     ).toBe(true);
     expect(researcherView.url).not.toBe(writerView.url);
     expect(researcherView.url).toContain("6100-preview");
@@ -1337,7 +1421,7 @@ describe("DaytonaSandboxProvider", () => {
       researcher,
     );
     expect(
-      fixture.executeCommand.mock.calls.some(([command]) => command.includes("DISPLAY=:21")),
+      fixture.runCommand.mock.calls.some(([command]) => String(command).includes("DISPLAY=:21")),
     ).toBe(true);
 
     await provider.releaseScreen(computer, writer);
@@ -1356,7 +1440,7 @@ describe("DaytonaSandboxProvider", () => {
       "websockify?token=lease-1",
     );
     expect(
-      fixture.executeCommand.mock.calls.some(([command]) =>
+      fixture.runCommand.mock.calls.some(([command]) =>
         String(command).includes("sockets/control-"),
       ),
     ).toBe(true);
@@ -1411,8 +1495,3 @@ async function drive<T>(promise: Promise<T>): Promise<T> {
 }
 
 type DaytonaFixture = ReturnType<typeof daytonaFixture>;
-
-/**
- * A stateful fake of the Daytona SDK surface the adapter uses. `remote` is what the Daytona API
- * knows; the sandbox handle only sees it through get(), refreshData() and lifecycle calls.
- */

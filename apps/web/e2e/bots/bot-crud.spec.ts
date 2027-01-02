@@ -34,7 +34,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   });
   await openNewBot(page);
   const dialog = page.getByTestId("create-bot-dialog");
-  await dialog.getByPlaceholder("Name your Bot").fill("New Bot");
+  await dialog.getByPlaceholder("Name your bot").fill("New Bot");
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await createAborted;
   await expect(page.getByPlaceholder("Message Rakazo")).toBeVisible();
@@ -138,8 +138,8 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   const studio = page.getByTestId("avatar-studio");
   await expect(studio).toBeVisible();
   await expect(studio.getByTestId("avatar-studio-bot-tab")).toBeVisible();
-  await studio.getByRole("button", { name: "Color #FFAF38" }).click();
-  await studio.getByRole("button", { name: "Done", exact: true }).click();
+  await studio.getByRole("button", { name: "Amber Gold" }).click();
+  await studio.getByRole("button", { name: "Save", exact: true }).click();
   await expect(studio).toBeHidden();
   await expect(botList.getByRole("button", { name: /^Researcher/ })).toBeVisible();
   await expect(page.getByPlaceholder("Message Researcher")).toBeVisible();
@@ -155,8 +155,8 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   const settings = page.getByTestId("bot-settings");
   await settings.getByTestId("avatar-studio-trigger").click();
   await expect(studio).toBeVisible();
-  await expect(studio.getByRole("button", { name: "Color #FFAF38" })).toHaveClass(/ring-2/);
-  await studio.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(studio.getByRole("button", { name: "Amber Gold" })).toHaveClass(/ring-2/);
+  await studio.getByRole("button", { name: "Save", exact: true }).click();
   const modelRow = settings.getByRole("button", { name: /^Model/ });
   const openWork = settings.getByTestId("bot-scratchpad");
   const notifications = settings.getByRole("switch", { name: "Notifications", exact: true });
@@ -271,7 +271,15 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await editName("Atlas");
   await openBotSettings(page);
   await descriptionInput.fill("Builds durable, source-backed research briefs.");
+  // Saves queue up, so this one can still be waiting behind the name; reloading would drop it.
+  const descriptionSaved = page.waitForResponse(
+    (response) =>
+      response.url().includes("/rpc/bots/update") &&
+      Boolean(response.request().postData()?.includes("source-backed")) &&
+      response.ok(),
+  );
   await descriptionInput.blur();
+  await descriptionSaved;
   await expect(botList.getByRole("button", { name: /^Atlas/ })).toBeVisible();
   await expect(page.getByPlaceholder("Message Atlas")).toBeVisible();
   await captureScreenshot(page, testInfo, "28-edited-bot-profile");
@@ -353,6 +361,8 @@ test("the sidebar displays a saved photo from its avatar file", async ({ page },
       "base64",
     ),
   });
+  await expect(studio.locator('img[src^="data:image/"]')).toBeVisible();
+  await studio.getByRole("button", { name: "Save", exact: true }).click();
   const portrait = page.locator("aside").first().locator('img[src^="/api/v1/bot-avatars/"]');
   await expect(portrait).toBeVisible();
   await expect(portrait).toHaveJSProperty("naturalWidth", 256);

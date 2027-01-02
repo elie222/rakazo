@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { MessageBlock } from "@rakazo/contracts";
 import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -35,10 +35,11 @@ vi.mock("../../notifications/live-notifications", () => ({
   resumeLiveNotifications: async () => undefined,
 }));
 vi.mock("../../notifications/focus-prompt", () => ({ cancelFocusPrompt: () => undefined }));
-const { prepareUnsentSends } = vi.hoisted(() => ({
+const { prepareUnsentSends, tryPrepareUnsentSendsSync } = vi.hoisted(() => ({
   prepareUnsentSends: vi.fn(async (): Promise<void> => undefined),
+  tryPrepareUnsentSendsSync: vi.fn(() => false),
 }));
-vi.mock("./unsent-sends", () => ({ prepareUnsentSends }));
+vi.mock("./unsent-sends", () => ({ prepareUnsentSends, tryPrepareUnsentSendsSync }));
 vi.mock("../../api/session", () => ({
   loadSessionToken: async () => "token",
 
@@ -526,6 +527,26 @@ it("handles /diagnose as a local action without sending a chat turn", async () =
       "sample report",
       expect.any(Array),
     );
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("queues the optimistic send synchronously when the outbox scope is already ready", async () => {
+  const view = await chat([], { botId: "bot-1", threadId: "chat-1" });
+  prepareUnsentSends.mockClear();
+  try {
+    tryPrepareUnsentSendsSync.mockReturnValueOnce(true);
+    view.sender().composerRef.current!.addReply("Instant message");
+    let sendPromise!: Promise<void>;
+    await act(async () => {
+      sendPromise = view.sender().send();
+      // Optimistic attempt and composer reset happen synchronously before any await settles.
+      expect(view.payloads).toHaveLength(1);
+      expect(view.sender().composerRef.current!.snapshot().promptText).toBe("");
+      await sendPromise;
+    });
+    expect(prepareUnsentSends).not.toHaveBeenCalled();
   } finally {
     await act(async () => view.root.unmount());
   }

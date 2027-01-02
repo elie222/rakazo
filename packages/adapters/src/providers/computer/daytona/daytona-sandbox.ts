@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { CreateSandboxFromSnapshotParams, DaytonaConfig, Sandbox } from "@daytona/sdk";
+import type { DaytonaConfig } from "@daytona/sdk";
+import type {
+  CreateSandboxFromSnapshotOptions,
+  CreateSandboxOptions,
+  Sandbox,
+  SandboxState,
+  WaitOptions,
+} from "@daytona/sdk/v2";
 import type {
   AdapterContext,
   CommandRequest,
@@ -18,12 +25,13 @@ import type {
 import { SandboxFileTooLargeError, SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { abortableDelay, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   installPageBrowserCommand,
   privatePageInput,
 } from "../../../browser/page-browser-install.js";
 import { ComputerPreparation } from "../../../computers/computer-preparation.js";
+import { describeGraphicalSandbox } from "../../../computers/computer-provider-descriptor.js";
 import { writePortableFilesInBatches } from "../../../computers/computer-workspace.js";
 import {
   deleteUnreferencedMachine,
@@ -63,50 +71,58 @@ const DAYTONA_SCREEN_TTL_SECONDS = 3_600;
 const DAYTONA_START_TIMEOUT_MS = 120_000;
 const DAYTONA_STOP_TIMEOUT_MS = 120_000;
 const DAYTONA_DELETE_TIMEOUT_MS = 60_000;
-/** Waking an archived sandbox first copies its disk back from object storage. */
-const DAYTONA_RESTORE_TIMEOUT_MS = 600_000;
 const DAYTONA_POLL_MS = 1_000;
 /** How long a cached handle is trusted before Daytona is asked whether the sandbox still runs. */
 const DAYTONA_HANDLE_PROBE_MS = 60_000;
+/**
+ * Daytona pauses even a busy sandbox this long after its last start or renewal, and the limit
+ * cannot be turned off. 24 hours is its usual maximum; an organization or plan can set a lower
+ * one, and the shorter two still outlast the ten minutes between renewals.
+ */
+const DAYTONA_TIME_LIMITS_SECONDS = [24 * 60 * 60, 60 * 60, 15 * 60];
 
 export type DaytonaSandbox = Pick<
   Sandbox,
   | "id"
   | "state"
-  | "desiredState"
-  | "recoverable"
-  | "getUserHomeDir"
-  | "getWorkDir"
-  | "getSignedPreviewUrl"
-  | "expireSignedPreviewUrl"
-  | "refreshActivity"
+  | "user"
+  | "startPending"
+  | "persistent"
+  | "resetIdleTimer"
+  | "lifecyclePolicy"
+  | "updateLifecyclePolicy"
   | "refreshData"
   | "start"
-  | "recover"
-  | "waitUntilStarted"
+  | "resume"
   | "stop"
   | "delete"
 > & {
-  process: Pick<Sandbox["process"], "executeCommand">;
-  fs: Pick<Sandbox["fs"], "listFiles" | "getFileDetails"> & {
-    uploadFile(file: Buffer, remotePath: string, timeout?: number): Promise<void>;
-    downloadFile(remotePath: string): Promise<Buffer>;
-  };
+  wait(options?: WaitOptions): Promise<unknown>;
+  process: Pick<Sandbox["process"], "run">;
+  fs: Pick<Sandbox["fs"], "list" | "stat" | "readBytes" | "writeBytes">;
+  ports: Pick<Sandbox["ports"], "signedPreviewLink" | "expireSignedPreviewLinks">;
   computerUse: Pick<Sandbox["computerUse"], "stop">;
 };
 
-/** The SDK loads only when Daytona is configured; its enums and errors are read after a call. */
+/** The SDK loads only when Daytona is configured; its errors and constants are read after a call. */
 const daytonaSdk = () => import("@daytona/sdk");
+const daytonaV2Sdk = () => import("@daytona/sdk/v2");
 
 export interface DaytonaSandboxSdk {
-  create(
-    params: CreateSandboxFromSnapshotParams,
-    options: { timeout: number },
+  create(options: CreateSandboxOptions): Promise<DaytonaSandbox>;
+  createFromSnapshot(
+    snapshot: string,
+    options?: CreateSandboxFromSnapshotOptions,
   ): Promise<DaytonaSandbox>;
-  get(sandboxIdOrName: string): Promise<DaytonaSandbox>;
+  get(id: string): Promise<DaytonaSandbox>;
+  findByName(name: string): Promise<readonly DaytonaSandbox[]>;
 }
 
-type ProviderConfig = { snapshot?: string; unreferencedMachines?: UnreferencedMachineRecords };
+type ProviderConfig = {
+  snapshot?: string;
+  target?: string;
+  unreferencedMachines?: UnreferencedMachineRecords;
+};
 
 export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements SandboxProvider {
   billsWhileRunning(): boolean {
@@ -120,13 +136,15 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     string,
     Promise<{ sandbox: DaytonaSandbox; started: boolean }>
   >();
+  private readonly homeDirs = new Map<string, string>();
   private readonly workspaceRoots = new Map<string, string>();
   private readonly preparations = new ComputerPreparation("Daytona workspace");
   protected readonly desktops = new LinuxDesktop({
     environment: async (computer) => {
       const sandbox = await this.box(computer);
+      const homeDir = await this.userHomeDir(sandbox);
       return {
-        homeDir: (await sandbox.getUserHomeDir()) ?? "/home/daytona",
+        homeDir,
         workspaceDir: await this.workspaceRoot(sandbox),
         browserProfilesDir: path.posix.join(await this.workspaceRoot(sandbox), ".browser-profiles"),
         displayStart: DISPLAY_START,
@@ -137,59 +155,55 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     },
     run: async (computer, command, context) => {
       context.signal.throwIfAborted();
-      const result = await (await this.box(computer)).process.executeCommand(
+      const timeout = Math.max(1, Math.ceil(boundedSandboxCommandTimeoutMs(undefined) / 1_000));
+      const result = await (await this.box(computer)).process.run(
         `bash -c ${shellQuote(command)}`,
-        undefined,
-        undefined,
-        boundedSandboxCommandTimeoutMs(undefined) / 1000,
+        { executionTimeoutSeconds: timeout, timeoutSeconds: timeout },
       );
-      return { code: result.exitCode, stdout: result.result, stderr: result.result };
+      return {
+        code: result.exitCode ?? 1,
+        stdout: result.output,
+        stderr: result.stderr || result.output,
+      };
     },
     runWithInput: async (computer, command, input, timeoutMs, context) => {
       context.signal.throwIfAborted();
       const sandbox = await this.box(computer);
       const page = privatePageInput();
       const timeout = Math.max(1, Math.ceil(timeoutMs / 1_000));
-      const created = await sandbox.process.executeCommand(
-        page.create,
-        undefined,
-        undefined,
-        timeout,
-      );
-      if (created.exitCode !== 0) throw new Error("Could not prepare browser input");
+      const created = await sandbox.process.run(page.create, {
+        executionTimeoutSeconds: timeout,
+        timeoutSeconds: timeout,
+      });
+      if ((created.exitCode ?? 1) !== 0) throw new Error("Could not prepare browser input");
       try {
         context.signal.throwIfAborted();
         try {
-          await sandbox.fs.uploadFile(Buffer.from(input), page.file, timeout);
+          await sandbox.fs.writeBytes(page.file, Buffer.from(input));
         } catch {
           throw new Error("Could not transfer browser input");
         }
         context.signal.throwIfAborted();
         try {
-          const result = await sandbox.process.executeCommand(
-            page.run(command),
-            undefined,
-            undefined,
-            timeout,
-          );
+          const result = await sandbox.process.run(page.run(command), {
+            executionTimeoutSeconds: timeout,
+            timeoutSeconds: timeout,
+          });
           context.signal.throwIfAborted();
-          return { code: result.exitCode, stdout: result.result };
-        } catch (error) {
-          if (error instanceof (await daytonaSdk()).DaytonaProcessExecutionTimeoutError)
-            return { code: 124, stdout: "" };
+          const code = result.reason === "timed_out" ? 124 : (result.exitCode ?? 1);
+          return { code, stdout: result.output };
+        } catch {
           context.signal.throwIfAborted();
           throw new Error(PAGE_BROWSER_INTERRUPTED);
         }
       } finally {
         let cleaned = false;
         try {
-          const result = await sandbox.process.executeCommand(
-            page.cleanup,
-            undefined,
-            undefined,
-            10,
-          );
-          cleaned = result.exitCode === 0;
+          const result = await sandbox.process.run(page.cleanup, {
+            executionTimeoutSeconds: 10,
+            timeoutSeconds: 10,
+          });
+          cleaned = (result.exitCode ?? 1) === 0;
         } catch {}
         if (!cleaned)
           getLogger().warn("sandbox.page_browser", {
@@ -218,32 +232,22 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     Promise<{ url: string; token: string; expiresAt: number; viewPort: number }>
   >();
 
-  /** Optional Daytona snapshot name for new bot computers; unset = server default. */
+  /** Optional Daytona snapshot name for new bot computers; unset = platform default image. */
   private readonly snapshotName: string | undefined;
+  private readonly target: string | undefined;
   private readonly machines: UnreferencedMachineRecords | undefined;
 
   constructor(config: ProviderConfig, client: DaytonaSandboxSdk) {
     super();
     this.snapshotName =
       config.snapshot?.trim() || process.env.DAYTONA_SNAPSHOT?.trim() || undefined;
+    this.target = config.target?.trim() || undefined;
     this.client = client;
     this.machines = config.unreferencedMachines;
   }
 
   describe() {
-    return {
-      id: "daytona",
-      contractVersion: "1",
-      adapterVersion: "0.1.0",
-      capabilities: {
-        graphical: true,
-        pty: false,
-        snapshots: true,
-        takeover: true,
-        persistentHome: true,
-        multiScreen: true,
-      },
-    };
+    return describeGraphicalSandbox("daytona");
   }
 
   async provision(
@@ -269,21 +273,28 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     }
 
     // The unique name lets a create that fails after Daytona accepted it find and delete the
-    // sandbox: it never auto-stops or auto-deletes, so a leaked one bills until removed.
+    // sandbox: its idle timeout is disabled, so a leaked one bills until removed.
     const name = `rakazo-${randomUUID()}`;
+    const { DISABLED } = await daytonaV2Sdk();
+    const baseOptions: CreateSandboxFromSnapshotOptions = {
+      name,
+      ...(this.target ? { region: this.target } : {}),
+      labels: { botId: request.botId, rakazo: "computer" },
+      lifecyclePolicy: { idleExpirySeconds: DISABLED },
+      waitSeconds: 120,
+    };
     let sandbox: DaytonaSandbox;
     try {
-      sandbox = await this.client.create(
-        {
-          name,
-          ...(this.snapshotName ? { snapshot: this.snapshotName } : {}),
-          labels: { botId: request.botId, rakazo: "computer" },
-          envVars: { VNC_RESOLUTION: "1280x800" },
-          autoStopInterval: 0,
-          autoDeleteInterval: -1,
-        },
-        { timeout: 120 },
-      );
+      sandbox = this.snapshotName
+        ? await this.client.createFromSnapshot(this.snapshotName, baseOptions)
+        : await this.client.create({
+            ...baseOptions,
+            persistent: true,
+            // A project's default could delete it. A snapshot may not be persistent, which
+            // cannot pause, so there only the renewal below sets it.
+            lifecyclePolicy: { ...baseOptions.lifecyclePolicy, onTimeout: "pause" },
+            env: { VNC_RESOLUTION: "1280x800" },
+          });
     } catch (error) {
       // Refused by Daytona, so nothing was created to delete; a delete would hit the same limit.
       const limited = await daytonaRateLimitError(error);
@@ -293,6 +304,7 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     }
     const machine = { provider: "daytona", machineId: sandbox.id, homeKey: request.botId };
     await recordUnreferencedMachine(this.machines, machine);
+    if (!context.signal.aborted) await renewDaytonaTimeLimit(sandbox);
     if (context.signal.aborted) {
       await this.deleteAbandoned(sandbox.id, request.botId);
       context.signal.throwIfAborted();
@@ -309,14 +321,12 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
         this.client.get(computer.providerRef || computer.id),
         context.signal,
       );
-      const { SandboxState } = await daytonaSdk();
-      if (sandbox.state !== SandboxState.STARTED) return false;
-      if (sandbox.desiredState === SandboxState.STOPPED) {
+      if (sandbox.state === "stopping") {
         throw new SandboxUnavailableError({
           cause: new Error(`Daytona sandbox ${sandbox.id} has a stop in progress`),
         });
       }
-      return true;
+      return sandbox.state === "started";
     } catch (error) {
       if (await isDaytonaSandboxMissing(error)) return false;
       throw (await daytonaRateLimitError(error)) ?? error;
@@ -340,28 +350,33 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     const sandbox = await this.box(computer);
     const root = await this.workspaceRoot(sandbox);
     const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
-    try {
-      const result = await sandbox.process.executeCommand(
-        sandboxCommandArgv(request).map(shellQuote).join(" "),
-        request.outsideWorkspace
+    const timeoutSeconds = Math.max(1, Math.ceil(timeoutMs / 1_000));
+    const result = await sandbox.process.run(
+      sandboxCommandArgv(request).map(shellQuote).join(" "),
+      {
+        cwd: request.outsideWorkspace
           ? "/tmp"
           : workspaceCwd(root, request.cwd, ["/home/user", "/home/daytona"]),
-        request.env,
-        Math.max(1, Math.ceil(timeoutMs / 1_000)),
-      );
-      if (context.signal.aborted) {
-        yield* abortedCommandEvents();
-        return;
-      }
-      if (result.result) yield { type: "stdout", data: result.result };
-      yield { type: "exit", code: result.exitCode };
-    } catch (error) {
-      if (error instanceof (await daytonaSdk()).DaytonaProcessExecutionTimeoutError) {
-        yield* timedOutCommandEvents(timeoutMs);
-        return;
-      }
-      throw error;
+        env: request.env,
+        executionTimeoutSeconds: timeoutSeconds,
+        timeoutSeconds,
+      },
+    );
+    if (context.signal.aborted) {
+      yield* abortedCommandEvents();
+      return;
     }
+    if (result.reason === "timed_out") {
+      yield* timedOutCommandEvents(timeoutMs, result);
+      return;
+    }
+    if (result.stdout || result.stderr) {
+      if (result.stdout) yield { type: "stdout", data: result.stdout };
+      if (result.stderr) yield { type: "stderr", data: result.stderr };
+    } else if (result.output) {
+      yield { type: "stdout", data: result.output };
+    }
+    yield { type: "exit", code: result.exitCode ?? 1 };
   }
 
   async pageBrowser(
@@ -380,19 +395,17 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     const sandbox = await this.box(computer);
     const root = await this.workspaceRoot(sandbox);
     const relative = workspaceRelativePath(root, directory);
-    const entries = await sandbox.fs
-      .listFiles(workspacePath(root, relative))
+    const { items } = await sandbox.fs
+      .list(workspacePath(root, relative))
       .catch(async (error: unknown) => {
         throw (await daytonaRateLimitError(error)) ?? error;
       });
-    return entries
+    return items
       .map((entry) => ({
         path: normalizeWorkspacePath(relative ? `${relative}/${entry.name}` : entry.name),
         kind: entry.isDir ? ("dir" as const) : ("file" as const),
         size: entry.size,
-        ...(!entry.isDir && isDaytonaExecutable(entry.mode, entry.permissions)
-          ? { executable: true }
-          : {}),
+        ...(!entry.isDir && isDaytonaExecutable(entry.permissions) ? { executable: true } : {}),
       }))
       .sort((a, b) => a.path.localeCompare(b.path));
   }
@@ -406,14 +419,14 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     const sandbox = await this.box(computer);
     const target = workspacePath(await this.workspaceRoot(sandbox), filePath);
     if (options?.maxBytes !== undefined) {
-      const info = await sandbox.fs.getFileDetails(target).catch(async (error: unknown) => {
+      const info = await sandbox.fs.stat(target).catch(async (error: unknown) => {
         throw (await daytonaRateLimitError(error)) ?? error;
       });
       if (info.size > options.maxBytes) {
         throw new SandboxFileTooLargeError(options.maxBytes);
       }
     }
-    const content = await sandbox.fs.downloadFile(target).catch(async (error: unknown) => {
+    const content = await sandbox.fs.readBytes(target).catch(async (error: unknown) => {
       throw (await daytonaRateLimitError(error)) ?? error;
     });
     return new Uint8Array(content.buffer, content.byteOffset, content.byteLength);
@@ -451,7 +464,9 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
   }
 
   async keepAlive(computer: ComputerRef): Promise<void> {
-    await (await this.box(computer)).refreshActivity();
+    const sandbox = await this.box(computer);
+    await sandbox.resetIdleTimer();
+    await renewDaytonaTimeLimit(sandbox);
   }
 
   async stop(
@@ -466,19 +481,15 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
       this.forget(id);
       return;
     }
-    const previewKeys = [...this.screenPreviews.keys()].filter((key) => key.startsWith(`${id}:`));
-    const revocations = Promise.all(
-      previewKeys.map((previewKey) =>
-        this.revokeScreenPreview(sandbox, this.screenPreviews.get(previewKey)),
-      ),
-    );
+    const hadPreviews = [...this.screenPreviews.keys()].some((key) => key.startsWith(`${id}:`));
+    const revocations = hadPreviews ? this.revokeScreenPreviews(sandbox) : Promise.resolve();
     await withAbort(revocations, context.signal).finally(() => this.forget(id));
     context.signal.throwIfAborted();
     if (!options?.discardUnsaved) {
       await withAbort(sandbox.computerUse.stop(), context.signal).catch(() => undefined);
       context.signal.throwIfAborted();
     }
-    await stopDaytonaSandbox(sandbox, context.signal, options?.discardUnsaved === true);
+    await stopDaytonaSandbox(sandbox, context.signal);
   }
 
   async destroy(computer: ComputerRef, _context: AdapterContext): Promise<void> {
@@ -488,15 +499,11 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
       this.forget(id);
       return;
     }
-    const previewKeys = [...this.screenPreviews.keys()].filter((key) => key.startsWith(`${id}:`));
-    await Promise.all(
-      previewKeys.map((previewKey) =>
-        this.revokeScreenPreview(sandbox, this.screenPreviews.get(previewKey)),
-      ),
-    );
+    const hadPreviews = [...this.screenPreviews.keys()].some((key) => key.startsWith(`${id}:`));
+    if (hadPreviews) await this.revokeScreenPreviews(sandbox);
     this.forget(id);
     try {
-      await sandbox.delete(120, true);
+      await sandbox.delete({ timeoutSeconds: 120 });
     } catch (error) {
       // Deletion is idempotent even when the sandbox disappears after lookup.
       if (!(await isDaytonaSandboxMissing(error))) {
@@ -546,6 +553,8 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
         throw (await isDaytonaSandboxMissing(error)) ? daytonaSandboxGoneError(id, error) : error;
       });
       const started = await startDaytonaSandbox(sandbox);
+      // For computers created with the default limit, or whose last renewal failed.
+      if (!existing || started) await renewDaytonaTimeLimit(sandbox);
       if (this.connections.get(id) !== connection) {
         throw new Error("Daytona connection was invalidated during teardown");
       }
@@ -592,8 +601,22 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
   }
 
   private async deleteNamed(nameOrId: string, timeoutMs: number): Promise<void> {
+    const timeoutSeconds = Math.max(1, Math.ceil(timeoutMs / 1_000));
     try {
-      await (await this.client.get(nameOrId)).delete(timeoutMs / 1_000);
+      if (nameOrId.startsWith("rakazo-")) {
+        const matches = await this.client.findByName(nameOrId);
+        await Promise.all(
+          matches.map(async (sandbox) => {
+            try {
+              await sandbox.delete({ timeoutSeconds });
+            } catch (error) {
+              if (!(await isDaytonaSandboxMissing(error))) throw error;
+            }
+          }),
+        );
+        return;
+      }
+      await (await this.client.get(nameOrId)).delete({ timeoutSeconds });
     } catch (error) {
       if (!(await isDaytonaSandboxMissing(error))) {
         throw (await daytonaRateLimitError(error)) ?? error;
@@ -601,11 +624,33 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     }
   }
 
+  private async userHomeDir(sandbox: DaytonaSandbox): Promise<string> {
+    const cached = this.homeDirs.get(sandbox.id);
+    if (cached) return cached;
+    let home = sandbox.user
+      ? sandbox.user === "root"
+        ? "/root"
+        : `/home/${sandbox.user}`
+      : undefined;
+    if (!home) {
+      const result = await bestEffort(
+        "daytona.home_dir",
+        sandbox.process.run('printf %s "$HOME"', {
+          executionTimeoutSeconds: 15,
+          timeoutSeconds: 15,
+        }),
+      );
+      const probed = result?.exitCode === 0 ? result.output.trim() : "";
+      home = probed || "/home/daytona";
+    }
+    if (this.boxes.get(sandbox.id) === sandbox) this.homeDirs.set(sandbox.id, home);
+    return home;
+  }
+
   private async workspaceRoot(sandbox: DaytonaSandbox): Promise<string> {
     const cached = this.workspaceRoots.get(sandbox.id);
     if (cached) return cached;
-    const home = (await sandbox.getUserHomeDir()) ?? (await sandbox.getWorkDir());
-    if (!home) throw new Error("Daytona did not report a sandbox home directory");
+    const home = await this.userHomeDir(sandbox);
     const root = path.posix.join(home, "rakazo-home");
     if (this.boxes.get(sandbox.id) === sandbox) this.workspaceRoots.set(sandbox.id, root);
     return root;
@@ -614,18 +659,16 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
   private async prepareWorkspace(sandbox: DaytonaSandbox): Promise<void> {
     return this.preparations.prepare(sandbox.id, async () => {
       const root = await this.workspaceRoot(sandbox);
-      const result = await sandbox.process.executeCommand(`mkdir -p -- ${shellQuote(root)}`);
-      if (result.exitCode !== 0) {
-        throw new Error(result.result || "could not create Daytona workspace");
+      const result = await sandbox.process.run(`mkdir -p -- ${shellQuote(root)}`);
+      if ((result.exitCode ?? 1) !== 0) {
+        throw new Error(result.output || "could not create Daytona workspace");
       }
-      const runtime = await sandbox.process.executeCommand(
-        `bash -c ${shellQuote(PREPARE_LINUX_DESKTOP)}`,
-        undefined,
-        undefined,
-        300,
-      );
-      if (runtime.exitCode !== 0) {
-        const output = runtime.result?.trim().split("\n").at(-1)?.slice(0, 300);
+      const runtime = await sandbox.process.run(`bash -c ${shellQuote(PREPARE_LINUX_DESKTOP)}`, {
+        executionTimeoutSeconds: 300,
+        timeoutSeconds: 300,
+      });
+      if ((runtime.exitCode ?? 1) !== 0) {
+        const output = runtime.output?.trim().split("\n").at(-1)?.slice(0, 300);
         throw new Error("could not prepare computer desktop tools", {
           cause: new Error(
             output ? `exit ${runtime.exitCode}: ${output}` : `exit ${runtime.exitCode}`,
@@ -633,14 +676,12 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
         });
       }
       const pageBrowser = await sandbox.process
-        .executeCommand(
-          `bash -c ${shellQuote(installPageBrowserCommand())}`,
-          undefined,
-          undefined,
-          120,
-        )
+        .run(`bash -c ${shellQuote(installPageBrowserCommand())}`, {
+          executionTimeoutSeconds: 120,
+          timeoutSeconds: 120,
+        })
         .catch(() => ({ exitCode: 1 }));
-      if (pageBrowser.exitCode !== 0)
+      if ((pageBrowser.exitCode ?? 1) !== 0)
         getLogger().warn("sandbox.page_browser", {
           provider: "daytona",
           outcome: "install_failed",
@@ -654,16 +695,17 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     const directories = new Set(
       files.map((file) => path.posix.dirname(workspacePath(root, file.path))),
     );
-    const mkdir = await sandbox.process.executeCommand(
+    const mkdir = await sandbox.process.run(
       `mkdir -p -- ${[...directories].map(shellQuote).join(" ")}`,
     );
-    if (mkdir.exitCode !== 0) throw new Error(mkdir.result || "could not create file directories");
+    if ((mkdir.exitCode ?? 1) !== 0)
+      throw new Error(mkdir.output || "could not create file directories");
     await Promise.all(
       files.map(async (file) => {
         await sandbox.fs
-          .uploadFile(
-            Buffer.from(file.content.buffer, file.content.byteOffset, file.content.byteLength),
+          .writeBytes(
             workspacePath(root, file.path),
+            Buffer.from(file.content.buffer, file.content.byteOffset, file.content.byteLength),
           )
           .catch(async (error: unknown) => {
             throw (await daytonaRateLimitError(error)) ?? error;
@@ -674,8 +716,9 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
       .filter((file) => file.executable)
       .map((file) => shellQuote(workspacePath(root, file.path)));
     if (executable.length) {
-      const chmod = await sandbox.process.executeCommand(`chmod 700 -- ${executable.join(" ")}`);
-      if (chmod.exitCode !== 0) throw new Error(chmod.result || "could not mark files executable");
+      const chmod = await sandbox.process.run(`chmod 700 -- ${executable.join(" ")}`);
+      if ((chmod.exitCode ?? 1) !== 0)
+        throw new Error(chmod.output || "could not mark files executable");
     }
   }
 
@@ -691,8 +734,8 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
       expiresAt: number;
       viewPort: number;
     }>;
-    start = sandbox
-      .getSignedPreviewUrl(viewPort, DAYTONA_SCREEN_TTL_SECONDS)
+    start = sandbox.ports
+      .signedPreviewLink(viewPort, { expiresInSeconds: DAYTONA_SCREEN_TTL_SECONDS })
       .then(async (preview) => {
         const cachedPreview = {
           url: preview.url,
@@ -701,7 +744,7 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
           viewPort,
         };
         if (this.screenPreviewStarts.get(previewKey) !== start) {
-          await sandbox.expireSignedPreviewUrl(viewPort, preview.token).catch(() => undefined);
+          await sandbox.ports.expireSignedPreviewLinks().catch(() => undefined);
           throw new Error("Daytona screen preview was invalidated during teardown");
         }
         this.screenPreviews.set(previewKey, cachedPreview);
@@ -716,18 +759,15 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     return start;
   }
 
-  private async revokeScreenPreview(
-    sandbox: DaytonaSandbox,
-    preview: { url: string; token: string; expiresAt: number; viewPort: number } | undefined,
-  ): Promise<void> {
-    if (!preview) return;
-    await sandbox.expireSignedPreviewUrl(preview.viewPort, preview.token).catch(() => undefined);
+  private async revokeScreenPreviews(sandbox: DaytonaSandbox): Promise<void> {
+    await sandbox.ports.expireSignedPreviewLinks().catch(() => undefined);
   }
 
   private forget(id: string): void {
     this.boxes.delete(id);
     this.checkedAt.delete(id);
     this.connections.delete(id);
+    this.homeDirs.delete(id);
     this.workspaceRoots.delete(id);
     this.preparations.forget(id);
     for (const key of [...this.screenPreviews.keys()]) {
@@ -740,17 +780,16 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
 }
 
 export async function createDaytonaSandboxProvider(
-  config: DaytonaConfig & ProviderConfig & { apiKey: string },
+  config: Pick<DaytonaConfig, "apiKey"> & ProviderConfig & { apiKey: string },
 ): Promise<DaytonaSandboxProvider> {
   const { Daytona } = await daytonaSdk();
-  const { apiKey, apiUrl, target } = config;
-  return new DaytonaSandboxProvider(config, new Daytona({ apiKey, apiUrl, target }));
+  return new DaytonaSandboxProvider(config, new Daytona({ apiKey: config.apiKey }).v2);
 }
 
 /** Only for calls that address the sandbox itself: get, refresh and delete. */
 async function isDaytonaSandboxMissing(error: unknown): Promise<boolean> {
-  const { DaytonaGoneError, DaytonaNotFoundError } = await daytonaSdk();
-  if (error instanceof DaytonaNotFoundError || error instanceof DaytonaGoneError) return true;
+  const { GoneError, NotFoundError } = await daytonaV2Sdk();
+  if (error instanceof NotFoundError || error instanceof GoneError) return true;
   const status = (error as { statusCode?: unknown } | null)?.statusCode;
   return status === 404 || status === 410;
 }
@@ -771,71 +810,66 @@ async function refreshDaytonaSandbox(sandbox: DaytonaSandbox): Promise<void> {
 }
 
 /**
+ * Best effort, and set after create rather than in it: Daytona refuses a limit above an
+ * organization's own cap, which must not stop a computer from being created or started. When
+ * every longer one is refused, the limit it already has is counted from now again. Only a
+ * persistent sandbox can pause, so another keeps what it does at the limit.
+ */
+async function renewDaytonaTimeLimit(sandbox: DaytonaSandbox): Promise<void> {
+  const limits = [...DAYTONA_TIME_LIMITS_SECONDS, sandbox.lifecyclePolicy?.timeoutSeconds];
+  for (const timeoutSeconds of limits) {
+    const policy =
+      sandbox.persistent === false
+        ? { timeoutSeconds }
+        : ({ timeoutSeconds, onTimeout: "pause" } as const);
+    if (await bestEffort("daytona.time_limit", sandbox.updateLifecyclePolicy(policy))) return;
+  }
+}
+
+/**
  * Drives a sandbox to started from whatever state Daytona reports, and returns whether it was
  * not running before. Throws the gone error when Daytona can no longer run it.
  */
 async function startDaytonaSandbox(sandbox: DaytonaSandbox): Promise<boolean> {
   const {
-    DaytonaBadRequestError,
-    DaytonaConflictError,
-    DaytonaGoneError,
-    DaytonaNotFoundError,
-    DaytonaTimeoutError,
-    SandboxState,
-  } = await daytonaSdk();
-  // Daytona can still report STARTED after it accepts a stop.
-  const ready = () =>
-    sandbox.state === SandboxState.STARTED && sandbox.desiredState !== SandboxState.STOPPED;
+    BadRequestError,
+    ConflictError,
+    GoneError,
+    NotFoundError,
+    RequestTimeoutError,
+    SandboxTerminalStateError,
+  } = await daytonaV2Sdk();
+  const ready = () => sandbox.state === "started";
   const wasRunning = ready();
   const begun = Date.now();
-  let deadline = begun + DAYTONA_START_TIMEOUT_MS;
-  let recovered = false;
+  const deadline = begun + DAYTONA_START_TIMEOUT_MS;
   const seconds = () => Math.max(1, Math.ceil((deadline - Date.now()) / 1_000));
   for (;;) {
-    const state = sandbox.state ?? SandboxState.UNKNOWN;
-    // Restores get a longer budget, still counted from the start so polling cannot extend it.
-    if (state === SandboxState.ARCHIVED || state === SandboxState.RESTORING) {
-      deadline = begun + DAYTONA_RESTORE_TIMEOUT_MS;
-    }
+    const state: SandboxState = sandbox.state ?? "unknown";
     try {
       switch (state) {
-        case SandboxState.STARTED:
+        case "started":
           if (ready()) return !wasRunning;
           break;
-        case SandboxState.STOPPED:
-        case SandboxState.PAUSED:
-        case SandboxState.ARCHIVED:
-          await sandbox.start(seconds());
+        case "stopped":
+          await sandbox.start({ timeoutSeconds: seconds() });
           break;
-        case SandboxState.ERROR:
-        case SandboxState.BUILD_FAILED:
-          if (!sandbox.recoverable || recovered) throw daytonaSandboxGoneError(sandbox.id);
-          recovered = true;
-          await sandbox.recover(seconds());
+        case "paused":
+          await sandbox.resume({ timeoutSeconds: seconds() });
           break;
-        case SandboxState.DESTROYED:
-        case SandboxState.DESTROYING:
+        case "error":
+        case "destroyed":
+        case "destroying":
           throw daytonaSandboxGoneError(sandbox.id);
-        case SandboxState.CREATING:
-        case SandboxState.RESTORING:
-        case SandboxState.STARTING:
-        case SandboxState.RESUMING:
-        case SandboxState.PENDING_BUILD:
-        case SandboxState.BUILDING_SNAPSHOT:
-        case SandboxState.PULLING_SNAPSHOT:
-        case SandboxState.RESIZING:
-        case SandboxState.SNAPSHOTTING:
-        case SandboxState.FORKING:
-          if (sandbox.desiredState === SandboxState.STARTED) {
-            await sandbox.waitUntilStarted(seconds());
-          }
+        case "queued":
+        case "creating":
+        case "starting":
+          await sandbox.wait({ until: "started", timeoutSeconds: seconds() });
           break;
         // Let these settle, then act on the state they land in.
-        case SandboxState.STOPPING:
-        case SandboxState.ARCHIVING:
-        case SandboxState.PAUSING:
-        case SandboxState.UNKNOWN:
-        case SandboxState.UNKNOWN_DEFAULT_OPEN_API:
+        case "stopping":
+        case "pausing":
+        case "unknown":
           break;
         default: {
           const unexpected: never = state;
@@ -843,23 +877,26 @@ async function startDaytonaSandbox(sandbox: DaytonaSandbox): Promise<boolean> {
         }
       }
     } catch (error) {
-      if (error instanceof DaytonaGoneError) throw daytonaSandboxGoneError(sandbox.id, error);
+      if (error instanceof GoneError) throw daytonaSandboxGoneError(sandbox.id, error);
+      if (error instanceof SandboxTerminalStateError) {
+        throw daytonaSandboxGoneError(sandbox.id, error);
+      }
       // A 400 usually means our cached state was stale, and a 404 can name something other
       // than the sandbox, such as its region. Act on the real state, or fail if it is unchanged.
-      if (error instanceof DaytonaBadRequestError || error instanceof DaytonaNotFoundError) {
+      if (error instanceof BadRequestError || error instanceof NotFoundError) {
         await refreshDaytonaSandbox(sandbox);
         if (sandbox.state === state) throw error;
         continue;
       }
       // 409 means another state change is in progress, and a status-less error means a wait
       // saw the sandbox fail. Either way, re-read the state and act on it.
-      if (!(error instanceof DaytonaConflictError) && !(await isFailedDaytonaTransition(error))) {
+      if (!(error instanceof ConflictError) && !(await isFailedDaytonaTransition(error))) {
         throw error;
       }
     }
     if (ready()) return !wasRunning;
     if (Date.now() >= deadline) {
-      throw new DaytonaTimeoutError(`Daytona sandbox ${sandbox.id} is still ${sandbox.state}`);
+      throw new RequestTimeoutError(`Daytona sandbox ${sandbox.id} is still ${sandbox.state}`);
     }
     await abortableDelay(DAYTONA_POLL_MS);
     await refreshDaytonaSandbox(sandbox);
@@ -867,56 +904,41 @@ async function startDaytonaSandbox(sandbox: DaytonaSandbox): Promise<boolean> {
 }
 
 /**
- * Drives a sandbox to a state that no longer runs it. Already stopped, archived, errored and
- * deleted sandboxes have nothing to stop, so teardown succeeds instead of failing every retry.
+ * Drives a sandbox to a state that no longer runs it. Already stopped, errored and deleted
+ * sandboxes have nothing to stop, so teardown succeeds instead of failing every retry.
  */
-async function stopDaytonaSandbox(
-  sandbox: DaytonaSandbox,
-  signal: AbortSignal,
-  force: boolean,
-): Promise<void> {
+async function stopDaytonaSandbox(sandbox: DaytonaSandbox, signal: AbortSignal): Promise<void> {
   const {
-    DaytonaBadRequestError,
-    DaytonaConflictError,
-    DaytonaGoneError,
-    DaytonaNotFoundError,
-    DaytonaTimeoutError,
-    SandboxState,
-  } = await daytonaSdk();
+    BadRequestError,
+    ConflictError,
+    GoneError,
+    NotFoundError,
+    RequestTimeoutError,
+    SandboxTerminalStateError,
+  } = await daytonaV2Sdk();
   const deadline = Date.now() + DAYTONA_STOP_TIMEOUT_MS;
   const seconds = () => Math.max(1, Math.ceil((deadline - Date.now()) / 1_000));
   try {
     for (;;) {
       signal.throwIfAborted();
-      const state = sandbox.state ?? SandboxState.UNKNOWN;
+      const state: SandboxState = sandbox.state ?? "unknown";
       try {
         switch (state) {
-          case SandboxState.STOPPED:
-          case SandboxState.ARCHIVED:
-          case SandboxState.ARCHIVING:
-          case SandboxState.ERROR:
-          case SandboxState.BUILD_FAILED:
-          case SandboxState.DESTROYED:
-          case SandboxState.DESTROYING:
+          case "stopped":
+          case "error":
+          case "destroyed":
+          case "destroying":
             return;
-          case SandboxState.STARTED:
-          case SandboxState.PAUSED:
-            await (force ? sandbox.stop(seconds(), true) : sandbox.stop(seconds()));
+          case "started":
+          case "paused":
+            await sandbox.stop({ timeoutSeconds: seconds() });
             continue;
-          case SandboxState.STOPPING:
-          case SandboxState.CREATING:
-          case SandboxState.RESTORING:
-          case SandboxState.STARTING:
-          case SandboxState.RESUMING:
-          case SandboxState.PAUSING:
-          case SandboxState.PENDING_BUILD:
-          case SandboxState.BUILDING_SNAPSHOT:
-          case SandboxState.PULLING_SNAPSHOT:
-          case SandboxState.RESIZING:
-          case SandboxState.SNAPSHOTTING:
-          case SandboxState.FORKING:
-          case SandboxState.UNKNOWN:
-          case SandboxState.UNKNOWN_DEFAULT_OPEN_API:
+          case "stopping":
+          case "queued":
+          case "creating":
+          case "starting":
+          case "pausing":
+          case "unknown":
             break;
           default: {
             const unexpected: never = state;
@@ -924,20 +946,20 @@ async function stopDaytonaSandbox(
           }
         }
       } catch (error) {
-        if (error instanceof DaytonaGoneError) return;
+        if (error instanceof GoneError || error instanceof SandboxTerminalStateError) return;
         // Stale cached state, or a 404 that may name something other than the sandbox.
-        if (error instanceof DaytonaBadRequestError || error instanceof DaytonaNotFoundError) {
+        if (error instanceof BadRequestError || error instanceof NotFoundError) {
           await withAbort(refreshDaytonaSandbox(sandbox), signal);
           if (sandbox.state === state) throw error;
           continue;
         }
         // 409 or a wait that saw the sandbox fail: re-read the state and act on it.
-        if (!(error instanceof DaytonaConflictError) && !(await isFailedDaytonaTransition(error))) {
+        if (!(error instanceof ConflictError) && !(await isFailedDaytonaTransition(error))) {
           throw error;
         }
       }
       if (Date.now() >= deadline) {
-        throw new DaytonaTimeoutError(`Daytona sandbox ${sandbox.id} is still ${sandbox.state}`);
+        throw new RequestTimeoutError(`Daytona sandbox ${sandbox.id} is still ${sandbox.state}`);
       }
       await abortableDelay(DAYTONA_POLL_MS, signal);
       signal.throwIfAborted();
@@ -951,10 +973,11 @@ async function stopDaytonaSandbox(
 }
 
 async function isFailedDaytonaTransition(error: unknown): Promise<boolean> {
-  const { DaytonaError, DaytonaTimeoutError } = await daytonaSdk();
+  const { ClientTimeoutError, DaytonaError, RequestTimeoutError } = await daytonaV2Sdk();
   return (
     error instanceof DaytonaError &&
     error.statusCode === undefined &&
-    !(error instanceof DaytonaTimeoutError)
+    !(error instanceof RequestTimeoutError) &&
+    !(error instanceof ClientTimeoutError)
   );
 }

@@ -26,7 +26,7 @@
   "apps/web/src/components/vault/VaultSettings.tsx": 1,
   "apps/web/src/pages/PageAppPage.tsx": 1,
   "apps/web/src/pages/auth/AdminAccessPage.tsx": 1,
-  "apps/web/src/pages/auth/Auth.tsx": 5,
+  "apps/web/src/pages/auth/Auth.tsx": 4,
   "apps/web/src/pages/auth/Invite.tsx": 1,
   "apps/web/src/pages/auth/JoinOrganization.tsx": 1,
   "apps/web/src/pages/auth/McpConsent.tsx": 1,

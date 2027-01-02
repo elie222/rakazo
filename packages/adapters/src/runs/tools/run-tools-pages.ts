@@ -14,7 +14,10 @@ import {
 import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   containsSecret,
+  errorMessage,
   escapeSearchWildcards,
+  keysetPage,
+  keysetTake,
   redactSecrets,
   textEditsGiven,
   watchToolRefusal,
@@ -35,6 +38,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
+  authoredViewerCode,
   pageCollectionBindings,
   pageLiveBindings,
   replaceSourceData,
@@ -88,6 +92,33 @@ function reachablePage(ctx: RunContext, pageId: string) {
   return { id: pageId, ...reachablePages(ctx) };
 }
 
+/** As many as the review screen loads at once. */
+const OPEN_COMMENTS_MAX = 40;
+
+/** What the page's owner sees open in its review on the current version, oldest first. */
+async function readOpenComments(
+  prisma: RunContext["deps"]["prisma"],
+  page: { id: string; currentVersion: number },
+  ownerId: string,
+) {
+  const rows = await prisma.pageComment.findMany({
+    where: { pageId: page.id, version: page.currentVersion, resolvedAt: null },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: keysetTake(OPEN_COMMENTS_MAX),
+    select: { authorId: true, section: true, sectionOccurrence: true, body: true },
+  });
+  const { items: openCommentRows, hasMore: moreOpenComments } = keysetPage(rows, OPEN_COMMENTS_MAX);
+  return {
+    openComments: openCommentRows.map(({ authorId, section, sectionOccurrence, body }) => ({
+      section,
+      ...(sectionOccurrence === null ? {} : { sectionOccurrence: sectionOccurrence + 1 }),
+      text: body,
+      byOwner: authorId === ownerId,
+    })),
+    ...(moreOpenComments ? { moreOpenComments: true } : {}),
+  };
+}
+
 const PageListCursor = z.object({ pageId: Id, updatedAt: IsoDate });
 
 async function listPages(ctx: RunContext, args: Record<string, unknown>) {
@@ -111,11 +142,12 @@ async function listPages(ctx: RunContext, args: Record<string, unknown>) {
     },
     select: { id: true, title: true, visibility: true, updatedAt: true },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    take: PAGE_LIST_MAX_LIMIT + 1,
+    take: keysetTake(PAGE_LIST_MAX_LIMIT),
   });
+  const { items: pageRows, hasMore } = keysetPage(rows, PAGE_LIST_MAX_LIMIT);
   const pages = [];
   let serializedPagesLength = 0;
-  for (const row of rows.slice(0, PAGE_LIST_MAX_LIMIT)) {
+  for (const row of pageRows) {
     const pageId = row.id;
     const updatedAt = row.updatedAt.toISOString();
     const page = { pageId, title: row.title, updatedAt, ...pageSharingHint(row.visibility) };
@@ -133,7 +165,7 @@ async function listPages(ctx: RunContext, args: Record<string, unknown>) {
       pages.map((page) => page.title),
     );
   return {
-    ...(rows.length > pages.length && last
+    ...((hasMore || pages.length < pageRows.length) && last
       ? { nextCursor: { pageId: last.pageId, updatedAt: last.updatedAt } }
       : {}),
     pages,
@@ -167,7 +199,7 @@ function proposedSource(
       const data = args.data as Record<string, unknown>;
       return { ok: true, source: replaceSourceData(current, data, asOf) };
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      return { ok: false, error: errorMessage(error) };
     }
   }
   if (!editsGiven(args))
@@ -265,7 +297,10 @@ export async function holdSharedPageSave(
   if (typeof sources === "string") return undefined;
   if (
     !check.ok ||
-    containsSecret([proposed.source, check.code, args.data, ...Object.values(sources)], ctx.secrets)
+    containsSecret(
+      [proposed.source, authoredViewerCode(check.code), args.data, ...Object.values(sources)],
+      ctx.secrets,
+    )
   )
     return undefined;
   const lines = [
@@ -399,13 +434,17 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     return { pageId: page.id, ...appIcon, ...(pin === undefined ? {} : { pinned: pin }) };
   }
   if (page && isReadOnlyPageLookup) {
-    const readerState = ctx.source?.nonOwnerMessagingRun
-      ? {}
-      : await runAsSystem("read the user's saved page values", () =>
-          readPageState(deps.prisma, page.id, ctx.run.userId),
+    const [readerState, review] = ctx.source?.nonOwnerMessagingRun
+      ? [{}, { openComments: [] }]
+      : await runAsSystem("read the user's saved page values and open comments", () =>
+          Promise.all([
+            readPageState(deps.prisma, page.id, run.userId),
+            readOpenComments(deps.prisma, page, run.userId),
+          ]),
         );
     recordOutsideText(ctx, current);
     if (Object.keys(readerState).length) recordOutsideText(ctx, readerState);
+    recordOutsideText(ctx, review.openComments);
     return {
       pageId: page.id,
       version: page.currentVersion,
@@ -413,6 +452,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       ...pageSharingHint(page.visibility),
       source: current,
       ...(Object.keys(readerState).length ? { readerState } : {}),
+      ...(review.openComments.length ? review : {}),
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
   }
@@ -439,7 +479,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     return { error: "The page has problems; nothing was saved.", problems: check.errors };
   }
   // A page can be shared by link, so it never stores a value this run keeps secret.
-  if (containsSecret([source, check.code, args.data, ...Object.values(sources)], ctx.secrets)) {
+  if (
+    containsSecret(
+      [source, authoredViewerCode(check.code), args.data, ...Object.values(sources)],
+      ctx.secrets,
+    )
+  ) {
     return {
       error: "The page contains a secret value; nothing was saved. Remove it and save again.",
       unchanged: true,

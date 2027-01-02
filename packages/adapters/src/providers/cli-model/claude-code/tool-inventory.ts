@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { secretEquals } from "@rakazo/core/node/secret-equals";
 
 export const TOOL_SERVER = "rakazo";
 
@@ -19,7 +20,7 @@ interface ToolManifestEntry {
 export async function startToolInventory(tools: ToolManifestEntry[]) {
   const token = randomBytes(32).toString("hex");
   const server = createServer(async (request, response) => {
-    if (request.headers.authorization !== `Bearer ${token}`) {
+    if (!secretEquals(request.headers.authorization, `Bearer ${token}`)) {
       response.writeHead(401).end();
       return;
     }

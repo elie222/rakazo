@@ -11,7 +11,7 @@ import type {
   JsonSchemaValidatorResult,
   jsonSchemaValidator,
 } from "@modelcontextprotocol/sdk/validation/types.js";
-import { isRecord } from "@rakazo/core";
+import { errorMessage, isRecord } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 
@@ -264,7 +264,7 @@ function compileWithoutInvalidPatterns<T>(
             .slice(0, MAX_LOGGED_PATTERNS)
             .map((pattern) => preview(pattern, PATTERN_PREVIEW_CHARS)),
           patternCount: dropped.length,
-          reason: preview(errorText(error), REASON_PREVIEW_CHARS),
+          reason: preview(errorMessage(error), REASON_PREVIEW_CHARS),
         },
       );
     }
@@ -278,7 +278,7 @@ function skipOutputValidation<T>(error: unknown): JsonSchemaValidator<T> {
   getLogger().warn(
     "mcp output schema could not be compiled; skipping output validation for that tool",
     {
-      reason: preview(errorText(error), REASON_PREVIEW_CHARS),
+      reason: preview(errorMessage(error), REASON_PREVIEW_CHARS),
     },
   );
   return (input: unknown): JsonSchemaValidatorResult<T> => ({
@@ -420,10 +420,6 @@ function compilesWithUnicodeFlag(pattern: string): boolean {
   } catch {
     return false;
   }
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function preview(value: string, max: number): string {

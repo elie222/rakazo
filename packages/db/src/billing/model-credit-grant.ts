@@ -1,10 +1,15 @@
 import type { PrismaClient } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { hasBillingAccess, isOwnerRole } from "./billing.js";
-import { prepareCreditLots, syncLotBalance } from "./model-credit-lots.js";
+import { trialTerms } from "./billing-configuration.js";
+import {
+  createCreditGrantLot,
+  MICROS_PER_CENT,
+  prepareCreditLots,
+  syncLotBalance,
+} from "./model-credit-lots.js";
 import { creditAccount } from "./model-credits.js";
-
-/** Starter balance for trying the product before connecting a model. */
-const MODEL_CREDIT_GRANT_MICROS = 2_000_000n;
 
 /** The entry, its lot and its journal source share one id, so one organization holds one grant. */
 export const modelCreditGrantId = (organizationId: string) => `grant:${organizationId}`;
@@ -23,18 +28,19 @@ export async function grantModelCredit(
 ): Promise<ModelCreditGrant> {
   const { organizationId, ownerUserId } = target;
   const id = modelCreditGrantId(organizationId);
+  const amountMicros = BigInt(trialTerms()?.includedCreditCents ?? 0) * MICROS_PER_CENT;
+  if (amountMicros <= 0n) return "ineligible";
   await creditAccount(prisma, organizationId);
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
-    if (await tx.modelCreditEntry.findUnique({ where: { source: id }, select: { id: true } }))
-      // Only the owner it was given to: one who took the organization over later got nothing.
+    await lockRows(tx, { model_credit_accounts: organizationId });
+    if (await tx.billingEntry.findUnique({ where: { source: id }, select: { id: true } }))
       return (await tx.user.findFirst({
         where: { id: ownerUserId, modelCreditGrantedAt: { not: null } },
         select: { id: true },
       }))
         ? "already-granted"
         : "ineligible";
-    await tx.$queryRaw`SELECT "organizationId" FROM billing_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await lockRows(tx, { billing_accounts: organizationId });
     const organization = await tx.organization.findUnique({
       where: { id: organizationId },
       select: {
@@ -70,20 +76,11 @@ export async function grantModelCredit(
       data: { modelCreditGrantedAt: now },
     });
     if (claimed.count !== 1) return "ineligible";
-    const amountMicros = MODEL_CREDIT_GRANT_MICROS;
     const withheldMicros = await prepareCreditLots(tx, organizationId, now);
-    await tx.modelCreditEntry.create({ data: { id, source: id, organizationId, amountMicros } });
-    await tx.modelCreditAccount.update({
-      where: { organizationId },
-      data: { balanceMicros: { increment: amountMicros } },
-    });
-    await tx.modelCreditLot.create({
-      data: { id, organizationId, amountMicros, availableMicros: amountMicros },
-    });
-    // A balance below zero (a lost dispute's debt) is repaid from the grant like any other credit.
+    await createCreditGrantLot(tx, { id, organizationId, amountMicros });
     await syncLotBalance(tx, organizationId, withheldMicros);
     return "granted";
-  });
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }
 
 /** Whether an own-key organization has some of its grant left to spend. */

@@ -18,8 +18,9 @@ type MessageQuery = {
 
 function fixture(blocks: unknown[]) {
   const tx = {
-    $queryRaw: vi.fn(),
+    $queryRaw: vi.fn(async () => []),
     $executeRaw: vi.fn(),
+    mcpServer: { findMany: vi.fn(async () => [{ id: "srv-a" }]) },
     run: { findMany: vi.fn(async (): Promise<{ id: string; threadId: string }[]> => []) },
     message: {
       findMany: vi.fn(
@@ -100,6 +101,12 @@ describe("resolveMcpApprovalCards", () => {
         OR: [
           { botId: "bot" },
           { memberBotId: "bot", memberUserId: "user" },
+          {
+            memberUserId: "user",
+            sideChatOfMessage: {
+              thread: { OR: [{ botId: "bot" }, { memberBotId: "bot", memberUserId: "user" }] },
+            },
+          },
           { group: { members: { some: { botId: "bot" } } } },
         ],
       },

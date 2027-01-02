@@ -12,6 +12,8 @@ const catalogDir = path.join(mobileDir, "e2e", "ios-screenshots");
 
 /** Screens the catalog cannot reach yet, and why. Capture one and remove it here. */
 const UNCOVERED: Record<string, string> = {
+  "appearance/custom-theme":
+    "opens from the Theme menu's Custom option; the catalog flow does not open it yet",
   "calendar/index": "behind the calendar Labs toggle; the catalog fixtures do not enable it",
   "collections/index": "behind the collections Labs toggle; the catalog fixtures do not enable it",
   "dashboard/index": "behind the dashboard Labs toggle; the catalog fixtures do not enable it",
@@ -24,8 +26,11 @@ const UNCOVERED: Record<string, string> = {
   "model-settings": "opens only for a model the catalog cannot describe; the fixtures connect none",
   "new-section":
     "opens on Android or when the account has multiple spaces; single-space iOS uses the native prompt",
+  "onboarding/apps":
+    "opens after the signup survey only when a managed connector catalog is configured; the catalog fixtures run without one",
   pair: "requires a desktop This computer pairing code; the catalog fixtures run without a desktop host",
   share: "Android only: iOS has no share extension yet",
+  "skill/changes": "opens from a skill of your own; the catalog fixtures create none",
   "bot-templates/share":
     "opens from a bot's own menu with its id; the catalog flow does not open one yet",
   "this-phone": "Android only: iOS has no app usage action yet",

@@ -9,6 +9,7 @@ import { HeaderRowsEditor } from "../components/integrations/header-rows-editor"
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions, trailingHeaderOptions } from "../components/native/sheet-header";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import { ErrorText } from "../components/ui/error-text";
 import { LongPressMenu } from "../components/ui/long-press-menu";
 import { currentApiBase } from "../lib/api/api";
 import { forgetSavedServer, resetApiBase, saveApiBase } from "../lib/api/api-server";
@@ -210,11 +211,7 @@ export default function ServerScreen() {
             }}
             disabled={pending}
           />
-          {error ? (
-            <Text accessibilityRole="alert" style={{ color: tokens.destructive, marginTop: 12 }}>
-              {error}
-            </Text>
-          ) : null}
+          {error ? <ErrorText style={{ marginTop: 12 }}>{error}</ErrorText> : null}
           <View style={{ marginTop: 28, gap: 28 }}>
             <SettingsGroup>
               <SettingsRow

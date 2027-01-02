@@ -538,7 +538,9 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
       },
       function (this: unknown, el: Element) {
         expect(this).toBe(fakeWindow);
-        return window.getComputedStyle(el);
+        // `doc` is created with createHTMLDocument (no browsing context), so jsdom 31's
+        // window.getComputedStyle returns an empty declaration; inline styles reflect what this test sets.
+        return (el as HTMLElement).style;
       },
     );
     expect(captureListeners).toHaveLength(1);

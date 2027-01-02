@@ -68,14 +68,13 @@ export function SpaceSearchResults({
                 {searchKindLabel(hit)}
               </span>
             </div>
-            <div
-              className="mt-0.5 flex min-w-0 gap-2 text-body-sm text-muted-foreground"
-              dir="auto"
-            >
-              <span className="max-w-[40%] shrink-0 truncate text-foreground/75">
+            <div className="mt-0.5 flex min-w-0 gap-2 text-body-sm text-muted-foreground">
+              <span className="max-w-[40%] shrink-0 truncate text-foreground/75" dir="auto">
                 {hit.groupName ?? hit.botName}
               </span>
-              <span className="truncate">{searchHitPreview(hit.snippet)}</span>
+              <span className="truncate" dir="auto">
+                {searchHitPreview(hit.snippet)}
+              </span>
             </div>
           </button>
         );

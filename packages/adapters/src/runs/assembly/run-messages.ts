@@ -13,6 +13,7 @@ import {
   assertRunCanWriteHistory,
   changeMessageBlocks,
   createThreadMessageInTransaction,
+  lockRows,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -229,9 +230,8 @@ export async function publishOrReplaceRunBlock(
   if (isBackgroundRunTrigger(run.trigger)) return null;
   const lease = runLeaseFor(deps, run.id);
   return commitAndNotifyRunMessage(deps, run.threadId, async (tx) => {
-    // Lock the thread row first (matching clearThread and call-request) so concurrent
-    // calls in the same run serialize their find-or-create check.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
+    // Concurrent calls in the same run serialize their find-or-create check.
+    await lockRows(tx, { threads: run.threadId });
     await assertRunCanWriteHistory(tx, run.id, { lease });
     const existing = await tx.message.findMany({
       where: { threadId: run.threadId, runId: run.id, role: "bot" },

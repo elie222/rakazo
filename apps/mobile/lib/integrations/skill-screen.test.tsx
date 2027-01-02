@@ -1,4 +1,5 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
+import { CAPABILITY_READ_PATHS } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -6,8 +7,9 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SkillScreen from "../../app/(settings)/skill";
+import SkillChangesScreen from "../../app/(settings)/skill/changes";
 import { announceToScreenReader } from "../native/announce";
-import { queryClient } from "../query/query";
+import { queryClient, refreshRpcQueriesAfterInFlight } from "../query/query";
 
 vi.mock("../spaces/organizations", () => ({
   useOrganizations: () => ({}),
@@ -15,6 +17,19 @@ vi.mock("../spaces/organizations", () => ({
 }));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children }: { children: ReactNode }) => children,
+  SettingsRow: ({
+    title,
+    disabled,
+    onPress,
+  }: {
+    title: string;
+    disabled?: boolean;
+    onPress: () => void;
+  }) => (
+    <button type="button" disabled={disabled} onClick={onPress}>
+      {title}
+    </button>
+  ),
   SettingsSwitch: ({ value, onChange }: { value: boolean; onChange: (value: boolean) => void }) => (
     <button type="button" onClick={() => onChange(!value)}>
       Share with organization
@@ -29,7 +44,9 @@ const mocks = vi.hoisted(() => ({
   params: {} as { id?: string },
   options: {} as { title?: string; headerRight?: () => ReactNode },
   back: vi.fn(),
+  push: vi.fn(),
   rpc: vi.fn(),
+  lastEdit: vi.fn(),
   alert: vi.fn(),
   t: (text: string, values?: Record<string, unknown>) =>
     text.replace(/\{(\w+)\}/g, (_, key: string) => String(values?.[key] ?? "")),
@@ -37,7 +54,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../appearance/appearance", () => ({
-  mobileTokens: () => ({ primary: "#000", destructive: "#f00" }),
+  mobileTokens: () => ({ primary: "#000", destructive: "#f00", success: "#0f0" }),
 }));
 vi.mock("../native/native", () => ({
   native: {},
@@ -45,7 +62,8 @@ vi.mock("../native/native", () => ({
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../api/api", () => ({
-  rpc: mocks.rpc,
+  rpc: (...args: Parameters<typeof mocks.rpc>) =>
+    args[0] === "agentSkills/lastEdit" ? mocks.lastEdit() : mocks.rpc(...args),
   currentApiBase: () => "https://app.example.test",
   selectedSpaceId: () => "space-1",
   captureApiRequestContext: async (spaceId: string | null = "space-1") => ({
@@ -57,7 +75,7 @@ vi.mock("../api/api", () => ({
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => mocks.params,
-  useRouter: () => ({ back: mocks.back }),
+  useRouter: () => ({ back: mocks.back, push: mocks.push }),
   useNavigation: () => ({
     setOptions: (next: typeof mocks.options) => Object.assign(mocks.options, next),
   }),
@@ -129,6 +147,7 @@ beforeEach(() => {
   mocks.params = {};
   mocks.organizationRole = "member";
   mocks.options = {};
+  mocks.lastEdit.mockResolvedValue(null);
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -231,7 +250,11 @@ it("opens a saved skill, saves an edit from the header, and deletes after a nati
   unmount();
   expect(mocks.rpc).toHaveBeenCalledWith(
     "agentSkills/update",
-    { skillId: own.id, content: `${own.content}Note what slipped.\n` },
+    {
+      skillId: own.id,
+      content: `${own.content}Note what slipped.\n`,
+      expectedContent: own.content,
+    },
     pinned,
   );
 
@@ -499,4 +522,153 @@ it("keeps Save disabled when a refresh started before the update returns old tex
   await settle();
   expect(editor().value).toBe("beta");
   expect(headerSave().save?.disabled).toBe(true);
+});
+
+/** Opens the history over the skill's editor, where the bot's edit can be rolled back once. */
+async function renderWithHistory() {
+  mocks.params = { id: own.id };
+  let undone = false;
+  mocks.rpc.mockImplementation(async (proc: string) => {
+    if (proc === "agentSkills/get") return own;
+    if (proc === "agentSkills/setEditUndone") {
+      undone = true;
+      return { ...own, content: "before" };
+    }
+    if (proc === "agentSkills/history")
+      return [
+        {
+          id: "edit-1",
+          path: null,
+          createdAt: new Date(0).toISOString(),
+          undone,
+          canToggle: true,
+          hiddenChanges: 2,
+          lines: [{ kind: "added", text: "after" }],
+        },
+      ];
+    throw new Error(`Unexpected ${proc}`);
+  });
+  await act(async () =>
+    root.render(
+      <>
+        <SkillScreen />
+        <SkillChangesScreen />
+      </>,
+    ),
+  );
+  await settle();
+}
+
+it("shows the rolled back text in the skill screen underneath", async () => {
+  await renderWithHistory();
+  await type(`${own.content}x`);
+  await type(own.content);
+  expect(container.textContent).toContain("2 changed lines not shown");
+  await act(async () => button("Roll back").click());
+  await settle();
+  expect(mocks.rpc).toHaveBeenCalledWith(
+    "agentSkills/setEditUndone",
+    { skillId: own.id, editId: "edit-1", undone: true },
+    pinned,
+  );
+  expect(editor().value).toBe("before");
+  expect(headerSave().save?.disabled).toBe(true);
+  expect(button("Redo")).toBeTruthy();
+});
+
+it("names who made the latest edit, and follows a bot's edit and a roll back", async () => {
+  await renderWithHistory();
+  mocks.lastEdit.mockResolvedValue({ editorName: "Review bot" });
+  await act(async () => {
+    await Promise.all(CAPABILITY_READ_PATHS.map(refreshRpcQueriesAfterInFlight));
+  });
+  await settle();
+  await act(async () => button("Edited by Review bot").click());
+  expect(mocks.push).toHaveBeenCalledWith({ pathname: "/skill/changes", params: { id: own.id } });
+  mocks.lastEdit.mockResolvedValue(null);
+  await act(async () => button("Roll back").click());
+  await settle();
+  expect(button("See edit history")).toBeTruthy();
+});
+
+it("opens the history with unsaved text and keeps it across a roll back", async () => {
+  await renderWithHistory();
+  await type("my draft");
+  expect(button("See edit history").disabled).toBe(false);
+  await act(async () => button("Roll back").click());
+  await settle();
+  expect(button("Redo")).toBeTruthy();
+  expect(editor().value).toBe("my draft");
+  expect(headerSave().save?.disabled).toBe(true);
+  await act(async () => button("Keep my text").click());
+  expect(headerSave().save?.disabled).toBe(false);
+  const update = hold("agentSkills/update");
+  await pressSave();
+  expect(update.calls()[0]?.[1]).toEqual({
+    skillId: own.id,
+    content: "my draft",
+    expectedContent: "before",
+  });
+  await update.finish();
+});
+
+it("forgets typed text that someone else saved", async () => {
+  await renderWithHistory();
+  const answer = mocks.rpc.getMockImplementation()!;
+  await type("same words");
+  for (const content of ["same words", "newer"]) {
+    mocks.rpc.mockImplementation(async (proc: string, ...rest: unknown[]) =>
+      proc === "agentSkills/get" ? { ...own, content } : answer(proc, ...rest),
+    );
+    await act(async () => {
+      await Promise.all(CAPABILITY_READ_PATHS.map(refreshRpcQueriesAfterInFlight));
+    });
+    await settle();
+  }
+  expect(editor().value).toBe("newer");
+  expect(container.textContent).not.toContain("newer version");
+});
+
+it("treats a save whose answer was lost as saved, also when the server tidied its text", async () => {
+  await renderWithHistory();
+  const answer = mocks.rpc.getMockImplementation()!;
+  const saved = { ...own, content: "my draft\n" };
+  let sent = 0;
+  mocks.rpc.mockImplementation(async (proc: string, ...rest: unknown[]) => {
+    if (proc === "agentSkills/update") {
+      sent += 1;
+      if (sent === 1) throw new Error("connection lost");
+      return saved;
+    }
+    return proc === "agentSkills/get" && sent ? saved : answer(proc, ...rest);
+  });
+  await type("my draft");
+  await pressSave();
+  await settle();
+  expect(sent).toBe(2);
+  expect(editor().value).toBe("my draft\n");
+  expect(container.textContent).not.toMatch(/connection lost|newer version/);
+});
+
+it("shows a refused roll back in an alert, wherever the edit is scrolled to", async () => {
+  await renderWithHistory();
+  const answer = mocks.rpc.getMockImplementation()!;
+  mocks.rpc.mockImplementation(async (proc: string, ...rest: unknown[]) => {
+    if (proc === "agentSkills/setEditUndone") throw new Error("Changed in the meantime");
+    return answer(proc, ...rest);
+  });
+  await act(async () => button("Roll back").click());
+  await settle();
+  expect(mocks.alert).toHaveBeenCalledWith("Changed in the meantime");
+});
+
+it("says a skill is gone when it is deleted while its history is open", async () => {
+  await renderWithHistory();
+  mocks.rpc.mockRejectedValue(Object.assign(new Error("Not found"), { code: "NOT_FOUND" }));
+  await act(async () => {
+    await Promise.all(CAPABILITY_READ_PATHS.map(refreshRpcQueriesAfterInFlight));
+  });
+  await settle();
+  expect(container.textContent).toContain("This skill no longer exists");
+  expect(container.textContent).not.toMatch(/Roll back|Retry/);
 });

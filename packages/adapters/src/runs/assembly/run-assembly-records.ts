@@ -19,6 +19,7 @@ import {
   effectiveMemoryScope,
   expireRunToolQuestions,
   isPrivateBot,
+  isSoloPersonalSpace,
   loadRunHistoryMessages,
   loadRunTurnState,
   ModelLockedError,
@@ -520,14 +521,18 @@ export async function loadRunRecords(
       : Promise.resolve(null),
     privateMemberOfRun(deps.prisma, run, thread),
   ]);
+  const soloPersonalBot =
+    personalCheck &&
+    !isPrivateBot(bot) &&
+    thread.botId === bot.id &&
+    (await isSoloPersonalSpace(deps.prisma, bot.spaceId, run.userId));
   const personalCheckAllowed =
     personalCheck &&
     bot.proactiveEnabled &&
     bot.primaryForUserId === run.userId &&
     !bot.archivedAt &&
-    isPrivateBot(bot) &&
     bot.userId === run.userId &&
-    privateMemberUserId === run.userId;
+    ((isPrivateBot(bot) && privateMemberUserId === run.userId) || soloPersonalBot);
   const memberComputer =
     privateMemberUserId && !personalCheck
       ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
@@ -598,7 +603,9 @@ export async function loadRunRecords(
     modelChoice,
     policy,
     modelLocked: Boolean(policy.model),
-    composerModelPicker: runUser.ok && runUser.value?.composerModelPicker === true,
+    composerModelPicker: Boolean(
+      runUser.ok && runUser.value && runUser.value.composerModelPicker !== false,
+    ),
     // A saved turn can't switch models midway, so a lock set since it started ends it.
     lockedTurnError:
       policy.model &&
@@ -696,8 +703,14 @@ export async function connectRun(
   if (hold.fence !== 1 || hold.current.startedAt != null)
     await bestEffort(
       "tool questions",
-      expireRunToolQuestions(deps.prisma, { id: runId, spaceId: run.spaceId }, (threadId, seq) =>
-        deps.events.notify(threadId, seq),
+      expireRunToolQuestions(
+        deps.prisma,
+        { id: runId, spaceId: run.spaceId },
+        async (threadId, seq) => {
+          await deps.events.notify(threadId, seq);
+          // The attempt's own run signal went out before this card closed.
+          await deps.events.publishSpaceChange?.(run.spaceId, "runs");
+        },
       ),
     );
 
@@ -750,6 +763,48 @@ export type PreloadedRunMetadata = {
   runningSubagents: Awaited<ReturnType<typeof runningHelpers>> | undefined;
 };
 
+export function loadRunTeammates(
+  prisma: RunHold["deps"]["prisma"],
+  spaceId: string,
+  bot: { id: string; access: string },
+  groupId: string | null | undefined,
+) {
+  // Restricted bots can neither send nor receive bot messages.
+  return groupId || bot.access === "selected"
+    ? Promise.resolve([])
+    : prisma.bot.findMany({
+        where: {
+          spaceId,
+          archivedAt: null,
+          id: { not: bot.id },
+          access: { not: "selected" },
+          thread: { isNot: null },
+        },
+        select: { id: true, name: true, description: true },
+        orderBy: { createdAt: "asc" },
+        take: BOT_DIRECTORY_LIMIT,
+      });
+}
+
+export function loadRunOtherGroups(
+  prisma: RunHold["deps"]["prisma"],
+  spaceId: string,
+  botId: string,
+  groupId: string | null | undefined,
+) {
+  return prisma.chatGroup.findMany({
+    where: {
+      spaceId,
+      archivedAt: null,
+      thread: { isNot: null },
+      members: { some: { botId } },
+      ...(groupId ? { id: { not: groupId } } : {}),
+    },
+    select: { id: true },
+    take: 1,
+  });
+}
+
 export async function preloadRunMetadata(
   hold: RunHold,
   records: RunRecords,
@@ -765,30 +820,8 @@ export async function preloadRunMetadata(
             select: { name: true },
           })
         : null,
-      conversationThread.groupId
-        ? []
-        : deps.prisma.bot.findMany({
-            where: {
-              spaceId: run.spaceId,
-              archivedAt: null,
-              id: { not: bot.id },
-              thread: { isNot: null },
-            },
-            select: { id: true, name: true, description: true },
-            orderBy: { createdAt: "asc" },
-            take: BOT_DIRECTORY_LIMIT,
-          }),
-      deps.prisma.chatGroup.findMany({
-        where: {
-          spaceId: run.spaceId,
-          archivedAt: null,
-          thread: { isNot: null },
-          members: { some: { botId: bot.id } },
-          ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
-        },
-        select: { id: true },
-        take: 1,
-      }),
+      loadRunTeammates(deps.prisma, run.spaceId, bot, conversationThread.groupId),
+      loadRunOtherGroups(deps.prisma, run.spaceId, bot.id, conversationThread.groupId),
       helperToolAllowed("stop_subagent", run.trigger) && !records.nonOwnerChatRun
         ? bestEffort(
             "load running subagents",
@@ -810,6 +843,7 @@ async function loadRunSourceMessage({ deps, run }: RunHold) {
             clientNonce: true,
             role: true,
             blocks: true,
+            replyQuotes: true,
             threadId: true,
           },
         })

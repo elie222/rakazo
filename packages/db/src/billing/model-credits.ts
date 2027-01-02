@@ -1,17 +1,33 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentUsage, BillingCreditPurchase } from "@rakazo/adapter-kit";
-import { MODEL_CREDITS_EXHAUSTED_ERROR, MODEL_UNPRICED_FOR_CREDITS_ERROR } from "@rakazo/core";
-import type { PrismaClient } from "../database/client.js";
+import type { BillingKind } from "@rakazo/contracts";
+import {
+  BillingKindLimitError,
+  MODEL_CREDITS_EXHAUSTED_ERROR,
+  MODEL_UNPRICED_FOR_CREDITS_ERROR,
+} from "@rakazo/core";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
-import type { Prisma } from "../generated/prisma/client.js";
+import { lockRows } from "../database/row-locks.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { FREE_BYOK_ACCOUNT_SELECT } from "./billing.js";
-import { enforceMemberBudget } from "./member-budget.js";
-import { enforceModelCreditCap } from "./model-credit-cap.js";
+import { kindHasLimit } from "./billing-configuration.js";
+import {
+  BILLING_SNAPSHOT_SELECT,
+  billingSnapshot,
+  includedKindRoom,
+  periodStart,
+} from "./kind-limits.js";
+import { enforceMemberBudget, memberBudgetRoomMicros } from "./member-budget.js";
+import { enforceModelCreditCap, modelCreditCapRoomMicros } from "./model-credit-cap.js";
 import {
   allocateCreditLots,
   allocatedMicros,
+  allocateKindCreditLots,
+  eligibleLotTotals,
   expireCreditLots,
+  MICROS_PER_CENT,
   prepareCreditLots,
   resizeCreditLot,
   returnCreditLots,
@@ -25,9 +41,21 @@ import {
   neededUnifiedPlanAllowance,
 } from "./plan-allowance.js";
 
+export { includedKindLimits, usedUpKindLimits } from "./kind-limits.js";
+
 export const MICROS_PER_DOLLAR = 1_000_000;
 /** A charge the reconciler settled from counted tokens once the provider could not report one. */
 export const RECONCILED_ESTIMATE_COST_SOURCE = "reconciled-estimate";
+
+function chargeMicros(costUsd: number, kind: string | null) {
+  const micros = costUsd * MICROS_PER_DOLLAR;
+  // A fixed search price and its multiplier can land just above a whole micro.
+  if (kind === "web_search") {
+    const whole = Math.round(micros);
+    if (whole > 0 && Math.abs(micros - whole) <= 2 * Number.EPSILON * micros) return BigInt(whole);
+  }
+  return BigInt(Math.ceil(micros));
+}
 
 export async function creditAccount(prisma: PrismaClient, organizationId: string) {
   if (
@@ -209,7 +237,7 @@ export async function monthlyCreditUsage(
 export async function reconcileCreditPurchase(
   prisma: PrismaClient,
   organizationId: string,
-  purchase: BillingCreditPurchase,
+  purchase: BillingCreditPurchase & { allowedKinds?: string[] },
   now = new Date(),
   read?: bigint,
 ) {
@@ -229,15 +257,14 @@ export async function reconcileCreditPurchase(
     const withheldMicros = await prepareCreditLots(tx, organizationId, now);
     await expireCreditLots(tx, organizationId, now);
     const source = `purchase:${purchase.id}`;
-    const existing = await tx.modelCreditEntry.findUnique({ where: { source } });
+    const existing = await tx.billingEntry.findUnique({ where: { source } });
     if (existing && existing.organizationId !== organizationId)
       throw new Error("Credit purchase belongs to another account");
     if (read !== undefined && existing && read < existing.purchaseRead) return 0;
-    // Only what a dispute holds can come back; a refund or a lost dispute lowers the ceiling for good.
     const ceiling = existing ? existing.amountMicros + existing.disputedMicros : undefined;
-    const paid = BigInt(purchase.amountCents) * 10_000n;
+    const paid = BigInt(purchase.amountCents) * MICROS_PER_CENT;
     const kept = ceiling !== undefined && ceiling < paid ? ceiling : paid;
-    const held = BigInt(disputedCents) * 10_000n;
+    const held = BigInt(disputedCents) * MICROS_PER_CENT;
     const amountMicros = held < kept ? kept - held : 0n;
     const disputedMicros = kept - amountMicros;
     if (!existing && kept === 0n) return 0;
@@ -257,13 +284,13 @@ export async function reconcileCreditPurchase(
     ) {
       // Fence older reads even before this sync finishes the rest of its purchases.
       if (read !== undefined && read > existing.purchaseRead)
-        await tx.modelCreditEntry.update({
+        await tx.billingEntry.update({
           where: { id: existing.id },
           data: { purchaseRead: read },
         });
       return 0;
     }
-    const entry = await tx.modelCreditEntry.upsert({
+    const entry = await tx.billingEntry.upsert({
       where: { source },
       create: { source, organizationId, amountMicros, disputedMicros, purchaseRead: read },
       update: {
@@ -284,6 +311,7 @@ export async function reconcileCreditPurchase(
         organizationId,
         amountMicros,
         availableMicros: amountMicros,
+        allowedKinds: purchase.allowedKinds,
         expiresAt,
       },
       update: {},
@@ -300,14 +328,13 @@ export async function reconcileCreditPurchase(
     const owedBefore = owed(previousLot);
     const owedNow = owed(await tx.modelCreditLot.findUniqueOrThrow({ where: { id: entry.id } }));
     const charged = existing ? storedCreditAllocations(existing) : [];
-    // Read before the return, which lowers the stored allocations in place.
     const chargedMicros = allocatedMicros(charged);
     const covering =
       owedNow > owedBefore
         ? [...charged, ...(await allocateCreditLots(tx, organizationId, owedNow - owedBefore, now))]
         : await returnCreditLots(tx, charged, owedBefore - owedNow, now);
     if (allocatedMicros(covering) !== chargedMicros)
-      await tx.modelCreditEntry.update({
+      await tx.billingEntry.update({
         where: { id: entry.id },
         data: { allocations: covering },
       });
@@ -320,18 +347,87 @@ export async function reconcileCreditPurchase(
     );
     await expireCreditLots(tx, organizationId, now);
     return existing ? 0 : Number(amountMicros);
-  });
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }
 
-/** Atomic debit prevents concurrent calls from reserving the same available funds. */
-export async function reserveModelCredits(
+/**
+ * What each computer was charged this period, in micros, by computer id. Time still held is
+ * counted once its run settles.
+ */
+export async function computerChargesThisPeriod(
   prisma: PrismaClient,
+  organizationId: string,
+  now = new Date(),
+): Promise<Map<string, number>> {
+  const since = periodStart(
+    billingSnapshot(
+      await prisma.billingAccount.findUnique({
+        where: { organizationId },
+        select: BILLING_SNAPSHOT_SELECT,
+      }),
+    ),
+    now,
+  );
+  const rows = await prisma.$queryRaw<Array<{ computerId: string; micros: bigint }>>`
+    SELECT split_part("callId", ':', 2) AS "computerId", SUM(-"amountMicros")::bigint AS micros
+    FROM model_credit_entries
+    WHERE "organizationId"=${organizationId} AND kind='computer' AND NOT pending
+      AND "createdAt" >= ${since}
+    GROUP BY 1`;
+  return new Map(rows.map((row) => [row.computerId, Number(row.micros)]));
+}
+
+/**
+ * The most a new hold of `kind` could take now, in micros: the unexpired balance, within what the
+ * kind's limit leaves of included credits plus bought credits, the member's budget and any
+ * operator cap. It reads without the wallet lock, so the reservation still decides. Runs as system.
+ */
+export async function fundableCreditMicros(
+  prisma: PrismaClient,
+  kind: BillingKind,
+  organizationId: string,
+  userId: string,
+  now = new Date(),
+): Promise<bigint> {
+  await ensureUnifiedPlanAllowance(prisma, organizationId, now);
+  const [balance, totals, included, memberRoom, capRoom] = await Promise.all([
+    unexpiredCreditBalance(prisma, organizationId, now),
+    eligibleLotTotals(prisma, organizationId, kind, now),
+    kindHasLimit(kind)
+      ? prisma.billingAccount
+          .findUnique({ where: { organizationId }, select: BILLING_SNAPSHOT_SELECT })
+          .then((billing) => {
+            const state = billingSnapshot(billing);
+            return state ? includedKindRoom(prisma, organizationId, kind, state, now) : null;
+          })
+      : Promise.resolve(null),
+    memberBudgetRoomMicros(prisma, organizationId, userId, now),
+    modelCreditCapRoomMicros(prisma, userId),
+  ]);
+  const rooms = [balance.balanceMicros - totals.excluded];
+  if (included != null) rooms.push(included + totals.bought);
+  if (memberRoom !== null) rooms.push(memberRoom);
+  if (capRoom !== null) rooms.push(capRoom);
+  const fundable = rooms.reduce((least, room) => (room < least ? room : least));
+  return fundable > 0n ? fundable : 0n;
+}
+
+/**
+ * Holds the most an action of `kind` can cost before it runs. Atomic debit prevents concurrent
+ * calls from reserving the same available funds. Where the plan limits the kind, included credits
+ * pay up to what the limit leaves and bought credits pay the rest.
+ */
+export async function reserveCredits(
+  prisma: PrismaClient,
+  kind: BillingKind,
   organizationId: string,
   maxCostUsd: number,
   attribution?: {
     callId?: string;
     userId?: string;
     spaceId?: string;
+    botId?: string;
+    priceMultiple?: number;
     runId?: string;
     provider?: string;
     model?: string;
@@ -339,9 +435,10 @@ export async function reserveModelCredits(
   },
   now = new Date(),
 ) {
+  const limited = kindHasLimit(kind);
   if (!Number.isFinite(maxCostUsd) || maxCostUsd <= 0 || maxCostUsd > 10_000)
     throw new Error(MODEL_UNPRICED_FOR_CREDITS_ERROR);
-  const amountMicros = BigInt(Math.ceil(maxCostUsd * MICROS_PER_DOLLAR));
+  const amountMicros = chargeMicros(maxCostUsd, kind);
   const callId = attribution?.callId ?? randomUUID();
   const source = `call:${callId}`;
   const attempt = async (allowMissingAccountRetry: boolean): Promise<string> => {
@@ -409,6 +506,7 @@ export async function reserveModelCredits(
           FROM model_credit_lots
           WHERE "organizationId"=${organizationId}
             AND "availableMicros" > 0
+            AND (cardinality("allowedKinds")=0 OR ${kind}=ANY("allowedKinds"))
             AND ("expiresAt" IS NULL OR "expiresAt" > ${now})
           ORDER BY "expiresAt" ASC NULLS LAST, "createdAt" ASC, id ASC
           LIMIT 1
@@ -448,8 +546,13 @@ export async function reserveModelCredits(
       // Fast path for the common case: clean lots, single covering lot, no duplicate callId,
       // and no member budget or user cap. Collapses account debit, lot allocation, and journal
       // insert into one round trip under the held account lock.
+      const includedRoom =
+        limited && state && !state.hasExistingCall
+          ? await includedKindRoom(tx, organizationId, kind, state, now)
+          : null;
       if (
         state &&
+        includedRoom === null &&
         !allowanceGranted &&
         !state.hasExistingCall &&
         state.memberBudgetCents == null &&
@@ -481,13 +584,13 @@ export async function reserveModelCredits(
           RETURNING id
         )
         INSERT INTO model_credit_entries (
-          id, "organizationId", source, "amountMicros", pending, "callId",
-          "userId", "spaceId", "runId", provider, model, usage,
+          id, "organizationId", source, "amountMicros", pending, "callId", kind, "priceMultiple",
+          "userId", "spaceId", "botId", "runId", provider, model, usage,
           allocations, "fundedMicros", "reconciliationState", "nextReconcileAt", "createdAt"
         )
         SELECT
-          ${callId}, ${organizationId}, ${source}, ${-amountMicros}, true, ${callId},
-          ${attribution?.userId ?? null}, ${attribution?.spaceId ?? null}, ${attribution?.runId ?? null},
+          ${callId}, ${organizationId}, ${source}, ${-amountMicros}, true, ${callId}, ${kind}, ${attribution?.priceMultiple ?? null},
+          ${attribution?.userId ?? null}, ${attribution?.spaceId ?? null}, ${attribution?.botId ?? null}, ${attribution?.runId ?? null},
           ${attribution?.provider ?? null}, ${attribution?.model ?? null}, ${usageJson}::jsonb,
           ${allocationsJson}::jsonb, ${amountMicros}, 'pending', ${nextReconcileAt}, ${now}
         WHERE EXISTS (SELECT 1 FROM lot)
@@ -497,7 +600,7 @@ export async function reserveModelCredits(
 
       const existing =
         !state || state.hasExistingCall
-          ? await tx.modelCreditEntry.findUnique({ where: { callId } })
+          ? await tx.billingEntry.findUnique({ where: { callId } })
           : null;
       if (existing) {
         if (existing.organizationId !== organizationId)
@@ -528,15 +631,27 @@ export async function reserveModelCredits(
         data: { balanceMicros: { decrement: amountMicros } },
       });
       if (reserved.count !== 1) throw new Error(MODEL_CREDITS_EXHAUSTED_ERROR);
-      const allocations = await allocateCreditLots(tx, organizationId, amountMicros, now);
+      const allocations = await allocateKindCreditLots(
+        tx,
+        organizationId,
+        amountMicros,
+        now,
+        kind,
+        includedRoom,
+      );
+      if (allocatedMicros(allocations) < amountMicros)
+        throw includedRoom === null
+          ? new Error(MODEL_CREDITS_EXHAUSTED_ERROR)
+          : new BillingKindLimitError();
       return (
-        await tx.modelCreditEntry.create({
+        await tx.billingEntry.create({
           data: {
             ...attribution,
             ...(attribution?.usage ? { usage: JSON.parse(JSON.stringify(attribution.usage)) } : {}),
             createdAt: now,
             id: callId,
             callId,
+            kind,
             source,
             organizationId,
             amountMicros: -amountMicros,
@@ -548,7 +663,7 @@ export async function reserveModelCredits(
           },
         })
       ).id;
-    });
+    }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
     if (grantedLot) {
       markConfirmedPlanLot(prisma, organizationId, grantedLot.lotId, grantedLot.targetMicros);
     }
@@ -563,7 +678,7 @@ export async function reserveModelCredits(
 }
 
 /** The caller can combine usage insertion and settlement in the same transaction. */
-export async function settleModelCreditsTx(
+export async function settleCreditsTx(
   tx: Prisma.TransactionClient,
   reservationId: string,
   costUsd: number | null,
@@ -572,29 +687,55 @@ export async function settleModelCreditsTx(
 ) {
   if (costUsd === null) return;
   if (!Number.isFinite(costUsd) || costUsd < 0) throw new Error("Invalid model cost");
-  const scope = await tx.modelCreditEntry.findUnique({ where: { id: reservationId } });
+  const scope = await tx.billingEntry.findUnique({
+    where: { id: reservationId },
+    select: { organizationId: true },
+  });
   if (!scope) return;
-  await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${scope.organizationId} FOR UPDATE`;
-  await tx.$queryRaw`SELECT id FROM model_credit_entries WHERE id=${reservationId} FOR UPDATE`;
+  await lockRows(tx, { model_credit_accounts: scope.organizationId });
+  await lockRows(tx, { model_credit_entries: reservationId });
+  const current = await tx.billingEntry.findUnique({
+    where: { id: reservationId },
+    select: { pending: true, kind: true, amountMicros: true, unbilledMicros: true },
+  });
+  if (!current || (!current.pending && !reconcile)) return;
+  const cost = chargeMicros(costUsd, current.kind);
+  if (!current.pending && cost === current.unbilledMicros - current.amountMicros) return;
   const withheldMicros = await prepareCreditLots(tx, scope.organizationId, now);
   await expireCreditLots(tx, scope.organizationId, now);
-  const entry = await tx.modelCreditEntry.findUnique({ where: { id: reservationId } });
+  const entry = await tx.billingEntry.findUnique({ where: { id: reservationId } });
   if (!entry || (!entry.pending && !reconcile)) return;
-  const amountMicros = -BigInt(Math.ceil(costUsd * MICROS_PER_DOLLAR));
-  if (!entry.pending && amountMicros === entry.amountMicros) return;
+  const previous = entry.unbilledMicros - entry.amountMicros;
+  if (!entry.pending && cost === previous) return;
+  let unbilledMicros = entry.unbilledMicros;
   let allocations = storedCreditAllocations(entry);
-  const difference = amountMicros - entry.amountMicros;
+  const difference = previous - cost;
   if (difference > 0n) {
-    const funded = allocatedMicros(allocations);
-    const unfunded = -entry.amountMicros - funded;
+    // Reverse the unbilled portion before refunding any actual wallet debit.
+    unbilledMicros = difference >= unbilledMicros ? 0n : unbilledMicros - difference;
+    const unfunded = previous - allocatedMicros(allocations);
     const refund = difference - (unfunded > 0n ? unfunded : 0n);
     if (refund > 0n) allocations = await returnCreditLots(tx, allocations, refund, now);
   } else if (difference < 0n) {
-    allocations.push(...(await allocateCreditLots(tx, entry.organizationId, -difference, now)));
+    const extra = await allocateExtraCharge(tx, entry, -difference, now);
+    allocations.push(...extra);
+    const shortfall = -difference - allocatedMicros(extra);
+    if (
+      shortfall > 0n &&
+      (await eligibleLotTotals(tx, entry.organizationId, entry.kind, now)).excluded > 0n
+    )
+      unbilledMicros += shortfall;
   }
-  await tx.modelCreditEntry.update({
+  const amountMicros = unbilledMicros - cost;
+  await tx.billingEntry.update({
     where: { id: reservationId },
-    data: { pending: false, amountMicros, allocations, fundedMicros: allocatedMicros(allocations) },
+    data: {
+      pending: false,
+      amountMicros,
+      unbilledMicros,
+      allocations,
+      fundedMicros: allocatedMicros(allocations),
+    },
   });
   await tx.modelCreditAccount.update({
     where: { organizationId: entry.organizationId },
@@ -603,14 +744,50 @@ export async function settleModelCreditsTx(
   await syncLotBalance(tx, entry.organizationId, withheldMicros);
 }
 
+export async function completeCreditHoldTx(
+  tx: Prisma.TransactionClient,
+  id: string,
+  costUsd: number,
+  reconcile = false,
+) {
+  await settleCreditsTx(tx, id, costUsd, reconcile);
+  await tx.billingEntry.updateMany({
+    where: { id },
+    data: { reconciliationState: "complete", nextReconcileAt: null },
+  });
+}
+
+async function allocateExtraCharge(
+  tx: Prisma.TransactionClient,
+  entry: { organizationId: string; kind: string; createdAt: Date },
+  amountMicros: bigint,
+  now: Date,
+) {
+  const kind = entry.kind as BillingKind;
+  const billing = kindHasLimit(kind)
+    ? billingSnapshot(
+        await tx.billingAccount.findUnique({
+          where: { organizationId: entry.organizationId },
+          select: BILLING_SNAPSHOT_SELECT,
+        }),
+      )
+    : null;
+  const room =
+    billing && (await includedKindRoom(tx, entry.organizationId, kind, billing, entry.createdAt));
+  return allocateKindCreditLots(tx, entry.organizationId, amountMicros, now, kind, room);
+}
+
 /** Unknown usage leaves a visible hold; no timeout can invent a zero-cost result. */
-export function settleModelCredits(
+export function settleCredits(
   prisma: PrismaClient,
   reservationId: string,
   costUsd: number | null,
   now = new Date(),
 ) {
-  return prisma.$transaction((tx) => settleModelCreditsTx(tx, reservationId, costUsd, false, now));
+  return prisma.$transaction(
+    (tx) => settleCreditsTx(tx, reservationId, costUsd, false, now),
+    CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+  );
 }
 
 /** A provider cost, the reconciler's last resort, or a proven pre-generation stop is final. */
@@ -631,13 +808,13 @@ export function hasFinalModelCost(
 }
 
 /** Persist a receipt before attempting the canonical usage + settlement transaction. */
-export async function recordModelCreditReceipt(
+export async function recordCreditReceipt(
   prisma: PrismaClient,
   id: string,
   usage: AgentUsage | null,
 ) {
   if (!usage) return;
-  await prisma.modelCreditEntry.updateMany({
+  await prisma.billingEntry.updateMany({
     where: { id, pending: true },
     data: {
       usage: JSON.parse(JSON.stringify(usage)),
@@ -649,12 +826,12 @@ export async function recordModelCreditReceipt(
     (usage.usageSource === "not-started" || usage.usageSource === "provider-rejected")
   )
     await prisma.$transaction(async (tx) => {
-      await settleModelCreditsTx(tx, id, 0);
-      await tx.modelCreditEntry.updateMany({
+      await settleCreditsTx(tx, id, 0);
+      await tx.billingEntry.updateMany({
         where: { id, reconciliationState: "pending" },
         data: { nextReconcileAt: new Date() },
       });
-    });
+    }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }
 
 /** The background reconciler calls this when no new invoice arrives. */
@@ -664,12 +841,12 @@ export async function expireModelCredits(
   now = new Date(),
 ) {
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await lockRows(tx, { model_credit_accounts: organizationId });
     const account = await tx.modelCreditAccount.findUnique({ where: { organizationId } });
     if (!account) return;
     await prepareCreditLots(tx, organizationId, now);
     await expireCreditLots(tx, organizationId, now);
-  });
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }
 
 /** Reconciles every purchase the provider lists; true when a new one added credits. */

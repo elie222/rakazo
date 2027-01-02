@@ -90,7 +90,13 @@ describe("desktop monitoring", () => {
     );
     await vi.waitFor(() =>
       expect(sdk.captureException).toHaveBeenCalledWith(error, {
-        tags: { operation: "desktop.startup", surface: "desktop", "monitoring.connection": 1 },
+        tags: {
+          operation: "desktop.startup",
+          surface: "desktop",
+          "desktop.platform": process.platform,
+          "desktop.arch": process.arch,
+          "monitoring.connection": 1,
+        },
       }),
     );
     const initialized = sdk.init.mock.calls[0]![0];

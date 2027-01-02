@@ -1,10 +1,11 @@
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { MICROS_PER_CENT } from "./model-credit-lots.js";
+import { calendarMonthWindow } from "./plan-allowance.js";
 
 function month(now: Date) {
-  const year = now.getUTCFullYear();
-  const index = now.getUTCMonth();
-  return { gte: new Date(Date.UTC(year, index, 1)), lt: new Date(Date.UTC(year, index + 1, 1)) };
+  const { start, end } = calendarMonthWindow(now);
+  return { gte: start, lt: end };
 }
 
 function charges(organizationId: string, now: Date) {
@@ -27,6 +28,26 @@ class MemberBudgetExceededError extends ClientError {
   }
 }
 
+/** What the member's monthly budget leaves this month, in micros, or null without a budget. */
+export async function memberBudgetRoomMicros(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  userId: string,
+  now: Date,
+): Promise<bigint | null> {
+  const member = await tx.member.findUnique({
+    where: { organizationId_userId: { organizationId, userId } },
+    select: { monthlyCreditBudgetCents: true },
+  });
+  const cents = member?.monthlyCreditBudgetCents;
+  if (cents == null) return null;
+  const { _sum } = await tx.billingEntry.aggregate({
+    where: { ...charges(organizationId, now), userId },
+    _sum: { amountMicros: true },
+  });
+  return BigInt(cents) * MICROS_PER_CENT + (_sum.amountMicros ?? 0n);
+}
+
 /** The wallet lock serializes reservations, settlements and budget changes. */
 export async function enforceMemberBudget(
   tx: Prisma.TransactionClient,
@@ -35,18 +56,8 @@ export async function enforceMemberBudget(
   amount: bigint,
   now: Date,
 ) {
-  const member = await tx.member.findUnique({
-    where: { organizationId_userId: { organizationId, userId } },
-    select: { monthlyCreditBudgetCents: true },
-  });
-  const cents = member?.monthlyCreditBudgetCents;
-  if (cents == null) return;
-  const { _sum } = await tx.modelCreditEntry.aggregate({
-    where: { ...charges(organizationId, now), userId },
-    _sum: { amountMicros: true },
-  });
-  if (amount - (_sum.amountMicros ?? 0n) > BigInt(cents) * 10_000n)
-    throw new MemberBudgetExceededError();
+  const room = await memberBudgetRoomMicros(tx, organizationId, userId, now);
+  if (room !== null && amount > room) throw new MemberBudgetExceededError();
 }
 
 type Usage = {
@@ -82,7 +93,7 @@ export async function monthlyMemberUsage(
       WHERE s."organizationId"=${organizationId} AND u."fundingSource"='customer'
         AND u."createdAt">=${gte} AND u."createdAt"<${lt}
       GROUP BY u."userId"`,
-    db.modelCreditEntry.groupBy({
+    db.billingEntry.groupBy({
       by: ["userId", "pending"],
       where: charges(organizationId, now),
       _sum: { amountMicros: true },

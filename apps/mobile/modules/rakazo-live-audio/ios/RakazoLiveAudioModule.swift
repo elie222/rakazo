@@ -238,32 +238,49 @@ public class RakazoLiveAudioModule: Module {
 
   private func observe() {
     let center = NotificationCenter.default
-    func on(_ name: Notification.Name, _ handle: @escaping (RakazoLiveAudioModule, Notification) -> Void) {
+    // Extract notification payload synchronously so `Notification` (and its `object` / `userInfo`)
+    // is never retained or copied asynchronously on `queue` after teardown.
+    func on<T>(
+      _ name: Notification.Name,
+      extract: @escaping (Notification) -> T,
+      _ handle: @escaping (RakazoLiveAudioModule, T) -> Void
+    ) {
       observers.append(
         center.addObserver(forName: name, object: nil, queue: nil) { [weak self] note in
+          let value = extract(note)
           // The engine must not be touched inside its own notification.
           self?.queue.async {
             guard let self, self.running else { return }
-            handle(self, note)
+            handle(self, value)
           }
         })
     }
-    on(AVAudioSession.interruptionNotification) { module, note in
-      let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
-        .flatMap(AVAudioSession.InterruptionType.init)
-      if type == .began { module.interruptionBegan() } else { module.restartEngine() }
+    on(
+      AVAudioSession.interruptionNotification,
+      extract: { note in
+        (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+          .flatMap(AVAudioSession.InterruptionType.init) == .began
+      }
+    ) { module, began in
+      if began { module.interruptionBegan() } else { module.restartEngine() }
     }
-    on(.AVAudioEngineConfigurationChange) { module, note in
-      guard note.object as? AVAudioEngine === module.engine, module.engine?.isRunning == false,
+    on(
+      .AVAudioEngineConfigurationChange,
+      extract: { note -> (() -> AVAudioEngine?) in
+        weak var sender = note.object as? AVAudioEngine
+        return { sender }
+      }
+    ) { module, sender in
+      guard let sender = sender(), sender === module.engine, module.engine?.isRunning == false,
         !module.interrupted
       else { return }
       module.restartEngine()
     }
-    on(AVAudioSession.mediaServicesWereResetNotification) { module, _ in
+    on(AVAudioSession.mediaServicesWereResetNotification, extract: { _ in () }) { module, _ in
       module.restartEngine(rebuild: true)
     }
     // The end of an interruption is not always announced.
-    on(UIApplication.didBecomeActiveNotification) { module, _ in
+    on(UIApplication.didBecomeActiveNotification, extract: { _ in () }) { module, _ in
       if module.interrupted { module.restartEngine() }
     }
   }
@@ -346,29 +363,6 @@ public class RakazoLiveAudioModule: Module {
       self.sendEvent("onAudio", event)
     }
   }
-}
-
-/// The samples of a captured buffer in the converter's format.
-func pcm16(from buffer: AVAudioPCMBuffer, with converter: AVAudioConverter) -> Data? {
-  let ratio = converter.outputFormat.sampleRate / converter.inputFormat.sampleRate
-  let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * ratio) + 16)
-  guard let output = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: capacity)
-  else { return nil }
-  var consumed = false
-  var error: NSError?
-  let status = converter.convert(to: output, error: &error) { _, inputStatus in
-    if consumed {
-      inputStatus.pointee = .noDataNow
-      return nil
-    }
-    consumed = true
-    inputStatus.pointee = .haveData
-    return buffer
-  }
-  guard status != .error, error == nil, output.frameLength > 0,
-    let samples = output.int16ChannelData?[0]
-  else { return nil }
-  return Data(bytes: samples, count: Int(output.frameLength) * MemoryLayout<Int16>.size)
 }
 
 enum LiveAudioError: LocalizedError {

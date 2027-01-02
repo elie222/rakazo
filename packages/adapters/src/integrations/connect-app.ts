@@ -21,6 +21,7 @@ import {
   appendEventInTransaction,
   assertToolAllowed,
   createThreadMessageInTransaction,
+  lockRows,
   mcpServerIn,
   organizationPolicyForSpace,
   personalOrOrganizationItemIn,
@@ -269,7 +270,7 @@ export async function connectApp(
       : {}),
   };
   const committed = await deps.prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+    await lockRows(tx, { threads: target.threadId });
     const nonce = `connect-app:${effectId}`;
     const replayed = await tx.message.findFirst({
       where: { threadId: target.threadId, clientNonce: nonce },
@@ -292,7 +293,8 @@ export async function connectApp(
       for (const candidate of storedMessageBlocks(message)) {
         if (
           matchesAppConnection(candidate, entry.connectorId, entry.slug, DEFAULT_CONNECTOR_ID) &&
-          candidate.organizationConnectionId === block.organizationConnectionId
+          candidate.organizationConnectionId === block.organizationConnectionId &&
+          candidate.status !== "dismissed"
         )
           return candidate.status;
       }

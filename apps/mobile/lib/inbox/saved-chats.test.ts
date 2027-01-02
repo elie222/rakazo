@@ -1,13 +1,18 @@
+import { DatabaseSync } from "node:sqlite";
 import { displayIdentityResult, displayMessageBlock } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { MobileMe, MobileSnapshot, MobileSpaceNavigation } from "../api/mobile-types";
+import type { VerifiedScope } from "../api/verified-scope";
+import type { LocalDbConnection, LocalDbParam } from "../cache/local-db";
+import { localCacheDb } from "../cache/local-db";
 import { resetI18nForTests } from "../i18n/i18n";
 import type { SavedChatsScope } from "./saved-chats";
 import {
   clearSavedChats,
   currentSavedChatsScope,
   loadSavedInbox,
+  primeSavedChatsScope,
   readSavedInbox,
   readSavedThread,
   SAVED_CHAT_MAX_BYTES,
@@ -15,6 +20,8 @@ import {
   SAVED_CHATS,
   SAVED_CHATS_MAX_BYTES,
   savedChatsScope,
+  savedChatTarget,
+  saveInbox,
   writeSavedInbox,
   writeSavedThread,
 } from "./saved-chats";
@@ -34,13 +41,17 @@ vi.mock("../api/api", () => ({
   currentApiBase: () => "https://api.example.test",
   selectedSpaceId: () => state.selection,
 }));
-vi.mock("../api/verified-scope", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  isVerifiedScopeCurrent: () => state.current,
-  verifiedScope: async () => {
-    throw new Error("offline");
-  },
-}));
+vi.mock("../api/verified-scope", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../api/verified-scope")>();
+  return {
+    ...original,
+    isVerifiedScopeCurrent: (scope: VerifiedScope) =>
+      state.current && original.isVerifiedScopeCurrent(scope),
+    verifiedScope: async () => {
+      throw new Error("offline");
+    },
+  };
+});
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => 1,
   loadSessionToken: async () => "fake-token",
@@ -270,6 +281,51 @@ it("knows a Space's scope once read, while the session and selection still match
   expect(currentSavedChatsScope()).toBeNull();
 });
 
+it("primes a Space's scope after switching servers before verifiedScope has been fetched", async () => {
+  state.verified = null;
+  state.selection = "space-switched";
+  expect(currentSavedChatsScope()).toBeNull();
+
+  const primed = await primeSavedChatsScope({
+    apiBase: "https://api.example.test",
+    userId: "user-1",
+    spaceId: "space-switched",
+  });
+  expect(primed).toMatchObject({
+    apiBase: "https://api.example.test",
+    userId: "user-1",
+    spaceId: "space-switched",
+    namespace: "ns-1",
+  });
+  expect(currentSavedChatsScope()).toEqual(primed);
+
+  expect(
+    await primeSavedChatsScope({
+      apiBase: "https://other.example.test",
+      userId: "user-1",
+      spaceId: "space-switched",
+    }),
+  ).toBeNull();
+});
+
+it("primes the tapped chat's Space without changing the selected Space's scope", async () => {
+  state.verified = null;
+  state.selection = "space-last-used";
+
+  await primeSavedChatsScope({
+    apiBase: "https://api.example.test",
+    userId: "user-1",
+    spaceId: "space-tapped",
+  });
+  expect(currentSavedChatsScope()).toBeNull();
+
+  state.selection = "space-tapped";
+  expect(currentSavedChatsScope()).toMatchObject({
+    spaceId: "space-tapped",
+    selectionId: "space-tapped",
+  });
+});
+
 it("never reads what an earlier session of the same account left behind", async () => {
   // A wipe failed; signing in again rotates the namespace, so the old files are unreachable.
   state.verified = verified;
@@ -304,6 +360,29 @@ it("caps total bytes across Spaces before admitting another transcript", () => {
   expect(bytes).toBeLessThanOrEqual(SAVED_CHATS_MAX_BYTES);
   expect(state.files.size).toBeLessThan(SAVED_CHATS);
   expect(readSavedThread(scope, "bot:bot-0")).toBeNull();
+});
+
+it("drops the saved copies of chats a listed Space no longer has", async () => {
+  const save = (target: { botId?: string; groupId?: string }, spaceId = "space-a") =>
+    writeSavedThread({ ...scope, spaceId }, savedChatTarget(target), { ...thread(1), ...target });
+  save({ botId: "bot-a" });
+  save({ botId: "bot-gone" });
+  save({ botId: undefined, groupId: "group-a" });
+  save({ botId: undefined, groupId: "group-gone" });
+  save({ botId: "bot-b" }, "space-unlisted");
+  const spaces = [{ id: "space-a", bots: [bot], groups: [group] }];
+  saveInbox(scope, { ...navigation, spaces } as unknown as MobileSpaceNavigation, me);
+
+  const saved = () =>
+    [...state.files.keys()].map((path) => decodeURIComponent(path.split("/").at(-1)!)).sort();
+  await vi.waitFor(() =>
+    expect(saved()).toEqual([
+      "bot:bot-a.json",
+      "bot:bot-b.json",
+      "group:group-a.json",
+      "inbox.json",
+    ]),
+  );
 });
 
 it("clears everything", () => {
@@ -394,5 +473,41 @@ it("stores source names and relocalizes inbox and thread fallbacks after an offl
     expect(readSavedInbox(scope)?.groups[0]?.name).toBe("Группа");
   } finally {
     resetI18nForTests();
+  }
+});
+
+it("uses SQLite when available without touching expo-file-system", () => {
+  const raw = new DatabaseSync(":memory:");
+  const connection: LocalDbConnection = {
+    execSync: (source) => raw.exec(source),
+    runSync: (source, ...params: LocalDbParam[]) => raw.prepare(source).run(...params),
+    getFirstSync: <T>(source: string, ...params: LocalDbParam[]) =>
+      (raw.prepare(source).get(...params) as T | undefined) ?? null,
+    getAllSync: <T>(source: string, ...params: LocalDbParam[]) =>
+      raw.prepare(source).all(...params) as T[],
+    withTransactionSync: (task) => {
+      raw.exec("BEGIN");
+      try {
+        task();
+        raw.exec("COMMIT");
+      } catch (error) {
+        raw.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+  localCacheDb.setConnectionForTests(connection);
+  try {
+    writeSavedInbox(scope, navigation, me);
+    writeSavedThread(scope, "bot:bot-a", thread(2));
+    localCacheDb.flushPendingWrites();
+    expect(state.files.size).toBe(0);
+    expect(readSavedInbox(scope)?.bots).toEqual([bot]);
+    expect(readSavedThread(scope, "bot:bot-a")?.messages).toHaveLength(2);
+    clearSavedChats();
+    expect(readSavedInbox(scope)).toBeNull();
+    expect(readSavedThread(scope, "bot:bot-a")).toBeNull();
+  } finally {
+    localCacheDb.setConnectionForTests(undefined);
   }
 });
