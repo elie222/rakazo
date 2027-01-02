@@ -120,7 +120,8 @@ const PUBLIC_API_PATHS = {
         "`model` is a bot's id or exact name. Streams server-sent chunks when `stream` is true. The `x-rakazo-task-id` header names the task the turn runs as.",
       requestBody: {
         required: true,
-        description: "The last message must be a `user` message with text: it is the one sent.",
+        description:
+          "The last message must be a `user` message with text, images or both: it is the one sent. Up to 4 `image_url` parts take a base64 data URL or a public HTTPS address of a JPEG, PNG, WebP or GIF.",
         content: json("ChatCompletionRequest"),
       },
       responses: {
@@ -140,7 +141,12 @@ const PUBLIC_API_PATHS = {
   "/tasks": {
     post: {
       summary: "Start a task",
-      requestBody: { required: true, content: json("CreateTaskInput") },
+      requestBody: {
+        required: true,
+        description:
+          "`images` takes base64 data URLs or public HTTPS addresses of JPEG, PNG, WebP or GIF images.",
+        content: json("CreateTaskInput"),
+      },
       responses: {
         "201": {
           description: "The task. `callback_secret` is returned once, when `callback_url` is set.",

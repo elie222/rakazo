@@ -1,5 +1,6 @@
 import type { PublicBot, PublicTask } from "@rakazo/contracts";
 import {
+  ATTACHMENT_MAX_COUNT,
   BOT_AVATAR_FILE_PATH,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
   taskSettled,
@@ -7,7 +8,11 @@ import {
 import { ClientError } from "@rakazo/core";
 import * as z from "zod";
 
-const ContentPart = z.looseObject({ type: z.string(), text: z.string().optional() });
+const ContentPart = z.looseObject({
+  type: z.string(),
+  text: z.string().optional(),
+  image_url: z.looseObject({ url: z.string() }).optional(),
+});
 
 /** The fields of an OpenAI chat request this endpoint reads; the rest are accepted and ignored. */
 export const ChatCompletionRequestSchema = z.looseObject({
@@ -29,25 +34,39 @@ export type ChatCompletionRequest = z.infer<typeof ChatCompletionRequestSchema>;
  * The new message for the bot. Rakazo keeps each bot's conversation itself, so only the last user
  * message is sent; the history and system messages a client repeats are already in the chat.
  */
-export function latestUserText(messages: ChatCompletionRequest["messages"]): string {
+export function latestUserMessage(messages: ChatCompletionRequest["messages"]): {
+  text: string;
+  images: string[];
+} {
   // A request that does not end with a user message has nothing new to send.
   const message = messages.at(-1)?.role === "user" ? messages.at(-1) : undefined;
   const content = message?.content;
-  const text = (
-    typeof content === "string"
-      ? content
-      : (content ?? [])
-          .filter((part) => part.type === "text" && part.text)
-          .map((part) => part.text)
-          .join("\n")
-  ).trim();
-  if (!text) throw new ClientError("BAD_REQUEST", "messages: end with a user message with text");
+  const parts = typeof content === "string" ? [{ type: "text", text: content }] : (content ?? []);
+  const text = parts
+    .filter((part) => part.type === "text" && part.text)
+    .map((part) => part.text)
+    .join("\n")
+    .trim();
+  const images = parts
+    .filter((part) => part.type === "image_url")
+    .map((part) => {
+      if (!part.image_url)
+        throw new ClientError("BAD_REQUEST", "messages: an image_url part has no image_url.url");
+      return part.image_url.url;
+    });
+  if (!text && !images.length)
+    throw new ClientError("BAD_REQUEST", "messages: end with a user message with text or an image");
+  if (images.length > ATTACHMENT_MAX_COUNT)
+    throw new ClientError(
+      "BAD_REQUEST",
+      `messages: the last user message has more than ${ATTACHMENT_MAX_COUNT} images`,
+    );
   if (text.length > THREAD_MESSAGE_TEXT_MAX_LENGTH)
     throw new ClientError(
       "BAD_REQUEST",
       `messages: the last user message is longer than ${THREAD_MESSAGE_TEXT_MAX_LENGTH} characters`,
     );
-  return text;
+  return { text, images };
 }
 
 /**

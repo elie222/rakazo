@@ -4,7 +4,7 @@ import {
   ChatCompletionRequestSchema,
   chatCompletion,
   chatCompletionChunk,
-  latestUserText,
+  latestUserMessage,
   modelList,
   openAiError,
   unsentText,
@@ -37,34 +37,45 @@ describe("OpenAI-compatible chat", () => {
     expect(parsed.stream).toBe(true);
   });
 
+  it("takes up to four images, with or without text, and drops none silently", () => {
+    const image = { type: "image_url", image_url: { url: "data:image/png;base64,AA==" } };
+    const message = (content: Array<Record<string, unknown> & { type: string }>) =>
+      latestUserMessage([{ role: "user", content }]);
+    expect(message([image])).toEqual({ text: "", images: [image.image_url.url] });
+    expect(() => message(Array(5).fill(image))).toThrow("more than 4 images");
+    expect(() => message([{ type: "text", text: "Look" }, { type: "image_url" }])).toThrow(
+      "no image_url.url",
+    );
+  });
+
   it("sends only the newest user message, text parts joined", () => {
     expect(
-      latestUserText([
+      latestUserMessage([
         { role: "user", content: "earlier" },
         { role: "assistant", content: "reply" },
         {
           role: "user",
           content: [
             { type: "text", text: "Watch r/news" },
-            { type: "image_url" },
+            { type: "image_url", image_url: { url: "https://example.test/a.png" } },
             { type: "text", text: "for launches" },
           ],
         },
       ]),
-    ).toBe("Watch r/news\nfor launches");
-    expect(() => latestUserText([{ role: "system", content: "only a system message" }])).toThrow(
+    ).toEqual({ text: "Watch r/news\nfor launches", images: ["https://example.test/a.png"] });
+    expect(() => latestUserMessage([{ role: "system", content: "only a system message" }])).toThrow(
       "end with a user message with text",
     );
     expect(() =>
-      latestUserText([
+      latestUserMessage([
         { role: "user", content: "earlier" },
         { role: "assistant", content: "reply" },
       ]),
     ).toThrow("end with a user message with text");
-    expect(() => latestUserText([{ role: "user", content: "   " }])).toThrow(
+    expect(() => latestUserMessage([{ role: "user", content: "   " }])).toThrow(
       "end with a user message with text",
     );
-    expect(() => latestUserText([{ role: "user", content: "a".repeat(100_001) }])).toThrow(
+    expect(() => latestUserMessage([{ role: "user", content: "a".repeat(100_001) }])).toThrow(
       "longer than",
     );
   });

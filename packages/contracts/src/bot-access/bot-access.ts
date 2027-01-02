@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
+import { ATTACHMENT_MAX_COUNT } from "../threads/attachments.js";
 import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "../threads/thread.js";
 
 export const API_KEYS_PAGE_PATH = "/account/api-keys";
@@ -64,11 +65,17 @@ export const PublicTaskSchema = z.object({
 export type PublicTask = z.infer<typeof PublicTaskSchema>;
 
 const TaskInputText = z.string().trim().min(1).max(THREAD_MESSAGE_TEXT_MAX_LENGTH);
+/** Images for the bot to look at: base64 data URLs or public HTTPS addresses. */
+const TaskInputImages = z
+  .array(z.string().regex(/^(?:data:image\/|https:\/\/)/i))
+  .max(ATTACHMENT_MAX_COUNT)
+  .optional();
 
 export const CreateTaskInputSchema = z.object({
   /** A bot id, or a bot's exact name when only one bot the key can use has it. */
   bot: z.string().trim().min(1).max(200),
   input: TaskInputText,
+  images: TaskInputImages,
   /** An HTTPS address told once the task settles, signed with the returned secret. */
   callback_url: z
     .url({ protocol: /^https$/ })
@@ -77,7 +84,7 @@ export const CreateTaskInputSchema = z.object({
 });
 export type CreateTaskInput = z.infer<typeof CreateTaskInputSchema>;
 
-export const TaskMessageInputSchema = z.object({ input: TaskInputText });
+export const TaskMessageInputSchema = z.object({ input: TaskInputText, images: TaskInputImages });
 
 /**
  * What a callback POSTs, with `x-rakazo-signature: t=<unix seconds>,v1=<hex HMAC-SHA256>`. `id`

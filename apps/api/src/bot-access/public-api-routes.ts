@@ -15,7 +15,7 @@ import { getLogger } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import type * as z from "zod";
 import { noStore } from "../http/no-store.js";
-import { requestBodyLimit } from "../http/request-body-limit.js";
+import { limitRequestBody, rpcRequestMaxBytes } from "../http/request-body-limit.js";
 import type { BotAccess, BotAccessDeps, KeyCaller } from "./bot-access.js";
 import { createBotAccess, publicApiFailure } from "./bot-access.js";
 import { mountMcpOAuthMetadata, mountMcpRoute } from "./mcp-route.js";
@@ -24,16 +24,13 @@ import {
   chatCompletion,
   chatCompletionChunk,
   finishReason,
-  latestUserText,
+  latestUserMessage,
   modelList,
   openAiError,
   taskAnswer,
   unsentText,
 } from "./openai-compat.js";
 import { PUBLIC_API_OPENAPI, publicApiOpenApi } from "./openapi.js";
-
-/** Messages are text; this bounds a body before it is parsed. */
-const MAX_PUBLIC_API_BODY_BYTES = 1024 * 1024;
 
 const NON_STREAMING_WAIT_MS = 15 * 60_000;
 
@@ -58,13 +55,16 @@ async function readJson<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
 /** Runs a handler for the key's person, answering a refusal in the surface's own error shape. */
 function withCaller(
   access: BotAccess,
+  maxBodyBytes: number,
   errorBody: (status: number, message: string) => unknown,
   handler: (c: Context, caller: KeyCaller) => Promise<Response>,
 ) {
   return async (c: Context) => {
     let answer: Answer;
     try {
-      return await handler(c, await access.authenticate(c.req.raw.headers));
+      const caller = await access.authenticate(c.req.raw.headers);
+      // Only a caller with a valid key can make the server hold a body with images in it.
+      return (await limitRequestBody(c, maxBodyBytes)) ?? (await handler(c, caller));
     } catch (error) {
       const failure = publicApiFailure(error);
       if (!failure) throw error;
@@ -152,7 +152,9 @@ export function mountPublicApiRoutes(
   app: Hono,
   access: BotAccess,
   apiKeyRequestsPerMinute?: number,
+  maxUploadSizeBytes?: number,
 ) {
+  const maxBodyBytes = rpcRequestMaxBytes(maxUploadSizeBytes);
   const openapi =
     apiKeyRequestsPerMinute === undefined
       ? PUBLIC_API_OPENAPI
@@ -162,12 +164,11 @@ export function mountPublicApiRoutes(
   );
 
   app.use("/api/v1/models", noStore);
-  for (const path of ["/api/v1/chat/*", "/api/v1/tasks", "/api/v1/tasks/*"])
-    app.use(path, noStore, requestBodyLimit(MAX_PUBLIC_API_BODY_BYTES));
+  for (const path of ["/api/v1/chat/*", "/api/v1/tasks", "/api/v1/tasks/*"]) app.use(path, noStore);
 
   app.get(
     "/api/v1/models",
-    withCaller(access, openAiError, async (c, caller) =>
+    withCaller(access, maxBodyBytes, openAiError, async (c, caller) =>
       c.json(modelList(await access.listBots(caller))),
     ),
   );
@@ -175,18 +176,18 @@ export function mountPublicApiRoutes(
   app.get(
     `${BOT_AVATAR_FILE_PATH}/:spaceId/:botId`,
     noStore,
-    withCaller(access, openAiError, (c, caller) =>
+    withCaller(access, maxBodyBytes, openAiError, (c, caller) =>
       access.avatar(caller, c.req.param("spaceId")!, c.req.param("botId")!),
     ),
   );
 
   app.post(
     "/api/v1/chat/completions",
-    withCaller(access, openAiError, async (c, caller) => {
+    withCaller(access, maxBodyBytes, openAiError, async (c, caller) => {
       const request = await readJson(c, ChatCompletionRequestSchema);
-      const text = latestUserText(request.messages);
+      const message = latestUserMessage(request.messages);
       access.assertCanFollow(caller);
-      const started = await access.createTask(caller, { bot: request.model, text });
+      const started = await access.createTask(caller, { bot: request.model, ...message });
       const created = Math.floor(Date.now() / 1000);
       const headers = { "x-rakazo-task-id": started.task.id };
       if (!request.stream) {
@@ -237,11 +238,12 @@ export function mountPublicApiRoutes(
 
   app.post(
     "/api/v1/tasks",
-    withCaller(access, taskError, async (c, caller) => {
+    withCaller(access, maxBodyBytes, taskError, async (c, caller) => {
       const input = await readJson(c, CreateTaskInputSchema);
       const started = await access.createTask(caller, {
         bot: input.bot,
         text: input.input,
+        images: input.images,
         callbackUrl: input.callback_url,
       });
       return c.json(
@@ -256,7 +258,7 @@ export function mountPublicApiRoutes(
 
   app.get(
     "/api/v1/tasks/:id",
-    withCaller(access, taskError, async (c, caller) =>
+    withCaller(access, maxBodyBytes, taskError, async (c, caller) =>
       c.json((await access.getTask(caller, taskIdParam(c))).task),
     ),
   );
@@ -264,7 +266,7 @@ export function mountPublicApiRoutes(
   // The task each time it changes, as `task` events, until it settles.
   app.get(
     "/api/v1/tasks/:id/events",
-    withCaller(access, taskError, async (c, caller) => {
+    withCaller(access, maxBodyBytes, taskError, async (c, caller) => {
       const started = await access.getTask(caller, taskIdParam(c));
       if (!taskSettled(started.task.status)) access.assertCanFollow(caller);
       return eventStream(
@@ -282,9 +284,10 @@ export function mountPublicApiRoutes(
 
   app.post(
     "/api/v1/tasks/:id/messages",
-    withCaller(access, taskError, async (c, caller) => {
+    withCaller(access, maxBodyBytes, taskError, async (c, caller) => {
       const input = await readJson(c, TaskMessageInputSchema);
-      return c.json((await access.sendToTask(caller, taskIdParam(c), input.input)).task, 201);
+      const sent = await access.sendToTask(caller, taskIdParam(c), input.input, input.images);
+      return c.json(sent.task, 201);
     }),
   );
 }
@@ -309,9 +312,9 @@ export async function prepareMcpAuthorization(
 /** The public API and MCP server for accessing a person's bots. */
 export async function mountBotAccess(
   app: Hono,
-  deps: Omit<BotAccessDeps, "taskCallbackRootKey" | "auth"> & {
+  deps: Omit<BotAccessDeps, "taskCallbackRootKey" | "auth" | "maxUploadSizeBytes"> & {
     encryptionKey: string;
-    env?: { apiKeyRequestsPerMinute?: number };
+    env?: { apiKeyRequestsPerMinute?: number; maxUploadSizeBytes?: number };
     auth: Auth;
   },
   oauth: Awaited<ReturnType<typeof prepareMcpAuthorization>>,
@@ -321,8 +324,9 @@ export async function mountBotAccess(
   const access = createBotAccess({
     ...rest,
     taskCallbackRootKey: taskCallbackRootKey(encryptionKey),
+    maxUploadSizeBytes: env?.maxUploadSizeBytes,
   });
-  mountPublicApiRoutes(app, access, env?.apiKeyRequestsPerMinute);
+  mountPublicApiRoutes(app, access, env?.apiKeyRequestsPerMinute, env?.maxUploadSizeBytes);
   mountMcpOAuthMetadata(app, oauth && deps.auth.handler);
   app.use(BOT_MCP_PATH, noStore);
   mountMcpRoute(app, access, oauth?.access(deps.auth));

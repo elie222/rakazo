@@ -67,16 +67,42 @@ does not stream returns once the turn settles, or after 15 minutes with what the
 far, marked `finish_reason: "length"`; the bot keeps working either way. A turn that fails or is cancelled answers with an error, as
 the last event of a stream. Token counts are reported as zero.
 
+### Images
+
+The last `user` message can carry up to 4 images, with or without text, as standard `image_url`
+parts. The bot's model must support images; if it does not, the answer is `400` and nothing is sent.
+
+```ts
+await client.chat.completions.create({
+  model: "Research",
+  messages: [
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "What does this label say?" },
+        { type: "image_url", image_url: { url: "https://example.com/label.jpg" } },
+      ],
+    },
+  ],
+});
+```
+
+Use a public `https://` address or a `data:image/png;base64,…` URL. JPEG, PNG, WebP and GIF work, up
+to 10 MB each. A whole request can be up to 16 MB, so link to large images instead of embedding them.
+Self-hosted servers can set another file size limit.
+
 ## Tasks
 
 For long jobs, start a task and come back for the result.
 
-| Request                                                         | Does                                                     |
-| --------------------------------------------------------------- | -------------------------------------------------------- |
-| `POST /api/v1/tasks` with `{ "bot", "input", "callback_url"? }` | Starts a task                                            |
-| `GET /api/v1/tasks/<id>`                                        | Reads it                                                 |
-| `GET /api/v1/tasks/<id>/events`                                 | Streams it as server-sent `task` events until it settles |
-| `POST /api/v1/tasks/<id>/messages` with `{ "input" }`           | Sends a follow-up, such as an answer                     |
+| Request                                                                    | Does                                                     |
+| -------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `POST /api/v1/tasks` with `{ "bot", "input", "images"?, "callback_url"? }` | Starts a task                                            |
+| `GET /api/v1/tasks/<id>`                                                   | Reads it                                                 |
+| `GET /api/v1/tasks/<id>/events`                                            | Streams it as server-sent `task` events until it settles |
+| `POST /api/v1/tasks/<id>/messages` with `{ "input", "images"? }`           | Sends a follow-up, such as an answer                     |
+
+`images` is a list of up to 4 addresses or data URLs, with the same rules as [above](#images).
 
 A follow-up to a task that has ended starts a new task. The response is the task the message went
 to, so follow its `id`; a callback on the first task reports the new one too.
