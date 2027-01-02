@@ -130,7 +130,12 @@ describePostgres("Space policies (PostgreSQL)", () => {
     return { status: response!.status, json: body.json };
   }
 
-  const strict = { model: null, membersCreateBots: false, allowedTools: ["app:github"] };
+  const strict = {
+    model: null,
+    membersCreateBots: false,
+    sharePagesWithSpace: false,
+    allowedTools: ["app:github"],
+  };
   const locked = { provider: "fake", modelId: "fake-locked" };
 
   /** A lock on a model this deployment can't run for members, which saving now refuses. */
@@ -227,6 +232,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
     expect((await call(member, "spacePolicy/get")).json).toEqual({
       model: null,
       membersCreateBots: true,
+      sharePagesWithSpace: false,
       allowedTools: null,
       canEdit: false,
     });
@@ -250,19 +256,50 @@ describePostgres("Space policies (PostgreSQL)", () => {
         modelProvider: null,
         modelId: null,
         membersCreateBots: false,
+        sharePagesWithSpace: false,
         toolsRestricted: true,
         allowedToolCount: 1,
       },
     });
 
+    // Turning on auto-sharing persists, and an older client omitting the field preserves it.
+    const autoShare = await call(owner, "spacePolicy/save", {
+      ...strict,
+      sharePagesWithSpace: true,
+    });
+    expect(autoShare).toMatchObject({
+      status: 200,
+      json: { ...strict, sharePagesWithSpace: true, canEdit: true },
+    });
+    const preserved = await call(owner, "spacePolicy/save", {
+      model: null,
+      membersCreateBots: true,
+      allowedTools: null,
+    });
+    expect(preserved).toMatchObject({
+      status: 200,
+      json: {
+        model: null,
+        membersCreateBots: true,
+        sharePagesWithSpace: true,
+        allowedTools: null,
+        canEdit: true,
+      },
+    });
+
     // Saving no limits removes the policy, and saving the same one again records nothing.
-    const cleared = { model: null, membersCreateBots: true, allowedTools: null };
+    const cleared = {
+      model: null,
+      membersCreateBots: true,
+      sharePagesWithSpace: false,
+      allowedTools: null,
+    };
     expect((await call(owner, "spacePolicy/save", cleared)).status).toBe(200);
     expect((await call(owner, "spacePolicy/save", cleared)).status).toBe(200);
     await expect(system.spacePolicy.findUnique({ where: { spaceId } })).resolves.toBeNull();
     await expect(
       system.auditEvent.count({ where: { spaceId, action: "space.policy.changed" } }),
-    ).resolves.toBe(2);
+    ).resolves.toBe(4);
   });
 
   it("locks only a model every member can run, and matches apps in any case", async () => {

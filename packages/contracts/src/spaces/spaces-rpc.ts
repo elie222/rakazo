@@ -22,7 +22,7 @@ import {
   SpaceNavigationSchema,
   SpaceSchema,
 } from "./space.js";
-import { SpacePolicySchema, SpacePolicyViewSchema } from "./space-policy.js";
+import { SpacePolicySaveSchema, SpacePolicyViewSchema } from "./space-policy.js";
 
 const spaceName = z.string().trim().min(1).max(60);
 const organizationName = spaceName;
@@ -197,6 +197,6 @@ export const spacesRpc = {
   spacePolicy: {
     get: oc.output(SpacePolicyViewSchema),
     /** Owner only. Replaces the whole policy. */
-    save: oc.input(SpacePolicySchema).output(SpacePolicyViewSchema),
+    save: oc.input(SpacePolicySaveSchema).output(SpacePolicyViewSchema),
   },
 };

@@ -1108,17 +1108,19 @@ model Space {
 
 /// Limits a Space's owners set for everyone in it. No row means none apply.
 model SpacePolicy {
-  spaceId           String   @id
-  space             Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  spaceId             String   @id
+  space               Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   /// Every bot in the Space runs this model; null leaves each bot its own.
-  modelProvider     String?
-  modelId           String?
-  membersCreateBots Boolean  @default(true)
+  modelProvider       String?
+  modelId             String?
+  membersCreateBots   Boolean  @default(true)
+  /// When set, new pages created in shared chats in this Space start shared with the Space.
+  sharePagesWithSpace Boolean  @default(false)
   /// When set, runs use only the tools in `allowedTools` and members connect nothing else.
-  restrictTools     Boolean  @default(false)
+  restrictTools       Boolean  @default(false)
   /// `app:<slug>`, `mcp:<server id>` or `capability:<install id>`.
-  allowedTools      String[] @default([])
-  updatedAt         DateTime @updatedAt
+  allowedTools        String[] @default([])
+  updatedAt           DateTime @updatedAt
 
   @@map("space_policies")
 }

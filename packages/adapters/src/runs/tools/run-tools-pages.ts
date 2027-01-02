@@ -24,11 +24,16 @@ import {
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
+  botAccessOf,
+  isPrivateBot,
   isUniqueViolation,
+  lockRows,
+  lockSpacePolicy,
   pageImageNames,
   pageImagesNamedIn,
   pageVersionImages,
   readPageState,
+  readSpacePolicy,
   runAsSystem,
   SidebarPinLimitError,
   setSidebarPin,
@@ -54,6 +59,7 @@ import { editText } from "../../tools/text-edits.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   chatResourceScope,
+  conversationBusinessChat,
   conversationGroupId,
   neverAsks,
   recordOutsideText,
@@ -530,11 +536,34 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     !call.bypassApproval &&
     call.nextApprovedTool !== "save_page" &&
     !(await neverAsks(ctx));
+  const eligibleForSpaceShare =
+    !page &&
+    !check.privateOnly &&
+    !ctx.privateMemberUserId &&
+    !isPrivateBot(bot) &&
+    botAccessOf(bot) === "space" &&
+    !(await inBusinessOrOrphanHelper(ctx));
   let pinsChanged = false;
-  let saved: { pageId: string; version: number; title: string };
+  let saved: { pageId: string; version: number; title: string; visibility: string };
   try {
     const { kept: keptFiles, ...committed } = await deps.prisma.$transaction(async (tx) => {
       if (!page) {
+        let shareWithSpace = false;
+        if (eligibleForSpaceShare) {
+          // Hold the Space policy in shared mode so a concurrent policy disable serializes with the save.
+          await lockSpacePolicy(tx, run.spaceId);
+          if ((await readSpacePolicy(tx, run.spaceId)).sharePagesWithSpace) {
+            // Serialize with concurrent bot access/mode changes before publishing to the Space.
+            await lockRows(tx, { bots: bot.id }, { mode: "share", spaceId: run.spaceId });
+            const liveBot = await tx.bot.findUnique({
+              where: { id: bot.id },
+              select: { access: true, conversationMode: true },
+            });
+            shareWithSpace =
+              liveBot !== null && !isPrivateBot(liveBot) && botAccessOf(liveBot) === "space";
+          }
+        }
+        const visibility = shareWithSpace ? "people" : "private";
         const created = await tx.page.create({
           data: {
             spaceId: run.spaceId,
@@ -543,6 +572,9 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             groupId: conversationGroupId(ctx),
             memberUserId: ctx.privateMemberUserId,
             title: title!,
+            ...(shareWithSpace
+              ? { visibility: "people", spaceAccess: "view", spaceFirstVersion: 1 }
+              : {}),
             ...appIcon,
             versions: {
               create: {
@@ -562,7 +594,13 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             where: { pageId: created.id, version: 1 },
             data: { images: stored.images },
           });
-        return { pageId: created.id, version: 1, title: created.title, kept: stored.kept };
+        return {
+          pageId: created.id,
+          version: 1,
+          title: created.title,
+          visibility,
+          kept: stored.kept,
+        };
       }
       const version = page.currentVersion + 1;
       // Conditional on the version this change was built from, so two saves never interleave.
@@ -617,7 +655,13 @@ async function savePage(ctx: RunContext, call: ToolCall) {
           images,
         },
       });
-      return { pageId: page.id, version, title: nextTitle, kept: keptImages };
+      return {
+        pageId: page.id,
+        version,
+        title: nextTitle,
+        visibility: page.visibility,
+        kept: keptImages,
+      };
     });
     saved = committed;
     await discard(keptFiles);
@@ -629,15 +673,17 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     throw error;
   }
   if (deps.events?.publishSpaceChange) {
-    const change = page
-      ? signalPage(deps.prisma, deps.events, page.id)
-      : signalPageUsers(deps.events, [run.userId]);
+    const change =
+      page || saved.visibility === "people"
+        ? signalPage(deps.prisma, deps.events, saved.pageId)
+        : signalPageUsers(deps.events, [run.userId]);
     await bestEffort("signal page save", change);
     if (pinsChanged) {
       await bestEffort("signal sidebar pins", signalSidebarChange(deps.events, run));
     }
   }
-  const block: MessageBlock = { kind: "page", ...saved };
+  const pageRef = { pageId: saved.pageId, version: saved.version, title: saved.title };
+  const block: MessageBlock = { kind: "page", ...pageRef };
   const linkText = saved.title.replace(/[\\[\]]/g, "\\$&");
   try {
     // A routine speaks only through its final reply, which may be silence, so refreshing a
@@ -646,15 +692,15 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   } catch (error) {
     // The page is saved; only its card in the chat is missing, so the bot can still link it.
     return {
-      ...saved,
+      ...pageRef,
       error: `The page was saved, but its card could not be posted in the chat (${
         error instanceof Error ? error.message : "unknown error"
       }). Link it in your reply as [${linkText}](page:${saved.pageId}).`,
     };
   }
   const result = {
-    ...saved,
-    ...pageSharingHint(page?.visibility),
+    ...pageRef,
+    ...pageSharingHint(saved.visibility),
     mention: `Mention it in your reply as [${linkText}](page:${saved.pageId})`,
   };
   const warnings = [
@@ -671,6 +717,23 @@ function missingImages(source: string, kept: string[]): string[] {
     .map(
       (name) => `${PAGE_IMAGE_PREFIX}${name} is not one of this page's images, so it is left out.`,
     );
+}
+
+/**
+ * True when the run works in a personal Business chat, or when a helper thread's originating
+ * message is gone so its origin can no longer be verified.
+ */
+async function inBusinessOrOrphanHelper(ctx: RunContext): Promise<boolean> {
+  if (ctx.thread.helperBotId && !ctx.run.sourceMessageId) return true;
+  if (await conversationBusinessChat(ctx)) return true;
+  if (!ctx.thread.helperBotId) return false;
+  // Re-check the live run row after conversationBusinessChat returned null: if the originating
+  // Business chat was cleared mid-run, sourceMessageId is now null in DB.
+  const live = await ctx.deps.prisma.run.findUnique({
+    where: { id: ctx.run.id },
+    select: { sourceMessageId: true },
+  });
+  return !live?.sourceMessageId;
 }
 
 class PageChangedError extends Error {}

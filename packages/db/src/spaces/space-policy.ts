@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { SpacePolicy } from "@rakazo/contracts";
+import type { SpacePolicy, SpacePolicySaveInput } from "@rakazo/contracts";
 import {
   allowedSpaceToolIds,
   canonicalSpaceToolKey,
@@ -62,6 +62,7 @@ export async function readSpacePolicy(db: PolicyDb, spaceId: string): Promise<Sp
           ? { provider: row.modelProvider, modelId: row.modelId }
           : null,
       membersCreateBots: row.membersCreateBots,
+      sharePagesWithSpace: row.sharePagesWithSpace,
       allowedTools: row.restrictTools ? row.allowedTools : null,
     };
   });
@@ -267,17 +268,20 @@ export async function mayCreateBots(
 export async function saveSpacePolicy(
   prisma: Pick<PrismaClient, "spacePolicy" | "spaceMember" | "$transaction">,
   ref: SpaceRef,
-  policy: SpacePolicy,
+  policy: SpacePolicySaveInput,
 ): Promise<SpacePolicy> {
-  const next: SpacePolicy = {
-    ...policy,
-    allowedTools:
-      policy.allowedTools && [...new Set(policy.allowedTools.map(canonicalSpaceToolKey))].sort(),
-  };
-  await prisma.$transaction(async (tx) => {
+  const allowedTools =
+    policy.allowedTools && [...new Set(policy.allowedTools.map(canonicalSpaceToolKey))].sort();
+  return prisma.$transaction(async (tx) => {
     await requireSpaceOwner(tx, ref);
     await lockSpacePolicy(tx, ref.spaceId, true);
     const before = await readSpacePolicy(tx, ref.spaceId);
+    const next: SpacePolicy = {
+      model: policy.model,
+      membersCreateBots: policy.membersCreateBots,
+      sharePagesWithSpace: policy.sharePagesWithSpace ?? before.sharePagesWithSpace,
+      allowedTools,
+    };
     // A server being moved holds these, so it is moved wholly before this allows it or after.
     await lockAllowedTools(
       tx,
@@ -285,7 +289,7 @@ export async function saveSpacePolicy(
         (key) => !key.startsWith("app:") && !before.allowedTools?.includes(key),
       ),
     );
-    if (samePolicy(before, next)) return;
+    if (samePolicy(before, next)) return next;
     if (samePolicy(next, NO_SPACE_POLICY)) {
       await tx.spacePolicy.deleteMany({ where: { spaceId: ref.spaceId } });
     } else {
@@ -293,6 +297,7 @@ export async function saveSpacePolicy(
         modelProvider: next.model?.provider ?? null,
         modelId: next.model?.modelId ?? null,
         membersCreateBots: next.membersCreateBots,
+        sharePagesWithSpace: next.sharePagesWithSpace,
         restrictTools: next.allowedTools !== null,
         allowedTools: next.allowedTools ?? [],
       };
@@ -311,12 +316,13 @@ export async function saveSpacePolicy(
         modelProvider: next.model?.provider ?? null,
         modelId: next.model?.modelId ?? null,
         membersCreateBots: next.membersCreateBots,
+        sharePagesWithSpace: next.sharePagesWithSpace,
         toolsRestricted: next.allowedTools !== null,
         allowedToolCount: next.allowedTools?.length ?? null,
       },
     });
+    return next;
   });
-  return next;
 }
 
 function samePolicy(a: SpacePolicy, b: SpacePolicy): boolean {

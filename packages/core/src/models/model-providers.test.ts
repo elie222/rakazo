@@ -23,10 +23,9 @@ import {
   popularModelProvidersFirst,
   resolveSelectableModelId,
   savedCompatibleModelIds,
-  spaceModelChoices,
-  spacePolicySettings,
   toggleEnabledModelId,
 } from "./model-providers.js";
+import { spaceModelChoices, spacePolicySettings } from "./space-policy-settings.js";
 
 it("counts only bots that pick both a provider and a model", () => {
   expect(
@@ -1170,6 +1169,7 @@ it("shows a Space's policies to its owner once shared or limited, and saves whol
   const view = {
     model: null,
     membersCreateBots: true,
+    sharePagesWithSpace: false,
     allowedTools: null,
     canEdit: true,
     tools: [
@@ -1184,17 +1184,44 @@ it("shows a Space's policies to its owner once shared or limited, and saves whol
   expect(settings({ membersCreateBots: false }, 1)?.policy).toEqual({
     model: null,
     membersCreateBots: false,
+    sharePagesWithSpace: false,
     allowedTools: null,
   });
+  expect(settings({ membersCreateBots: false }, 1)?.showSharePages).toBe(false);
+  expect(settings({ sharePagesWithSpace: true }, 1)?.policy).toEqual({
+    model: null,
+    membersCreateBots: true,
+    sharePagesWithSpace: true,
+    allowedTools: null,
+  });
+  expect(settings({ sharePagesWithSpace: true }, 1)?.showSharePages).toBe(true);
 
   const shared = settings({}, 2)!;
+  expect(shared.showSharePages).toBe(true);
   // Limiting starts from every tool listed, so nothing in use stops at once.
   expect(shared.limitTools(true).allowedTools).toEqual(["app:github", "mcp:notes"]);
   expect(shared.change({ membersCreateBots: false })).toEqual({
     model: null,
     membersCreateBots: false,
+    sharePagesWithSpace: false,
     allowedTools: null,
   });
+  expect(shared.change({ sharePagesWithSpace: true })).toEqual({
+    model: null,
+    membersCreateBots: true,
+    sharePagesWithSpace: true,
+    allowedTools: null,
+  });
+
+  // Reading from an older server that omits sharePagesWithSpace hides the switch and keeps it out of saves.
+  const older = settings({ sharePagesWithSpace: undefined }, 2)!;
+  expect(older.showSharePages).toBe(false);
+  expect(older.change({ membersCreateBots: false })).toEqual({
+    model: null,
+    membersCreateBots: false,
+    allowedTools: null,
+  });
+  expect(older.limitTools(true)).not.toHaveProperty("sharePagesWithSpace");
 
   const limited = settings({ allowedTools: ["app:github"] }, 2)!;
   expect(limited.toolAllowed("app:github")).toBe(true);

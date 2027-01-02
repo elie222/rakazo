@@ -89,6 +89,7 @@ describe("CreateBotDialog", () => {
     queryClient.setQueryData(spaceQueries(null, "space-b").spacePolicy.get.queryKey(), {
       model: null,
       membersCreateBots: false,
+      sharePagesWithSpace: false,
       allowedTools: null,
       canEdit: false,
     });

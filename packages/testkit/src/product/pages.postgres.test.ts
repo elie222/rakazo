@@ -5,7 +5,7 @@ import { pageRevisionJob } from "@rakazo/adapters";
 import type { AiConsentStatus, PageDetail, PageReview } from "@rakazo/contracts";
 import { MAX_SIDEBAR_PINS, SHARED_PAGE_PATH_PREFIX } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import { pageRevisionPendingCutoff } from "@rakazo/db";
+import { lockSpacePolicy, pageRevisionPendingCutoff } from "@rakazo/db";
 import { pageViewerCode } from "@rakazo/page-kit/compile";
 import { expect, it, vi } from "vitest";
 import type { App, PagesHandles } from "./pages-harness.js";
@@ -923,5 +923,134 @@ describePages("pages", () => {
     expect(await lastResult(bot.id)).toMatchObject({
       error: expect.stringContaining("sidebar pins"),
     });
+  });
+
+  it("auto-shares new shared-chat pages with the Space when its policy is enabled, while keeping widgets private", async () => {
+    const ownerCookie = await signup(app, `page-autoshare-owner-${stamp}@rakazo.test`, "Owner");
+    const owner = await rpc<{ userId: string; spaceId: string }>(app, ownerCookie, "me");
+    const space = await db().space.findUniqueOrThrow({
+      where: { id: owner.spaceId },
+      select: { organizationId: true },
+    });
+    const memberCookie = await signup(app, `page-autoshare-member-${stamp}@rakazo.test`, "Member");
+    const member = await rpc<{ userId: string }>(app, memberCookie, "me");
+    await db().member.deleteMany({ where: { userId: member.userId } });
+    await db().member.create({
+      data: {
+        id: `page-autoshare-org-${stamp}`,
+        organizationId: space.organizationId,
+        userId: member.userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    const outsiderCookie = await signup(
+      app,
+      `page-autoshare-outsider-${stamp}@rakazo.test`,
+      "Outsider",
+    );
+
+    await rpc(
+      app,
+      ownerCookie,
+      "spacePolicy/save",
+      {
+        model: null,
+        membersCreateBots: true,
+        sharePagesWithSpace: true,
+        allowedTools: null,
+      },
+      owner.spaceId,
+    );
+
+    const bot = await createBot(app, ownerCookie, "TeamReporter");
+    await sendAndWait(
+      app,
+      ownerCookie,
+      bot.id,
+      {
+        text: `call save_page with ${JSON.stringify({ title: "Team KPIs", source: page("KPIs") })}`,
+      },
+      owner.spaceId,
+    );
+    const created = (await lastResult(bot.id)) as { pageId: string; sharedWithPeople?: boolean };
+    expect(created.sharedWithPeople).toBe(true);
+    expect(await db().page.findUniqueOrThrow({ where: { id: created.pageId } })).toMatchObject({
+      visibility: "people",
+      spaceAccess: "view",
+      spaceFirstVersion: 1,
+    });
+    // A Space member can open the auto-shared page; a non-member cannot.
+    expect(
+      await rpc<PageReview>(
+        app,
+        memberCookie,
+        "pageReviews/get",
+        { pageId: created.pageId },
+        owner.spaceId,
+      ),
+    ).toMatchObject({ id: created.pageId, title: "Team KPIs", owner: false });
+    expect(
+      (await raw(app, outsiderCookie, "pageReviews/get", { pageId: created.pageId })).status,
+    ).toBe(404);
+
+    // Home Screen widget pages stay private so the owner keeps widget functionality.
+    const widgetSource = `/* page-sources\n${JSON.stringify({ sales: { snapshot: { count: 3 }, widget: { layout: "metrics", fields: [{ label: "Count", path: ["count"] }] } } })}\n*/\nconst App = () => (\n  <Page title="Widget">\n    <WidgetPreview source="sales" />\n  </Page>\n);\nexport default App;\n`;
+    await sendAndWait(
+      app,
+      ownerCookie,
+      bot.id,
+      { text: `call save_page with ${JSON.stringify({ title: "Widget", source: widgetSource })}` },
+      owner.spaceId,
+    );
+    const widget = (await lastResult(bot.id)) as { pageId: string; sharedWithPeople?: boolean };
+    expect(widget.sharedWithPeople).toBeUndefined();
+    expect(await db().page.findUniqueOrThrow({ where: { id: widget.pageId } })).toMatchObject({
+      visibility: "private",
+      spaceAccess: null,
+    });
+
+    // A concurrent policy disable holds the exclusive Space policy lock so save_page observes it.
+    let concurrentSave: Promise<unknown> | undefined;
+    await db().$transaction(
+      async (tx) => {
+        await lockSpacePolicy(tx, owner.spaceId, true);
+        await tx.spacePolicy.deleteMany({ where: { spaceId: owner.spaceId } });
+        concurrentSave = sendAndWait(
+          app,
+          ownerCookie,
+          bot.id,
+          {
+            text: `call save_page with ${JSON.stringify({ title: "After Disable", source: page("Private") })}`,
+          },
+          owner.spaceId,
+        );
+        concurrentSave.catch(() => undefined);
+        await vi.waitFor(
+          async () => {
+            const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS(
+                SELECT FROM pg_locks WHERE NOT granted AND locktype='advisory'
+                  AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+              ) AS waiting`;
+            expect(row?.waiting).toBe(true);
+          },
+          { timeout: 20_000, interval: 25 },
+        );
+      },
+      { timeout: 30_000 },
+    );
+    await concurrentSave;
+    const afterDisable = (await lastResult(bot.id)) as {
+      pageId: string;
+      sharedWithPeople?: boolean;
+    };
+    expect(afterDisable.sharedWithPeople).toBeUndefined();
+    expect(await db().page.findUniqueOrThrow({ where: { id: afterDisable.pageId } })).toMatchObject(
+      {
+        visibility: "private",
+        spaceAccess: null,
+      },
+    );
   });
 });

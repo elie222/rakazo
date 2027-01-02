@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { SpacePolicy } from "@rakazo/contracts";
+import type { SpacePolicySaveInput } from "@rakazo/contracts";
 import { parseModelOptionKey, spacePolicySettings } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
@@ -25,7 +25,7 @@ export function SpacePolicySettings({ spaceId }: { spaceId: string }) {
   const catalog = useQuery(queries.models.list.queryOptions()).data ?? [];
   const me = useQuery(queries.me.queryOptions()).data;
   const save = useSave({
-    save: async (next: SpacePolicy, rpc) => {
+    save: async (next: SpacePolicySaveInput, rpc) => {
       const saved = await rpc.spacePolicy.save(next);
       await writeSaved(queryClient, queries.spacePolicy.get.queryKey(), () => saved);
     },
@@ -76,6 +76,15 @@ export function SpacePolicySettings({ spaceId }: { spaceId: string }) {
         disabled={disabled}
         onCheckedChange={(on) => save.run(settings.change({ membersCreateBots: on }))}
       />
+      {settings.showSharePages ? (
+        <SettingsSwitchRow
+          label={t`Share new pages with this Space`}
+          data-testid="space-policy-share-pages"
+          checked={policy.sharePagesWithSpace}
+          disabled={disabled}
+          onCheckedChange={(on) => save.run(settings.change({ sharePagesWithSpace: on }))}
+        />
+      ) : null}
       <SettingsSwitchRow
         label={t`Limit tools`}
         data-testid="space-policy-tools"
