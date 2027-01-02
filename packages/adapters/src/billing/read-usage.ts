@@ -1,9 +1,13 @@
-import type { UsageBreakdown, UsageFigure } from "@rakazo/contracts";
+import type { SecretStore } from "@rakazo/adapter-kit";
+import type { PlanLimits, UsageBreakdown, UsageFigure } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { readRoutineRunHealth, readUsageBreakdown, usageWindowStart } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { kickModelCredentialRefresh } from "../models/model-credential-refresh.js";
 import type { RunSource } from "../runs/assembly/run-context.js";
 import type { FleetRun } from "../tools/fleet-tools.js";
 import { resolveBot } from "../tools/fleet-tools.js";
+import { planLimitsReader, readMemberPlanLimits } from "./plan-limits.js";
 import type { readUsageArgs } from "./read-usage.tool-definition.js";
 import { READ_USAGE_OUTSIDE_ERROR } from "./read-usage.tool-definition.js";
 
@@ -77,15 +81,29 @@ export async function isOwnUsageChat(
 
 /**
  * What the member running this bot used, and how their routines ran, read only through the shared
- * usage breakdown and routine history over one window. It writes nothing.
+ * usage breakdown and routine history over one window, with their subscription allowances now. It
+ * changes nothing of theirs; an expired sign-in is only refreshed, as when Settings reads it.
  */
-export async function readUsage(prisma: PrismaClient, run: FleetRun, args: Args) {
+export async function readUsage(
+  prisma: PrismaClient,
+  secretStore: SecretStore,
+  run: FleetRun,
+  args: Args,
+  reader = planLimitsReader,
+) {
   let bot = { id: run.botId };
   if (args.bot_id && args.bot_id !== run.botId) {
     const target = await resolveBot(prisma, run, { bot_id: args.bot_id });
     if ("error" in target) return { error: target.error };
     bot = { id: target.id };
   }
+  // Started first so a slow provider overlaps the usage reads; a failure never costs those.
+  const plans = bestEffort(
+    "read subscription allowances for read_usage",
+    readMemberPlanLimits(prisma, secretStore, run.userId, reader, (secretId, provider) =>
+      kickModelCredentialRefresh(prisma, secretStore, run, secretId, provider),
+    ),
+  );
   const usage = await readUsageBreakdown(
     prisma,
     { userId: run.userId },
@@ -98,7 +116,25 @@ export async function readUsage(prisma: PrismaClient, run: FleetRun, args: Args)
     await usageWindowStart(prisma, run.userId, args.days),
     ROUTINES,
   );
-  return usageView(args.days, bot.id, usage, health);
+  return {
+    ...usageView(args.days, bot.id, usage, health),
+    plan_limits: planLimitsView((await plans) ?? []),
+  };
+}
+
+/** The connection's label stays out: it can be the account's email address. */
+function planLimitsView(plans: PlanLimits[]) {
+  if (!plans.length) return "unavailable";
+  return plans.map((plan) => ({
+    plan: plan.name,
+    current: plan.status === "ok",
+    read_at: plan.fetchedAt ?? null,
+    windows: plan.windows.map((window) => ({
+      period: window.period,
+      used_percent: window.usedPercent,
+      resets_at: window.resetsAt,
+    })),
+  }));
 }
 
 type RoutineView = {

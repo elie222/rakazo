@@ -7,11 +7,15 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
+import { serializeModelSecret } from "../models/model-secret.js";
+import { EncryptedSecretStore } from "../secrets/secrets.js";
+import { PlanLimitsReader } from "./plan-limits.js";
 import { readUsage } from "./read-usage.js";
 
 const DAY = 86_400_000;
 
 const databaseUrl = process.env.DATABASE_URL;
+const secrets = new EncryptedSecretStore("test-only-encryption-key");
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
 
 describePostgres("read_usage (PostgreSQL)", () => {
@@ -87,7 +91,7 @@ describePostgres("read_usage (PostgreSQL)", () => {
       const fleetRun = { ...scope, groupId: null, threadId: me.threadId, runId: randomUUID() };
       // A run's tools work as its member.
       const read = (args: { days: number; bot_id?: string }) =>
-        runAsTenant(scope, () => readUsage(db.prisma, fleetRun, args));
+        runAsTenant(scope, () => readUsage(db.prisma, secrets, fleetRun, args));
       const result = await read({ days: 7 });
       if ("error" in result) throw new Error(result.error);
       expect(result.totals).toMatchObject({
@@ -195,6 +199,7 @@ describePostgres("read_usage (PostgreSQL)", () => {
         runAsTenant(scope, () =>
           readUsage(
             db.prisma,
+            secrets,
             { ...scope, groupId: null, threadId: me.threadId, runId: randomUUID() },
             { days },
           ),
@@ -270,6 +275,111 @@ describePostgres("read_usage (PostgreSQL)", () => {
         { name: "Delegator", runs: 0, failures: 0, slowest_run_seconds: null, cost_usd: 0.3 },
       ]);
       expect(first.routines_complete).toBe(true);
+    } finally {
+      await db.pool.end();
+    }
+  });
+
+  it("reports the member's own subscription allowance, and usage alone when it cannot be read", async () => {
+    const db = createDb(databaseUrl!);
+    const system = asSystem(db.prisma);
+    try {
+      const seed = async (access: string) => {
+        const who = await runAsSystem("read usage fixture", () =>
+          provisionMessagingIdentity(db.prisma, {
+            provider: "email",
+            address: `plan-${randomUUID()}@example.test`,
+          }),
+        );
+        const stored = await secrets.put(
+          serializeModelSecret({
+            kind: "oauth",
+            credential: {
+              type: "oauth",
+              access,
+              refresh: `refresh-${access}`,
+              expires: Date.now() + 3_600_000,
+            },
+          }),
+          {
+            operationId: "test",
+            traceId: "test",
+            spaceId: who.spaceId,
+            userId: who.userId,
+            signal: new AbortController().signal,
+          },
+        );
+        await system.secret.create({
+          data: { id: stored.id, userId: who.userId, kind: "model", ciphertext: stored.ciphertext },
+        });
+        await system.userModelCredential.create({
+          data: {
+            userId: who.userId,
+            provider: "anthropic",
+            label: "owner@example.test",
+            secretId: stored.id,
+          },
+        });
+        return who;
+      };
+      const me = await seed("mine");
+      const other = await seed("other");
+      const nobody = await runAsSystem("read usage fixture", () =>
+        provisionMessagingIdentity(db.prisma, {
+          provider: "email",
+          address: `plan-none-${randomUUID()}@example.test`,
+        }),
+      );
+      const read = async (
+        scope: { userId: string; spaceId: string; botId: string; threadId: string },
+        fetchImpl: (init?: RequestInit) => Promise<Response>,
+      ) => {
+        const run = { ...scope, groupId: null, runId: randomUUID() };
+        const result = await runAsTenant(scope, () =>
+          readUsage(
+            db.prisma,
+            secrets,
+            run,
+            { days: 7 },
+            new PlanLimitsReader(((_url: unknown, init?: RequestInit) =>
+              fetchImpl(init)) as typeof fetch),
+          ),
+        );
+        if ("error" in result) throw new Error(result.error);
+        return result;
+      };
+      const signIns: unknown[] = [];
+      const answer = async (init?: RequestInit) => {
+        signIns.push(new Headers(init?.headers).get("authorization"));
+        return Response.json({
+          five_hour: { utilization: 42, resets_at: "2026-11-10T15:00:00Z" },
+          seven_day: { utilization: 12.5, resets_at: "2026-11-14T00:00:00Z" },
+        });
+      };
+
+      const result = await read(me, answer);
+      expect(result.plan_limits).toEqual([
+        {
+          plan: "Claude",
+          current: true,
+          read_at: expect.any(String),
+          windows: [
+            { period: "session", used_percent: 42, resets_at: "2026-11-10T15:00:00.000Z" },
+            { period: "week", used_percent: 12.5, resets_at: "2026-11-14T00:00:00.000Z" },
+          ],
+        },
+      ]);
+      expect(signIns).toEqual(["Bearer mine"]);
+      expect(JSON.stringify(result)).not.toMatch(/mine|owner@example/);
+
+      await read(other, answer);
+      expect(signIns).toEqual(["Bearer mine", "Bearer other"]);
+      expect((await read(nobody, answer)).plan_limits).toBe("unavailable");
+
+      const failed = await read(me, async () => new Response("Bearer mine", { status: 500 }));
+      expect(failed.plan_limits).toBe("unavailable");
+      expect(failed.totals).toEqual(result.totals);
+      expect(JSON.stringify(failed)).not.toContain("mine");
     } finally {
       await db.pool.end();
     }
