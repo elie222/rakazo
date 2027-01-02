@@ -1,5 +1,6 @@
 import { getEnvApiKey } from "@earendil-works/pi-ai/compat";
 import type { ModelUsageLookup, SecretStore } from "@rakazo/adapter-kit";
+import type { CacheCapabilities } from "@rakazo/contracts";
 import {
   assertHeaderSafeApiKey,
   canonicalPiProviderId,
@@ -153,12 +154,16 @@ export function matchingAdminDeploymentModel(
 export async function loadAdminDeploymentConnection(
   secretStore: Pick<SecretStore, "load">,
   cipher: string,
-): Promise<{ apiKey?: string; baseUrl?: string }> {
+): Promise<{ apiKey?: string; baseUrl?: string; cacheCapabilities?: CacheCapabilities }> {
   const secret = parseModelSecret(
     await readModelCredential(secretStore, cipher, DEPLOYMENT_MODEL_RECORD, "deployment"),
   );
   if (secret.kind === "openai_compatible")
-    return { baseUrl: secret.baseUrl, apiKey: secret.apiKey };
+    return {
+      baseUrl: secret.baseUrl,
+      apiKey: secret.apiKey,
+      ...(secret.cacheCapabilities ? { cacheCapabilities: secret.cacheCapabilities } : {}),
+    };
   if (secret.kind !== "api_key") throw new Error("Invalid deployment model credential");
   return { apiKey: secret.key };
 }

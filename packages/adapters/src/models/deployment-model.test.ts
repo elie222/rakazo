@@ -3,6 +3,7 @@ import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
 import {
   adminDeploymentModel,
   deploymentModelProviders,
+  loadAdminDeploymentConnection,
   matchingAdminDeploymentModel,
   resolveDeploymentModel,
 } from "./deployment-model.js";
@@ -224,5 +225,46 @@ describe("an admin's default for everyone", () => {
     expect(providers.find((provider) => provider.id === "anthropic")?.models).toContainEqual(
       expect.objectContaining({ id: "claude-sonnet-5" }),
     );
+  });
+
+  it("returns cacheCapabilities for openai_compatible admin deployment connections", async () => {
+    const secretStore = {
+      load: vi.fn(async () =>
+        JSON.stringify({
+          kind: "openai_compatible",
+          baseUrl: "https://models.example.test/v1",
+          apiKey: "sk-test-key",
+          cacheCapabilities: { scope: "connection", sessionAffinity: true },
+        }),
+      ),
+    };
+
+    const connection = await loadAdminDeploymentConnection(secretStore, "sealed-admin-key");
+
+    expect(connection).toEqual({
+      baseUrl: "https://models.example.test/v1",
+      apiKey: "sk-test-key",
+      cacheCapabilities: { scope: "connection", sessionAffinity: true },
+    });
+  });
+
+  it("omits cacheCapabilities when the stored openai_compatible secret does not declare them", async () => {
+    const secretStore = {
+      load: vi.fn(async () =>
+        JSON.stringify({
+          kind: "openai_compatible",
+          baseUrl: "https://models.example.test/v1",
+          apiKey: "sk-test-key",
+        }),
+      ),
+    };
+
+    const connection = await loadAdminDeploymentConnection(secretStore, "sealed-admin-key");
+
+    expect(connection).toEqual({
+      baseUrl: "https://models.example.test/v1",
+      apiKey: "sk-test-key",
+    });
+    expect(connection).not.toHaveProperty("cacheCapabilities");
   });
 });
