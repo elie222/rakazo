@@ -1,7 +1,7 @@
 // @vitest-environment ctrl-dom
 
 import type { LegendListRef } from "@legendapp/list/react-native";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { ScrollViewProps } from "react-native";
@@ -311,3 +311,46 @@ it.each([false, true])(
     await act(async () => root.unmount());
   },
 );
+
+it("keeps a used row mounted in its chat, not one a scroll dragged over", async () => {
+  type Touch = (event: { nativeEvent: { pageX: number; pageY: number } }) => void;
+  type Row = ReactElement<{
+    onTouchStart?: Touch;
+    onTouchEnd?: Touch;
+    onFocusCapture?: () => void;
+    onClickCapture?: () => void;
+  }>;
+  const liveItems = ["tapped", "scrolled", "focused", "clicked"].map((id) => ({
+    kind: "message",
+    message: { id, role: "bot" },
+  })) as unknown as ListProps["liveItems"];
+  const root = createRoot(container);
+  const renderItem = () => createElement("div");
+  const show = (threadKey: string) =>
+    act(async () =>
+      root.render(
+        createElement(ThreadMessageList, listProps({ threadKey, liveItems, renderItem })),
+      ),
+    );
+  const renderRow = (index: number) => {
+    const render = native.legend?.renderItem as (info: unknown) => Row;
+    return render({ item: liveItems[index], index });
+  };
+  const touch = (index: number, endY: number) =>
+    act(async () => {
+      const row = renderRow(index);
+      row.props.onTouchStart?.({ nativeEvent: { pageX: 40, pageY: 300 } });
+      row.props.onTouchEnd?.({ nativeEvent: { pageX: 40, pageY: endY } });
+    });
+
+  await show("thread-1");
+  await touch(0, 303);
+  await touch(1, 180);
+  await act(async () => renderRow(2).props.onFocusCapture?.());
+  await act(async () => renderRow(3).props.onClickCapture?.());
+  expect(native.legend?.alwaysRender).toEqual({ keys: ["tapped", "focused", "clicked"] });
+
+  await show("thread-2");
+  expect(native.legend?.alwaysRender).toEqual({ keys: [] });
+  await act(async () => root.unmount());
+});
