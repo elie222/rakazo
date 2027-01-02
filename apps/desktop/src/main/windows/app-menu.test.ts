@@ -1,15 +1,18 @@
 import { deferred, flush } from "@rakazo/core/test-async";
-import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
+import type { BrowserWindow, MenuItem, MenuItemConstructorOptions } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
 import { destroySetupWindow } from "../setup/setup-window.js";
 import { applicationMenuInstaller, followUpdateState, installUpdate } from "./app-menu.js";
 import { pageAppDeepLink, parseDeepLink } from "./deep-link.js";
 import { openClosedPageServer, switchToListedServer } from "./server-switch.js";
+import { macosTrafficLightPosition } from "./window-options.js";
 
 const mocks = vi.hoisted(() => ({
   readSetup: vi.fn(),
   template: [] as MenuItemConstructorOptions[],
+  menu: { items: [] as MenuItem[] },
+  runRole: vi.fn(),
   showMessageBox: vi.fn(),
   leftBehindStopSettled: vi.fn<() => Promise<unknown> | null>(),
   switchToSavedServer: vi.fn(),
@@ -21,8 +24,21 @@ vi.mock("electron", () => ({
   dialog: { showMessageBox: mocks.showMessageBox },
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => {
+      // Like Electron, an item with a role ignores its click and runs the role.
+      const build = (items: MenuItemConstructorOptions[]): MenuItem[] =>
+        items.map(
+          (entry) =>
+            ({
+              ...entry,
+              click: entry.role
+                ? (...args: unknown[]) => mocks.runRole(entry.role, ...args)
+                : entry.click,
+              submenu: Array.isArray(entry.submenu) ? { items: build(entry.submenu) } : undefined,
+            }) as unknown as MenuItem,
+        );
       mocks.template = template;
-      return {};
+      mocks.menu = { items: build(template) };
+      return mocks.menu;
     },
     setApplicationMenu: () => {},
   },
@@ -402,6 +418,40 @@ describe("the Check for Updates menu item", () => {
       expect.objectContaining({ message: "Rakazo is up to date." }),
     );
   });
+});
+
+it("moves the macOS window buttons after every zoom item has zoomed", () => {
+  vi.stubGlobal("process", { ...process, platform: "darwin" });
+  desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
+  let zoom = 1;
+  mocks.runRole.mockImplementation(() => {
+    zoom += 0.5;
+  });
+  const setWindowButtonPosition = vi.fn();
+  desktop.mainWindow = {
+    ...windowStub(),
+    isFullScreen: () => false,
+    setWindowButtonPosition,
+    webContents: { getZoomFactor: () => zoom },
+  } as unknown as BrowserWindow;
+  applicationMenuInstaller({
+    activatePointAsk: vi.fn(),
+    isOpening: () => false,
+    reopen: vi.fn(),
+    revokeLocalComputerAccess: async () => {},
+    updaterEnvironment: {} as never,
+  })();
+  vi.unstubAllGlobals();
+
+  const roles = ["resetZoom", "zoomIn", "zoomIn", "zoomOut"];
+  const items = mocks.menu.items
+    .flatMap((entry) => entry.submenu?.items ?? [])
+    .filter((entry) => roles.includes(entry.role ?? ""));
+  for (const entry of items) entry.click("event", "window", "page");
+  expect(mocks.runRole.mock.calls).toEqual(roles.map((role) => [role, "event", "window", "page"]));
+  expect(setWindowButtonPosition.mock.calls).toEqual(
+    [1.5, 2, 2.5, 3].map((factor) => [macosTrafficLightPosition(factor)]),
+  );
 });
 
 it("waits for a pending stack stop before installing an update", async () => {
