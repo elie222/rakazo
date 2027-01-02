@@ -2,6 +2,7 @@ import type { Server } from "node:http";
 import { createIngressProvider, ingressPort, unwrapEnvFromKeyManager } from "@rakazo/adapters";
 import { deadlineSignal } from "@rakazo/core";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
+import { endPart } from "@rakazo/core/node/process-parts";
 import {
   exitOnShutdownSignalsDuringStartup,
   stopOnShutdownSignals,
@@ -80,7 +81,7 @@ try {
       await stop({ letRunsFinish, connectionsClosed });
       await logger.flush({ timeoutMs: 2_000 });
       // A stalled cache operation can still own a pool socket after the shutdown deadline.
-      process.exit();
+      endPart("api");
     })();
     return stopped;
   };
@@ -99,5 +100,5 @@ try {
 } catch (error) {
   logger.error("api startup failed", error);
   await logger.flush({ timeoutMs: 2_000 });
-  process.exit(1);
+  endPart("api", 1);
 }

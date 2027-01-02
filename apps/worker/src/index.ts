@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { JobPublisher, JobQueueOrder, JobWorkerHost } from "@rakazo/adapter-kit";
 import { liveModelCatalogEnabled, unwrapEnvFromKeyManager } from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
+import { endPart, processIsShared } from "@rakazo/core/node/process-parts";
 import {
   exitOnShutdownSignalsDuringStartup,
   STOP_WITH_COMPUTERS_SIGNAL,
@@ -414,16 +415,18 @@ async function main() {
   // process.exitCode keeps a crash that arrives while draining from exiting as a clean stop.
   const stopForShutdown = () =>
     stop().then(
-      () => process.exit(),
+      () => endPart("worker"),
       async (error) => {
         logger.error("worker shutdown failed", error);
         await logger.flush({ timeoutMs: 2_000 });
-        process.exit(1);
+        endPart("worker", 1);
       },
     );
   stopOnShutdownSignals(stopForShutdown);
   // The desktop stack quits the worker with this signal so it also saves and stops its computers.
   process.on(STOP_WITH_COMPUTERS_SIGNAL, () => {
+    // An API in this process reads the same signal as a deploy, which leaves computers running.
+    if (processIsShared()) return void stopForShutdown();
     stopComputers = true;
     // Bot turns hand themselves back now and resume on the next launch.
     runDrain.end();
@@ -439,13 +442,13 @@ async function main() {
   process.on("uncaughtException", (error) => {
     logger.error("uncaughtException", error);
     process.exitCode = 1;
-    void stopNow().finally(() => process.exit(1));
+    void stopNow().finally(() => endPart("worker", 1));
   });
   process.on("unhandledRejection", (reason) => {
     if (databaseOutage.failed(reason, "job queue")) return;
     logger.error("unhandledRejection", reason);
     process.exitCode = 1;
-    void stopNow().finally(() => process.exit(1));
+    void stopNow().finally(() => endPart("worker", 1));
   });
 
   // Direct runs may already be active while the scheduler waits for the database: out of
@@ -481,7 +484,7 @@ async function main() {
       if (databaseOutage.unavailable || stopping) return;
       logger.error("job runner stayed down; exiting", undefined, { "jobs.down_ms": downMs });
       process.exitCode = 1;
-      void stopNow().finally(() => process.exit(1));
+      void stopNow().finally(() => endPart("worker", 1));
     },
   );
 
@@ -496,5 +499,5 @@ runAsSystem("worker process", main).catch(async (error) => {
   await logger.flush({ timeoutMs: 2_000 });
   // jobHost.start retries 53300 without bound above, so a saturated Postgres at
   // that step does not reach here. Other startup failures still exit.
-  process.exit(1);
+  endPart("worker", 1);
 });
