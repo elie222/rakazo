@@ -55,6 +55,7 @@ import {
   transcriptMovedDown,
   transcriptReaderLeft,
 } from "../../../lib/chat/transcript-scroll";
+import { useTranscriptResize } from "../../../lib/chat/use-transcript-resize";
 import {
   findTranscriptItemIndex,
   useTranscriptVirtualizer,
@@ -220,7 +221,6 @@ export const Transcript = memo(function Transcript({
   const jumpScrolling = useRef(false);
   const autoScrolling = useRef(false);
   const touchScrollTop = useRef<number | null>(null);
-  const lastWidth = useRef(0);
   const lastScrollTop = useRef<number | null>(null);
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
@@ -657,18 +657,10 @@ export const Transcript = memo(function Transcript({
     }
   });
   useLayoutEffect(() => followLatest(), [messages, running, showTail, virtual.totalSize]);
-  // A panel, the window or the composer can resize the chat with no commit here.
-  useLayoutEffect(() => {
-    const element = scrollRef.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      followLatest(true);
-      lastWidth.current = element.offsetWidth;
-    });
-    // The border box, so a scrollbar appearing when the reader opens something is not a resize.
-    observer.observe(element, { box: "border-box" });
-    return () => observer.disconnect();
-  }, [scrollRef]);
+  const resizes = useTranscriptResize(scrollRef, (boxResized) => {
+    // Find opens the fold its match is in and scrolls to it.
+    if (boxResized || !findOpen) followLatest(boxResized);
+  });
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
@@ -709,6 +701,7 @@ export const Transcript = memo(function Transcript({
         <div
           ref={scrollRef}
           data-testid="transcript"
+          onClickCapture={resizes.onClickCapture}
           onPointerDown={(event) => {
             // A native scrollbar drag on a Page preview scrolls only the preview.
             if (event.target instanceof Element && event.target.matches(PAGE_PREVIEW_SCROLL))
@@ -760,7 +753,7 @@ export const Transcript = memo(function Transcript({
           onScroll={(event) => {
             virtual.syncViewportHeight();
             const top = event.currentTarget.scrollTop;
-            const resizing = lastWidth.current !== event.currentTarget.offsetWidth;
+            const resizing = !findOpen && resizes.isResizing(event.currentTarget);
             const readerLeft = transcriptReaderLeft(lastScrollTop.current, top, resizing);
             const scrolledDown = transcriptMovedDown(lastScrollTop.current, top);
             const wheelTop = previewWheelTop.current;
@@ -789,7 +782,7 @@ export const Transcript = memo(function Transcript({
               following.current = false;
             }
           }}
-          className={`rk-scroll isolate flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-pt-(--chat-top-clearance) scroll-pb-7 pt-(--chat-top-clearance) pb-12 md:pb-13 ${TRANSCRIPT_CONTENT_PADDING} ${
+          className={`rk-scroll isolate min-h-0 flex-1 overflow-x-hidden overflow-y-auto scroll-pt-(--chat-top-clearance) scroll-pb-7 pt-(--chat-top-clearance) pb-12 md:pb-13 ${TRANSCRIPT_CONTENT_PADDING} ${
             // Here the chat keeps its own place. The browser's can end above the end.
             atEnd ? "[overflow-anchor:none]" : ""
           }`}
@@ -802,168 +795,172 @@ export const Transcript = memo(function Transcript({
               : undefined
           }
         >
-          {showLoadOlder ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={loadingOlder}
-              onClick={() => void loadOlder()}
-              aria-label={t`Load earlier messages`}
-              className="self-center text-muted-foreground"
-            >
-              {loadingOlder ? <Spinner aria-label={t`Loading…`} /> : null}
-              {t`Load earlier messages`}
-            </Button>
-          ) : null}
-          <VirtualizedTranscriptList
-            items={shownItems}
-            virtual={virtual}
-            renderItem={(item, index) => {
-              if (item.kind === "voiceChat") {
-                const first = item.messages[0];
-                const hasSep = Boolean(first && separatorIds.has(first.id));
+          <div ref={resizes.contentRef} className="flex flex-col gap-2">
+            {showLoadOlder ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={loadingOlder}
+                onClick={() => void loadOlder()}
+                aria-label={t`Load earlier messages`}
+                className="self-center text-muted-foreground"
+              >
+                {loadingOlder ? <Spinner aria-label={t`Loading…`} /> : null}
+                {t`Load earlier messages`}
+              </Button>
+            ) : null}
+            <VirtualizedTranscriptList
+              items={shownItems}
+              virtual={virtual}
+              renderItem={(item, index) => {
+                if (item.kind === "voiceChat") {
+                  const first = item.messages[0];
+                  const hasSep = Boolean(first && separatorIds.has(first.id));
+                  return (
+                    <div key={item.key}>
+                      {hasSep && first ? (
+                        <TimeSeparator createdAt={first.createdAt} locale={i18n.locale || "en"} />
+                      ) : null}
+                      {voiceChatHoldsMessage(item, unreadDividerId) ? (
+                        <UnreadDivider afterSeparator={hasSep} />
+                      ) : null}
+                      <LazyVoiceChatCard
+                        group={item}
+                        revealMessageId={scrollRequest?.messageId}
+                        onReveal={scrollToRequestedMessage}
+                        onCallBack={onCallBack}
+                      />
+                    </div>
+                  );
+                }
+                const message = item.message;
+                const peerReceipt = isPeerReceiptBlocks(message.blocks);
+                const swipe = peerReceipt ? undefined : replySwipe(message);
+                const own = isOwnMessage(message, meId);
+                const messageReactions = reactionView.reactions.get(message.id);
                 return (
-                  <div key={item.key}>
-                    {hasSep && first ? (
-                      <TimeSeparator createdAt={first.createdAt} locale={i18n.locale || "en"} />
+                  <Fragment key={rowKey(message, index)}>
+                    {separatorIds.has(message.id) ? (
+                      <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
                     ) : null}
-                    {voiceChatHoldsMessage(item, unreadDividerId) ? (
-                      <UnreadDivider afterSeparator={hasSep} />
+                    {message.id === unreadDividerId ? (
+                      <UnreadDivider afterSeparator={separatorIds.has(message.id)} />
                     ) : null}
-                    <LazyVoiceChatCard
-                      group={item}
-                      revealMessageId={scrollRequest?.messageId}
-                      onReveal={scrollToRequestedMessage}
-                      onCallBack={onCallBack}
-                    />
-                  </div>
-                );
-              }
-              const message = item.message;
-              const peerReceipt = isPeerReceiptBlocks(message.blocks);
-              const swipe = peerReceipt ? undefined : replySwipe(message);
-              const own = isOwnMessage(message, meId);
-              const messageReactions = reactionView.reactions.get(message.id);
-              return (
-                <Fragment key={rowKey(message, index)}>
-                  {separatorIds.has(message.id) ? (
-                    <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
-                  ) : null}
-                  {message.id === unreadDividerId ? (
-                    <UnreadDivider afterSeparator={separatorIds.has(message.id)} />
-                  ) : null}
-                  <div
-                    data-message-id={message.id}
-                    className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
-                  >
                     <div
-                      className={
-                        peerReceipt
-                          ? undefined
-                          : `relative flex ${own ? "justify-end" : "justify-start"}`
-                      }
+                      data-message-id={message.id}
+                      className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
                     >
                       <div
-                        {...swipe}
-                        data-testid={peerReceipt ? undefined : "message-bubble-frame"}
                         className={
                           peerReceipt
                             ? undefined
-                            : messageFrame(message, pageView.pages.has(message.id), meId)
+                            : `relative flex ${own ? "justify-end" : "justify-start"}`
                         }
                       >
-                        {swipe ? (
-                          <Reply
-                            aria-hidden
-                            size={18}
-                            className="pointer-events-none absolute -left-8 top-2.5 hidden text-muted-foreground [[data-reply-ready]>&]:block"
-                          />
-                        ) : null}
-                        <MessageView
-                          artifactTarget={artifactTarget}
-                          message={message}
-                          separateAnswers={separateAnswers.get(message.id)}
-                          meId={meId}
-                          markedUnread={message.id === markedUnreadMessageId}
-                          mentions={mentionView.mentions.get(message.id)}
-                          pages={pageView.pages.get(message.id)}
-                          isPageSuperseded={pageView.isSuperseded}
-                          canAnswer={answerableAskIds.has(message.id)}
-                          canDismiss={dismissableAskIds.has(message.id)}
-                          onOpenBot={onOpenBot}
-                          onOpenPeerMessages={onOpenPeerMessages}
-                          peerExchange={exchanges.lines.get(message.id)}
-                          hideSenderLabel={isHandoff(message) || continuedSenderIds.has(message.id)}
-                          onAnswer={onAnswer}
-                          speakerName={
+                        <div
+                          {...swipe}
+                          data-testid={peerReceipt ? undefined : "message-bubble-frame"}
+                          className={
                             peerReceipt
                               ? undefined
-                              : message.role === "bot"
-                                ? (memberName?.(message.botId) ??
-                                  (hasOtherPeople && message.botId
-                                    ? peerBot(message.botId)?.name
-                                    : undefined))
+                              : messageFrame(message, pageView.pages.has(message.id), meId)
+                          }
+                        >
+                          {swipe ? (
+                            <Reply
+                              aria-hidden
+                              size={18}
+                              className="pointer-events-none absolute -left-8 top-2.5 hidden text-muted-foreground [[data-reply-ready]>&]:block"
+                            />
+                          ) : null}
+                          <MessageView
+                            artifactTarget={artifactTarget}
+                            message={message}
+                            separateAnswers={separateAnswers.get(message.id)}
+                            meId={meId}
+                            markedUnread={message.id === markedUnreadMessageId}
+                            mentions={mentionView.mentions.get(message.id)}
+                            pages={pageView.pages.get(message.id)}
+                            isPageSuperseded={pageView.isSuperseded}
+                            canAnswer={answerableAskIds.has(message.id)}
+                            canDismiss={dismissableAskIds.has(message.id)}
+                            onOpenBot={onOpenBot}
+                            onOpenPeerMessages={onOpenPeerMessages}
+                            peerExchange={exchanges.lines.get(message.id)}
+                            hideSenderLabel={
+                              isHandoff(message) || continuedSenderIds.has(message.id)
+                            }
+                            onAnswer={onAnswer}
+                            speakerName={
+                              peerReceipt
+                                ? undefined
+                                : message.role === "bot"
+                                  ? (memberName?.(message.botId) ??
+                                    (hasOtherPeople && message.botId
+                                      ? peerBot(message.botId)?.name
+                                      : undefined))
+                                  : undefined
+                            }
+                            memberName={memberName}
+                            mentionTargets={mentionTargets}
+                            peerBot={peerBot}
+                            replyParent={
+                              message.replyToMessageId
+                                ? messageById.get(message.replyToMessageId)
                                 : undefined
-                          }
-                          memberName={memberName}
-                          mentionTargets={mentionTargets}
-                          peerBot={peerBot}
-                          replyParent={
-                            message.replyToMessageId
-                              ? messageById.get(message.replyToMessageId)
-                              : undefined
-                          }
-                          onJumpToMessage={jumpToMessage}
-                          onRefresh={onRefresh}
-                          onBotChanged={onBotChanged}
-                          onAddRoutine={onAddRoutine}
-                          voiceReady={voiceReady}
-                          speaking={speakingMessageId === message.id}
-                          callHoldsSpeaker={callHoldsSpeaker}
-                          onSpeak={onSpeak}
-                          onOpenComputer={onOpenComputer}
-                          onReleaseComputer={onReleaseComputer}
-                          onOpenImportSetup={onOpenImportSetup}
-                          onOpenAgentImport={onOpenAgentImport}
-                          onOpenApprovalSettings={onOpenApprovalSettings}
-                          rpc={rpc}
-                          showToolActivity={showToolActivity}
-                          onViewReplies={onViewReplies}
-                          onReply={onReply}
-                          onMarkUnread={onMarkUnread}
-                          onReact={onReact}
-                        />
+                            }
+                            onJumpToMessage={jumpToMessage}
+                            onRefresh={onRefresh}
+                            onBotChanged={onBotChanged}
+                            onAddRoutine={onAddRoutine}
+                            voiceReady={voiceReady}
+                            speaking={speakingMessageId === message.id}
+                            callHoldsSpeaker={callHoldsSpeaker}
+                            onSpeak={onSpeak}
+                            onOpenComputer={onOpenComputer}
+                            onReleaseComputer={onReleaseComputer}
+                            onOpenImportSetup={onOpenImportSetup}
+                            onOpenAgentImport={onOpenAgentImport}
+                            onOpenApprovalSettings={onOpenApprovalSettings}
+                            rpc={rpc}
+                            showToolActivity={showToolActivity}
+                            onViewReplies={onViewReplies}
+                            onReply={onReply}
+                            onMarkUnread={onMarkUnread}
+                            onReact={onReact}
+                          />
+                        </div>
                       </div>
+                      {sideChats?.get(message.id)}
+                      {!peerReceipt ? (
+                        <MessageReactionChips
+                          reactions={messageReactions}
+                          align={own ? "end" : "start"}
+                        />
+                      ) : null}
                     </div>
-                    {sideChats?.get(message.id)}
-                    {!peerReceipt ? (
-                      <MessageReactionChips
-                        reactions={messageReactions}
-                        align={own ? "end" : "start"}
-                      />
-                    ) : null}
-                  </div>
-                </Fragment>
-              );
-            }}
-          />
-          <PendingVideoCards videos={pendingVideos} />
-          {running && activity?.quotaRetryAt !== undefined ? (
-            <div role="status" className="px-1 text-body text-muted-foreground">
-              {activityLine}
-            </div>
-          ) : running && (retrying || !messages.some(isComposingProgress)) ? (
-            pointPanel ? (
-              <pointPanel.Working
-                bots={workingBots}
-                activity={activityLine}
-                retrying={retrying}
-                messages={messages}
-              />
-            ) : (
-              <ActiveBotGlyph bots={workingBots} label={workingLabel} />
-            )
-          ) : null}
+                  </Fragment>
+                );
+              }}
+            />
+            <PendingVideoCards videos={pendingVideos} />
+            {running && activity?.quotaRetryAt !== undefined ? (
+              <div role="status" className="px-1 text-body text-muted-foreground">
+                {activityLine}
+              </div>
+            ) : running && (retrying || !messages.some(isComposingProgress)) ? (
+              pointPanel ? (
+                <pointPanel.Working
+                  bots={workingBots}
+                  activity={activityLine}
+                  retrying={retrying}
+                  messages={messages}
+                />
+              ) : (
+                <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+              )
+            ) : null}
+          </div>
         </div>
       </ImageGalleryProvider>
       <span role="status" data-testid="reply-announcement" className="sr-only">

@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { useShellShortcuts } from "../shell-shortcuts";
+import { ChatFindOpenContext } from "./chat-column";
 import { Transcript } from "./transcript";
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: {} }));
@@ -616,11 +617,11 @@ it("follows later messages to the end once a reply that fit has finished", () =>
 
 /** Resizes only when told to. A scrollbar appearing narrows the content box alone. */
 function stubResizes() {
-  const observed: { callback: () => void; element: Element; box: string }[] = [];
+  const observed: { callback: ResizeObserverCallback; element: Element; box: string }[] = [];
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      constructor(private callback: () => void) {}
+      constructor(private callback: ResizeObserverCallback) {}
       observe(element: Element, options?: ResizeObserverOptions) {
         observed.push({ callback: this.callback, element, box: options?.box ?? "content-box" });
       }
@@ -631,7 +632,8 @@ function stubResizes() {
   const report = (target: Element, onlyContentBox = false) =>
     act(() => {
       for (const { callback, element, box } of observed)
-        if (element === target && (!onlyContentBox || box === "content-box")) callback();
+        if (element === target && (!onlyContentBox || box === "content-box"))
+          callback([{ target } as ResizeObserverEntry], {} as ResizeObserver);
     });
   const setWidths = (target: Element, offsetWidth: number, clientWidth: number) => {
     Object.defineProperty(target, "offsetWidth", { configurable: true, value: offsetWidth });
@@ -681,14 +683,68 @@ it("leaves a reader who opens something near the end and scrolls down through it
   setWidths(transcript, 800, 800);
   report(transcript);
   scrollTo.mockClear();
+  act(() => container.querySelector<HTMLElement>("[data-message-id]")!.click());
   size.content = 4_000;
   // It no longer fits, so a scrollbar appears.
   setWidths(transcript, 800, 785);
   report(transcript, true);
+  report(transcript.firstElementChild!);
   transcript.scrollTop += 300;
   scrolled(transcript);
   render(baseProps([...sent, textMessage("m5", "bot", "A routine finished")]));
   expect(scrollTo).not.toHaveBeenCalled();
+});
+
+it("leaves growth alone while a card's frame is in use", () => {
+  const { report } = stubResizes();
+  render(baseProps(history()));
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  const frame = transcript.firstElementChild!.appendChild(document.createElement("iframe"));
+  vi.spyOn(document, "activeElement", "get").mockReturnValue(frame);
+  report(transcript);
+  scrollTo.mockClear();
+  size.content = 1_200;
+  report(transcript.firstElementChild!);
+  expect(scrollTo).not.toHaveBeenCalled();
+});
+
+it("leaves the reader at a match Find opened a fold for", () => {
+  const { report } = stubResizes();
+  const sent = history();
+  const show = (messages: ThreadMessage[]) =>
+    act(() =>
+      root.render(
+        <ChatFindOpenContext value>
+          <Transcript {...baseProps(messages)} />
+        </ChatFindOpenContext>,
+      ),
+    );
+  show(sent);
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  report(transcript);
+  scrollTo.mockClear();
+  // One match was already in place, the next one needs a small scroll.
+  size.content = 1_200;
+  report(transcript.firstElementChild!);
+  size.content = 2_000;
+  transcript.scrollTop += 40;
+  scrolled(transcript);
+  report(transcript.firstElementChild!);
+  show([...sent, textMessage("m5", "bot", "A routine finished")]);
+  expect(scrollTo).not.toHaveBeenCalled();
+});
+
+// The browser can move the chat a little of its own before the resize is reported.
+it.each([20, -20])("follows a picture that loads late and moves the chat by %ipx", (moved) => {
+  const { report } = stubResizes();
+  render(baseProps(history()));
+  const { transcript, size } = measuredTranscript({});
+  report(transcript);
+  size.content = 1_200;
+  transcript.scrollTop += moved;
+  scrolled(transcript);
+  report(transcript.firstElementChild!);
+  expect(transcript.scrollTop).toBe(700);
 });
 
 it("keeps following until Page preview input scrolls the transcript", () => {
