@@ -11,6 +11,43 @@ import type { Row } from "./transfer-selection.js";
 import { TransferError } from "./transfer-selection.js";
 
 const OBJECT_ID = /^object:([0-9a-f-]{36})$/;
+const OBJECT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HOME_STORAGE_ID = /^[a-f0-9]{32}$/;
+const SAFE_KEY_SEGMENT = /^[A-Za-z0-9._~-]+$/;
+
+/**
+ * Only lets an imported bundle write the keys its export could have produced: the artifacts
+ * and home versions of the Spaces and computers travelling in it. A key's shape is checked
+ * before any storage backend sees it.
+ */
+export function assertBundleObjectKey(
+  key: string,
+  allowed: { spaceIds: ReadonlySet<string>; homeStorageIds: ReadonlySet<string> },
+) {
+  const segments = key.split("/");
+  if (
+    !key ||
+    segments.some(
+      (segment) => !SAFE_KEY_SEGMENT.test(segment) || segment === "." || segment === "..",
+    )
+  )
+    throw new TransferError(`The bundle has an object key that is not a plain path: ${key}`);
+  if (
+    segments.length === 3 &&
+    segments[0] === "artifacts" &&
+    allowed.spaceIds.has(segments[1]!) &&
+    OBJECT_UUID.test(segments[2]!)
+  )
+    return;
+  if (
+    segments.length >= 3 &&
+    segments[0] === "homes" &&
+    HOME_STORAGE_ID.test(segments[1]!) &&
+    allowed.homeStorageIds.has(segments[1]!)
+  )
+    return;
+  throw new TransferError(`The bundle has an object key outside the transferred Spaces: ${key}`);
+}
 
 export function artifactObjectKey(spaceId: string, storageKey: string): string | null {
   const id = OBJECT_ID.exec(storageKey)?.[1];
