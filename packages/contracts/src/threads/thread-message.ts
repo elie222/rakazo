@@ -57,6 +57,8 @@ export const ThreadMessageSchema = z.object({
   replyQuotes: ReplyQuotesSchema.optional(),
   replyPreview: ReplyPreviewSchema.nullable().optional(),
   runId: Id.optional(),
+  /** True when the message is waiting in `steering_messages` for a later run to pick it up. */
+  queued: z.boolean().optional(),
   /** Set when the message was sent from a live voice call; groups one call's transcript. */
   callId: z.string().optional(),
   createdAt: z.string(),
