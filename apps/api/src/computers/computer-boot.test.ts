@@ -366,9 +366,9 @@ describe("computer boot", () => {
       computer: { findUniqueOrThrow: vi.fn().mockResolvedValue(stoppedBot.computer) },
       computerExecutionLease: {
         updateManyAndReturn: vi.fn().mockResolvedValue([]),
-        create: busy
-          ? vi.fn().mockRejectedValue(Object.assign(new Error("unique"), { code: "P2002" }))
-          : vi.fn().mockResolvedValue({ fence: 1 }),
+        createManyAndReturn: busy
+          ? vi.fn().mockResolvedValue([])
+          : vi.fn().mockResolvedValue([{ fence: 1 }]),
         findUnique: vi.fn().mockResolvedValue({
           runId: "run-1",
           expiresAt: new Date(Date.now() + 60_000),

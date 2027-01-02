@@ -13,6 +13,7 @@ import {
   messageAuthorName,
   newClientId,
   newestPageCards,
+  promptCacheReplyAt,
   resolvePersonaColorDef,
   runErrorDisplay,
   displayName as safeDisplayName,
@@ -43,6 +44,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
+import { imageMarkupOrigin } from "../../lib/artifacts/artifact-gallery";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useCallSession } from "../../lib/calls/call-session";
@@ -365,7 +367,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       mentionRoutines,
     ],
   );
-  const composerModel = useComposerModel(inGroup ? undefined : botId, uploadConfig);
+  const lastReplyAt = useMemo(() => promptCacheReplyAt(snap), [snap]);
+  const composerModel = useComposerModel(inGroup ? undefined : botId, uploadConfig, lastReplyAt);
   const titleBot = currentBot ?? inboxBot;
   // Without a name yet (a notification can leave it out), the title shows a placeholder.
   const titleName = currentBot?.name ?? name ?? inboxBot?.name;
@@ -675,9 +678,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           name: target.name,
           mimeType: target.mimeType,
           ...(groupId ? { groupId } : { botId }),
-          // Where the picture is shown, which a markup of it is sent back to.
-          ...(shownThreadId ? { threadId: shownThreadId } : {}),
-          ...(messageId ? { messageId } : {}),
+          ...imageMarkupOrigin({ sideThreadId, threadId: shownThreadId, messageId }),
           ...(gallery
             ? {
                 gallery: JSON.stringify(

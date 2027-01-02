@@ -2,16 +2,16 @@ import { useLingui } from "@lingui/react/macro";
 import type { ModelRoleView } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
-  compatibleEndpointPresets,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   providerDisplayName,
   savedCompatibleEndpointMatches,
 } from "@rakazo/contracts";
 import {
+  connectableModelProviders,
+  connectableProviderKey,
   isFirstModelConnection,
   MAIN_MODEL_PROVIDER_OPTIONS,
   modelMark,
-  popularModelProvidersFirst,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import { localizeModelEntry, moreModelsSection } from "@rakazo/i18n/model-provider";
@@ -196,6 +196,7 @@ export default function Models() {
   const connectRoute = (provider: ConnectableProvider, intent: ModelConnectIntent) =>
     connectionRoute({
       provider: provider.id,
+      auth: provider.connectAuth,
       baseUrl: provider.baseUrl,
       credentialId: null,
       target,
@@ -217,26 +218,8 @@ export default function Models() {
       params: { credentialId: credential.id, modelId, ...(spaceId ? { spaceId } : {}) },
     });
 
-  /** Every provider, popular first, plus the hosted presets of the compatible one. */
-  const allProviders = (() => {
-    const grouped = new Map<string, ConnectableProvider>();
-    for (const entry of catalog) {
-      if (grouped.has(entry.provider)) continue;
-      grouped.set(entry.provider, {
-        id: entry.provider,
-        name: providerDisplayName(localizeModelEntry(entry)),
-        ...(entry.auth ? { auth: entry.auth } : {}),
-      });
-    }
-    const all = [...grouped.values()];
-    for (const preset of compatibleEndpointPresets(catalog))
-      all.push({ id: OPENAI_COMPATIBLE_PROVIDER_ID, name: preset.name, baseUrl: preset.baseUrl });
-    return popularModelProvidersFirst(
-      all,
-      (provider) => provider.id,
-      (provider) => provider.name,
-    );
-  })();
+  /** Every provider, matching sign-up order, plus the hosted presets of the compatible one. */
+  const allProviders = connectableModelProviders(catalog, localizeModelEntry);
 
   // Deployment-funded providers stay listed so people can still add their own key.
   const providers = (() => {
@@ -255,7 +238,7 @@ export default function Models() {
   })();
 
   const providerKey = (provider: ConnectableProvider) =>
-    `connect:${provider.id}:${provider.baseUrl ?? ""}`;
+    `connect:${connectableProviderKey(provider)}`;
   /** Adds a connection, even for a provider that has one, without touching any list. */
   function addProvider() {
     pushModelPicker({
@@ -263,6 +246,7 @@ export default function Models() {
       selectedKey: "",
       choices: allProviders.map((provider) => ({
         key: providerKey(provider),
+        provider: provider.id,
         label: provider.name,
         modelLabel: provider.name,
       })),
@@ -272,6 +256,7 @@ export default function Models() {
         return provider
           ? connectionRoute({
               provider: provider.id,
+              auth: provider.connectAuth,
               baseUrl: provider.baseUrl,
               credentialId: null,
               makeDefault: false,
@@ -329,6 +314,7 @@ export default function Models() {
       selectedKey: "",
       choices: allProviders.map((provider) => ({
         key: providerKey(provider),
+        provider: provider.id,
         label: provider.name,
         modelLabel: provider.name,
       })),
@@ -338,6 +324,7 @@ export default function Models() {
         return provider
           ? connectionRoute({
               provider: provider.id,
+              auth: provider.connectAuth,
               baseUrl: provider.baseUrl,
               credentialId: null,
               makeDefault: true,

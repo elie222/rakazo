@@ -2,9 +2,11 @@ import type { TinyAsrEvent } from "@rakazo/core";
 import {
   applyTinyAsrEvents,
   createTinyAsrTranscriptState,
+  formatTinyAsrWords,
   resolveTinyAsrTarget,
 } from "@rakazo/core";
 import type { SpeechRecognizer } from "./dictation";
+import { createSinceLastFinal } from "./since-last-final";
 import {
   ensureTinyAsrPackDownloaded,
   getNativeTinyAsrModule,
@@ -107,6 +109,12 @@ function createTinyAsrRecognizer(): SpeechRecognizer {
 
       const mine = ++runToken;
       state = createTinyAsrTranscriptState();
+      const sinceLastFinal = createSinceLastFinal();
+      let reported = state.committed;
+      const report = (words: string, isFinal: boolean) => {
+        const text = sinceLastFinal(words, isFinal);
+        if (text !== null) emit("result", { isFinal, results: [{ transcript: text }] });
+      };
       detachNative();
 
       nativeSubs = [
@@ -121,10 +129,13 @@ function createTinyAsrRecognizer(): SpeechRecognizer {
           } catch {
             return;
           }
-          const { text, committed, endOfUtterance } = applyTinyAsrEvents(state, events);
-          if (text) {
-            emit("result", { isFinal: committed, results: [{ transcript: text }] });
-          }
+          const { committed, endOfUtterance } = applyTinyAsrEvents(state, events);
+          // A "replace" can revise words already reported: those stay, and only later ones count.
+          const words = [...reported, ...state.committed.slice(reported.length)];
+          if (committed) report(formatTinyAsrWords(words), true);
+          reported = words;
+          // Words that may still change are never part of a final.
+          report(formatTinyAsrWords([...words, ...state.open, ...state.tail]), false);
           if (endOfUtterance) {
             emit("speechend", null);
           }
@@ -168,9 +179,16 @@ function createTinyAsrRecognizer(): SpeechRecognizer {
     },
 
     abort() {
-      runToken += 1;
+      const running = nativeSubs.length > 0;
+      const aborted = ++runToken;
       detachNative();
       getNativeTinyAsrModule()?.abort();
+      // The native "end" has no listener left, and dictation starts again only after one.
+      if (running) {
+        queueMicrotask(() => {
+          if (aborted === runToken) emit("end", null);
+        });
+      }
     },
   };
 }

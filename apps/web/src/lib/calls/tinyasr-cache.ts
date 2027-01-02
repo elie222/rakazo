@@ -1,8 +1,12 @@
-import { readResponseWithin, TINYASR_VAD_FILE, tinyAsrModelUrl } from "@rakazo/core";
+import {
+  readResponseWithin,
+  TINYASR_VAD_FILE,
+  tinyAsrModelArtifact,
+  tinyAsrModelUrl,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 
 const CACHE_NAME = "rakazo-tinyasr-v1";
-const MAX_MODEL_GZIP_BYTES = 80 * 1024 * 1024;
 
 type TinyAsrDownloadProgress = {
   loaded: number;
@@ -18,12 +22,50 @@ async function openCache(): Promise<Cache | null> {
   }
 }
 
-async function gunzip(compressed: ArrayBuffer): Promise<ArrayBuffer> {
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  if (
+    bytes.buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength
+  ) {
+    return bytes.buffer;
+  }
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
+export async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
+  if (typeof crypto === "undefined" || !crypto.subtle) {
+    throw new Error("This browser cannot verify TinyASR model integrity.");
+  }
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function verifyAndGunzipTinyAsr(
+  compressed: ArrayBuffer,
+  options: {
+    file: string;
+    expectedSha256: string;
+    maxDecompressedBytes: number;
+    signal?: AbortSignal;
+  },
+): Promise<ArrayBuffer> {
+  const actualSha256 = await sha256Hex(compressed);
+  if (actualSha256 !== options.expectedSha256.toLowerCase()) {
+    throw new Error(`TinyASR model integrity check failed for ${options.file}.`);
+  }
   if (typeof DecompressionStream !== "function") {
     throw new Error("This browser cannot decompress TinyASR models.");
   }
   const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
-  return new Response(stream).arrayBuffer();
+  const bytes = await readResponseWithin(new Response(stream), {
+    maxBytes: options.maxDecompressedBytes,
+    tooLargeMessage: `Decompressed TinyASR model ${options.file} exceeds size limit.`,
+    signal: options.signal,
+  });
+  return toArrayBuffer(bytes);
 }
 
 async function fetchModelBytes(
@@ -31,14 +73,30 @@ async function fetchModelBytes(
   onProgress?: (loaded: number, total: number) => void,
   signal?: AbortSignal,
 ): Promise<ArrayBuffer> {
-  const url = tinyAsrModelUrl(file);
+  const artifact = tinyAsrModelArtifact(file);
+  if (!artifact) {
+    throw new Error(`Unknown TinyASR model artifact: ${file}`);
+  }
+  const url = tinyAsrModelUrl(artifact.file);
   const cache = await openCache();
   if (cache) {
     const cached = await cache.match(url);
     if (cached) {
       const buf = await cached.arrayBuffer();
-      onProgress?.(buf.byteLength, buf.byteLength);
-      return gunzip(buf);
+      try {
+        const decompressed = await verifyAndGunzipTinyAsr(buf, {
+          file: artifact.file,
+          expectedSha256: artifact.sha256,
+          maxDecompressedBytes: artifact.maxDecompressedBytes,
+          signal,
+        });
+        onProgress?.(buf.byteLength, buf.byteLength);
+        return decompressed;
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        // Evict corrupted cache entries and re-download fresh verified bytes.
+        await bestEffort("evict corrupted TinyASR cache entry", cache.delete(url));
+      }
     }
   }
   const response = await fetch(url, { signal });
@@ -47,13 +105,21 @@ async function fetchModelBytes(
   }
   const total = Number(response.headers.get("content-length")) || 0;
   onProgress?.(0, total);
-  const bytes = await readResponseWithin(response, { maxBytes: MAX_MODEL_GZIP_BYTES, signal });
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const compressed = copy.buffer;
+  const bytes = await readResponseWithin(response, {
+    maxBytes: artifact.gzipBytes,
+    tooLargeMessage: `Downloaded TinyASR model ${artifact.file} exceeds expected size.`,
+    signal,
+  });
+  const compressed = toArrayBuffer(bytes);
+  const decompressed = await verifyAndGunzipTinyAsr(compressed, {
+    file: artifact.file,
+    expectedSha256: artifact.sha256,
+    maxDecompressedBytes: artifact.maxDecompressedBytes,
+    signal,
+  });
   onProgress?.(compressed.byteLength, total || compressed.byteLength);
   if (cache) {
-    // Store the gzipped response (~30-38 MiB) so disk usage stays small.
+    // Store the verified gzipped response (~30-38 MiB) so disk usage stays small.
     await bestEffort(
       "cache TinyASR model",
       cache.put(
@@ -67,7 +133,7 @@ async function fetchModelBytes(
       ),
     );
   }
-  return gunzip(compressed);
+  return decompressed;
 }
 
 export async function cachedTinyAsrPackFiles(): Promise<string[]> {

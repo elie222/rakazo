@@ -93,6 +93,7 @@ describe("OpenAPI connector import", () => {
       workspaceId: "workspace-1",
       userId: "user-1",
       signal: new AbortController().signal,
+      mcpDiscovery: "deferred",
     } as never;
 
     const [search, load, execute] = await provider.discoverTools(context);
@@ -225,6 +226,7 @@ describe("OpenAPI connector import", () => {
       workspaceId: "workspace-1",
       userId: "user-1",
       signal: new AbortController().signal,
+      mcpDiscovery: "deferred",
     } as never;
     const execute = (await provider.discoverTools(context))[2]!;
     const marker = "__rakazoCatalogTool";
@@ -355,6 +357,7 @@ describe("OpenAPI connector import", () => {
       workspaceId: "workspace-1",
       userId: "user-1",
       signal: new AbortController().signal,
+      mcpDiscovery: "deferred",
     } as never;
 
     const discovered = await provider.discoverTools(context);
@@ -433,6 +436,7 @@ describe("OpenAPI connector import", () => {
       workspaceId: "workspace-1",
       userId: "user-1",
       signal: new AbortController().signal,
+      mcpDiscovery: "deferred",
     } as never;
 
     const directPrisma = {
@@ -1785,6 +1789,7 @@ describe("OpenAPI connector import", () => {
         fetch.mockClear();
         expect(await execute({ filter: { field } })).toContainEqual({
           type: "error",
+          reason: "unknown",
           message: "Query parameter filter must be a flat object",
         });
         expect(fetch).not.toHaveBeenCalled();
@@ -3002,6 +3007,7 @@ describe("private installed connectors", () => {
     await expect(execute("member-1")).resolves.toEqual([
       {
         type: "error",
+        reason: "unknown",
         message:
           "Connector URL must use HTTPS. Set MCP_ALLOW_PRIVATE_ENDPOINT=true on the API and worker to allow it.",
       },

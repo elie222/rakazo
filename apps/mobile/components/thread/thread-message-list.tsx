@@ -1,9 +1,10 @@
+import type { LegendListRenderItemProps } from "@legendapp/list/react-native";
+import { LegendList } from "@legendapp/list/react-native";
 import type { ThreadItem } from "@rakazo/core";
 import { threadWindowMessages } from "@rakazo/core";
 import type { ReactElement, ReactNode } from "react";
 import { useMemo } from "react";
-import type { ListRenderItem } from "react-native";
-import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { ThreadColumnPadding } from "../../lib/thread/scroll/thread-edges";
@@ -23,14 +24,24 @@ const styles = StyleSheet.create({
   list: { flex: 1 },
 });
 const messageListPosition = { minIndexForVisible: 0 };
-const liveMessageListPosition = { ...messageListPosition, autoscrollToTopThreshold: 80 };
+const liveMaintainScrollAtEnd = {
+  animated: false,
+  on: { dataChange: true, itemLayout: true, layout: true },
+} as const;
+
 function threadItemKey(item: ThreadItem<MobileMessage>) {
   return item.kind === "voiceChat" ? item.key : item.message.id;
 }
 
+function threadItemType(item: ThreadItem<MobileMessage>): string {
+  if (item.kind === "voiceChat") return "voiceChat";
+  if (item.message.id.startsWith("progress:")) return "message:progress";
+  return item.message.role === "user" ? "message:user" : "message:bot";
+}
+
 /**
- * The chat's messages: the inverted live list, or the pinned page a search jump opened, with the
- * jump to latest button over either.
+ * The chat's messages: the live list in chronological order, or the pinned page a search jump
+ * opened, with the jump to latest button over either.
  */
 export function ThreadMessageList({
   scroll,
@@ -61,7 +72,7 @@ export function ThreadMessageList({
   columnPadding: ThreadColumnPadding;
   visibleMessages: MobileMessage[];
   liveItems: ThreadItem<MobileMessage>[];
-  renderItem: ListRenderItem<ThreadItem<MobileMessage>>;
+  renderItem: (info: LegendListRenderItemProps<ThreadItem<MobileMessage>>) => ReactElement | null;
   renderMessageRow: (
     message: MobileMessage,
     options?: { enableJump?: boolean; index?: number },
@@ -103,7 +114,7 @@ export function ThreadMessageList({
     }),
     [listHandlers, mediaViewport],
   );
-  const listHeader = useMemo(
+  const listFooter = useMemo(
     () => (
       <View onLayout={() => scroll.performScroll(behavior.current.onLayout())}>
         {errorNotice}
@@ -115,12 +126,9 @@ export function ThreadMessageList({
   );
   const listContentStyle = useMemo(
     () => ({
-      paddingBottom: headerClearance.padding,
-      paddingTop: bottomInset + 16,
-      // An inverted Android list mirrors with scale: -1, so asymmetric padding swaps sides.
-      paddingStart:
-        Platform.OS === "android" ? columnPadding.paddingEnd : columnPadding.paddingStart,
-      paddingEnd: Platform.OS === "android" ? columnPadding.paddingStart : columnPadding.paddingEnd,
+      paddingTop: headerClearance.padding,
+      paddingBottom: bottomInset + 16,
+      ...columnPadding,
     }),
     [headerClearance.padding, bottomInset, columnPadding],
   );
@@ -169,34 +177,33 @@ export function ThreadMessageList({
           </ThreadScrollSurface>
         ) : (
           <ThreadScrollSurface key={`live:${threadKey}`}>
-            <FlatList
+            <LegendList
               key={threadKey}
+              dataKey={threadKey}
               ref={scroll.list}
               data={liveItems}
-              inverted
               keyExtractor={threadItemKey}
+              getItemType={threadItemType}
               // Track only cross-row state that affects settled cells, avoiding full-list redraws on every stream chunk.
               extraData={extraData ?? renderMessageRow}
               style={styles.list}
               // On iOS a swipe down hides the keyboard, following the finger; Android keeps it open.
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
-              // Inverted, so the bottom padding is the visual top, clear of the transparent header.
               contentContainerStyle={listContentStyle}
-              // Follow changes to the recovery card while already at the newest content.
-              maintainVisibleContentPosition={liveMessageListPosition}
+              alignItemsAtEnd
+              initialScrollAtEnd
+              maintainScrollAtEnd={liveMaintainScrollAtEnd}
+              maintainScrollAtEndThreshold={0}
+              maintainVisibleContentPosition
+              estimatedItemSize={120}
+              drawDistance={500}
               scrollEventThrottle={16}
               {...scroll.liveListHandlers}
               {...mediaHandlers}
-              ListFooterComponent={loadEarlierControl ?? undefined}
-              ListHeaderComponent={listHeader}
+              ListHeaderComponent={loadEarlierControl ?? undefined}
+              ListFooterComponent={listFooter}
               renderItem={renderItem}
-              // A screenful of the newest messages draws first and the rest follow in small
-              // batches, so opening a chat neither waits on rows off screen nor stalls behind them.
-              initialNumToRender={6}
-              maxToRenderPerBatch={4}
-              // Keep three screens buffered on either side instead of React Native's default 21.
-              windowSize={7}
             />
           </ThreadScrollSurface>
         )}

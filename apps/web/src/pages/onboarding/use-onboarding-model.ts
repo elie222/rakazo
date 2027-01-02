@@ -7,6 +7,7 @@ import {
   modelHeadersInput,
   modelRoutingInput,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  OPENAI_COMPATIBLE_PROVIDER_NAME,
   offeredCreditAmounts,
   openAiCompatibleConnectReady,
   providerDisplayName,
@@ -137,15 +138,18 @@ export function useOnboardingModel({
     return popularModelProvidersFirst(
       [...seen.values()],
       (entry) => entry.provider,
-      (entry) => entry.providerName ?? entry.provider,
+      (entry) =>
+        entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+          ? OPENAI_COMPATIBLE_PROVIDER_NAME
+          : (entry.providerName ?? entry.provider),
     );
   }, [catalog]);
 
   const subscriptionSignIn = selected?.signIn !== undefined && providerAuth !== "key";
   const acceptsKey = selected?.auth !== "oauth" && providerAuth !== "sign-in";
-  // A provider tile already says "Sign in with …", so its follow-up button says what comes next.
+
   const signInLabel =
-    providerAuth === "sign-in" || provider === "openai-codex"
+    selected?.signIn !== "auth-url" && (providerAuth === "sign-in" || provider === "openai-codex")
       ? selected?.signInSetup
         ? t`Get code`
         : t`Try again`
@@ -167,7 +171,7 @@ export function useOnboardingModel({
           headers: modelHeadersInput(headerRows),
           modelId: modelId.trim(),
           apiKey: apiKey.trim() || undefined,
-          label: selected?.providerName ?? provider,
+          label: OPENAI_COMPATIBLE_PROVIDER_NAME,
           surface: analyticsSurface(),
         });
       } else if (apiKey) {
@@ -210,7 +214,7 @@ export function useOnboardingModel({
           signIn,
           label:
             option.apiLabel ??
-            (signIn ? entry.oauthLabel : undefined) ??
+            (signIn && entry.signIn !== "auth-url" ? entry.oauthLabel : undefined) ??
             providerDisplayName(
               localizeModelEntry(entry ?? { provider: option.provider }),
               option.auth,
@@ -234,7 +238,13 @@ export function useOnboardingModel({
             !MAIN_MODEL_PROVIDER_OPTIONS.some((option) => option.provider === entry.provider),
         )
         .flatMap((entry) => {
-          const item = { value: entry.provider, label: entry.providerName ?? entry.provider };
+          const item = {
+            value: entry.provider,
+            label:
+              entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+                ? OPENAI_COMPATIBLE_PROVIDER_NAME
+                : (entry.providerName ?? entry.provider),
+          };
           return [
             item,
             ...(entry.endpointPresets ?? []).map((preset) => ({
@@ -293,12 +303,17 @@ export function useOnboardingModel({
     if (value.startsWith(ENDPOINT_PRESET_OPTION))
       selectProvider(OPENAI_COMPATIBLE_PROVIDER_ID, value.slice(ENDPOINT_PRESET_OPTION.length));
     else selectProvider(value);
-    // Choosing a sign-in is the request to start it, unless the account needs a setting first.
+    // Let people compare subscriptions before starting a browser sign-in.
     const [id, auth] = value.split(":");
     const entry = catalog.find(
       (item) => item.provider === id && item.id === pickCatalogModelId(catalog, item.provider),
     );
-    if (entry?.auth !== "cli" && entry?.signIn && auth === "sign-in" && !entry.signInSetup)
+    if (
+      entry?.auth !== "cli" &&
+      entry?.signIn === "device-code" &&
+      auth === "sign-in" &&
+      !entry.signInSetup
+    )
       void startSubscriptionSignIn({
         provider: entry.provider,
         modelId: entry.id,

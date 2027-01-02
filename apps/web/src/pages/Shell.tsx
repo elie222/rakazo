@@ -80,6 +80,7 @@ import { useBrowserNotifications } from "./shell/use-browser-notifications";
 import { usePaletteActions } from "./shell/use-palette-actions";
 import { useReportedUiLocale } from "./shell/use-reported-ui-locale";
 import {
+  botPanelNeedsRoutines,
   chatSettingsOpener,
   useRightPanel,
   useRightPanelRestore,
@@ -308,6 +309,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     searchParamsRef,
     refreshBots,
     notifyBrowserForEvent,
+    routinesVisible: botPanelNeedsRoutines(panel, searchParams, userId, openSpaceId, active?.id),
   });
   const {
     editorProps: routineEditorProps,
@@ -409,7 +411,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     navigationRevision,
     overlayRevision,
     closeMobileSidebar: () => setMobileSidebarOpen(false),
-    beginSpaceSwitch: roster.beginSpaceSwitch,
+    roster,
   });
   useLayoutEffect(() => {
     openSpaceChatRef.current = openSpaceChat;
@@ -964,7 +966,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           onOpenBot={openAndRefreshBot}
         />
       </Suspense>
-
       <KeyboardShortcuts
         open={shortcutsOpen}
         onOpenChange={setShortcutsOpen}

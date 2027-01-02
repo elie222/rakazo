@@ -11,6 +11,10 @@ type State = ReturnType<Tokenizer>;
 const LINK_END = new RegExp(`[${LINK_END_PUNCTUATION}]`);
 const BARE_LINKS = new Set(["protocolAutolink", "wwwAutolink"]);
 
+function endsLink(code: Parameters<State>[0]): boolean {
+  return code !== null && code > 0 && LINK_END.test(String.fromCharCode(code));
+}
+
 /**
  * Runs a bare link's tokenizer as if the text stopped at the first mark that ends a link. The rules
  * it tries along the way see the same stop, while micromark is always handed the real character.
@@ -53,11 +57,14 @@ function endAtPunctuation(tokenize: Tokenizer): Tokenizer {
       (state: State): State =>
       (code) => {
         current = code;
-        const ends = code !== null && code > 0 && LINK_END.test(String.fromCharCode(code));
-        const next = state(ends ? null : code);
+        const next = state(endsLink(code) ? null : code);
         return finished || !next ? next : step(next);
       };
-    return step(tokenize.call(this, stopped, finish(ok), finish(nok)));
+    // GFM starts a `www` link only after a space or a few ASCII marks: these marks count as a start.
+    const context = endsLink(this.previous)
+      ? Object.create(this, { previous: { value: null } })
+      : this;
+    return step(tokenize.call(context, stopped, finish(ok), finish(nok)));
   };
 }
 

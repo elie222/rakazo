@@ -6,13 +6,13 @@ import { useModelConnectionFields } from "@rakazo/chat-ui/model-fields";
 import type { ModelApiProtocol, ModelHeaderRow } from "@rakazo/contracts";
 import {
   compatibleEndpointPresets,
+  connectionProviderName,
   matchCompatibleEndpointPreset,
   modelConnectionNames,
   modelMenuLabels,
   modelRoutingDirty,
   modelRoutingForm,
   OPENAI_COMPATIBLE_PROVIDER_ID,
-  providerDisplayName,
   savedCompatibleEndpointMatches,
 } from "@rakazo/contracts";
 import {
@@ -249,6 +249,7 @@ export default function ModelConnection() {
     openSignInPage,
     startSubscriptionSignIn,
     submitOAuthCode,
+    submittingCode,
   } = useSubscriptionSignIn({
     rpc,
     selected,
@@ -313,7 +314,7 @@ export default function ModelConnection() {
   const selectedEntry = localizeModelEntry(selected ?? { provider, providerName: "" });
   const selectedProviderLabel = credential
     ? modelConnectionNames(selectedEntry, credential).connectionName
-    : (endpointPreset?.name ?? providerDisplayName(selectedEntry));
+    : (endpointPreset?.name ?? connectionProviderName(selectedEntry));
   const { needsRouting, needsGateway, needsProject, routingReady } = modelRoutingForm(
     selected?.routingFields,
     {
@@ -648,15 +649,13 @@ export default function ModelConnection() {
   ) : null;
 
   const signInHost = oauth?.mode === "auth-url" ? new URL(oauth.verificationUri).hostname : "";
-  const needsSignInControl =
-    credential?.authKind !== "oauth" ||
-    credential.reconnectRequired ||
-    Boolean(credential.signInExpiresAt);
+  const showSignInSetup =
+    Boolean(oauth) || credential?.authKind !== "oauth" || Boolean(credential.reconnectRequired);
   const deviceCodeInstructions = t`In your browser, sign in and paste this code when asked. Then return to Rakazo.`;
   const catalogConnectionControls =
     !isOpenAiCompatible && selected ? (
       <>
-        {subscriptionSignIn && signInSetup && (oauth || needsSignInControl) ? (
+        {subscriptionSignIn && signInSetup && showSignInSetup ? (
           <SettingsGroup>
             <SettingsRow
               accessibilityRole="link"
@@ -692,15 +691,16 @@ export default function ModelConnection() {
                     placeholder={t`Paste code`}
                     placeholderTextColor={native.tertiaryLabel}
                     value={pasteCode}
+                    editable={!submittingCode}
                     onChangeText={setPasteCode}
                     autoCapitalize="none"
                     autoCorrect={false}
                     style={[styles.keyInput, styles.nestedInput]}
                   />
                   <NativeActionButton
-                    disabled={!pasteCode.trim()}
+                    disabled={submittingCode || !pasteCode.trim()}
                     fill
-                    label={t`Submit`}
+                    label={submittingCode ? t`Connecting…` : t`Submit`}
                     onPress={() => void submitOAuthCode()}
                     prominence="secondary"
                   />
@@ -731,19 +731,19 @@ export default function ModelConnection() {
                 prominence="secondary"
               />
             </View>
-          ) : needsSignInControl ? (
+          ) : (
             <ModelSignInAction
               authKind={credential?.authKind}
               signInExpiresAt={credential?.signInExpiresAt}
               reconnectRequired={credential?.reconnectRequired}
               busy={busy}
               oauthPending={oauthPending}
-              hasSetup={Boolean(signInSetup)}
+              hasSetup={Boolean(signInSetup) && showSignInSetup}
               oauthLabel={selected.oauthLabel}
               onStart={() => void startSubscriptionSignIn()}
               secondaryStyle={styles.secondary}
             />
-          ) : null
+          )
         ) : null}
         {credential?.authKind === "oauth" && (credential.daybreakControl || credential.daybreak) ? (
           <DaybreakConnectionSection

@@ -4,20 +4,7 @@ import { displayName, matchUiLocale, textDirectionForLocale, translate } from "@
 import { webLightTokens as lightTokens, webDarkTokens } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { Fragment } from "react";
-import {
-  Body,
-  Container,
-  Button as EmailButton,
-  Head,
-  Hr,
-  Html,
-  Img,
-  Link,
-  render,
-  Section,
-  Text,
-  toPlainText,
-} from "react-email";
+import { EmailButton, Img, Link, loadEmailLibrary, Section, Text } from "./email-elements.js";
 import { AR_MESSAGES } from "./locales/ar.js";
 import { DE_MESSAGES } from "./locales/de.js";
 import { ES_MESSAGES } from "./locales/es.js";
@@ -119,6 +106,7 @@ export async function message(
   unsubscribeUrl?: string,
   image?: { src: string; alt: string },
 ): Promise<TransactionalEmail> {
+  const { Body, Container, Head, Hr, Html, render, toPlainText } = await loadEmailLibrary();
   const html = await render(
     <Html lang={locale} dir={textDirectionForLocale(locale)}>
       <Head>

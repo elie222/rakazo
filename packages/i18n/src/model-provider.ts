@@ -7,7 +7,7 @@ import type {
   ModelRoleView,
   ModelTestResult,
 } from "@rakazo/contracts";
-import { organizationModelProviders, providerDisplayName } from "@rakazo/contracts";
+import { connectionProviderName, organizationModelProviders } from "@rakazo/contracts";
 import { moreModelsSectionState, popularModelProvidersFirst } from "@rakazo/core";
 
 export function localizeModelEntry<
@@ -34,7 +34,7 @@ export function organizationProviderChoices(catalog: readonly ModelCatalogEntry[
         ).values(),
       ].map((entry) => ({
         id: entry.provider,
-        name: providerDisplayName(localizeModelEntry(entry)),
+        name: connectionProviderName(localizeModelEntry(entry)),
       })),
       (entry) => entry.id,
       (entry) => entry.name,

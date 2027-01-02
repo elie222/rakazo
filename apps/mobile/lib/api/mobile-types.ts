@@ -51,6 +51,7 @@ export type MobileBot = Pick<
       | "isPrimary"
       | "canBePrimary"
       | "proactiveEnabled"
+      | "spaceShared"
       | "conversationMode"
       | "parentBotId"
       | "spaceId"

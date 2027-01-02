@@ -15,6 +15,7 @@ import {
   SandboxAllowanceUsedError,
   SandboxDamagedError,
   SandboxMemoryFullError,
+  SandboxProviderAccountError,
   SandboxSizeUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
@@ -2497,6 +2498,28 @@ describe("Team Computer wake", () => {
     }
   }
 
+  it.each([
+    ["the deployment's account", new SandboxProviderAccountError(), false],
+    ["the person's own account", new SandboxProviderAccountError({ ownAccount: true }), true],
+  ])(
+    "says whose account refused when a start is refused for billing (%s)",
+    async (_, error, ownAccount) => {
+      const harness = wakeHarness("stopped");
+      harness.sandbox.provision = vi.fn().mockRejectedValue(error);
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", sinks: [sink] }));
+      try {
+        await expect(boot(harness)).rejects.toBeInstanceOf(SandboxProviderAccountError);
+      } finally {
+        installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
+      }
+
+      expect(sink.events).toContainEqual(
+        expect.objectContaining({ message: "computer.provision_failed", ownAccount }),
+      );
+    },
+  );
+
   it.each([false, true])(
     "renews a running guest only within allowance or on its own connection (own: %s)",
     async (ownConnection) => {
@@ -3433,12 +3456,15 @@ describe("computer execution leases", () => {
     });
     expect(prisma.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
-          computerId: "computer-1",
-          botId: "bot-1",
-          runId: "run-1",
-          fence: 1,
-        }),
+        data: [
+          expect.objectContaining({
+            computerId: "computer-1",
+            botId: "bot-1",
+            runId: "run-1",
+            fence: 1,
+          }),
+        ],
+        skipDuplicates: true,
         select: { fence: true },
       }),
     );
@@ -3488,7 +3514,7 @@ describe("computer execution leases", () => {
       computer: {
         findUniqueOrThrow: vi.fn().mockResolvedValue({ scope: "team", state: "running" }),
       },
-      computerExecutionLease: { create, updateMany, updateManyAndReturn },
+      computerExecutionLease: { createManyAndReturn: create, updateMany, updateManyAndReturn },
     };
     const prisma = {
       ...client,
@@ -4080,9 +4106,9 @@ function leasePrisma(options: {
     .mockResolvedValue(options.reclaim ? [{ fence: options.fence ?? 1 }] : []);
   const create = vi.fn().mockImplementation(async () => {
     if (options.uniqueConflict) {
-      throw Object.assign(new Error("unique"), { code: "P2002" });
+      return [];
     }
-    return { fence: 1 };
+    return [{ fence: 1 }];
   });
   const findUniqueOrThrow = vi.fn().mockResolvedValue({
     scope: options.scope,
@@ -4095,7 +4121,12 @@ function leasePrisma(options: {
     bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot-1" }) },
     run: { update: vi.fn().mockResolvedValue({}) },
     computer: { findUniqueOrThrow, findFirst: computerFindFirst },
-    computerExecutionLease: { updateManyAndReturn, create, updateMany, deleteMany },
+    computerExecutionLease: {
+      updateManyAndReturn,
+      createManyAndReturn: create,
+      updateMany,
+      deleteMany,
+    },
   };
   return {
     client: {

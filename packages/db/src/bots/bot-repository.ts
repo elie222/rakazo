@@ -328,6 +328,11 @@ export function createRepos(
               isDefault: true,
               createdByUserId: true,
               organization: { select: { slug: true } },
+              memberships: {
+                where: { userId: { not: actor.userId } },
+                select: { id: true },
+                take: 1,
+              },
             },
           },
           thread: { include: { reads: readStateFor(actor.userId) } },
@@ -400,17 +405,23 @@ export function createRepos(
       );
       const canManageAccess = canManageBotAccessRecord(bot, actor.userId, spaceOwner);
       const canEdit = canEditBotRecord(bot, actor.userId, spaceOwner, bot.members?.[0]?.role);
+      const spaceShared = (bot.space?.memberships?.length ?? 0) > 0;
+      const canBePrimary =
+        Boolean(bot.space?.isDefault) &&
+        bot.space?.createdByUserId === actor.userId &&
+        bot.space?.organization?.slug === personalOrganizationSlug(actor.userId) &&
+        bot.userId === actor.userId &&
+        (isPrivateBot(bot) || !spaceShared) &&
+        !bot.archivedAt;
       return {
         ...mapped,
-        isPrimary: bot.primaryForUserId === actor.userId,
-        proactiveEnabled: bot.primaryForUserId === actor.userId && bot.proactiveEnabled,
-        canBePrimary:
-          bot.space?.isDefault &&
-          bot.space.createdByUserId === actor.userId &&
-          bot.space.organization?.slug === personalOrganizationSlug(actor.userId) &&
-          bot.userId === actor.userId &&
-          isPrivateBot(bot) &&
-          !bot.archivedAt,
+        isPrimary: bot.primaryForUserId === actor.userId && (isPrivateBot(bot) || !spaceShared),
+        proactiveEnabled:
+          bot.primaryForUserId === actor.userId &&
+          bot.proactiveEnabled &&
+          (isPrivateBot(bot) || !spaceShared),
+        canBePrimary,
+        spaceShared,
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),
         canChangeConversationMode: canManageAccess,
         canEdit,

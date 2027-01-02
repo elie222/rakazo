@@ -25,6 +25,26 @@ describe("modelMark", () => {
     ).toBeUndefined();
   });
 
+  it("resolves provider brand marks including hosted compatible presets", () => {
+    expect(modelMark({ provider: "amazon-bedrock" })).toBeDefined();
+    expect(modelMark({ provider: "azure" })).toBeDefined();
+    expect(modelMark({ provider: "cerebras" })).toBeDefined();
+    expect(modelMark({ provider: "cloudflare-workers-ai" })).toBe(
+      modelMark({ provider: "cloudflare-ai-gateway" }),
+    );
+    expect(modelMark({ provider: "kimi-coding" })).toBe(modelMark({ provider: "moonshotai" }));
+    expect(modelMark({ provider: "qwen-token-plan-individual" })).toBe(
+      modelMark({ provider: "qwen" }),
+    );
+    expect(
+      modelMark({ provider: "openai-compatible", providerName: "Ollama Cloud" }),
+    ).toBeDefined();
+    expect(modelMark({ provider: "openai-compatible", providerName: "DeepInfra" })).toBeDefined();
+    expect(
+      modelMark({ provider: "openai-compatible", providerName: "OpenAI-compatible" }),
+    ).toBeUndefined();
+  });
+
   it("has no mark for a maker it does not know", () => {
     expect(modelMark({ provider: "my-server", modelId: "local-model" })).toBeUndefined();
   });

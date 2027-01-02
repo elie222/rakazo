@@ -164,6 +164,7 @@ export class MeetingService {
     return {
       enabled,
       ...(funded !== null &&
+        funded >= START_MIN_SECONDS &&
         funded < MEETING_SESSION_DURATION / 1000 && { availableSeconds: funded }),
       setupRequired: enabled
         ? undefined

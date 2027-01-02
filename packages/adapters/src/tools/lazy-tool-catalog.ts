@@ -369,7 +369,8 @@ export function resolveCatalogCall(
   let parsed: Record<string, unknown>;
   try {
     parsed = parseConnectorToolArgs(schema, args as Record<string, unknown>);
-  } catch {
+  } catch (error) {
+    if (!(error instanceof InvalidToolArgsError)) throw error;
     // Only arguments that fail as sent are coerced, so a valid call is never altered.
     parsed = parseConnectorToolArgs(
       schema,
@@ -486,8 +487,8 @@ export function parseConnectorToolArgs(
       "Tool schema is unsupported: patternProperties with additionalProperties false",
     );
   }
-  const hoisted = hoistPointerRefs(inputSchema);
-  const relaxed = relaxNot(hoisted);
+  const hoisted = hoistPointerRefs(expandRequiredOnlyUnions(inputSchema));
+  const relaxed = relaxForZod(hoisted);
   const parsed = z.fromJSONSchema(stripSchemaDefaults(relaxed ?? hoisted) as never).safeParse(args);
   if (!parsed.success) throw invalidToolArgs(parsed.error);
   if (relaxed && !Check(inputSchema, parsed.data)) {
@@ -502,8 +503,10 @@ export function parseConnectorToolArgs(
   return parsed.data as Record<string, unknown>;
 }
 
+class InvalidToolArgsError extends Error {}
+
 function invalidToolArgs(error: Parameters<typeof z.prettifyError>[0]): Error {
-  return new Error(`Tool arguments are invalid: ${z.prettifyError(error)}`);
+  return new InvalidToolArgsError(`Tool arguments are invalid: ${z.prettifyError(error)}`);
 }
 
 // Values under these keywords are data, so a `$ref` key inside them is not a reference.
@@ -546,18 +549,40 @@ function stripSchemaDefaults(root: JsonObject): JsonObject {
   return walk(root) as JsonObject;
 }
 
-/** Zod cannot express `not` (except `{}`). When a schema uses it, return a looser copy Zod can
- * parse, or undefined when there is nothing to relax. Branches told apart only by `not` overlap
- * without it, so `oneOf` becomes `anyOf`. The caller must check the original schema too. */
-function relaxNot(root: JsonObject): JsonObject | undefined {
+/** Zod rejects `not` (except `{}`), `if`/`then`/`else`, `dependentSchemas`/`dependentRequired`,
+ * and `unevaluatedProperties`/`unevaluatedItems`. When a schema uses any of them, return a looser
+ * copy Zod can parse, or undefined when there is nothing to relax. Branches told apart only by
+ * relaxed keywords overlap without them, so `oneOf` becomes `anyOf`. The caller must check the
+ * original schema too. */
+function relaxForZod(root: JsonObject): JsonObject | undefined {
   let found = false;
   const walk = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(walk);
     if (!isRecord(node)) return node;
-    const { not, oneOf, ...rest } = mapSubschemas(node, walk);
-    if (not !== undefined && !(isRecord(node.not) && Object.keys(node.not).length === 0)) {
+    const {
+      not,
+      if: ifSchema,
+      then: thenSchema,
+      else: elseSchema,
+      dependentSchemas,
+      dependentRequired,
+      unevaluatedProperties,
+      unevaluatedItems,
+      ...kept
+    } = node;
+    if (
+      (not !== undefined && !(isRecord(not) && Object.keys(not).length === 0)) ||
+      ifSchema !== undefined ||
+      thenSchema !== undefined ||
+      elseSchema !== undefined ||
+      dependentSchemas !== undefined ||
+      dependentRequired !== undefined ||
+      unevaluatedProperties !== undefined ||
+      unevaluatedItems !== undefined
+    ) {
       found = true;
     }
+    const { oneOf, ...rest } = mapSubschemas(kept, walk);
     if (oneOf === undefined) return rest;
     if (rest.anyOf === undefined) return { ...rest, anyOf: oneOf };
     const allOf = Array.isArray(rest.allOf) ? rest.allOf : [];
@@ -565,6 +590,61 @@ function relaxNot(root: JsonObject): JsonObject | undefined {
   };
   const relaxed = walk(root) as JsonObject;
   return found ? relaxed : undefined;
+}
+
+const REQUIRED_ONLY_BRANCH_KEYWORDS = new Set(["required", "title", "description", "$comment"]);
+// Expanded union branches share subtrees, but downstream schema walks and Zod's
+// fromJSONSchema visit every occurrence. Cap the walk so repeated nested unions
+// cannot explode exponentially.
+const MAX_SCHEMA_WALK_NODES = 50_000;
+
+/** Zod's fromJSONSchema drops the object type from a oneOf/anyOf branch that only lists
+ * required keys, so every branch becomes an empty object and an exclusive union rejects any
+ * argument. Expand those branches to full object variants of their parent schema. */
+function expandRequiredOnlyUnions(root: JsonObject): JsonObject {
+  let expandedEntries = 0;
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (!isRecord(node)) return node;
+    const result = mapSubschemas(node, walk);
+    if (result.type !== "object" || !isRecord(result.properties)) return result;
+    for (const keyword of ["oneOf", "anyOf"] as const) {
+      const branches = result[keyword];
+      if (
+        !Array.isArray(branches) ||
+        branches.length === 0 ||
+        !branches.every(
+          (branch) =>
+            isRecord(branch) &&
+            Array.isArray(branch.required) &&
+            branch.required.length > 0 &&
+            branch.required.every((name) => typeof name === "string") &&
+            Object.keys(branch).every((key) => REQUIRED_ONLY_BRANCH_KEYWORDS.has(key)),
+        )
+      ) {
+        continue;
+      }
+      const base: JsonObject = { ...result };
+      delete base.oneOf;
+      delete base.anyOf;
+      delete base.required;
+      // Bound copied properties before building branches so a wide parent schema with many
+      // branches cannot allocate millions of entries before hoistPointerRefs caps the walk.
+      expandedEntries += branches.length * (Object.keys(base).length + 1);
+      if (expandedEntries > MAX_SCHEMA_WALK_NODES) {
+        throw new Error("Tool schema is too complex to validate");
+      }
+      // Keep the parent's required list in place instead of copying it into every branch:
+      // it still applies to the parent object, and duplicating a large list per branch can
+      // amplify memory use before hoistPointerRefs bounds the walk.
+      result[keyword] = branches.map((branch) => ({
+        ...base,
+        ...(branch as JsonObject),
+      }));
+    }
+    return result;
+  };
+  return walk(root) as JsonObject;
 }
 
 /** Zod resolves only `#` and `#/$defs/<name>` refs, but a valid schema may point anywhere in
@@ -583,7 +663,11 @@ function hoistPointerRefs(root: Record<string, unknown>): Record<string, unknown
   const hoistedNames = new Map<unknown, string>();
   const hoisted: Record<string, unknown> = {};
 
+  let visited = 0;
   const walk = (node: unknown): unknown => {
+    if (visited++ >= MAX_SCHEMA_WALK_NODES) {
+      throw new Error("Tool schema is too complex to validate");
+    }
     if (Array.isArray(node)) return node.map(walk);
     if (node == null || typeof node !== "object") return node;
     const result = mapSubschemas(node, walk);

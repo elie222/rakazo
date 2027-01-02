@@ -273,8 +273,7 @@ async function ownKeySnapshot(
     : trial
       ? z.coerce.date().parse(subscription.startTime)
       : order!.periodStartsAt;
-  const paid =
-    access && !trial && subscription.subscriptionState !== "SUBSCRIPTION_STATE_IN_GRACE_PERIOD";
+  const paid = access && !trial;
   return storeSubscriptionSnapshot({
     prefix: "play",
     idSource: purchaseToken,
@@ -282,19 +281,19 @@ async function ownKeySnapshot(
     priceId: `${item.productId}:${item.offerDetails!.basePlanId}`,
     status,
     plan,
-    trialEndsAt: trial ? expiresAt : null,
+    trialEndsAt: trial && access ? expiresAt : null,
     currentPeriodStartsAt,
     currentPeriodEndsAt: expiresAt,
     cancelAtPeriodEnd:
       access &&
       (subscription.subscriptionState === "SUBSCRIPTION_STATE_CANCELED" ||
         item.autoRenewingPlan?.autoRenewEnabled === false),
-    endedAt: status === "canceled" ? expiresAt : null,
+    endedAt: status === "canceled" ? (unexpired ? new Date(now) : expiresAt) : null,
     ...(paid && order ? { paidAt: order.paidAt } : {}),
   });
 }
 
-/** Play keeps access through a grace period and after a cancellation until the period ends. */
+/** Play keeps access after a cancellation until the period ends, but failed payments cancel immediately. */
 function playStatus(
   state: string,
   unexpired: boolean,
@@ -303,9 +302,10 @@ function playStatus(
   const live = trial ? "trialing" : "active";
   switch (state) {
     case "SUBSCRIPTION_STATE_ACTIVE":
-    case "SUBSCRIPTION_STATE_IN_GRACE_PERIOD":
     case "SUBSCRIPTION_STATE_CANCELED":
       return unexpired ? live : "canceled";
+    case "SUBSCRIPTION_STATE_IN_GRACE_PERIOD":
+      return "canceled";
     case "SUBSCRIPTION_STATE_ON_HOLD":
       return "past_due";
     case "SUBSCRIPTION_STATE_PAUSED":

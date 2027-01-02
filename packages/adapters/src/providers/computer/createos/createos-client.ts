@@ -17,6 +17,7 @@ import {
   parseCreateOSFailure,
   readCreateOSErrorBody,
   readCreateOSJson,
+  sanitizeCreateOSDetail,
 } from "./createos-response.js";
 
 export const CREATEOS_WORKSPACE = "/home/desktop/rakazo-home";
@@ -52,6 +53,14 @@ export interface CreateOSExecResponse {
 export class CreateOSClient {
   readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
+
+  private detail(text: string): string {
+    return sanitizeCreateOSDetail(text, [
+      this.options.apiKey,
+      this.options.baseUrl ?? "",
+      this.baseUrl,
+    ]);
+  }
 
   constructor(
     private readonly options: CreateOSSandboxProviderOptions,
@@ -140,14 +149,16 @@ export class CreateOSClient {
     }
     if (payload.status && payload.status !== "success") {
       throw new Error(
-        payload.message ||
-          (typeof payload.data === "string"
-            ? payload.data
-            : "CreateOS response was not successful"),
+        this.detail(
+          payload.message ||
+            (typeof payload.data === "string"
+              ? payload.data
+              : "CreateOS response was not successful"),
+        ),
       );
     }
     if (payload.data !== undefined) return payload.data as T;
-    throw new Error(payload.message || "CreateOS response was not successful");
+    throw new Error(this.detail(payload.message || "CreateOS response was not successful"));
   }
 
   /**
@@ -201,7 +212,7 @@ export class CreateOSClient {
       const failure = parseCreateOSFailure(await readCreateOSErrorBody(response, signal));
       throw new CreateOSHttpError(
         response.status,
-        failure.detail || response.statusText,
+        failure.detail ? this.detail(failure.detail) : response.statusText,
         failure.code,
       );
     }

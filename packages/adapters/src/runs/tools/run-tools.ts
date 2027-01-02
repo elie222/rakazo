@@ -1,6 +1,6 @@
 import type { AgentToolExecutionObserver } from "@rakazo/adapter-kit";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
-import { finishQueryTiming, withQueryTiming } from "@rakazo/db";
+import { finishQueryTiming, isPrivateBot, isSoloPersonalSpace, withQueryTiming } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   isInternalTermination,
@@ -42,6 +42,7 @@ import { recordOutsideText } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
 import { locationInputRefusal, refusal, refusalCode } from "../turn/tool-refusal.js";
+import { toolResultError } from "../turn/tool-result-error.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolHandler } from "./run-tool-gate.js";
 import { gateToolCall } from "./run-tool-gate.js";
@@ -339,8 +340,12 @@ async function dispatchTimedTool(
   };
   const refuse = logRefusal;
   if (isPersonalCheckIn(ctx.run)) {
+    const allowedMember = isPrivateBot(ctx.bot)
+      ? ctx.privateMemberUserId === ctx.run.userId
+      : ctx.bot.primaryForUserId === ctx.run.userId &&
+        (await isSoloPersonalSpace(ctx.deps.prisma, ctx.bot.spaceId, ctx.run.userId));
     if (
-      ctx.privateMemberUserId !== ctx.run.userId ||
+      !allowedMember ||
       ctx.bot.userId !== ctx.run.userId ||
       toolHandler(name) !== connectorTool ||
       !ctx.tools.connector.has(name)
@@ -464,7 +469,7 @@ async function dispatchTimedTool(
   let outcome: "success" | "failure" = "failure";
   try {
     const result = await runHandler();
-    if (!isToolError(result)) outcome = "success";
+    if (!isToolError(result) && toolResultError(result) === undefined) outcome = "success";
     return result;
   } finally {
     advance("audit");

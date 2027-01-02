@@ -175,13 +175,15 @@ export class TinyAsrSpeechRecognition {
 
   stop() {
     if (!this.active || this.stopping) return;
+    // Nothing is captured yet, so there are no last words to wait for. A download
+    // under way is left to finish for the next press.
+    if (!this.processor || !sharedClient) {
+      this.finish();
+      return;
+    }
     this.stopping = true;
     this.stopAudioCapture();
-    if (sharedClient) {
-      sharedClient.worker.postMessage({ type: "stop" } satisfies TinyAsrWorkerRequest);
-    } else {
-      this.finish();
-    }
+    sharedClient.worker.postMessage({ type: "stop" } satisfies TinyAsrWorkerRequest);
   }
 
   abort() {

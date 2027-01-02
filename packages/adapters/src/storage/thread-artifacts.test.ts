@@ -8,9 +8,11 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import {
   attachWorkspaceFileToThread,
   createEarlierFileQueue,
+  listCurrentTurnFiles,
   listRecentThreadFiles,
   materializeCurrentTurnFiles,
   materializeEarlierFiles,
@@ -255,6 +257,54 @@ describe("current-turn thread files", () => {
       materializeCurrentTurnFiles({ ...deps, maxUploadSizeBytes: 2 * 1024 * 1024 }, blocks, input),
     ).rejects.toThrow("2 MiB limit");
     expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("leaves out a file too large for the computer, says so, and copies the rest", async () => {
+    const rows = [
+      { id: "big", name: "talk.mp4", mimeType: "video/mp4", size: 20 * 1024 * 1024 },
+      { id: "small", name: "notes.txt", mimeType: "text/plain", size: 4 },
+    ].map((row) => ({ ...row, storageKey: row.id }));
+    const blocks: MessageBlock[] = rows.map(({ id, name, mimeType, size }) => ({
+      kind: "file",
+      artifactId: id,
+      name,
+      mimeType,
+      size,
+    }));
+    const get = vi.fn().mockResolvedValue(new Uint8Array(4));
+    const writeFile = vi.fn();
+    const deps = {
+      prisma: {
+        artifact: { findMany: vi.fn().mockResolvedValue(rows) },
+      } as unknown as PrismaClient,
+      artifacts: { get } as unknown as ArtifactStore,
+      sandbox: { writeFile } as unknown as SandboxProvider,
+    };
+    const context = {
+      operationId: "run-1",
+      traceId: "run-1",
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+    };
+
+    const copied = await materializeCurrentTurnFiles(deps, blocks, {
+      context,
+      computer: async () => ({ id: "computer-1", kind: "desktop" }) as ComputerRef,
+      computerMode: "dedicated",
+    });
+
+    expect(copied.map((file) => file.name)).toEqual(["notes.txt"]);
+    expect(get).toHaveBeenCalledExactlyOnceWith("small", context);
+    expect(writeFile).toHaveBeenCalledOnce();
+    const instruction = currentTurnFilesInstruction(
+      await listCurrentTurnFiles(deps, blocks, context),
+      sandboxKindCapabilities("desktop").maxFileBytes,
+    );
+    expect(instruction).toContain("talk.mp4");
+    expect(instruction).not.toContain("attachments/big.mp4");
+    expect(instruction).toContain('"attachments/small.txt"');
   });
 
   it.each(["none", "checkpoint", "commit"])(

@@ -4,150 +4,7 @@ import { canonicalPiProviderId } from "@rakazo/contracts";
 
 /** Apply provider protocol capabilities before catalog and runtime selection. */
 export function applyPiModelCompatibility(models: MutableModels): MutableModels {
-  // Prefer Pi's native entry once it ships. Keep each endpoint's own protocol and limits.
-  for (const target of [
-    { provider: "openai", id: "gpt-6.3-astra", baseId: "gpt-6.2-astra", name: "GPT-6.3 Astra" },
-    {
-      provider: "openai-codex",
-      id: "gpt-6.3-astra",
-      baseId: "gpt-6.2-astra",
-      name: "GPT-6.3 Astra",
-    },
-    {
-      provider: "openrouter",
-      id: "openai/gpt-6.3-astra",
-      baseId: "openai/gpt-6.2-astra",
-      name: "OpenAI: GPT-6.3 Astra",
-    },
-  ] as const) {
-    const endpoint = models.getProvider?.(target.provider);
-    if (!endpoint) continue;
-    const current = endpoint.getModels();
-    const base = current.find((model) => model.id === target.baseId);
-    if (!base || current.some((model) => model.id === target.id)) continue;
-    // https://developers.openai.com/api/docs/models/gpt-6.3-astra
-    const astra: Model<Api> = {
-      ...base,
-      id: target.id,
-      name: target.name,
-      contextWindow:
-        target.provider === "openai" || target.provider === "openrouter"
-          ? 1_050_000
-          : base.contextWindow,
-      thinkingLevelMap: { ...base.thinkingLevelMap, minimal: null },
-      cost: {
-        input: 8,
-        output: 40,
-        cacheRead: 0.4,
-        cacheWrite: 10,
-        tiers: [
-          { inputTokensAbove: 272_000, input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 },
-        ],
-      },
-    };
-    models.setProvider({
-      ...endpoint,
-      getModels: () => [...current, astra],
-      getAllModels: () => [...(endpoint.getAllModels?.() ?? current), astra],
-    });
-  }
-  // Pi's catalog predates Claude Opus 5.6 and Sonnet 5.6, which keep their 5.5 model's limits,
-  // prices and request rules; prefer its native entries once it ships them.
-  // https://platform.claude.com/docs/en/models/overview
-  for (const target of [
-    {
-      provider: "anthropic",
-      pairs: [
-        ["claude-opus-5-6", "Claude Opus 5.6", "claude-opus-5-5"],
-        ["claude-sonnet-5-6", "Claude Sonnet 5.6", "claude-sonnet-5-5"],
-      ],
-    },
-    {
-      provider: "openrouter",
-      pairs: [
-        ["anthropic/claude-opus-5.6", "Anthropic: Claude Opus 5.6", "anthropic/claude-opus-5.5"],
-        [
-          "anthropic/claude-sonnet-5.6",
-          "Anthropic: Claude Sonnet 5.6",
-          "anthropic/claude-sonnet-5.5",
-        ],
-      ],
-    },
-    {
-      provider: "vercel-ai-gateway",
-      pairs: [
-        ["anthropic/claude-opus-5.6", "Claude Opus 5.6", "anthropic/claude-opus-5.5"],
-        ["anthropic/claude-sonnet-5.6", "Claude Sonnet 5.6", "anthropic/claude-sonnet-5.5"],
-      ],
-    },
-  ] as const) {
-    const endpoint = models.getProvider?.(target.provider);
-    if (!endpoint) continue;
-    const current = endpoint.getModels();
-    const added = target.pairs.flatMap(([id, name, baseId]): Model<Api>[] => {
-      const base = current.find((model) => model.id === baseId);
-      return base && !current.some((model) => model.id === id) ? [{ ...base, id, name }] : [];
-    });
-    if (added.length > 0) {
-      models.setProvider({
-        ...endpoint,
-        getModels: () => [...current, ...added],
-        getAllModels: () => [...(endpoint.getAllModels?.() ?? current), ...added],
-      });
-    }
-  }
-  // Pi's catalog predates Mistral 5 Nano and Flash; prefer its native entries once it ships them.
-  // https://docs.mistral.ai/models/mistral-5-nano
-  const mistral = models.getProvider?.("mistral");
-  if (mistral) {
-    const current = mistral.getModels();
-    const base = current.find((model) => model.id === "mistral-large-latest");
-    if (base) {
-      const added = (
-        [
-          [
-            "mistral-5-nano",
-            "Mistral 5 Nano",
-            { input: 0.105, output: 0.3, cacheRead: 0.0125, cacheWrite: 0 },
-          ],
-          [
-            "mistral-5-flash",
-            "Mistral 5 Flash",
-            { input: 0.21, output: 0.6, cacheRead: 0.025, cacheWrite: 0 },
-          ],
-        ] as const
-      )
-        .filter(([id]) => !current.some((model) => model.id === id))
-        .map(
-          ([id, name, cost]): Model<Api> => ({
-            ...base,
-            id,
-            name,
-            reasoning: true,
-            thinkingLevelMap: {
-              off: null,
-              minimal: null,
-              low: "low",
-              medium: null,
-              high: "high",
-              xhigh: null,
-              max: "max",
-            },
-            contextWindow: 1_048_576,
-            maxTokens: 256_000,
-            cost,
-          }),
-        );
-      if (added.length > 0) {
-        models.setProvider({
-          ...mistral,
-          getModels: () => [...current, ...added],
-          getAllModels: () => [...(mistral.getAllModels?.() ?? current), ...added],
-        });
-      }
-    }
-  }
-  // Pi's catalog predates Gemini Helium; prefer each provider's native entry once it ships.
+  // Pi's catalog predates Gemini Helium on Vertex; prefer its native entry once it ships.
   // https://aistudio.google.com/docs/whats-new-gemini-helium
   for (const target of GEMINI_HELIUM_TARGETS) {
     const endpoint = models.getProvider?.(target.provider);
@@ -160,9 +17,6 @@ export function applyPiModelCompatibility(models: MutableModels): MutableModels 
       ...base,
       id: target.id,
       name: target.name,
-      ...("contextWindow" in target ? { contextWindow: target.contextWindow } : {}),
-      ...("maxTokens" in target ? { maxTokens: target.maxTokens } : {}),
-      ...("cost" in target ? { cost: target.cost } : {}),
       ...(base.thinkingLevelMap
         ? { thinkingLevelMap: { ...base.thinkingLevelMap, minimal: "minimal" as const } }
         : {}),
@@ -265,40 +119,11 @@ function defaultsToDeveloperRole(model: Model<Api>): boolean {
 }
 
 const GOOGLE_APIS = new Set(["google-generative-ai", "google-vertex"]);
-const GOOGLE_EFFORTS = new Set(["minimal", "low", "medium", "high"]);
+const GOOGLE_EFFORTS = new Set(["minimal", "low", "medium", "high", "xhigh"]);
 
 const GEMINI_HELIUM_TARGETS = [
-  { provider: "google", baseId: "gemini-4-hydrogen", id: "gemini-helium", name: "Gemini Helium" },
   {
     provider: "google-vertex",
-    baseId: "gemini-4-hydrogen",
-    id: "gemini-helium",
-    name: "Gemini Helium",
-  },
-  {
-    provider: "opencode",
-    baseId: "gemini-4-hydrogen",
-    id: "gemini-helium",
-    name: "Gemini Helium",
-  },
-  {
-    provider: "openrouter",
-    baseId: "google/gemini-4-hydrogen",
-    id: "google/gemini-helium",
-    name: "Google: Gemini Helium",
-    maxTokens: 65_536,
-    cost: { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
-  },
-  {
-    provider: "vercel-ai-gateway",
-    baseId: "google/gemini-4-hydrogen",
-    id: "google/gemini-helium",
-    name: "Gemini Helium",
-    contextWindow: 1_048_576,
-    maxTokens: 1_048_576,
-  },
-  {
-    provider: "github-copilot",
     baseId: "gemini-4-hydrogen",
     id: "gemini-helium",
     name: "Gemini Helium",

@@ -12,7 +12,7 @@ import { normalizeContext } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { describe, expect, it } from "vitest";
 import { extractDsmlToolCalls, parseDsmlToolCalls } from "./pi-dsml-tool-calls.js";
-import { reliableModelStream } from "./pi-runtime-stream.js";
+import { mayEmitDsmlToolCalls, reliableModelStream } from "./pi-runtime-stream.js";
 
 const base = {
   role: "assistant",
@@ -318,4 +318,110 @@ describe("DSML tool-call recovery", () => {
       }),
     ]);
   });
+
+  const leakedDsml =
+    '<｜DSML｜calls><｜DSML｜invoke name="ask_user"><｜DSML｜parameter name="question" string="true">Which?</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜calls>';
+
+  const transcriptWithAskUser = () =>
+    normalizeContext({
+      systemPrompt: "Be helpful.",
+      tools: [
+        {
+          name: "ask_user",
+          description: "Ask the user",
+          parameters: { type: "object", properties: {} },
+        },
+      ],
+      messages: [{ role: "user", content: "Quote the untrusted text.", timestamp: 0 }],
+    });
+
+  it.each([
+    { provider: "anthropic", api: "anthropic-messages", id: "claude-sonnet-4-5" },
+    { provider: "openai", api: "openai-responses", id: "gpt-5.2" },
+    { provider: "openai-codex", api: "openai-codex-responses", id: "gpt-5.2-codex" },
+    { provider: "google", api: "google-generative-ai", id: "gemini-2.5-pro" },
+    { provider: "google-vertex", api: "google-vertex", id: "gemini-2.5-pro" },
+    { provider: "openrouter", api: "openai-completions", id: "anthropic/claude-sonnet-4.5" },
+    { provider: "openai-compatible", api: "anthropic-messages", id: "claude-sonnet-4-5" },
+    { provider: "openai-compatible", api: "openai-responses", id: "gpt-5.2" },
+    { provider: "openai-compatible", api: "openai-completions", id: "custom-vllm-model" },
+    { provider: "local", api: "openai-completions", id: "qwen2.5-coder:32b" },
+  ] as const)(
+    "does not promote DSML text into tool calls for $provider ($api / $id)",
+    async ({ provider, api, id }) => {
+      const model = {
+        id,
+        provider,
+        api,
+        maxTokens: 4096,
+        reasoning: false,
+      } as Model<Api>;
+      expect(mayEmitDsmlToolCalls(model)).toBe(false);
+
+      const stream = reliableModelStream(
+        {} as Models,
+        model,
+        transcriptWithAskUser(),
+        undefined,
+        undefined,
+        undefined,
+        () => upstream([leakedDsml]),
+      );
+      const events: AssistantMessageEvent[] = [];
+      for await (const event of stream) events.push(event);
+      const result = await stream.result();
+
+      expect(textDeltas(events)).toBe(leakedDsml);
+      expect(result.stopReason).toBe("stop");
+      expect(result.content).toEqual([{ type: "text", text: leakedDsml }]);
+    },
+  );
+
+  it.each([
+    { provider: "deepseek", api: "openai-completions", id: "deepseek-chat" },
+    { provider: "openrouter", api: "openai-completions", id: "deepseek/deepseek-chat-v3-0324" },
+    {
+      provider: "fireworks",
+      api: "openai-completions",
+      id: "accounts/fireworks/models/DeepSeek-V3",
+    },
+    { provider: "amazon-bedrock", api: "bedrock-converse-stream", id: "deepseek.v3-v1:0" },
+    { provider: "openai-compatible", api: "openai-completions", id: "deepseek-ai/DeepSeek-V3" },
+    { provider: "local", api: "openai-completions", id: "deepseek-r1:32b" },
+  ] as const)(
+    "parses leaked DSML tool calls for $provider ($api / $id)",
+    async ({ provider, api, id }) => {
+      const model = {
+        id,
+        provider,
+        api,
+        maxTokens: 4096,
+        reasoning: false,
+      } as Model<Api>;
+      expect(mayEmitDsmlToolCalls(model)).toBe(true);
+
+      const stream = reliableModelStream(
+        {} as Models,
+        model,
+        transcriptWithAskUser(),
+        undefined,
+        undefined,
+        undefined,
+        () => upstream([leakedDsml]),
+      );
+      const events: AssistantMessageEvent[] = [];
+      for await (const event of stream) events.push(event);
+      const result = await stream.result();
+
+      expect(textDeltas(events)).toBe("");
+      expect(result.stopReason).toBe("toolUse");
+      expect(result.content).toEqual([
+        expect.objectContaining({
+          type: "toolCall",
+          name: "ask_user",
+          arguments: { question: "Which?" },
+        }),
+      ]);
+    },
+  );
 });

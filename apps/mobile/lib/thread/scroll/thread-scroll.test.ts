@@ -12,6 +12,7 @@ import {
   latestArrivalMessage,
   latestThreadRowKey,
   ThreadScrollBehavior,
+  threadScrollDistanceFromEnd,
 } from "./thread-scroll.js";
 
 function createScrollBehavior(threadKey = "thread-1") {
@@ -653,4 +654,34 @@ it("marks a receipt joining the last exchange unread while folded replies stay h
   });
   expect(arrive()).toBeNull();
   expect(behavior.state()).toEqual({ detached: true, unread: true });
+});
+
+describe("threadScrollDistanceFromEnd", () => {
+  it("computes distance from the bottom edge of a non-inverted list", () => {
+    expect(
+      threadScrollDistanceFromEnd({
+        contentOffsetY: 1200,
+        contentHeight: 2000,
+        viewportHeight: 800,
+      }),
+    ).toBe(0);
+    expect(
+      threadScrollDistanceFromEnd({
+        contentOffsetY: 1000,
+        contentHeight: 2000,
+        viewportHeight: 800,
+      }),
+    ).toBe(200);
+    // Overscroll past the end or content shorter than the viewport clamps to 0.
+    expect(
+      threadScrollDistanceFromEnd({
+        contentOffsetY: 1250,
+        contentHeight: 2000,
+        viewportHeight: 800,
+      }),
+    ).toBe(0);
+    expect(
+      threadScrollDistanceFromEnd({ contentOffsetY: 0, contentHeight: 400, viewportHeight: 800 }),
+    ).toBe(0);
+  });
 });

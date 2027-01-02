@@ -61,6 +61,12 @@ function findMenuGroup(
   return undefined;
 }
 
+function toastFailure(fallback: string) {
+  return (error: unknown) => {
+    toast.error(errorText(error, fallback));
+  };
+}
+
 /** The shared chat menu's state, and the menu for whichever roster chat it is open on. */
 export function useChatMenu({
   bots,
@@ -200,7 +206,7 @@ export function ChatContextMenu({
               groupId: group!.id,
               pinned: !group!.pinned,
             });
-        void request.then(() => refreshBots());
+        void request.then(() => refreshBots(), toastFailure(t`Could not update chat`));
       }}
       onToggleUnread={() => {
         const unread = !chat.unread;
@@ -260,7 +266,7 @@ export function ChatContextMenu({
         const request = bot
           ? client.bots.update({ botId: bot.id, sectionId })
           : client.groups.update({ groupId: group!.id, sectionId });
-        void request.then(() => refreshBots());
+        void request.then(() => refreshBots(), toastFailure(t`Could not update chat`));
       }}
       onCreateSection={() => {
         dialogs.setNewSectionTarget(target);
@@ -280,10 +286,13 @@ export function ChatContextMenu({
         const request = bot
           ? client.bots.duplicate({ botId: bot.id })
           : client.groups.duplicate({ groupId: group!.id });
-        void request.then(async (copy) => {
-          await refreshBots();
-          openSpaceChat(chat.spaceId, bot ? `/app/${copy.id}` : `/app/g/${copy.id}`);
-        });
+        void request.then(
+          async (copy) => {
+            await refreshBots();
+            openSpaceChat(chat.spaceId, bot ? `/app/${copy.id}` : `/app/g/${copy.id}`);
+          },
+          toastFailure(bot ? t`Could not duplicate bot` : t`Could not create group`),
+        );
       }}
       onExportChat={() => {
         onClose();
@@ -321,7 +330,10 @@ export function ChatContextMenu({
               const request = bot
                 ? client.bots.archive({ botId: bot.id })
                 : client.groups.archive({ groupId: group!.id });
-              void request.then(() => refreshBots(true));
+              void request.then(
+                () => refreshBots(true),
+                toastFailure(bot ? t`Could not archive bot` : t`Could not update chat`),
+              );
             }
           : undefined
       }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   galleryIndex,
+  imageMarkupOrigin,
   isMediaArtifact,
   mediaArtifactGallery,
   parseArtifactGallery,
@@ -85,6 +86,18 @@ describe("parseImageArtifactGallery", () => {
 
   it("opens a single picture without a gallery", () => {
     expect(parseImageArtifactGallery(JSON.stringify(list.slice(0, 1)))).toBeUndefined();
+  });
+});
+
+describe("imageMarkupOrigin", () => {
+  const origin = { threadId: "thread", messageId: "message" };
+
+  it("names the chat and message a picture is shown in", () => {
+    expect(imageMarkupOrigin(origin)).toEqual(origin);
+  });
+
+  it("names neither in a side chat, which offers no markup", () => {
+    expect(imageMarkupOrigin({ ...origin, sideThreadId: "thread" })).toEqual({});
   });
 });
 

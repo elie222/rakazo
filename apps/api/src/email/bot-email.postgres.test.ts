@@ -16,6 +16,7 @@ import {
   botEmailAddress,
   botEmailAddresses,
   claimBotEmailAddress,
+  unlinkBotEmailAddress,
 } from "./bot-email-address.js";
 import { receiveBotEmail } from "./email-inbound.js";
 
@@ -120,6 +121,36 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
     );
   });
 
+  it("retires an address and its grants without deleting the bot or unlinking a replacement", async () => {
+    const owner = await signup(`owner-${suffix}@example.test`);
+    const target = await bot(owner);
+    const old = name("original");
+    const { address } = await claimBotEmailAddress(system, DOMAIN, target.id, old);
+    await system.botEmailAddress.update({
+      where: { name: old },
+      data: { allowedRecipients: ["reports@example.test"] },
+    });
+    const unlink = () => unlinkBotEmailAddress(system, DOMAIN, target.id, address);
+    await expect(
+      unlinkBotEmailAddress(system, "other.test", target.id, address),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await unlink();
+    expect(await system.botEmailAddress.findUnique({ where: { name: old } })).toMatchObject({
+      botId: null,
+      allowedRecipients: [],
+    });
+    expect(await botEmailAddresses(system, DOMAIN, owner)).toEqual({
+      domain: DOMAIN,
+      addresses: [],
+    });
+    await expect(
+      claimBotEmailAddress(system, DOMAIN, (await bot(owner)).id, old),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const replacement = await claimBotEmailAddress(system, DOMAIN, target.id, name("replacement"));
+    await expect(unlink()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await botEmailAddress(system, DOMAIN, target.id)).toMatchObject(replacement);
+  });
+
   it("routes mail to the addressed bot's matching active routines", async () => {
     const owner = await signup(`grace-${suffix}@example.test`);
     const target = await bot(owner);
@@ -179,28 +210,32 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
       messageId: `<${suffix}@example.test>`,
       references: [],
     };
-    const result = await runAsSystem("test inbound email", () =>
-      receiveBotEmail(
-        {
-          prisma,
-          events: { sendUserMessage, notify: vi.fn(async () => undefined) },
-          jobs: { enqueue: vi.fn(async () => undefined) },
-          domain: DOMAIN,
-          secret: "unused",
-          readEmail: async () => message,
-        },
-        `${helper}@${DOMAIN}`,
-        new Uint8Array(),
-      ),
-    );
+    const deliver = () =>
+      runAsSystem("test inbound email", () =>
+        receiveBotEmail(
+          {
+            prisma,
+            events: { sendUserMessage, notify: vi.fn(async () => undefined) },
+            jobs: { enqueue: vi.fn(async () => undefined) },
+            domain: DOMAIN,
+            secret: "unused",
+            readEmail: async () => message,
+          },
+          `${helper}@${DOMAIN}`,
+          new Uint8Array(),
+        ),
+      );
 
-    expect(result).toMatchObject({ ok: true, runId: "r" });
+    expect(await deliver()).toMatchObject({ ok: true, runId: "r" });
     const prompt = (sendUserMessage.mock.calls[0]?.[0] as unknown as { prompt: string } | undefined)
       ?.prompt;
     expect(prompt).toContain('Run routine "team"');
     for (const skipped of ["mine", "paused", "scheduled", "elsewhere", "member's"]) {
       expect(prompt).not.toContain(`Run routine "${skipped}"`);
     }
+    await unlinkBotEmailAddress(system, DOMAIN, target.id, `${helper}@${DOMAIN}`);
+    expect(await deliver()).toMatchObject({ ignored: "no such bot" });
+    expect(sendUserMessage).toHaveBeenCalledTimes(1);
     const saved = await system.botEmailMessage.findMany({ where: { botId: target.id } });
     expect(saved).toMatchObject([{ verified: true, subject: "Hello", spaceId: owner.spaceId }]);
   });

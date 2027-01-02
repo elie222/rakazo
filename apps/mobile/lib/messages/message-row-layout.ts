@@ -29,6 +29,7 @@ export function messageRowLayout(
       block.kind === "tool_question" ||
       block.kind === "app" ||
       block.kind === "page" ||
+      block.kind === "chart" ||
       block.kind === "phone_call" ||
       block.kind === "products" ||
       // A percentage width cannot size the iOS menu trigger, so these cards need a definite one.

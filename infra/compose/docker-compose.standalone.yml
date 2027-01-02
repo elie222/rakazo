@@ -28,9 +28,11 @@ services:
       test:
         - CMD-SHELL
         - pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}
-      interval: 5s
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 2
+      start_period: 2m
+      start_interval: 1s
     entrypoint:
       - sh
       - /run/rakazo-secrets/start
@@ -148,12 +150,14 @@ services:
     healthcheck:
       test:
         - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:7091/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 10s
+        - bash
+        - -c
+        - exec 3<>/dev/tcp/127.0.0.1/7091 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && read -r _ status _ <&3 && [ "$$status" = 200 ]
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 3
+      start_period: 2m
+      start_interval: 1s
     entrypoint:
       - sh
       - /run/rakazo-secrets/start
@@ -490,7 +494,6 @@ services:
       SANDBOX_TEMPLATE:
       E2B_API_KEY:
       DAYTONA_API_KEY:
-      DAYTONA_API_URL:
       DAYTONA_TARGET:
       DAYTONA_SNAPSHOT:
       BOAT_API_KEY:
@@ -709,12 +712,14 @@ services:
     healthcheck:
       test:
         - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:3100/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 10s
+        - bash
+        - -c
+        - exec 3<>/dev/tcp/127.0.0.1/3100 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && read -r _ status _ <&3 && [ "$$status" = 200 ]
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 3
+      start_period: 2m
+      start_interval: 1s
     entrypoint:
       - sh
       - /run/rakazo-secrets/start
@@ -739,10 +744,11 @@ services:
         - CMD
         - node
         - dist/health-check.js
-      interval: 30s
+      interval: 60s
       timeout: 5s
-      retries: 3
+      retries: 2
       start_period: 2m
+      start_interval: 1s
     init: true
     security_opt:
       - no-new-privileges:true
@@ -1026,7 +1032,6 @@ services:
       SANDBOX_TEMPLATE:
       E2B_API_KEY:
       DAYTONA_API_KEY:
-      DAYTONA_API_URL:
       DAYTONA_TARGET:
       DAYTONA_SNAPSHOT:
       BOAT_API_KEY:

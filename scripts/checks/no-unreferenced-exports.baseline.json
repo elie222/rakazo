@@ -848,7 +848,6 @@
   "packages/testkit/src/screenshots/playwright-report-dashboard.ts:PlaywrightScreenshotManifest",
   "packages/testkit/src/screenshots/playwright-report-dashboard.ts:PlaywrightScreenshotMetadata",
   "packages/ui-tokens/src/index.ts:APPEARANCE_PREFERENCES",
-  "packages/ui-tokens/src/index.ts:RADIUS",
   "packages/ui-tokens/src/index.ts:ResolveAppearancePreferenceOptions",
   "packages/ui-tokens/src/index.ts:isAppearancePreference",
   "packages/ui-web/src/bot-avatar.tsx:BOT_SHAPES"
